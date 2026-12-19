@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-14T00:27:00Z'
-updated_date: '2026-12-17T00:36:00Z'
+updated_date: '2026-12-19T15:11:00Z'
 labels:
   - packaging
   - qtwebengine
@@ -40,4 +40,6 @@ Qt's prebuilt Qt WebEngine 6.140.0 (TASK-0654, #432) has no proprietary codecs: 
 - desktop/packaging/qtwebengine/: build-qtwebengine.sh (flatpak-builder with ccache, -j as given, nice/ionice; writes the tarball, its SHA-256 and inputs.txt), qtwebengine-build.yml (the qt module runs fetch-qt.sh itself, with network, so the archive list stays in one place), patches/0001 (the WebAuthn hybrid transport, reviewed) and 0002 (drops the three unused includes).
 
 - 2026-12-17 (#432): fetch-qt.sh installs build 1 (RandyNorthrup/ost-deps qtwebengine-6.140.0-1, runtime asset SHA-256 30fdf1c4…, pinned; a mismatch is refused and the file deleted) in place of Qt's prebuilt QtWebEngine and QtPdf, with its BUILD-INFO (Qt's source release, built-by OST's recipe) so BUNDLED-LIBRARIES, the SBOM and the source archive (which now also carries desktop/packaging/qtwebengine/) describe it; FETCH_QT_WEBENGINE=qt keeps Qt's prebuilt ones for the recipe's own build. --check-web reports H.264 and AAC, and build-appimage.sh fails unless both are 'probably'. Checked on testpc2: both modes, a wrong pin refused, h264/aac 'probably' and PublicKeyCredential in a page from the resulting prefix. The Flatpak (AC #3) is still the BaseApp's; the second independent build of build 1 is pending (MacBook, 2026-12-17).
+
+- 2026-12-19: build 2 published as RandyNorthrup/ost-deps qtwebengine-6.140.0-2 (runtime 08ef85a7…, debug a4fabfad…) and pinned in fetch-qt.sh. Reproducibility: two clean, uninterrupted builds on different hosts (C: MacBook VM -j5; D: linuxlt -j6) gave byte-identical outputs (d2e87261… for the build's tarball) and identical link order (Qt6WebEngineCore.debug's 12,819 FILE symbols). Getting there: build 1 (published 12-16, resumed twice outside flatpak-builder) lost its Qt-side debug info on the way and no clean build reproduces it, so it's superseded; two clean builds (A MacBook, B linuxlt) still differed in the order of 14 moc objects in libQt6WebEngineCore, because Qt WebEngine's tools/scripts/gn_find_mocables.py prints the moc inputs from a Python set (random hash seed per process); the recipe now sets PYTHONHASHSEED=0 (upstream report drafted: ~/.local/share/ost-remaining/testinfra/qwe-repro/qt-bug-gn-find-mocables-draft.md, for Randy's Qt account). Also learned: Chromium's own ninja takes its job count only from NINJAFLAGS at configure (nproc+2 otherwise; that OOM'd a 20 GB VM), and a stopped build is rebuilt from scratch, never resumed. Build 2's runtime verified on the MacBook VM (H.264/AAC/VP9/Opus probably, page loads, PublicKeyCredential, QtWebEngineProcess).
 <!-- SECTION:NOTES:END -->

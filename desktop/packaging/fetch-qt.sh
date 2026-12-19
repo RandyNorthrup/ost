@@ -51,9 +51,9 @@ QT_WEBENGINE_VERSION=6.140.0
 # QtWebEngine version, and the ost-deps release it's from (whose README
 # has its recipe, inputs, checks and corresponding source). A new build
 # of the same version is a new release there and a new pin here.
-OST_QTWEBENGINE_BUILD=1
+OST_QTWEBENGINE_BUILD=2
 OST_QTWEBENGINE_RELEASE=https://github.com/RandyNorthrup/ost-deps/releases/tag/qtwebengine-$QT_WEBENGINE_VERSION-$OST_QTWEBENGINE_BUILD
-OST_QTWEBENGINE="30fdf1c4cbb6c8f09f90ca0a73230fc3c1e724477d90139da7ecf6dacd4e15aa https://github.com/RandyNorthrup/ost-deps/releases/download/qtwebengine-$QT_WEBENGINE_VERSION-$OST_QTWEBENGINE_BUILD/ost-qtwebengine-$QT_WEBENGINE_VERSION-$OST_QTWEBENGINE_BUILD-x86_64-runtime.tar.xz"
+OST_QTWEBENGINE="08ef85a70ab78389a05722a60e896ea3a47408d8a4e824f5615ca12fbeb02224 https://github.com/RandyNorthrup/ost-deps/releases/download/qtwebengine-$QT_WEBENGINE_VERSION-$OST_QTWEBENGINE_BUILD/ost-qtwebengine-$QT_WEBENGINE_VERSION-$OST_QTWEBENGINE_BUILD-x86_64-runtime.tar.xz"
 REPO=https://download.qt.io/online/qtsdkrepository/linux_x64
 Q=$REPO/desktop/qt6_6121/qt6_6121
 E=$REPO/extensions
