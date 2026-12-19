@@ -2123,21 +2123,41 @@ struct Cadence {
     last: Option<std::time::Instant>,
     /// The gap between frames, eased over the last few.
     gap: Option<std::time::Duration>,
+    /// The camera's own rate (frames a second, to the nearest 5) once it
+    /// has held for SETTLE, and the rate seen now with since when.
+    rate: Option<u32>,
+    seen: Option<(u32, std::time::Instant)>,
 }
 
 impl Cadence {
     /// The longest gap that counts: a camera stalled for longer isn't a
     /// slower one.
     const LONGEST: std::time::Duration = std::time::Duration::from_millis(200);
+    /// How long a camera's rate must hold before frames are sent at it: a
+    /// stall or a busy moment isn't a slower camera, and each change of
+    /// rate is a new encoder and a keyframe.
+    const SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
 
     /// `frames` arrived since the last call, at `now`.
     fn note(&mut self, now: std::time::Instant, frames: u32) {
         if let Some(last) = self.last.replace(now) {
             let one = (now.saturating_duration_since(last) / frames.max(1)).min(Self::LONGEST);
-            self.gap = Some(match self.gap {
+            let gap = match self.gap {
                 Some(g) => g.mul_f64(0.9) + one.mul_f64(0.1),
                 None => one,
-            });
+            };
+            self.gap = Some(gap);
+            // The rate to the nearest 5 frames a second (a 15 fps camera is
+            // 15, not 14.8 then 15.2).
+            let own = ((1.0 / gap.as_secs_f64().max(1e-3) / 5.0).round() as u32 * 5).max(5);
+            match self.seen {
+                Some((r, since)) if r == own => {
+                    if now.saturating_duration_since(since) >= Self::SETTLE {
+                        self.rate = Some(own);
+                    }
+                }
+                _ => self.seen = Some((own, now)),
+            }
         }
     }
 
@@ -2146,6 +2166,20 @@ impl Cadence {
     fn interval(&self, fps: u32) -> std::time::Duration {
         let sent = std::time::Duration::from_secs_f64(1.0 / fps.max(1) as f64);
         sent.max(self.gap.unwrap_or_default())
+    }
+
+    /// The frame rate that is sent at a send limit of `fps`: the limit
+    /// while the camera keeps up with it (within a tenth), else the
+    /// camera's own rate once that has held for SETTLE (to the nearest 5
+    /// frames a second, so its encoder isn't remade on every wobble). What
+    /// the encoder is set up for and what the bitrate scaler weighs a rate
+    /// against.
+    fn camera_fps(&self, fps: u32) -> u32 {
+        let fps = fps.max(1);
+        match self.rate {
+            Some(own) if (own as f64) < fps as f64 * 0.9 => own.clamp(1, fps),
+            _ => fps,
+        }
     }
 }
 
@@ -2400,26 +2434,31 @@ fn send_loop(
         } else {
             f
         };
+        // The rate frames go out at: the camera's own where it delivers
+        // fewer than the limit (a 15 fps camera at a 30 fps limit), so the
+        // encoder spreads the bitrate over the frames there are.
+        let send_fps = cadence.camera_fps(fps);
         // A new encoder for a new size or frame rate; a new bitrate is set
         // in place (no keyframe).
         if let Some(((w, h, k, r), enc)) = encoder.as_mut()
-            && (*w, *h, *r) == (f.width, f.height, fps)
+            && (*w, *h, *r) == (f.width, f.height, send_fps)
             && *k != kbps
         {
             enc.set_bitrate(kbps);
             tracing::info!(from = *k, kbps, "video bitrate");
             *k = kbps;
         }
-        let made_for = (f.width, f.height, kbps, fps);
+        let made_for = (f.width, f.height, kbps, send_fps);
         if encoder.as_ref().is_none_or(|(m, _)| *m != made_for) {
             match super::codec::H264Encoder::new_realtime(
                 f.width,
                 f.height,
-                fps as f32,
+                send_fps as f32,
                 kbps,
-                fps * 2,
+                send_fps * 2,
             ) {
                 Ok(e) => {
+                    let fps = send_fps;
                     tracing::info!(w = f.width, h = f.height, kbps, fps, "video encoder");
                     encoder = Some((made_for, e));
                     // A new encoder starts with a keyframe anyway.
@@ -2455,7 +2494,7 @@ fn send_loop(
         if cfg.effects {
             let interval = cadence.interval(fps);
             let spent = (effects_done - started) + (done - encoding);
-            if let Some(level) = scaler_kbps.and_then(|k| scaler.note(k, fps)) {
+            if let Some(level) = scaler_kbps.and_then(|k| scaler.note(k, send_fps)) {
                 tracing::info!(
                     level,
                     kbps,
@@ -2509,7 +2548,7 @@ fn send_loop(
                 width: f.width as u16,
                 height: f.height as u16,
                 bps: kbps * 1000,
-                fps,
+                fps: send_fps,
             });
             let nals = NativePacsi::with_prefixes(&nals);
             let mut packets = vec![(pacsi.build(&nals, layer, crop), false)];
@@ -3449,6 +3488,57 @@ mod bitrate_tests {
         assert_eq!(feed(&mut s, t0, 122, 29, 1700, 30), None);
         assert_eq!(feed(&mut s, t0, 151, 2, 1700, 30), Some(0));
         assert_eq!(s.max_fs(), 0);
+    }
+
+    #[test]
+    fn a_slower_camera_is_encoded_and_scaled_at_its_own_rate() {
+        let (mut c, mut t) = (Cadence::default(), Instant::now());
+        // Nothing seen yet: the limit.
+        assert_eq!(c.camera_fps(30), 30);
+        // A 720p camera that negotiated 15 fps under a 30 fps limit: once
+        // its rate has held for SETTLE (not before).
+        for _ in 0..20 {
+            t += Duration::from_millis(67);
+            c.note(t, 1);
+        }
+        assert_eq!(c.camera_fps(30), 30);
+        for _ in 0..20 {
+            t += Duration::from_millis(67);
+            c.note(t, 1);
+        }
+        assert_eq!(c.camera_fps(30), 15);
+        // A settled 1 Mbit/s estimate leaves 795 kbit/s: at the camera's
+        // 15 fps that keeps 720p, where weighed at 30 it went to 540p.
+        let t0 = Instant::now();
+        let mut at_own = BitrateScaler::new();
+        assert_eq!(feed(&mut at_own, t0, 0, 10, 795, c.camera_fps(30)), None);
+        let mut at_limit = BitrateScaler::new();
+        assert_eq!(feed(&mut at_limit, t0, 0, 10, 795, 30), Some(1));
+        // Back at (nearly) the limit: the limit. At 25: 25.
+        for _ in 0..90 {
+            t += Duration::from_millis(34);
+            c.note(t, 1);
+        }
+        assert_eq!(c.camera_fps(30), 30);
+        for _ in 0..80 {
+            t += Duration::from_millis(40);
+            c.note(t, 1);
+        }
+        assert_eq!(c.camera_fps(30), 25);
+        // Never over the limit.
+        assert_eq!(c.camera_fps(15), 15);
+        // A stall or a slow moment at 30 fps isn't a slower camera: the
+        // rate it sends at stays (no new encoder, no keyframe).
+        let (mut c, mut t) = (Cadence::default(), Instant::now());
+        for _ in 0..90 {
+            t += Duration::from_millis(33);
+            c.note(t, 1);
+        }
+        for gap in [200, 120, 33, 33, 90, 33] {
+            t += Duration::from_millis(gap);
+            c.note(t, 1);
+            assert_eq!(c.camera_fps(30), 30);
+        }
     }
 
     #[test]
