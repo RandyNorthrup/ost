@@ -4,7 +4,7 @@ title: Don't list chats with no last message, as Teams' chat list rule does
 status: In Progress
 assignee: []
 created_date: '2026-12-18T22:17:00Z'
-updated_date: '2026-12-19T10:11:00Z'
+updated_date: '2026-12-19T12:50:00Z'
 labels:
   - parity
   - desktop
@@ -44,4 +44,10 @@ OST lists 'chats nothing has been said in' (api::chat's unlisted leaves out only
 Built so far (PR to follow): AC #1 and #2 done; AC #3 and #5 built with their unit tests and the chat-empty flow, to be ticked once the PR's checks pass; AC #4 (the re-measure against fresh Teams and Teams desktop) after it.
 
 - Correction (2026-12-19): AC #5's premise, that the two meeting chats Teams leaves out of OST Test 2's list are declined, is wrong. In OST Test 2's CSA clean sync (the RSVP check of 07:35 UTC), "OST declined meeting check" (19:meeting_NzM5...) has rsvpStatus "None" and "Meeting with OST Test 3" (19:meeting_NTRi...) has no userMeetingInfo; only two other chats are Declined. With this task's rules OST still counted 29 against fresh Teams web's 27 at the same moment. The declined rule stays as Teams' code has it. Why Teams leaves those two out is filed as a task of its own, and AC #4 stays open.
+
+- Live RSVP check, 2026-12-19 12:20 UTC (testpc2, throwaway profiles for OST Test 2 and 3, Teams web on winpc), binary 80e0354b1:
+  - Membership blocks it: the test meeting's chat (made by OST Test 3 at 10:47 with a post) wasn't in OST Test 2's CSA clean sync, chat service list or OST's list at 12:23, nor in Teams web. Run 1's chat of 07:37 was still absent too. An invitee who hasn't joined or posted doesn't get a meeting chat made through Outlook within hours. So whether CSA's delta carries an RSVP-only change is still open; the next check needs a chat OST Test 2 is already a member of (open it from the calendar, post in it or join first, membership confirmed in its sync), accepting first and declining after.
+  - The start-up delta works: each of the four restarts read 'chat sync read (meeting chat kinds) delta=true'.
+  - OST's decline went out (respond ok=true). The harness step then timed out, since a declined meeting leaves the calendar (Outlook moves it to Deleted Items); fixed so the step waits only for the answer once it's sent.
+  - Badge: OST 29, Teams web's folded Chats 27, at 12:24, 12:31 and 12:33. Teams' 27 bold chats are all among OST's 29; the two extras aren't in Teams web's rows at all, so Teams leaves them out of the list rather than muting them. Their cause is a task of its own.
 <!-- SECTION:NOTES:END -->
