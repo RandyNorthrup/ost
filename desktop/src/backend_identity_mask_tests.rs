@@ -4502,3 +4502,62 @@ fn sweep_audio_recaps_are_scrubbed_and_read_again() {
     assert!(reload.contains("root.transcriptCues = []"));
     assert!(reload.contains("if (root.detailTab === \"transcript\") root.loadTranscript()"));
 }
+
+/// A hidden name stored reversed and drawn in order by a bidi override (or
+/// any explicit bidi control or mark, or its character reference) doesn't
+/// show: the controls go, so the text is drawn as stored, the order names
+/// are looked for in, and a name stored in order is masked (Codex security
+/// review).
+#[test]
+fn bidi_controls_cant_draw_a_hidden_name_out_of_order() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    for written in [
+        "Hi \u{202e}eeL nnA\u{202c}",
+        "<p>Hi \u{202e}eeL nnA\u{202c}</p>",
+        "<p>Hi &#8238;eeL nnA&#8236;</p>",
+        "<p>Hi &#x202E;eeL nnA&#x202C;</p>",
+        "Hi \u{200f}Lee\u{200f} \u{2067}Ann\u{2069}",
+    ] {
+        let mut v = json!([{ "sender_mri": PRESENTER, "text": written }]);
+        current().scrub(&mut v, false);
+        let text = v[0]["text"].as_str().unwrap();
+        assert!(!text.chars().any(bidi_control), "{written:?}: {text:?}");
+        assert!(
+            !text.contains("&#8238;") && !text.to_ascii_lowercase().contains("&#x202e;"),
+            "{text:?}"
+        );
+    }
+    // In order, it is masked as ever.
+    let mut v = json!([{ "sender_mri": PRESENTER, "text": "Hi \u{202d}Ann Lee\u{202c}" }]);
+    current().scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "Hi Attendee");
+    forget();
+}
+
+/// Names and text are compared in their compatibility decomposition, case
+/// folded: a fullwidth name, a ligature in one, a sharp s written "ss", in
+/// any case, is the name (the coordinator's NFKC check). (Confusables from
+/// other scripts, a Cyrillic "А", are not: name-in-text matching is
+/// best-effort against crafted text; TASK-0642's follow-up.)
+#[test]
+fn compatibility_forms_and_case_folding_dont_hide_a_name() {
+    assert_eq!(fold("Ａｎｎ Ｌｅｅ"), fold("ann lee"));
+    assert_eq!(fold("ﬁona"), fold("FIONA"));
+    assert_eq!(fold("Straße"), fold("STRASSE"));
+    let names = vec!["Ann Lee".to_string()];
+    let out = across_html("<p>Hi Ａｎｎ Ｌｅｅ!</p>", &names, &[], "Attendee", true);
+    assert_eq!(out, "<p>Hi Attendee!</p>");
+    let names = vec!["Fiona Groß".to_string()];
+    let out = across_html("<p>Hi ﬁona GROSS!</p>", &names, &[], "Attendee", true);
+    assert_eq!(out, "<p>Hi Attendee!</p>");
+    // Through the masking: plain text too.
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let mut v = json!([{ "sender_mri": PRESENTER, "text": "Thanks Ａｎｎ Ｌｅｅ" }]);
+    current().scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "Thanks Attendee");
+    forget();
+}
