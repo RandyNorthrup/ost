@@ -1053,12 +1053,29 @@ pub fn answer_receives(answer: &str, mid: &str) -> bool {
     })
 }
 
-/// What the peer's level in `sdp` takes on our camera's line `mid` (see
-/// [`super::webrtc_video::negotiated_limits`]; None: all we send).
+/// What the peer's level in `sdp` takes on our camera's line `mid` for
+/// payload type `pt`, the one the camera is sent on (see
+/// [`super::webrtc_video::negotiated_limits`]; Some(None): all we send).
+/// None when that line doesn't carry `pt` as H.264: the ceiling stays as
+/// it is. (Not the line's best-ranked payload type: a re-offer may add
+/// another, at another level, while the camera keeps its own.)
 #[cfg(feature = "video")]
-fn camera_ceiling(sdp: &str, mid: &str) -> Option<super::webrtc_video::SendLimits> {
-    video_line(sdp, mid, None)
-        .and_then(|v| super::webrtc_video::negotiated_limits(&v.profile, &v.fmtp))
+fn camera_ceiling(sdp: &str, mid: &str, pt: u8) -> Option<Option<super::webrtc_video::SendLimits>> {
+    let text = section_with_mid(sdp, mid)?;
+    let attr = |name: &str| {
+        let prefix = format!("a={name}:{pt} ");
+        text.lines()
+            .find_map(|l| l.trim_end().strip_prefix(&prefix).map(str::to_string))
+    };
+    if !attr("rtpmap")?.to_ascii_uppercase().starts_with("H264/") {
+        return None;
+    }
+    let fmtp = attr("fmtp").unwrap_or_default().to_ascii_lowercase();
+    let profile = fmtp
+        .split(';')
+        .find_map(|p| p.trim().strip_prefix("profile-level-id="))
+        .unwrap_or("42e01f");
+    Some(super::webrtc_video::negotiated_limits(profile, &fmtp))
 }
 
 /// Whether an offer's screen-sharing line is sending (someone presents).
@@ -2249,12 +2266,14 @@ impl WebRtcAudioSession {
         // A re-offer that receives our camera says what the peer's level
         // takes now, as an answer to ours does.
         #[cfg(feature = "video")]
-        if let Some(mid) = self
+        if let Some(ceiling) = self
             .video_mid
             .as_deref()
             .filter(|mid| answer_receives(offer, mid))
+            .zip(self.video_out.as_ref())
+            .and_then(|(mid, v)| camera_ceiling(offer, mid, v.pt.load(Ordering::Relaxed)))
         {
-            self.send_control.set_ceiling(camera_ceiling(offer, mid));
+            self.send_control.set_ceiling(ceiling);
         }
         *self.current_sdp.lock().unwrap_or_else(|e| e.into_inner()) = sdp.clone();
         self.held_by_peer
@@ -2883,12 +2902,14 @@ impl WebRtcAudioSession {
         // takes: a call whose first answer had no video (or a lower or
         // higher level) is held to this one's.
         #[cfg(feature = "video")]
-        if let Some(mid) = self
+        if let Some(ceiling) = self
             .video_mid
             .as_deref()
             .filter(|mid| accepted && answer_receives(answer, mid))
+            .zip(self.video_out.as_ref())
+            .and_then(|(mid, v)| camera_ceiling(answer, mid, v.pt.load(Ordering::Relaxed)))
         {
-            self.send_control.set_ceiling(camera_ceiling(answer, mid));
+            self.send_control.set_ceiling(ceiling);
         }
         // The sharing line we added (TASK-0523), taken: it's ours from now
         // on, in what later re-offers are answered from.
@@ -5212,6 +5233,27 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         ];
         let share = offered_sharing(&sdp, &sections, Some(107)).unwrap();
         assert_eq!((share.mid.as_str(), share.payload_type), ("11", 107));
+    }
+
+    #[cfg(feature = "video")]
+    #[test]
+    fn the_ceiling_follows_the_payload_type_the_camera_is_sent_on() {
+        // A re-offer whose camera line adds PT 107 at 3.1, ranked first,
+        // while the camera keeps sending on PT 108 at 3.0.
+        let sdp = "v=0\r\nm=video 9 RTP/SAVP 107 108\r\na=mid:1\r\na=sendrecv\r\n\
+                   a=rtpmap:107 H264/90000\r\n\
+                   a=fmtp:107 packetization-mode=1;profile-level-id=42e01f\r\n\
+                   a=rtpmap:108 H264/90000\r\n\
+                   a=fmtp:108 packetization-mode=1;profile-level-id=42E01E\r\n";
+        let held = camera_ceiling(sdp, "1", 108).expect("PT 108 is there");
+        let held = held.expect("3.0 holds the camera");
+        assert_eq!((held.max_fs, held.max_fps), (1620, 25));
+        // On PT 107 nothing would hold it.
+        assert_eq!(camera_ceiling(sdp, "1", 107), Some(None));
+        // A payload type the line doesn't carry, or another line: the
+        // ceiling is left as it is.
+        assert_eq!(camera_ceiling(sdp, "1", 99), None);
+        assert_eq!(camera_ceiling(sdp, "2", 108), None);
     }
 
     #[test]
