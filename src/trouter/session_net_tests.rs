@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Trouter session negotiation against the local HTTPS test server
 //! ([`crate::test_support`]).
 

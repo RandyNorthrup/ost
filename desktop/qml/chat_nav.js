@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 .pragma library
 // The chat list's keyboard rows (ChatList.qml navItems), as plain
 // functions: a QML binding this size made qmlcachegen's ahead-of-time

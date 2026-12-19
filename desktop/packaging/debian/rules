@@ -1,4 +1,6 @@
 #!/usr/bin/make -f
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # OST's Debian/Ubuntu packages, built by desktop/packaging/build-deb.sh
 # (which puts this directory at the top of a copy of the source as debian/).
 # Rust, Qt, FFmpeg, PipeWire, OpenSSL and webrtc-audio-processing are the
@@ -32,6 +34,7 @@ override_dh_auto_clean:
 
 override_dh_auto_install:
 	install -Dm755 $(REL)/ost-desktop debian/ost-desktop/usr/bin/ost-desktop
+	install -Dm644 $(REL)/libost-websso.so debian/ost-desktop/usr/lib/ost-desktop/libost-websso.so
 	install -Dm644 $(PKG)/$(ID).desktop debian/ost-desktop/usr/share/applications/$(ID).desktop
 	install -Dm644 $(PKG)/$(ID).png debian/ost-desktop/usr/share/icons/hicolor/256x256/apps/$(ID).png
 	install -Dm644 desktop/assets/logo.svg debian/ost-desktop/usr/share/icons/hicolor/scalable/apps/$(ID).svg
@@ -39,6 +42,10 @@ override_dh_auto_install:
 	install -Dm755 $(PKG)/install-hfp-calls.sh debian/ost-desktop/usr/share/ost-desktop/install-hfp-calls.sh
 	install -Dm644 $(PKG)/ost-hfp-calls.dbus.conf debian/ost-desktop/usr/share/ost-desktop/ost-hfp-calls.dbus.conf
 	install -Dm644 $(PKG)/ost-hfp-calls.wireplumber.conf debian/ost-desktop/usr/share/ost-desktop/ost-hfp-calls.wireplumber.conf
+	# Headset call buttons: the logged-in user's access to Telephony HID
+	# devices only (udev reloads its rules itself; replug the headset).
+	install -Dm644 $(PKG)/udev/70-ost-hid-telephony.rules debian/ost-desktop/usr/lib/udev/rules.d/70-ost-hid-telephony.rules
+	install -Dm755 $(PKG)/udev/ost-hid-telephony debian/ost-desktop/usr/lib/udev/ost-hid-telephony
 	install -Dm644 LICENSE debian/ost-desktop/usr/share/doc/ost-desktop/LICENSE
 	install -Dm644 desktop/THIRD-PARTY-NOTICES.md debian/ost-desktop/usr/share/doc/ost-desktop/THIRD-PARTY-NOTICES.md
 	install -Dm755 $(REL)/teams-cli debian/teams-cli/usr/bin/teams-cli
@@ -51,6 +58,12 @@ override_dh_installdocs:
 # The notices stay readable where debian/copyright points (not .md.gz).
 override_dh_compress:
 	dh_compress -X.md
+
+# dpkg-shlibdeps warns "diversions involved - output may be incorrect" for
+# ld-linux-x86-64.so.2, which both binaries need beside libc.so.6: that's
+# libc6's own /usr-merge diversion of the loader (to *.usr-is-merged), the
+# loader is libc6's, and libc6 is already required through libc.so.6
+# (libc6 (>= 2.43) on 26.04), so the Depends are right (TASK-0737).
 
 # The binaries are large; no -dbgsym packages and no DWARF compression pass.
 override_dh_strip:

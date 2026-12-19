@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // A secret QML hands to a page (a console channel's prefix, a nonce) comes
 // from the OS's random source (Backend.randomToken), never Math.random,
 // which isn't meant to be unguessable (Q25 audit, overall #17.2).
@@ -35,5 +38,6 @@ test("the OneDrive Copilot pane's console prefix comes from the backend's random
     const qml = readFileSync(new URL("OdspCopilotPane.qml", qmlDir), "utf8");
     const line = qml.split("\n").find(l => /property string nonce:/.test(l));
     assert.ok(line, "the pane has its nonce property");
-    assert.match(line, /backend\.randomToken\(\)/);
+    // (Main.qml's backend, or the same one typed through the Backends singleton.)
+    assert.match(line, /(?:\bbackend|\bBackends\.core)\.randomToken\(\)/);
 });

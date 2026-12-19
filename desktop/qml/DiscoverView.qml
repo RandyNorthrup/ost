@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls.Basic
 import "hover_bar.js" as HoverPlace
@@ -28,15 +31,14 @@ import "discover_ids.js" as DiscoverIds
 //     down;
 //   - "Reply in thread" (14/600 #616161, your 20 px picture at 18) under a
 //     #F0F0F0 line, opening the channel's reply box in the card.
-// - Hidden ("Don't show …"): the card gives way to "This post has been
-//   hidden" with what you won't see again and Undo (57 tall).
-// - More loads as you near the end (pages of 10); at the end Teams'
-//   picture (150 x 118) 78 under the last card and "You’re all caught up"
-//   (14/20) 12 under it. With nothing: "No suggested posts at the moment.";
-//   a failure: "We ran into a problem getting your suggested posts." and
-//   Try again.
+// - Hidden ("Don't show …"): a 57 tall notice with the exclusion and Undo.
+// - Loads 10 at a time. At the end: picture (150 x 118) 78 below the last
+//   card, then "You’re all caught up" (14/20) 12 below. Empty: "No suggested
+//   posts at the moment." On failure, show the error and Try again.
 Rectangle {
     id: root
+    readonly property var chatApi: chatBackend
+    readonly property var appApi: backend
     color: theme.surface
     // Colours measured on Teams web as OST Test 2 in light, dark and High
     // contrast (2026-11-28): the page and header on #FFFFFF / #1F1F1F /
@@ -80,23 +82,21 @@ Rectangle {
         refreshing = !more && !!keep && items.length > 0
         if (!more && !refreshing) clearFeed()
         feedReq = DiscoverIds.next()
-        chatBackend.channelAction("discover-feed", "", "", JSON.stringify({ continuation: more ? continuation : "", req: feedReq }))
+        root.chatApi.channelAction("discover-feed", "", "", JSON.stringify({ continuation: more ? continuation : "", req: feedReq }))
     }
     function clearFeed() { closeThreads(); items = []; cardModel.clear(); continuation = ""; feedback = ({}); hidden = ({}) }
 
     // ---- New updates (Teams 26304's discover surface: its feed's
     // startPolling query and the worker's syncForLatestUpdate) ----
-    // While Discover is open Teams asks for the feed's first page every
-    // discoverPollingInterval (ECS; 5 minutes), the first time 5 minutes
-    // after it opened. When the newest post differs from the first page it
-    // last had, it shows "New updates" and stops asking until that's used.
+    // While open, poll page one every discoverPollingInterval (ECS; 5 minutes after opening and thereafter).
+    // A changed first post shows "New updates" and pauses polling until clicked.
     // (Its 9-hour background sync, dataSyncIntervalTime, only sets the
     // same flag, which opening Discover clears.)
     property bool hasNewUpdates: false
     /// The newest post of the last first page (Teams' stored feed).
     property string topPostId: ""
     property int pollReq: 0
-    readonly property int pollInterval: Number(backend.ecsSetting("discoverSurface", "discoverPollingInterval")) || 300000
+    readonly property int pollInterval: Number(root.appApi.ecsSetting("discoverSurface", "discoverPollingInterval")) || 300000
     Timer {
         id: pollTimer
         interval: root.pollInterval
@@ -109,7 +109,7 @@ Rectangle {
         pollReq = DiscoverIds.next()
         console.info("DISCOVER poll", pollReq)
         // (Channel "poll" marks the answer, a failed one too.)
-        chatBackend.channelAction("discover-feed", "", "poll", JSON.stringify({ continuation: "", req: pollReq }))
+        root.chatApi.channelAction("discover-feed", "", "poll", JSON.stringify({ continuation: "", req: pollReq }))
     }
     /// New updates used: back to the top and the feed again (Teams' refresh,
     /// announced "Discover Feed has been updated with new posts").
@@ -127,15 +127,15 @@ Rectangle {
     /// Each post loads (and stays live) as a thread does.
     property var opened: []
     function closeThreads() {
-        for (const k of opened) chatBackend.closeThreadWindow(k.channel, k.post)
+        for (const k of opened) root.chatApi.closeThreadWindow(k.channel, k.post)
         opened = []
     }
     onVisibleChanged: if (visible) { hasNewUpdates = false; load(false) } else { closeThreads(); loading = false }
     // (A Discover window with changes still waiting stays, hidden, until
     // they're done: see DiscoverWindow.)
     Component.onDestruction: closeThreads()
-    readonly property var threads: chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : ({})
-    readonly property var teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+    readonly property var threads: root.chatApi.threadWindowsJson ? JSON.parse(root.chatApi.threadWindowsJson) : ({})
+    readonly property var teams: root.chatApi.teamsJson ? JSON.parse(root.chatApi.teamsJson) : []
     function channelName(item) {
         if (item.channel_name) return item.channel_name
         for (const t of teams) { const c = (t.channels || []).find(c => c.id === item.channel_id); if (c) return c.name }
@@ -143,9 +143,9 @@ Rectangle {
     }
     function teamOf(item) { return teams.find(t => t.thread_id === item.team_thread || t.id === item.team_group_id) || null }
     Connections {
-        target: chatBackend
+        target: root.chatApi
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(root.chatApi.channelActionResult || "{}")
             if (r.op === "discover-feed" && r.channel === "poll") {
                 // A poll: only a non-empty first page counts, its newest
                 // post against the last one's (Teams' hasFirstItemUpdated).
@@ -397,7 +397,7 @@ Rectangle {
         y: flick.y + 10; z: 3
         // (12 padding inside a 1 px transparent border.)
         width: Math.max(96, nuRow.implicitWidth + 26); height: 32; radius: 4
-        color: nuTap.pressed ? theme.pick("#383966", "#383966", "#1AEBFF")
+        color: nuTap.pressed ? theme.brandPressed
              : nuHover.hovered ? theme.pick("#4F52B2", "#5B5FC7", "#1AEBFF")
              : theme.brandFill
         Row {
@@ -451,6 +451,7 @@ Rectangle {
     // ---- A card ----
     component DiscoverCard: Item {
         id: card
+        BotCardActions { id: botCards; threadId: card.item.channel_id; chatApi: root.chatApi; appApi: root.appApi }
         property var item: ({})
         property int position: 0
         readonly property string key: item.channel_id + ";messageid=" + item.post_id
@@ -671,6 +672,7 @@ Rectangle {
                     }
                     PostBody {
                         id: postBody
+                        actions: botCards; postId: card.item.post_id
                         onOpenImage: (list, i) => root.openImage(list, i, postItem.m)
                         visible: !!postItem.m
                         x: 18; y: 64 + (postSubject.visible ? postSubject.height : 0); width: card.width - 36
@@ -739,6 +741,7 @@ Rectangle {
                                 }
                                 PostBody {
                                     id: repBody
+                                    actions: botCards; postId: card.item.post_id
                                     onOpenImage: (list, i) => root.openImage(list, i, rep.modelData)
                                     x: 50; y: rep.cont ? 0 : 20; width: card.width - 70
                                     message: rep.modelData

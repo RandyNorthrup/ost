@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Attach cloud files against the local test server
 //! (docs/testing/coverage.md).
 
@@ -357,6 +360,12 @@ async fn channels_and_chosen_links_invite_no_one() {
     let client = server.sign_in();
     let f = cloud("ostd-cloud-channel.sharepoint.com");
     let r = send_record(&client, "19:abc@thread.tacv2", &f)
+        .await
+        .unwrap();
+    assert_eq!(r, record(&f, ("", ""), true));
+    // A legacy channel the caller knows to be one (the teams list names it):
+    // the record alone too, no invitation to its members.
+    let r = send_record_in(&client, "19:legacy@thread.skype", &f, true)
         .await
         .unwrap();
     assert_eq!(r, record(&f, ("", ""), true));

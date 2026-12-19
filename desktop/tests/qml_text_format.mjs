@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // QML text-format lint (TASK-0459, security review H-05).
 //
 // A QML Text or Label with no textFormat uses Text.AutoText: Qt guesses

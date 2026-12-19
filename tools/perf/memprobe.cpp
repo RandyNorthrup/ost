@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // memprobe: where a running OST's memory is, from inside it (TASK-0492).
 // A diagnostic LD_PRELOAD library, not part of OST; build it against the
 // same Qt the app runs on:

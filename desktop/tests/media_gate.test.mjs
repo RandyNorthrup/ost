@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The media gate's camera decision (desktop/src/media_gate.js, review
 // L-03): video requests go to Chromium only when the view's own script
 // opened the gate with this run's key, never because of anything the page

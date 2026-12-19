@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! PowerPoint Live and Excel Live requests against the local test server
 //! (`crate::test_support`).
 

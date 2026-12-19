@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A personal account's own settings in Teams for personal use, as its
 //! client reads and writes them (teams.live.com web client 1415/26101516645
 //! and Teams desktop 26304, captured 2026-11-28 with OST Personal 1 and 2):
@@ -527,6 +530,7 @@ pub async fn load_all(client: &TeamsClient) -> Value {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

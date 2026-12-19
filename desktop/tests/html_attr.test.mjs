@@ -1,9 +1,12 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Attributes read out of sanitized HTML by their whole name (Q25 audit,
 // TASK-0581): a data-src or data-href marker, which html_safe keeps, never
 // stands in for src or href. `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tagAttr, rasterDataImage, fileLinkShown, keepBodyParts, linkHrefs } from "../qml/html_attr.mjs";
+import { tagAttr, rasterDataImage, fileLinkShown, keepBodyParts, linkHrefs, innerFontSizesWin } from "../qml/html_attr.mjs";
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -83,4 +86,37 @@ test("a message's links are its <a> tags' own http(s) addresses", () => {
     const html = "<p><a data-href=\"https://attacker.example/\" href=\"https://contoso.example/a?x=1&amp;y=2\">a</a>"
         + "<a href=\"mailto:x@contoso.example\">m</a><span data-href=\"https://attacker.example/2\">s</span></p>";
     assert.deepEqual(linkHrefs(html), ["https://contoso.example/a?x=1&y=2"]);
+});
+
+test("Outlook's <font size> gives way to the span's own size inside it (TASK-0750)", () => {
+    assert.equal(innerFontSizesWin('<font size="2"><span style="font-size:11pt">Agenda</span></font>'),
+        '<font><span style="font-size:11pt">Agenda</span></font>');
+    assert.equal(innerFontSizesWin('<font face="Calibri" size=2 color="#000"><span style="font-size: 11pt">A</span></font>'),
+        '<font face="Calibri" color="#000"><span style="font-size: 11pt">A</span></font>');
+});
+
+test("A <font size> keeps its size for text that isn't sized inside it", () => {
+    // (Codex, #527: the heading keeps size 5, the detail its 11pt.)
+    const mixed = '<font size="5">Heading <span style="font-size:11pt">detail</span></font>';
+    assert.equal(innerFontSizesWin(mixed), mixed);
+    // All of it sized, through unsized wrappers and nesting: the size goes.
+    assert.equal(innerFontSizesWin('<font size="2"><div><span style="font-size:11pt">A <b>b</b></span>&nbsp;<br></div></font>'),
+        '<font><div><span style="font-size:11pt">A <b>b</b></span>&nbsp;<br></div></font>');
+});
+
+test("A <font size>'s text runs to its own closing tag, nested <font>s included", () => {
+    // (Codex, #527: the first </font> is the inner one's; "Heading" is the
+    // outer one's own, unsized text.)
+    const nested = '<font size="5"><font color="red"><span style="font-size:11pt">detail</span></font>Heading</font>';
+    assert.equal(innerFontSizesWin(nested), nested);
+    // Every bit of the outer one's text sized, through a nested <font>: its size goes.
+    assert.equal(innerFontSizesWin('<font size="2"><font color="red"><span style="font-size:11pt">A</span></font><span style="font-size:11pt">B</span></font>'),
+        '<font><font color="red"><span style="font-size:11pt">A</span></font><span style="font-size:11pt">B</span></font>');
+    // (An unclosed <font> is left alone.)
+    assert.equal(innerFontSizesWin('<font size="2"><span style="font-size:11pt">A</span>'), '<font size="2"><span style="font-size:11pt">A</span>');
+});
+
+test("A <font size> with nothing sized inside keeps its size", () => {
+    const html = '<font size="4">Big</font><span style="font-size:9pt">small</span>';
+    assert.equal(innerFontSizesWin(html), html);
 });

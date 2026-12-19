@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Presence API for Microsoft Teams
 
 use anyhow::{Context, Result, bail};
@@ -426,6 +429,17 @@ fn last_success() -> &'static std::sync::Mutex<Option<std::time::Instant>> {
     T.get_or_init(Default::default)
 }
 
+/// Forget the endpoint published (its id, when): the Trouter session tests
+/// all run under the one kept chat endpoint id
+/// (`registrar::messaging_endpoint_id`), so the second to connect would
+/// otherwise find it published moments ago and send nothing.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub(crate) fn forget_published_endpoint() {
+    *last_success().lock().unwrap() = None;
+    state().send_modify(|s| s.epid = None);
+}
+
 /// The machine was locked or unlocked (logind), as Teams' host reports it.
 pub fn set_machine_locked(locked: bool) {
     state().send_if_modified(|s| std::mem::replace(&mut s.locked, locked) != locked);
@@ -807,6 +821,7 @@ pub async fn delete_endpoint(http: &reqwest::Client) -> Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod endpoint_tests {
     use super::*;
 
@@ -1069,6 +1084,7 @@ fn never_expiry(tz: &jiff::tz::TimeZone) -> Option<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod expiry_tests {
     use super::*;
 
@@ -1484,6 +1500,7 @@ fn parse_presences(v: &serde_json::Value, consumer: bool) -> Vec<UserPresence> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod presence_tests {
     use super::*;
 
@@ -1658,6 +1675,7 @@ mod presence_tests {
 mod net_tests;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod kind_tests {
     use super::{Kind, label, statuses};
 

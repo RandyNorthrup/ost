@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Configuration and credential storage
 
 use anyhow::{Context, Result};
@@ -386,6 +389,7 @@ static CACHE: ConfigCache = ConfigCache::new();
 /// test that signs in, refreshes or signs out never reads or writes the
 /// real profile.
 #[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) mod test_config {
     use super::Config;
     use std::cell::RefCell;
@@ -620,6 +624,7 @@ impl Config {
 
     /// `load_locked` with a given store (tests).
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     fn load_from(
         path: &std::path::Path,
         store: Option<&dyn SecretStore>,
@@ -762,6 +767,7 @@ impl Config {
 
     /// `save_with` with a given store (tests).
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     fn save_to(
         &self,
         path: &std::path::Path,
@@ -1185,6 +1191,8 @@ pub fn hub_summary(profile: &str) -> Option<serde_json::Value> {
 /// The desktop's chat list as last shown, kept for its next start
 /// (`chat-list.json` in this profile's config folder; TASK-0491).
 pub fn kept_chat_list_path() -> Option<PathBuf> {
+    // (A start first clears what was set aside too long ago: TASK-0886.)
+    crate::auth::kept_aside::at_start();
     Config::config_dir().ok().map(|d| d.join("chat-list.json"))
 }
 
@@ -1299,6 +1307,7 @@ pub fn request_web_storage_wipe() -> Result<PathBuf> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod web_wipe_marker_tests {
     use super::*;
 
@@ -1330,6 +1339,7 @@ mod web_wipe_marker_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod account_tests {
     use super::*;
 
@@ -1399,6 +1409,7 @@ mod account_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tenant_id_tests {
     use super::*;
     use base64::Engine;
@@ -1524,6 +1535,7 @@ mod tenant_id_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod sign_out_tests {
     use super::*;
 
@@ -1575,6 +1587,7 @@ mod sign_out_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod storage_tests {
     use super::*;
     use std::cell::RefCell;
@@ -1673,6 +1686,30 @@ mod storage_tests {
             .save_to(&path, Some(&store), false, &account)
             .unwrap();
         (path, account, store, ConfigCache::new())
+    }
+
+    /// The config says the tokens are in the keyring, but they're gone
+    /// (removed by hand, another keyring): signed out, read once more under
+    /// the profile's lock in case another run was moving them.
+    #[test]
+    fn tokens_gone_from_the_keyring_read_as_signed_out() {
+        let (path, account, store, _) = kept_profile("gone");
+        store.delete().unwrap();
+        let c = Config::load_from(&path, Some(&store), false, &account).unwrap();
+        assert!(c.refresh_token.is_none() && c.access_token.is_none());
+        assert_eq!(store.gets.get(), 2);
+    }
+
+    /// A keyring that can't be read is an error, unless this run keeps
+    /// out of keyrings (then it's signed out).
+    #[test]
+    fn a_keyring_that_cant_be_read_fails_the_load() {
+        let (path, account, _, _) = kept_profile("broken");
+        let broken = FakeStore::new(false);
+        let e = Config::load_from(&path, Some(&broken), false, &account).unwrap_err();
+        assert!(e.to_string().contains("Could not read the keyring"));
+        let c = Config::load_from(&path, Some(&broken), true, &account).unwrap();
+        assert!(c.refresh_token.is_none());
     }
 
     /// TASK-0458: the config is read from the file and the keyring once,

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Sign language detection: Teams' "actively signing" signal in Sign
 //! language mode. While a signer's camera is on, their client watches it and
 //! tells the meeting when they sign, so the signer is treated as an active
@@ -510,6 +513,7 @@ impl SigningAggregator {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

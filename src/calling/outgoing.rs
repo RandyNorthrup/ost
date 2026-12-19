@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Outgoing 1:1 calls to Teams users, with WebRTC (DTLS-SRTP) audio.
 //!
 //! The call is created on the conversation service with our offer, the
@@ -5304,6 +5307,25 @@ impl MeetingLink {
         })
     }
 
+    /// A meeting chat's link with its organizer, from what the chat's
+    /// `meeting` property (or the join answer's meetingChatProperties)
+    /// names: its full join link, else one made from the organizer and
+    /// tenant (GUIDs, as in a link's context).
+    pub fn for_chat(thread: &str, join_url: &str, organizer: &str, tenant: &str) -> Option<Self> {
+        let guid = |g: &str| uuid::Uuid::parse_str(g).is_ok();
+        Self::parse(join_url)
+            .filter(|l| l.thread_id == thread && l.organizer_id.is_some() && l.tenant_id.is_some())
+            .or_else(|| {
+                (thread.starts_with("19:") && guid(organizer) && guid(tenant)).then(|| Self {
+                    thread_id: thread.to_string(),
+                    message_id: "0".into(),
+                    organizer_id: Some(organizer.to_string()),
+                    tenant_id: Some(tenant.to_string()),
+                    meeting_data: None,
+                })
+            })
+    }
+
     /// Teams' meeting options page (Controls), when the link names the
     /// organizer and tenant.
     pub fn options_url(&self) -> Option<String> {
@@ -5327,7 +5349,40 @@ impl MeetingLink {
 /// A new call's callback tag (`…/x<tag>/callAgent/…`): its events carry it
 /// as `callTag`, so they can't be taken for another call's.
 pub fn new_call_tag() -> String {
-    uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
+    let tag = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+    note_call_tag(&tag);
+    tag
+}
+
+/// The callback tags this process gave its calls ([`new_call_tag`], and an
+/// answered call's, made from its call id).
+fn issued_call_tags() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static TAGS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+        std::sync::OnceLock::new();
+    TAGS.get_or_init(Default::default)
+}
+
+/// Forgets the calls' callback tags given out so far (signing out: an
+/// account's late call events aren't the next one's).
+pub fn forget_call_tags() {
+    if let Ok(mut t) = issued_call_tags().lock() {
+        t.clear();
+    }
+}
+
+/// Notes `tag` as one of this process's calls' callback tags.
+pub fn note_call_tag(tag: &str) {
+    if let Ok(mut t) = issued_call_tags().lock() {
+        t.insert(tag.to_string());
+    }
+}
+
+/// Whether this process gave a call the callback tag `tag`. The chat
+/// socket's endpoint is kept across runs (TASK-0707), so Trouter can bring
+/// a previous run's call events (OST quit or crashed in a call) to this one:
+/// a tag it never gave isn't one of its calls.
+pub fn call_tag_issued(tag: &str) -> bool {
+    issued_call_tags().lock().is_ok_and(|t| t.contains(tag))
 }
 
 /// Join a Teams meeting (a breakout room is one too). Resolves once the
@@ -5470,8 +5525,8 @@ pub async fn keep_conversation(
         .context("Signed-in user has no object id")?;
     let tenant_id = super::consumer::tenant_or_none(&config)?;
     let display_name = config.display_name().unwrap_or_default();
-    let (surl, endpoint_id) =
-        crate::trouter::current_endpoint().context("Push channel is not connected")?;
+    // (The push channel waited for when it hasn't connected yet.)
+    let (surl, endpoint_id) = crate::trouter::endpoint_for_call().await?;
     let tag = new_call_tag();
     let surl = format!("{}/x{tag}/", surl.trim_end_matches('/'));
     let caller_mri = config.self_mri().context("Signed-in user has no MRI")?;
@@ -5612,8 +5667,8 @@ pub async fn resolve_meeting_id(meeting_id: &str, passcode: &str) -> Result<(Mee
     let epconv_url =
         super::consumer::conversation_service_url(&config, config.get_region_gtms().as_ref())
             .context("No conversation service URL")?;
-    let (surl, endpoint_id) =
-        crate::trouter::current_endpoint().context("Push channel is not connected")?;
+    // (The push channel waited for when it hasn't connected yet.)
+    let (surl, endpoint_id) = crate::trouter::endpoint_for_call().await?;
     let surl = format!("{}/x{}/", surl.trim_end_matches('/'), new_call_tag());
     let caller_mri = config.self_mri().context("Signed-in user has no MRI")?;
     let participant_id = uuid::Uuid::new_v4().to_string();
@@ -5799,6 +5854,20 @@ async fn start(
     start_tagged(thread_id, target, None, cancel).await
 }
 
+/// The push channel's endpoint for a call being placed. Before it has
+/// connected (OST has just started, or its socket is reconnecting) the call
+/// waits for it, as Teams' calls do (each call request's `waitForTrouter`
+/// step), showing as calling meanwhile; up to [`crate::trouter::ENDPOINT_WAIT`],
+/// and Leave (`cancel`) stops the wait (TASK-0803).
+async fn push_channel(cancel: &mut tokio::sync::oneshot::Receiver<()>) -> Result<(String, String)> {
+    tokio::select! {
+        // (One already there goes first.)
+        biased;
+        endpoint = crate::trouter::endpoint_for_call() => endpoint,
+        _ = cancel => bail!("Call cancelled"),
+    }
+}
+
 async fn start_tagged(
     thread_id: &str,
     target: Target<'_>,
@@ -5824,8 +5893,7 @@ async fn start_tagged(
     let epconv_url =
         super::consumer::conversation_service_url(&config, config.get_region_gtms().as_ref())
             .context("No conversation service URL")?;
-    let (surl, endpoint_id) =
-        crate::trouter::current_endpoint().context("Push channel is not connected")?;
+    let (surl, endpoint_id) = push_channel(&mut cancel).await?;
     // This call's own callback base (`…/x<tag>/callAgent/…`): its events
     // say which call they're for, so a meeting we're leaving while joining
     // the next (breakout rooms) can't end the new one.
@@ -5857,6 +5925,9 @@ async fn start_tagged(
     } else {
         local.offer_sdp()
     };
+    // Logged (and dumped) as it goes, so a call the service turns down at
+    // once still shows what we offered.
+    super::incoming::debug_dump("sdp-call-offer", &offer);
     let caller_mri = config.self_mri().context("Signed-in user has no MRI")?;
     // Into the conversation we kept: as the participant we are there.
     let participant_id = match &target {
@@ -6284,7 +6355,6 @@ async fn start_tagged(
     // and hang-up); a callback re-registration on it is not something the
     // web client does.
 
-    super::incoming::debug_dump("sdp-call-offer", &offer);
     super::incoming::debug_dump("sdp-call-answer", &acceptance.sdp);
     // TASK-0342 research: the processor's choice for our camera
     // (X-H264UC is 122) when a meeting offer puts it first. Any other call
@@ -6307,6 +6377,12 @@ async fn start_tagged(
     } else {
         WebRtcOffer::parse(&acceptance.sdp)
     };
+    if let Some(answer) = &parsed {
+        local.take_answered_twcc(answer);
+    }
+    // What we keep of our offer for re-answers: without the transport-wide
+    // extension when the answer dropped it.
+    let kept_offer = super::webrtc_audio::offer_to_keep(&offer, local.twcc);
     // Preheated or joined without audio: held from the first frame (as
     // set_held below).
     local.start_held = preheat || without_audio;
@@ -6318,7 +6394,7 @@ async fn start_tagged(
             Some(answer) => match WebRtcAudioSession::start_as_offerer(local, answer.clone()).await
             {
                 Ok(m) => {
-                    m.set_local_sdp(&offer);
+                    m.set_local_sdp(&kept_offer);
                     // A 1:1 call's data line, when the callee took ours.
                     if !meeting_media {
                         m.open_answered_data_line(&offer, &acceptance.sdp);
@@ -6578,7 +6654,20 @@ async fn start_tagged(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
+    /// Only the tags this process gave its calls are its calls' (TASK-0707:
+    /// a kept chat endpoint can bring an earlier run's call events).
+    #[test]
+    fn a_call_tag_this_run_never_gave_out_isnt_issued() {
+        use super::{call_tag_issued, new_call_tag, note_call_tag};
+        let tag = new_call_tag();
+        assert!(call_tag_issued(&tag));
+        assert!(!call_tag_issued("0123456789ab"));
+        note_call_tag("fedcba987654");
+        assert!(call_tag_issued("fedcba987654"));
+    }
+
     #[test]
     fn a_join_reply_settles_as_the_session_stands() {
         use super::super::content_sharing::Session;
@@ -7235,6 +7324,28 @@ mod tests {
             f.options_url().unwrap(),
             "https://teams.microsoft.com/meetingOptions/?organizerId=4287e791-1b98-4963-8b94-281c50472683&tenantId=2716d134-5614-4856-a48d-2002edd9a570&threadId=19%3Ameeting_YTQy%40thread.v2&messageId=0&language=en-US"
         );
+        // A meeting chat's (or the join answer's): the full link when it
+        // is that chat's, else the organizer and tenant it names.
+        let (o, t) = (
+            "4287e791-1b98-4963-8b94-281c50472683",
+            "2716d134-5614-4856-a48d-2002edd9a570",
+        );
+        assert_eq!(
+            MeetingLink::for_chat("19:meeting_YTQy@thread.v2", full, "", ""),
+            Some(f.clone())
+        );
+        let made = MeetingLink::for_chat("19:meeting_b@thread.v2", full, o, t).unwrap();
+        assert_eq!(
+            (
+                made.thread_id.as_str(),
+                made.message_id.as_str(),
+                made.organizer_id.as_deref(),
+                made.tenant_id.as_deref()
+            ),
+            ("19:meeting_b@thread.v2", "0", Some(o), Some(t))
+        );
+        assert!(MeetingLink::for_chat("19:meeting_b@thread.v2", full, "", t).is_none());
+        assert!(MeetingLink::for_chat("19:meeting_b@thread.v2", "", "o&x=1", t).is_none());
         assert!(
             MeetingLink::parse("https://evil.example/l/meetup-join/19%3ameeting_x%40thread.v2/0")
                 .is_none()

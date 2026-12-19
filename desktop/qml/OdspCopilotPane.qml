@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -22,7 +26,9 @@ import QtQuick.Controls.Basic
 // can't read; tokens go back through runJavaScript and are never logged.
 FluentSurface {
     id: pane
-    radius: 12; depth: 16; color: theme.surface
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
+    radius: 12; depth: 16; color: pane.th.surface
     visible: open
     property bool open: false
     /// The page's state: "", "loading", "ready" (messenger up), "asked"
@@ -236,7 +242,7 @@ FluentSurface {
             pane.channelId = "ChatODSP-" + Qt.md5(String(Math.random()) + Date.now()).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/, "$1-$2-$3-$4-$5")
             pane.state_ = "loading"; pane.framed = false; pane.fileSent = false; pane.kaStateSent = false
             webLoader.active = true
-            web.loadHtml("<!doctype html><html lang=\"en-us\"><head><meta charset=\"utf-8\"><title>Copilot</title>"
+            pane.web.loadHtml("<!doctype html><html lang=\"en-us\"><head><meta charset=\"utf-8\"><title>Copilot</title>"
                          + "<style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent}</style></head><body></body></html>",
                          pane.hostPageUrl())
         }
@@ -249,8 +255,8 @@ FluentSurface {
             let v = {}
             try { v = JSON.parse(json) } catch (e) { v = {} }
             if (cid === "spsignin") {
-                if (v.token) web.runInApp(pane.signInScript(v.token))
-                else { console.warn("ODSPCHAT OneDrive sign-in: no token"); web.runInApp(pane.hostScript()) }
+                if (v.token) pane.web.runInApp(pane.signInScript(v.token))
+                else { console.warn("ODSPCHAT OneDrive sign-in: no token"); pane.web.runInApp(pane.hostScript()) }
                 return
             }
             pane.reply(cid, v.token ? { result: "success", authToken: v.token }
@@ -276,7 +282,7 @@ FluentSurface {
         visible: pane.state_ === "failed"
         anchors.centerIn: parent; width: parent.width - 48; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
         text: qsTr("Something went wrong. Please try again.")
-        font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+        font.family: pane.th.font; font.pixelSize: pane.th.base; color: pane.th.text
     }
     // ---- OneDrive's knowledge agent (TASK-0379; OneDrive chunks 740/2003).
     function kaSendState() {

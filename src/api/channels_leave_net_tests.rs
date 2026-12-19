@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Leaving a channel and a channel meeting's People suggestions against
 //! the local test server (src/test_support.rs).
 

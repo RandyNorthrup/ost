@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Zip downloads through the test server: the list's drive token from
 //! SharePoint, then OneDrive's media service's zip, saved to disk.
 

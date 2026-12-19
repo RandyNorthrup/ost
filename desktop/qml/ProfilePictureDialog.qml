@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
@@ -14,13 +18,15 @@ import QtQuick.Dialogs
 // it (PATCH or DELETE {mt}/beta/users/profilePicture), Close drops it.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
     width: 638; height: 504
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
 
     /// A work account's (the profile flyout's avatar, measured on Teams
@@ -89,7 +95,7 @@ Popup {
         Text {
             x: 32; y: 27
             text: root.work ? qsTr("Change your profile picture") : qsTr("Profile picture")
-            font.family: theme.font; font.pixelSize: 18; font.bold: true; lineHeight: 26; lineHeightMode: Text.FixedHeight; color: theme.text
+            font.family: root.th.font; font.pixelSize: 18; font.bold: true; lineHeight: 26; lineHeightMode: Text.FixedHeight; color: root.th.text
             Accessible.role: Accessible.Heading; Accessible.name: text
         }
         // Your picture, the chosen one, or your initials after Remove.
@@ -104,7 +110,7 @@ Popup {
             Rectangle {
                 visible: !!root.chosen
                 anchors.fill: parent; radius: width / 2; clip: true
-                color: theme.pick("#E6E6E6", "#3D3D3D", "#000000")
+                color: root.th.pick("#E6E6E6", "#3D3D3D", "#000000")
                 Image {
                     id: chosenImage
                     anchors.fill: parent
@@ -144,20 +150,20 @@ Popup {
             horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: root.errorText
-            font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.redForeground1
+            font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.redForeground1
             Accessible.role: Accessible.AlertMessage; Accessible.name: text
         }
         Text {
             x: 32; y: 438; width: root.work ? 307 : 330; elide: Text.ElideRight
             text: root.work ? qsTr("It’ll be updated for all of your Microsoft 365 apps.") : qsTr("Changes will be reflected in your Microsoft account.")
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
         }
         Rectangle {
             id: closeBtn
             x: root.work ? 358 : 372; y: 432; width: 96; height: 32; radius: 4
-            color: closeHover.hovered ? theme.rowHover : theme.surface
-            border.width: 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-            Text { anchors.centerIn: parent; text: qsTr("Close"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(closeBtn, theme.text) }
+            color: closeHover.hovered ? root.th.rowHover : root.th.surface
+            border.width: 1; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
+            Text { anchors.centerIn: parent; text: qsTr("Close"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(closeBtn, root.th.text) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.close() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
@@ -166,13 +172,13 @@ Popup {
             id: saveBtn
             readonly property bool on: root.dirty && !root.saving
             x: root.work ? 472 : 486; y: 432; width: 96; height: 32; radius: 4
-            color: !on ? theme.pick("#F0F0F0", "#404040", "#000000") : saveHover.hovered ? theme.brandHover : theme.brandFill
-            border.width: theme.highContrast ? 1 : 0; border.color: "#FFFFFF"
+            color: !on ? root.th.pick("#F0F0F0", "#404040", "#000000") : saveHover.hovered ? root.th.brandHover : root.th.brandFill
+            border.width: root.th.highContrast ? 1 : 0; border.color: "#FFFFFF"
             Text {
                 anchors.centerIn: parent
                 text: root.saving ? qsTr("Saving...") : qsTr("Save")
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: saveBtn.on ? theme.onFill(saveBtn, "white") : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F")
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: saveBtn.on ? root.th.onFill(saveBtn, "white") : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")
             }
             HoverHandler { id: saveHover; enabled: saveBtn.on; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: saveBtn.on; onTapped: root.save() }
@@ -186,12 +192,12 @@ Popup {
         property string label
         signal clicked()
         height: 32; radius: 4
-        color: sbHover.hovered && sb.enabled ? theme.rowHover : "transparent"
+        color: sbHover.hovered && sb.enabled ? root.th.rowHover : "transparent"
         opacity: enabled ? 1 : 0.45
         Row {
             anchors.centerIn: parent; spacing: 6
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: sb.icon; size: 20; color: theme.onFill(sb, theme.textStrong) }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: sb.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(sb, theme.textStrong) }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: sb.icon; size: 20; color: root.th.onFill(sb, root.th.textStrong) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: sb.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(sb, root.th.textStrong) }
         }
         HoverHandler { id: sbHover; cursorShape: sb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: sb.enabled; onTapped: sb.clicked() }

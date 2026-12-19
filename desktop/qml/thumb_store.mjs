@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // File pictures (thumbnails) for the OneDrive app's tiles and the file
 // pickers (TASK-0470). Each picture that comes in reaches only the tiles
 // showing that file: no map is copied and no other tile's binding runs, so

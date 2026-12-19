@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The quick-start dialog's meetings against the local test server
 //! (src/test_support.rs): Graph's calendar view and Substrate's meeting
 //! search, as Teams asks them.

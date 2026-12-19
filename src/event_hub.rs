@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! In-process hub for Trouter push events, so embedders (the desktop app)
 //! receive them as data instead of only seeing them printed.
 //!
@@ -34,6 +37,10 @@ pub enum EventKind {
     /// A presence push (`{"presence": [{mri, presence: {…}}]}`) for the
     /// people the socket follows (`api::presence::parse_push`).
     Presence,
+    /// Trouter says pushes may have been lost while the socket was away
+    /// (`trouter.message_loss`): `{"tags": [...]}`, the flows to read again
+    /// ("messaging", "" for presence, "tps", ...), each told once per loss.
+    MessageLoss,
 }
 
 /// One pushed event; `json` is the decoded event body.
@@ -41,6 +48,9 @@ pub enum EventKind {
 pub struct Event {
     pub kind: EventKind,
     pub json: String,
+    /// The sign-in session it was published in ([`crate::auth::session`]):
+    /// what it brings is kept only while that sign-in holds (TASK-0707).
+    pub session: u64,
 }
 
 /// Events buffered per slow subscriber before the oldest are dropped.
@@ -53,7 +63,11 @@ fn sender() -> &'static broadcast::Sender<Event> {
 
 /// Publish one event. Never blocks; with no subscribers it is dropped.
 pub fn publish(kind: EventKind, json: String) {
-    let _ = sender().send(Event { kind, json });
+    let _ = sender().send(Event {
+        kind,
+        json,
+        session: crate::auth::session(),
+    });
 }
 
 /// Receive every event published from now on.
@@ -152,6 +166,22 @@ impl ChatPush {
         unread_conversation_ids_in(&self.events, me)
     }
 
+    /// The new messages that leave a chat listed as empty (TASK-0707): a
+    /// member change or other `ThreadActivity/…`, or a call's
+    /// `Event/Call`, by conversation, with the pushed message.
+    pub fn quiet_messages(&self) -> Vec<(String, Value)> {
+        self.events
+            .iter()
+            .filter(|ev| ev.get("resourceType").and_then(|t| t.as_str()) == Some("NewMessage"))
+            .filter(|ev| {
+                ev.pointer("/resource/messagetype")
+                    .and_then(|t| t.as_str())
+                    .is_some_and(|t| t.starts_with("ThreadActivity/") || t == "Event/Call")
+            })
+            .filter_map(|ev| Some((event_conversation_id(ev)?, ev.get("resource")?.clone())))
+            .collect()
+    }
+
     /// [`notification_streams`].
     pub fn notification_streams(&self) -> Vec<String> {
         notification_streams_in(&self.events)
@@ -183,6 +213,200 @@ impl ChatPush {
     pub fn whole_messages(&self) -> Vec<WholeMessages> {
         whole_messages_in(&self.events)
     }
+
+    /// What the push says about each chat's messages, for an open chat to
+    /// apply in place as Teams does ([`ChatEvents`], TASK-0849).
+    pub fn chat_events(&self) -> Vec<ChatEvents> {
+        chat_events_in(&self.events)
+    }
+
+    /// [`list_changes`]: what each chat's events change of its row, but
+    /// for the message changes a client settles itself
+    /// ([`Self::message_changes`]).
+    pub fn list_changes(&self) -> Vec<(String, ListChange)> {
+        list_changes_in(&self.events)
+    }
+
+    /// The new messages this push carries whole for the chat list's rows
+    /// (TASK-0882): as [`Self::whole_messages`], files too (a row's preview
+    /// is made from the message alone, `row_preview`, as a list read makes
+    /// it from the chat's last message).
+    pub fn row_messages(&self) -> Vec<WholeMessages> {
+        whole_messages_by(&self.events, &ROW_MESSAGE_TYPES)
+    }
+
+    /// The edits, deletes and reactions this push carries of chat messages
+    /// (TASK-0882), each with the message as it is now: a client settles a
+    /// chat's row from them (a reaction, or a change to an older message
+    /// than the row's newest, changes nothing it shows; an edit of the
+    /// newest changes its preview) instead of reading the list.
+    /// [`Self::list_changes`] leaves them out.
+    pub fn message_changes(&self) -> Vec<MessageChange> {
+        self.events
+            .iter()
+            .filter(|ev| !is_control(ev))
+            .filter_map(|ev| {
+                let kind = message_change_kind(ev)?;
+                Some(MessageChange {
+                    conversation_id: event_conversation_id(ev)?,
+                    kind,
+                    message: ev.get("resource")?.clone(),
+                })
+            })
+            .collect()
+    }
+
+    /// The read horizon each conversation update in the push carries
+    /// (`properties.consumptionhorizon`, "{id};{time};{clientMessageId}"),
+    /// for telling a client's own read's echo from another client's change
+    /// (TASK-0849).
+    pub fn conversation_horizons(&self) -> Vec<(String, String)> {
+        self.events
+            .iter()
+            .filter(|ev| {
+                ev.get("resourceType")
+                    .and_then(Value::as_str)
+                    .is_some_and(|t| t.eq_ignore_ascii_case("ConversationUpdate"))
+            })
+            .filter_map(|ev| {
+                let id = event_conversation_id(ev)?;
+                let h = ev
+                    .pointer("/resource/properties/consumptionhorizon")
+                    .and_then(Value::as_str)?;
+                Some((id, h.to_string()))
+            })
+            .collect()
+    }
+}
+
+/// What a push changed of one conversation, as a client's chat list sees
+/// it (TASK-0849): the strongest of its events'.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ListChange {
+    /// Read horizons only: someone's read receipt
+    /// (`ThreadActivity/MemberConsumptionHorizonUpdate`). A row doesn't
+    /// show it.
+    Horizon,
+    /// Its conversation's properties (`ConversationUpdate`): your read
+    /// horizon (each read pushes one back), or a hide, a mute, Mark as
+    /// unread on another device. Only the client knows its own read's echo.
+    Conversation,
+    /// Thread facts a row shows: its topic, its members (`ThreadUpdate`,
+    /// `ThreadActivity/*`), or an edit or a delete (maybe of its newest
+    /// message).
+    Thread,
+    /// A new message: shown in the row at once. One carried whole is the
+    /// client's to apply ([`ChatPush::whole_messages`]); any other (a file,
+    /// a card, a call starting or ending) is read.
+    Message,
+}
+
+/// What a pushed change did to a chat message (TASK-0882).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MessageChangeKind {
+    /// Reacted to, or another property a row doesn't show changed.
+    Reaction,
+    Edit,
+    Delete,
+}
+
+/// A chat message's pushed edit, delete or reaction
+/// ([`ChatPush::message_changes`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MessageChange {
+    pub conversation_id: String,
+    pub kind: MessageChangeKind,
+    /// The message as it is now (the push's `resource`, as a conversation's
+    /// page lists it).
+    pub message: Value,
+}
+
+/// The message types whose changes [`ChatPush::message_changes`] carries:
+/// people's text, rich text and files. A card's, a call's or a system
+/// message's change may change what its row shows in other ways.
+const CHANGED_MESSAGE_TYPES: [&str; 4] = [
+    "Text",
+    "RichText",
+    "RichText/Html",
+    "RichText/Media_GenericFile",
+];
+
+/// Whether `ev` changes a chat message a client can settle its row from:
+/// an edit, a delete or a reaction (a `MessageUpdate`, or a `NewMessage`
+/// that edits or deletes, Skype's way) of a person's message, numbered,
+/// with its arrival time, in a chat.
+fn message_change_kind(ev: &Value) -> Option<MessageChangeKind> {
+    let kind = ev.get("resourceType").and_then(Value::as_str)?;
+    let r = ev.get("resource")?;
+    let text = |k: &str| r.get(k).and_then(Value::as_str);
+    let deleted = r.get("deletetime").is_some() || r.pointer("/properties/deletetime").is_some();
+    let edited = r.get("skypeeditedid").is_some() || r.pointer("/properties/edittime").is_some();
+    let update = kind.eq_ignore_ascii_case("MessageUpdate");
+    let numbered =
+        text("id").is_some_and(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()));
+    let ok = (update || (kind.eq_ignore_ascii_case("NewMessage") && (deleted || edited)))
+        && CHANGED_MESSAGE_TYPES.contains(&text("messagetype").unwrap_or_default())
+        && numbered
+        && text("originalarrivaltime").is_some_and(|t| !t.is_empty())
+        && text("conversationLink").is_none_or(|l| !l.contains(";messageid="))
+        && event_conversation_id(ev).is_some_and(|id| is_chat_conversation(&id));
+    ok.then_some(if deleted {
+        MessageChangeKind::Delete
+    } else if edited {
+        MessageChangeKind::Edit
+    } else {
+        MessageChangeKind::Reaction
+    })
+}
+
+/// [`ChatPush::list_changes`].
+fn list_changes_in(events: &[Value]) -> Vec<(String, ListChange)> {
+    let mut out: Vec<(String, ListChange)> = Vec::new();
+    for ev in events {
+        // (A message change a client settles itself: message_changes.)
+        if is_control(ev) || message_change_kind(ev).is_some() {
+            continue;
+        }
+        let Some(id) = event_conversation_id(ev) else {
+            continue;
+        };
+        let kind = ev
+            .get("resourceType")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let r = ev.get("resource");
+        let mtype = r
+            .and_then(|r| r.get("messagetype"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let changed = r.is_some_and(|r| {
+            r.get("skypeeditedid").is_some()
+                || r.get("deletetime").is_some()
+                || r.pointer("/properties/deletetime").is_some()
+                || r.pointer("/properties/edittime").is_some()
+        });
+        let change = if kind.eq_ignore_ascii_case("ConversationUpdate") {
+            ListChange::Conversation
+        } else if kind.eq_ignore_ascii_case("NewMessage") {
+            if mtype.eq_ignore_ascii_case("ThreadActivity/MemberConsumptionHorizonUpdate") {
+                ListChange::Horizon
+            } else if mtype.starts_with("ThreadActivity/") || changed {
+                ListChange::Thread
+            } else {
+                ListChange::Message
+            }
+        } else if kind.eq_ignore_ascii_case("MessageUpdate") {
+            ListChange::Thread
+        } else {
+            // ThreadUpdate and anything else: thread facts.
+            ListChange::Thread
+        };
+        match out.iter_mut().find(|(i, _)| *i == id) {
+            Some((_, c)) => *c = (*c).max(change),
+            None => out.push((id, change)),
+        }
+    }
+    out
 }
 
 /// The new messages a push carries whole for one chat
@@ -197,15 +421,203 @@ pub struct WholeMessages {
     pub complete: bool,
 }
 
+/// What a push says about one chat's messages (TASK-0849: Teams applies
+/// edits, deletes, reactions, files and read receipts from the push and
+/// reads nothing; OST read the open chat again for each, six requests a
+/// time). `messages` are new and changed messages carried whole (each the
+/// message as a page lists it: an edit's new content, a delete's empty one,
+/// a reaction's `properties.emotions`), in the push's order; `receipts` the
+/// read receipts. `unapplied` names what an open chat can't apply from the
+/// push (its page is read again): a system event, a call, a card, a
+/// message without its content.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ChatEvents {
+    pub conversation_id: String,
+    pub messages: Vec<Value>,
+    pub receipts: Vec<Receipt>,
+    pub unapplied: Vec<String>,
+    /// Something a page alone doesn't bring changed (the chat is read in
+    /// full): a pin (`ThreadActivity/PinnedItemsUpdate`, the thread's pins
+    /// are read with it), a thread update (its topic, members, pins), your
+    /// history removed (`properties.clearHistoryTime`).
+    pub full: bool,
+}
+
+/// A member's read receipt (`ThreadActivity/MemberConsumptionHorizonUpdate`,
+/// its content `{"user", "consumptionhorizon", "messageVisibilityTime"}`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Receipt {
+    pub user: String,
+    /// "{arrival ms};{time};{client message id}".
+    pub horizon: String,
+    /// None when the receipt doesn't say (Teams free's leave it out).
+    pub visibility_time: Option<u64>,
+}
+
+/// Message types an open chat applies from a push: text, rich text and a
+/// file (a page lists each the same way).
+const CARRIED_MESSAGE_TYPES: [&str; 4] = [
+    "Text",
+    "RichText",
+    "RichText/Html",
+    "RichText/Media_GenericFile",
+];
+
+/// A NewMessage or MessageUpdate carrying its message whole: a numbered id,
+/// a carried type, its sender and content. A delete carries no content
+/// (the chat service gives a deleted message with `deletetime` and none:
+/// TASK-0849's 2026-12-17 21:38 UTC re-measure read the page again for
+/// each of the sender's deletes); its id is what it says. Skype's edit form
+/// (a new message naming the old one, `skypeeditedid`) isn't carried.
+fn carried_message(ev: &Value) -> Option<&Value> {
+    let r = ev.get("resource")?;
+    let text = |k: &str| r.get(k).and_then(Value::as_str);
+    let numbered =
+        text("id").is_some_and(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()));
+    let deleted = r.get("deletetime").is_some() || r.pointer("/properties/deletetime").is_some();
+    // (Skype's edit form is a new message naming the one it edits; the
+    // service's update of a message may name it too: its deletes do,
+    // TASK-0849's 2026-12-18 23:55 UTC re-measure.)
+    let skype_edit = ev.get("resourceType").and_then(Value::as_str) == Some("NewMessage")
+        && r.get("skypeeditedid").is_some();
+    (CARRIED_MESSAGE_TYPES.contains(&text("messagetype").unwrap_or_default())
+        && numbered
+        && (deleted || text("from").is_some_and(|f| !f.is_empty()))
+        && (deleted || text("content").is_some())
+        && !skype_edit
+        && text("conversationLink").is_none_or(|l| !l.contains(";messageid=")))
+    .then_some(r)
+}
+
+/// A pushed message's field names (its resource's, and its properties'),
+/// whether its id is numbered: no values.
+fn shape_of(ev: &Value) -> String {
+    let names = |v: Option<&Value>| {
+        let mut k: Vec<&str> = v
+            .and_then(Value::as_object)
+            .map(|o| o.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        k.sort_unstable();
+        k.join(",")
+    };
+    let r = ev.get("resource");
+    let numbered = r
+        .and_then(|r| r.get("id"))
+        .and_then(Value::as_str)
+        .is_some_and(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()));
+    format!(
+        "numbered id {numbered}; keys {}; properties {}",
+        names(r),
+        names(r.and_then(|r| r.get("properties")))
+    )
+}
+
+/// A read receipt's member, horizon and visibility time.
+fn receipt_of(ev: &Value) -> Option<Receipt> {
+    let content = ev.pointer("/resource/content")?.as_str()?;
+    let v: Value = serde_json::from_str(content).ok()?;
+    let user = v.get("user")?.as_str()?.to_ascii_lowercase();
+    let horizon = v.get("consumptionhorizon")?.as_str()?.to_string();
+    let visibility_time = v.get("messageVisibilityTime").and_then(|t| {
+        t.as_u64()
+            .or_else(|| t.as_str().and_then(|s| s.parse().ok()))
+    });
+    (!user.is_empty() && !horizon.is_empty()).then_some(Receipt {
+        user,
+        horizon,
+        visibility_time,
+    })
+}
+
+/// [`ChatPush::chat_events`]: one entry per chat the push names. A
+/// conversation update (a read horizon, a hide, a mute) changes nothing
+/// shown; one removing your history, a thread update and a pin read the
+/// chat in full (`full`).
+fn chat_events_in(events: &[Value]) -> Vec<ChatEvents> {
+    let mut out: Vec<ChatEvents> = Vec::new();
+    for ev in events {
+        if is_control(ev) {
+            continue;
+        }
+        let Some(id) = event_conversation_id(ev).filter(|i| is_chat_conversation(i)) else {
+            continue;
+        };
+        let i = match out.iter().position(|c| c.conversation_id == id) {
+            Some(i) => i,
+            None => {
+                out.push(ChatEvents {
+                    conversation_id: id,
+                    ..Default::default()
+                });
+                out.len() - 1
+            }
+        };
+        let kind = ev
+            .get("resourceType")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let mtype = ev
+            .pointer("/resource/messagetype")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        // (Your read horizon, a hide, a mute: nothing shown changes.)
+        if kind.eq_ignore_ascii_case("ConversationUpdate") {
+            if ev
+                .pointer("/resource/properties/clearHistoryTime")
+                .is_some()
+            {
+                out[i].full = true;
+            }
+            continue;
+        }
+        if kind.eq_ignore_ascii_case("ThreadUpdate")
+            || mtype.eq_ignore_ascii_case("ThreadActivity/PinnedItemsUpdate")
+        {
+            out[i].full = true;
+            continue;
+        }
+        let message =
+            kind.eq_ignore_ascii_case("NewMessage") || kind.eq_ignore_ascii_case("MessageUpdate");
+        if message && mtype.eq_ignore_ascii_case("ThreadActivity/MemberConsumptionHorizonUpdate") {
+            match receipt_of(ev) {
+                Some(r) => out[i].receipts.push(r),
+                None => out[i]
+                    .unapplied
+                    .push(format!("{kind} {mtype} (no receipt)")),
+            }
+        } else if let Some(r) = carried_message(ev).filter(|_| message) {
+            out[i].messages.push(r.clone());
+        } else if message && CARRIED_MESSAGE_TYPES.contains(&mtype) {
+            // (What it carries, by name only: the run's log tells why a
+            // message of a carried type wasn't applied in place.)
+            out[i]
+                .unapplied
+                .push(format!("{kind} {mtype} ({})", shape_of(ev)));
+        } else {
+            out[i].unapplied.push(format!("{kind} {mtype}"));
+        }
+    }
+    out
+}
+
 /// Message types shown from a push without a fetch: a person's (or bot's)
 /// text and rich text. Cards, media, calls and system events have parts a
 /// page adds (names, recaps, linked calls), so they're fetched.
 const WHOLE_MESSAGE_TYPES: [&str; 3] = ["Text", "RichText", "RichText/Html"];
 
+/// The message types a chat list row is brought up to date from: as
+/// [`WHOLE_MESSAGE_TYPES`], and files (TASK-0882).
+const ROW_MESSAGE_TYPES: [&str; 4] = [
+    "Text",
+    "RichText",
+    "RichText/Html",
+    "RichText/Media_GenericFile",
+];
+
 /// Whether an event is a new message a client can show as it came: a
 /// NewMessage of a [`WHOLE_MESSAGE_TYPES`] type in a chat, not an edit or
 /// a delete, with its id, sender, time and content.
-fn is_whole_new_message(ev: &Value) -> bool {
+fn is_whole_new_message(ev: &Value, types: &[&str]) -> bool {
     if ev.get("resourceType").and_then(Value::as_str) != Some("NewMessage") {
         return false;
     }
@@ -223,7 +635,7 @@ fn is_whole_new_message(ev: &Value) -> bool {
     // The chat service numbers messages by arrival; a page orders by it.
     let numbered =
         text("id").is_some_and(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()));
-    WHOLE_MESSAGE_TYPES.contains(&kind)
+    types.contains(&kind)
         && !changed
         && numbered
         && has("from")
@@ -243,6 +655,11 @@ fn is_chat_conversation(id: &str) -> bool {
 
 /// [`ChatPush::whole_messages`].
 fn whole_messages_in(events: &[Value]) -> Vec<WholeMessages> {
+    whole_messages_by(events, &WHOLE_MESSAGE_TYPES)
+}
+
+/// The new messages of these types carried whole, by conversation.
+fn whole_messages_by(events: &[Value], types: &[&str]) -> Vec<WholeMessages> {
     let mut out: Vec<WholeMessages> = Vec::new();
     for ev in events {
         if is_control(ev) {
@@ -251,7 +668,7 @@ fn whole_messages_in(events: &[Value]) -> Vec<WholeMessages> {
         let Some(id) = event_conversation_id(ev) else {
             continue;
         };
-        let whole = is_chat_conversation(&id) && is_whole_new_message(ev);
+        let whole = is_chat_conversation(&id) && is_whole_new_message(ev, types);
         let i = match out.iter().position(|w| w.conversation_id == id) {
             Some(i) => i,
             None => {
@@ -574,6 +991,7 @@ fn typing_events_in(events: &[Value]) -> Vec<Typing> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
 
     #[test]
@@ -984,5 +1402,226 @@ mod tests {
         assert!(
             conversation_ids(r#"{"resourceType":"UserPresence","resource":{"id":"x"}}"#).is_empty()
         );
+    }
+
+    /// TASK-0849: what an open chat applies from a push in place (Teams
+    /// reads nothing for these) and what makes it read its page again.
+    #[test]
+    fn a_push_says_what_an_open_chat_applies_in_place() {
+        let link = "https://x/v1/users/ME/conversations/19:o_p@unq.gbl.spaces";
+        let msg = |kind: &str, id: &str, extra: &str| {
+            format!(
+                r#"{{"resourceType":"{kind}","resource":{{"id":"{id}","messagetype":"RichText/Html","from":"https://x/v1/users/ME/contacts/8:orgid:o","content":"<p>x</p>","conversationLink":"{link}","originalarrivaltime":"2026-12-17T15:00:00.000Z"{extra}}}}}"#
+            )
+        };
+        let edit = msg(
+            "MessageUpdate",
+            "101",
+            r#","properties":{"edittime":"1797520000000"}"#,
+        );
+        // (A delete as the chat service gives it: no content, and naming
+        // the message it deletes, skypeeditedid.)
+        let delete = msg(
+            "MessageUpdate",
+            "102",
+            r#","skypeeditedid":"c102","properties":{"deletetime":"1797520000001"}"#,
+        )
+        .replace(r#""content":"<p>x</p>","#, "");
+        assert!(!delete.contains("content"));
+        let reaction = msg(
+            "MessageUpdate",
+            "103",
+            r#","properties":{"emotions":[{"key":"like","users":[{"mri":"8:orgid:p","time":1}]}]}"#,
+        );
+        let new = msg("NewMessage", "104", "");
+        let file =
+            msg("NewMessage", "105", "").replace("RichText/Html", "RichText/Media_GenericFile");
+        let receipt = format!(
+            r#"{{"resourceType":"NewMessage","resource":{{"messagetype":"ThreadActivity/MemberConsumptionHorizonUpdate","conversationLink":"{link}","content":"{{\"user\":\"8:orgid:P\",\"consumptionhorizon\":\"104;1797520000002;c104\",\"messageVisibilityTime\":1700000000000,\"version\":5}}"}}}}"#
+        );
+        let echo = r#"{"resourceType":"ConversationUpdate","resource":{"id":"19:o_p@unq.gbl.spaces","properties":{"consumptionhorizon":"104;2;c104"}}}"#;
+        let typing = format!(
+            r#"{{"resourceType":"NewMessage","resource":{{"messagetype":"Control/Typing","conversationLink":"{link}"}}}}"#
+        );
+        let push = format!(
+            r#"{{"eventMessages":[{edit},{delete},{reaction},{new},{file},{receipt},{echo},{typing}]}}"#
+        );
+        let events = ChatPush::parse(&push).chat_events();
+        assert_eq!(events.len(), 1);
+        let e = &events[0];
+        assert_eq!(e.conversation_id, "19:o_p@unq.gbl.spaces");
+        assert!(e.unapplied.is_empty(), "{:?}", e.unapplied);
+        let ids: Vec<&str> = e
+            .messages
+            .iter()
+            .map(|m| m["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["101", "102", "103", "104", "105"]);
+        assert_eq!(
+            e.receipts,
+            [Receipt {
+                user: "8:orgid:p".into(),
+                horizon: "104;1797520000002;c104".into(),
+                visibility_time: Some(1700000000000)
+            }]
+        );
+        // An echo alone (your own read pushed back) or a thread's update:
+        // nothing to apply, nothing to read.
+        let alone = ChatPush::parse(echo).chat_events();
+        assert!(
+            alone[0].messages.is_empty()
+                && alone[0].receipts.is_empty()
+                && alone[0].unapplied.is_empty()
+        );
+        // What an open chat can't apply: a call, Skype's edit form, a
+        // message without its content, a receipt without its horizon.
+        let call = msg("NewMessage", "106", "").replace("RichText/Html", "Event/Call");
+        let skype_edit = msg("NewMessage", "107", r#","skypeeditedid":"c101""#);
+        let bare = r#"{"resourceType":"MessageUpdate","resource":{"id":"108","messagetype":"RichText/Html","conversationLink":"https://x/v1/users/ME/conversations/19:o_p@unq.gbl.spaces"}}"#;
+        let no_horizon = format!(
+            r#"{{"resourceType":"NewMessage","resource":{{"messagetype":"ThreadActivity/MemberConsumptionHorizonUpdate","conversationLink":"{link}","content":"{{}}"}}}}"#
+        );
+        for (what, ev) in [
+            ("a call", call),
+            ("Skype's edit", skype_edit),
+            ("no content", bare.to_string()),
+            ("no horizon", no_horizon),
+        ] {
+            let e = ChatPush::parse(&ev).chat_events();
+            assert_eq!(e[0].unapplied.len(), 1, "{what}");
+            assert!(
+                e[0].messages.is_empty() && e[0].receipts.is_empty(),
+                "{what}"
+            );
+        }
+        // (A message of a carried type says what it carries, by name.)
+        assert_eq!(
+            ChatPush::parse(bare).chat_events()[0].unapplied,
+            [
+                "MessageUpdate RichText/Html (numbered id true; keys conversationLink,id,messagetype; properties )"
+            ]
+        );
+        // What a page alone doesn't bring: read in full (Codex on #726).
+        let pin = format!(
+            r#"{{"resourceType":"NewMessage","resource":{{"messagetype":"ThreadActivity/PinnedItemsUpdate","conversationLink":"{link}","content":"<p/>"}}}}"#
+        );
+        let thread = r#"{"resourceType":"ThreadUpdate","resourceLink":"https://x/v1/threads/19:o_p@unq.gbl.spaces","resource":{}}"#;
+        let cleared = r#"{"resourceType":"ConversationUpdate","resource":{"id":"19:o_p@unq.gbl.spaces","properties":{"clearHistoryTime":"1797520000000"}}}"#;
+        for (what, ev) in [
+            ("a pin", pin),
+            ("a thread update", thread.to_string()),
+            ("history removed", cleared.to_string()),
+        ] {
+            let e = ChatPush::parse(&ev).chat_events();
+            assert!(e[0].full, "{what}");
+        }
+        assert!(!ChatPush::parse(echo).chat_events()[0].full);
+        // Channels and streams aren't chats.
+        let channel =
+            msg("MessageUpdate", "109", "").replace("19:o_p@unq.gbl.spaces", "19:c@thread.tacv2");
+        assert!(ChatPush::parse(&channel).chat_events().is_empty());
+    }
+
+    /// TASK-0849: what a push changed of each conversation, for whether a
+    /// client's chat list needs a read.
+    #[test]
+    fn a_push_says_what_it_changed_of_each_conversation() {
+        let changes = |json: &str| ChatPush::parse(json).list_changes();
+        let receipt = r#"{"resourceType":"NewMessage","resource":{"messagetype":"ThreadActivity/MemberConsumptionHorizonUpdate","conversationLink":"https://x/v1/users/ME/conversations/19:g@thread.v2"}}"#;
+        assert_eq!(
+            changes(receipt),
+            vec![("19:g@thread.v2".to_string(), ListChange::Horizon)]
+        );
+        let echo = r#"{"resourceType":"ConversationUpdate","resource":{"id":"19:a_b@unq.gbl.spaces","properties":{"consumptionhorizon":"1;2;3"}}}"#;
+        assert_eq!(
+            changes(echo),
+            vec![(
+                "19:a_b@unq.gbl.spaces".to_string(),
+                ListChange::Conversation
+            )]
+        );
+        let topic = r#"{"resourceType":"ThreadUpdate","resourceLink":"https://x/v1/threads/19:g@thread.v2","resource":{}}"#;
+        assert_eq!(
+            changes(topic),
+            vec![("19:g@thread.v2".to_string(), ListChange::Thread)]
+        );
+        let edit = r#"{"resourceType":"NewMessage","resource":{"messagetype":"RichText/Html","skypeeditedid":"9","conversationLink":"https://x/v1/users/ME/conversations/19:g@thread.v2"}}"#;
+        assert_eq!(
+            changes(edit),
+            vec![("19:g@thread.v2".to_string(), ListChange::Thread)]
+        );
+        let file = r#"{"resourceType":"NewMessage","resource":{"messagetype":"RichText/Media_GenericFile","conversationLink":"https://x/v1/users/ME/conversations/19:g@thread.v2"}}"#;
+        assert_eq!(
+            changes(file),
+            vec![("19:g@thread.v2".to_string(), ListChange::Message)]
+        );
+        // Typing says nothing; the strongest change of a conversation wins.
+        let mixed = r#"{"eventMessages":[
+            {"resourceType":"NewMessage","resource":{"messagetype":"Control/Typing","conversationLink":"https://x/v1/users/ME/conversations/19:t@thread.v2"}},
+            {"resourceType":"NewMessage","resource":{"messagetype":"ThreadActivity/MemberConsumptionHorizonUpdate","conversationLink":"https://x/v1/users/ME/conversations/19:g@thread.v2"}},
+            {"resourceType":"ThreadUpdate","resourceLink":"https://x/v1/threads/19:g@thread.v2","resource":{}}]}"#;
+        assert_eq!(
+            changes(mixed),
+            vec![("19:g@thread.v2".to_string(), ListChange::Thread)]
+        );
+    }
+
+    /// TASK-0882: a person's message edited, deleted or reacted to is a
+    /// change a client settles its row from (message_changes), not one the
+    /// list is read for; a file message updates a row (row_messages) as a
+    /// text one does, though the open chat still reads it.
+    #[test]
+    fn edits_deletes_reactions_and_files_are_settled_from_the_push() {
+        let update = |props: &str, mtype: &str| {
+            format!(
+                r#"{{"resourceType":"MessageUpdate","resource":{{"id":"1797000000001","messagetype":"{mtype}","content":"<p>c</p>","from":"https://x/v1/users/ME/contacts/8:orgid:b","originalarrivaltime":"2026-12-17T19:08:35.000Z","conversationLink":"https://x/v1/users/ME/conversations/19:a_b@unq.gbl.spaces","properties":{props}}}}}"#
+            )
+        };
+        let kinds = |json: &str| -> Vec<(String, MessageChangeKind)> {
+            ChatPush::parse(json)
+                .message_changes()
+                .into_iter()
+                .map(|c| (c.conversation_id, c.kind))
+                .collect()
+        };
+        let chat = "19:a_b@unq.gbl.spaces".to_string();
+        let edit = update(r#"{"edittime":"1797000000100"}"#, "RichText/Html");
+        let delete = update(r#"{"deletetime":"1797000000200"}"#, "RichText/Html");
+        let react = update(
+            r#"{"emotions":[{"key":"like","users":[{"mri":"8:orgid:b","time":1}]}]}"#,
+            "RichText/Html",
+        );
+        assert_eq!(kinds(&edit), vec![(chat.clone(), MessageChangeKind::Edit)]);
+        assert_eq!(
+            kinds(&delete),
+            vec![(chat.clone(), MessageChangeKind::Delete)]
+        );
+        assert_eq!(
+            kinds(&react),
+            vec![(chat.clone(), MessageChangeKind::Reaction)]
+        );
+        for json in [&edit, &delete, &react] {
+            assert!(ChatPush::parse(json).list_changes().is_empty(), "{json}");
+        }
+        let c = &ChatPush::parse(&edit).message_changes()[0];
+        assert_eq!(c.message["content"], "<p>c</p>");
+        // A card's change, or one without its arrival time, is read as
+        // before (a thread change).
+        let card = update(r#"{"edittime":"1"}"#, "RichText/Media_Card");
+        assert!(kinds(&card).is_empty());
+        assert_eq!(
+            ChatPush::parse(&card).list_changes(),
+            vec![(chat.clone(), ListChange::Thread)]
+        );
+        let timeless = edit.replace(r#""originalarrivaltime":"2026-12-17T19:08:35.000Z","#, "");
+        assert!(kinds(&timeless).is_empty());
+        // A new file message: a row's, not the open chat's whole message.
+        let file = r#"{"resourceType":"NewMessage","resource":{"id":"1797000000002","messagetype":"RichText/Media_GenericFile","content":"<p>f</p>","from":"https://x/v1/users/ME/contacts/8:orgid:b","originalarrivaltime":"2026-12-17T19:08:52.000Z","conversationLink":"https://x/v1/users/ME/conversations/19:a_b@unq.gbl.spaces","properties":{"files":"[]"}}}"#;
+        let push = ChatPush::parse(file);
+        let rows = push.row_messages();
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].complete && rows[0].messages.len() == 1);
+        assert!(push.whole_messages().iter().all(|w| w.messages.is_empty()));
+        assert_eq!(push.list_changes(), vec![(chat, ListChange::Message)]);
     }
 }

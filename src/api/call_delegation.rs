@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Settings ▸ Calls for Teams Phone users, beyond forwarding (Teams 26304,
 //! captured on winpc 2026-11-21):
 //!
@@ -293,6 +296,7 @@ pub fn wants_bookings(policy: &Value, settings: &Value, on: bool) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

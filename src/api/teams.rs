@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Microsoft Graph API: joined teams and channels
 
 use anyhow::{Context, Result};
@@ -421,8 +424,92 @@ pub fn list_teams_from(v: &serde_json::Value) -> Vec<ListTeam> {
         .collect()
 }
 
+/// A channel as the teams list last read it: its team's name, its own, and
+/// whether it's private (Teams' channelType 1).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ListedChannel {
+    pub team: String,
+    pub channel: String,
+    pub private: bool,
+}
+
+/// The channels the teams list last read, by channel thread. Activity names
+/// a channel's place from it, as Teams does from its own store, rather than
+/// reading the thread (TASK-0728); a private channel's item words it as one
+/// (TASK-0635).
+static LISTED_CHANNELS: std::sync::RwLock<
+    Option<std::collections::HashMap<String, ListedChannel>>,
+> = std::sync::RwLock::new(None);
+
+/// A channel as the teams list last read it.
+pub fn listed_channel(thread_id: &str) -> Option<ListedChannel> {
+    LISTED_CHANNELS
+        .read()
+        .ok()?
+        .as_ref()?
+        .get(thread_id)
+        .cloned()
+}
+
+/// Remember the channels of a teams list.
+pub fn remember_listed_channels(teams: &[ListTeam]) {
+    if let Ok(mut m) = LISTED_CHANNELS.write() {
+        let m = m.get_or_insert_with(Default::default);
+        for t in teams {
+            for c in &t.channels {
+                m.insert(
+                    c.id.clone(),
+                    ListedChannel {
+                        team: t.name.clone(),
+                        channel: c.name.clone(),
+                        private: c.channel_type == 1,
+                    },
+                );
+            }
+        }
+    }
+}
+
+/// Teams list reads under way, and their ends.
+static TEAMS_LISTING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static TEAMS_LISTED_NOW: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// A teams list read under way (until dropped).
+struct Listing;
+
+impl Listing {
+    fn start() -> Self {
+        TEAMS_LISTING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Listing
+    }
+}
+
+impl Drop for Listing {
+    fn drop(&mut self) {
+        TEAMS_LISTING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        TEAMS_LISTED_NOW.notify_waiters();
+    }
+}
+
+/// While a teams list is being read, wait for it (at most `max`): the
+/// start reads it alongside Activity, which names its channels' items from
+/// it rather than reading each channel's thread (TASK-0873).
+pub async fn teams_list_read(max: std::time::Duration) {
+    use std::sync::atomic::Ordering;
+    let end = tokio::time::Instant::now() + max;
+    while TEAMS_LISTING.load(Ordering::SeqCst) > 0 {
+        let ended = TEAMS_LISTED_NOW.notified();
+        if TEAMS_LISTING.load(Ordering::SeqCst) == 0
+            || tokio::time::timeout_at(end, ended).await.is_err()
+        {
+            break;
+        }
+    }
+}
+
 /// Your teams and their channels as Teams' chat list has them.
 pub async fn list_teams_csa(client: &TeamsClient) -> Result<Vec<ListTeam>> {
+    let _listing = Listing::start();
     let token =
         crate::auth::oauth::access_token_for("https://chatsvcagg.teams.microsoft.com/.default")
             .await?;
@@ -440,6 +527,7 @@ pub async fn list_teams_csa(client: &TeamsClient) -> Result<Vec<ListTeam>> {
         .json()
         .await?;
     let mut teams = list_teams_from(&v);
+    remember_listed_channels(&teams);
     // Teams' order: the order you set (the teamsOrder preference), the rest
     // as the service lists them (a stable sort, as Teams' sortBy).
     let order = teams_order(client, &token, &csa).await.unwrap_or_default();
@@ -523,14 +611,12 @@ async fn teams_order(
     // Teams keeps it among your user properties (where it writes it, and
     // reads it back as a user preference); the discover preferences are
     // the older copy.
-    let url = format!("{}/v1/users/ME/properties", client.chat_service_url());
-    if let Ok(r) = client.chat_get(&url).await {
-        let props: serde_json::Value = r.json().await.unwrap_or_default();
-        if props.get("teamsOrder").is_some() {
-            return Ok(teams_order_from(
-                &serde_json::json!({ "teamsOrder": props["teamsOrder"] }),
-            ));
-        }
+    if let Ok(props) = super::user_props::user_properties(client).await
+        && props.get("teamsOrder").is_some()
+    {
+        return Ok(teams_order_from(
+            &serde_json::json!({ "teamsOrder": props["teamsOrder"] }),
+        ));
     }
     let v: serde_json::Value = client
         .http()
@@ -586,6 +672,7 @@ pub fn is_my_tag(id: &str) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) fn note_tags_for_test(tags: &[TeamTag]) {
     note_tags(tags)
 }
@@ -1121,6 +1208,7 @@ pub async fn tag_people(client: &TeamsClient, mris: &[String]) -> Vec<TagPerson>
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tag_tests {
     use super::*;
 
@@ -1183,6 +1271,7 @@ mod tag_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod list_tests {
     use super::*;
 

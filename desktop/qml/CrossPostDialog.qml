@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
@@ -18,6 +21,8 @@ import QtQuick.Controls.Basic
 // Standard channels only (Teams posts to those).
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true; focus: true
     closePolicy: Popup.CloseOnEscape
@@ -26,7 +31,7 @@ Popup {
     y: Math.round(Math.max(8, (parent.height - height) / 2))
     width: 600; height: 621.3
     padding: 0
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     /// The post's channel, and the other channels chosen.
     property string source: ""
     property var selected: []
@@ -69,36 +74,36 @@ Popup {
                 Text {
                     x: 30.7; y: 28.7; width: 538.7
                     text: qsTr("Choose channels")
-                    font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
+                    font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
                     lineHeight: 28; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    color: root.th.text
                     Accessible.role: Accessible.Heading
                 }
                 Text {
                     x: 30.7; y: 64.7; width: 538.7
                     wrapMode: Text.Wrap
                     text: qsTr("Pick the channels where you want this message posted. Replies to the original post won't be included.")
-                    font.family: theme.font; font.pixelSize: 14
+                    font.family: root.th.font; font.pixelSize: 14
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    color: root.th.text
                 }
                 Item {
                     x: 30.7; y: 126.7; width: 538.7; height: 31.3
                     TextInput {
                         id: search
                         x: 12; width: 506.7 - 14; anchors.verticalCenter: parent.verticalCenter
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.text; clip: true
+                        font.family: root.th.font; font.pixelSize: 14
+                        color: root.th.text; clip: true
                         selectByMouse: true
-                        Text { visible: !search.text && !search.preeditText; text: qsTr("Search"); font: search.font; color: theme.textSecondary }
+                        Text { visible: !search.text && !search.preeditText; text: qsTr("Search"); font: search.font; color: root.th.textSecondary }
                         Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("Search")
                     }
-                    FluentIcon { x: 508.6; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "search-20"; color: theme.textSecondary }
+                    FluentIcon { x: 508.6; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "search-20"; color: root.th.textSecondary }
                     Rectangle {
                         anchors.bottom: parent.bottom; width: parent.width
                         height: search.activeFocus ? 2 : 0.67
-                        color: search.activeFocus ? theme.brand : theme.textSecondary
+                        color: search.activeFocus ? root.th.brand : root.th.textSecondary
                     }
                 }
                 ListView {
@@ -118,7 +123,7 @@ Popup {
                         width: list.width; height: isTeam ? 40 : 32
                         Rectangle {
                             anchors.fill: parent
-                            color: rowHover.hovered && !row.own ? theme.rowHover : "transparent"
+                            color: rowHover.hovered && !row.own ? root.th.rowHover : "transparent"
                         }
                         Avatar {
                             visible: row.isTeam
@@ -134,28 +139,28 @@ Popup {
                             elide: Text.ElideRight
                             textFormat: Text.PlainText
                             text: row.isTeam ? row.modelData.team.name : root.channelName(row.modelData.channel) + (row.own ? " " + qsTr("(Source)") : "")
-                            font.family: theme.font; font.pixelSize: 14
+                            font.family: root.th.font; font.pixelSize: 14
                             lineHeight: 20; lineHeightMode: Text.FixedHeight
-                            color: row.own ? theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : row.isTeam ? theme.textStrong : theme.text
+                            color: row.own ? root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : row.isTeam ? root.th.textStrong : root.th.text
                         }
                         FluentIcon {
                             visible: row.isTeam
                             x: label.x + label.width; anchors.verticalCenter: parent.verticalCenter; size: 20
                             name: root.open_[row.modelData.team.id] ? "chevron-up-20" : "chevron-down-20"
-                            color: theme.textStrong
+                            color: root.th.textStrong
                         }
                         Rectangle {
                             id: box
                             visible: !row.isTeam
                             x: label.x + label.width + 12; anchors.verticalCenter: parent.verticalCenter
                             width: 16; height: 16; radius: 2
-                            color: row.own ? "transparent" : row.ticked ? theme.brandFill : "transparent"
+                            color: row.own ? "transparent" : row.ticked ? root.th.brandFill : "transparent"
                             border.width: 0.67
-                            border.color: row.own ? theme.pick("#E0E0E0", "#3D3D3D", "#3FF23F") : row.ticked ? theme.brandFill : theme.textStrong
+                            border.color: row.own ? root.th.pick("#E0E0E0", "#3D3D3D", "#3FF23F") : row.ticked ? root.th.brandFill : root.th.textStrong
                             FluentIcon {
                                 visible: row.ticked
                                 anchors.centerIn: parent; size: 12; name: "checkmark-12"
-                                color: row.own ? theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : theme.onFill(box, "white")
+                                color: row.own ? root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : root.th.onFill(box, "white")
                             }
                         }
                         HoverHandler { id: rowHover; cursorShape: row.own ? Qt.ArrowCursor : Qt.PointingHandCursor }
@@ -175,16 +180,16 @@ Popup {
                     // (The post's own channel counts.)
                     textFormat: Text.PlainText
                     text: root.selected.length + 1 === 1 ? qsTr("1 channel selected") : qsTr("%1 channels selected").arg(root.selected.length + 1)
-                    font.family: theme.font; font.pixelSize: 14
+                    font.family: root.th.font; font.pixelSize: 14
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    color: root.th.text
                 }
                 Rectangle {
                     id: cancelBtn
                     x: 367.3; y: 552.7; width: 96; height: 32; radius: 4
-                    color: cancelHover.hovered ? theme.hover : theme.surface
-                    border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                    Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(cancelBtn, theme.text) }
+                    color: cancelHover.hovered ? root.th.hover : root.th.surface
+                    border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+                    Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(cancelBtn, root.th.text) }
                     HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.close() }
                     Accessible.role: Accessible.Button
@@ -193,8 +198,8 @@ Popup {
                 Rectangle {
                     id: updateBtn
                     x: 473.3; y: 552.7; width: 96; height: 32; radius: 4
-                    color: !root.changed ? theme.pick("#F0F0F0", "#141414", "#000000") : updateHover.hovered ? theme.brandHover : theme.brandFill
-                    Text { anchors.centerIn: parent; text: qsTr("Update"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.changed ? theme.onFill(updateBtn, "white") : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
+                    color: !root.changed ? root.th.pick("#F0F0F0", "#141414", "#000000") : updateHover.hovered ? root.th.brandHover : root.th.brandFill
+                    Text { anchors.centerIn: parent; text: qsTr("Update"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.changed ? root.th.onFill(updateBtn, "white") : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
                     HoverHandler { id: updateHover; enabled: root.changed; cursorShape: Qt.PointingHandCursor }
                     TapHandler { enabled: root.changed; onTapped: { root.updated(root.selected.slice()); root.close() } }
                     Accessible.role: Accessible.Button

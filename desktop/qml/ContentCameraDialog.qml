@@ -1,3 +1,7 @@
+pragma ComponentBehavior: Bound
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls
 import com.ost.desktop
@@ -36,12 +40,14 @@ import com.ost.desktop
 // and shares the processed camera on the screen-sharing line.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
 
     /// "whiteboard", "document" or "video" (the tray's pick).
@@ -271,15 +277,15 @@ Popup {
         property bool usable: true
         signal clicked()
         width: Math.max(96, dbText.implicitWidth + 24); height: 32; radius: 4
-        color: !usable ? theme.bgDisabled : dbTap.pressed ? theme.pick("#444791", "#444791", "#1AEBFF") : dbHover.hovered ? theme.brandHover : theme.brandFill
-        border.color: usable ? "transparent" : theme.hc("#E0E0E0", theme.hcDisabled); border.width: 1
+        color: !usable ? root.th.bgDisabled : dbTap.pressed ? root.th.brandPressed : dbHover.hovered ? root.th.brandHover : root.th.brandFill
+        border.color: usable ? "transparent" : root.th.hc("#E0E0E0", root.th.hcDisabled); border.width: 1
         Text {
             id: dbText
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: db.label
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: !db.usable ? theme.disabled : theme.onFill(db, theme.textOnBrand)
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: !db.usable ? root.th.disabled : root.th.onFill(db, root.th.textOnBrand)
         }
         HoverHandler { id: dbHover; enabled: db.usable; cursorShape: Qt.PointingHandCursor }
         TapHandler { id: dbTap; enabled: db.usable; onTapped: db.clicked() }
@@ -301,11 +307,11 @@ Popup {
             text: tb.tipText
             width: Math.min(implicitWidth, 240 - 22)
             wrapMode: Text.Wrap
-            font.family: theme.font; font.pixelSize: 12
+            font.family: root.th.font; font.pixelSize: 12
             lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
         }
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
     }
     // A content-camera tool: transparent, 32 px, a 16 px glyph.
     component Tool: Rectangle {
@@ -315,11 +321,11 @@ Popup {
         property bool usable: true
         signal clicked()
         width: 32; height: 32; radius: 4
-        color: theme.hc("transparent", tlHover.hovered && tl.usable ? theme.hcHighlight : "transparent")
+        color: root.th.hc("transparent", tlHover.hovered && tl.usable ? root.th.hcHighlight : "transparent")
         FluentIcon {
             anchors.centerIn: parent
             name: tl.icon; size: 16
-            color: !tl.usable ? theme.disabled : theme.onFill(tl, tlHover.hovered ? theme.brand : theme.textStrong)
+            color: !tl.usable ? root.th.disabled : root.th.onFill(tl, tlHover.hovered ? root.th.brand : root.th.textStrong)
         }
         HoverHandler { id: tlHover; cursorShape: tl.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: tl.usable; onTapped: tl.clicked() }
@@ -339,17 +345,17 @@ Popup {
         property string accessibleName
         signal picked(string code)
         height: 32; radius: 4
-        color: theme.surface
-        border.color: !usable ? theme.hc("#E0E0E0", theme.hcDisabled) : theme.transparentStroke; border.width: 1
+        color: root.th.surface
+        border.color: !usable ? root.th.hc("#E0E0E0", root.th.hcDisabled) : root.th.transparentStroke; border.width: 1
         Text {
             x: 11; anchors.verticalCenter: parent.verticalCenter
             width: parent.width - 44; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: fd.label || fd.placeholder
-            font.family: theme.font; font.pixelSize: 14
-            color: !fd.usable ? theme.disabled : fd.label ? theme.text : theme.textSecondary
+            font.family: root.th.font; font.pixelSize: 14
+            color: !fd.usable ? root.th.disabled : fd.label ? root.th.text : root.th.textSecondary
         }
-        FluentIcon { x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: fd.usable ? theme.textStrong : theme.disabled }
+        FluentIcon { x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: fd.usable ? root.th.textStrong : root.th.disabled }
         HoverHandler { cursorShape: fd.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: fd.usable; onTapped: fdList.visible ? fdList.close() : fdList.open() }
         Accessible.role: Accessible.ComboBox
@@ -360,7 +366,7 @@ Popup {
             padding: 4
             width: Math.max(fd.width, 160)
             height: fdCol.implicitHeight + 8
-            background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+            background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
             onAboutToShow: {
                 const p = fd.mapToItem(Overlay.overlay, 0, 0)
                 x = p.x
@@ -376,14 +382,14 @@ Popup {
                         id: fo
                         required property var modelData
                         width: fdCol.width; height: 32; radius: 4
-                        color: foh.hovered ? theme.menuHover : "transparent"
+                        color: foh.hovered ? root.th.menuHover : "transparent"
                         Text {
                             x: 8; anchors.verticalCenter: parent.verticalCenter
                             width: parent.width - 16; elide: Text.ElideRight
                             textFormat: Text.PlainText
                             text: fo.modelData[1]
-                            font.family: theme.font; font.pixelSize: 14
-                            color: theme.onFill(fo, theme.text)
+                            font.family: root.th.font; font.pixelSize: 14
+                            color: root.th.onFill(fo, root.th.text)
                         }
                         HoverHandler { id: foh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { fdList.close(); fd.picked(fo.modelData[0]) } }
@@ -406,16 +412,16 @@ Popup {
             width: parent.width - 40; height: 28
             verticalAlignment: Text.AlignVCenter
             text: qsTr("Content from camera")
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
+            color: root.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
         Rectangle {
             id: closeBtn
             x: parent.width - 32; y: 0; width: 32; height: 32; radius: 4
-            color: closeHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20-filled"; size: 20; color: theme.onFill(closeBtn, theme.textStrong) }
+            color: closeHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20-filled"; size: 20; color: root.th.onFill(closeBtn, root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.close() }
             Accessible.role: Accessible.Button
@@ -428,7 +434,7 @@ Popup {
             y: 40
             width: parent.width
             height: area.y + area.height
-            Rectangle { width: parent.width; height: 1; color: theme.quoteBorder }
+            Rectangle { width: parent.width; height: 1; color: root.th.quoteBorder }
 
             // Camera, Content type and the tools.
             Item {
@@ -441,8 +447,8 @@ Popup {
                     Text {
                         height: 20; verticalAlignment: Text.AlignVCenter
                         text: qsTr("Camera")
-                        font.family: theme.font; font.pixelSize: 14
-                        color: root.infoView ? theme.disabled : theme.text
+                        font.family: root.th.font; font.pixelSize: 14
+                        color: root.infoView ? root.th.disabled : root.th.text
                     }
                     Item { width: 1; height: 4 }
                     Row {
@@ -460,8 +466,8 @@ Popup {
                             id: infoBtn
                             anchors.verticalCenter: parent.verticalCenter
                             width: 24; height: 24; radius: 4
-                            color: theme.hc("transparent", infoHover.hovered ? theme.hcHighlight : "transparent")
-                            FluentIcon { anchors.centerIn: parent; name: "info-16-regular"; size: 16; color: theme.onFill(infoBtn, infoHover.hovered ? theme.brand : theme.textStrong) }
+                            color: root.th.hc("transparent", infoHover.hovered ? root.th.hcHighlight : "transparent")
+                            FluentIcon { anchors.centerIn: parent; name: "info-16-regular"; size: 16; color: root.th.onFill(infoBtn, infoHover.hovered ? root.th.brand : root.th.textStrong) }
                             HoverHandler { id: infoHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: infoTip.visible = !infoTip.visible }
                             ArrowTip { id: infoTip; visible: infoHover.hovered; tipText: qsTr("For the best experience, use wireless headphones and a camera with at least 720p resolution.") }
@@ -478,8 +484,8 @@ Popup {
                     Text {
                         height: 20; verticalAlignment: Text.AlignVCenter
                         text: qsTr("Content type")
-                        font.family: theme.font; font.pixelSize: 14
-                        color: root.infoView ? theme.disabled : theme.text
+                        font.family: root.th.font; font.pixelSize: 14
+                        color: root.infoView ? root.th.disabled : root.th.text
                     }
                     Item { width: 1; height: 4 }
                     FilledDropdown {
@@ -555,9 +561,9 @@ Popup {
                                 horizontalAlignment: Text.AlignHCenter
                                 wrapMode: Text.Wrap
                                 text: root.type === "document" ? qsTr("Share a document") : qsTr("Share a whiteboard")
-                                font.family: theme.font; font.pixelSize: 20
+                                font.family: root.th.font; font.pixelSize: 20
                                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                color: theme.text
+                                color: root.th.text
                                 Accessible.role: Accessible.Heading
                                 Accessible.name: text
                             }
@@ -566,9 +572,9 @@ Popup {
                                 horizontalAlignment: Text.AlignHCenter
                                 wrapMode: Text.Wrap
                                 text: root.type === "document" ? qsTr("Put the document in view of your document camera or webcam.") : qsTr("Point your camera at a nearby whiteboard to detect it.")
-                                font.family: theme.font; font.pixelSize: 16  // Teams: 15.6 (pixel sizes are whole here)
+                                font.family: root.th.font; font.pixelSize: 16  // Teams: 15.6 (pixel sizes are whole here)
                                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                color: theme.text
+                                color: root.th.text
                             }
                         }
                         Item {
@@ -594,8 +600,8 @@ Popup {
                             id: dsText
                             x: 34; y: 8; height: 20; verticalAlignment: Text.AlignVCenter
                             text: qsTr("Don't show again")
-                            font.family: theme.font; font.pixelSize: 14
-                            color: theme.text
+                            font.family: root.th.font; font.pixelSize: 14
+                            color: root.th.text
                         }
                         HoverHandler { id: dsHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
@@ -627,8 +633,8 @@ Popup {
                         height: 20; verticalAlignment: Text.AlignVCenter
                         textFormat: Text.StyledText
                         text: qsTr("%1 (only you can see this)").arg("<b>" + qsTr("Preview") + "</b>")
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.text
+                        font.family: root.th.font; font.pixelSize: 14
+                        color: root.th.text
                     }
                 }
             }
@@ -661,8 +667,8 @@ Popup {
         width: Math.min(toastLabel.implicitWidth + 20, root.width - 2 * root.pad)
         height: toastLabel.height + 12
         radius: 3
-        color: theme.surface
-        border.color: theme.transparentStroke; border.width: theme.highContrast ? 1 : 0
+        color: root.th.surface
+        border.color: root.th.transparentStroke; border.width: root.th.highContrast ? 1 : 0
         opacity: 0
         onVisibleChanged: { if (visible) { opacity = 0; fadeIn.restart() } }
         NumberAnimation { id: fadeIn; target: toastBox; property: "opacity"; from: 0; to: 0.75; duration: 800; easing.type: Easing.Bezier; easing.bezierCurve: [0.33, 0, 0.67, 1, 1, 1] }
@@ -674,9 +680,9 @@ Popup {
             horizontalAlignment: Text.AlignHCenter
             textFormat: Text.PlainText
             text: root.toastText
-            font.family: theme.font; font.pixelSize: 12
+            font.family: root.th.font; font.pixelSize: 12
             lineHeight: 14; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
         }
     }
 }

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Calls and meetings for a personal Microsoft account (Teams for personal
 //! use, "TFL").
 //!
@@ -184,6 +187,7 @@ pub fn meeting_limits(license: Option<&serde_json::Value>) -> (u64, u64) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

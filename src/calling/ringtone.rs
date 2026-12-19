@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The incoming-call ring: a soft two-tone chime on the default output
 //! device, repeated until dropped. Synthesised here (OST does not ship
 //! Microsoft's ringtone).
@@ -136,6 +139,7 @@ fn pattern_frames(pattern: &[(bool, u32)]) -> Vec<Vec<i16>> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

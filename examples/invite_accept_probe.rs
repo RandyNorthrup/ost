@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Find the body Teams' provisioning service takes to accept a shared-channel
 //! invite (debugging aid, TASK-0087): tries a few shapes in turn and stops at
 //! the first that's accepted, printing each status and error text.

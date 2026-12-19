@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Your organization's meeting backgrounds (Teams Premium's custom meeting
 //! backgrounds; TASK-0641), as Teams' customVideoBackgroundsService
 //! `getTenantPolicyImages` reads them (Teams 26304, bundle 527114, read on
@@ -137,9 +140,164 @@ pub async fn tenant_backgrounds(client: &TeamsClient) -> Result<Vec<TenantBackgr
     Ok(from_policy(&effective, &ams))
 }
 
+/// A meeting's `brandingInfo` in a join answer or call event, wherever its
+/// `meetingDetails` sits (as `calling::meeting_options::meeting_type` reads it).
+pub fn branding_info(json: &serde_json::Value) -> Option<&serde_json::Value> {
+    [
+        "/meetingDetails/brandingInfo",
+        "/conversationResponse/meetingDetails/brandingInfo",
+        "/conversation/meetingDetails/brandingInfo",
+    ]
+    .iter()
+    .find_map(|p| json.pointer(p))
+}
+
+/// A meeting's theme (Teams Premium's meeting customization policy; TASK-0780):
+/// what Teams' pre-join and lobby draw for a meeting whose organizer has one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeetingTheme {
+    pub name: String,
+    /// `#RRGGBB`.
+    pub accent: String,
+    /// Media store (AMS) addresses, empty when the theme has none.
+    pub logo_light: String,
+    pub logo_dark: String,
+    pub background_light: String,
+    pub background_dark: String,
+}
+
+/// The theme a meeting's `meetingDetails.brandingInfo` gives (Teams 26304
+/// and 26334, read live on 2026-12-17: `defaultTheme` names one of
+/// `meetingBrandingThemes` by its `identity`, each with `brandAccentColor`,
+/// `logoImageLightUri`/`DarkUri` and `backgroundImageLightUri`/`DarkUri`
+/// as `…/v1/objects/{id}/views/imgpsh_fullsize`). None without a default
+/// theme, when it's turned off, or when its colour isn't `#RRGGBB`.
+pub fn meeting_theme(branding: &serde_json::Value) -> Option<MeetingTheme> {
+    let id = branding.get("defaultTheme")?.as_str()?;
+    let t = branding
+        .get("meetingBrandingThemes")?
+        .as_array()?
+        .iter()
+        .find(|t| t.get("identity").and_then(|v| v.as_str()) == Some(id))?;
+    if t.get("enabled").and_then(|v| v.as_bool()) == Some(false) {
+        return None;
+    }
+    let s = |k: &str| {
+        t.get(k)
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let accent = s("brandAccentColor");
+    let hex = accent.len() == 7
+        && accent.starts_with('#')
+        && accent[1..].chars().all(|c| c.is_ascii_hexdigit());
+    // (Only the media store's pictures: Teams loads them with the Skype
+    // token; anything else is left out.)
+    let ams = |k: &str| {
+        let u = s(k);
+        if u.starts_with("https://") && ams_object_id(&u).is_some() {
+            u
+        } else {
+            String::new()
+        }
+    };
+    hex.then(|| MeetingTheme {
+        name: s("displayName"),
+        accent: accent.to_ascii_uppercase(),
+        logo_light: ams("logoImageLightUri"),
+        logo_dark: ams("logoImageDarkUri"),
+        background_light: ams("backgroundImageLightUri"),
+        background_dark: ams("backgroundImageDarkUri"),
+    })
+}
+
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    fn branding(default: serde_json::Value, enabled: bool, accent: &str) -> serde_json::Value {
+        let img = |id: &str| {
+            format!(
+                "https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-eus-d1-{id}/views/imgpsh_fullsize"
+            )
+        };
+        serde_json::json!({
+            "defaultTheme": default,
+            "enableLobbyBackgroundBranding": false,
+            "meetingBrandingThemes": [
+                {"identity": "other", "displayName": "Other", "enabled": true, "brandAccentColor": "#000000"},
+                {"identity": "5b273e07", "displayName": "OST TEST theme", "enabled": enabled, "brandAccentColor": accent,
+                 "logoImageLightUri": img("ll"), "logoImageDarkUri": img("ld"),
+                 "backgroundImageLightUri": img("bl"), "backgroundImageDarkUri": "https://example.com/not-the-media-store.png"}
+            ]
+        })
+    }
+
+    #[test]
+    fn the_default_theme_is_the_meetings_theme() {
+        let t = meeting_theme(&branding(serde_json::json!("5b273e07"), true, "#167878")).unwrap();
+        assert_eq!(t.name, "OST TEST theme");
+        assert_eq!(t.accent, "#167878");
+        assert!(t.logo_light.ends_with("0-eus-d1-ll/views/imgpsh_fullsize"));
+        assert!(t.logo_dark.contains("0-eus-d1-ld"));
+        assert!(t.background_light.contains("0-eus-d1-bl"));
+        // (Not the media store's: left out.)
+        assert_eq!(t.background_dark, "");
+        // Lower-case colours come out upper-case.
+        assert_eq!(
+            meeting_theme(&branding(serde_json::json!("5b273e07"), true, "#1a2b3c"))
+                .unwrap()
+                .accent,
+            "#1A2B3C"
+        );
+    }
+
+    #[test]
+    fn the_branding_info_is_found_wherever_the_meeting_details_are() {
+        let b = branding(serde_json::json!("5b273e07"), true, "#167878");
+        for wrap in ["meetingDetails", "conversationResponse", "conversation"] {
+            let d = if wrap == "meetingDetails" {
+                serde_json::json!({"meetingDetails": {"brandingInfo": b.clone()}})
+            } else {
+                serde_json::json!({wrap: {"meetingDetails": {"brandingInfo": b.clone()}}})
+            };
+            let found = branding_info(&d).and_then(meeting_theme).unwrap();
+            assert_eq!(found.accent, "#167878", "{wrap}");
+        }
+        assert_eq!(
+            branding_info(&serde_json::json!({"brandingInfo": {}})),
+            None
+        );
+    }
+
+    #[test]
+    fn no_theme_without_a_default_turned_on_with_a_colour() {
+        assert_eq!(
+            meeting_theme(&branding(serde_json::Value::Null, true, "#167878")),
+            None
+        );
+        assert_eq!(
+            meeting_theme(&branding(serde_json::json!("missing"), true, "#167878")),
+            None
+        );
+        assert_eq!(
+            meeting_theme(&branding(serde_json::json!("5b273e07"), false, "#167878")),
+            None
+        );
+        assert_eq!(
+            meeting_theme(&branding(serde_json::json!("5b273e07"), true, "teal")),
+            None
+        );
+        assert_eq!(
+            meeting_theme(
+                &serde_json::json!({"defaultTheme": null, "meetingBrandingThemes": null})
+            ),
+            None
+        );
+        assert_eq!(meeting_theme(&serde_json::Value::Null), None);
+    }
 
     #[test]
     fn the_branding_policy_gives_the_backgrounds_in_their_order() {

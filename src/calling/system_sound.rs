@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' "Include sound" (the share tray's switch, the sharing bar's
 //! Share sound): your computer's sound goes into the call with your
 //! screen. As Teams does it (calling-pluginless `addAudioSharingStream`,
@@ -374,6 +377,7 @@ fn run(stop: &Arc<AtomicBool>) -> Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

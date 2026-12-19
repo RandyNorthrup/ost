@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
@@ -33,6 +37,8 @@ import QtQuick.Controls.Basic
 //   the same rows without the heading (their rows weren't seen yet).
 Popup {
     id: pop
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property Item anchorItem: null
     /// A channel adds Browse Teams and Channels.
     property bool channel: false
@@ -59,7 +65,7 @@ Popup {
     x: anchorItem ? Math.max(8, Math.min(Overlay.overlay.width - width - 8, anchorItem.mapToItem(Overlay.overlay, 0, 0).x + (alignEnd ? anchorItem.width - 4 - width : anchorItem.width / 2 - width / 2))) : 0
     y: anchorItem ? Math.max(8, anchorItem.mapToItem(Overlay.overlay, 0, 0).y - height) : 0
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+    background: FluentSurface { depth: 16; radius: 4; color: pop.th.surface }
 
     readonly property string tag: "attachmenu:"
     property int seq: 0
@@ -102,21 +108,21 @@ Popup {
         id: box
         visible: !pop.personal
         x: 10; y: 7; width: 285; height: 32; radius: 4
-        color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
+        color: pop.th.pick("#F5F5F5", "#1F1F1F", "#000000")
         Rectangle {
             anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33
             height: field.activeFocus ? 2 : 0.67; radius: 1
-            color: field.activeFocus ? theme.brand : theme.textSecondary
+            color: field.activeFocus ? pop.th.brand : pop.th.textSecondary
         }
-        FluentIcon { x: 10.7; y: 6; name: "search-20"; size: 20; color: theme.textSecondary }
+        FluentIcon { x: 10.7; y: 6; name: "search-20"; size: 20; color: pop.th.textSecondary }
         TextInput {
             id: field
             x: 32.7; width: (clear.visible ? clear.x : parent.width - 8) - x
             anchors.verticalCenter: parent.verticalCenter
-            font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
+            font.family: pop.th.font; font.pixelSize: 14; color: pop.th.text; clip: true
             selectByMouse: true
             onTextChanged: typing.restart()
-            Text { visible: !field.text; text: qsTr("Search cloud files"); font: field.font; color: theme.textSecondary }
+            Text { visible: !field.text; text: qsTr("Search cloud files"); font: field.font; color: pop.th.textSecondary }
             Accessible.role: Accessible.EditableText
             Accessible.name: qsTr("Search cloud files")
         }
@@ -124,8 +130,8 @@ Popup {
             id: clear
             visible: !!field.text
             x: 250.3; y: 4.3; width: 24; height: 23.3; radius: 4
-            color: clearHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { x: 2; y: 1.7; name: "dismiss-20"; size: 20; color: theme.onFill(clear, theme.textStrong) }
+            color: clearHover.hovered ? pop.th.menuHover : "transparent"
+            FluentIcon { x: 2; y: 1.7; name: "dismiss-20"; size: 20; color: pop.th.onFill(clear, pop.th.textStrong) }
             HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { field.text = ""; field.forceActiveFocus() } }
             Accessible.role: Accessible.Button
@@ -138,7 +144,7 @@ Popup {
         visible: pop.hits.length > 0 && !pop.query
         x: 8.2; y: 44.7; height: 25; verticalAlignment: Text.AlignVCenter
         text: qsTr("Recent cloud files")
-        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+        font.family: pop.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pop.th.text
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
@@ -153,20 +159,20 @@ Popup {
             id: hit
             required property var modelData
             width: list.width; height: 52; radius: 4
-            color: hitHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+            color: hitHover.hovered ? pop.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
             FluentIcon { x: 4.5; y: 15; size: 20; name: pop.typeIcon(hit.modelData.kind).replace("-32", "-20") }
             Text {
                 x: 34.5; y: 7.6; width: parent.width - x - 8; height: 17
                 textFormat: Text.PlainText
                 text: hit.modelData.name; elide: Text.ElideRight
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.onFill(hit, hitHover.hovered ? theme.pick("#5B5FC7", "#7F85F5", "#000000") : theme.text)
+                font.family: pop.th.font; font.pixelSize: 14
+                color: pop.th.onFill(hit, hitHover.hovered ? pop.th.pick("#5B5FC7", "#7F85F5", "#000000") : pop.th.text)
             }
             Text {
                 x: 34.5; y: 23.6; width: parent.width - x - 8; height: 18
                 textFormat: Text.PlainText
                 text: hit.modelData.opened_ago || hit.modelData.location || ""; elide: Text.ElideRight
-                font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hit, theme.pick("#616161", "#ADADAD", "#000000"))
+                font.family: pop.th.font; font.pixelSize: 12; color: pop.th.onFill(hit, pop.th.pick("#616161", "#ADADAD", "#000000"))
             }
             HoverHandler { id: hitHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { pop.close(); pop.picked(hit.modelData) } }
@@ -200,7 +206,7 @@ Popup {
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                 text: qsTr("Your recent files suggestions will show up here soon.")
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                font.family: theme.font; font.pixelSize: 14; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                font.family: pop.th.font; font.pixelSize: 14; color: pop.th.pick("#424242", "#D6D6D6", "#FFFFFF")
             }
         }
     }
@@ -217,13 +223,13 @@ Popup {
             y: 244.2; width: parent.width; horizontalAlignment: Text.AlignHCenter
             text: qsTr("We couldn't find any results")
             lineHeight: 22; lineHeightMode: Text.FixedHeight
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text
+            font.family: pop.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: pop.th.text
         }
         Text {
             y: 274.2; width: parent.width; horizontalAlignment: Text.AlignHCenter
             text: qsTr("Check for spelling or try another search keyword")
             lineHeight: 16; lineHeightMode: Text.FixedHeight
-            font.family: theme.font; font.pixelSize: 12; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+            font.family: pop.th.font; font.pixelSize: 12; color: pop.th.pick("#424242", "#D6D6D6", "#FFFFFF")
         }
         Column {
             y: 306.2; width: parent.width
@@ -236,15 +242,15 @@ Popup {
                     required property var modelData
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: nbLabel.implicitWidth + 16 + 26.7; height: 23.3; radius: 4
-                    color: nbHover.hovered ? theme.menuHover : "transparent"
-                    border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                    FluentIcon { x: 10.7; anchors.verticalCenter: parent.verticalCenter; name: nb.modelData.icon; size: 16; color: theme.onFill(nb, theme.text) }
+                    color: nbHover.hovered ? pop.th.menuHover : "transparent"
+                    border.color: pop.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+                    FluentIcon { x: 10.7; anchors.verticalCenter: parent.verticalCenter; name: nb.modelData.icon; size: 16; color: pop.th.onFill(nb, pop.th.text) }
                     Text {
                         id: nbLabel
                         x: 32.7; anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: nb.modelData.label
-                        font.family: theme.font; font.pixelSize: 12; color: theme.onFill(nb, theme.text)
+                        font.family: pop.th.font; font.pixelSize: 12; color: pop.th.onFill(nb, pop.th.text)
                     }
                     HoverHandler { id: nbHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: pop.act(nb.modelData.key) }
@@ -258,7 +264,7 @@ Popup {
     Rectangle {
         visible: !pop.noResults && !pop.personal
         y: pop.lineY; width: pop.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio)
-        color: theme.divider
+        color: pop.th.divider
     }
     Repeater {
         model: pop.noResults ? [] : pop.items
@@ -267,17 +273,17 @@ Popup {
             required property var modelData
             required property int index
             x: 11; y: pop.firstRowY + index * 32; width: 283; height: 28; radius: 4
-            color: rowHover.hovered ? theme.menuHover : "transparent"
+            color: rowHover.hovered ? pop.th.menuHover : "transparent"
             FluentIcon {
                 x: row.modelData.size === 14 ? 8 : 7
                 anchors.verticalCenter: parent.verticalCenter
-                name: row.modelData.icon; size: row.modelData.size; color: theme.onFill(row, theme.pick("#424242", "#D6D6D6", "#FFFFFF"))
+                name: row.modelData.icon; size: row.modelData.size; color: pop.th.onFill(row, pop.th.pick("#424242", "#D6D6D6", "#FFFFFF"))
             }
             Text {
                 x: 35; anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: row.modelData.label
-                font.family: theme.font; font.pixelSize: 14; font.weight: pop.personal ? Font.Normal : Font.DemiBold; color: theme.onFill(row, theme.pick("#424242", "#D6D6D6", "#FFFFFF"))
+                font.family: pop.th.font; font.pixelSize: 14; font.weight: pop.personal ? Font.Normal : Font.DemiBold; color: pop.th.onFill(row, pop.th.pick("#424242", "#D6D6D6", "#FFFFFF"))
             }
             HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: pop.act(row.modelData.key) }

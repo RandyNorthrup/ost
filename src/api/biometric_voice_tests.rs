@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A voice recording sent to the speech signature service over its
 //! WebSocket (the local test server's): its configuration and phrase as
 //! the Speech SDK sends them, the recording, and the service's verdict.

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Developer Certificate of Origin check (CONTRIBUTING.md, "Developer
 # Certificate of Origin"): every commit a pull request adds must carry a
 # "Signed-off-by:" line with its author's name and email, as `git commit -s`

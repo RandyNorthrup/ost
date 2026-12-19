@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
@@ -18,13 +21,15 @@ import QtQuick.Controls.Basic
 // back to that; Add sets the reminder.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
     width: 600; height: 202
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
     /// The reminder already set (to edit), or null.
     property var due: null
@@ -50,7 +55,7 @@ Popup {
         const out = []
         for (let i = first; i < 48; i++) {
             const t = new Date(day.getFullYear(), day.getMonth(), day.getDate(), Math.floor(i / 2), (i % 2) * 30)
-            out.push({ label: theme.time(t), at: t.getTime() })
+            out.push({ label: root.th.time(t), at: t.getTime() })
         }
         return out
     }
@@ -79,13 +84,13 @@ Popup {
                 Text {
                     x: 25; y: 25; height: 28; verticalAlignment: Text.AlignVCenter
                     text: qsTr("Create a custom reminder")
-                    font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
+                    font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text
                     Accessible.role: Accessible.Heading
                 }
                 Text {
                     x: 25; y: 61; height: 20; verticalAlignment: Text.AlignVCenter
                     text: qsTr("Set your custom date and time")
-                    font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+                    font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
                 }
                 DatePickerField {
                     x: 25; y: 105; width: 271; height: 32
@@ -113,8 +118,8 @@ Popup {
                     Rectangle {
                         id: hcFill1
                         width: 96; height: 32; radius: 4
-                        color: cancelHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke
-                        Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.text) }
+                        color: cancelHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke
+                        Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill1, root.th.text) }
                         HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.close() }
                         Accessible.role: Accessible.Button
@@ -124,8 +129,8 @@ Popup {
                     Rectangle {
                         id: hcFill2
                         width: 96; height: 32; radius: 4
-                        color: addHover.hovered ? theme.brandHover : theme.checkedFill
-                        Text { anchors.centerIn: parent; text: qsTr("Add"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, "white") }
+                        color: addHover.hovered ? root.th.brandHover : root.th.checkedFill
+                        Text { anchors.centerIn: parent; text: qsTr("Add"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, "white") }
                         HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.add() }
                         Accessible.role: Accessible.Button

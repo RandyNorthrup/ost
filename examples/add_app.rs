@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Add an app as Teams' Add does (debugging aid): for you, and to a chat or
 //! a channel (with its team's thread id):
 //! `cargo run --example add_app -- <app id> [<chat id> | <channel id> --team=<team thread id>]`,

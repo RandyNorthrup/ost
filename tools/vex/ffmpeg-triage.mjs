@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
 // Triage evidence for the FFmpeg OST's AppImage bundles (built from an
 // upstream release by desktop/packaging/build-ffmpeg.sh, TASK-0655): for
 // every known FFmpeg vulnerability (the same records build-vex.mjs reads),

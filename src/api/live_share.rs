@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! PowerPoint Live and Excel Live, as Teams starts them
 //! (docs/spec/content-sharing.md §3–4): the file is redeemed in SharePoint
 //! (its download address and Office for the web's application address),
@@ -412,6 +415,7 @@ pub async fn excel_share(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

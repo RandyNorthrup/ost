@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Give control, the sharer's side: the controller's mouse and keys
 //! ([`super::screen_control`]'s data-id-2 events) played into this desktop
 //! through the desktop's RemoteDesktop portal, which asks the person once
@@ -35,6 +38,8 @@ pub struct Injector {
 /// Whether the desktop can let us take input (a RemoteDesktop portal
 /// with a pointer and a keyboard).
 pub async fn available() -> bool {
+    // OST named to the portal first (TASK-0819).
+    super::global_shortcuts::register_host_app().await;
     match RemoteDesktop::new().await {
         Ok(p) => p
             .available_device_types()

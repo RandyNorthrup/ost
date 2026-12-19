@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The call test's parsers, its Trouter wait and its requests (the call
 //! itself needs Trouter, ICE and real media: see docs/testing/coverage.md).
 

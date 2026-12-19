@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Global search overlay: Ctrl+K activated search across channels, chats, and messages.
 
 use ratatui::{
@@ -508,6 +511,7 @@ fn render_result_row(area: Rect, buf: &mut Buffer, result: &SearchResult, select
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use ratatui::{Terminal, backend::TestBackend};

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! More of Teams' HTML as terminal lines: entities, pictures, breaks,
 //! tables, code, nested lists and the flow's quotes.
 
@@ -177,6 +180,7 @@ fn blank_lines_never_lead_trail_or_double_but_code_keeps_them() {
         code: Some(crate::api::messages::CodeBlock {
             lang: "plaintext".into(),
             name: "Plain Text".into(),
+            header: true,
             text: "x\n\n\ny\n".into(),
         }),
         ..FlowPart::default()

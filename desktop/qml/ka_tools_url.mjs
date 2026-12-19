@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // OneDrive Copilot's knowledge agent (OdspCopilotPane.qml): its tools are
 // kept only on Microsoft's CDN, *.public.onecdn.static.microsoft (Q25,
 // TASK-0566). Matched on the parsed address: https, no user or password,

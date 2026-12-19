@@ -1,3 +1,7 @@
+pragma ComponentBehavior: Bound
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
@@ -14,6 +18,8 @@ import QtQuick.Dialogs
 // Save sends it as Teams does (POST …/teams/{group}/profilepicture).
 Popup {
     id: dlg
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string teamId: ""
     property string teamThread: ""
     property string teamName: ""
@@ -47,16 +53,16 @@ Popup {
     modal: true; width: 638; height: 504
     topPadding: 27; leftPadding: 32; rightPadding: 32; bottomPadding: 32
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-    Overlay.modal: Rectangle { color: theme.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
+    background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
+    Overlay.modal: Rectangle { color: dlg.th.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
 
     Item {
         anchors.fill: parent
         Text {
             text: qsTr("Change team picture")
-            font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
+            font.family: dlg.th.font; font.pixelSize: 18; font.weight: Font.Bold
             lineHeight: 25.7; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: dlg.th.text
         }
         // The picture as it will be.
         Item {
@@ -98,13 +104,13 @@ Popup {
         property string text
         signal clicked()
         width: pbRow.implicitWidth + 24; height: 31.3; radius: 4
-        color: pbHover.hovered ? theme.menuHover : "transparent"
+        color: pbHover.hovered ? dlg.th.menuHover : "transparent"
         Row {
             id: pbRow
             x: 12; anchors.verticalCenter: parent.verticalCenter
             spacing: 6
-            FluentIcon { name: pb.icon; size: 20; color: theme.onFill(pb, theme.textStrong) }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pb.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pb, theme.textStrong) }
+            FluentIcon { name: pb.icon; size: 20; color: dlg.th.onFill(pb, dlg.th.textStrong) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pb.text; font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(pb, dlg.th.textStrong) }
         }
         HoverHandler { id: pbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pb.clicked() }
@@ -117,9 +123,9 @@ Popup {
         property bool primary: false
         signal clicked()
         width: 96; height: 32; radius: 4
-        color: !enabled ? theme.bgDisabled : primary ? (btnHover.hovered ? theme.brandHover : theme.brandFill) : (btnHover.hovered ? theme.menuHover : theme.surface)
-        border.color: primary || !enabled ? "transparent" : theme.stroke; border.width: 0.67
-        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: btn.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(btn, !btn.enabled ? theme.disabledStrong : btn.primary ? theme.textOnBrand : theme.text) }
+        color: !enabled ? dlg.th.bgDisabled : primary ? (btnHover.hovered ? dlg.th.brandHover : dlg.th.brandFill) : (btnHover.hovered ? dlg.th.menuHover : dlg.th.surface)
+        border.color: primary || !enabled ? "transparent" : dlg.th.stroke; border.width: 0.67
+        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: btn.text; font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(btn, !btn.enabled ? dlg.th.disabledStrong : btn.primary ? dlg.th.textOnBrand : dlg.th.text) }
         HoverHandler { id: btnHover; enabled: btn.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: btn.enabled; onTapped: btn.clicked() }
         Accessible.role: Accessible.Button

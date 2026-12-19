@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OST as a Teams Rooms device (room mode): the room's proximity salts and
 //! Bluetooth beacon, and its answer to an invitation
 //! (`teams_cli::calling::room_mode`).
@@ -188,6 +191,7 @@ pub fn decide(call: &IncomingCall, tenant: Option<&str>) -> Decision {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

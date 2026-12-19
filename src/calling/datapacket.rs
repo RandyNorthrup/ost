@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The packets on a meeting's "main-channel" data channel, as Teams' media
 //! stack frames them (calling-pluginless packetizer): an 11-byte header
 //! plus 4 bytes per recipient, then the payload.
@@ -143,6 +146,7 @@ impl Depacketizer {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

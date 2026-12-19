@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The microphone's 20 ms frames on their way into a call, kept fresh.
 //!
 //! Capture starts while the call is still connecting (ICE, DTLS), and the
@@ -122,6 +125,7 @@ impl MicQueue {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use std::sync::mpsc::sync_channel;

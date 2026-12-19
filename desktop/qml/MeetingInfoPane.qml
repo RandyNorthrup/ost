@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 
@@ -14,12 +18,14 @@ import QtQuick.Controls
 // The whole pane below the header scrolls.
 Rectangle {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// {title, hours, schedule, location, body, canCopy}, or null while
     /// loading.
     property var info: null
     signal closed()
     signal copyJoinInfo()
-    color: theme.pane
+    color: root.th.pane
 
     property bool copied: false
     Timer { id: copiedTimer; interval: 2000; onTriggered: root.copied = false }
@@ -31,16 +37,16 @@ Rectangle {
             x: 20.67; y: 17.67; height: 22
             verticalAlignment: Text.AlignVCenter
             text: qsTr("Meeting info")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
+            color: root.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
         Rectangle {
             id: hcFill1
             x: parent.width - 52; y: 13.67; width: 32; height: 30; radius: 4
-            color: closeHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(hcFill1, theme.textStrong) }
+            color: closeHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(hcFill1, root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.closed() }
             ToolTip.visible: closeHover.hovered
@@ -49,7 +55,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Hide meeting info pane")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
     }
 
     Flickable {
@@ -68,9 +74,9 @@ Rectangle {
                 textFormat: Text.PlainText
                 text: root.info ? root.info.title : ""
                 wrapMode: Text.Wrap
-                font.family: theme.font; font.pixelSize: 20
+                font.family: root.th.font; font.pixelSize: 20
                 lineHeight: 28; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                color: root.th.text
             }
             Item { visible: !!root.info && root.info.title.length > 0; width: 1; height: 10 }
             Repeater {
@@ -81,9 +87,9 @@ Rectangle {
                     textFormat: Text.PlainText
                     text: modelData
                     wrapMode: Text.Wrap
-                    font.family: theme.font; font.pixelSize: 14
+                    font.family: root.th.font; font.pixelSize: 14
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    color: root.th.text
                 }
             }
             // Teams' dial-in block (measured in Teams on the web,
@@ -97,25 +103,25 @@ Rectangle {
                 readonly property var dial: root.info ? root.info.dial : null
                 visible: !!dial
                 width: parent.width; height: dialCol.implicitHeight
-                FluentIcon { x: 0; y: 2; name: "dialpad-20"; size: 20; color: theme.text }
+                FluentIcon { x: 0; y: 2; name: "dialpad-20"; size: 20; color: root.th.text }
                 Column {
                     id: dialCol
                     x: 30; width: parent.width - 30
                     Text {
                         text: qsTr("Dial in manually")
-                        font.family: theme.font; font.pixelSize: 14
+                        font.family: root.th.font; font.pixelSize: 14
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        color: root.th.text
                     }
                     DialLink { visible: !!dialBlock.dial; number: dialBlock.dial ? dialBlock.dial.toll : ""; kind: qsTr(" (Toll)"); aria: dialBlock.dial ? dialBlock.dial.tollAria : "" }
                     DialLink { visible: !!dialBlock.dial && dialBlock.dial.tollFree.length > 0; number: dialBlock.dial ? dialBlock.dial.tollFree : ""; kind: qsTr(" (Toll-Free)"); aria: dialBlock.dial ? dialBlock.dial.tollFreeAria : "" }
                     Text {
                         visible: !!dialBlock.dial && dialBlock.dial.localNumbersUrl.length > 0
                         text: qsTr("Get local numbers")
-                        font.family: theme.font; font.pixelSize: 14
+                        font.family: root.th.font; font.pixelSize: 14
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
                         font.underline: localHover.hovered
-                        color: theme.brandLink
+                        color: root.th.brandLink
                         HoverHandler { id: localHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: backend.openExternal(dialBlock.dial.localNumbersUrl) }
                         Accessible.role: Accessible.Link
@@ -124,9 +130,9 @@ Rectangle {
                     Text {
                         textFormat: Text.PlainText
                         text: dialBlock.dial ? dialBlock.dial.conferenceText : ""
-                        font.family: theme.font; font.pixelSize: 14
+                        font.family: root.th.font; font.pixelSize: 14
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        color: root.th.text
                     }
                 }
             }
@@ -135,18 +141,18 @@ Rectangle {
                 visible: !!root.info && root.info.canCopy
                 spacing: 10
                 height: 31.33
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "link-20"; size: 20; color: theme.text }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "link-20"; size: 20; color: root.th.text }
                 Rectangle {
                     id: hcFill2
                     width: 240; height: 31.33; radius: 4
-                    color: copyHover.hovered ? theme.menuHover : theme.surface
-                    border.color: copyHover.hovered ? theme.strokeHover : theme.stroke
+                    color: copyHover.hovered ? root.th.menuHover : root.th.surface
+                    border.color: copyHover.hovered ? root.th.strokeHover : root.th.stroke
                     border.width: 0.67
                     Text {
                         anchors.centerIn: parent
                         text: root.copied ? qsTr("Copied to clipboard") : qsTr("Copy join info")
-                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                        color: theme.onFill(hcFill2, theme.text)
+                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                        color: root.th.onFill(hcFill2, root.th.text)
                     }
                     HoverHandler { id: copyHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
@@ -167,12 +173,12 @@ Rectangle {
                 textFormat: Text.RichText
                 // Teams: 14.67 px text on 20.95 px lines, links in brand
                 // without underline.
-                text: root.info ? "<html><head><style>a { color: " + theme.brandLink + "; text-decoration: none; }</style></head><body>" + root.info.body + "</body></html>" : ""
+                text: root.info ? "<html><head><style>a { color: " + root.th.brandLink + "; text-decoration: none; }</style></head><body>" + root.info.body + "</body></html>" : ""
                 wrapMode: Text.Wrap
-                font.family: theme.font; font.pixelSize: 15
+                font.family: root.th.font; font.pixelSize: 15
                 lineHeight: 20.95; lineHeightMode: Text.FixedHeight
-                color: theme.text
-                linkColor: theme.brandLink
+                color: root.th.text
+                linkColor: root.th.brandLink
                 onLinkActivated: link => backend.openExternal(link)
                 HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             }
@@ -181,28 +187,29 @@ Rectangle {
     // A dial-in number: the number as a tel: link (brand, underlined) and
     // its kind ("(Toll)") in the text colour.
     component DialLink: Row {
+        id: dialLink
         property string number
         property string kind
         property string aria
         Text {
             textFormat: Text.PlainText
             text: parent.number
-            font.family: theme.font; font.pixelSize: 14
+            font.family: root.th.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
             // Fluent's Link: the underline shows on hover.
             font.underline: numberHover.hovered
-            color: theme.brandLink
+            color: root.th.brandLink
             HoverHandler { id: numberHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: backend.openExternal("tel:" + parent.parent.number) }
+            TapHandler { onTapped: backend.openExternal("tel:" + dialLink.number) }
             Accessible.role: Accessible.Link
             Accessible.name: parent.aria
         }
         Text {
             textFormat: Text.PlainText
             text: parent.kind
-            font.family: theme.font; font.pixelSize: 14
+            font.family: root.th.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.textStrong
+            color: root.th.textStrong
         }
     }
     // Teams' spinner while the meeting's details load.

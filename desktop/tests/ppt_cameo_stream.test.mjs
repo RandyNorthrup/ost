@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // PowerPoint Live's Cameo stream (desktop/src/ppt_cameo_stream.js, Q25,
 // TASK-0566): it draws only frames its host page (the frame's parent)
 // posts, as an ArrayBuffer of at most 4096 × 4096. Node's own test runner,

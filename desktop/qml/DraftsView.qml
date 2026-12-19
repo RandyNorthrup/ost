@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -5,13 +9,15 @@ import QtQuick.Controls.Basic
 // 380 px white list of chats with unsent text, and a hint beside it.
 Rectangle {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// [{id, name, peerMri, text, time}], newest first.
     property var drafts: []
     signal openDraft(string id, string name)
     property string chip: ""
     readonly property var shown: drafts.filter(d => !chip
         || (chip === "channels" ? d.id.endsWith("@thread.tacv2") : !d.id.endsWith("@thread.tacv2")))
-    color: theme.surface
+    color: root.th.surface
     // Up / Down / Home / End through the drafts (ListKeys). Opening a draft
     // leaves this view for its chat, so Enter or Space opens it whatever
     // the setting says.
@@ -30,14 +36,14 @@ Rectangle {
     Rectangle {
         id: pane
         width: 380; height: parent.height
-        color: theme.surface
-        Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: theme.dividerSoft }
+        color: root.th.surface
+        Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: root.th.dividerSoft }
 
         Text {
             x: 32; y: 19
             text: qsTr("Drafts")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
+            color: root.th.text
         }
         Row {
             x: 32; y: 69
@@ -50,17 +56,17 @@ Rectangle {
                     readonly property bool on: root.chip === modelData.key
                     height: 24; radius: 12
                     width: chipText.implicitWidth + 16
-                    color: on ? theme.hc(theme.brandTint, theme.hcHighlight) : (dch.hovered ? theme.rowHover : "transparent")
-                    border.color: on ? theme.brand : theme.stroke
+                    color: on ? root.th.hc(root.th.brandTint, root.th.hcHighlight) : (dch.hovered ? root.th.rowHover : "transparent")
+                    border.color: on ? root.th.brand : root.th.stroke
                     HoverHandler { id: dch; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.chip = dchip.on ? "" : dchip.modelData.key }
                     Text {
                         id: chipText
                         anchors.centerIn: parent
                         textFormat: Text.PlainText
-                        text: modelData.label
-                        font.family: theme.font; font.pixelSize: theme.small
-                        color: theme.onFill(dchip, dchip.on ? theme.brand : theme.textStrong)
+                        text: dchip.modelData.label
+                        font.family: root.th.font; font.pixelSize: root.th.small
+                        color: root.th.onFill(dchip, dchip.on ? root.th.brand : root.th.textStrong)
                     }
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: modelData.label
@@ -83,14 +89,14 @@ Rectangle {
                 width: list.width; height: 60
                 Rectangle {
                     id: hcFill1
-                    x: 16; width: parent.width - 32; height: parent.height; radius: theme.radius
-                    color: itemHover.hovered ? theme.hc(theme.pane, theme.hcHighlight) : "transparent"
+                    x: 16; width: parent.width - 32; height: parent.height; radius: root.th.radius
+                    color: itemHover.hovered ? root.th.hc(root.th.pane, root.th.hcHighlight) : "transparent"
                 }
                 Rectangle {
                     visible: keys.ringOn(item.modelData)
                     z: 2
-                    x: 16; width: parent.width - 32; height: parent.height; radius: theme.radius
-                    color: "transparent"; border.width: 2; border.color: theme.text
+                    x: 16; width: parent.width - 32; height: parent.height; radius: root.th.radius
+                    color: "transparent"; border.width: 2; border.color: root.th.text
                 }
                 Avatar {
                     x: 32; y: 16
@@ -102,16 +108,16 @@ Rectangle {
                     textFormat: Text.PlainText
                     text: item.modelData.name || qsTr("Chat")
                     elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
-                    color: theme.onFill(hcFill1, theme.text)
+                    font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold
+                    color: root.th.onFill(hcFill1, root.th.text)
                 }
                 Text {
                     x: 80; y: 37; width: parent.width - 80 - 56
                     textFormat: Text.PlainText
                     text: qsTr("You: %1").arg(item.modelData.text.replace(/\s+/g, " "))
                     elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: theme.base; font.italic: true
-                    color: theme.onFill(hcFill1, theme.text)
+                    font.family: root.th.font; font.pixelSize: root.th.base; font.italic: true
+                    color: root.th.onFill(hcFill1, root.th.text)
                 }
                 HoverHandler { id: itemHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { keys.clicked(item.modelData); root.openDraft(item.modelData.id, item.modelData.name) } }
@@ -139,9 +145,9 @@ Rectangle {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 text: qsTr("You have no draft messages.")
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
+                font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
                 lineHeight: 24; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                color: root.th.text
             }
         }
     }
@@ -150,11 +156,11 @@ Rectangle {
         visible: root.shown.length > 0
         anchors.centerIn: hint
         spacing: 16
-        FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "drafts-20"; size: 64; color: theme.brand }
+        FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "drafts-20"; size: 64; color: root.th.brand }
         Text {
             text: qsTr("Select a draft to edit and send.")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold
+            color: root.th.text
         }
     }
     Item { id: hint; anchors { left: pane.right; right: parent.right; top: parent.top; bottom: parent.bottom } }

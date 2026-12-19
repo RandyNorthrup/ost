@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """The release scoreboard's table (docs/perf/benchmarks.md): per metric, OST
 against Teams desktop, each cell with its median, p90 (nearest rank),
 spread (min–max), n and the machine load of its runs.
@@ -63,6 +65,10 @@ def main():
                 if not line.strip():
                     continue
                 r = json.loads(line)
+                # An idle run during which the account did something
+                # (ost_bench's "valid": false) doesn't count.
+                if r.get("valid") is False:
+                    continue
                 m = RENAME.get(r["metric"], r["metric"])
                 warm_only = ("startup_warm", "qml_ready", "first_frame")
                 if r.get("client") == "ost" and r.get("mode") == "warm" and not m.startswith(warm_only):

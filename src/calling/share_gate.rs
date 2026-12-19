@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Share button: when it is disabled, and the tooltip that says why
 //! (ShareButton `dk` and its container `mk` in Teams' bundle
 //! unified-bar-container-manager, Teams desktop 26304).
@@ -46,8 +49,10 @@ pub struct MeetingShare {
     pub whiteboard_allowed: bool,
     /// `allowDocumentCollaboration` (true unless it says false).
     pub document_collaboration_allowed: bool,
-    /// The meeting watermarks shared content or video
-    /// (`watermarkScreenShareEnabled`, `watermarkVideoEnabled`).
+    /// The meeting watermarks shared content or video: Teams' share rules
+    /// read `watermarkScreenShareEnabled` / `watermarkVideoEnabled`; a live
+    /// meeting's capability carries them as `waterMarkCapability`'s
+    /// `enabledForVbss` / `enabledForVideo` (TASK-0779).
     pub watermarked: bool,
     /// The meeting prevents screen capture (`preventScreenCapture`).
     pub prevent_screen_capture: bool,
@@ -79,7 +84,13 @@ impl MeetingShare {
             whiteboard_allowed: flag("allowWhiteboard") != Some(false),
             document_collaboration_allowed: flag("allowDocumentCollaboration") != Some(false),
             watermarked: flag("watermarkScreenShareEnabled") == Some(true)
-                || flag("watermarkVideoEnabled") == Some(true),
+                || flag("watermarkVideoEnabled") == Some(true)
+                || ["enabledForVbss", "enabledForVideo"].iter().any(|k| {
+                    cap.get("waterMarkCapability")
+                        .and_then(|w| w.get(*k))
+                        .and_then(Value::as_bool)
+                        == Some(true)
+                }),
             prevent_screen_capture: flag("preventScreenCapture") == Some(true),
         }
     }
@@ -315,6 +326,7 @@ pub fn own_sharing_server_muted(json: &Value, endpoint_id: &str) -> Option<bool>
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -457,6 +469,31 @@ mod tests {
             MeetingShare::from_capability(&serde_json::Map::new()),
             MeetingShare::default()
         );
+    }
+
+    #[test]
+    fn a_live_watermarked_meeting_is_audio_only_for_sharing() {
+        // The capability a test meeting's join answer carried with both
+        // watermarks turned on (testpc2, 2026-12-17, TASK-0779), and off.
+        let on = json!({"meetingDetails": {"meetingCapability": {
+            "enableAppDesktopSharing": "Desktop", "preventScreenCapture": false,
+            "waterMarkCapability": {"anonymousUsers": "WatermarkWithDisplayName",
+                "enabledForVbss": true, "enabledForVideo": true,
+                "vbssSettings": {"opacity": 30, "pattern": "Tiled"},
+                "videoSettings": {"opacity": 30, "pattern": "Tiled"}}}}});
+        let m = meeting_share(&on).unwrap();
+        assert!(m.watermarked && !m.prevent_screen_capture);
+        let mut f = live();
+        f.meeting = m;
+        check(&f, true, ShareTip::AudioOnly);
+        let off = json!({"meetingDetails": {"meetingCapability": {
+            "waterMarkCapability": {"anonymousUsers": "WatermarkWithDisplayName",
+                "enabledForVbss": false, "enabledForVideo": false,
+                "vbssSettings": null, "videoSettings": null}}}});
+        assert!(!meeting_share(&off).unwrap().watermarked);
+        let video_only = json!({"meetingDetails": {"meetingCapability": {
+            "waterMarkCapability": {"enabledForVbss": false, "enabledForVideo": true}}}});
+        assert!(meeting_share(&video_only).unwrap().watermarked);
     }
 
     #[test]

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' chat send pipeline (docs/spec/send-pipeline.md):
 //! - the optimistic message (Teams' "client lie");
 //! - the POST, with its transport retries;
@@ -111,6 +114,11 @@ pub struct Outgoing {
     /// (Teams then posts through its cross-post call).
     #[serde(default)]
     pub cross_post_channels: Vec<String>,
+    /// A post or reply in a team's channel, as the desktop found it from
+    /// the teams list: a legacy `@thread.skype` channel's id alone can't be
+    /// told from a group chat's (`@thread.tacv2` ones need no mark).
+    #[serde(default)]
+    pub in_channel: bool,
 }
 
 /// A compose Loop component as the message carries it: its link (the
@@ -153,8 +161,9 @@ pub struct BannerImage {
 }
 
 /// A new post in a channel (not a reply): Teams sends its post fields.
-fn is_channel_post(conversation: &str) -> bool {
-    conversation.ends_with("@thread.tacv2") && !conversation.contains(";messageid=")
+fn is_channel_post(o: &Outgoing) -> bool {
+    let c = &o.conversation_id;
+    (c.ends_with("@thread.tacv2") || o.in_channel) && !c.contains(";messageid=")
 }
 
 /// Teams' announcement banner card (`announcement-card-` and 32 hex): a
@@ -501,7 +510,7 @@ pub fn post_body(o: &Outgoing) -> serde_json::Value {
     }
     // A channel post (Teams' post composer): subject, title, the banner
     // card for an announcement, policyViolation, and the post's type.
-    if is_channel_post(&o.conversation_id) {
+    if is_channel_post(o) {
         let p = &mut body["properties"];
         p["subject"] = o.subject.clone().into();
         p["title"] = if o.banner_theme.is_some() {
@@ -536,7 +545,7 @@ pub fn post_body(o: &Outgoing) -> serde_json::Value {
     // scheduled reply by these. A Threads-layout reply also sent to the
     // channel (2026-11-10) adds isSharedInMain.
     if let Some((channel, root)) = o.conversation_id.split_once(";messageid=")
-        && channel.ends_with("@thread.tacv2")
+        && (channel.ends_with("@thread.tacv2") || o.in_channel)
     {
         body["conversationid"] = channel.into();
         let p = &mut body["properties"];
@@ -614,7 +623,7 @@ pub async fn post(o: &Outgoing) -> PostResult {
     // A post for other channels too (captured 2026-11-24, "OST TEST 265
     // post edit"): Teams' cross-post call with the same message, less its
     // crossPostChannels; the reply names the post in its channel.
-    if !o.cross_post_channels.is_empty() && is_channel_post(&o.conversation_id) {
+    if !o.cross_post_channels.is_empty() && is_channel_post(o) {
         let mut m = body.clone();
         if let Some(obj) = m.as_object_mut() {
             obj.remove("crossPostChannels");
@@ -1207,6 +1216,7 @@ fn load(path: &std::path::Path) -> Vec<Outgoing> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1244,6 +1254,7 @@ mod tests {
             loop_component: None,
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
+            in_channel: false,
         };
         assert!(lie_view(&o).url_preview.is_none());
         o.url_preview = Some(super::super::url_preview::UrlPreview {
@@ -1406,6 +1417,7 @@ mod tests {
             loop_component: None,
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
+            in_channel: false,
         };
         // An app's link card as Teams sent it (OST TEST 168a), and collapsed
         // as its preview (OST TEST 168b).
@@ -1514,6 +1526,7 @@ mod tests {
             loop_component: None,
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
+            in_channel: false,
             ..o.clone()
         };
         let b = post_body(&root);
@@ -1583,6 +1596,7 @@ mod tests {
             loop_component: None,
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
+            in_channel: false,
         };
         let b = post_body(&o);
         assert_eq!(b["properties"]["subject"], "OST TEST 75 subject");
@@ -1697,6 +1711,7 @@ mod tests {
             loop_component: None,
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
+            in_channel: false,
         }
     }
 
@@ -1848,3 +1863,7 @@ mod net_tests;
 #[cfg(test)]
 #[path = "outbox_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "outbox_body_tests.rs"]
+mod body_tests;

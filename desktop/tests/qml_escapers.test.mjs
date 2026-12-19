@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // HTML from QML goes through one escaper (theme.esc, html_text.mjs's
 // escape: & < > " as entities), never one written by hand, and attribute
 // values QML builds are double-quoted, the quote it escapes (TASK-0590;

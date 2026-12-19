@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Scheduled messages' requests against the local test server.
 
 use super::*;
@@ -39,6 +42,7 @@ fn outgoing() -> Outgoing {
         loop_component: None,
         reply_permission: String::new(),
         cross_post_channels: Vec::new(),
+        in_channel: false,
     }
 }
 

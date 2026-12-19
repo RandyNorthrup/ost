@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Trouter's frame handling and whole sessions: negotiate, the socket.io
 //! session, the socket (a local WebSocket server through
 //! [`MockServer::websocket_at`]), registration and the event loop, against
@@ -483,6 +486,9 @@ async fn requests(server: &MockServer, prefix: &str, n: usize) -> Vec<Request> {
 #[tokio::test]
 async fn a_work_session_registers_reports_activity_and_handles_pushes() {
     let _endpoints = ENDPOINTS.lock().await;
+    // (Its presence endpoint is published here, whatever an earlier test
+    // published under the same kept endpoint id.)
+    crate::api::presence::forget_published_endpoint();
     let server = MockServer::start();
     server.sign_in();
     trouter(
@@ -547,6 +553,9 @@ async fn a_work_session_registers_reports_activity_and_handles_pushes() {
     let negotiate = &server.requests_to("https://go.trouter.teams.microsoft.com/v4/a")[0];
     assert_eq!(negotiate.header("x-skypetoken"), Some("test-skype"));
     let epid = negotiate.query("epid").unwrap();
+    // The chat socket is the kept endpoint (TASK-0707: Trouter delivers what
+    // it stored for it while OST was away).
+    assert_eq!(epid, super::registrar::messaging_endpoint_id());
     let sid = &server.requests_to(&format!("{WORK_SOCKET}/socket.io/1/"))[0];
     assert_eq!(sid.header("x-skypetoken"), Some("test-skype"));
     assert_eq!(sid.query("epid").as_deref(), Some(epid.as_str()));
@@ -951,4 +960,91 @@ async fn sessions_that_break_end_with_their_error() {
     assert_eq!(server.requests_to(default_registrar).len(), 4);
     assert_eq!(crate::test_support::websockets_opened().len(), 3);
     assert!(current_endpoint().is_none());
+}
+
+/// TASK-0707: Trouter's loss report reaches the app once per flow tag (a
+/// repeat of the same report isn't told again), and each report is
+/// acknowledged with `trouter.processed_message_loss`, as Teams does.
+#[tokio::test]
+async fn a_message_loss_is_told_once_and_acknowledged() {
+    let _endpoints = ENDPOINTS.lock().await;
+    // (Its presence endpoint is published here, whatever an earlier test
+    // published under the same kept endpoint id.)
+    crate::api::presence::forget_published_endpoint();
+    let server = MockServer::start();
+    server.sign_in();
+    trouter(
+        &server,
+        session::WORK_HOST,
+        WORK_SOCKET,
+        WORK_SURL,
+        Some(REGISTRAR),
+        "SID1",
+    );
+    server.json("POST", REGISTRAR, 201, json!({}));
+    server.json(
+        "POST",
+        "https://login.microsoftonline.com/",
+        200,
+        json!({"access_token": "test-presence", "expires_in": 3600}),
+    );
+    server.json(
+        "PUT",
+        "https://presence.teams.microsoft.com/v1/me/endpoints/",
+        200,
+        json!({}),
+    );
+    let loss = r#"{"name":"trouter.message_loss","args":[{"droppedIndicators":[{"tag":"","etag":"2026-12-15T08:28:26.1Z"},{"tag":"messaging","etag":"2026-12-15T08:28:26.2Z"},{"tag":"tps","etag":"2026-12-15T08:28:26.3Z"}]}]}"#;
+    let (tx, mut seen) = tokio::sync::mpsc::unbounded_channel::<String>();
+    ws_server(&server, move |_path, mut ws| {
+        let tx = tx.clone();
+        async move {
+            ws.send(Message::text("1::")).await.unwrap();
+            // (user.activity)
+            let _ = next_text(&mut ws).await;
+            ws.send(Message::text("6:::1+[]")).await.unwrap();
+            for n in [2, 3] {
+                ws.send(Message::text(format!("5:{n}::{loss}")))
+                    .await
+                    .unwrap();
+                let _ = tx.send(next_text(&mut ws).await);
+                let _ = tx.send(next_text(&mut ws).await);
+            }
+            ws.close(None).await.unwrap();
+        }
+    })
+    .await;
+    let mut events = crate::event_hub::subscribe();
+    let ended = tokio::time::timeout(
+        Duration::from_secs(20),
+        connect_and_run_inner(QUIET, &never),
+    )
+    .await
+    .expect("the session ends");
+    let _ = ended_with(ended);
+
+    for n in [2, 3] {
+        // The socket.io ack, then Teams' processed acknowledgement.
+        assert_eq!(seen.recv().await.unwrap(), format!("6:{n}::"));
+        let ack = seen.recv().await.unwrap();
+        let body: serde_json::Value =
+            serde_json::from_str(ack.strip_prefix("5:::").unwrap()).unwrap();
+        assert_eq!(body["name"], "trouter.processed_message_loss");
+        assert_eq!(
+            body["args"][0]["droppedIndicators"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|d| d["tag"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["", "messaging", "tps"]
+        );
+    }
+    let mut told = Vec::new();
+    while let Ok(ev) = events.try_recv() {
+        if ev.kind == EventKind::MessageLoss {
+            told.push(ev.json);
+        }
+    }
+    assert_eq!(told, [r#"{"tags":["","messaging","tps"]}"#]);
 }

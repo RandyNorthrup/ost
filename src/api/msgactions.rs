@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! What Teams' message ··· menu does (docs/spec/message-actions.md): copy
 //! link, save, pin, mark as unread and read receipts.
 
@@ -540,18 +543,17 @@ pub async fn mark_unread(
             &serde_json::json!({ "consumptionHorizonBookmark": value }),
         )
         .await?;
+    // (The chat opens with its line here, not at a position known before.)
+    if let Ok(position) = u64::try_from(arrival_ms - 1) {
+        super::messages::bookmark_read_position(conv, position);
+    }
     Ok(())
 }
 
 /// A thread's pinned messages, newest first (`threadProperties.pinnedItems`,
 /// a JSON string of `{itemId, itemType}`).
 pub async fn pinned_ids(client: &TeamsClient, conv: &str) -> Result<Vec<String>> {
-    let url = format!(
-        "{}/v1/threads/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        path_segment(conv)
-    );
-    let v: serde_json::Value = client.chat_get(&url).await?.json().await?;
+    let v = super::thread_read::thread_view(client, conv).await?;
     Ok(pinned_from(&v))
 }
 
@@ -579,6 +581,8 @@ pub async fn set_pinned(
     message_id: &str,
     pin: bool,
 ) -> Result<Vec<String>> {
+    // (The list as it is now, not a read on its way since before.)
+    super::thread_read::read_afresh(client, conv);
     let mut ids = pinned_ids(client, conv).await?;
     ids.retain(|i| i != message_id);
     if pin {
@@ -993,6 +997,7 @@ pub async fn translate_with(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1540,6 +1545,7 @@ pub async fn remove_chat_member(client: &TeamsClient, chat_id: &str, mri: &str) 
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod add_members_tests {
     use super::*;
 
@@ -1596,6 +1602,7 @@ mod add_members_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod chat_link_tests {
     #[test]
     fn chat_links_are_teams_links() {

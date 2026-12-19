@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The compose box: editing, what it shows and where the cursor goes.
 
 use super::*;

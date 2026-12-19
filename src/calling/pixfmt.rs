@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Camera pictures in the pixel formats cameras deliver (through V4L2 or
 //! PipeWire, including libcamera's), converted to the I420 the encoder,
 //! the video effects and the preview take: BT.601, studio range.
@@ -359,6 +362,7 @@ pub fn fit_within(w: u32, h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -532,3 +536,7 @@ mod tests {
 #[cfg(test)]
 #[path = "pixfmt_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "pixfmt_planes_tests.rs"]
+mod planes_tests;

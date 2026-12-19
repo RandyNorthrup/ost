@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Quick views ▸ Followed threads and Saved, as Teams fills them: from your
 //! `48:threads` and `48:saved` system conversations (checked on winpc,
 //! 2026-11-09). Each holds activity records naming the source chat or
@@ -545,6 +548,7 @@ pub async fn followed(client: &TeamsClient) -> Result<Vec<QuickItem>> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -896,3 +900,7 @@ mod tests {
 #[cfg(test)]
 #[path = "quick_views_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "quick_views_records_tests.rs"]
+mod records_tests;

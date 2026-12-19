@@ -1,3 +1,7 @@
+pragma ComponentBehavior: Bound
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Window
@@ -11,6 +15,8 @@ import QtQuick.Window
 // Enter or Tab, or closing it any way but Escape, opens the chat as a tab.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The meeting's people you can chat with: [{id, name}].
     property var people: []
     /// Picked so far, in order.
@@ -22,7 +28,7 @@ Popup {
     padding: 0
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    background: FluentSurface { depth: 8; radius: 4; color: theme.surface }
+    background: FluentSurface { depth: 8; radius: 4; color: root.th.surface }
     readonly property var shown: {
         const q = field.text.trim().toLowerCase()
         return people.filter(p => !selected.some(s => s.id === p.id) && (!q || (p.name || "").toLowerCase().indexOf(q) >= 0))
@@ -56,8 +62,8 @@ Popup {
             id: box
             x: 9; width: root.width - 18; height: Math.max(34, chips.height + 8)
             radius: 4
-            color: theme.input
-            border.width: 0.67; border.color: theme.stroke
+            color: root.th.input
+            border.width: 0.67; border.color: root.th.stroke
             Flow {
                 id: chips
                 x: 8; y: 4; width: parent.width - 16
@@ -70,15 +76,15 @@ Popup {
                         required property int index
                         height: 24; radius: 4
                         width: chipRow.implicitWidth + 8
-                        color: theme.pick("#F0F0F0", "#3D3D3D", "#000000")
+                        color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000")
                         Row {
                             id: chipRow
                             x: 4; anchors.verticalCenter: parent.verticalCenter
                             spacing: 4
                             Avatar { size: 16; name: chip.modelData.name; photoId: chip.modelData.id; anchors.verticalCenter: parent.verticalCenter }
-                            Text { textFormat: Text.PlainText; text: chip.modelData.name; font.family: theme.font; font.pixelSize: 12; color: theme.text; anchors.verticalCenter: parent.verticalCenter }
+                            Text { textFormat: Text.PlainText; text: chip.modelData.name; font.family: root.th.font; font.pixelSize: 12; color: root.th.text; anchors.verticalCenter: parent.verticalCenter }
                             FluentIcon {
-                                name: "dismiss-12"; size: 12; color: theme.textStrong; anchors.verticalCenter: parent.verticalCenter
+                                name: "dismiss-12"; size: 12; color: root.th.textStrong; anchors.verticalCenter: parent.verticalCenter
                                 TapHandler { onTapped: root.selected = root.selected.filter((s, i) => i !== chip.index) }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: qsTr("Remove %1").arg(chip.modelData.name)
@@ -90,14 +96,14 @@ Popup {
                     id: field
                     width: Math.max(80, chips.width - (root.selected.length ? 120 : 0)); height: 24
                     verticalAlignment: TextInput.AlignVCenter
-                    font.family: theme.font; font.pixelSize: 14
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14
+                    color: root.th.text
                     clip: true
                     Text {
                         visible: !field.text && root.selected.length === 0
                         anchors.verticalCenter: parent.verticalCenter
                         text: qsTr("Select a participant")
-                        font: field.font; color: theme.textSecondary
+                        font: field.font; color: root.th.textSecondary
                     }
                     Keys.onPressed: e => {
                         if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Tab) {
@@ -115,7 +121,7 @@ Popup {
             }
             Rectangle {
                 anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: field.activeFocus ? 2 : 0.67
-                color: field.activeFocus ? theme.brand : theme.pick("#616161", "#ADADAD", "#FFFFFF")
+                color: field.activeFocus ? root.th.brand : root.th.pick("#616161", "#ADADAD", "#FFFFFF")
             }
         }
         Item { width: 1; height: 6 }
@@ -123,8 +129,8 @@ Popup {
             visible: root.shown.length === 0
             x: 7; height: 32; verticalAlignment: Text.AlignVCenter
             text: root.people.length === 0 ? qsTr("No one to show here yet") : qsTr("No people found")
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 14
+            color: root.th.text
         }
         // The people (40 px rows), scrolling within the window.
         ListView {
@@ -141,14 +147,14 @@ Popup {
                 id: opt
                 required property var modelData
                 x: 4; width: peopleList.width - 8; height: 40; radius: 4
-                color: optHover.hovered ? theme.menuHover : "transparent"
+                color: optHover.hovered ? root.th.menuHover : "transparent"
                 Avatar { x: 8; size: 28; name: opt.modelData.name; photoId: opt.modelData.id; anchors.verticalCenter: parent.verticalCenter }
                 Text {
                     x: 44; width: parent.width - 52; anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: opt.modelData.name; elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: 14
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14
+                    color: root.th.text
                 }
                 HoverHandler { id: optHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.pick(opt.modelData) }

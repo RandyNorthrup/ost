@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // FFmpeg's libraries opened on first use (ffmpeg_lazy.h, TASK-0492).
 #include "ffmpeg_lazy.h"
 

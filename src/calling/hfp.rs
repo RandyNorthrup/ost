@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Bluetooth (HFP) headset call controls, as Teams has them.
 //!
 //! Teams doesn't talk to a Bluetooth headset itself. Windows' Bluetooth
@@ -564,6 +567,7 @@ mod watch {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

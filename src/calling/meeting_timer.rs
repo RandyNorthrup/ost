@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' meeting timer (More ▸ Timer), as its lazy-meeting-timer bundle
 //! keeps it (research: scratchpad timer/spec.md, session 744c3998).
 //!
@@ -462,6 +465,7 @@ pub fn spoken(ms: i64) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

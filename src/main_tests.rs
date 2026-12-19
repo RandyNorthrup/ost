@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The command line: what each subcommand and flag parses to.
 
 use super::*;
@@ -111,6 +114,15 @@ fn send_needs_a_recipient_and_a_message() {
         refused(&["send", "hello"]),
         ErrorKind::MissingRequiredArgument
     );
+}
+
+#[test]
+fn chat_with_needs_someone() {
+    match parse(&["chat-with", "ann@x.test"]).command {
+        Commands::ChatWith { who } => assert_eq!(who, "ann@x.test"),
+        _ => panic!("not chat-with"),
+    }
+    assert_eq!(refused(&["chat-with"]), ErrorKind::MissingRequiredArgument);
 }
 
 #[test]

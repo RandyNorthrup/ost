@@ -1,4 +1,8 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
+import com.ost.desktop
 import "video_backgrounds.mjs" as VideoBackgrounds
 
 // Your video effects as every view shows them (Camera ▾, the pre-join
@@ -9,18 +13,18 @@ import "video_backgrounds.mjs" as VideoBackgrounds
 QtObject {
     id: fx
     /// "none", "blur", a catalog id or one of your uploads' uuid.
-    property string background: settingsBackend.setting("videoBackground") || "none"
-    property string blurKind: settingsBackend.setting("videoBlur") === "portrait" ? "portrait" : "standard"
-    property bool brightness: settingsBackend.setting("adjustBrightness") === "true"
-    property bool softFocus: settingsBackend.setting("softFocus") === "true"
+    property string background: Backends.settings.setting("videoBackground") || "none"
+    property string blurKind: Backends.settings.setting("videoBlur") === "portrait" ? "portrait" : "standard"
+    property bool brightness: Backends.settings.setting("adjustBrightness") === "true"
+    property bool softFocus: Backends.settings.setting("softFocus") === "true"
     /// Teams' Denoising: on unless you turn it off. Like Teams' (a device
     /// setting, its videoDenoisingEnabled) it stays on this device.
-    property bool denoising: settingsBackend.setting("videoDenoising") !== "false"
+    property bool denoising: Backends.settings.setting("videoDenoising") !== "false"
     /// Teams mirrors your own preview unless you turn it off.
-    property bool mirror: settingsBackend.setting("mirrorMyVideo") !== "false"
+    property bool mirror: Backends.settings.setting("mirrorMyVideo") !== "false"
     property var catalog: []
     /// The call backend (read through this, qualified).
-    readonly property var calls: callBackend
+    readonly property var calls: Backends.call
     /// Your organization's backgrounds ([{id, name, isRequired, thumb}],
     /// TASK-0641) and what Teams' pane reads from ECS for the backgrounds
     /// (the video filters policy and its flags).
@@ -62,7 +66,7 @@ QtObject {
     /// Your own backgrounds (Add new), oldest first: [{id, thumb}].
     property var uploads: []
     /// The chosen filter (Teams' Custom Filters app), "" for none.
-    property string filter: settingsBackend.setting("videoFilter") || ""
+    property string filter: Backends.settings.setting("videoFilter") || ""
     /// The app's page and filters: {url, filters: [{id, name, category,
     /// thumb}]}.
     property var filters: ({})
@@ -78,49 +82,49 @@ QtObject {
         tenantLoaded = !!t.loaded
     }
     function load() {
-        if (catalog.length === 0) catalog = JSON.parse(callBackend.videoBackgrounds())
-        uploads = JSON.parse(callBackend.videoUploads())
+        if (catalog.length === 0) catalog = JSON.parse(Backends.call.videoBackgrounds())
+        uploads = JSON.parse(Backends.call.videoUploads())
         policy = JSON.parse(fx.calls.videoBackgroundPolicy())
         fx.takeTenant(fx.calls.videoTenantBackgrounds())
-        if (!filters.url) filters = JSON.parse(callBackend.videoFilters())
+        if (!filters.url) filters = JSON.parse(Backends.call.videoFilters())
     }
     property Connections watch: Connections {
-        target: callBackend
+        target: Backends.call
         function onVideoBackgroundsReady() { fx.catalog = JSON.parse(fx.calls.videoBackgrounds()) }
         function onVideoTenantBackgroundsReady() {
             // (Also when ECS loaded: the policy too.)
             fx.policy = JSON.parse(fx.calls.videoBackgroundPolicy())
             fx.takeTenant(fx.calls.videoTenantBackgrounds())
         }
-        function onVideoFiltersReady() { fx.filters = JSON.parse(callBackend.videoFilters()) }
+        function onVideoFiltersReady() { fx.filters = JSON.parse(Backends.call.videoFilters()) }
     }
     // A filter chosen in an earlier run needs the app's page.
-    Component.onCompleted: if (filter.length > 0) filters = JSON.parse(callBackend.videoFilters())
+    Component.onCompleted: if (filter.length > 0) filters = JSON.parse(Backends.call.videoFilters())
     function setFilter(id) {
         filter = id
-        settingsBackend.setSetting("videoFilter", id)
+        Backends.settings.setSetting("videoFilter", id)
     }
 
     function setBackground(id) {
         background = id
-        settingsBackend.setSetting("videoBackground", id)
+        Backends.settings.setSetting("videoBackground", id)
     }
     function setBlur(kind) {
         blurKind = kind
-        settingsBackend.setSetting("videoBlur", kind)
+        Backends.settings.setSetting("videoBlur", kind)
         setBackground("blur")
     }
-    function setBrightness(on) { brightness = on; settingsBackend.setSetting("adjustBrightness", on ? "true" : "false") }
-    function setSoftFocus(on) { softFocus = on; settingsBackend.setSetting("softFocus", on ? "true" : "false") }
-    function setDenoising(on) { denoising = on; settingsBackend.setSetting("videoDenoising", on ? "true" : "false") }
+    function setBrightness(on) { brightness = on; Backends.settings.setSetting("adjustBrightness", on ? "true" : "false") }
+    function setSoftFocus(on) { softFocus = on; Backends.settings.setSetting("softFocus", on ? "true" : "false") }
+    function setDenoising(on) { denoising = on; Backends.settings.setSetting("videoDenoising", on ? "true" : "false") }
     /// Teams' Green Screen (Settings ▸ Devices) and your backdrop colour
     /// ("#RRGGBB", "" until you pick one: then the detected one is used).
-    property bool greenScreen: settingsBackend.setting("greenScreen") === "true"
-    property string greenScreenColor: settingsBackend.setting("greenScreenColor") || ""
+    property bool greenScreen: Backends.settings.setting("greenScreen") === "true"
+    property string greenScreenColor: Backends.settings.setting("greenScreenColor") || ""
     property string detectedColor: ""
-    function setGreenScreen(on) { greenScreen = on; settingsBackend.setSetting("greenScreen", on ? "true" : "false") }
-    function setGreenScreenColor(c) { greenScreenColor = c; settingsBackend.setSetting("greenScreenColor", c) }
-    function setMirror(on) { mirror = on; settingsBackend.setSetting("mirrorMyVideo", on ? "true" : "false") }
+    function setGreenScreen(on) { greenScreen = on; Backends.settings.setSetting("greenScreen", on ? "true" : "false") }
+    function setGreenScreenColor(c) { greenScreenColor = c; Backends.settings.setSetting("greenScreenColor", c) }
+    function setMirror(on) { mirror = on; Backends.settings.setSetting("mirrorMyVideo", on ? "true" : "false") }
     /// Teams' Add new with the chosen file's URL: the picture becomes one
     /// of your backgrounds and is applied. Teams' message for the banner.
     /// The picture is read on a worker; `done` gets the message.
@@ -128,12 +132,12 @@ QtObject {
         const path = decodeURIComponent(String(url).replace(/^file:\/\//, ""))
         const tag = "videoBackgroundAdd:" + (++addSeq)
         addPending[tag] = done || null
-        callBackend.addVideoBackground(path, tag)
+        Backends.call.addVideoBackground(path, tag)
     }
     property int addSeq: 0
     property var addPending: Object.create(null)
     property Connections addReplies: Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             if (id.indexOf("videoBackgroundAdd:") !== 0 || !(id in fx.addPending)) return
             const done = fx.addPending[id]
@@ -142,7 +146,7 @@ QtObject {
             try { r = JSON.parse(json) } catch (e) { r = { error: qsTr("Couldn't add background.") } }
             let msg = r.error || ""
             if (!r.error) {
-                fx.uploads = JSON.parse(callBackend.videoUploads())
+                fx.uploads = JSON.parse(Backends.call.videoUploads())
                 fx.setBackground(r.id)
                 msg = qsTr("Background added.")
             }
@@ -150,8 +154,8 @@ QtObject {
         }
     }
     function removeUpload(id) {
-        if (!callBackend.removeVideoBackground(id)) return qsTr("Couldn't remove background.")
-        uploads = JSON.parse(callBackend.videoUploads())
+        if (!Backends.call.removeVideoBackground(id)) return qsTr("Couldn't remove background.")
+        uploads = JSON.parse(Backends.call.videoUploads())
         if (background === id) setBackground("none")
         return qsTr("Background removed.")
     }
@@ -161,7 +165,7 @@ QtObject {
     // and background chosen, kept as Teams keeps your last used one
     // (lastUsedAvatarFilter {appId, filterId, imageId}); whether the avatar
     // is the camera (Teams' avatar mode, its virtual camera).
-    readonly property var lastAvatar: { try { return JSON.parse(settingsBackend.setting("avatarLastUsed") || "{}") } catch (e) { return {} } }
+    readonly property var lastAvatar: { try { return JSON.parse(Backends.settings.setting("avatarLastUsed") || "{}") } catch (e) { return {} } }
     property string avatarId: lastAvatar.filterId || ""
     property string avatarBackground: lastAvatar.imageId || ""
     property bool avatarCamera: false
@@ -179,14 +183,14 @@ QtObject {
         saveAvatar()
     }
     function saveAvatar() {
-        settingsBackend.setSetting("avatarLastUsed", JSON.stringify({ appId: avatarHost.app.appId || "96a116ab-6847-4d22-90f3-f4dd6af74938", filterId: avatarId, imageId: avatarBackground }))
+        Backends.settings.setSetting("avatarLastUsed", JSON.stringify({ appId: avatarHost.app.appId || "96a116ab-6847-4d22-90f3-f4dd6af74938", filterId: avatarId, imageId: avatarBackground }))
     }
     /// Teams' setAvatarModeState: the avatar becomes the camera (or your
     /// camera comes back).
     function setAvatarCamera(on) {
         // The backend first: views that start a preview on this change
         // must get the avatar (never your camera) as the camera.
-        callBackend.setAvatarCamera(on)
+        Backends.call.setAvatarCamera(on)
         avatarCamera = on
         if (on) avatarHost.select(avatarId, avatarBackground)
     }

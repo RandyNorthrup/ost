@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // A backstop for markup in Qt's rich text and for QML's own network use
 // (TASK-0583), under OST's HTML sanitizer (src/html_safe.rs) and the rule
 // that QML shows remote pictures only from the engine's checked fetch

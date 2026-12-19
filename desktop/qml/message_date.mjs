@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Teams 26304's day rule for a message's date (866788 `Yq`, and `r6`,
 // which adds the time): shared by chat and post headers, call rows, date
 // dividers and search's message cards (TASK-0450, TASK-0451). Tested by

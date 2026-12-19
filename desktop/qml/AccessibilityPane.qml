@@ -1,3 +1,7 @@
+pragma ComponentBehavior: Bound
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls
 
@@ -16,6 +20,8 @@ import QtQuick.Controls
 //   window" (the compact call window; the user property).
 Rectangle {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// {startCaptionsAutomatically, profanityFilterEnabled,
     /// hideCallMonitorOnMinimize, …}
     property var accessibility: ({})
@@ -23,7 +29,7 @@ Rectangle {
     signal closed()
     signal updateAccessibility(string patch)
     signal mutedNoticeToggled(bool on)
-    color: theme.pane
+    color: root.th.pane
 
     Item {
         id: header
@@ -32,22 +38,22 @@ Rectangle {
             x: 20.67; y: 17.67; height: 22
             verticalAlignment: Text.AlignVCenter
             text: qsTr("Accessibility")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
+            color: root.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
         Rectangle {
             id: hcFill1
             x: parent.width - 52; y: 13.67; width: 32; height: 30; radius: 4
-            color: closeHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(hcFill1, theme.textStrong) }
+            color: closeHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(hcFill1, root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.closed() }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
     }
 
     // A switch with its state word before it (Fluent Switch, label before).
@@ -62,23 +68,23 @@ Rectangle {
             y: 8; height: 20
             verticalAlignment: Text.AlignVCenter
             text: tg.checked ? qsTr("On", "settings:kbps2mjy6") : qsTr("Off", "settings:k5gb53hl4")
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 14
+            color: root.th.text
         }
         Rectangle {
             id: track
             x: 48; y: 8; width: 40; height: 20; radius: 10
-            color: tg.checked ? (th.hovered ? theme.brandHover : theme.checkedFill) : "transparent"
-            border.color: tg.checked ? "transparent" : theme.textSecondary
+            color: tg.checked ? (toggleHover.hovered ? root.th.brandHover : root.th.checkedFill) : "transparent"
+            border.color: tg.checked ? "transparent" : root.th.textSecondary
             border.width: 0.67
             Rectangle {
                 width: 14.4; height: 14.4; radius: 7.2
                 anchors.verticalCenter: parent.verticalCenter
                 x: (tg.checked ? 20.67 : 0.67) + 9 - 7.2
-                color: tg.checked ? theme.hc("white", "#1AEBFF") : theme.textSecondary
+                color: tg.checked ? root.th.hc("white", "#1AEBFF") : root.th.textSecondary
             }
         }
-        HoverHandler { id: th; cursorShape: Qt.PointingHandCursor }
+        HoverHandler { id: toggleHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: tg.toggled(!tg.checked) }
         Accessible.role: Accessible.CheckBox
         Accessible.name: tg.accessibleName
@@ -88,7 +94,7 @@ Rectangle {
         default property alias content: body.data
         width: 305.33; height: body.implicitHeight + 40 + 1.33
         color: "transparent"; radius: 8
-        border.color: theme.stroke; border.width: 0.67
+        border.color: root.th.stroke; border.width: 0.67
         Item {
             id: body
             x: 12.67; y: 20.67; width: parent.width - 25.33
@@ -98,16 +104,16 @@ Rectangle {
     component Description: Text {
         width: 138.68
         wrapMode: Text.Wrap
-        font.family: theme.font; font.pixelSize: 12
+        font.family: root.th.font; font.pixelSize: 12
         lineHeight: 16; lineHeightMode: Text.FixedHeight
-        color: theme.textSecondary
+        color: root.th.textSecondary
     }
     component Setting: Text {
         width: 138.68
         wrapMode: Text.Wrap
-        font.family: theme.font; font.pixelSize: 14
+        font.family: root.th.font; font.pixelSize: 14
         lineHeight: 20; lineHeightMode: Text.FixedHeight
-        color: theme.text
+        color: root.th.text
     }
 
     Flickable {
@@ -122,8 +128,8 @@ Rectangle {
             spacing: 12
             // Captions (a group: its title beside the glyph, settings below).
             Card {
-                FluentIcon { x: 6; y: 6; size: 20; name: "closed-caption-card-20"; color: theme.text }
-                Text { x: 44; y: 6; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Captions"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                FluentIcon { x: 6; y: 6; size: 20; name: "closed-caption-card-20"; color: root.th.text }
+                Text { x: 44; y: 6; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Captions"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                 Setting { id: alwaysText; x: 44; y: 48; text: qsTr("Always show captions in my calls and meetings") }
                 Toggle {
                     x: 182.67; y: 48; accessibleName: alwaysText.text
@@ -139,7 +145,7 @@ Rectangle {
             }
             // Muted notification: Teams' 'You're muted' notice on or off.
             Card {
-                FluentIcon { x: 6; y: 6; size: 20; name: "mic-off-card-20"; color: theme.text }
+                FluentIcon { x: 6; y: 6; size: 20; name: "mic-off-card-20"; color: root.th.text }
                 Setting { id: mutedTitle; x: 44; y: 0; text: qsTr("Muted notification") }
                 Description { x: 44; y: 20; text: qsTr("Show the 'You're muted' notification when audio is detected while your microphone is off.") }
                 Toggle {
@@ -150,8 +156,8 @@ Rectangle {
             }
             // Monitoring participants.
             Card {
-                FluentIcon { x: 6; y: 6; size: 20; name: "call-monitor-20"; color: theme.text }
-                Text { x: 44; y: 6; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Monitoring participants"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                FluentIcon { x: 6; y: 6; size: 20; name: "call-monitor-20"; color: root.th.text }
+                Text { x: 44; y: 6; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Monitoring participants"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                 Setting { id: monitorText; x: 44; y: 48; text: qsTr("Hide Call Monitor when minimizing meeting window") }
                 Toggle {
                     x: 182.67; y: 48; accessibleName: monitorText.text

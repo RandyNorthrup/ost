@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Qt WebEngine needs Qt Quick on a graphics API it can share textures with,
 // chosen before the QGuiApplication exists. OST doesn't link Qt WebEngine:
 // QML loads it (its QtWebEngine import) the first time a web page is shown
@@ -22,6 +25,8 @@ extern "C" void ost_webengine_initialize() noexcept
 }
 
 #include <QtCore/QLibraryInfo>
+#include <QtCore/QMetaEnum>
+#include <QtCore/QMetaProperty>
 #include <atomic>
 #include <dlfcn.h>
 
@@ -199,6 +204,22 @@ extern "C" void ost_type_keys(void *item, const char *utf8) noexcept
         } else if (c == u'\b') {
             key = Qt::Key_Backspace;
             text = QStringLiteral("\b");
+        } else if (c.unicode() >= 0xE001 && c.unicode() <= 0xE007) {
+            // The harness's cursor keys: Left, Right, Up, Down, Home, End,
+            // Tab.
+            static const int keys[]
+                    = {Qt::Key_Left, Qt::Key_Right, Qt::Key_Up, Qt::Key_Down, Qt::Key_Home, Qt::Key_End, Qt::Key_Tab};
+            key = keys[c.unicode() - 0xE001];
+            text = c.unicode() == 0xE007 ? QStringLiteral("\t") : QString();
+        } else if (c.unicode() >= 0xE100 && c.unicode() < 0xE500) {
+            // The harness's chords: U+E1xx Ctrl, U+E2xx Ctrl+Alt, U+E3xx
+            // Ctrl+Shift, U+E4xx Alt+Shift, each with the ASCII key xx.
+            static const Qt::KeyboardModifiers chord[]
+                    = {Qt::ControlModifier, Qt::ControlModifier | Qt::AltModifier,
+                       Qt::ControlModifier | Qt::ShiftModifier, Qt::AltModifier | Qt::ShiftModifier};
+            mods = chord[(c.unicode() >> 8) - 0xE1];
+            key = QChar(c.unicode() & 0xFF).toUpper().unicode();
+            text.clear();
         } else if (c == u'\n') {
             key = Qt::Key_Return;
             text = QStringLiteral("\r");
@@ -270,4 +291,114 @@ extern "C" void ost_mouse_move(void *item, double x, double y, int press) noexce
     QMouseEvent e(type, scene, scene, window->mapToGlobal(scene), button, buttons, Qt::NoModifier);
     e.setTimestamp(stamp);
     QCoreApplication::sendEvent(window, &e);
+}
+
+// Single sign-on through Microsoft's identity broker (TASK-0773;
+// src/web_sso.rs). The request interceptor that adds the broker's header
+// needs Qt WebEngine's C++ API, so it is a plugin of its own,
+// libost-websso.so (src/websso_plugin.cpp), in the package's private
+// library folder. It is loaded here, by the path web_sso.rs gives, only
+// once the broker has answered with a cookie: without the broker nothing
+// below runs past ost_websso_hold's list. All on the UI thread.
+namespace {
+using WebSsoAttach = bool (*)(QObject *);
+using WebSsoSet = void (*)(const char *, const char *, int);
+using WebSsoTakeUsed = int (*)();
+WebSsoAttach webSsoAttach = nullptr;
+WebSsoSet webSsoSet = nullptr;
+// (Read from the refresher's thread: set once, as the plugin loads.)
+std::atomic<WebSsoTakeUsed> webSsoTakeUsed {nullptr};
+// The web profiles that want the header: attached once the plugin is in.
+QList<QPointer<QObject>> webSsoProfiles;
+
+bool loadWebSsoPlugin(const char *path)
+{
+    void *handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    if (!handle)
+        return false;
+    // dlsym returns object pointers; the plugin's functions are extern "C"
+    // with exactly these signatures.
+    auto *attach = reinterpret_cast<WebSsoAttach>(dlsym(handle, "ost_websso_plugin_attach"));
+    auto *set = reinterpret_cast<WebSsoSet>(dlsym(handle, "ost_websso_plugin_set"));
+    if (!attach || !set) {
+        dlclose(handle);
+        return false;
+    }
+    webSsoAttach = attach;
+    webSsoSet = set;
+    webSsoTakeUsed.store(reinterpret_cast<WebSsoTakeUsed>(dlsym(handle, "ost_websso_plugin_take_used")));
+    return true;
+}
+
+// Session cookies (the broker's credential is one) out of crash recovery:
+// only persistent ones on disk, where Qt has that policy (6.11; Codex).
+// Set as the profile is held, when it is made and before any page of it
+// loads: changing the policy later resets the profile's network context,
+// which would break a sign-in page already loading (Codex). Read by name,
+// as OST doesn't link Qt WebEngine; an older Qt has no such key, and the
+// cookie's short stay is the guard there.
+void onlyPersistentCookies(QObject *profile)
+{
+    const QMetaObject *mo = profile->metaObject();
+    const int at = mo->indexOfProperty("persistentCookiesPolicy");
+    if (at < 0)
+        return;
+    const QMetaProperty policy = mo->property(at);
+    const QMetaEnum values = policy.enumerator();
+    bool has = false;
+    const int only = values.keyToValue("OnlyPersistentCookies", &has);
+    bool allows = false;
+    const int allow = values.keyToValue("AllowPersistentCookies", &allows);
+    if (!has || !allows || policy.read(profile).toInt() != allow)
+        return;
+    policy.write(profile, only);
+}
+} // namespace
+
+// `profile` (a web profile, QQuickWebEngineProfile) wants the header: kept
+// (weakly) until the plugin is in, then attached at once by
+// ost_websso_enable; attached now if it already is.
+extern "C" void ost_websso_hold(void *profile) noexcept
+{
+    auto *p = static_cast<QObject *>(profile);
+    if (!p)
+        return;
+    for (const QPointer<QObject> &held : std::as_const(webSsoProfiles))
+        if (held == p)
+            return;
+    webSsoProfiles.append(QPointer<QObject>(p));
+    onlyPersistentCookies(p);
+    if (webSsoAttach)
+        webSsoAttach(p);
+}
+
+// The broker's cookie, `name=value`, good for `lifetimeMs`: the plugin
+// loaded from `path` on the first call, the held profiles given it, and
+// the cookie set. False if the plugin couldn't be loaded (nothing changes
+// then).
+extern "C" bool ost_websso_enable(const char *path, const char *name, const char *value, int lifetimeMs) noexcept
+{
+    if (!webSsoAttach && (!path || !loadWebSsoPlugin(path)))
+        return false;
+    webSsoSet(name, value, lifetimeMs);
+    webSsoProfiles.removeAll(QPointer<QObject>());
+    for (const QPointer<QObject> &p : std::as_const(webSsoProfiles))
+        webSsoAttach(p.data());
+    return true;
+}
+
+// How many sign-in requests used the cookie since the last call (0
+// without the plugin). Any thread.
+extern "C" int ost_websso_take_used() noexcept
+{
+    const WebSsoTakeUsed take = webSsoTakeUsed.load();
+    return take ? take() : 0;
+}
+
+// No header from now on (the broker stopped answering, or OST's account
+// isn't the device's); the interceptors stay and add nothing.
+extern "C" void ost_websso_disable() noexcept
+{
+    if (webSsoSet)
+        webSsoSet(nullptr, nullptr, 0);
 }

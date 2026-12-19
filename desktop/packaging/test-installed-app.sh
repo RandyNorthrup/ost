@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Check that the installed ost-desktop and teams-cli run (as root, in the
 # container of the distribution they were built for, once its package
 # manager has installed them: test-deb-install.sh, test-rpm-install.sh):
@@ -7,11 +9,14 @@
 #
 # - `ost-desktop --version` and `teams-cli --version` name Cargo.toml's
 #   version;
-# - ldd finds every shared library of the two apps and of QtWebEngine's
-#   helper process;
+# - ldd finds every shared library of the two apps, of the identity
+#   broker's sign-in plugin (lib/ost-desktop beside bin) and of
+#   QtWebEngine's helper process;
 # - the desktop app starts headless (offscreen QPA) and is still running
 #   after $OST_START_SECONDS seconds (default 30), and its output names no
-#   missing library, Qt plugin or QML module.
+#   missing library, Qt plugin or QML module;
+# - it shows a local page in Qt WebEngine and runs script in it
+#   (ost-desktop --check-web).
 set -eu
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
 WAIT=${OST_START_SECONDS:-30}
@@ -31,8 +36,16 @@ for p in /usr/lib/qt6/libexec /usr/lib64/qt6/libexec /usr/libexec/qt6 /usr/lib/x
   [ -x "$p/QtWebEngineProcess" ] && { helper=$p/QtWebEngineProcess; break; }
 done
 [ -n "$helper" ] || { echo "::error::QtWebEngineProcess isn't installed"; exit 1; }
+# The identity broker's sign-in plugin (TASK-0773), where ost-desktop
+# looks for it: lib/ost-desktop (lib64 on Fedora and openSUSE) beside bin.
+prefix=$(dirname "$(dirname "$(readlink -f "$(command -v ost-desktop)")")")
+plugin=
+for p in "$prefix/lib/ost-desktop" "$prefix/lib64/ost-desktop"; do
+  [ -f "$p/libost-websso.so" ] && { plugin=$p/libost-websso.so; break; }
+done
+[ -n "$plugin" ] || { echo "::error::libost-websso.so isn't installed in $prefix/lib/ost-desktop"; exit 1; }
 missing=0
-for f in "$(command -v ost-desktop)" "$(command -v teams-cli)" "$helper"; do
+for f in "$(command -v ost-desktop)" "$(command -v teams-cli)" "$plugin" "$helper"; do
   if ldd "$f" | grep 'not found'; then echo "::error::$f lacks a shared library"; missing=1; fi
 done
 [ "$missing" = 0 ]
@@ -60,4 +73,18 @@ if grep -E -i 'error while loading shared libraries|cannot open shared object|Ca
   echo "::error::ost-desktop is missing a library, plugin or QML module"
   exit 1
 fi
+
+# A local page in Qt WebEngine, with script run in it (ost-desktop
+# --check-web, TASK-0794): the helper process, its resources and locales are
+# installed and work, whatever the start above showed.
+set +e
+env HOME="$T" XDG_RUNTIME_DIR="$T/run" XDG_CONFIG_HOME="$T/config" XDG_STATE_HOME="$T/state" \
+  XDG_CACHE_HOME="$T/cache" XDG_DATA_HOME="$T/data" BROWSER=/bin/true \
+  QT_QPA_PLATFORM=offscreen QTWEBENGINE_DISABLE_SANDBOX=1 \
+  timeout -k 5 120 ost-desktop --check-web >"$T/check-web.log" 2>&1
+status=$?
+set -e
+echo "== ost-desktop --check-web: exit $status"
+grep 'check-web:' "$T/check-web.log" || cat "$T/check-web.log"
+[ "$status" = 0 ] || { echo "::error::ost-desktop can't show a page in Qt WebEngine (--check-web: exit $status)"; exit 1; }
 echo "== ost-desktop and teams-cli install and run on $PRETTY_NAME"

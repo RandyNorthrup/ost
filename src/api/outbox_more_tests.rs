@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A failed send as Teams words and handles it: the service's answer
 //! sorted into retried or failed with its pipeline status, the failed
 //! message's text, the pending icon's tooltip, and whether Retry is

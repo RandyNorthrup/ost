@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Build OST's AppImage from a release build (cargo build --release -p
 # ost-desktop; cargo build --release --bin teams-cli --features audio).
 #
@@ -128,8 +130,15 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 keep_debug=${NO_STRIP:-}
 export NO_STRIP=1
 export QML_SOURCES_PATHS="$SRC/desktop/qml"
-export EXTRA_PLATFORM_PLUGINS="libqwayland.so;libqxcb.so"
-export EXTRA_QT_MODULES="waylandclient;svg;multimedia;webenginequick;webchannel;pdf;pdfquick;network;dbus;positioning"
+# Offscreen too: OST without a display (ost-desktop --check-web below, a
+# test machine's headless runs); Qt picks it only when QT_QPA_PLATFORM asks.
+export EXTRA_PLATFORM_PLUGINS="libqwayland.so;libqxcb.so;libqoffscreen.so"
+# webenginecore by name: the Qt plugin deploys Qt WebEngine's helper process
+# (QtWebEngineProcess), its resources and its locales only for it, and
+# ost-desktop doesn't link Qt WebEngine, which it loads when a web page is
+# first shown (TASK-0492). Without it the AppImage started and aborted at its
+# first web page (TASK-0794). The checks below fail the build without them.
+export EXTRA_QT_MODULES="waylandclient;svg;multimedia;webenginecore;webenginequick;webchannel;pdf;pdfquick;network;dbus;positioning"
 export EXTRA_QT_PLUGINS="wayland-shell-integration;wayland-decoration-client;xcbglintegrations;multimedia;tls;imageformats;iconengines;platforminputcontexts;networkinformation"
 
 # Left to the system: the C++ runtime (a newer distribution's Mesa needs its
@@ -170,12 +179,25 @@ done
 mkdir -p AppDir/usr/plugins/wayland-graphics-integration-client AppDir/usr/plugins/wayland-shell-integration
 cp "$QTP/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so" AppDir/usr/plugins/wayland-graphics-integration-client/
 cp "$QTP/wayland-shell-integration/liblayer-shell.so" AppDir/usr/plugins/wayland-shell-integration/
+# The identity broker's sign-in plugin (TASK-0773; desktop/src/web_sso.rs):
+# ost-desktop loads it by path from usr/lib/ost-desktop, only on a device
+# where Microsoft's identity broker gives a cookie.
+mkdir -p AppDir/usr/lib/ost-desktop
+cp "$SRC/target/release/libost-websso.so" AppDir/usr/lib/ost-desktop/
 # Their own dependencies come from the bundle too (linuxdeploy sets their
 # RUNPATH).
 LD_LIBRARY_PATH="$FF/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 linuxdeploy-x86_64.AppImage --appdir AppDir "$@" \
   --deploy-deps-only AppDir/usr/plugins/wayland-graphics-integration-client \
-  --deploy-deps-only AppDir/usr/plugins/wayland-shell-integration
+  --deploy-deps-only AppDir/usr/plugins/wayland-shell-integration \
+  --deploy-deps-only AppDir/usr/lib/ost-desktop
+# The plugin is in the bundle and every library it needs is too (or is one
+# the system provides by design, EXCLUDES above): without it the broker
+# sign-in for web pages silently does nothing.
+[ -s AppDir/usr/lib/ost-desktop/libost-websso.so ] \
+  || { echo "error: AppDir/usr/lib/ost-desktop/libost-websso.so is missing (desktop/build.rs builds it with Qt WebEngine's headers)" >&2; exit 1; }
+plugin_missing=$(LD_LIBRARY_PATH="$PWD/AppDir/usr/lib" ldd AppDir/usr/lib/ost-desktop/libost-websso.so | grep 'not found' || true)
+[ -z "$plugin_missing" ] || { echo "error: libost-websso.so lacks libraries in the bundle:" >&2; echo "$plugin_missing" >&2; exit 1; }
 
 # Qt Design Studio's metadata for the Controls styles isn't used at run time.
 rm -rf AppDir/usr/qml/QtQuick/Controls/designer
@@ -197,6 +219,26 @@ UNUSED_LIBS="libQt6Test libQt6QuickTest libQt6QuickParticles libQt6QmlLocalStora
 for m in $UNUSED_QML; do rm -rf "AppDir/usr/qml/$m"; done
 for l in $UNUSED_LIBS; do rm -f AppDir/usr/lib/"$l".so*; done
 rm -f AppDir/usr/plugins/position/libqtposition_nmea.so AppDir/usr/resources/qtwebengine_devtools_resources.pak
+
+# Qt WebEngine's helper process, every resource this Qt's WebEngine installs
+# (the .pak files, V8's snapshot, ICU's data where it bundles its own; not
+# the DevTools front end, removed above) and its locales (TASK-0794).
+[ -x AppDir/usr/libexec/QtWebEngineProcess ] || { echo "error: the AppImage lacks Qt WebEngine's helper process (usr/libexec/QtWebEngineProcess)" >&2; exit 1; }
+QT_DATA=$("$QMAKE" -query QT_INSTALL_DATA)
+QT_TRANSLATIONS=$("$QMAKE" -query QT_INSTALL_TRANSLATIONS)
+[ -f "$QT_DATA/resources/qtwebengine_resources.pak" ] || { echo "error: no Qt WebEngine resources in $QT_DATA/resources to compare with" >&2; exit 1; }
+for f in "$QT_DATA"/resources/*; do
+  n=${f##*/}
+  # (Debian's resources/qtwebengine_locales is a link to the locales,
+  # checked below.)
+  [ -d "$f" ] && continue
+  [ "$n" = qtwebengine_devtools_resources.pak ] && continue
+  [ -f "AppDir/usr/resources/$n" ] || { echo "error: the AppImage lacks Qt WebEngine's $n (usr/resources)" >&2; exit 1; }
+done
+[ -f "$QT_TRANSLATIONS/qtwebengine_locales/en-US.pak" ] || { echo "error: no Qt WebEngine locales in $QT_TRANSLATIONS/qtwebengine_locales to compare with" >&2; exit 1; }
+for f in "$QT_TRANSLATIONS"/qtwebengine_locales/*.pak; do
+  [ -f "AppDir/usr/translations/qtwebengine_locales/${f##*/}" ] || { echo "error: the AppImage lacks Qt WebEngine's locale ${f##*/} (usr/translations/qtwebengine_locales)" >&2; exit 1; }
+done
 missing=$(find AppDir -type f \( -name '*.so*' -o -path '*/usr/bin/*' \) -exec sh -c '
   for f; do
     readelf -d "$f" 2>/dev/null | sed -n "s/.*(NEEDED).*\[\(.*\)\]/\1/p" | while read -r n; do
@@ -304,6 +346,13 @@ fi
 install -Dm644 "$SRC/desktop/packaging/io.github.RandyNorthrup.ost.metainfo.xml" \
   AppDir/usr/share/metainfo/io.github.RandyNorthrup.ost.metainfo.xml
 
+# Headset call buttons: OST's udev rule for Telephony HID devices and its
+# helper, which the AUR's ost-bin installs into /usr/lib/udev (the
+# AppImage itself can't install them: packaging/install-hid-uaccess.sh in
+# the release tarball does).
+install -Dm644 "$SRC/desktop/packaging/udev/70-ost-hid-telephony.rules" AppDir/usr/share/ost/udev/70-ost-hid-telephony.rules
+install -Dm755 "$SRC/desktop/packaging/udev/ost-hid-telephony" AppDir/usr/share/ost/udev/ost-hid-telephony
+
 # Licences. OST's own and its third-party notices in usr/share/doc/ost; for
 # every bundled library (Qt is LGPL-3.0, ...): its Ubuntu
 # package's copyright file in usr/share/doc/<package>/copyright, the
@@ -350,3 +399,24 @@ ARCH=x86_64 VERSION="$V" appimagetool-x86_64.AppImage --no-appstream --runtime-f
   --mksquashfs-opt -Xcompression-level --mksquashfs-opt 22 \
   AppDir "$OUT"
 ls -la "$OUT"
+
+# The AppImage itself shows a page in Qt WebEngine and runs script in it
+# (ost-desktop --check-web, TASK-0794), offscreen, in a home of its own. This
+# checks the bundle, not the machine's sandbox: Chromium's needs user
+# namespaces, which a container's root or a host that restricts them doesn't
+# give, so it runs without it here.
+ck=$(mktemp -d)
+mkdir -m 700 "$ck/run"
+if env HOME="$ck" XDG_RUNTIME_DIR="$ck/run" XDG_CONFIG_HOME="$ck/config" XDG_STATE_HOME="$ck/state" \
+  XDG_CACHE_HOME="$ck/cache" XDG_DATA_HOME="$ck/data" BROWSER=/bin/true \
+  QT_QPA_PLATFORM=offscreen QTWEBENGINE_DISABLE_SANDBOX=1 \
+  timeout -k 5 120 "$OUT" --check-web >"$ck/log" 2>&1; then
+  grep 'check-web:' "$ck/log"
+  rm -rf "$ck"
+else
+  status=$?
+  cat "$ck/log" >&2
+  rm -rf "$ck"
+  echo "error: the AppImage can't show a page in Qt WebEngine (ost-desktop --check-web: exit $status)" >&2
+  exit 1
+fi

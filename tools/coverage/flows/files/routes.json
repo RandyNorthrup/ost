@@ -1,0 +1,939 @@
+[
+ {
+  "method": "GET",
+  "prefix": "https://teams.microsoft.com/api/csa/api/v1/teams/users/ME/conversations?view=mychats",
+  "json": {
+   "conversations": []
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://graph.microsoft.com/v1.0/me/drive?$select=webUrl",
+  "json": {
+   "webUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents"
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://graph.microsoft.com/v1.0/me/drive?$select=sharePointIds",
+  "json": {
+   "sharePointIds": {
+    "siteId": "11111111-aaaa-bbbb-cccc-000000000001",
+    "siteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test",
+    "webId": "11111111-aaaa-bbbb-cccc-000000000002",
+    "listId": "11111111-aaaa-bbbb-cccc-000000000003"
+   }
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://graph.microsoft.com/v1.0/me/drive/root?",
+  "json": {
+   "id": "01FLOWROOT",
+   "name": "root",
+   "folder": {
+    "childCount": 4
+   },
+   "webUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents",
+   "size": 0,
+   "parentReference": {
+    "driveId": "b!flowdrive"
+   },
+   "sharepointIds": {
+    "siteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test",
+    "siteId": "11111111-aaaa-bbbb-cccc-000000000001",
+    "webId": "11111111-aaaa-bbbb-cccc-000000000002",
+    "listId": "11111111-aaaa-bbbb-cccc-000000000003"
+   }
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://graph.microsoft.com/v1.0/me/drive/root/children?",
+  "json": {
+   "value": [
+    {
+     "id": "01FLOWDOCS",
+     "name": "Flow check docs",
+     "size": 0,
+     "lastModifiedDateTime": "2026-12-01T10:00:00Z",
+     "lastModifiedBy": {
+      "user": {
+       "displayName": "Test User",
+       "email": "test.user@example.test"
+      }
+     },
+     "webUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20docs",
+     "parentReference": {
+      "driveId": "b!flowdrive",
+      "id": "01FLOWROOT",
+      "name": "Documents",
+      "path": "/drive/root:"
+     },
+     "sharepointIds": {
+      "siteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test",
+      "siteId": "11111111-aaaa-bbbb-cccc-000000000001",
+      "webId": "11111111-aaaa-bbbb-cccc-000000000002",
+      "listId": "11111111-aaaa-bbbb-cccc-000000000003",
+      "listItemUniqueId": "22222222-0000-4000-8000-000000000001",
+      "listItemId": "1"
+     },
+     "folder": {
+      "childCount": 1
+     }
+    },
+    {
+     "id": "01FLOWPICS",
+     "name": "Flow check pictures",
+     "size": 0,
+     "lastModifiedDateTime": "2026-12-01T10:00:00Z",
+     "lastModifiedBy": {
+      "user": {
+       "displayName": "Test User",
+       "email": "test.user@example.test"
+      }
+     },
+     "webUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20pictures",
+     "parentReference": {
+      "driveId": "b!flowdrive",
+      "id": "01FLOWROOT",
+      "name": "Documents",
+      "path": "/drive/root:"
+     },
+     "sharepointIds": {
+      "siteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test",
+      "siteId": "11111111-aaaa-bbbb-cccc-000000000001",
+      "webId": "11111111-aaaa-bbbb-cccc-000000000002",
+      "listId": "11111111-aaaa-bbbb-cccc-000000000003",
+      "listItemUniqueId": "22222222-0000-4000-8000-000000000002",
+      "listItemId": "2"
+     },
+     "folder": {
+      "childCount": 1
+     }
+    },
+    {
+     "id": "01FLOWNOTE",
+     "name": "Flow check notes.txt",
+     "size": 27,
+     "lastModifiedDateTime": "2026-12-01T10:00:00Z",
+     "lastModifiedBy": {
+      "user": {
+       "displayName": "Test User",
+       "email": "test.user@example.test"
+      }
+     },
+     "webUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20notes.txt",
+     "parentReference": {
+      "driveId": "b!flowdrive",
+      "id": "01FLOWROOT",
+      "name": "Documents",
+      "path": "/drive/root:"
+     },
+     "sharepointIds": {
+      "siteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test",
+      "siteId": "11111111-aaaa-bbbb-cccc-000000000001",
+      "webId": "11111111-aaaa-bbbb-cccc-000000000002",
+      "listId": "11111111-aaaa-bbbb-cccc-000000000003",
+      "listItemUniqueId": "22222222-0000-4000-8000-000000000003",
+      "listItemId": "3"
+     },
+     "file": {
+      "mimeType": "text/plain"
+     }
+    },
+    {
+     "id": "01FLOWPLAN",
+     "name": "Flow check plan.docx",
+     "size": 2048,
+     "lastModifiedDateTime": "2026-12-01T10:00:00Z",
+     "lastModifiedBy": {
+      "user": {
+       "displayName": "Test User",
+       "email": "test.user@example.test"
+      }
+     },
+     "webUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20plan.docx",
+     "parentReference": {
+      "driveId": "b!flowdrive",
+      "id": "01FLOWROOT",
+      "name": "Documents",
+      "path": "/drive/root:"
+     },
+     "sharepointIds": {
+      "siteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test",
+      "siteId": "11111111-aaaa-bbbb-cccc-000000000001",
+      "webId": "11111111-aaaa-bbbb-cccc-000000000002",
+      "listId": "11111111-aaaa-bbbb-cccc-000000000003",
+      "listItemUniqueId": "22222222-0000-4000-8000-000000000004",
+      "listItemId": "4"
+     },
+     "file": {
+      "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://graph.microsoft.com/v1.0/drives/b!flowdrive/items/01FLOWDOCS?",
+  "json": {
+   "id": "01FLOWDOCS",
+   "name": "Flow check docs",
+   "size": 0,
+   "lastModifiedDateTime": "2026-12-01T10:00:00Z",
+   "lastModifiedBy": {
+    "user": {
+     "displayName": "Test User",
+     "email": "test.user@example.test"
+    }
+   },
+   "webUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20docs",
+   "parentReference": {
+    "driveId": "b!flowdrive",
+    "id": "01FLOWROOT",
+    "name": "Documents",
+    "path": "/drive/root:"
+   },
+   "sharepointIds": {
+    "siteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test",
+    "siteId": "11111111-aaaa-bbbb-cccc-000000000001",
+    "webId": "11111111-aaaa-bbbb-cccc-000000000002",
+    "listId": "11111111-aaaa-bbbb-cccc-000000000003",
+    "listItemUniqueId": "22222222-0000-4000-8000-000000000001",
+    "listItemId": "1"
+   },
+   "folder": {
+    "childCount": 1
+   }
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://graph.microsoft.com/v1.0/drives/b!flowdrive/items/01FLOWDOCS/children?",
+  "json": {
+   "value": [
+    {
+     "id": "01FLOWINNER",
+     "name": "Flow check inside.txt",
+     "size": 12,
+     "lastModifiedDateTime": "2026-12-01T10:00:00Z",
+     "lastModifiedBy": {
+      "user": {
+       "displayName": "Test User",
+       "email": "test.user@example.test"
+      }
+     },
+     "webUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20docs/Flow%20check%20inside.txt",
+     "parentReference": {
+      "driveId": "b!flowdrive",
+      "id": "01FLOWDOCS",
+      "name": "Documents",
+      "path": "/drive/root:/Flow%20check%20docs"
+     },
+     "sharepointIds": {
+      "siteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test",
+      "siteId": "11111111-aaaa-bbbb-cccc-000000000001",
+      "webId": "11111111-aaaa-bbbb-cccc-000000000002",
+      "listId": "11111111-aaaa-bbbb-cccc-000000000003",
+      "listItemUniqueId": "22222222-0000-4000-8000-000000000005",
+      "listItemId": "5"
+     },
+     "file": {
+      "mimeType": "text/plain"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://graph.microsoft.com/v1.0/me/drive/root:/Recordings:/children?",
+  "json": {
+   "value": [
+    {
+     "id": "01FLOWREC",
+     "name": "Flow check recording.mp4",
+     "size": 4096,
+     "lastModifiedDateTime": "2026-12-01T10:00:00Z",
+     "lastModifiedBy": {
+      "user": {
+       "displayName": "Test User",
+       "email": "test.user@example.test"
+      }
+     },
+     "webUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20recording.mp4",
+     "parentReference": {
+      "driveId": "b!flowdrive",
+      "id": "01FLOWROOT",
+      "name": "Documents",
+      "path": "/drive/root:"
+     },
+     "sharepointIds": {
+      "siteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test",
+      "siteId": "11111111-aaaa-bbbb-cccc-000000000001",
+      "webId": "11111111-aaaa-bbbb-cccc-000000000002",
+      "listId": "11111111-aaaa-bbbb-cccc-000000000003",
+      "listItemUniqueId": "22222222-0000-4000-8000-000000000006",
+      "listItemId": "6"
+     },
+     "file": {
+      "mimeType": "video/mp4"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://graph.microsoft.com/v1.0/me/joinedTeams",
+  "json": {
+   "value": [
+    {
+     "id": "44444444-0000-4000-8000-000000000001",
+     "displayName": "Flow check team",
+     "description": ""
+    }
+   ]
+  }
+ },
+ {
+  "method": "POST",
+  "prefix": "https://graph.microsoft.com/v1.0/search/query",
+  "json": {
+   "value": [
+    {
+     "hitsContainers": [
+      {
+       "hits": [
+        {
+         "resource": {
+          "id": "01FLOWPHOTO",
+          "name": "Flow check photo.png",
+          "size": 1024,
+          "lastModifiedDateTime": "2026-12-01T10:00:00Z",
+          "lastModifiedBy": {
+           "user": {
+            "displayName": "Test User",
+            "email": "test.user@example.test"
+           }
+          },
+          "webUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20photo.png",
+          "parentReference": {
+           "driveId": "b!flowdrive",
+           "id": "01FLOWROOT",
+           "name": "Documents",
+           "path": "/drive/root:"
+          },
+          "sharepointIds": {
+           "siteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test",
+           "siteId": "11111111-aaaa-bbbb-cccc-000000000001",
+           "webId": "11111111-aaaa-bbbb-cccc-000000000002",
+           "listId": "11111111-aaaa-bbbb-cccc-000000000003",
+           "listItemUniqueId": "22222222-0000-4000-8000-000000000007",
+           "listItemId": "7"
+          },
+          "file": {
+           "mimeType": "image/png"
+          }
+         }
+        }
+       ],
+       "total": 1,
+       "moreResultsAvailable": false
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "method": "POST",
+  "prefix": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/_api/web/lists(guid'11111111-aaaa-bbbb-cccc-000000000003')/RenderListDataAsStream",
+  "json": {
+   "Row": [
+    {
+     "UniqueId": "{22222222-0000-4000-8000-000000000001}",
+     "Modified": "12/1/2026 10:00 AM",
+     "Modified.": "2026-12-01T10:00:00Z",
+     "PrincipalCount": "1",
+     "Created_x0020_Date.ifnew": ""
+    },
+    {
+     "UniqueId": "{22222222-0000-4000-8000-000000000002}",
+     "Modified": "12/1/2026 10:00 AM",
+     "Modified.": "2026-12-01T10:00:00Z",
+     "PrincipalCount": "1",
+     "Created_x0020_Date.ifnew": ""
+    },
+    {
+     "UniqueId": "{22222222-0000-4000-8000-000000000003}",
+     "Modified": "12/1/2026 10:00 AM",
+     "Modified.": "2026-12-01T10:00:00Z",
+     "PrincipalCount": "1",
+     "Created_x0020_Date.ifnew": ""
+    },
+    {
+     "UniqueId": "{22222222-0000-4000-8000-000000000004}",
+     "Modified": "12/1/2026 10:00 AM",
+     "Modified.": "2026-12-01T10:00:00Z",
+     "PrincipalCount": "1",
+     "Created_x0020_Date.ifnew": ""
+    }
+   ]
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/_api/sp.FavoriteItemCollection.GetFavoriteItems",
+  "json": {
+   "value": "[{\"file\": {\"FileName\": \"Flow check plan.docx\", \"FileExtension\": \"docx\", \"SharePointItem\": {\"SiteId\": \"11111111-aaaa-bbbb-cccc-000000000001\", \"WebId\": \"11111111-aaaa-bbbb-cccc-000000000002\", \"ListId\": \"11111111-aaaa-bbbb-cccc-000000000003\", \"UniqueId\": \"22222222-0000-4000-8000-000000000004\", \"ListItemId\": \"4\", \"SitePath\": \"https://flowtest-my.sharepoint.com/personal/test_user_example_test\", \"FileUrl\": \"https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow check plan.docx\", \"ModifiedByDisplayName\": \"Test User\", \"ContentClass\": \"STS_ListItem_MySiteDocumentLibrary\"}, \"Visualization\": {\"Type\": \"File\", \"Title\": \"Flow check plan.docx\"}}}]"
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/_api/sp.RecentFileCollection.DeltaSync",
+  "json": {
+   "value": "{\"files\": [{\"file\": {\"Id\": \"33333333\", \"FileName\": \"Flow check notes.txt\", \"FileExtension\": \"txt\", \"SharePointOnlineFacetStatus\": \"Present\", \"FileSize\": 27, \"FileModifiedTime\": \"2026-12-01T10:00:00Z\", \"SharePointItem\": {\"SiteId\": \"11111111-aaaa-bbbb-cccc-000000000001\", \"WebId\": \"11111111-aaaa-bbbb-cccc-000000000002\", \"ListId\": \"11111111-aaaa-bbbb-cccc-000000000003\", \"UniqueId\": \"22222222-0000-4000-8000-000000000003\", \"ListItemId\": \"3\", \"SitePath\": \"https://flowtest-my.sharepoint.com/personal/test_user_example_test\", \"FileUrl\": \"https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow check notes.txt\", \"ModifiedByDisplayName\": \"Test User\", \"ContentClass\": \"STS_ListItem_MySiteDocumentLibrary\"}, \"UserRelationship\": {\"LastAccessDateTime\": \"2026-12-02T09:00:00Z\"}, \"Visualization\": {\"Title\": \"Flow check notes\", \"Type\": \"Word\", \"ContainerTitle\": \"Test User\"}, \"Document\": {\"Author\": \"Test User\"}}}, {\"file\": {\"Id\": \"33333334\", \"FileName\": \"Flow check plan.docx\", \"FileExtension\": \"docx\", \"SharePointOnlineFacetStatus\": \"Present\", \"FileSize\": 27, \"FileModifiedTime\": \"2026-12-01T10:00:00Z\", \"SharePointItem\": {\"SiteId\": \"11111111-aaaa-bbbb-cccc-000000000001\", \"WebId\": \"11111111-aaaa-bbbb-cccc-000000000002\", \"ListId\": \"11111111-aaaa-bbbb-cccc-000000000003\", \"UniqueId\": \"22222222-0000-4000-8000-000000000004\", \"ListItemId\": \"4\", \"SitePath\": \"https://flowtest-my.sharepoint.com/personal/test_user_example_test\", \"FileUrl\": \"https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow check plan.docx\", \"ModifiedByDisplayName\": \"Test User\", \"ContentClass\": \"STS_ListItem_MySiteDocumentLibrary\"}, \"UserRelationship\": {\"LastAccessDateTime\": \"2026-12-01T09:00:00Z\"}, \"Visualization\": {\"Title\": \"Flow check plan\", \"Type\": \"Word\", \"ContainerTitle\": \"Test User\"}, \"Document\": {\"Author\": \"Test User\"}}}, {\"file\": {\"Id\": \"44444448\", \"FileName\": \"Flow check shared report.docx\", \"FileExtension\": \"docx\", \"FileOwner\": \"flow.colleague@example.test\", \"SharePointOnlineFacetStatus\": \"Present\", \"SharePointItem\": {\"SiteId\": \"11111111-aaaa-bbbb-cccc-000000000001\", \"WebId\": \"11111111-aaaa-bbbb-cccc-000000000002\", \"ListId\": \"11111111-aaaa-bbbb-cccc-000000000003\", \"UniqueId\": \"22222222-0000-4000-8000-000000000008\", \"ListItemId\": \"8\", \"SitePath\": \"https://flowtest-my.sharepoint.com/personal/flow_colleague_example_test\", \"FileUrl\": \"https://flowtest-my.sharepoint.com/personal/flow_colleague_example_test/Documents/Flow check shared report.docx\", \"ContentClass\": \"STS_ListItem_MySiteDocumentLibrary\"}, \"Visualization\": {\"Title\": \"Flow check shared report\", \"Type\": \"Word\", \"ContainerTitle\": \"Flow Colleague\"}, \"UserRelationship\": {\"LastSharedById\": \"55555555-0000-4000-8000-000000000002\", \"LastSharedDateTime\": \"2026-12-03T09:00:00Z\"}, \"ItemProperties\": {\"Shared\": {\"LastSharedWithMailboxOwnerDateTime\": \"2026-12-03T09:00:00Z\", \"LastSharedWithMailboxOwnerByDisplayName\": \"Flow Colleague\", \"LastSharedWithMailboxOwnerBySmtp\": \"flow.colleague@example.test\"}}}}]}"
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/_api/sp.SharedWithMeItemCollection.",
+  "json": {
+   "value": []
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/_api/sp.SharedWithMeItemCollection.GetSharedWithMeItems",
+  "json": {
+   "d": {
+    "GetSharedWithMeItems": "[]"
+   }
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/_api/sp.PeopleCollection.GetCollaboratorsAsStream",
+  "json": {
+   "Groups": [
+    {
+     "Suggestions": [
+      {
+       "Id": "55555555-0000-4000-8000-000000000002@flowtest"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "method": "POST",
+  "prefix": "https://graph.microsoft.com/v1.0/$batch",
+  "batch": [
+   {
+    "url": "/items/3/driveItem",
+    "json": {
+     "id": "01FLOWNOTE",
+     "name": "Flow check notes.txt",
+     "size": 27,
+     "lastModifiedDateTime": "2026-12-01T10:00:00Z",
+     "lastModifiedBy": {
+      "user": {
+       "displayName": "Test User",
+       "email": "test.user@example.test"
+      }
+     },
+     "webUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20notes.txt",
+     "parentReference": {
+      "driveId": "b!flowdrive",
+      "id": "01FLOWROOT",
+      "name": "Documents",
+      "path": "/drive/root:"
+     },
+     "sharepointIds": {
+      "siteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test",
+      "siteId": "11111111-aaaa-bbbb-cccc-000000000001",
+      "webId": "11111111-aaaa-bbbb-cccc-000000000002",
+      "listId": "11111111-aaaa-bbbb-cccc-000000000003",
+      "listItemUniqueId": "22222222-0000-4000-8000-000000000003",
+      "listItemId": "3"
+     },
+     "file": {
+      "mimeType": "text/plain"
+     }
+    }
+   },
+   {
+    "url": "/items/4/driveItem",
+    "json": {
+     "id": "01FLOWPLAN",
+     "name": "Flow check plan.docx",
+     "size": 2048,
+     "lastModifiedDateTime": "2026-12-01T10:00:00Z",
+     "lastModifiedBy": {
+      "user": {
+       "displayName": "Test User",
+       "email": "test.user@example.test"
+      }
+     },
+     "webUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20plan.docx",
+     "parentReference": {
+      "driveId": "b!flowdrive",
+      "id": "01FLOWROOT",
+      "name": "Documents",
+      "path": "/drive/root:"
+     },
+     "sharepointIds": {
+      "siteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test",
+      "siteId": "11111111-aaaa-bbbb-cccc-000000000001",
+      "webId": "11111111-aaaa-bbbb-cccc-000000000002",
+      "listId": "11111111-aaaa-bbbb-cccc-000000000003",
+      "listItemUniqueId": "22222222-0000-4000-8000-000000000004",
+      "listItemId": "4"
+     },
+     "file": {
+      "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+     }
+    }
+   },
+   {
+    "url": "/items/8/driveItem",
+    "json": {
+     "id": "01FLOWTHEIRS",
+     "name": "Flow check shared report.docx",
+     "size": 3000,
+     "lastModifiedDateTime": "2026-12-01T10:00:00Z",
+     "lastModifiedBy": {
+      "user": {
+       "displayName": "Test User",
+       "email": "test.user@example.test"
+      }
+     },
+     "webUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20shared%20report.docx",
+     "parentReference": {
+      "driveId": "b!flowdrive",
+      "id": "01FLOWROOT",
+      "name": "Documents",
+      "path": "/drive/root:"
+     },
+     "sharepointIds": {
+      "siteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test",
+      "siteId": "11111111-aaaa-bbbb-cccc-000000000001",
+      "webId": "11111111-aaaa-bbbb-cccc-000000000002",
+      "listId": "11111111-aaaa-bbbb-cccc-000000000003",
+      "listItemUniqueId": "22222222-0000-4000-8000-000000000008",
+      "listItemId": "8"
+     },
+     "file": {
+      "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+     }
+    }
+   },
+   {
+    "url": "/groups/44444444-0000-4000-8000-000000000001/drive",
+    "json": {
+     "id": "b!flowteamdrive",
+     "name": "Documents",
+     "webUrl": "https://flowtest.sharepoint.com/sites/FlowCheckTeam/Shared%20Documents"
+    }
+   }
+  ]
+ },
+ {
+  "method": "GET",
+  "prefix": "https://graph.microsoft.com/v1.0/shares/",
+  "json": {
+   "id": "01FLOWPLAN",
+   "name": "Flow check plan.docx",
+   "size": 2048,
+   "lastModifiedDateTime": "2026-12-01T10:00:00Z",
+   "lastModifiedBy": {
+    "user": {
+     "displayName": "Test User",
+     "email": "test.user@example.test"
+    }
+   },
+   "webUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20plan.docx",
+   "parentReference": {
+    "driveId": "b!flowdrive",
+    "id": "01FLOWROOT",
+    "name": "Documents",
+    "path": "/drive/root:"
+   },
+   "sharepointIds": {
+    "siteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test",
+    "siteId": "11111111-aaaa-bbbb-cccc-000000000001",
+    "webId": "11111111-aaaa-bbbb-cccc-000000000002",
+    "listId": "11111111-aaaa-bbbb-cccc-000000000003",
+    "listItemUniqueId": "22222222-0000-4000-8000-000000000004",
+    "listItemId": "4"
+   },
+   "file": {
+    "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+   }
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/_api/sp.RecentFileCollection.GetRecentFiles",
+  "json": {
+   "value": "[{\"file\": {\"Id\": \"33333333\", \"FileName\": \"Flow check notes.txt\", \"FileExtension\": \"txt\", \"SharePointOnlineFacetStatus\": \"Present\", \"FileSize\": 27, \"FileModifiedTime\": \"2026-12-01T10:00:00Z\", \"SharePointItem\": {\"SiteId\": \"11111111-aaaa-bbbb-cccc-000000000001\", \"WebId\": \"11111111-aaaa-bbbb-cccc-000000000002\", \"ListId\": \"11111111-aaaa-bbbb-cccc-000000000003\", \"UniqueId\": \"22222222-0000-4000-8000-000000000003\", \"ListItemId\": \"3\", \"SitePath\": \"https://flowtest-my.sharepoint.com/personal/test_user_example_test\", \"FileUrl\": \"https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow check notes.txt\", \"ModifiedByDisplayName\": \"Test User\", \"ContentClass\": \"STS_ListItem_MySiteDocumentLibrary\"}, \"UserRelationship\": {\"LastAccessDateTime\": \"2026-12-02T09:00:00Z\"}, \"Visualization\": {\"Title\": \"Flow check notes\", \"Type\": \"Word\", \"ContainerTitle\": \"Test User\"}, \"Document\": {\"Author\": \"Test User\"}}}]"
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/_api/sp.RecentFileCollection.GetRecommendations",
+  "json": {
+   "value": "[]"
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/_api/web/onedriveshareditems",
+  "json": {
+   "d": {
+    "results": [
+     {
+      "UniqueId": "22222222-0000-4000-8000-000000000004",
+      "FileLeafRef": "Flow check plan.docx",
+      "Extension": "docx",
+      "IsContainer": false,
+      "SiteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/",
+      "FileRef": "/personal/test_user_example_test/Documents/Flow check plan.docx",
+      "Modified": "2026-12-01T10:00:00Z",
+      "Editor": {
+       "name": "Test User"
+      },
+      "Author": {
+       "name": "Test User"
+      },
+      "SiteId": "11111111-aaaa-bbbb-cccc-000000000001",
+      "WebId": "11111111-aaaa-bbbb-cccc-000000000002",
+      "ListId": "11111111-aaaa-bbbb-cccc-000000000003",
+      "ListItemId": 4
+     }
+    ]
+   }
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://graph.microsoft.com/beta/sites/11111111-aaaa-bbbb-cccc-000000000001/recycleBin/items?",
+  "json": {
+   "value": [
+    {
+     "id": "66666666-0000-4000-8000-000000000001",
+     "name": "Flow check old.txt",
+     "deletedDateTime": "2026-11-30T10:00:00Z",
+     "deletedBy": {
+      "user": {
+       "displayName": "Test User"
+      }
+     },
+     "deletedFromLocation": "Documents",
+     "size": 42
+    }
+   ]
+  }
+ },
+ {
+  "method": "POST",
+  "prefix": "https://graph.microsoft.com/v1.0/me/drive/root/children",
+  "status": 201,
+  "json": {
+   "id": "01FLOWNEWFOLDER",
+   "name": "Flow check new folder",
+   "size": 0,
+   "lastModifiedDateTime": "2026-12-01T10:00:00Z",
+   "lastModifiedBy": {
+    "user": {
+     "displayName": "Test User",
+     "email": "test.user@example.test"
+    }
+   },
+   "webUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20new%20folder",
+   "parentReference": {
+    "driveId": "b!flowdrive",
+    "id": "01FLOWROOT",
+    "name": "Documents",
+    "path": "/drive/root:"
+   },
+   "sharepointIds": {
+    "siteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test",
+    "siteId": "11111111-aaaa-bbbb-cccc-000000000001",
+    "webId": "11111111-aaaa-bbbb-cccc-000000000002",
+    "listId": "11111111-aaaa-bbbb-cccc-000000000003",
+    "listItemUniqueId": "22222222-0000-4000-8000-000000000010",
+    "listItemId": "10"
+   },
+   "folder": {
+    "childCount": 1
+   }
+  }
+ },
+ {
+  "method": "PATCH",
+  "prefix": "https://graph.microsoft.com/v1.0/drives/b!flowdrive/items/01FLOWNOTE",
+  "json": {
+   "id": "01FLOWNOTE",
+   "name": "Flow check renamed.txt",
+   "size": 27,
+   "lastModifiedDateTime": "2026-12-01T10:00:00Z",
+   "lastModifiedBy": {
+    "user": {
+     "displayName": "Test User",
+     "email": "test.user@example.test"
+    }
+   },
+   "webUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20notes.txt",
+   "parentReference": {
+    "driveId": "b!flowdrive",
+    "id": "01FLOWROOT",
+    "name": "Documents",
+    "path": "/drive/root:"
+   },
+   "sharepointIds": {
+    "siteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test",
+    "siteId": "11111111-aaaa-bbbb-cccc-000000000001",
+    "webId": "11111111-aaaa-bbbb-cccc-000000000002",
+    "listId": "11111111-aaaa-bbbb-cccc-000000000003",
+    "listItemUniqueId": "22222222-0000-4000-8000-000000000003",
+    "listItemId": "3"
+   },
+   "file": {
+    "mimeType": "text/plain"
+   }
+  }
+ },
+ {
+  "method": "DELETE",
+  "prefix": "https://graph.microsoft.com/v1.0/drives/b!flowdrive/items/01FLOWPLAN",
+  "status": 204,
+  "text": ""
+ },
+ {
+  "method": "GET",
+  "prefix": "https://graph.microsoft.com/v1.0/drives/b!flowdrive/items/01FLOWNOTE?",
+  "json": {
+   "id": "01FLOWNOTE",
+   "name": "Flow check notes.txt",
+   "size": 27,
+   "lastModifiedDateTime": "2026-12-01T10:00:00Z",
+   "lastModifiedBy": {
+    "user": {
+     "displayName": "Test User",
+     "email": "test.user@example.test"
+    }
+   },
+   "webUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20notes.txt",
+   "parentReference": {
+    "driveId": "b!flowdrive",
+    "id": "01FLOWROOT",
+    "name": "Documents",
+    "path": "/drive/root:"
+   },
+   "sharepointIds": {
+    "siteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test",
+    "siteId": "11111111-aaaa-bbbb-cccc-000000000001",
+    "webId": "11111111-aaaa-bbbb-cccc-000000000002",
+    "listId": "11111111-aaaa-bbbb-cccc-000000000003",
+    "listItemUniqueId": "22222222-0000-4000-8000-000000000003",
+    "listItemId": "3"
+   },
+   "file": {
+    "mimeType": "text/plain"
+   }
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://graph.microsoft.com/v1.0/drives/b!flowdrive/items/01FLOWNOTE/content",
+  "text": "Flow check: downloaded text\n"
+ },
+ {
+  "method": "PUT",
+  "prefix": "https://graph.microsoft.com/v1.0/me/drive/root:/",
+  "status": 201,
+  "json": {
+   "id": "01FLOWUPLOADED",
+   "name": "Flow check notes 1.txt",
+   "size": 28,
+   "lastModifiedDateTime": "2026-12-01T10:00:00Z",
+   "lastModifiedBy": {
+    "user": {
+     "displayName": "Test User",
+     "email": "test.user@example.test"
+    }
+   },
+   "webUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20notes%201.txt",
+   "parentReference": {
+    "driveId": "b!flowdrive",
+    "id": "01FLOWROOT",
+    "name": "Documents",
+    "path": "/drive/root:"
+   },
+   "sharepointIds": {
+    "siteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test",
+    "siteId": "11111111-aaaa-bbbb-cccc-000000000001",
+    "webId": "11111111-aaaa-bbbb-cccc-000000000002",
+    "listId": "11111111-aaaa-bbbb-cccc-000000000003",
+    "listItemUniqueId": "22222222-0000-4000-8000-000000000011",
+    "listItemId": "11"
+   },
+   "file": {
+    "mimeType": "text/plain"
+   }
+  }
+ },
+ {
+  "method": "POST",
+  "prefix": "https://flowtest-my.sharepoint.com/_api/v2.1/favorites/followedListItems/",
+  "json": {}
+ },
+ {
+  "method": "POST",
+  "prefix": "https://graph.microsoft.com/beta/sites/11111111-aaaa-bbbb-cccc-000000000001/recycleBin/items/restore",
+  "json": {}
+ },
+ {
+  "method": "POST",
+  "prefix": "https://graph.microsoft.com/beta/sites/11111111-aaaa-bbbb-cccc-000000000001/recycleBin/items/delete",
+  "json": {}
+ },
+ {
+  "method": "GET",
+  "prefix": "https://graph.microsoft.com/v1.0/teams/44444444-0000-4000-8000-000000000001/channels",
+  "json": {
+   "value": [
+    {
+     "id": "19:flowchannel@thread.tacv2",
+     "displayName": "General",
+     "membershipType": "standard"
+    }
+   ]
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://graph.microsoft.com/v1.0/teams/44444444-0000-4000-8000-000000000001/channels/19%3Aflowchannel%40thread.tacv2/filesFolder",
+  "json": {
+   "id": "01FLOWCHANROOT",
+   "name": "General",
+   "folder": {
+    "childCount": 1
+   },
+   "webUrl": "https://flowtest.sharepoint.com/sites/FlowCheckTeam/Shared%20Documents/General",
+   "size": 0,
+   "parentReference": {
+    "driveId": "b!flowteamdrive",
+    "id": "01FLOWTEAMROOT"
+   },
+   "sharepointIds": {
+    "siteUrl": "https://flowtest.sharepoint.com/sites/FlowCheckTeam",
+    "siteId": "11111111-aaaa-bbbb-cccc-000000000011",
+    "webId": "11111111-aaaa-bbbb-cccc-000000000012",
+    "listId": "11111111-aaaa-bbbb-cccc-000000000013"
+   }
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://graph.microsoft.com/v1.0/drives/b!flowteamdrive/items/01FLOWCHANROOT/children?",
+  "json": {
+   "value": [
+    {
+     "id": "01FLOWCHANFILE",
+     "name": "Flow check agenda.docx",
+     "size": 900,
+     "lastModifiedDateTime": "2026-12-01T10:00:00Z",
+     "lastModifiedBy": {
+      "user": {
+       "displayName": "Test User",
+       "email": "test.user@example.test"
+      }
+     },
+     "webUrl": "https://flowtest.sharepoint.com/sites/FlowCheckTeam/Shared%20Documents/General/Flow%20check%20agenda.docx",
+     "parentReference": {
+      "driveId": "b!flowteamdrive",
+      "id": "01FLOWCHANROOT",
+      "name": "General"
+     },
+     "sharepointIds": {
+      "siteUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test",
+      "siteId": "11111111-aaaa-bbbb-cccc-000000000001",
+      "webId": "11111111-aaaa-bbbb-cccc-000000000002",
+      "listId": "11111111-aaaa-bbbb-cccc-000000000003",
+      "listItemUniqueId": "22222222-0000-4000-8000-000000000009",
+      "listItemId": "9"
+     },
+     "file": {
+      "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "method": "POST",
+  "prefix": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/_api/web/lists/getbyid(@a1)/GetItemByUniqueId(@a2)/GetSharingInformation",
+  "json": {
+   "d": {
+    "displayName": "Flow check notes.txt",
+    "tenantDisplayName": "Flow check tenant",
+    "directUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20notes.txt",
+    "permissionsInformation": {
+     "siteAdmins": {
+      "results": [
+       {
+        "principal": {
+         "name": "Test User",
+         "email": "test.user@example.test",
+         "loginName": "i:0#.f|membership|test.user@example.test"
+        }
+       }
+      ]
+     },
+     "principals": {
+      "results": [
+       {
+        "principal": {
+         "name": "Flow Colleague",
+         "email": "flow.colleague@example.test",
+         "loginName": "i:0#.f|membership|flow.colleague@example.test"
+        },
+        "role": 1
+       }
+      ]
+     },
+     "links": [
+      {
+       "linkDetails": {
+        "Url": "https://flowtest-my.sharepoint.com/:t:/g/personal/flowlink-view",
+        "LinkKind": 2,
+        "ShareId": "flow-share-1"
+       },
+       "linkMembers": []
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "method": "POST",
+  "prefix": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/_api/web/lists/getbyid(@a1)/GetItemByUniqueId(@a2)/ShareLink",
+  "json": {
+   "d": {
+    "ShareLink": {
+     "sharingLinkInfo": {
+      "Url": "https://flowtest-my.sharepoint.com/:t:/g/personal/flowlink-new",
+      "ShareId": "flow-share-2"
+     }
+    }
+   }
+  }
+ }
+]

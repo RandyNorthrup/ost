@@ -1,3 +1,7 @@
+pragma ComponentBehavior: Bound
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -24,6 +28,8 @@ import QtQuick.Controls.Basic
 //   "UnifiedCommunications.com" (14/16).
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property var device: null   // the page's Device (id, name, …)
     property var info: null     // DeviceDetails, once loaded
     property string error: ""
@@ -39,8 +45,8 @@ Popup {
     modal: true; focus: true
     width: 720; height: 640; padding: 0
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-    Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
+    Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
 
     function show(d) {
         device = d; info = null; error = ""; quantity = 1
@@ -76,25 +82,25 @@ Popup {
                 Accessible.role: Accessible.Graphic
                 Accessible.name: qsTr("%1 image of %2").arg(0).arg(root.d ? root.d.name : "")
             }
-            Rectangle { x: 374; y: 48.7; width: 0.67; height: 288; color: theme.divider }
+            Rectangle { x: 374; y: 48.7; width: 0.67; height: 288; color: root.th.divider }
             Column {
                 x: 407.3; y: 48.7; width: 258
-                Text { width: parent.width; wrapMode: Text.Wrap; lineHeight: 24; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; text: root.d ? root.d.name : ""; font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                Text { width: parent.width; wrapMode: Text.Wrap; lineHeight: 24; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; text: root.d ? root.d.name : ""; font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                 Item { width: 1; height: 4 }
-                Text { height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.d ? root.d.maker : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                Text { height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.d ? root.d.maker : ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary }
                 Item { width: 1; height: 16 }
-                Text { height: 24; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.d ? root.d.price_text : ""; font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text }
+                Text { height: 24; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.d ? root.d.price_text : ""; font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.th.text }
                 Item { width: 1; height: 20 }
                 Row {
                     height: 24; spacing: 8
                     Rectangle {
-                        width: 24; height: 24; radius: 12; color: theme.pick("#E8EBFA", "#2B2B40", "#000000")
-                        FluentIcon { anchors.centerIn: parent; name: "vehicle-truck-profile-16"; size: 16; color: theme.brandForeground1 }
+                        width: 24; height: 24; radius: 12; color: root.th.pick("#E8EBFA", "#2B2B40", "#000000")
+                        FluentIcon { anchors.centerIn: parent; name: "vehicle-truck-profile-16"; size: 16; color: root.th.brandForeground1 }
                     }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Free shipping in most of the US"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Free shipping in most of the US"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
                     Item {
                         width: 21.3; height: 24
-                        FluentIcon { anchors.centerIn: parent; name: "info-16"; size: 16; color: theme.textStrong }
+                        FluentIcon { anchors.centerIn: parent; name: "info-16"; size: 16; color: root.th.textStrong }
                         HoverHandler { id: shipHover }
                         ToolTip.visible: shipHover.hovered; ToolTip.delay: 300
                         ToolTip.text: qsTr("Free shipping is confirmed in checkout. Usually ships in 2-3 days. Expedited shipping available.")
@@ -102,7 +108,7 @@ Popup {
                     }
                 }
                 Item { width: 1; height: 20 }
-                Text { height: 16; verticalAlignment: Text.AlignVCenter; text: qsTr("Quantity"); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+                Text { height: 16; verticalAlignment: Text.AlignVCenter; text: qsTr("Quantity"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
                 Item { width: 1; height: 4.6 }
                 Row {
                     spacing: 12
@@ -110,8 +116,8 @@ Popup {
                     Rectangle {
                         id: shareBtn
                         width: 40; height: 32; radius: 4
-                        color: shareHover.hovered ? theme.menuHover : "transparent"
-                        Row { anchors.centerIn: parent; spacing: 2; FluentIcon { name: "share-20"; size: 20; color: theme.textStrong } FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: theme.textStrong } }
+                        color: shareHover.hovered ? root.th.menuHover : "transparent"
+                        Row { anchors.centerIn: parent; spacing: 2; FluentIcon { name: "share-20"; size: 20; color: root.th.textStrong } FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: root.th.textStrong } }
                         HoverHandler { id: shareHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { shareMenu.parent = shareBtn; shareMenu.y = shareBtn.height + 4; shareMenu.open() } }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Share")
@@ -133,7 +139,7 @@ Popup {
                 visible: !!root.error
                 x: 407.3; y: 310; width: 258; wrapMode: Text.Wrap
                 text: qsTr("Looks like we can't show you this link.")
-                font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.redForeground3
             }
             // The section tabs.
             Row {
@@ -146,15 +152,15 @@ Popup {
                         required property var modelData
                         readonly property bool on: root.section === modelData.k
                         width: tabText.implicitWidth + 20; height: 44
-                        Text { id: tabText; anchors.centerIn: parent; textFormat: Text.PlainText; text: tabBtn.modelData.l; font.family: theme.font; font.pixelSize: 14; font.weight: tabBtn.on ? Font.DemiBold : Font.Normal; color: tabBtn.on ? theme.text : theme.textStrong }
-                        Rectangle { visible: tabBtn.on; anchors.bottom: parent.bottom; x: 10; width: parent.width - 20; height: 3; radius: 1.5; color: theme.brand }
+                        Text { id: tabText; anchors.centerIn: parent; textFormat: Text.PlainText; text: tabBtn.modelData.l; font.family: root.th.font; font.pixelSize: 14; font.weight: tabBtn.on ? Font.DemiBold : Font.Normal; color: tabBtn.on ? root.th.text : root.th.textStrong }
+                        Rectangle { visible: tabBtn.on; anchors.bottom: parent.bottom; x: 10; width: parent.width - 20; height: 3; radius: 1.5; color: root.th.brand }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.scrollTo(tabBtn.modelData.k) }
                         Accessible.role: Accessible.PageTab; Accessible.name: tabBtn.modelData.l; Accessible.selected: tabBtn.on
                     }
                 }
             }
-            Rectangle { x: 32.7; y: 412.7; width: 654.7; height: 0.67; color: theme.divider }
+            Rectangle { x: 32.7; y: 412.7; width: 654.7; height: 0.67; color: root.th.divider }
             Column {
                 id: sections
                 x: 44.7; y: 437.3; width: 636.7
@@ -165,38 +171,38 @@ Popup {
                     Column {
                         id: ovCol
                         width: parent.width; spacing: 28
-                        Text { text: qsTr("Overview"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-                        Text { visible: !!root.d && !!root.d.short; width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: root.d ? root.d.short : ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                        Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: root.info ? root.info.full_description : ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                        Text { text: qsTr("Overview"); font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                        Text { visible: !!root.d && !!root.d.short; width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: root.d ? root.d.short : ""; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
+                        Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: root.info ? root.info.full_description : ""; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                     }
                 }
-                Rectangle { width: parent.width; height: 0.67; color: theme.divider }
+                Rectangle { width: parent.width; height: 0.67; color: root.th.divider }
                 Item {
                     id: highlightsSec
                     width: parent.width; height: hiCol.height + 60
                     Column {
                         id: hiCol
                         y: 30; width: parent.width; spacing: 24
-                        Text { text: qsTr("Highlights"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                        Text { text: qsTr("Highlights"); font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                         Repeater {
                             model: root.info ? root.info.highlights : []
                             Column {
                                 required property var modelData
                                 width: hiCol.width; spacing: 8
-                                Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.key; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                                Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.value; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                                Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.key; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
+                                Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.value; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                             }
                         }
                     }
                 }
-                Rectangle { width: parent.width; height: 0.67; color: theme.divider }
+                Rectangle { width: parent.width; height: 0.67; color: root.th.divider }
                 Item {
                     id: specsSec
                     width: parent.width; height: spCol.height + 30
                     Column {
                         id: spCol
                         y: 30; width: parent.width; spacing: 30
-                        Text { text: qsTr("Tech Specs"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                        Text { text: qsTr("Tech Specs"); font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                         Column {
                             width: parent.width
                             Repeater {
@@ -205,10 +211,10 @@ Popup {
                                     required property var modelData
                                     required property int index
                                     width: spCol.width; height: Math.max(keyText.height, valText.height) + 24
-                                    color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
-                                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
-                                    Text { id: keyText; x: 16; width: 130; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.key; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                                    Text { id: valText; x: 162; width: parent.width - 162; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.value; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                                    color: root.th.pick("#FAFAFA", "#1F1F1F", "#000000")
+                                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+                                    Text { id: keyText; x: 16; width: 130; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.key; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
+                                    Text { id: valText; x: 162; width: parent.width - 162; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.value; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                                 }
                             }
                         }
@@ -236,14 +242,14 @@ Popup {
     // 84.7 over a hairline.
     Rectangle {
         visible: flick.contentY > tabsRow.y - 84
-        width: parent.width; height: 129; radius: 8; color: theme.surface; z: 2
+        width: parent.width; height: 129; radius: 8; color: root.th.surface; z: 2
         Rectangle {
-            x: 32.7; y: 18; width: 60; height: 60; radius: 4; color: "#FFFFFF"; border.width: 0.67; border.color: theme.divider
+            x: 32.7; y: 18; width: 60; height: 60; radius: 4; color: "#FFFFFF"; border.width: 0.67; border.color: root.th.divider
             Image { anchors.centerIn: parent; width: 46.7; height: 46.7; source: { backend.emoticonsVersion; return backend.picture(root.d ? root.d.image : "") }
                 fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true; sourceSize: Qt.size(94, 94) }
         }
-        Text { x: 112.7; y: 24.7; width: 280; height: 20; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.d ? (root.d.image_alt || root.d.maker + " - " + root.d.name) : ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
-        Text { x: 112.7; y: 44.7; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.d ? root.d.price_text : ""; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+        Text { x: 112.7; y: 24.7; width: 280; height: 20; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.d ? (root.d.image_alt || root.d.maker + " - " + root.d.name) : ""; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.text }
+        Text { x: 112.7; y: 44.7; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.d ? root.d.price_text : ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
         QuantityBox { x: 405.3; y: 24.7; value: root.quantity; onPicked: v => root.quantity = v }
         StoreButton { x: 537.3; y: 24.7; width: 112; label: qsTr("Add to cart"); primary: true; enabled: !!root.d; onClicked: root.addToCart(root.d, root.quantity) }
         Row {
@@ -255,35 +261,35 @@ Popup {
                     required property var modelData
                     readonly property bool on: root.section === modelData.k
                     width: t2.implicitWidth + 20; height: 44
-                    Text { id: t2; anchors.centerIn: parent; textFormat: Text.PlainText; text: tab2.modelData.l; font.family: theme.font; font.pixelSize: 14; font.weight: tab2.on ? Font.DemiBold : Font.Normal; color: tab2.on ? theme.text : theme.textStrong }
-                    Rectangle { visible: tab2.on; anchors.bottom: parent.bottom; x: 10; width: parent.width - 20; height: 3; radius: 1.5; color: theme.brand }
+                    Text { id: t2; anchors.centerIn: parent; textFormat: Text.PlainText; text: tab2.modelData.l; font.family: root.th.font; font.pixelSize: 14; font.weight: tab2.on ? Font.DemiBold : Font.Normal; color: tab2.on ? root.th.text : root.th.textStrong }
+                    Rectangle { visible: tab2.on; anchors.bottom: parent.bottom; x: 10; width: parent.width - 20; height: 3; radius: 1.5; color: root.th.brand }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.scrollTo(tab2.modelData.k) }
                     Accessible.role: Accessible.PageTab; Accessible.name: tab2.modelData.l; Accessible.selected: tab2.on
                 }
             }
         }
-        Rectangle { x: 32.7; y: 128.3; width: 654.7; height: 0.67; color: theme.divider }
+        Rectangle { x: 32.7; y: 128.3; width: 654.7; height: 0.67; color: root.th.divider }
     }
 
     // Close.
     Rectangle {
         id: closeBtn
         x: 667.3; y: 20.7; width: 32; height: 31.3; radius: 4
-        color: closeHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.textStrong }
+        color: closeHover.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.textStrong }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.close() }
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
     }
     // Footer.
     Rectangle {
-        x: 0.7; y: parent.height - 72; width: parent.width - 1.4; height: 72; color: theme.surface; radius: 8
-        Rectangle { width: parent.width; height: 0.67; color: theme.divider }
+        x: 0.7; y: parent.height - 72; width: parent.width - 1.4; height: 72; color: root.th.surface; radius: 8
+        Rectangle { width: parent.width; height: 0.67; color: root.th.divider }
         Row {
             x: 30; anchors.verticalCenter: parent.verticalCenter; spacing: 5
-            Text { text: qsTr("Powered by"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-            Text { text: "UnifiedCommunications.com"; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { text: qsTr("Powered by"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+            Text { text: "UnifiedCommunications.com"; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
         }
     }
     function stateForTest() { return JSON.stringify({ name: root.d ? root.d.name : "", price: root.d ? root.d.price_text : "", loaded: !!root.info, highlights: root.info ? root.info.highlights.length : 0, specs: root.info ? root.info.tech_specs.length : 0, error: root.error, inCart: root.inCart }) }

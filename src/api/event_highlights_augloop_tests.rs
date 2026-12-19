@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! An event's highlights generated over AugLoop (`generate`), against a
 //! stand-in AugLoop on the local test server's WebSocket: the progress
 //! steps kept in order, the result's success or error code, and a session

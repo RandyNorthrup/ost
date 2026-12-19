@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Print the chat service's user properties (debugging aid; values of
 //! secrets are not printed): `cargo run --example user_properties [key]`.
 //! `--set <key> <json>` replaces a JSON property whole (test set-up and

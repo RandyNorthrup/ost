@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
@@ -9,6 +12,7 @@ import "bot_menu.mjs" as BotMenu
 import "timeline_nav.mjs" as TimelineNav
 import "message_group.mjs" as MessageGroup
 import "audio_dropin.mjs" as AudioDropIn
+import "chat_session.mjs" as ChatSession
 
 // The open chat: header with tabs and actions, message list, compose box.
 Rectangle {
@@ -46,6 +50,10 @@ Rectangle {
     property string myName: ""
     /// The open chat's id; unsent text is kept per chat as a draft.
     property string chatId: ""
+    /// A chat (or a new chat's form) is open: its messages show, never the
+    /// empty view's "Select a chat to start messaging" over them. A chat
+    /// can open before its name is known (TASK-0785).
+    readonly property bool chatOpen: chatId.length > 0 || chatName.length > 0
     property string draftChat: ""
     /// Shown as a side pane (in the call window): a plain "Chat" header
     /// with a close button instead of the title, tabs and actions.
@@ -242,6 +250,9 @@ Rectangle {
     readonly property bool peerNoteShown: peerNoteText !== "" && compose.visible && !dismissedPeerNotes[chatId + "|" + peerNoteText]
     property bool composeNoteMuted: false
     property bool composeDisabled: false
+    /// The box takes no messages (a notification-only bot's chat): no
+    /// drops, Attach or clips either.
+    readonly property bool composeBlocked: !!compose.blockedText
     /// What the disabled box says (Teams, a chat you left: "You can't send
     /// messages because you are not a member of the chat.").
     property string composeDisabledText: ""
@@ -253,8 +264,11 @@ Rectangle {
     property bool noAvatars: false
     /// No header (the host draws its own).
     property bool hideHeader: false
-    /// The compose's gutter in a pane (Followed threads' thread: 32).
-    property real paneComposeGut: 12
+    /// The compose's gutter in a pane (Followed threads' thread: 32). Teams
+    /// 26334's meeting chat pane: its compose box 14 in from each side of
+    /// the pane's 359 px footer (x 663..994 at 1008 x 712, testpc2,
+    /// 2026-12-13).
+    property real paneComposeGut: 14
     /// A thread pane's "{N} replies" divider under the first message
     /// (Followed threads' thread has none).
     property bool threadRepliesDivider: true
@@ -276,6 +290,12 @@ Rectangle {
     function focusHeader() { (root.isChannel ? channelAvatar : headerAvatar).forceActiveFocus(Qt.TabFocusReason) }
     // (Theme through one property: qmllint's baseline counts each bare use.)
     readonly property var th: theme
+    // The window and its backends (Main.qml's), each read once here.
+    readonly property var app: backend
+    readonly property var chats: chatBackend
+    readonly property var filesApi: filesBackend
+    readonly property var callApi: callBackend
+    readonly property var win: window
     function focusCompose() { if (compose.visible) input.forceActiveFocus() }
     /// Teams' Move focus to message pane (Ctrl+M): the newest messages.
     function focusMessages() {
@@ -358,7 +378,7 @@ Rectangle {
         case "del":
             if (has("delete-scheduled")) return () => chatBackend.cancelScheduled(m.draft_id)
             return has("delete") ? () => { root.deleteMessage(m.id); root.listAnnounce(qsTr("Message deleted. Press enter to activate the undo button section.")) } : null
-        case "p": return has("pin") || has("unpin") ? () => chatBackend.setMessagePinned(m.id, has("pin")) : null
+        case "p": return has("pin") || has("unpin") ? () => { var pin = has("pin"); root.chats.setMessagePinned(m.id, pin); if (pin) root.openDetailsOnPin() } : null
         case "s": return has("save") || has("unsave") ? () => msgHost.saveMessage(m, has("save")) : null
         case "u": return has("unread") ? () => { chatBackend.markMessageUnread(m.id, m.client_message_id || ""); root.listAnnounce(qsTr("Message marked as unread", "messaging:k2g4wb4oj")) } : null
         case "f": return has("forward") && !root.selecting ? () => msgHost.forwardOne(m) : null
@@ -423,7 +443,62 @@ Rectangle {
         msgHost.replyWithQuote(m)
         return true
     }
-    function toggleDetails() { participants.visible = !participants.visible }
+    // A chat's details pane ("In this chat", Main's ChatDetailsPane: Teams'
+    // chat info pane, TASK-0612); a channel keeps its people flyout.
+    property bool detailsPaneOpen: false
+    onDetailsPaneOpenChanged: if (detailsPaneOpen) { finding = false; copilotOpen = false; copilotHistoryOpen = false; participants.visible = false; loadDetailsShared() }
+    // A Loop component's Pin (its embed's menu): pinned, and the details
+    // pane opens as for a message's Pin.
+    function pinEmbedded(id) { root.chats.setMessagePinned(id, true); root.openDetailsOnPin() }
+    function openGroupPictureForTest() { groupPictureDialog.start(root.chatId, root.chatName) }
+    function closeGroupPictureForTest() { groupPictureDialog.close() }
+    function openGroupPictureEmojiForTest() { groupPictureDialog.emojiPage = true }
+    /// The pinned banner's See all: the details pane's Pinned view (Main).
+    signal pinnedSeeAll()
+    function openDetailsOnPin() { if (!root.isChannel && !root.pane && !root.popout) root.detailsPaneOpen = true }
+    // (The details pane lives in the main window: a pop-out or side chat
+    // shows its people as a channel does.)
+    function toggleDetails() { if (root.isChannel || root.popout || root.pane) participants.visible = !participants.visible; else root.detailsPaneOpen = !root.detailsPaneOpen }
+    function openParticipants() { participants.visible = true }
+    /// The pane's people (you first), pinned messages (newest first, 10)
+    /// and files (newest first).
+    // (Your own row has your presence, as the participants list shows it.)
+    function detailsMembers() { return participants.rosterMembers().map(m => m.me ? Object.assign({}, m, { presence: root.myPresence }) : m) }
+    // (The chat's pins as the backend gathered them, older than the loaded
+    // page too; the loaded page's own until it has.)
+    function detailsPinned() {
+        const items = root.pinnedBanner && root.pinnedBanner.items ? root.pinnedBanner.items : root.messages.filter(m => m.pinned && !m.deleted).slice().reverse().slice(0, 10)
+        return items.map(m => ({ id: m.id, text: m.text || "", sender: m.mine ? root.myName : (m.sender || ""), sender_mri: m.mine ? root.app.userMri : (m.sender_mri || ""), time: m.time }))
+    }
+    // Shared: the chat's files as Teams' service lists them (api::chat_shared,
+    // the Shared tab's), older than the loaded page too, with the loaded
+    // page's (one just sent is there first), newest first.
+    property var detailsShared: ({ chat: "", items: [] })
+    property int detailsSharedReq: 0
+    property string detailsSharedChat: ""
+    readonly property string detailsSharedTag: "conv-details-shared-" + Math.floor(Math.random() * 1e9) + ":"
+    function loadDetailsShared() {
+        if (!root.chatId || root.isChannel) return
+        root.detailsSharedReq++
+        root.detailsSharedChat = root.chatId
+        root.filesApi.driveAction(root.detailsSharedTag + "s" + root.detailsSharedReq + ":chat_shared", "{}", JSON.stringify({ chat: root.chatId }))
+    }
+    function detailsFiles() {
+        const loaded = root.messages.reduce((a, m) => a.concat((m.files || []).map(f => Object.assign({ from: m.mine ? root.myName : m.sender, time: m.time, message_id: m.id }, f))), []).reverse()
+        if (root.detailsShared.chat !== root.chatId) return loaded
+        const seen = {}
+        for (const f of loaded) seen[(f.message_id || "") + "/" + (f.name || "")] = true
+        const more = root.detailsShared.items.filter(i => i.kind === "file" && !seen[(i.message_id || "") + "/" + (i.name || "")])
+            .map(i => ({ name: i.name, file_type: i.ext, object_url: i.file_url || i.url, share_url: i.url, site_url: i.site_url, from: i.by_name, time: i.shared, message_id: i.message_id }))
+        return loaded.concat(more).sort((a, b) => (Date.parse(String(b.time)) || 0) - (Date.parse(String(a.time)) || 0))
+    }
+    function copyLinkOf(id) {
+        // (A pin older than the loaded page: from the pins gathered.)
+        const m = root.messages.find(x => x.id === id) || (root.pinnedBanner && root.pinnedBanner.items || []).find(x => x.id === id)
+        if (m) root.chats.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.root_id || "" }), JSON.stringify({ team_id: root.teamId, team_name: root.teamName, channel_name: "", conversation: "" }))
+    }
+    /// Alt+Shift+E: the video clip recorder for this conversation's box.
+    function recordClipShortcut() { if (compose.visible && compose.canRecordClip && !root.composeDisabled && !root.composeBlocked) clips.recordFor(compose) }
     // A channel's tabs, as Teams lists them: Posts, Shared (its Files
     // tab), then the channel's own tabs in order (Page, Notes, apps).
     // A chat's own tabs (its `tab::` thread properties, after Teams' built-in
@@ -568,6 +643,12 @@ Rectangle {
         : (isSelf ? ["Chat", "Shared", "Notes", "Storyline"] : isMeetingChat ? meetingTabNames : isGroup ? ["Chat", "Shared", "Notes", "Recap"] : ["Chat", "Shared", "Notes", "Recap", "Storyline"])
             .concat(channelTabs.map(t => t.name))
     readonly property bool isMeetingChat: chatId.indexOf("19:meeting_") === 0
+    /// The meeting chat pane's event and call rows (Teams 26334's
+    /// chat-pane-item, testpc2 2026-12-12, 1008 x 712): 12 px text on a
+    /// 20 px line, its line box 8 below the row's top, the row 8 + 20 per
+    /// line (28, 48 for two), and the last row ends 15 higher over the
+    /// compose box than in a chat (Teams 35 there, 20 in OST before).
+    readonly property bool paneRows: pane && isMeetingChat
     // A meeting chat's tabs (chat-app `Zv`, measured on winpc 2026-11-16):
     // Chat, Shared, Recap, then Attendance (organizers, once the meeting
     // has a report), Breakout Rooms (the organizer, chattabs.breakoutrooms:
@@ -718,7 +799,9 @@ Rectangle {
     readonly property bool rosterInMenu: width < 720 && isGroup && !isChannel && !isSelf
     // A Threads-layout channel's Open threads button sits before Find; under
     // 640 its channel details move to the ··· menu (Teams, measured).
-    readonly property int contextInline: pane ? 2 : threadsLayout ? (width >= 640 ? 2 : 1) : isChannel ? 2 : width >= 640 ? 2 : width >= 480 ? 1 : 0
+    // While a chat's details pane is open its button stays, pressed, however
+    // narrow the header (Teams 26304, measured 2026-12-11).
+    readonly property int contextInline: pane ? 2 : threadsLayout ? (width >= 640 ? 2 : 1) : isChannel ? 2 : detailsPaneOpen || width >= 640 ? 2 : width >= 480 ? 1 : 0
     readonly property int threadsButton: threadsLayout && !pane && tab === "" ? 1 : 0
     // Open Copilot (chat-copilot-button, TASK-0260; measured on winpc
     // 2026-11-23): the first of a chat's context buttons, before Find, for
@@ -740,14 +823,14 @@ Rectangle {
     // take its place.
     property bool copilotHistoryOpen: false
     onCopilotOpenChanged: if (copilotOpen) copilotHistoryOpen = false
-    onCopilotHistoryOpenChanged: if (copilotHistoryOpen) { copilotOpen = false; finding = false; participants.visible = false }
+    onCopilotHistoryOpenChanged: if (copilotHistoryOpen) { copilotOpen = false; finding = false; participants.visible = false; detailsPaneOpen = false }
     function toggleCopilot() {
         if (!copilotButton) return
         copilotOpen = !copilotOpen
-        if (copilotOpen) { finding = false; participants.visible = false; copilotUnread = unreadTime() }
+        if (copilotOpen) { finding = false; participants.visible = false; detailsPaneOpen = false; copilotUnread = unreadTime() }
         console.info("COPILOT chat pane", copilotOpen, isMeetingChat ? "meeting" : "chat")
     }
-    onFindingChanged: if (finding) { copilotOpen = false; copilotHistoryOpen = false; meetingsOpen = false }
+    onFindingChanged: if (finding) { copilotOpen = false; copilotHistoryOpen = false; meetingsOpen = false; detailsPaneOpen = false }
     // The chat's unread time when Copilot opened (Teams'
     // unreadMessageTime, only while the chat had unread messages): the
     // message before the first unread one.
@@ -887,10 +970,16 @@ Rectangle {
     // Load a channel's tabs once it's known which team it's in.
     // (By the id itself: while the conversation switches, isChannel can
     // still hold the last one's.)
-    readonly property string tabsKey: chatId.endsWith("@thread.tacv2") && teamId ? teamId + "|" + chatId : ""
+    // (A legacy @thread.skype id is a channel's when the teams list names
+    // it, which teamId, read from that list by the id, says.)
+    readonly property string tabsKey: (chatId.endsWith("@thread.tacv2") || chatId.endsWith("@thread.skype")) && teamId ? teamId + "|" + chatId : ""
     onTabsKeyChanged: if (tabsKey) appHostBackend.channelTabsLoad(teamId, chatId, chatName)
     // A chat's own tabs (Add a tab's): its thread properties.
-    readonly property string chatTabsKey: !isChannel && !isSelf && !pane && !popout && chatId.indexOf("19:") === 0 ? chatId : ""
+    // (Never for a listed legacy @thread.skype channel, though isChannel may
+    // still hold the last conversation's: teamId, read by the id, says so,
+    // and its chat load would replace the channel's tabs.)
+    readonly property string chatTabsKey: !isChannel && !isSelf && !pane && !popout && chatId.indexOf("19:") === 0
+        && !(chatId.endsWith("@thread.skype") && teamId) ? chatId : ""
     onChatTabsKeyChanged: if (chatTabsKey) appHostBackend.chatTabsLoad(chatId)
     /// Teams' "+" (Add a tab): chats, meeting chats and channels.
     readonly property bool canAddTab: !backend.personalAccount && !pane && (!popout || windowTabs) && !isSelf && chatId.indexOf("19:") === 0
@@ -946,7 +1035,7 @@ Rectangle {
     }
     readonly property bool composeFocused: input.activeFocus
     readonly property bool detailsOpen: participants.visible
-    function attachFile() { if (compose.visible && compose.filesAllowed) root.openAttach(compose.attachButton()) }
+    function attachFile() { if (compose.visible && compose.filesAllowed && !root.app.networkOffline && !root.composeBlocked) root.openAttach(compose.attachButton()) }
     function replyForTest(text) { return channelPosts.replyToNewestForTest(text) }
     // Test hooks for the compose box.
     function setComposeText(t) { root.setPlain(t) }
@@ -955,17 +1044,16 @@ Rectangle {
     // and write it as plain text.
     // Test hook: show the hover bar on this message (--actions-test).
     property string forceBarId: ""
-    // Teams' hover bar keeps a 1500 ms pointer safe zone (Fluent's
-    // safeZone timeout, 318259 `Xc`; TASK-0645): leaving a message upwards,
-    // towards its bar over the message above, keeps that bar up for 1.5 s
-    // and the message above's own bar down, so the pointer can reach ···.
-    property string safeBarId: ""
+    // Teams' hover bar keeps Fluent's safe zone (318259 `Xc`; TASK-0645,
+    // TASK-0852): leaving a message towards its bar over the message above
+    // keeps that bar up, and the message above's own bar down, while the
+    // pointer heads for the bar (at most 1.5 s), so it can reach ···.
+    SafeZone { id: safeZone }
     // Teams shows the hover bar only to a member of the chat (318259,
     // isUserMember): once its roster is in and you aren't on it (a chat
     // you left, opened from search), there's none (TASK-0645).
     readonly property bool userMember: isChannel || pane || chatMembers.length === 0
         || chatMembers.some(m => String(m.mri || "").toLowerCase() === String(backend.userMri || "").toLowerCase())
-    Timer { id: safeBarTimer; interval: 1500; onTriggered: root.safeBarId = "" }
     // The message being quoted in the compose box (Reply with quote).
     property var quoting: null
     function replyWithQuote(m) {
@@ -1160,6 +1248,48 @@ Rectangle {
         confirmText: qsTr("Remove")
         onConfirmed: chatBackend.removeChatHistory(root.chatId)
     }
+    // Teams' compose slash commands for this conversation (Teams web
+    // 2026-12-09, OST Test 3): every box has the status, /code, /gif,
+    // /goto, /loop, /record, /settings and /shortcuts ones; a chat adds
+    // /hide, /mute (/unmute when muted), /participants, /schedulemessage
+    // and /workflows, a group chat /leavechat and /meetnow, a 1:1
+    // /removehistory; a channel /notifications, /participants,
+    // /schedulemessage and /workflows. Your own chat has only the shared
+    // ones. Teams for personal use has none (desktop work accounts only).
+    readonly property var slashList: {
+        if (root.personal || root.composeDisabled || root.composeTextOnly) return []
+        const base = ["apps", "available", "away", "brb", "busy", "code", "dnd", "gif", "goto", "loop", "offline", "record", "reset", "settings", "shortcuts"]
+        // (A Threads channel's thread pane is the channel's, not a chat.)
+        // (A thread pane has no people list of its own.)
+        if (root.isChannel || root.threadChannel) return allowed(base.concat(root.isChannel ? ["notifications", "participants", "schedulemessage", "workflows"] : ["schedulemessage", "workflows"]))
+        if (root.isSelf) return allowed(base)
+        const more = ["hide", root.chatMuted ? "unmute" : "mute", "participants", "schedulemessage", "workflows"]
+        if (root.isGroup || root.isMeetingChat) more.push("leavechat")
+        if (root.isGroup && !root.isMeetingChat) more.push("meetnow")
+        if (!root.isGroup && !root.isMeetingChat) more.push("removehistory")
+        return allowed(base.concat(more))
+    }
+    // (Commands the box can't do here are left out: a clip where clips
+    // can't be recorded, scheduling where messages can't be scheduled.)
+    function allowed(list) {
+        return list.filter(n => (n !== "record" || compose.canRecordClip) && (n !== "schedulemessage" || compose.scheduleAllowed)
+                               && (n !== "loop" || (compose.loopAllowed && compose.scheduleAt === 0)) && (n !== "meetnow" || !root.callsDisabled))
+    }
+    function runSlashCommand(name) {
+        switch (name) {
+        case "hide": root.chats.setChatHidden(root.chatId, true); break
+        case "mute": root.chats.setChatMuted(root.chatId, true); break
+        case "unmute": root.chats.setChatMuted(root.chatId, false); break
+        case "participants": participants.visible = true; break
+        case "removehistory": removeHistoryAsk.open(); break
+        case "leavechat": leaveAsk.get().open(); break
+        case "meetnow": if (!root.callsDisabled && root.callApi.callState === "") root.callApi.meetNow(); break
+        case "workflows": if (root.isChannel || root.threadChannel) root.win.openWorkflows(root.threadChannel || root.chatId); else root.win.chatWorkflowsFor(root.chatId, root.chatName); break
+        case "notifications": if (root.isChannel) channelMenu.needNotifyDialog().start(channelMenu.channel); break
+        case "settings": root.win.launchSettingsGeneral(); break
+        case "shortcuts": root.win.needShortcutsDialog().open(); break
+        }
+    }
     // Go to a message (a quote card's target), if it is loaded.
     // The chat's call: one going on (a start with no end), whether we're in
     // it, and Teams' 20-member limit for calls in group chats.
@@ -1185,6 +1315,20 @@ Rectangle {
     // history again; agy on #359.)
     readonly property bool historyCut: chatHistoryHidden > 0 && historyRevealed[chatId] !== chatHistoryHidden && !isChannel && !threadPane
         && (messages || []).some(m => Date.parse(m.time) <= chatHistoryHidden)
+    // Teams' rule for the row (26334's shared worker, eQ4; TASK-0706): the
+    // synthetic ThreadActivity/ShowChatHistory goes in only when the reply
+    // chains Teams just loaded and filtered out include one from before the
+    // hiding time, and Teams never pages back past that time (the sync's
+    // messageVisibilityStartTime). So it shows only when the client had the
+    // chat's earlier messages before it was hidden (its cache); on a client
+    // that meets the chat after the hiding there is no row and no hidden
+    // history ("OST group test" on testpc2, 2026-12-11). OST's cache is this
+    // session's: when any view first loaded each chat's messages
+    // (chat_session.mjs, shared with pop-outs). The load time isn't a
+    // property the binding hears of: a first load can only bring the row
+    // when the chat is hidden after it, and the hiding changes
+    // chatHistoryHidden, which evaluates this again.
+    readonly property bool historyRow: historyCut && ChatSession.loadedAtOf(chatId) < chatHistoryHidden
     function showHiddenHistory() {
         const r = Object.assign({}, historyRevealed); r[chatId] = chatHistoryHidden; historyRevealed = r
         chatBackend.setChatHidden(chatId, false)
@@ -1304,6 +1448,12 @@ Rectangle {
         recapShareMenu.ref = root.recapRef(m, recap)
         recapShareMenu.popup(anchor, 0, anchor.height + 4)
     }
+    // A recap's Share menu for an address made elsewhere (a call's
+    // recording card in the Calls app's Details).
+    function openRecapShareRef(ref, anchor) {
+        recapShareMenu.ref = ref
+        recapShareMenu.popup(anchor, 0, anchor.height + 4)
+    }
     Menu {
         id: recapShareMenu
         property var ref: null
@@ -1378,8 +1528,6 @@ Rectangle {
         return { callers: joinButton.callers.map(p => p.mri), shown: joinButton.shown, hidden: joinButton.hidden,
                  visible: joinButton.visible, inCall: root.inThisCall, popover: liveRosterPopover.opened, ring: ringOthersDialog.stateForTest() }
     }
-    /// The call backend, for the audio drop-in's Join and Ring (qualified).
-    readonly property var callApi: callBackend
     // Leaving this chat's call (or answering another) closes its Ring
     // others to join dialog.
     onInThisCallChanged: if (!inThisCall) ringOthersDialog.close()
@@ -1439,6 +1587,10 @@ Rectangle {
     function closeMessageMenuForTest() { msgHost.messageMenuNow().close() }
     function messageMenuForTest() { return msgHost.messageMenuNow() }
     function messageMenuItemsForTest(m, rightClick, context) { return msgHost.messageMenuItems(m, rightClick, context) }
+    /// The bubbles of the messages in view (window coordinates) and which of
+    /// them has its hover bar up, for PerfTest's hover step (TASK-0852).
+    function hoverTargetsForTest() { return HoverPlace.bubblesInView(list) }
+    function barsUpForTest() { return HoverPlace.barsUp(list) }
     /// A message's hover bar, while its delegate exists.
     function hoverBarForTest(id) {
         for (let i = 0; i < list.count; i++) {
@@ -1456,13 +1608,14 @@ Rectangle {
     function openEmojiForTest() { msgHost.openEmojiFor(compose) }
     function formatForTest(a, b, tag) { input.select(a, b); root.wrapSelection(tag) }
     function openParticipantsForTest() { participants.visible = true }
+    function closeParticipantsForTest() { participants.visible = false }
     function sendForTest() { root.sendCompose() }
     function chatAppsForTest() { return chatApps }
     function insertTextForTest(t) { compose.insertText(t) }
     onChatIdChanged: {
         if (focusLatestPending && focusLatestChat !== chatId) focusLatestPending = false
         root.deleteFailedIds = ({})
-        safeBarTimer.stop(); root.safeBarId = ""
+        safeZone.end()
         const perfT = root.perfOn ? Date.now() : 0
         compose.storageFull = false
         // A pasted file link's card and its access banner stay with the
@@ -1496,8 +1649,26 @@ Rectangle {
         // A thread view keeps its reply's draft as Teams does (its post's
         // reply chain, "{channel};messageid={post}"), roamed with it.
         if (draftChat) root.saveDraft(draftChat)
+        // Files attached in a chat stay with it (their uploads go on), as
+        // Teams keeps them with the chat's draft (TASK-0618).
+        if (draftChat) {
+            const kept = Object.assign({}, root.filesByChat)
+            // (With each file's name-conflict choice: Reshare older file
+            // or Keep both, a personal account's.)
+            if (root.pendingFiles.length) kept[draftChat] = { chat: root.filesChat, files: root.pendingFiles.slice(), conflicts: root.fileConflicts, reshared: root.reshared, keptCopies: root.keptCopies }
+            else delete kept[draftChat]
+            root.filesByChat = kept
+        }
         draftChat = root.threadRoot ? root.threadChannel + ";messageid=" + root.threadRoot : chatId
+        const savedFiles = root.filesByChat[draftChat] || { files: [] }
+        root.pendingFiles = savedFiles.files
+        root.fileConflicts = savedFiles.conflicts || ({})
+        root.reshared = savedFiles.reshared || ({})
+        root.keptCopies = savedFiles.keptCopies || ({})
+        root.nextConflict()
+        root.filesChat = chatId
         root.loadDraft()
+        if (root.detailsPaneOpen) root.loadDetailsShared()
         if (root.perfOn) backend.perfMark("qml: Conversation's onChatIdChanged", Date.now() - perfT, 0)
     }
     // The chat's kept draft into the box, and another device's different
@@ -1509,7 +1680,12 @@ Rectangle {
         compose.conflictDraft = d && d.conflict ? d.conflict : null
         compose.draftConflict = !!(d && d.conflict)
         draftShown = draftKey(compose.draftState())
+        postDraftText = root.isChannel ? compose.draftState().text.trim() : ""
     }
+    // A channel's new post kept as a draft while its composer is closed
+    // (ChannelPosts' "Continue your draft").
+    property string postDraftText: ""
+    onPostingChanged: if (!posting && root.isChannel) postDraftText = compose.draftState().text.trim()
     // A draft changed on another device (Teams' roamed drafts): the box
     // takes it if you haven't typed since it loaded.
     Connections {
@@ -1541,10 +1717,11 @@ Rectangle {
         chatBackend.saveDraft(chat, d.text, d.html, JSON.stringify(d.media))
         draftShown = key
     }
-    // Keep the draft current while typing (so it survives a quit).
+    // Keep the draft current while typing (so it survives a quit): saved
+    // 400 ms after the last change, Teams' compose draft debounce.
     Timer {
         id: draftSave
-        interval: 1000
+        interval: 400
         onTriggered: if (root.draftChat) root.saveDraft(root.draftChat)
     }
     /// Your own notes chat: Teams drops the call and people buttons and
@@ -1553,9 +1730,25 @@ Rectangle {
     signal typing()
     signal react(string messageId, string key, bool on)
     // The message actions' host (menus, pickers, who reacted, edit state).
+    // A 1:1 with a bot that only sends notifications takes no messages:
+    // Teams' compose reads "You cannot send messages to this bot".
+    property bool botQuiet: false
+    readonly property string oneBot: {
+        if (root.isGroup || root.isChannel || root.isSelf) return ""
+        const bots = root.chatMembers.filter(m => String(m.mri || "").startsWith("28:"))
+        return bots.length === 1 && root.chatMembers.length <= 2 ? bots[0].mri : ""
+    }
+    onOneBotChanged: { root.botQuiet = false; if (root.oneBot) root.chats.loadBotMessaging(root.chatId, root.oneBot) }
+    Connections {
+        target: root.chats
+        function onBotMessagingKnown(chat, quiet) { if (chat === root.chatId) root.botQuiet = quiet }
+    }
     MessageHost {
         id: msgHost
         messages: root.messages
+        // Pinning opens the chat's details pane, where Pinned lists it
+        // (Teams web 2026-12-09; not a channel or a side chat).
+        onPinnedByMe: root.openDetailsOnPin()
         // (A channel's thread shown here names its channel: Share to
         // Outlook and the other message actions go there.)
         chatId: root.threadChannel || root.chatId
@@ -1632,6 +1825,7 @@ Rectangle {
     readonly property alias quickReactions: msgHost.quickReactions
     function startEdit(m) { msgHost.startEdit(m) }
     function openEmojiFor(box) { msgHost.openEmojiFor(box) }
+    function openGifsFor(box) { msgHost.openGifsFor(box) }
     function openReactionPicker(id, anchor) { msgHost.openReactionPicker(id, anchor) }
     function openMessageMenu(m, anchor, rightClick, px, py, context) { msgHost.openMessageMenu(m, anchor, rightClick, px, py, context) }
     function commonKey(id) { return msgHost.commonKey(id) }
@@ -1664,6 +1858,12 @@ Rectangle {
     // Showing the messages kept from the last visit while they load
     // (chatBackend.messagesCached for the main conversation).
     property bool messagesStale: false
+    // The open chat's messages couldn't load (issue #671): why, when they're
+    // asked for again by themselves (ms; 0: not scheduled), and Retry, from
+    // the chat backend that loads them (the main conversation's).
+    property var loadSource: null
+    readonly property string loadError: loadSource ? loadSource.messagesError : ""
+    readonly property real loadRetryAt: loadSource ? loadSource.messagesRetryAt : 0
     // A thread pane's replies (its "{N} replies" divider).
     readonly property int threadReplies: root.threadPane ? root.messages.filter(m => m.id !== root.threadRoot && m.kind === "message").length : 0
     readonly property bool perfOn: perfTimed && backend.perfEnabled()
@@ -1686,7 +1886,7 @@ Rectangle {
             .filter(m => !(cut > 0 && Date.parse(m.time) <= cut)).map(m => Object.assign({}, m))
         // What you hid stays under Teams' "Show hidden chat history" (its
         // row at the hiding time, over everything after it).
-        if (cut > 0)
+        if (cut > 0 && root.historyRow)
             out.unshift({ id: "show_chat_history", kind: "event", event: { kind: "ShowChatHistory" }, text: "", sender: "", mine: false,
                           time: new Date(cut).toISOString() })
         // Teams' retention notice (212529 `an`, TASK-0614): over the whole
@@ -1908,7 +2108,7 @@ Rectangle {
             x: 20; anchors.verticalCenter: parent.verticalCenter; size: 32
             // Teams' header starts with the picture (Ctrl+F6 lands there;
             // Enter opens a person's card).
-            Keys.onReturnPressed: if (opensProfile) backend.requestProfile(photoId)
+            Keys.onReturnPressed: if (headerAvatar.opensProfile) backend.requestProfile(headerAvatar.photoId, headerAvatar.knownName, headerAvatar.presence)
             name: root.chatName; presence: root.chatPresence
             // A group chat: Teams' merged picture of its members (32 px).
             photoId: root.chatPhotoId || (root.isGroup && !root.isMeetingChat && root.chatId.indexOf("19:") === 0 ? "chat:" + root.chatId : "")
@@ -1918,6 +2118,26 @@ Rectangle {
             meeting: root.isMeetingChat
             meetingGlyph: 32
             meetingIcon: root.backroom ? "calendar-lock-20" : "meeting-chat-20"
+            // A group chat's picture changes from here (Teams: a camera on
+            // a dimmed picture on hover, "Change profile picture"; Teams
+            // web 2026-12-09, TASK-0611).
+            readonly property bool canChangePicture: root.isGroup && !root.isMeetingChat && !root.isChannel && root.chatId.indexOf("19:") === 0 && !root.personal
+            Rectangle {
+                visible: parent.canChangePicture && picHover.hovered
+                anchors.fill: parent; radius: width / 2
+                color: "#66000000"
+                FluentIcon { anchors.centerIn: parent; name: "camera-20-filled"; size: 16; color: "white" }
+            }
+            HoverHandler { id: picHover; enabled: parent.canChangePicture; cursorShape: Qt.PointingHandCursor }
+            TapHandler { enabled: parent.canChangePicture; onTapped: groupPictureDialog.start(root.chatId, root.chatName) }
+            ToolTip.visible: canChangePicture && picHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Change profile picture")
+        }
+        GroupPictureDialog {
+            id: groupPictureDialog
+            th: root.th
+            app: root.app
+            chats: root.chats
+            onToast: data => root.toastRequested(data)
         }
         Avatar {
             id: channelAvatar
@@ -2462,9 +2682,13 @@ Rectangle {
         }
         HeaderAction {
             id: oneToOnePeople
-            // Teams' channel header has no people button.
-            visible: !root.isSelf && !root.isGroup && !root.isChannel
-            x: root.isChannel ? parent.width - 151 : root.actionRight - 28; width: 28
+            // Teams' channel header has no people button; nor has a chat's
+            // while Find or its details pane is open (Teams 26304, measured
+            // 2026-12-11).
+            visible: !root.isSelf && !root.isGroup && !root.isChannel && !root.finding && !root.detailsPaneOpen
+            // (Hidden, the call buttons close up to the context buttons: Teams'
+            // Audio call 64 before Find.)
+            x: root.isChannel ? parent.width - 151 : root.actionRight - (visible ? 28 : 0); width: 28
             icon: "people-add-20"
             Accessible.name: root.isChannel ? qsTr("View participants") : qsTr("Start a group chat")
             onClicked: participants.visible = !participants.visible
@@ -2784,7 +3008,9 @@ Rectangle {
                 x: parent.width - width; y: parent.height
                 minRowWidth: 278
                 items: [
-                    { key: "meet", label: qsTr("Meet now"), icon: "video-20", enabled: !channelMeet.blocked },
+                    // (Not yet in a legacy @thread.skype channel: OST's channel
+                    // meeting takes a @thread.tacv2 id.)
+                    { key: "meet", label: qsTr("Meet now"), icon: "video-20", enabled: !channelMeet.blocked && root.chatId.endsWith("@thread.tacv2") },
                     { key: "schedule", label: qsTr("Schedule meeting"), icon: "calendar-add-20" },
                     { key: "view", label: qsTr("View meetings"), icon: "calendar-ltr-20" }
                 ]
@@ -2864,12 +3090,16 @@ Rectangle {
             // calendar in brand, "Close meetings").
             readonly property bool meetings: root.isChannel && root.meetingsOpen
             x: root.contextLeft + 32 * (1 + root.threadsButton + root.copilotButton)
-            icon: meetings ? "calendar-ltr-20-filled" : root.isChannel ? "panel-right-expand-20" : "panel-left-20"
-            iconColor: meetings ? theme.brand : root.hdrStrong
-            Accessible.name: meetings ? qsTr("Close meetings") : root.isChannel ? qsTr("Open channel details") : qsTr("Open chat details")
+            // A chat's: Open chat details / Close chat details
+            // (chat-info-pane-button: PanelRightExpand, PanelRightContract in
+            // brand while the pane shows).
+            readonly property bool chatOpen: !root.isChannel && root.detailsPaneOpen
+            icon: meetings ? "calendar-ltr-20-filled" : root.isChannel ? "panel-right-expand-20" : chatOpen ? "panel-right-contract-20-filled" : "panel-right-expand-20"
+            iconColor: meetings || chatOpen ? root.th.brand : root.hdrStrong
+            Accessible.name: meetings ? qsTr("Close meetings") : root.isChannel ? qsTr("Open channel details") : chatOpen ? qsTr("Close chat details") : qsTr("Open chat details")
             ToolTip.visible: detailsHover.hovered && meetings; ToolTip.delay: 500; ToolTip.text: qsTr("Close meetings")
             HoverHandler { id: detailsHover }
-            onClicked: if (meetings) root.meetingsOpen = false; else participants.visible = !participants.visible
+            onClicked: if (meetings) root.meetingsOpen = false; else root.toggleDetails()
         }
         // More channel options (more-apps-button-tid, 32 x 31.3, ··· at the
         // end): the channel's menu (ChannelMenu), its end 6.3 past the
@@ -2909,7 +3139,7 @@ Rectangle {
                 // the chat's own items.
                 readonly property var moved: [
                     root.contextInline < 1 ? { key: "find", label: qsTr("Find in chat"), icon: "search-20" } : null,
-                    root.contextInline < 2 ? { key: "details", label: qsTr("In this chat"), icon: "panel-left-20", keys: "Alt+P" } : null,
+                    root.contextInline < 2 ? { key: "details", label: qsTr("In this chat"), icon: "panel-right-expand-20", keys: "Alt+P" } : null,
                     root.rosterInMenu ? { key: "participants", label: qsTr("Participants"), icon: "people-add-20" } : null,
                     root.meetingDetailsShown && !root.meetingDetailsInline ? { key: "meetingDetails", label: qsTr("Meeting details"), icon: "text-bullet-list-20" } : null
                 ].filter(i => i !== null)
@@ -2940,7 +3170,8 @@ Rectangle {
                 ]).filter(i => i !== null)
                 onPicked: i => {
                     const k = items[i].key
-                    if (k === "details" || k === "participants") participants.visible = !participants.visible
+                    if (k === "details") root.toggleDetails()
+                    else if (k === "participants") participants.visible = !participants.visible
                     else if (k === "find") root.toggleFind()
                     else if (k === "copilotHistory") root.copilotHistoryOpen = true
                     else if (k === "meetingDetails") root.openMeetingDetails(root.meeting.join_url, root.meeting.ical_uid, root.meeting.start || "")
@@ -2970,7 +3201,7 @@ Rectangle {
 
     Text {
         anchors.centerIn: parent
-        visible: root.chatName.length === 0
+        visible: !root.chatOpen
         text: qsTr("Select a chat to start messaging")
         font.family: theme.font; font.pixelSize: theme.base
         color: theme.textSecondary
@@ -2978,7 +3209,7 @@ Rectangle {
 
     ChannelPosts {
         id: channelPosts
-        visible: root.postsLayout && root.tab === ""
+        visible: root.chatOpen && root.postsLayout && root.tab === ""
         findMark: root.findMark
         anchors { top: header.bottom; bottom: root.selecting ? selectBar.top : root.posting && !newestAtTop ? compose.top : parent.bottom; left: parent.left; right: parent.right }
         anchors.bottomMargin: root.posting && !newestAtTop && !root.selecting ? 12 : 0
@@ -3017,9 +3248,54 @@ Rectangle {
         host: msgHost
         posting: root.posting
         onStartPost: { root.posting = true; compose.focusSubject() }
+        draftText: root.isChannel && !root.posting ? root.postDraftText : ""
+        onDiscardDraftRequested: compose.requestCancel()
         onOpenImage: (list, i, m) => root.openImageViewer(list, i, m)
         canOpenFiles: true
         onOpenFileRequested: f => root.openFileRequested(f)
+    }
+    // Teams' compose drop zone (compose-drop-zone, Teams web 2026-12-09):
+    // files dragged over a chat cover the conversation under its header
+    // with a 2 px BrandStroke2 frame and NeutralBackground1 at 90 %, the
+    // 52 px picture and "Share in this chat" (20/28.6 semibold) 8 under it,
+    // centred. Dropped, pictures go into the message and files attach.
+    // (A channel's posts take no drop.)
+    readonly property bool dropOffered: compose.visible && compose.enabled && !root.composeDisabled && !root.composeTextOnly && !root.composeBlocked
+        && (!root.isChannel || !!root.threadRoot) && root.chatId !== ""
+    DropArea {
+        id: composeDrop
+        enabled: root.dropOffered
+        anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+        z: 50
+        keys: ["text/uri-list"]
+        // (Only files: a dragged web link isn't one.)
+        function files(urls) { return Array.from(urls || []).filter(u => String(u).startsWith("file:")) }
+        onEntered: drag => { if (!drag.hasUrls || !files(drag.urls).length) drag.accepted = false }
+        onDropped: drop => { const f = files(drop.urls); if (f.length) { compose.dropFiles(f); drop.acceptProposedAction() } }
+        Rectangle {
+            visible: composeDrop.containsDrag
+            anchors.fill: parent
+            color: "transparent"
+            border.width: 2; border.color: root.th.pick("#C5CBFA", "#3D3E78", "#FFFFFF")
+            Rectangle { anchors.fill: parent; anchors.margins: 2; color: root.th.surface; opacity: 0.9 }
+            Column {
+                anchors.centerIn: parent; spacing: 8
+                Image {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 52; height: 52; sourceSize: Qt.size(104, 104)
+                    source: composeDrop.containsDrag ? "../assets/illustrations/compose-drop.svg" : ""
+                }
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: root.isMeetingChat ? qsTr("Share in this meeting chat") : root.threadRoot ? qsTr("Share in this thread") : qsTr("Share in this chat")
+                    font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
+                    lineHeight: 28.57; lineHeightMode: Text.FixedHeight
+                    color: root.th.textStrong
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                }
+            }
+        }
     }
     // Behind the post composer: the channel's page colour.
     Rectangle {
@@ -3281,7 +3557,7 @@ Rectangle {
     }
     ListView {
         id: list
-        visible: root.tab === "" && (!root.isChannel || root.threadsLayout) && (!root.chatRequest || root.requestPreview)
+        visible: root.chatOpen && root.tab === "" && (!root.isChannel || root.threadsLayout) && (!root.chatRequest || root.requestPreview)
         onCountChanged: root.land()
         // Read-only (a lobby's view): the messages start at the top, as
         // Teams' waiting-side Lobby pane lists them. A chat request's
@@ -3290,11 +3566,19 @@ Rectangle {
         height: Math.min(contentHeight + 12, root.height - header.height - 12)
         // Over the compose box, Teams 26334 keeps its 25.8 px gutter (where
         // "… is typing" shows) and 6 more, its newest message's bottom 34
-        // over the box (TASK-0701).
+        // over the box (TASK-0701); the meeting chat pane's last row or
+        // message too (TASK-0717, read 2026-12-13).
         anchors.bottomMargin: root.chatRequest || root.selecting || root.peerNoteShown ? 12 : 34
         clip: true
         spacing: 0
         verticalLayoutDirection: ListView.BottomToTop
+        // While the safe zone holds a bar, the pointer's moves over the
+        // list: it lets go as soon as they leave the zone (TASK-0852).
+        // Off otherwise, so a move costs nothing more.
+        HoverHandler {
+            enabled: safeZone.holding !== ""
+            onPointChanged: safeZone.track(point.scenePosition)
+        }
         // Teams free's start of a 1:1 you started (teams.live.com,
         // 2026-11-28): over the first message, their 96 px picture,
         // "Now chatting with {first name}" (20/28 bold) 12 under it and
@@ -3354,7 +3638,7 @@ Rectangle {
         onContentYChanged: {
             root.navSoon()
             // (The hover bar closes on scroll: no safe zone holds it.)
-            if (root.safeBarId !== "") { safeBarTimer.stop(); root.safeBarId = "" }
+            if (safeZone.holding !== "") safeZone.end()
             if (root.rowsDirty) return
             const i = topIndex()
             if (i >= 0 && i >= count - 3 && chatBackend.messagesHasOlder && !chatBackend.messagesLoadingOlder && keepId === "" && !root.historyCut) {
@@ -3387,6 +3671,8 @@ Rectangle {
             // bubble's top edge, over the message above). Teams' bar is
             // always on top: raise the message while its bar shows.
             z: actions.shown ? 2 : 1
+            readonly property alias bubbleForTest: bubble
+            readonly property bool barUpForTest: actions.shown
             function focusReactions() { actions.made = true; actions.item.focusReactions() }
             // The keyboard (root.messageKey): the message takes the focus,
             // its ring around the bubble (or the row), its bar up.
@@ -3442,9 +3728,15 @@ Rectangle {
             // reminder icons (16 px) on a line of their own, 2 under the
             // message before and 2 above the bubble (Teams on the web,
             // 2026-11-27).
+            // A grouped important or urgent message: Teams desktop 26334 puts
+            // its IMPORTANT / URGENT label (12 px semibold #D13438) on that
+            // line, end-aligned with your bubble, 2 under the message before
+            // and 2 above its own (TASK-0709).
+            readonly property bool groupedImportant: !root.compact && !isRow && !showMeta && grouped && !modelData.deleted
+                && (modelData.importance === "high" || modelData.importance === "urgent")
             readonly property bool groupedIcons: !root.compact && !isRow && !showMeta && grouped && !modelData.deleted && !groupedEdited
                 && (modelData.saved === true || (modelData.reminder_due || 0) > 0)
-            readonly property int bubbleY: root.compact && !isRow ? topPad + (showMeta ? 26 : 2) : topPad + (groupedEdited ? 18 : groupedIcons ? 18 : !showMeta || isCall ? 0 : meta.height + 2)
+            readonly property int bubbleY: root.compact && !isRow ? topPad + (showMeta ? 26 : 2) : topPad + (groupedEdited ? 18 : groupedIcons || groupedImportant ? 18 : !showMeta || isCall ? 0 : meta.height + 2)
             // A thread starter's replies line (Threads layout), 28 tall.
             readonly property real threadLineH: root.threadsLayout && (modelData.thread_replies || 0) > 0 ? 30 : 0
             // A thread pane's "{N} replies" divider under its first message
@@ -3462,8 +3754,12 @@ Rectangle {
             // under it, 162 tall.
             readonly property bool recapCard: isCall && modelData.call_state === "ended" && !!modelData.recap
             readonly property bool attendanceCard: isCall && !recapCard && root.showsAttendanceCard(modelData)
-            // (A control row whose text wraps, in a narrow pane, grows.)
-            height: isRow ? topPad + (isCall ? (recapCard ? 28 + 14 + 162 : attendanceCard ? 28 + 49.3 : 36) : Math.max(28, (rowLoader.item ? rowLoader.item.rowHeight : 0) + 12))
+            // (A control row whose text wraps, in a narrow pane, grows; a
+            // call row by what its text takes over one 16 px line, its
+            // cards moving down with it, TASK-0785.)
+            readonly property real rowTextH: rowLoader.item ? rowLoader.item.rowHeight : 0
+            readonly property real callExtra: isCall ? Math.max(0, rowTextH - 16) : 0
+            height: isRow ? topPad + (isCall ? (recapCard ? 28 + 14 + 162 : attendanceCard ? 28 + 49.3 : 36) + callExtra : Math.max(28, rowTextH + (root.paneRows ? 8 : 12)))
                 : editingThis ? topPad + (editLoader.item ? editLoader.item.height : 0)
                 : bubbleY + bubble.height + (reactions.length > 0 ? reactionRow.height - 4.3 + 4 : 0) + threadLineH + repliesDivH
             readonly property real bubbleHeight: bubble.height
@@ -3539,8 +3835,11 @@ Rectangle {
                 id: rowLoader
                 active: msg.isRow
                 sourceComponent: Item {
-                readonly property string label: rowLabel.text
-                readonly property real rowHeight: callRow.height
+                readonly property string label: rowLabel.rowText
+                // (Pane rows: 20 a line, whatever the text's format; rich
+                // text's first line is 16, the others 20, and its lineCount
+                // reads 1.)
+                readonly property real rowHeight: root.paneRows && rowLabel.textFormat === Text.RichText ? rowLabel.height + 4 : callRow.height
             FluentIcon {
                 x: root.rowIconX; y: msg.topPad + 8
                 size: 20
@@ -3552,14 +3851,18 @@ Rectangle {
                          MemberRenamed: "person-edit-20", AddCustomApp: "apps-20", AgentAdded: "apps-20", DeleteCustomApp: "apps-20",
                          RecordingStarted: "record-20", RecordingStopped: "record-stop-20", RecordingSaved: "cloud-arrow-up-20",
                          Transcript: "slide-text-20", NotesCreated: "document-edit-20", RetentionDeleted: "chat-20",
-                         ShowChatHistory: "history-20" })[msg.modelData.event ? msg.modelData.event.kind : ""] || "person-add-20"
+                         ShowChatHistory: "eye-20" })[msg.modelData.event ? msg.modelData.event.kind : ""] || "person-add-20"
                 // Recording started is brand (Teams).
                 color: msg.recordingRow && msg.modelData.event.kind === "RecordingStarted" ? theme.brand : theme.textSecondary
             }
             Row {
                 id: callRow
                 objectName: "callRow"
-                x: root.gutContent; y: msg.topPad + 10
+                // (Pane rows: Teams' 20 px line box starts 8 down with the
+                // text centred in it; Qt draws a fixed line's text at its
+                // top, and rich text's first line at its own height, so the
+                // text goes 10 down, rich text 7, to land on Teams' glyphs.)
+                x: root.gutContent; y: msg.topPad + (root.paneRows && rowLabel.textFormat === Text.RichText ? 7 : 10)
                 spacing: 12
                 // A call row's screen reader text (Teams 121919 `$a`):
                 // "Call ended at 3:04 PM after 2 minutes 6 seconds"; a
@@ -3567,15 +3870,19 @@ Rectangle {
                 Accessible.role: Accessible.StaticText
                 Accessible.name: msg.isCall ? root.callRowAria(msg.modelData, rowLabel.text) : rowLabel.text.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ")
                 Text {
+                    id: rowStamp
                     visible: msg.isCall || msg.recordingRow
                     textFormat: Text.PlainText
                     text: root.stamp(msg.modelData.time)
                     font.family: theme.font; font.pixelSize: theme.small
+                    lineHeight: root.paneRows ? 20 : 1; lineHeightMode: root.paneRows ? Text.FixedHeight : Text.ProportionalHeight
                     color: theme.textSecondary
                 }
                 Text {
                     id: rowLabel
-                    width: Math.min(implicitWidth, msg.width - root.gutContent - root.gutR)
+                    // (Beside the time when the row shows one: the text
+                    // wraps in what's left of the row, TASK-0785.)
+                    width: Math.min(implicitWidth, msg.width - root.gutContent - root.gutR - (rowStamp.visible ? rowStamp.implicitWidth + callRow.spacing : 0))
                     wrapMode: Text.Wrap
                     // Unverified visitors' names carry Teams' 16 px badge.
                     readonly property var unverified: msg.isEvent && msg.modelData.event ? (msg.modelData.event.unverified || []) : []
@@ -3597,7 +3904,7 @@ Rectangle {
                     // opens its player's About panel, which is web content).
                     onLinkActivated: link => {
                         const who = link.startsWith("ost:person:") ? rowLabel.people[Number(link.slice(11))] : null
-                        if (who) { if (theme.hoverCard) theme.hoverCard.close(); backend.requestProfile(who.mri) }
+                        if (who) { if (theme.hoverCard) theme.hoverCard.close(); backend.requestProfile(who.mri, who.name || "", "") }
                         else if (link === "ost:notes-tab") root.tab = "Notes"
                         else if (link === "ost:show-history") root.showHiddenHistory()
                         else backend.openExternal(link)
@@ -3608,7 +3915,7 @@ Rectangle {
                         if (who) theme.hoverCard.hoverEnter(who.mri, rowLabel, who.name); else theme.hoverCard.hoverLeave()
                     }
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    text: {
+                    readonly property string rowText: {
                         if (msg.recordingRow) {
                             const e = msg.modelData.event
                             const t = root.escapeHtml(msg.modelData.text)
@@ -3631,7 +3938,7 @@ Rectangle {
                             const learn = "<a href=\"https://go.microsoft.com/fwlink/?linkid=2099839\" style=\"text-decoration: none; color: " + theme.brandForeground1 + "\">" + qsTr("Learn more") + "</a>"
                             return (root.externalChat ? qsTr("Older messages were deleted due to an org's retention policy. %1") : qsTr("We've deleted older messages due to your org's retention policy. %1")).arg(learn)
                         }
-                        if (hiddenHistoryRow) return "<a href=\"ost:show-history\" style=\"text-decoration: none; color: " + theme.brandForeground1 + "\">" + qsTr("Show hidden chat history", "messaging:k8496m4tq") + "</a>"
+                        if (hiddenHistoryRow) return "<a href=\"ost:show-history\" style=\"text-decoration: none; font-size: 14px; font-weight: 600; color: " + theme.textStrong + "\">" + qsTr("Show hidden chat history", "messaging:k8496m4tq") + "</a>"
                         if (notesRow) return qsTr("%1 have been created in this chat.", "messaging:kctkghgyc").arg("<a href=\"ost:notes-tab\" style=\"text-decoration: none; color: " + theme.textSecondary + "\">" + qsTr("Notes", "messaging:k9lem59qr") + "</a>")
                         if (msg.isEvent) return msg.modelData.text
                         // Meet now (Teams: "You started a meeting." /
@@ -3660,6 +3967,10 @@ Rectangle {
                         if (root.isMeetingChat) return qsTr("Meeting ended:") + "&nbsp;<b>" + parts + "</b>"
                         return (msg.modelData.call_huddle ? qsTr("Meeting ended", "messaging:k1wmbpk3x") : qsTr("Call ended", "messaging:k4276a36f")) + "&nbsp;<b>" + parts + "</b>"
                     }
+                    // In the meeting chat pane the text sits on a 20 px line (rich text
+                    // takes it as a block's CSS line-height).
+                    text: root.paneRows && textFormat === Text.RichText ? "<div style=\"line-height: 20px\">" + rowText + "</div>" : rowText
+                    lineHeight: root.paneRows ? 20 : 1; lineHeightMode: root.paneRows ? Text.FixedHeight : Text.ProportionalHeight
                     font.family: theme.font; font.pixelSize: theme.small
                     color: theme.textSecondary
                 }
@@ -3669,12 +3980,12 @@ Rectangle {
 
             Loader {
                 active: msg.attendanceCard
-                x: root.gutContent; y: msg.topPad + 28
+                x: root.gutContent; y: msg.topPad + 28 + msg.callExtra
                 sourceComponent: AttendanceCard { onClicked: root.openAttendance(msg.modelData.call_id) }
             }
             Loader {
                 active: msg.recapCard
-                x: root.gutContent; y: msg.topPad + 28 + 14
+                x: root.gutContent; y: msg.topPad + 28 + 14 + msg.callExtra
                 sourceComponent: RecapCard {
                     width: Math.min(646, list.width - root.gutContent - 32)
                     // Teams: a group chat with a topic (an event group) is titled by its
@@ -3718,7 +4029,7 @@ Rectangle {
                 }
             }
             Loader {
-                active: (msg.groupedEdited || msg.groupedIcons) && !msg.editingThis
+                active: (msg.groupedEdited || msg.groupedIcons || msg.groupedImportant) && !msg.editingThis
                 x: msg.mine ? bubble.x + bubble.width - width : bubble.x
                 y: msg.topPad
                 sourceComponent: Row {
@@ -3733,6 +4044,16 @@ Rectangle {
                     ToolTip.visible: groupedEditedHover.hovered
                     ToolTip.delay: 500
                     ToolTip.text: root.editedTip(msg.modelData)
+                }
+                Text {
+                    visible: msg.groupedImportant
+                    height: 16; verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
+                    text: msg.modelData.importance === "urgent" ? qsTr("Urgent").toUpperCase() : qsTr("IMPORTANT")
+                    font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.DemiBold
+                    color: root.th.redForeground3
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: msg.modelData.importance === "urgent" ? qsTr("Urgent message.") : qsTr("Important message.")
                 }
                 MessageStatusIcons { message: msg.modelData }
                 }
@@ -3801,7 +4122,7 @@ Rectangle {
                         sourceComponent: Item {
                     TextMetrics { id: senderMetrics; font: metaText.font; text: msg.modelData.sender || "" }
                     HoverHandler { id: senderHover; cursorShape: senderHover.point.position.x <= senderMetrics.advanceWidth ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    TapHandler { onTapped: ev => { if (ev.position.x <= senderMetrics.advanceWidth) { if (theme.hoverCard) theme.hoverCard.close(); backend.requestProfile(msg.modelData.sender_mri) } } }
+                    TapHandler { onTapped: ev => { if (ev.position.x <= senderMetrics.advanceWidth) { if (theme.hoverCard) theme.hoverCard.close(); backend.requestProfile(msg.modelData.sender_mri, msg.modelData.sender || "", "") } } }
                     // Hovering the name opens the compact card, as in Teams.
                     Item {
                         id: senderSpot
@@ -4076,6 +4397,13 @@ Rectangle {
                 id: bubble
                 visible: !msg.isRow && !msg.editingThis
                 y: msg.bubbleY
+                // The hover bar's region: the bubble, as Teams (TASK-0852).
+                BubbleHover {
+                    id: msgHover
+                    messageId: msg.modelData.id || ""
+                    zone: safeZone
+                    bar: actions.item as Item
+                }
                 // Inline pictures, then GIFs and stickers.
                 readonly property var imgs: (msg.modelData.images || []).concat(msg.modelData.media || [])
                 readonly property bool imageOnly: imgs.length > 0 && msg.modelData.text === "Image"
@@ -4089,7 +4417,15 @@ Rectangle {
                 // Teams 26334 (TASK-0701): the text 16 in from each side, 7
                 // under the top and 9 over the bottom (a one-line bubble is
                 // 36 tall, 38 apart in a run).
-                readonly property real pad: bare || root.compact ? 0 : 16
+                // pad is the text's inset on the left, padR on the right.
+                // (A meeting chat pane's bubbles, Teams 26334's
+                // chat-pane-message inside a 1 px edge, 1008 x 712 on testpc2,
+                // 2026-12-12: yours padding 6 11 8, so 12 each side; others'
+                // 6 11 8 15, so 16 on the left and 12 on the right.)
+                readonly property bool paneBubble: root.pane && root.isMeetingChat
+                readonly property real pad: bare || root.compact ? 0 : paneBubble ? (msg.mine ? 12 : 16) : 16
+                readonly property real padR: bare || root.compact ? 0 : paneBubble ? 12 : pad
+                readonly property real padH: pad + padR
                 readonly property var files: msg.modelData.files || []
                 // The sender's link preview (Teams' url-preview, measured on
                 // winpc 2026-11-15): 6 under the text, the bubble ending
@@ -4153,7 +4489,9 @@ Rectangle {
                 readonly property real picsTop: showBody ? body.y + bodyH + (inFlow ? 0 : 8) : (bare ? 0 : 8)
                 readonly property bool hasPics: imgs.length > 0 || inFlow
                 // A code card spans the bubble (Teams).
-                readonly property bool hasCode: flow.some(p => !!p.code)
+                // (A plain <pre> box keeps the bubble's own width; only Teams'
+                // code block card spans it, TASK-0711.)
+                readonly property bool hasCode: flow.some(p => !!p.code && p.code.header !== false)
                 readonly property real picsH: hasPics && pics.item ? pics.item.implicitHeight : 0
                 // The text, pictures and an agent's command cards end here,
                 // before and after the see-more cut.
@@ -4198,9 +4536,9 @@ Rectangle {
                 readonly property real seeExtra: !seeCut ? 0 : seeOpen ? 8 + seeButtonH : seeLimit - fullText
                 width: root.postsLayout ? msg.maxBubble
                     : botCard ? cardCol.width
-                    : cards.length > 0 ? Math.max(cardCol.width + 2 * (linkCardFirst ? 15.67 : 17.3), showBody ? Math.min(msg.maxBubble, body.implicitWidth + 2 * pad) : 0)
+                    : cards.length > 0 ? Math.max(cardCol.width + 2 * (linkCardFirst ? 15.67 : 17.3), showBody ? Math.min(msg.maxBubble, body.implicitWidth + padH) : 0)
                     : hasCode || (!!odslCards.item && odslCards.item.shown) ? msg.maxBubble
-                    : Math.min(msg.maxBubble, Math.max(urlPreview ? 460 + 2 * pad : 0, hasActions && actionsRow.item ? actionsRow.item.implicitWidth : 0, hasOdsl ? odslBlock.item.wanted : 0, msg.sharedHead && sharedRow.item ? sharedRow.item.implicitWidth : 0, msg.scheduledMsg && scheduleLine.item ? scheduleLine.item.implicitWidth : 0, subjectLine.item ? subjectLine.item.implicitWidth : 0, showBody ? body.implicitWidth + (msg.modelData.deleted && msg.mine ? 12 + undoMetrics.advanceWidth : 0) : 0, pics.item ? pics.item.implicitWidth : 0, files.length > 0 && fileCol.item ? fileCol.item.implicitWidth : 0, msg.modelData.quote && quoteCard.item ? quoteCard.item.width : 0, msg.modelData.forward ? fwdCard.width : 0) + 2 * pad)
+                    : Math.min(msg.maxBubble, Math.max(urlPreview ? 460 + padH : 0, hasActions && actionsRow.item ? actionsRow.item.implicitWidth : 0, hasOdsl ? odslBlock.item.wanted : 0, msg.sharedHead && sharedRow.item ? sharedRow.item.implicitWidth : 0, msg.scheduledMsg && scheduleLine.item ? scheduleLine.item.implicitWidth : 0, subjectLine.item ? subjectLine.item.implicitWidth : 0, showBody ? body.implicitWidth + (msg.modelData.deleted && msg.mine ? 12 + undoMetrics.advanceWidth : 0) : 0, pics.item ? pics.item.implicitWidth : 0, files.length > 0 && fileCol.item ? fileCol.item.implicitWidth : 0, msg.modelData.quote && quoteCard.item ? quoteCard.item.width : 0, msg.modelData.forward ? fwdCard.width : 0) + padH)
                 height: botCard ? cardCol.height
                     : cards.length > 0 ? cardsTop + cardCol.height + (linkCardFirst ? 8.67 : 10.7) + actionsH + odslH
                     : bare && files.length === 0 ? (bigEmoticons ? bodyH : picsH)
@@ -4261,7 +4599,7 @@ Rectangle {
                     active: bubble.subjectH > 0
                     x: bubble.pad; y: root.compact ? 0 : 6.7
                     sourceComponent: Text {
-                    width: Math.min(implicitWidth, msg.maxBubble - 2 * bubble.pad)
+                    width: Math.min(implicitWidth, msg.maxBubble - bubble.padH)
                     height: 25.7; verticalAlignment: Text.AlignVCenter
                     text: msg.modelData.subject || ""
                     textFormat: Text.PlainText
@@ -4343,8 +4681,8 @@ Rectangle {
                                     readonly property string cardKey: msg.modelData.id + ":" + cardLoader.index
                                     readonly property var override: root.cardOverrides[cardKey] || null
                                     readonly property var footerState: root.cardFooters[cardKey] || null
-                                    onAction: (a, inputs) => root.cardAction(msg.modelData, cardLoader.index, a, inputs)
-                                    Component.onCompleted: root.maybeRefreshCard(msg.modelData, cardLoader.index, modelData.content)
+                                    onAction: (a, inputs) => botCards.cardAction(msg.modelData, cardLoader.index, a, inputs)
+                                    Component.onCompleted: botCards.maybeRefreshCard(msg.modelData, cardLoader.index, modelData.content)
                                     CardResponseBar {
                                         visible: !!ac.footerState
                                         anchors.bottom: parent.bottom
@@ -4352,7 +4690,7 @@ Rectangle {
                                         busy: !!ac.footerState && ac.footerState.busy === true
                                         text: ac.footerState ? ac.footerState.text : ""
                                         error: !!ac.footerState && ac.footerState.error === true
-                                        onDismissed: root.setCardFooter(ac.cardKey, null)
+                                        onDismissed: botCards.setCardFooter(ac.cardKey, null)
                                     }
                                     // A shared app's card (Teams' app-store link preview):
                                     // 16 from the top and Teams' links and buttons under it.
@@ -4416,7 +4754,7 @@ Rectangle {
                                     bottomExtra: footerState ? 28.67 : 0
                                     onImBack: t => root.send(t)
                                     // A messageBack button goes to the bot (Teams).
-                                    onMessageBack: b => root.cardAction(msg.modelData, cardLoader.index, b, {})
+                                    onMessageBack: b => botCards.cardAction(msg.modelData, cardLoader.index, b, {})
                                     CardResponseBar {
                                         visible: !!hc.footerState
                                         anchors.bottom: parent.bottom
@@ -4424,7 +4762,7 @@ Rectangle {
                                         busy: !!hc.footerState && hc.footerState.busy === true
                                         text: hc.footerState ? hc.footerState.text : ""
                                         error: !!hc.footerState && hc.footerState.error === true
-                                        onDismissed: root.setCardFooter(hc.cardKey, null)
+                                        onDismissed: botCards.setCardFooter(hc.cardKey, null)
                                     }
                                 }
                             }
@@ -4461,20 +4799,20 @@ Rectangle {
                             // Teams: a picture after text or another picture
                             // sits 4 below it (the GIF's margin); text follows
                             // a picture directly; a code card 6 under text.
-                            readonly property real gap: !bubble.inFlow ? 0 : isVideo ? 2 : isPic && (index > 0 || bubble.showBody) ? 4 : isCode && (index > 0 || bubble.showBody) ? 6 : 0
-                            width: isText ? flowText.width : isQuote ? quoteBox.width : isCode ? codeCard.width : isVideo ? (clipCard.item ? 2 + clipCard.item.width : 0) : isLoop ? msg.maxBubble - 2 * bubble.pad : pic.width
+                            readonly property real gap: !bubble.inFlow ? 0 : isVideo ? 2 : isPic && (index > 0 || bubble.showBody) ? 4 : isCode && (index > 0 || bubble.showBody) ? (modelData.flowCode.header === false ? 10 : 6) : 0
+                            width: isText ? flowText.width : isQuote ? quoteBox.width : isCode ? codeCard.width : isVideo ? (clipCard.item ? 2 + clipCard.item.width : 0) : isLoop ? msg.maxBubble - bubble.padH : pic.width
                             height: gap + (isText ? (richText ? flowText.contentHeight : Math.max(1, flowText.lineCount) * 20)
-                                : isQuote ? 7 + quoteBox.height + 7 : isCode ? codeCard.height : isVideo ? (clipCard.item ? clipCard.item.height + 2 : 0) : isLoop ? 9 + 372 + 7 : pic.height)
+                                : isQuote ? 7 + quoteBox.height + 7 : isCode ? codeCard.height + (modelData.flowCode.header === false ? 11 : 0) : isVideo ? (clipCard.item ? clipCard.item.height + 2 : 0) : isLoop ? 9 + 372 + 7 : pic.height)
                             Loader {
                                 active: part.isLoop
                                 y: 9
-                                width: msg.maxBubble - 2 * bubble.pad
+                                width: msg.maxBubble - bubble.padH
                                 sourceComponent: LoopCard {
                                     id: embedLoop
                                     mode: "embed"
-                                    width: msg.maxBubble - 2 * bubble.pad
+                                    width: msg.maxBubble - bubble.padH
                                     componentUrl: String(part.modelData.flowLoop || "")
-                                    onPinRequested: chatBackend.setMessagePinned(msg.modelData.id, true)
+                                    onPinRequested: root.pinEmbedded(msg.modelData.id)
                                     Component.onCompleted: appHostBackend.loopHostRequest("pageName", "embedloop:" + msg.modelData.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
                                     Connections {
                                         target: appHostBackend
@@ -4496,7 +4834,7 @@ Rectangle {
                                 active: part.isVideo
                                 sourceComponent: VideoClipCard {
                                     videoClip: part.modelData.flowVideo
-                                    maxWidth: msg.maxBubble - 2 * bubble.pad - 2
+                                    maxWidth: msg.maxBubble - bubble.padH - 2
                                     background: bubble.bare ? root.color : bubble.color
                                     canReply: root.canRecordClips
                                     onReplyWithClip: root.replyWithVideoClip()
@@ -4508,7 +4846,7 @@ Rectangle {
                                 id: quoteBox
                                 visible: part.isQuote
                                 y: 7
-                                width: part.isQuote ? Math.min(msg.maxBubble - 2 * bubble.pad, quoteText.implicitWidth + 30 + 1.3) : 0
+                                width: part.isQuote ? Math.min(msg.maxBubble - bubble.padH, quoteText.implicitWidth + 30 + 1.3) : 0
                                 height: part.isQuote ? quoteText.contentHeight + 14 + 1.3 : 0
                                 radius: 4
                                 color: theme.surface
@@ -4517,7 +4855,7 @@ Rectangle {
                                 TextEdit {
                                     id: quoteText
                                     x: 15.7; y: 7.7
-                                    width: Math.min(msg.maxBubble - 2 * bubble.pad - 31.3, implicitWidth)
+                                    width: Math.min(msg.maxBubble - bubble.padH - 31.3, implicitWidth)
                                     readOnly: true; selectByMouse: true
                                     selectionColor: theme.selectionFill; selectedTextColor: theme.text
                                     text: part.isQuote ? bubble.textStyle + theme.messageHtml(part.modelData.flowQuote) : ""
@@ -4537,13 +4875,14 @@ Rectangle {
                                 visible: part.isCode
                                 y: part.gap
                                 code: part.isCode ? part.modelData.flowCode : ({})
-                                width: part.isCode ? msg.maxBubble - 2 * bubble.pad : 0
+                                maxWidth: msg.maxBubble - bubble.padH
+                                width: part.isCode ? implicitWidth : 0
                                 height: part.isCode ? implicitHeight : 0
                             }
                             TextEdit {
                                 id: flowText
                                 visible: part.isText
-                                width: Math.min(msg.maxBubble - 2 * bubble.pad, implicitWidth)
+                                width: Math.min(msg.maxBubble - bubble.padH, implicitWidth)
                                 readOnly: true
                                 selectByMouse: true
                                 persistentSelection: false
@@ -4572,7 +4911,7 @@ Rectangle {
                             readonly property bool fun: !!modelData.kind
                             // Teams' image component scales anything wider
                             // than 404 down to 404.
-                            readonly property real maxW: fun ? Math.min(404, msg.maxBubble - 2 * bubble.pad) : msg.maxBubble - 2 * bubble.pad
+                            readonly property real maxW: fun ? Math.min(404, msg.maxBubble - bubble.padH) : msg.maxBubble - bubble.padH
                             readonly property real w0: modelData.width > 0 ? modelData.width : 240
                             readonly property real h0: modelData.height > 0 ? modelData.height : 160
                             width: Math.min(maxW, w0); height: fun ? Math.floor(width * h0 / w0) : width * h0 / w0
@@ -4673,7 +5012,7 @@ Rectangle {
                     x: bubble.pad; y: 14.7 + bubble.subjectH
                     sourceComponent: ForwardCard {
                     forward: msg.modelData.forward || null
-                    maxWidth: msg.maxBubble - 2 * bubble.pad
+                    maxWidth: msg.maxBubble - bubble.padH
                     onOpenOriginal: {
                         const f = msg.modelData.forward
                         if (f.thread_id === root.chatId) root.showMessage(f.message_id)
@@ -4688,8 +5027,9 @@ Rectangle {
                     x: bubble.pad; y: 11 + bubble.subjectH
                     sourceComponent: QuoteCard {
                     inMessage: true
+                    resolvedName: msg.modelData.quote ? root.memberName(msg.modelData.quote.sender_mri) : ""
                     quote: msg.modelData.quote || null
-                    maxWidth: msg.maxBubble - 2 * bubble.pad
+                    maxWidth: msg.maxBubble - bubble.padH
                     onActivated: root.showMessage(msg.modelData.quote.message_id)
                     }
                 }
@@ -4706,7 +5046,7 @@ Rectangle {
                     sourceComponent: SuggestedActionsRow {
                     message: msg.modelData
                     host: root
-                    maxWidth: msg.maxBubble - 2 * bubble.pad
+                    maxWidth: msg.maxBubble - bubble.padH
                     }
                 }
                 Loader {
@@ -4714,7 +5054,7 @@ Rectangle {
                     active: !msg.mine && !msg.modelData.deleted && (msg.modelData.suggested || []).length > 0
                     visible: bubble.hasOdsl
                     x: bubble.pad; y: bubble.contentEnd + bubble.actionsH + 8
-                    width: bubble.width - 2 * bubble.pad
+                    width: bubble.width - bubble.padH
                     sourceComponent: OdslBlock {
                     message: msg.modelData
                     rules: root.seeMore
@@ -4735,7 +5075,7 @@ Rectangle {
                     id: odslCards
                     active: (msg.modelData.suggested || []).length > 0
                     x: bubble.pad; y: bubble.rawEnd
-                    width: msg.maxBubble - 2 * bubble.pad
+                    width: msg.maxBubble - bubble.padH
                     sourceComponent: OdslCards {
                     visible: shown && !msg.mine && !msg.modelData.deleted && !bubble.bare
                     message: msg.modelData
@@ -4748,17 +5088,17 @@ Rectangle {
                     id: body
                     visible: bubble.showBody
                     x: bubble.pad; y: bubble.bare ? 0 : root.compact ? bubble.quoteShift : 7 + bubble.quoteShift
-                    width: Math.min(msg.maxBubble - 2 * bubble.pad, implicitWidth)
+                    width: Math.min(msg.maxBubble - bubble.padH, implicitWidth)
                     readOnly: true
                     selectByMouse: true
                     persistentSelection: false
                     selectionColor: theme.selectionFill
                     selectedTextColor: theme.text
                     // Teams' 14/20 text (a fixed 20 px line).
-                    // Sanitised by the engine to a safe subset.
-                    text: msg.modelData.deleted ? qsTr("This message has been deleted.")
+                    // Keep the format fixed: switching to PlainText exposes Qt's serialized HTML.
+                    text: msg.modelData.deleted ? theme.esc(qsTr("This message has been deleted."))
                         : bubble.textStyle + root.marked(msg.modelData.id, msg.modelData.html ? theme.messageHtml(msg.modelData.html) : theme.esc(msg.modelData.text))
-                    textFormat: msg.modelData.deleted ? TextEdit.PlainText : TextEdit.RichText
+                    textFormat: TextEdit.RichText
                     wrapMode: TextEdit.Wrap
                     font.family: theme.font; font.pixelSize: theme.base
                     // Teams' tombstone: italic, in the normal text colour.
@@ -4766,7 +5106,7 @@ Rectangle {
                     color: theme.onFill(bubble, theme.text)
                     onLinkActivated: link => root.openLink(link)
                     HoverHandler { cursorShape: body.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor }
-                    Accessible.name: msg.modelData.text
+                    Accessible.name: msg.modelData.deleted ? qsTr("This message has been deleted.") : msg.modelData.text
                     // A grouped message's time, for screen readers only
                     // (Teams' persistent timestamp, aria-label "Today at
                     // 3:04 PM.", TASK-0614).
@@ -4791,7 +5131,7 @@ Rectangle {
                 Loader {
                     active: bubble.seeCut && !bubble.seeOpen
                     x: bubble.pad; y: body.y + bubble.seeLimit - 80
-                    width: bubble.width - 2 * bubble.pad; height: 80
+                    width: bubble.width - bubble.padH; height: 80
                     sourceComponent: Rectangle {
                     gradient: Gradient {
                         GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0) }
@@ -4803,7 +5143,7 @@ Rectangle {
                     active: bubble.seeCut
                     x: bubble.pad
                     y: bubble.seeOpen ? body.y + bubble.fullText : body.y + bubble.seeLimit - height
-                    width: bubble.width - 2 * bubble.pad; height: 8 + bubble.seeButtonH
+                    width: bubble.width - bubble.padH; height: 8 + bubble.seeButtonH
                     sourceComponent: Rectangle {
                     color: bubble.color
                     Item {
@@ -4865,7 +5205,7 @@ Rectangle {
                     x: bubble.pad; y: bubble.showBody ? body.y + bubble.bodyH + 6 : 8
                     sourceComponent: UrlPreviewCard {
                     // Inside the bubble, as Teams keeps it in a narrow one.
-                    width: Math.min(460, bubble.width - 2 * bubble.pad)
+                    width: Math.min(460, bubble.width - bubble.padH)
                     preview: bubble.urlPreview
                     clickable: true
                     // (Not before it's sent: the service's copy is what
@@ -4884,7 +5224,7 @@ Rectangle {
                     sourceComponent: Grid {
                     id: fileGrid
                     spacing: 8
-                    columns: root.personal ? Math.max(1, Math.min(bubble.files.length, Math.floor((msg.maxBubble - 2 * bubble.pad + 8) / 262))) : 1
+                    columns: root.personal ? Math.max(1, Math.min(bubble.files.length, Math.floor((msg.maxBubble - bubble.padH + 8) / 262))) : 1
                     Repeater {
                         model: bubble.files
                         Item {
@@ -4911,7 +5251,7 @@ Rectangle {
                                 active: fc.video
                                 sourceComponent: Item {
                                 id: videoBox
-                                width: Math.min(364, msg.maxBubble - 2 * bubble.pad); height: videoPlayer.height + 4 + videoChip.height
+                                width: Math.min(364, msg.maxBubble - bubble.padH); height: videoPlayer.height + 4 + videoChip.height
                                 FluentSurface { anchors.fill: parent; depth: 2; radius: 6; color: "transparent" }
                                 Loader {
                                     id: videoLoader
@@ -4953,7 +5293,7 @@ Rectangle {
                                 readonly property real pw: fc.modelData.preview_width || photoPic.implicitWidth || 180
                                 readonly property real ph: fc.modelData.preview_height || photoPic.implicitHeight || 180
                                 // Its share of the bubble when the files sit side by side.
-                                readonly property real cell: (msg.maxBubble - 2 * bubble.pad - 8 * (fileGrid.columns - 1)) / Math.max(1, fileGrid.columns)
+                                readonly property real cell: (msg.maxBubble - bubble.padH - 8 * (fileGrid.columns - 1)) / Math.max(1, fileGrid.columns)
                                 readonly property real fit: Math.min(1, 180 / ph, cell / pw)
                                 width: Math.min(cell, Math.max(180, pw * fit)); height: 180
                                 radius: 4
@@ -4985,7 +5325,7 @@ Rectangle {
                                 id: fileCard
                                 visible: !fc.tabLink && !fc.photo && !fc.video
                                 compact: root.personal
-                                width: Math.min(root.personal ? 254 : 320, msg.maxBubble - 2 * bubble.pad)
+                                width: Math.min(root.personal ? 254 : 320, msg.maxBubble - bubble.padH)
                                 file: fc.modelData
                                 thumbnail: {
                                     root.thumbsRev
@@ -5008,7 +5348,7 @@ Rectangle {
                                 active: fc.tabLink
                                 sourceComponent: Rectangle {
                                 id: tabCard
-                                width: Math.min(318, msg.maxBubble - 2 * bubble.pad)
+                                width: Math.min(318, msg.maxBubble - bubble.padH)
                                 height: 52.3
                                 radius: 4
                                 color: theme.surface
@@ -5079,14 +5419,6 @@ Rectangle {
                 host: msgHost
                 messageId: msg.modelData.id
                 reactions: msg.reactions
-                }
-            }
-            HoverHandler {
-                id: msgHover
-                // (Left upwards, towards the bar: its safe zone.)
-                onHoveredChanged: {
-                    if (hovered) { if (root.safeBarId === msg.modelData.id) { safeBarTimer.stop(); root.safeBarId = "" } }
-                    else if (actions.shown && point.position.y <= bubble.y + 4) { root.safeBarId = msg.modelData.id; safeBarTimer.restart() }
                 }
             }
             // Fluent's focus ring on the focused message: 2 px, 2 outside
@@ -5196,8 +5528,8 @@ Rectangle {
             Loader {
                 id: actions
                 readonly property bool can: !msg.isRow && !msg.modelData.deleted && !msg.sendPending && !msg.sendFailed && !msg.editingThis && !root.selecting
-                    && (root.safeBarId === "" || root.safeBarId === msg.modelData.id) && root.userMember
-                readonly property bool wanted: can && (msgHover.hovered || root.safeBarId === msg.modelData.id || (!!msgHost.messageMenu && (msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id || msg.activeFocus || actions.activeFocus)
+                    && (safeZone.holding === "" || safeZone.holding === msg.modelData.id) && root.userMember
+                readonly property bool wanted: can && (msgHover.hovered || safeZone.holding === msg.modelData.id || (!!msgHost.messageMenu && (msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id || msg.activeFocus || actions.activeFocus)
                 readonly property bool shown: !!item && item.visible
                 property bool made: false
                 onWantedChanged: if (wanted) made = true
@@ -5860,14 +6192,15 @@ Rectangle {
                 return
             }
         }
-        if (chatBackend.messagesHasOlder && seekTries < 40) {
+        if (root.chats.messagesHasOlder && seekTries < 40) {
             seekTries++
-            if (!chatBackend.messagesLoadingOlder) chatBackend.loadOlderMessages()
+            if (!root.chats.messagesLoadingOlder) root.chats.loadOlderMessages()
         } else seekId = ""
     }
     onMessagesChanged: {
         // (A call end that just came is judged by the time now.)
         attendanceClock = Date.now()
+        if (messages.length > 0) ChatSession.noteLoaded(chatId)
         if (seekId) Qt.callLater(seek)
         Qt.callLater(root.askSenderPresences)
     }
@@ -6673,7 +7006,9 @@ Rectangle {
                         color: "transparent"
                         FluentIcon { anchors.centerIn: parent; name: removeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: removeHover.hovered ? theme.brand : theme.textStrong }
                         HoverHandler { id: removeHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { participants.visible = false; memberRemoveDialog.start(prow.modelData) } }
+                        // (Teams keeps the People list open behind the
+                        // confirmation, Teams web 2026-12-09.)
+                        TapHandler { onTapped: memberRemoveDialog.start(prow.modelData) }
                         ToolTip.visible: removeHover.hovered
                         ToolTip.text: qsTr("Remove")
                         Accessible.role: Accessible.Button
@@ -6746,7 +7081,7 @@ Rectangle {
         function start(m) { member = m; leaving = false; open() }
         function startLeave(m) { member = m; leaving = true; open() }
         background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-        Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
+        Overlay.modal: Rectangle { color: theme.hc("#66000000", "#80000000") }
         Text {
             x: 24.7; y: 24.7; width: 550; height: 28; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
             textFormat: Text.PlainText
@@ -6792,6 +7127,19 @@ Rectangle {
     function wrapSelection(tag) { compose.wrapSelection(tag) }
     // Files picked to send with the next message (local paths).
     property var pendingFiles: []
+    // Attached files kept for the chats not open now ({draft chat: {chat,
+    // files}}), and the chat the open box's files upload for.
+    property var filesByChat: ({})
+    property string filesChat: ""
+    // The box's files' uploads (Teams uploads as it attaches): {path:
+    // {progress, done, error}}.
+    readonly property var composeUploads: {
+        let all = {}
+        try { all = JSON.parse(root.chats.attachUploadsJson || "{}") } catch (e) { all = {} }
+        const out = {}
+        for (const p of root.pendingFiles) { const u = all[(root.filesChat || root.chatId) + "\n" + p]; if (u) out[p] = u }
+        return out
+    }
     /// Drop what is attached but not sent (local files and cloud files).
     function clearAttachments() { pendingFiles = []; cloudAttach.clear(); dropLinked() }
     /// A pasted file link still being read when the message went: its card
@@ -6905,15 +7253,13 @@ Rectangle {
                                      : qsTr("The recipient can’t access this item"), false, 10000, false, qsTr("Manage access"))
         }
     }
-    // Bot cards' actions (api::bot_invoke, docs/spec/messages-and-composer.md
-    // "Bot card actions"): an invoke Action.Submit or an Action.Execute goes
-    // to the message's bot; a card's refresh runs once a session for the
-    // people it names. What comes back replaces the card (shown "Updated")
-    // or fills Teams' response bar under it.
-    property var cardOverrides: ({})
-    property var cardFooters: ({})
-    property var cardRefreshed: ({})
-    readonly property string cardInvokeTag: "conv-invoke-" + Math.floor(Math.random() * 1e9) + ":"
+    BotCardActions {
+        id: botCards
+        threadId: root.chatId; chatApi: chatBackend; appApi: backend
+        onSend: text => root.send(text)
+    }
+    readonly property var cardOverrides: botCards.cardOverrides
+    readonly property var cardFooters: botCards.cardFooters
     /// Teams' "Never translate German": the language joins "Never translate
     /// messages in these languages" (Settings ▸ General ▸ Translation).
     function neverTranslate(code) {
@@ -6923,60 +7269,6 @@ Rectangle {
     }
     function senderLabel(m) { return m.on_behalf_of ? m.on_behalf_of + " via " + (m.sender || "") : (m.sender || "") }
     function cardUpdated(id) { for (const k in root.cardOverrides) if (k.indexOf(id + ":") === 0) return true; return false }
-    function setCardFooter(key, state) { const f = Object.assign({}, root.cardFooters); if (state) f[key] = state; else delete f[key]; root.cardFooters = f }
-    function cardTarget(m) {
-        return { thread_id: root.chatId, server_message_id: m.id, client_message_id: m.client_message_id || "",
-                 bot_mri: m.sender_mri || "", app_id: "", message_type: "RichText/Media_Card" }
-    }
-    function cardAction(m, index, a, inputs) {
-        const t = String(a.type || "").toLowerCase()
-        const key = m.id + ":" + index
-        if (t === "action.submit") {
-            const ms = a.data && a.data.msteams ? a.data.msteams : null
-            const mtype = ms ? String(ms.type || "").toLowerCase() : ""
-            if (mtype === "imback") { root.send(String(ms.value || a.title || "")); return }
-            // Invoke, messageBack and a plain Action.Submit go to the bot
-            // (Teams: a plain submit is a messageBack); sign-in and task
-            // modules aren't built yet.
-            if (mtype && mtype !== "invoke" && mtype !== "messageback") { console.warn("card: Action.Submit " + mtype + " isn't sent", JSON.stringify(a.data || {})); return }
-        } else if (t !== "action.execute" && t !== "messageback") return
-        if (!String(m.sender_mri || "").startsWith("28:")) return
-        root.setCardFooter(key, { busy: true, text: "" })
-        chatBackend.cardInvoke(root.cardInvokeTag + key, JSON.stringify(root.cardTarget(m)), JSON.stringify(a), JSON.stringify(inputs || {}), false)
-    }
-    function maybeRefreshCard(m, index, content) {
-        const r = content && content.refresh
-        if (!r || !r.action || !String(m.sender_mri || "").startsWith("28:")) return
-        const key = m.id + ":" + index
-        if (root.cardRefreshed[key]) return
-        // Teams refreshes for the people the card names (all, if it names none).
-        const ids = r.userIds || []
-        if (ids.length && ids.indexOf(backend.userMri) < 0) return
-        const done = Object.assign({}, root.cardRefreshed); done[key] = true; root.cardRefreshed = done
-        chatBackend.cardInvoke(root.cardInvokeTag + "refresh:" + key, JSON.stringify(root.cardTarget(m)), JSON.stringify(r.action), "{}", true)
-    }
-    Connections {
-        target: chatBackend
-        function onCardInvokeDone(op, result, error) {
-            if (!op.startsWith(root.cardInvokeTag)) return
-            let key = op.slice(root.cardInvokeTag.length)
-            const refresh = key.startsWith("refresh:")
-            if (refresh) key = key.slice("refresh:".length)
-            const v = result ? JSON.parse(result) : null
-            if (v && v.kind === "card") {
-                const o = Object.assign({}, root.cardOverrides); o[key] = v.card; root.cardOverrides = o
-                if (!refresh) root.setCardFooter(key, null)
-                return
-            }
-            if (refresh) return
-            // The bot couldn't be reached (the service answered with an
-            // error): Teams' red bar under the card (OST TEST 169, winpc).
-            if (error) root.setCardFooter(key, { error: true, text: qsTr("Unable to reach app. Please try again.") })
-            else if (v && v.kind === "message") root.setCardFooter(key, { text: v.message })
-            else if (v && v.kind === "error") root.setCardFooter(key, { error: true, text: v.message })
-            else root.setCardFooter(key, { text: qsTr("Your response was sent to the app") })
-        }
-    }
     /// Run a card's action by its title, with the given inputs (tests).
     function cardActionForTest(id, index, title, inputs) {
         const m = root.messages.find(x => x.id === id)
@@ -6984,7 +7276,7 @@ Rectangle {
         const content = root.cardOverrides[id + ":" + index] || m.cards[index].content
         const a = (content.actions || []).find(x => x.title === title)
         if (!a) return "no action " + title
-        root.cardAction(m, index, a, inputs)
+        botCards.cardAction(m, index, a, inputs)
         return "sent"
     }
     function cardStateForTest(id) {
@@ -7014,6 +7306,11 @@ Rectangle {
     Connections {
         target: filesBackend
         function onDriveActionDone(op, result, error) {
+            if (op === root.detailsSharedTag + "s" + root.detailsSharedReq + ":chat_shared") {
+                if (error) { console.warn("chat details shared:", error); return }
+                try { root.detailsShared = { chat: root.detailsSharedChat, items: JSON.parse(result) || [] } } catch (e) { }
+                return
+            }
             // A full OneDrive (Teams free): the compose box's banner.
             if (op === "personal-storage-full") {
                 const v = JSON.parse(result || "{}")
@@ -7148,6 +7445,9 @@ Rectangle {
         const paths = urls.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, "")))
         const added = paths.filter(p => pendingFiles.indexOf(p) < 0)
         pendingFiles = pendingFiles.concat(added)
+        // A work account's files upload at once, as Teams' do (a personal
+        // account's may be reshared instead: they go as it sends).
+        if (!root.personal) for (const p of added) root.chats.startAttachUpload(root.filesChat || root.chatId, p)
         compose.storageFull = false
         root.checkFileConflicts(added)
     }
@@ -7295,9 +7595,14 @@ Rectangle {
         MenuPopup {
             id: pinMenu
             margins: 8
+            // With more than one pin: a divider, then See all, which opens
+            // Pinned's own view in the details pane (Teams web 2026-12-09:
+            // rows 34 apart, See all at 79; not in a side chat).
             items: [{ key: "view", label: qsTr("View in chat"), icon: "open-20" }, { key: "unpin", label: qsTr("Unpin for everyone"), icon: "pin-off-20" }]
+                .concat(root.detailsPinned().length > 1 && !root.isChannel && !root.pane && !root.popout ? [{ separator: true }, { key: "all", label: qsTr("See all") }] : [])
             onPicked: i => {
                 if (items[i].key === "view") root.showMessage(root.pinnedBanner.id)
+                else if (items[i].key === "all") { root.detailsPaneOpen = true; root.pinnedSeeAll() }
                 else chatBackend.setMessagePinned(root.pinnedBanner.id, false)
             }
         }
@@ -7513,6 +7818,8 @@ Rectangle {
         // The meeting chat pane's always is (Teams 26304 at 540 wide, with
         // Loop components among its seven tools: winpc 2026-11-29).
         compact: (!root.pane && root.width < 480) || root.paneLoop
+        // A meeting's chat pane: Teams' two-row box (TASK-0776).
+        twoRow: root.paneLoop
         sendTo: root.threadPane ? "thread" : ""
         sendToInline: root.composeSendToInline
         threadSubject: root.threadsLayout
@@ -7540,8 +7847,14 @@ Rectangle {
         onReshareRequested: root.reshareOlder()
         onFileConflictDismissed: root.keepCopy()
         onQuoteDismissed: root.quoting = null
-        onFileRemoved: path => root.pendingFiles = root.pendingFiles.filter(p => p !== path)
+        onFileRemoved: path => { root.chats.cancelAttachUpload(root.filesChat || root.chatId, path); root.pendingFiles = root.pendingFiles.filter(p => p !== path) }
+        fileUploads: root.composeUploads
         onEmojiRequested: a => root.openEmojiFor(compose)
+        onGifRequested: a => root.openGifsFor(compose)
+        slashCommands: root.slashList
+        slashChannel: root.isChannel || !!root.threadChannel
+        slashMeeting: root.isMeetingChat
+        onSlashCommand: name => root.runSlashCommand(name)
         cloudFiles: root.pendingCloud
         // Loop components from the chat's or channel's own box, a chat's
         // pop-out window and the in-meeting chat pane (Teams 26304: the
@@ -7567,6 +7880,7 @@ Rectangle {
         // Teams free's Attach media: the pictures go as files (OneDrive and
         // their media store previews).
         onMediaPicked: urls => root.addFiles(urls)
+        onFilesDropped: urls => root.addFiles(urls)
         // Record video clip: in a chat's or channel's own compose box.
         canRecordClip: root.canRecordClips && !root.externalChat
         onRecordClipRequested: clips.recordFor(compose)
@@ -7640,10 +7954,11 @@ Rectangle {
         meetingChat: root.isMeetingChat
         // (A channel's thread suggests the channel's people, mentionChannel: never
         // the members of whatever chat is selected.)
-        mentionables: root.threadChannel ? [] : roster.filter(m => !m.me).map(m => ({ mri: m.mri, name: m.name, mail: m.mail }))
+        blockedText: root.botQuiet && !!root.oneBot ? qsTr("You cannot send messages to this bot") : ""
+        mentionables: root.threadChannel ? [] : roster.filter(m => !m.me).map(m => ({ mri: m.mri, name: m.name, mail: m.mail, external: !!m.external }))
         urgentAllowed: !root.isGroup || root.chatMembers.length <= 20
         onScheduleMeetingRequested: root.scheduleMeeting()
-        onCancelled: { root.quoting = null; root.clearFiles(); compose.resetPost(); compose.importance = ""; compose.scheduleAt = 0; root.posting = false; if (root.draftChat) chatBackend.setDraft(root.draftChat, "") }
+        onCancelled: { root.quoting = null; for (const p of root.pendingFiles) root.chats.cancelAttachUpload(root.filesChat || root.chatId, p); root.clearFiles(); compose.resetPost(); compose.importance = ""; compose.scheduleAt = 0; root.posting = false; root.postDraftText = ""; if (root.draftChat) root.chats.setDraft(root.draftChat, "") }
         Connections {
             target: compose.editor
             function onTextChanged() { draftSave.restart() }
@@ -7697,5 +8012,16 @@ Rectangle {
             onJoinMeeting: (url, title) => root.joinMeetingRequested(url, title)
             onOpenMeetingDetails: (url, start) => root.openMeetingPage(url, start)
         }
+    }
+    // Couldn't load: the cause, the automatic retry and Retry, over the
+    // message list (a bar over a kept timeline, else in its middle).
+    MessagesLoadError {
+        th: root.th
+        anchors { left: list.left; right: list.right; top: header.bottom; bottom: list.bottom }
+        visible: root.chatOpen && root.tab === "" && root.loadError.length > 0
+        error: root.loadError
+        retryAt: root.loadRetryAt
+        overMessages: list.count > 0
+        onRetry: if (root.loadSource) root.loadSource.retryMessages()
     }
 }

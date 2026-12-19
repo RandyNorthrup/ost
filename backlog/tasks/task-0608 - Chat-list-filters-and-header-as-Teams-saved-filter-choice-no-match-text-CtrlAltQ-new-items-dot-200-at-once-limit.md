@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-10T00:12:00Z'
+updated_date: '2026-12-15T04:56:00Z'
 labels:
   - parity
   - desktop
@@ -66,4 +66,10 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - AC #7 (tags in To) is still open: it needs Teams measured with a tag; both Teams PCs were busy.
 
 - AC #7: New message's To finds tags. Live on testpc1 as OST Test 3 (2026-12-10, --chat-sections-check): "OST test" lists "OST test tag (OST Test Team)" with "1 person will be added", and picking it puts OST Test 1 on the To line, as on Teams desktop 26304 (testpc2, OST Test 2, 2026-12-09).
+
+- 2026-12-15 04:49 UTC, live (testpc2 WSL, OST Test 2, --chat-filters-check, 0 failures):
+  - a text with no match shows "We didn't find any matches.", the list is named "Filter active" and "0 results" is announced (#2);
+  - Unread is kept on the device and restored (#1);
+  - Ctrl+Alt+Q toggles Unmuted and back (#3).
+  - The new-items dot (#4) was only logged: false for OST Test 2, which has visited Settings, as Teams' first-run rule says. The dot's first-run case wasn't seen, so the task stays In Progress until a fresh profile shows it.
 <!-- SECTION:NOTES:END -->

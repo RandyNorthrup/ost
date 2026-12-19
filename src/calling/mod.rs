@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Call signaling module — parse incoming call invitations and manage call lifecycle.
 //!
 //! This handles signaling only (no media streaming).
@@ -57,6 +60,7 @@ pub mod live_roster;
 pub mod live_stream;
 pub mod mcp;
 pub mod media;
+pub mod media_socket;
 pub mod meeting_info;
 pub mod meeting_media;
 pub mod meeting_notes;
@@ -80,6 +84,7 @@ pub mod quality_survey;
 pub mod recorder;
 pub mod recording;
 pub mod recording_consent;
+pub mod relays;
 #[cfg(feature = "screencast")]
 pub mod remote_input;
 #[cfg(feature = "audio")]

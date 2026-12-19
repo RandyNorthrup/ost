@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' event time zones, in the order its picker lists them (the
 //! events scheduling form's list, read from Teams desktop 26304 on
 //! 2026-11-18): Teams' key, the IANA zone it maps it to (module 331201)
@@ -851,6 +854,7 @@ fn keeps_same_time(tz: &jiff::tz::TimeZone) -> Option<&'static str> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

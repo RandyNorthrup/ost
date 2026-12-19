@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The desktop's notifications (org.freedesktop.Notifications) over one
 //! shared session-bus connection, where OST has no banner window of its own
 //! (GNOME Wayland, or OST_SYSTEM_NOTIFICATIONS=1).
@@ -54,6 +57,7 @@ impl Pending {
     }
 
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     pub fn len(&self) -> usize {
         self.handlers.len()
     }
@@ -240,6 +244,7 @@ pub fn spawn_show(toast: Toast, on_action: Option<OnAction>) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use std::sync::Arc;

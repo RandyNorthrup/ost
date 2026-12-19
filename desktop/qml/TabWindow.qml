@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
@@ -18,6 +22,8 @@ import QtQuick.Controls
 //   the window under the title row, which reads the app's own name.
 Window {
     id: win
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The tab, as the backend lists it (Tab: id, name, app_id, kind,
     /// content_url, website_url, menu).
     property var tab: ({})
@@ -29,13 +35,13 @@ Window {
     readonly property bool isPage: tab.kind === "ChannelPage"
     /// The header's text and icons: black in the window of its own (as
     /// measured; the channel's header uses #242424).
-    readonly property color ink: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+    readonly property color ink: win.th.pick("#000000", "#FFFFFF", "#FFFFFF")
     /// The app's About (name, icon), once loaded.
     property var about: null
     signal aboutRequested()
     title: isPage ? Qt.application.name : teamName + " / " + channelName
     width: 946; height: 593
-    color: theme.surface
+    color: win.th.surface
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
 
     function takeAbout() {
@@ -60,7 +66,7 @@ Window {
         else if (key === "aboutTab") aboutDialog.start(win.tab)
         else if (key === "devicePermissions") appPermissions.show(win.tab.app_id)
     }
-    function reload() { if (pageLoader.item) pageLoader.item.reload(); if (hostLoader.item) hostLoader.item.reload() }
+    function reload() { const p = pageLoader.item as LoopPage; if (p) p.reload(); const h = hostLoader.item as WebApp; if (h) h.reload() }
     function actionsForTest() { return headerActions.model.map(a => a.key) }
     function startConversationForTest() { if (convPane.item) convPane.item.startForTest() }
 
@@ -76,7 +82,7 @@ Window {
         visible: !win.isPage
         anchors.top: titleRow.bottom
         width: parent.width; height: visible ? 61 : 0
-        color: theme.surface
+        color: win.th.surface
         AppIcon {
             x: 20; anchors.verticalCenter: parent.verticalCenter
             width: 32; height: 32
@@ -88,7 +94,7 @@ Window {
             elide: Text.ElideRight
             textFormat: Text.PlainText
             text: win.about ? win.about.name : ""
-            font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
+            font.family: win.th.font; font.pixelSize: 18; font.weight: Font.Bold
             lineHeight: 25.7; lineHeightMode: Text.FixedHeight
             color: win.ink
         }
@@ -111,8 +117,8 @@ Window {
                     required property var modelData
                     width: modelData.w || 30; height: modelData.h || 44; radius: 4
                     anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                    color: ah.hovered ? theme.hover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: parent.modelData.icon; size: 20; color: theme.onFill(hcFill1, parent.modelData.key === "conversation" && win.conversationOpen ? theme.brand : win.ink) }
+                    color: ah.hovered ? win.th.hover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: parent.modelData.icon; size: 20; color: win.th.onFill(hcFill1, parent.modelData.key === "conversation" && win.conversationOpen ? win.th.brand : win.ink) }
                     HoverHandler { id: ah; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: win.act(parent.modelData.key) }
                     ToolTip.visible: ah.hovered && modelData.tip.length > 0
@@ -123,7 +129,7 @@ Window {
                 }
             }
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: win.th.divider }
     }
 
     // The tab's content: a Page is OST's web view of it; an app tab OST
@@ -158,12 +164,12 @@ Window {
         visible: !win.isPage && !win.hosted
         x: (convPane.x - width) / 2; anchors.verticalCenter: parent.verticalCenter
         spacing: 8
-        FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "info-16"; size: 32; color: theme.textSecondary }
+        FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "info-16"; size: 32; color: win.th.textSecondary }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             textFormat: Text.PlainText
             text: qsTr("%1 isn't available in OST yet.").arg(win.tab.name || "")
-            font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary
+            font.family: win.th.font; font.pixelSize: win.th.base; color: win.th.textSecondary
         }
     }
 

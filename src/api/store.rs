@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Store: Teams apps in your organization's app catalog (Graph's
 //! appCatalogs), with their descriptions and icons.
 
@@ -98,6 +101,7 @@ pub async fn apps(client: &TeamsClient) -> Result<Vec<App>> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

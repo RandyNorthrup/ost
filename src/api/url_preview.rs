@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Link previews (URL previews), as Teams makes them.
 //!
 //! - **Compose.** The first link in the message gets a preview from Teams'
@@ -231,6 +234,23 @@ pub fn links_property(preview: Option<&UrlPreview>) -> String {
 /// A received message's preview (the first `properties.links` entry), as
 /// Teams reads it; None when there is none to show for the message's first
 /// link.
+/// Whether the message's first link says its preview was removed
+/// (`previewenabled: false`): no preview, even one shown before.
+pub fn preview_removed(props: Option<&serde_json::Value>) -> bool {
+    let Some(links) = props.and_then(|p| p.get("links")) else {
+        return false;
+    };
+    let list: serde_json::Value = match links {
+        serde_json::Value::String(s) => serde_json::from_str(s).unwrap_or_default(),
+        other => other.clone(),
+    };
+    list.as_array()
+        .and_then(|l| l.first())
+        .and_then(|e| e.get("previewenabled"))
+        .and_then(|b| b.as_bool())
+        == Some(false)
+}
+
 pub fn from_message(props: Option<&serde_json::Value>, html: &str) -> Option<UrlPreview> {
     let links = props?.get("links")?;
     let list: serde_json::Value = match links {
@@ -319,6 +339,7 @@ pub async fn remove_from_message(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -395,8 +416,24 @@ mod tests {
             "https://example.com/a b"
         );
     }
+
+    /// Codex on #726: a link whose preview its sender removed says so.
+    #[test]
+    fn a_removed_preview_is_told_apart_from_none() {
+        let off = serde_json::json!({"links": "[{\"url\":\"https://x.example/\",\"previewenabled\":false}]"});
+        let on =
+            serde_json::json!({"links": [{"url": "https://x.example/", "previewenabled": true}]});
+        assert!(preview_removed(Some(&off)));
+        assert!(!preview_removed(Some(&on)));
+        assert!(!preview_removed(Some(&serde_json::json!({}))));
+        assert!(!preview_removed(None));
+    }
 }
 
 #[cfg(test)]
 #[path = "url_preview_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "url_preview_thumbnail_tests.rs"]
+mod thumbnail_tests;

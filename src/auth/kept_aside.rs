@@ -1,0 +1,303 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! What the desktop keeps of an account for its next start (the chat list,
+//! `chat-list.json`, and group chats' names, `chat-names.json`) when the
+//! sign-in ends because its refresh token was refused (TASK-0886).
+//!
+//! An explicit sign-out deletes them at once. An involuntary end moves them
+//! aside, tagged with the account's MRI and the time: Teams keeps its local
+//! store across token renewals, and OST's desktop renews the same account's
+//! sign-in silently right after (TASK-0849's 2026-12-18 re-measure read the
+//! whole list and 18 group chats' threads again when they were deleted).
+//! They come back only if the same MRI signs back in within [`ASIDE_FOR`];
+//! any other account's sign-in deletes them before anything is loaded, and
+//! so does [`ASIDE_FOR`] passing, checked at the next start too.
+
+use std::path::{Path, PathBuf};
+
+/// How long the files wait for the same account.
+pub const ASIDE_FOR: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+/// The kept files, by name, in the profile's config folder.
+const FILES: [&str; 2] = ["chat-names.json", "chat-list.json"];
+/// The tag saying whose they are and since when.
+const TAG: &str = "kept-aside.json";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Tag {
+    /// The account's MRI, lowercase.
+    mri: String,
+    /// When they were set aside (seconds since the epoch).
+    at: u64,
+}
+
+fn aside_path(dir: &Path, name: &str) -> PathBuf {
+    dir.join(format!("{name}.aside"))
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default()
+}
+
+/// The profile's config folder (none in unit tests: they name their own
+/// folders, never the profile's).
+fn dir() -> Option<PathBuf> {
+    if cfg!(test) {
+        None
+    } else {
+        crate::config::Config::config_dir().ok()
+    }
+}
+
+/// The kept files moved aside for `mri` (the sign-in ended involuntarily).
+/// Without an MRI there is nobody to give them back to: deleted.
+pub fn set_aside(mri: Option<&str>) {
+    if let Some(dir) = dir() {
+        set_aside_in(&dir, mri, now_secs());
+        // (Deleted at the deadline even when no sign-in comes: Codex on
+        // #745.)
+        if read_tag(&dir).is_some() {
+            expire_later(dir, ASIDE_FOR);
+        }
+    }
+}
+
+/// Delete what is set aside once `after` has passed, unless it was
+/// claimed (or set aside anew) meanwhile: a thread that waits for it.
+fn expire_later(dir: PathBuf, after: std::time::Duration) {
+    let spawned = std::thread::Builder::new()
+        .name("kept-aside-expiry".into())
+        .spawn(move || {
+            std::thread::sleep(after + std::time::Duration::from_secs(1));
+            expire_in(&dir, now_secs());
+        });
+    if let Err(e) = spawned {
+        tracing::debug!("kept files' expiry not scheduled: {e}");
+    }
+}
+
+fn set_aside_in(dir: &Path, mri: Option<&str>, now: u64) {
+    // (Anything set aside before is someone's older copy: gone.)
+    wipe_aside_in(dir);
+    let Some(mri) = mri.filter(|m| !m.is_empty()) else {
+        wipe_in(dir);
+        return;
+    };
+    let tag = Tag {
+        mri: mri.to_ascii_lowercase(),
+        at: now,
+    };
+    // (The tag first: files without one would never be claimed or cleared.)
+    let tagged = serde_json::to_vec(&tag)
+        .ok()
+        .is_some_and(|b| crate::private_fs::write_private(&dir.join(TAG), &b).is_ok());
+    if !tagged {
+        wipe_in(dir);
+        return;
+    }
+    for name in FILES {
+        let from = dir.join(name);
+        if from.exists() && std::fs::rename(&from, aside_path(dir, name)).is_err() {
+            let _ = std::fs::remove_file(&from);
+        }
+    }
+    tracing::info!("the account's kept chat list and names set aside for its sign-in");
+}
+
+/// A sign-in by `mri` is being saved: the files set aside come back if they
+/// are this account's and recent; anyone else's (or old ones) are deleted.
+/// Before anything is loaded.
+pub fn signed_in(mri: Option<&str>) {
+    if let Some(dir) = dir() {
+        signed_in_in(&dir, mri, now_secs());
+    }
+}
+
+fn read_tag(dir: &Path) -> Option<Tag> {
+    std::fs::read(dir.join(TAG))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+}
+
+fn signed_in_in(dir: &Path, mri: Option<&str>, now: u64) {
+    let Some(tag) = read_tag(dir) else {
+        // (Files without a tag: unclaimable.)
+        wipe_aside_in(dir);
+        return;
+    };
+    let same = mri.is_some_and(|m| m.eq_ignore_ascii_case(&tag.mri));
+    let recent = now.saturating_sub(tag.at) < ASIDE_FOR.as_secs();
+    if same && recent {
+        for name in FILES {
+            let to = dir.join(name);
+            let from = aside_path(dir, name);
+            // (A file written since is newer: the aside copy goes.)
+            if !from.exists() || to.exists() || std::fs::rename(&from, &to).is_err() {
+                let _ = std::fs::remove_file(&from);
+            }
+        }
+        let _ = std::fs::remove_file(dir.join(TAG));
+        tracing::info!("the account's kept chat list and names restored for its sign-in");
+    } else {
+        wipe_aside_in(dir);
+    }
+}
+
+/// At a start: files set aside longer than [`ASIDE_FOR`] ago are deleted,
+/// so they never outlive a crash. Once per process.
+pub fn at_start() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        if let Some(dir) = dir() {
+            let now = now_secs();
+            expire_in(&dir, now);
+            // (Still waiting: deleted at the deadline, sign-in or not.)
+            if let Some(tag) = read_tag(&dir) {
+                let left = (tag.at + ASIDE_FOR.as_secs()).saturating_sub(now);
+                expire_later(dir, std::time::Duration::from_secs(left));
+            }
+        }
+    });
+}
+
+fn expire_in(dir: &Path, now: u64) {
+    match read_tag(dir) {
+        Some(tag) if now.saturating_sub(tag.at) < ASIDE_FOR.as_secs() => {}
+        _ => wipe_aside_in(dir),
+    }
+}
+
+/// An explicit sign-out: the kept files and anything set aside, deleted.
+pub fn sign_out() {
+    if let Some(dir) = dir() {
+        wipe_in(&dir);
+        wipe_aside_in(&dir);
+    }
+}
+
+fn wipe_in(dir: &Path) {
+    for name in FILES {
+        let _ = std::fs::remove_file(dir.join(name));
+    }
+}
+
+fn wipe_aside_in(dir: &Path) {
+    for name in FILES {
+        let _ = std::fs::remove_file(aside_path(dir, name));
+    }
+    let _ = std::fs::remove_file(dir.join(TAG));
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod tests {
+    use super::*;
+
+    const ME: &str = "8:orgid:aaaa";
+    const OTHER: &str = "8:orgid:bbbb";
+    const T: u64 = 1_797_000_000;
+
+    fn folder() -> PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "ost-kept-aside-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&d).unwrap();
+        for name in FILES {
+            std::fs::write(d.join(name), format!("{name} of {ME}")).unwrap();
+        }
+        d
+    }
+
+    fn kept(dir: &Path) -> Vec<String> {
+        FILES
+            .iter()
+            .filter_map(|n| std::fs::read_to_string(dir.join(n)).ok())
+            .collect()
+    }
+
+    fn nothing_aside(dir: &Path) -> bool {
+        FILES.iter().all(|n| !aside_path(dir, n).exists()) && !dir.join(TAG).exists()
+    }
+
+    #[test]
+    fn the_same_account_within_fifteen_minutes_gets_them_back() {
+        let d = folder();
+        set_aside_in(&d, Some("8:orgid:AAAA"), T);
+        assert!(kept(&d).is_empty(), "moved, not left");
+        signed_in_in(&d, Some(ME), T + ASIDE_FOR.as_secs() - 1);
+        assert_eq!(kept(&d).len(), 2);
+        assert!(kept(&d)[0].ends_with(ME));
+        assert!(nothing_aside(&d));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn another_account_deletes_them_at_once() {
+        let d = folder();
+        set_aside_in(&d, Some(ME), T);
+        signed_in_in(&d, Some(OTHER), T + 1);
+        assert!(kept(&d).is_empty());
+        assert!(nothing_aside(&d));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn fifteen_minutes_passing_deletes_them_at_sign_in_or_start() {
+        let d = folder();
+        set_aside_in(&d, Some(ME), T);
+        signed_in_in(&d, Some(ME), T + ASIDE_FOR.as_secs());
+        assert!(kept(&d).is_empty() && nothing_aside(&d));
+        // At a start (after a crash, say): still waiting within the 15
+        // minutes, gone after.
+        let d2 = folder();
+        set_aside_in(&d2, Some(ME), T);
+        expire_in(&d2, T + 60);
+        assert!(!nothing_aside(&d2));
+        expire_in(&d2, T + ASIDE_FOR.as_secs());
+        assert!(nothing_aside(&d2));
+        for d in [d, d2] {
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+
+    /// Codex on #745: what is set aside goes at the deadline even when no
+    /// sign-in comes (here the deadline has passed and the wait is short).
+    #[test]
+    fn they_go_at_the_deadline_without_a_sign_in() {
+        let d = folder();
+        set_aside_in(&d, Some(ME), now_secs() - ASIDE_FOR.as_secs());
+        assert!(!nothing_aside(&d));
+        expire_later(d.clone(), std::time::Duration::ZERO);
+        let gone = (0..50).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            nothing_aside(&d)
+        });
+        assert!(gone);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_explicit_sign_out_wipes_them_and_anything_aside() {
+        let d = folder();
+        set_aside_in(&d, Some(ME), T);
+        for name in FILES {
+            std::fs::write(d.join(name), "written since").unwrap();
+        }
+        wipe_in(&d);
+        wipe_aside_in(&d);
+        assert!(kept(&d).is_empty() && nothing_aside(&d));
+        // No account to give them back to: deleted, not set aside.
+        let d2 = folder();
+        set_aside_in(&d2, None, T);
+        assert!(kept(&d2).is_empty() && nothing_aside(&d2));
+        for d in [d, d2] {
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+}

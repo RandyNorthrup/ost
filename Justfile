@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # Teams CLI - Justfile
 
 # List available recipes
@@ -45,6 +48,11 @@ notices:
 notices-check:
     python3 desktop/third_party_notices.py --check
 
+# Write the Flatpak's crate sources (desktop/packaging/flatpak/cargo-sources.json, generated, not committed)
+# from Cargo.lock, before building the Flatpak by hand; release.yml runs the same script
+flatpak-sources:
+    sh desktop/packaging/flatpak/cargo-sources.sh
+
 # Run every linter CI runs: Clippy, then qmllint, clang-format and clang-tidy, ESLint, ShellCheck and Ruff
 # (tools/lint/lint.sh; ESLint needs `npm ci --prefix tools/lint` once)
 lint: lint-rust lint-other
@@ -79,10 +87,16 @@ check: fmt-check lint
 
 # Run unit tests as CI does: the engine's (with call audio, video and
 # screen sharing), the desktop app's and the video effects crate's, then
-# the JavaScript tests (node --test)
+# the JavaScript tests (node --test) and the QML unit tests
 test:
     cargo test --locked -p teams-cli -p ost-desktop -p ost-vfx --features "ost-desktop/test-harness,teams-cli/audio,teams-cli/video,teams-cli/screencast" --lib --bins
     node --test desktop/tests/*.test.mjs
+    sh tools/ci/qml-tests.sh
+
+# Run the QML unit tests (desktop/tests/tst_*.qml) under qmltestrunner, offscreen, as CI does
+# (docs/testing/qml-tests.md; needs qmltestrunner and the QtTest QML module)
+test-qml:
+    sh tools/ci/qml-tests.sh
 
 # Run e2e tests (requires valid login session)
 e2e: build

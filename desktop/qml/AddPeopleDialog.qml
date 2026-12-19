@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
@@ -6,6 +9,8 @@ import QtQuick.Controls
 // to a group chat and choose how much of its history they see.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     onAboutToShow: inside.active = true
     parent: Overlay.overlay
     modal: true; focus: true
@@ -18,7 +23,7 @@ Popup {
     property var pickerRef: null
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 4; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 4; color: root.th.surface }
     Overlay.modal: Rectangle { color: "transparent" }
 
     /// MRIs already in the chat (not offered).
@@ -48,7 +53,7 @@ Popup {
                 Text {
                     x: 16.7; y: 16.7; height: 20; verticalAlignment: Text.AlignVCenter
                     text: qsTr("Add")
-                    font.family: theme.font; font.pixelSize: 14; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
                 }
                 // The history choice: 12 px labels at 44.7, 20 apart; the chosen one
                 // in the text colour, the others secondary.
@@ -58,6 +63,7 @@ Popup {
                     Repeater {
                         model: [{ v: -1, t: qsTr("Don't include chat history") }, { v: 1, t: qsTr("Include history from the past number of days:") }, { v: 0, t: qsTr("Include all chat history") }]
                         Item {
+                            id: historyChoice
                             required property var modelData
                             width: 368.7; height: 20
                             readonly property bool on: root.history === modelData.v
@@ -65,29 +71,29 @@ Popup {
                                 x: 0; anchors.verticalCenter: parent.verticalCenter
                                 width: 16; height: 16; radius: 8
                                 color: "transparent"
-                                border.color: parent.on ? theme.brand : theme.pick("#616161", "#ADADAD", "#FFFFFF"); border.width: 1
-                                Rectangle { visible: parent.parent.on; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brand }
+                                border.color: parent.on ? root.th.brand : root.th.pick("#616161", "#ADADAD", "#FFFFFF"); border.width: 1
+                                Rectangle { visible: historyChoice.on; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.brand }
                             }
                             Text {
                                 id: label
                                 x: 28; anchors.verticalCenter: parent.verticalCenter
                                 textFormat: Text.PlainText
                                 text: parent.modelData.t
-                                font.family: theme.font; font.pixelSize: 12
-                                color: parent.on ? theme.text : theme.textSecondary
+                                font.family: root.th.font; font.pixelSize: 12
+                                color: parent.on ? root.th.text : root.th.textSecondary
                             }
                             // The number of days (1 to 999), a small grey box.
                             Rectangle {
                                 visible: parent.modelData.v === 1
                                 x: label.x + label.implicitWidth + 4; anchors.verticalCenter: parent.verticalCenter
                                 width: Math.max(20, daysField.implicitWidth + 8); height: 18.7; radius: 2
-                                color: theme.pick("#F0F0F0", "#2E2E2E", "#000000")
+                                color: root.th.pick("#F0F0F0", "#2E2E2E", "#000000")
                                 TextInput {
                                     id: daysField
                                     anchors.centerIn: parent
                                     text: String(root.days)
                                     validator: IntValidator { bottom: 1; top: 999 }
-                                    font.family: theme.font; font.pixelSize: 12; color: theme.text
+                                    font.family: root.th.font; font.pixelSize: 12; color: root.th.text
                                     onTextEdited: { const n = parseInt(text); if (n >= 1 && n <= 999) { root.days = n; root.history = 1 } }
                                     Accessible.name: qsTr("Include history from the past %n days.", "messaging:k1st1c5ls_mf", root.days)
                                 }
@@ -106,8 +112,8 @@ Popup {
                     Rectangle {
                         id: hcFill1
                         width: 96; height: 31.3; radius: 4
-                        color: cancelHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke
-                        Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.text) }
+                        color: cancelHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke
+                        Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill1, root.th.text) }
                         HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.close() }
                         Accessible.role: Accessible.Button
@@ -117,8 +123,8 @@ Popup {
                         id: hcFill2
                         readonly property bool can: picker.picked.length > 0
                         width: 96; height: 31.3; radius: 4
-                        color: !can ? theme.pick("#F0F0F0", "#141414", "#000000") : addHover.hovered ? theme.brandHover : theme.brandFill
-                        Text { anchors.centerIn: parent; text: qsTr("Add"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, parent.can ? "white" : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
+                        color: !can ? root.th.pick("#F0F0F0", "#141414", "#000000") : addHover.hovered ? root.th.brandHover : root.th.brandFill
+                        Text { anchors.centerIn: parent; text: qsTr("Add"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, parent.can ? "white" : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
                         HoverHandler { id: addHover; cursorShape: parent.can ? Qt.PointingHandCursor : Qt.ArrowCursor }
                         TapHandler { enabled: parent.can; onTapped: root.finish() }
                         Accessible.role: Accessible.Button

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Taking secrets and personal data out of log text.
 //!
 //! Two passes over every line. The structured pass finds the JSON in the
@@ -544,6 +547,7 @@ impl<'a, M: tracing_subscriber::fmt::MakeWriter<'a> + 'a> Drop for ScrubWriter<'
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -885,3 +889,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "redact_json_edges_tests.rs"]
+mod json_edges_tests;

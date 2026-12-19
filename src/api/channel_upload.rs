@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Files from this device sent in a channel, as Teams desktop sends them
 //! (captured on winpc 2026-12-01, TASK-0421: "OST TEST 421" post and reply
 //! in OST Test Team > OST test channel 2; Teams' services-file-upload
@@ -295,6 +298,8 @@ async fn fill(
         .await?;
     ok_or_bail(s, v, "Uploading")?;
     let mut offset = first.len();
+    // (A compose box's file card shows how far it got.)
+    super::files::report_progress(offset as u64, total as u64);
     while offset < total {
         let end = (offset + CHUNK).min(total);
         let (s, v) = session
@@ -307,6 +312,7 @@ async fn fill(
             .await?;
         ok_or_bail(s, v, "Uploading")?;
         offset = end;
+        super::files::report_progress(offset as u64, total as u64);
     }
     let (s, v) = session
         .call(
@@ -411,6 +417,7 @@ pub async fn upload_for_channel(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
