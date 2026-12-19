@@ -3574,15 +3574,13 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         let alone = group_chat && members.len() == 1 && members[0].eq_ignore_ascii_case(&me);
         // (Teams' declined-meeting rule, from the chat's or the sync's
         // RSVP: TASK-0890.)
-        let declined_hidden = {
-            let (rsvp, unhide) = meeting_rsvp(&id, conv.properties.as_ref());
-            let history_hidden = conv
-                .properties
-                .as_ref()
-                .and_then(|p| p.get("historyHiddenTime"))
-                .map_or(0, super::chat_sync::time_ms);
-            declined_meeting_hidden(rsvp.as_deref(), unhide, history_hidden)
-        };
+        let (rsvp, unhide) = meeting_rsvp(&id, conv.properties.as_ref());
+        let history_hidden = conv
+            .properties
+            .as_ref()
+            .and_then(|p| p.get("historyHiddenTime"))
+            .map_or(0, super::chat_sync::time_ms);
+        let declined_hidden = declined_meeting_hidden(rsvp.as_deref(), unhide, history_hidden);
         // (Teams' list rule: a chat with no last message isn't listed,
         // TASK-0890.)
         let no_last = no_last_message(
@@ -3594,6 +3592,13 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             super::quiet_chats::newest_of(client, &id).is_some(),
             opened_this_session(&id),
         );
+        // OST_DEBUG_UNREAD=1: a meeting chat's list decisions (TASK-0890's
+        // live RSVP check).
+        if id.contains("meeting_") && std::env::var_os("OST_DEBUG_UNREAD").is_some() {
+            tracing::info!(
+                "LIST-DEBUG {id} rsvp={rsvp:?} unhide={unhide} history_hidden={history_hidden} declined_hidden={declined_hidden} no_last={no_last}"
+            );
+        }
         chats.push(ChatInfo {
             horizon_ms: conv
                 .properties
