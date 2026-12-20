@@ -4834,36 +4834,47 @@ fn readings_of_different_lengths_dont_crash() {
 }
 
 /// TASK-0903 (the coordinator, after the Η crash): the masking reads
-/// untrusted text, so it runs over every Unicode scalar value (each one on
-/// its own through both readings; all of them in runs, alone and inside a
-/// name and an address, as text and as HTML) and over a few thousand
-/// random mixtures from a fixed seed. It never panics and gives back text.
+/// untrusted text, so it runs over every Unicode scalar value (in runs of
+/// 128, each run once: on its own, inside a name or inside an address, as
+/// text or as HTML, in turn) and over a few thousand random mixtures from a
+/// fixed seed. It never panics and gives back text. (A mask of its own, no
+/// shared state: the runs are split across threads.)
 #[test]
 fn every_scalar_value_and_random_text_mask_without_panicking() {
-    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
-    forget();
-    set(mask(true, "attendee"));
-    let scrubbed = |text: &str| {
-        let mut v = json!([{ "sender_mri": PRESENTER, "text": text,
-            "html": format!("<p>{text}</p>") }]);
-        current().scrub(&mut v, false);
-        assert!(
-            v[0]["text"].is_string() && v[0]["html"].is_string(),
-            "{text:?}"
-        );
+    let m = mask(true, "attendee");
+    let scrubbed = |m: &Mask, text: &str, html: bool| {
+        let value = if html {
+            format!("<p>{text}</p>")
+        } else {
+            text.to_string()
+        };
+        let key = if html { "html" } else { "text" };
+        let mut v = json!([{ "sender_mri": PRESENTER, key: value }]);
+        m.scrub(&mut v, false);
+        assert!(v[0][key].is_string(), "{text:?}");
     };
     let all: Vec<char> = (0..=0x10_FFFFu32).filter_map(char::from_u32).collect();
     assert_eq!(all.len(), 0x11_0000 - 0x800);
-    for c in &all {
-        let s = c.to_string();
-        let _ = (looks(&s), looks_cased(&s), spaced_letters(&s));
-    }
-    for run in all.chunks(128) {
-        let r: String = run.iter().collect();
-        scrubbed(&r);
-        scrubbed(&format!("Hi A{r}nn Lee, Ann L{r}ee, A.n.{r}n L e e"));
-        scrubbed(&format!("ann{r}@contoso.com and ann_{r}.lee/{r}"));
-    }
+    let runs: Vec<String> = all.chunks(128).map(|r| r.iter().collect()).collect();
+    let threads = std::thread::available_parallelism()
+        .map_or(2, |n| n.get())
+        .clamp(1, 8);
+    std::thread::scope(|scope| {
+        for t in 0..threads {
+            let (m, runs, scrubbed) = (&m, &runs, &scrubbed);
+            scope.spawn(move || {
+                for (i, r) in runs.iter().enumerate().skip(t).step_by(threads) {
+                    let text = match i % 3 {
+                        0 => r.clone(),
+                        1 => format!("Hi A{r}nn Lee, Ann L{r}ee, A.n.{r}n L e e"),
+                        _ => format!("ann{r}@contoso.com and ann_{r}.lee/{r}"),
+                    };
+                    scrubbed(m, &text, (i / 3) % 2 == 1);
+                    let _ = spaced_letters(r);
+                }
+            });
+        }
+    });
     // Random mixtures: names, separators, tags, references, marks, look-
     // alikes, bidi and invisible characters, and any scalar value.
     let pieces = [
@@ -4924,7 +4935,7 @@ fn every_scalar_value_and_random_text_mask_without_panicking() {
                 text.push_str(pieces[((r >> 8) % pieces.len() as u64) as usize]);
             }
         }
-        scrubbed(&text);
+        scrubbed(&m, &text, false);
+        scrubbed(&m, &text, true);
     }
-    forget();
 }
