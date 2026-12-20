@@ -55,7 +55,9 @@ Popup {
     /// "reply:meetingsOptions" where Teams has it nowhere else).
     readonly property var strings: people.translations || ({})
     function fromReply(key, fallback) { return strings["meetingsOptions_" + key] || fallback }
-    function valueName(option, v) { return fromReply(option + "_" + v, (labels[option] || {})[v] || String(v)) }
+    // (A List can name its values itself: AppliedMeetingTheme's valuesMap,
+    // a theme's id to its name.)
+    function valueName(option, v) { return fromReply(option + "_" + v, (labels[option] || {})[v] || ((options[option] || {}).valuesMap || {})[v] || String(v)) }
     /// What's been changed and not applied yet ({name: value}).
     property var changes: ({})
     signal apply(var changes)
@@ -84,6 +86,10 @@ Popup {
             : !!o && o.currentValue === v
         if (same) delete c[n]; else c[n] = v
         changes = c
+        // Turning on an option that locks others sets them as Teams does.
+        if (v === true) Object.keys(lockRules).forEach(k => lockRules[k].forEach(r => {
+            if (r[0] === n && r[1] !== undefined && options[k] && value(k) !== r[1]) change(k, r[1])
+        }))
     }
     function tryClose() { if (dirty) unsaved.open(); else close() }
     // Teams' pickers (PeopleSelection `Xn`, PeoplePicker `da`): the
@@ -159,12 +165,16 @@ Popup {
         WhoCanManageQna: { OrganizersAndCoorganizers: qsTr("Only organizers and co-organizers"), OrganizersAndPresenters: qsTr("Organizers, co-organizers, and presenters") },
         RecorderOption: { OrganizersAndPresentersOnly: qsTr("Organizers, co-organizers, and presenters"), OrganizerAndCoOrganizersOnly: qsTr("Organizers and co-organizers") },
         WhoCanAccessTranscriptAndRecording: { Default: qsTr("Everyone") },
-        CopilotMode: { EnabledWithTranscript: qsTr("During and after the meeting", "reply:meetingsOptions"), Enabled: qsTr("Only during the meeting", "reply:meetingsOptions"), Disabled: qsTr("Off") }
+        CopilotMode: { EnabledWithTranscript: qsTr("During and after the meeting", "reply:meetingsOptions"), Enabled: qsTr("Only during the meeting", "reply:meetingsOptions"), Disabled: qsTr("Off") },
+        WatermarkForScreenSharingPattern: { tiled: qsTr("Repeated", "reply:meetingsOptions"), single: qsTr("Single", "reply:meetingsOptions") },
+        WatermarkForCameraVideoPattern: { tiled: qsTr("Repeated", "reply:meetingsOptions"), single: qsTr("Single", "reply:meetingsOptions") }
     })
     // The sections and their fields, in Teams' order. kind: "list",
     // "switch", "people", "audio"/"video" (AttendeeRestrictions' bits).
-    readonly property var sections: (freePlan ? freeSections : baseSections).map(sec => Object.assign({}, sec, {
-        title: fromReply(sec.key, sec.title),
+    readonly property var sections: (freePlan ? freeSections : baseSections).filter(sec => sec.fields.some(f => !!options[f.name])).map(sec => Object.assign({}, sec, {
+        // (The reply names a section meetingsOptions_Categories_<KEY>; Teams
+        // 26334, read 2026-12-20.)
+        title: fromReply("Categories_" + sec.key, fromReply(sec.key, sec.title)),
         fields: sec.fields.map(f => Object.assign({}, f, {
             label: f.label && f.kind !== "audio" && f.kind !== "video" ? fromReply(f.name, f.label) : f.label,
             desc: f.desc && f.kind !== "audio" && f.kind !== "video" ? fromReply(f.name + "_Info", f.desc) : f.desc
@@ -178,6 +188,20 @@ Popup {
             { name: "AllowedUsersForMeetingDetails", kind: "list", label: qsTr("Show meeting info on join screen"), desc: qsTr("Display details about the meeting like title and start time, number of others joined, and presence of the organizer.", "reply:meetingsOptions") },
             { name: "EntryExitAnnouncementsEnabled", kind: "switch", label: qsTr("Announce when people dialing in join or leave") },
             { name: "AllowAnonymousUsersToJoinMeeting", kind: "switch", label: qsTr("Require unverified participants to verify their info before joining", "reply:meetingsOptions"), desc: qsTr("When this is on, unverified participants will need to sign in or verify their emails with a code before joining the meeting. Your license and admin policy also determine how they’ll join.", "reply:meetingsOptions") }] },
+        // Teams Premium's protection (Teams 26334's form: the section after
+        // Meeting access, the Security lock icon; its rows in the reply's
+        // order, s44 2026-12-20). A Meet now carries only the first.
+        { key: "ADVANCED_PROTECTION", title: qsTr("Advanced protection", "reply:meetingsOptions"), icon: "lock-closed-20", fields: [
+            { name: "IsCopyRestrictionEnforced", kind: "switch", label: qsTr("Restrict copying or forwarding of meeting content", "reply:meetingsOptions"), desc: qsTr("Copying or sharing meeting chat messages, live captions, live transcripts, and AI-generated content will be disabled. This also restricts forwarding and sharing messages to Outlook.", "reply:meetingsOptions") },
+            { name: "MeetingEndToEndEncryption", kind: "switch", label: qsTr("End-to-end encryption", "reply:meetingsOptions") },
+            { name: "WatermarkVbssEnabled", kind: "switch", label: qsTr("Apply a watermark to shared content", "reply:meetingsOptions") },
+            { name: "WatermarkForScreenSharingPattern", kind: "radio", label: qsTr("Pattern", "reply:meetingsOptions"), showWhen: ["WatermarkVbssEnabled", true] },
+            { name: "WatermarkForScreenSharingOpacity", kind: "range", label: qsTr("Transparency level", "reply:meetingsOptions"), showWhen: ["WatermarkVbssEnabled", true] },
+            { name: "WatermarkVideoEnabled", kind: "switch", label: qsTr("Apply a watermark to everyone's video feed", "reply:meetingsOptions") },
+            { name: "WatermarkForCameraVideoPattern", kind: "radio", label: qsTr("Pattern", "reply:meetingsOptions"), showWhen: ["WatermarkVideoEnabled", true] },
+            { name: "WatermarkForCameraVideoOpacity", kind: "range", label: qsTr("Transparency level", "reply:meetingsOptions"), showWhen: ["WatermarkVideoEnabled", true] },
+            { name: "PreventScreenCapture", kind: "switch", label: qsTr("Prevent screen captures", "reply:meetingsOptions") },
+            { name: "DetectSensitiveContentDuringScreenSharing", kind: "switch", label: qsTr("Detect sensitive content during screen sharing", "reply:meetingsOptions"), desc: qsTr("Organizers and presenters will get a notification when someone is sharing content that contains personal or other sensitive info. One notification will be sent for each piece of sensitive data.", "reply:meetingsOptions") }] },
         { key: "ROLES", title: qsTr("Roles"), icon: "mo-roles", fields: [
             { name: "CoOrganizers", kind: "people", label: qsTr("Choose co-organizers:", "reply:meetingsOptions"), desc: qsTr("In Teams meeting, co-organizer has the same capabilities as the organizer.", "reply:meetingsOptions") },
             { name: "PresenterOption", kind: "list", label: qsTr("Who can present") },
@@ -187,7 +211,11 @@ Popup {
             { name: "ProducerOption", kind: "list", label: qsTr("Who has control of production tools"), desc: qsTr("To give people in the meeting control over what is shown on screen for attendees, add them as co-organizers or presenters.", "reply:meetingsOptions") },
             { name: "SpecifiedProducers", kind: "people", label: "", showWhen: ["ProducerOption", "SpecifiedPeople"] },
             { name: "ManagedMode", kind: "radio", label: qsTr("Manage what attendees see"), desc: qsTr("Choose if you'd like organizers and presenters to manage the content and people attendees see on their screens. Only people you've selected in the setting above can manage the screen.", "reply:meetingsOptions") },
-            { name: "StagingRoomEnabled", kind: "switch", label: qsTr("Enable green room"), desc: qsTr("Lets organizers and presenters check their audio, video, and content sharing before attendees are admitted. To use this feature, make someone a presenter and turn it on before the meeting starts.") }] },
+            { name: "StagingRoomEnabled", kind: "switch", label: qsTr("Enable green room"), desc: qsTr("Lets organizers and presenters check their audio, video, and content sharing before attendees are admitted. To use this feature, make someone a presenter and turn it on before the meeting starts.") },
+            // Teams Premium's meeting theme (its reply puts both here; the
+            // theme's row only while the theme is on: its predicate).
+            { name: "EnableMeetingBranding", kind: "switch", label: qsTr("Meeting Theme", "reply:meetingsOptions"), desc: qsTr("Adds logos, company color schemes, and other branded visuals on meeting screens and surfaces.", "reply:meetingsOptions") },
+            { name: "AppliedMeetingTheme", kind: "list", label: qsTr("Applied meeting theme", "reply:meetingsOptions") }] },
         { key: "PARTICIPATION", title: qsTr("Participation"), icon: "mo-participation", fields: [
             { name: "AttendeeRestrictions", kind: "audio", label: qsTr("Allow mic for attendees"), desc: qsTr("Turn this off to prevent attendees from unmuting. You can allow them to unmute individually as needed.", "reply:meetingsOptions") },
             { name: "AttendeeRestrictions", kind: "video", label: qsTr("Allow camera for attendees"), desc: qsTr("Turn this off to prevent attendees from sharing video. You can allow them to share video individually as needed.", "reply:meetingsOptions") },
@@ -229,8 +257,37 @@ Popup {
         change("AttendeeRestrictions", next.length ? ["DisableAudio", "DisableVideo"].filter(b => next.indexOf(b) >= 0).join(",") : "UnRestricted")
     }
     function shown(f) {
-        if (!options[f.name]) return false
+        const o = options[f.name]
+        if (!o) return false
+        // The reply's own condition (AppliedMeetingTheme only while
+        // EnableMeetingBranding is "true"), as Teams' form applies it.
+        const p = o.predicate
+        if (p && p.operator === "eq" && p.propertyName && String(value(p.propertyName)) !== String(p.value)) return false
         return !f.showWhen || value(f.showWhen[0]) === f.showWhen[1]
+    }
+    // Teams' form locks some options while another is on, and sets them
+    // (Teams 26334's dependency rules, read from its code 2026-12-20):
+    // end-to-end encryption turns off and locks Detect sensitive content,
+    // interpretation, automatic recording and transcription and CART
+    // captions, and locks Who can record. {option: [by, value it takes]}.
+    readonly property var lockRules: ({
+        DetectSensitiveContentDuringScreenSharing: [["MeetingEndToEndEncryption", false]],
+        Interpretation: [["MeetingEndToEndEncryption", false]],
+        AutoRecordAndTranscribeMode: [["MeetingEndToEndEncryption", "Off"]],
+        CARTExternalFeed: [["MeetingEndToEndEncryption", false]],
+        RecorderOption: [["MeetingEndToEndEncryption", undefined]]
+    })
+    /// The option that locks `n` now (its rule's option is on), or "".
+    function lockedBy(n) {
+        const rules = lockRules[n] || []
+        for (let i = 0; i < rules.length; i++) if (value(rules[i][0]) === true) return rules[i][0]
+        return ""
+    }
+    /// Teams' tooltip on a row locked by another option
+    /// (meetingsOptions_<option>_LockedBy_<by>), when the reply has one.
+    function lockedByTip(n) {
+        const by = lockedBy(n)
+        return by ? (strings["meetingsOptions_" + n + "_LockedBy_" + by] || "") : ""
     }
     property int currentSection: 0
     function scrollTo(i) {
@@ -377,7 +434,7 @@ Popup {
                             required property int index
                             readonly property var opt: root.options[modelData.name] || ({})
                             // Locked by the admin (isLocked) or unavailable (isDisabled).
-                            readonly property bool locked: !!opt.isDisabled || !!opt.isLocked
+                            readonly property bool locked: !!opt.isDisabled || !!opt.isLocked || root.lockedBy(modelData.name) !== ""
                             readonly property bool isSwitch: ["switch", "audio", "video"].indexOf(modelData.kind) >= 0
                             width: sec.width
                             height: fieldCol.implicitHeight + 21.7
@@ -431,7 +488,7 @@ Popup {
                                         lineHeight: 20; lineHeightMode: Text.FixedHeight
                                         color: root.th.textSecondary
                                     }
-                                    LabelButton { id: lockBtn; visible: !!field.opt.isLocked; glyph: "lock-closed-16"; tip: qsTr("This option is locked by admin."); label: field.modelData.label }
+                                    LabelButton { id: lockBtn; visible: !!field.opt.isLocked || root.lockedByTip(field.modelData.name) !== ""; glyph: "lock-closed-16"; tip: root.lockedByTip(field.modelData.name) || qsTr("This option is locked by admin."); label: field.modelData.label }
                                     // Teams free: a diamond after an option a
                                     // free plan can't change ("Upgrade to access").
                                     LabelButton {
@@ -496,6 +553,92 @@ Popup {
                                             Accessible.name: root.valueName(field.modelData.name, radioItem.modelData)
                                         }
                                     }
+                                }
+                                // A Range (the watermarks' Transparency level):
+                                // Teams' Fluent Slider (medium: 32 tall, a
+                                // 4 px rail, a 20 px thumb) and the value as
+                                // "30%", 10 apart in a row (Teams 26334's
+                                // RangeOption, read from its code 2026-12-20).
+                                Row {
+                                    id: rangeRow
+                                    visible: field.modelData.kind === "range"
+                                    spacing: 10
+                                    enabled: !field.locked
+                                    opacity: field.locked ? 0.5 : 1
+                                    readonly property real minV: field.opt.minAllowedValue !== undefined ? field.opt.minAllowedValue : 0
+                                    readonly property real maxV: field.opt.maxAllowedValue !== undefined ? field.opt.maxAllowedValue : 100
+                                    readonly property real cur: Number(root.value(field.modelData.name) || minV)
+                                    Item {
+                                        id: slider
+                                        width: 498.7 - 10 - pct.width; height: 32
+                                        readonly property real span: width - 20
+                                        readonly property real frac: rangeRow.maxV > rangeRow.minV ? (rangeRow.cur - rangeRow.minV) / (rangeRow.maxV - rangeRow.minV) : 0
+                                        Rectangle { x: 10; anchors.verticalCenter: parent.verticalCenter; width: slider.span; height: 4; radius: 2; color: root.th.pick("#616161", "#ADADAD", "#FFFFFF") }
+                                        Rectangle { x: 10; anchors.verticalCenter: parent.verticalCenter; width: slider.span * slider.frac; height: 4; radius: 2; color: root.th.checkedFill }
+                                        // The thumb: the brand dot in a 4 px ring of
+                                        // the surface, edged NeutralStroke1.
+                                        Rectangle {
+                                            x: slider.span * slider.frac; anchors.verticalCenter: parent.verticalCenter
+                                            width: 20; height: 20; radius: 10
+                                            color: root.th.surface; border.width: 1; border.color: root.th.stroke
+                                            Rectangle { anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: root.th.checkedFill }
+                                        }
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            function setFrom(mx) {
+                                                const f = Math.max(0, Math.min(1, (mx - 10) / slider.span))
+                                                root.change(field.modelData.name, Math.round(rangeRow.minV + f * (rangeRow.maxV - rangeRow.minV)))
+                                            }
+                                            onPressed: m => setFrom(m.x)
+                                            onPositionChanged: m => { if (pressed) setFrom(m.x) }
+                                        }
+                                        activeFocusOnTab: true
+                                        Keys.onLeftPressed: root.change(field.modelData.name, Math.max(rangeRow.minV, rangeRow.cur - 1))
+                                        Keys.onRightPressed: root.change(field.modelData.name, Math.min(rangeRow.maxV, rangeRow.cur + 1))
+                                        Accessible.role: Accessible.Slider
+                                        Accessible.name: field.modelData.label
+                                    }
+                                    Text {
+                                        id: pct
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        textFormat: Text.PlainText
+                                        text: Math.round(rangeRow.cur) + "%"
+                                        font.family: root.th.font; font.pixelSize: 14
+                                        color: root.th.text
+                                    }
+                                }
+                                // Teams' AlertMessage under an option that's on
+                                // and has one (end-to-end encryption, the
+                                // watermarks, Prevent screen captures): a
+                                // NeutralBackground3 alert, radius 5, padding 5,
+                                // the info glyph, the 12/16 text and Learn more
+                                // (Teams 26334's form, read from its code).
+                                Item { visible: alert.visible; width: 1; height: 2 }
+                                Rectangle {
+                                    id: alert
+                                    readonly property string msg: field.isSwitch && root.value(field.modelData.name) === true ? (root.strings["meetingsOptions_" + field.modelData.name + "_True_AlertMessage"] || root.strings["meetingsOptions_" + field.modelData.name + "_AlertMessage"] || "") : ""
+                                    readonly property string more: root.strings["meetingsOptions_" + field.modelData.name + "_LearnMore"] || ""
+                                    visible: msg !== ""
+                                    width: 498.7; height: alertText.implicitHeight + 10; radius: 5
+                                    color: root.th.pick("#F5F5F5", "#141414", "#000000")
+                                    border.width: root.th.highContrast ? 1 : 0; border.color: root.th.stroke
+                                    FluentIcon { x: 5; y: 5.5; name: "info-16"; size: 16; color: root.th.text }
+                                    Text {
+                                        id: alertText
+                                        x: 25; y: 5; width: 468.7
+                                        wrapMode: Text.Wrap
+                                        textFormat: Text.StyledText
+                                        text: root.th.esc(alert.msg) + (alert.more ? "&nbsp;<a href=\"https://" + root.th.esc(alert.more) + "\">" + qsTr("Learn more") + "</a>" : "")
+                                        linkColor: root.th.brandForeground1
+                                        font.family: root.th.font; font.pixelSize: 12
+                                        lineHeight: 16; lineHeightMode: Text.FixedHeight
+                                        color: root.th.text
+                                        onLinkActivated: url => backend.openExternal(url)
+                                        HoverHandler { cursorShape: alertText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                    }
+                                    Accessible.role: Accessible.AlertMessage
+                                    Accessible.name: alert.msg
                                 }
                                 // People pickers (Teams' TagPicker).
                                 MeetingPeoplePicker {
