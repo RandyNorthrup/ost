@@ -7,7 +7,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T06:24:00Z'
-updated_date: '2026-12-19T11:59:00Z'
+updated_date: '2026-12-20T18:25:00Z'
 labels:
   - parity
   - desktop
@@ -54,4 +54,6 @@ cal34 (testpc2, Teams 26334.1703.5459.7547, 2026-12-19 03:30-03:43 UTC; test acc
 cal36 (OST on testpc2, 2026-12-19 11:40-11:54 UTC, a harness build of cal-invite-page with #770; test accounts, deleted after; Light, Dark, High contrast):
 - AC #2 side by side with cal34: the invitation's page beside Activity opened cal36's update each time; its tabs (Chat, Shared, Details, Recap, Meeting Whiteboard; Q&A fits in OST's page, 41 px wider than Teams' 1112, where Teams shows +1), Join without its icon, the whole title, Tracking 234 wide with 'No response' match. Still different: the page's details (Teams: the time row or its banner, the place with its icon, Hide meeting info; OST: its filled read-only fields), and the banner's old time: the update's Activity item has none in its templateParameters ({}) or location (the new DateTimeRange only); Activity now keeps the whole activityContext and the harness logs it, to read next.
 - The organizer's page (checked opened): the chip 'OST Test Room, Available' 162 wide; Tracking's room under 'Accepted: 1' with Teams' door and colours in all three themes; the headings' colours set to Teams 26334's (#707070 / #999999 / #999999).
+
+cal38 (testpc2, WSL only, 2026-12-20 18:14-18:23 UTC; test5 invited by test6, moved 19:00-19:30 to 19:30-20:00 UTC, deleted after): the old time Teams' banner strikes through comes with the Activity item's link: its context query value is JSON, {providerType, calendarType, conversationId, notification: {type: 1, data: {oldTime: {startTime, endTime}}}}. The update mail says the same (Graph eventMessageRequest, fullUpdate: previousStartDateTime 19:00, previousEndDateTime 19:30). Built: activity_meeting.mjs reads it from the link (with tests); the page's banner shows it.
 <!-- SECTION:NOTES:END -->

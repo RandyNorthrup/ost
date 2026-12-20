@@ -135,7 +135,9 @@ Item {
     property bool showOptional: false
     property date startAt: new Date()
     /// An update's old time ({start, end} in ms), from the Activity item
-    /// that opened the page beside the feed; null otherwise.
+    /// that opened the page beside the feed (its link's context,
+    /// notification.data.oldTime, as Teams 26334 reads it: cal38); null
+    /// otherwise.
     property var previousTime: null
     /// Teams' time-change banner (cal34): the new time, then the old one
     /// struck through, while they differ.

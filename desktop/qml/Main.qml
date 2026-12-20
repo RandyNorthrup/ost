@@ -10,6 +10,7 @@ import "calendar_place.mjs" as CalPlace
 import "collab_pane.mjs" as CollabPane
 import "title_nav.mjs" as TitleNav
 import "activity_menu.mjs" as ActivityMenu
+import "activity_meeting.mjs" as ActivityMeeting
 
 Window {
     id: window
@@ -5137,7 +5138,10 @@ Window {
         if (!item || item.kind !== "app" || String(item.app_id || "").toLowerCase() !== window.calendarAppId) return null
         var id = /[?&]eventId=([^&#]+)/.exec(item.link || "")
         var st = /<StartDateTime>([^<]+)<\/StartDateTime>/.exec(item.context || "")
-        return { eventId: id ? decodeURIComponent(id[1]) : "", start: st ? st[1] : "", subject: item.preview || "" }
+        // (An update's old time, from its link: the page's time-change
+        // banner, TASK-0863.)
+        return { eventId: id ? decodeURIComponent(id[1]) : "", start: st ? st[1] : "", subject: item.preview || "",
+                 previous: ActivityMeeting.previousTimeOf(item.link || "") }
     }
     Rectangle {
         id: activityMeetingPane
