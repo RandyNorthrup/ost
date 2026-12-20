@@ -625,7 +625,8 @@ Rectangle {
         // between pages and wrap, Home / End go to the first and last
         // (settings_tabs.mjs), Enter or Space opens the focused page and
         // takes the focus to its first control (Teams 26334: Enter on Chats
-        // and channels focused its first setting); the focus ring is 2 px
+        // and channels focused its first setting), and Tab from any page
+        // goes to the open page's first control; the focus ring is 2 px
         // just outside the page (black, white in Dark and High contrast).
         component NavItem: Rectangle {
             id: ni
@@ -662,6 +663,12 @@ Rectangle {
             Keys.onPressed: e => {
                 const k = e.key === Qt.Key_Down ? "down" : e.key === Qt.Key_Up ? "up" : e.key === Qt.Key_Home ? "home" : e.key === Qt.Key_End ? "end" : ""
                 if (k) { nav.moveFocus(ni, k); e.accepted = true }
+                // Tab leaves the list for the open page whichever page has
+                // the focus (Qt's own order would stop at the open page's tab,
+                // the list's one tab stop, again: Codex on #794); Shift+Tab
+                // goes back to Find in Settings.
+                else if (e.key === Qt.Key_Tab && !(e.modifiers & Qt.ShiftModifier)) e.accepted = nav.focusPageNow()
+                else if (e.key === Qt.Key_Backtab || (e.key === Qt.Key_Tab && (e.modifiers & Qt.ShiftModifier))) { find.forceActiveFocus(Qt.BacktabFocusReason); e.accepted = true }
                 else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) { if (!e.isAutoRepeat) { ni.select(); nav.focusPage() } e.accepted = true }
             }
             Accessible.role: Accessible.PageTab
@@ -683,6 +690,7 @@ Rectangle {
         function focusPageNow() {
             const f = root.firstFocusable(pageCol)
             if (f) f.forceActiveFocus(Qt.TabFocusReason)
+            return !!f
         }
         function moveFocus(from, key) {
             const items = navItems()
