@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-17T00:37:00Z'
-updated_date: '2026-12-19T15:47:00Z'
+updated_date: '2026-12-20T17:43:00Z'
 labels:
   - parity
   - performance
@@ -64,6 +64,8 @@ Built so far (the #671 PR):
 - Every remaining difference is explained in docs/perf/chat-service-requests.md, with its follow-up.
 
 - Correction (2026-12-19 16:00 UTC): Teams' count for the ten opens is 11, not 22. The recorder attached to some targets twice in `record` mode, so each request was logged twice; cmp849.py now counts a request once per target and millisecond, and the recorder attaches once. Start-up (record-launch) and idle were not affected.
+
+- Correction (2026-12-20): the three second rounds in the 13:20 opens came from the measuring harness. Its js command ran as a QML binding and selected the chat again (#796). So about 15 of OST's 89 requests were harness-made. docs/perf says so.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
