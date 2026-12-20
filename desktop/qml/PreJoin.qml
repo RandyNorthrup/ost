@@ -445,13 +445,18 @@ Window {
     /// 712 and 800 tall under the account card, 2026-12-12).
     readonly property real blockH: (meetNow ? (compactLayout ? 542 : 564) : (compactLayout ? 528 : 550)) - noLogoCut
     /// High contrast: Teams draws no logo at all there, for any meeting
-    /// (a theme's or its own), and closes the block up, still centred: its
-    /// title and panels sat 28.2-28.5 higher with a theme (s36 and s37,
-    /// Teams 26334.1703.5459.7547, 2026-12-18/19, 1184 and 1008 wide;
-    /// TASK-0884) and 30.5 higher without one (s40, 2026-12-19,
-    /// TASK-0905): the block is 57 shorter, the heading 2 under its top.
+    /// (a theme's or its own), and closes the block up, still centred
+    /// (Teams 26334.1703.5459.7547, 1184 and 1008 wide):
+    /// - with a theme its title and panels sat 28.2-28.5 higher (s36, s37;
+    ///   TASK-0884): the block 57 shorter, the heading 2 under its top;
+    /// - without one they sat 30.5 higher (s40, s42; TASK-0905), half a
+    ///   pixel of it the 1 px window frame (the content 1 in, 3 shorter):
+    ///   the panels 30 higher is the block 60 shorter, the logo's 59 and
+    ///   1 more, and the heading 1 over where the logo's gap ended.
     readonly property bool noLogo: theme.highContrast
-    readonly property real noLogoCut: noLogo ? logoBlockH - 2 : 0
+    readonly property real noLogoCut: !noLogo ? 0 : meetingTheme ? logoBlockH - 2 : logoBlockH + 1
+    /// The heading's place in the closed-up block (see noLogoCut).
+    readonly property real noLogoHeadingShift: !noLogo ? 0 : meetingTheme ? 2 : -1
     /// The logo and the gaps under it down to the heading: 40 + 6 + 7 + 6
     /// (Meet now's large layout 13 for the 7).
     readonly property real logoBlockH: 40 + 6 + (meetNow && !compactLayout ? 13 : 7) + 6
@@ -1118,7 +1123,7 @@ Window {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -win.sidePaneW / 2
         // (Under the account card when it shows.)
-        y: win.headerTop - win.narrowScroll + (win.noLogo ? 2 : 0)
+        y: win.headerTop - win.narrowScroll + win.noLogoHeadingShift
         spacing: 6
         // A meeting theme's logo is 44 x 44 in Teams' branded pre-join,
         // centred on the same 40 x 40 slot: it overhangs it by 2 all round

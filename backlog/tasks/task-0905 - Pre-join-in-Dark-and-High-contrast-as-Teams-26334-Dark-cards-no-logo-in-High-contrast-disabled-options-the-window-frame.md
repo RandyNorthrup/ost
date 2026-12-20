@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx'
 created_date: '2026-12-19T08:47:00Z'
-updated_date: '2026-12-20T17:30:00Z'
+updated_date: '2026-12-20T19:30:00Z'
 labels:
   - meetings
   - parity
@@ -56,4 +56,11 @@ Teams 26334.1703.5459.7547 (testpc2, 2026-12-19, s40, read without a theme at 11
 - Codex (#788): the window's covering Rectangle still painted theme.pane (#1A1A1A in Dark), so s42's OST Dark page was #1A1A1A, not #1F1F1F (its page pixel reads 26). The rectangle now takes the pre-join's page fill. Dark's cards, account card, video panel and Cancel matched in s42.
 
 - The links' hover colour, from Teams 26334.1703.5459.7547's own code (its hashed-assets, copied read-only from testpc1 on 2026-12-20; module 368077's themes): colorBrandForegroundLink #4F52B2 / #7F85F5 / #FFFF00, colorBrandForegroundLinkHover #444791 / #9299F7 / #FFFF00. Light's matches s40's live read. OST's links (Change, Test mic and speaker) now use it on hover.
+
+- s43, 2026-12-20 19:08-19:15 UTC, live, OST only (#788's head 74757124f): ost-test5 (winpc's WSL) opened its own unthemed pre-join. A real pointer hover read each theme's link and Cancel colours. The meeting was cancelled after.
+  - Links on hover: #444791 / #9299F7 / #FFFF00, underlined.
+  - Cancel: rest #F5F5F5 / #1F1F1F / #000000, hover #F5F5F5 / #3D3D3D / #1AEBFF, as Teams' s42.
+  - Page, account card, video bar, Cancel and the computer card's header pixels match s42's Teams shots in all three themes.
+  - In High contrast OST's title and panels sat 28.5 higher than Light, where Teams' sat 30.5 (s42: title 158.36, Computer audio 247.36, Cancel 586.64).
+- Cause of the 2 px, from s42's DOM: High contrast's 1 px frame puts Teams' content 1 in and 3 shorter, half a pixel of the shift. The rest is Teams' block 60 shorter without a theme (the panels 30 up), where with a theme it was 57 (s36/s37), and its heading 1 over the logo gap's end instead of 2 under it. OST now closes up the unthemed block by 60 with the heading at -1, leaving the themed case as it was.
 <!-- SECTION:NOTES:END -->
