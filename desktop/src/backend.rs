@@ -11642,6 +11642,16 @@ async fn answer_lost(refused_as_taken: bool) -> bool {
 
 async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, json: &str) {
     *CALL_QT.lock().unwrap_or_else(|e| e.into_inner()) = Some(qt.clone());
+    // A call started or ended on one of the account's devices (Teams'
+    // ActiveCallStart / ActiveCallEnd, pushed as the call store's entry to
+    // NGCallManagerWin): read the store again for the other-device banner,
+    // as Teams does (TASK-0910). The event goes on as before.
+    if api::active_calls::is_user_call_push(json) {
+        tracing::info!(
+            "a call started or ended on this account: calls on other devices read again"
+        );
+        let _ = qt.queue(|this| this.other_device_calls_changed());
+    }
     // The event's callback tag, parsed once: which of our calls (the
     // consult, one we moved out of, the preheat, the kept or held main
     // meeting, the lobby return) it belongs to.

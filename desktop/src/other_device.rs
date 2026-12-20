@@ -7,11 +7,15 @@
 //! banner offers (other_device_call_json).
 //!
 //! Teams reads the store at start, when the app becomes active again and
-//! on SlimCore's ActiveCallStart / ActiveCallEnd pushes. OST reads it at
-//! sign-in, when its main window is activated, when a chat push says a
-//! call started or ended (event_hub::call_activity), when its own call
-//! starts or ends, and once a minute while signed in (the main window's
-//! timer), as OST gets no SlimCore pushes.
+//! on SlimCore's ActiveCallStart / ActiveCallEnd pushes. Those reach OST
+//! too, as the store's entry pushed to its NextGenCalling registration
+//! (api::active_calls::is_user_call_push; checked live 2026-12-20,
+//! TASK-0910). OST reads it at sign-in, when its main window is activated,
+//! on that push, when a chat push says a call started or ended
+//! (event_hub::call_activity), when its own call starts or ends, and when
+//! pushes may have been missed (Trouter connected again, its message loss,
+//! the app falling behind its pushes). No timer reads it: idle, OST makes
+//! no store reads, as Teams makes none.
 
 use super::*;
 
