@@ -187,6 +187,7 @@ on:
       - src/calling/system_sound.rs
       - src/calling/task_guard.rs
       - src/calling/test_tone.rs
+      - src/calling/testdata/colour17x9.jpg
       - src/calling/testdata/grey16x8.jpg
       - src/calling/transcript.rs
       - src/calling/turn.rs
@@ -397,6 +398,7 @@ on:
       - src/calling/system_sound.rs
       - src/calling/task_guard.rs
       - src/calling/test_tone.rs
+      - src/calling/testdata/colour17x9.jpg
       - src/calling/testdata/grey16x8.jpg
       - src/calling/transcript.rs
       - src/calling/turn.rs
