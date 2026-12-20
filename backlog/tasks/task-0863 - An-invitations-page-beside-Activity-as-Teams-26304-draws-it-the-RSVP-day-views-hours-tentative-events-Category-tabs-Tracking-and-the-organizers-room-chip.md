@@ -4,10 +4,10 @@ title: >-
   An invitation's page beside Activity as Teams 26304 draws it: the RSVP day
   view's hours, tentative events, Category, tabs, Tracking, and the organizer's
   room chip
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-17T06:24:00Z'
-updated_date: '2026-12-20T18:25:00Z'
+updated_date: '2026-12-20T19:41:00Z'
 labels:
   - parity
   - desktop
@@ -25,7 +25,7 @@ Measured 2026-12-17 06:15-06:23 UTC on testpc2 (Teams 26304.1215.5447.8183, OST 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 The RSVP popover's day view opens half an hour before the meeting (today's too), as Teams', and a meeting you haven't answered has Teams' hatched edge
-- [ ] #2 An invitation's page beside Activity has Teams' command bar (Category after Show as), tabs (Chat, Shared, Details, Recap, the rest under +n) and Tracking pane, checked side by side
+- [x] #2 An invitation's page beside Activity has Teams' command bar (Category after Show as), tabs (Chat, Shared, Details, Recap, the rest under +n) and Tracking pane, checked side by side
 - [x] #3 The organizer's page shows the room chip with its availability and removes it as Teams does (the update sent), checked live
 <!-- AC:END -->
 
@@ -56,4 +56,6 @@ cal36 (OST on testpc2, 2026-12-19 11:40-11:54 UTC, a harness build of cal-invite
 - The organizer's page (checked opened): the chip 'OST Test Room, Available' 162 wide; Tracking's room under 'Accepted: 1' with Teams' door and colours in all three themes; the headings' colours set to Teams 26334's (#707070 / #999999 / #999999).
 
 cal38 (testpc2, WSL only, 2026-12-20 18:14-18:23 UTC; test5 invited by test6, moved 19:00-19:30 to 19:30-20:00 UTC, deleted after): the old time Teams' banner strikes through comes with the Activity item's link: its context query value is JSON, {providerType, calendarType, conversationId, notification: {type: 1, data: {oldTime: {startTime, endTime}}}}. The update mail says the same (Graph eventMessageRequest, fullUpdate: previousStartDateTime 19:00, previousEndDateTime 19:30). Built: activity_meeting.mjs reads it from the link (with tests); the page's banner shows it.
+
+cal39 (testpc2, WSL only, 2026-12-20 19:33-19:40 UTC; test5 invited by test6, moved 21:00-21:30 to 21:30-22:00 UTC, deleted after): Activity's page for the update showed the banner in Light, Dark and High contrast (ACTCAL open … "banner": true), its colours, edge and the struck-through old time as Teams 26334's in cal34. Where it sits (under OST's own read-only fields) and how wide it is follow the page's details area, which a follow-up task covers. AC #2 checked: the command bar (cal32, cal34), the tabs and Tracking (cal36) and the banner (cal39) side by side with Teams.
 <!-- SECTION:NOTES:END -->
