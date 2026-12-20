@@ -145,14 +145,15 @@ fn load_kept(s: &mut SyncState, me: &str) {
     // none, and a chat unchanged since its token is in no delta: its token
     // goes, so the next sync is a clean one that names them all. Codex on
     // #767; TASK-0911.)
-    match (kept.rsvp, kept.meetings) {
-        (Some(rsvp), Some(meetings)) => {
-            s.token = kept.token;
-            s.rsvp = rsvp;
-            s.meetings = meetings;
-        }
-        _ => s.token = None,
+    // (What a file has is kept either way: a clean sync is partial, and an
+    // RSVP an older sync named may not come again. Codex on #806.)
+    if kept.rsvp.is_some() && kept.meetings.is_some() {
+        s.token = kept.token;
+    } else {
+        s.token = None;
     }
+    s.rsvp = kept.rsvp.unwrap_or_default();
+    s.meetings = kept.meetings.unwrap_or_default();
     s.kinds = kept.kinds;
     s.members = kept.members;
     s.member_versions = kept.member_versions;
@@ -1290,13 +1291,16 @@ mod tests {
         assert_eq!(s.token, None);
         assert!(s.kinds.contains_key(m));
         assert!(s.rsvp.is_empty());
-        // (RSVPs but not meeting chats' makers, TASK-0911: clean again.)
+        // (RSVPs but not meeting chats' makers, TASK-0911: clean again, the
+        // RSVPs kept, as a clean sync may leave their chats out: Codex on
+        // #806.)
         let mut new = old.clone();
         new["rsvp"] = serde_json::json!({m: ["Declined", 0]});
         std::fs::write(&path, new.to_string()).unwrap();
         let mut s = SyncState::default();
         load_kept(&mut s, "8:orgid:a");
         assert_eq!(s.token, None);
+        assert_eq!(s.rsvp.get(m), Some(&("Declined".to_string(), 0)));
         new["meetings"] = serde_json::json!({m: {"creator": "8:orgid:b", "muted": null}});
         std::fs::write(&path, new.to_string()).unwrap();
         let mut s = SyncState::default();

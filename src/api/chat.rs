@@ -3683,7 +3683,15 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                     .and_then(|c| c.as_str())
             })
             .unwrap_or_default();
-        let made_by_you = !creator.is_empty() && creator.eq_ignore_ascii_case(&me);
+        // (The chat service's own isCreator says so too, where the sync
+        // hasn't named the maker: Codex on #806.)
+        let is_creator = conv
+            .thread_properties
+            .as_ref()
+            .and_then(|p| p.extra.get("isCreator"))
+            .and_then(|c| c.as_bool())
+            .unwrap_or(false);
+        let made_by_you = is_creator || (!creator.is_empty() && creator.eq_ignore_ascii_case(&me));
         let muted = chat_muted(
             alerts_muted(alerts).or(facts.as_ref().and_then(|f| f.muted)),
             id.starts_with("19:meeting_"),
@@ -3789,12 +3797,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 ),
             backroom,
             topic,
-            is_creator: conv
-                .thread_properties
-                .as_ref()
-                .and_then(|p| p.extra.get("isCreator"))
-                .and_then(|c| c.as_bool())
-                .unwrap_or(false),
+            is_creator,
             retention_ms: conv
                 .thread_properties
                 .as_ref()

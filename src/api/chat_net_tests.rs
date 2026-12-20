@@ -1893,6 +1893,9 @@ async fn the_chat_list_as_teams_lists_it() {
             Some(("meeting".to_string(), "Weekly".to_string()))
         );
         assert!(meeting.is_creator && meeting.is_group);
+        // Yours by the list's isCreator, no alerts or RSVP: not muted, as
+        // Teams has it (TASK-0911; Codex on #806).
+        assert!(!meeting.muted);
         assert_eq!(meeting.activity_ms, 1900000000000);
         assert_eq!(
             meeting.live_call.as_ref().unwrap().call_id,
