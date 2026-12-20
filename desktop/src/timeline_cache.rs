@@ -65,8 +65,16 @@ fn build_tag() -> &'static str {
     })
 }
 
+/// Tests' folder (none: tests keep nothing on disk), for every thread: a
+/// load keeps its timeline from a blocking task.
+#[cfg(test)]
+pub(crate) static TEST_DIR: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
 /// This profile's folder: `$XDG_CACHE_HOME/ost/timelines[-<profile>]`.
 fn dir() -> Option<PathBuf> {
+    #[cfg(test)]
+    return TEST_DIR.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    #[allow(unreachable_code)]
     let base = teams_cli::api::disk_cache::base()?;
     Some(match teams_cli::config::profile() {
         Some(p) => base.join(format!("timelines-{p}")),

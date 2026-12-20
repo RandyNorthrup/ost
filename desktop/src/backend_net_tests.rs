@@ -1262,3 +1262,135 @@ async fn a_chat_open_reads_its_thread_once() {
         assert_eq!(server.requests_to(&prefix).len(), 1, "{prefix}");
     }
 }
+
+/// TASK-0917: a chat whose kept copy is current (its row's newest message
+/// is the kept timeline's, the list read with no push lost, no push named
+/// it since its last full read) opens from it, as Teams opens a chat from
+/// its own store: only the read horizons are read. Changed while it wasn't
+/// open (the row's newest is another), or named by a push: read in full.
+#[tokio::test]
+async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let chat = "19:kept-open-net0917@thread.v2";
+    let seg = "19%3Akept-open-net0917%40thread.v2";
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    let message = |id: &str| {
+        json!({ "id": id, "messagetype": "RichText/Html", "content": format!("<p>m{id}</p>"),
+                "from": "https://x/v1/users/ME/contacts/8:orgid:bbbb", "imdisplayname": "Bee",
+                "originalarrivaltime": "2026-12-20T10:00:00.000Z", "version": id })
+    };
+    server.json(
+        "GET",
+        &format!("{conv}/messages"),
+        200,
+        json!({ "messages": [message("1797800000101"), message("1797800000100")], "_metadata": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}?"),
+        200,
+        json!({ "id": chat, "properties": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        200,
+        json!({ "id": chat, "version": "1", "consumptionhorizons": [] }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}/rcmetadata"),
+        200,
+        json!({ "rcMetadataList": [] }),
+    );
+    server.json(
+        "GET",
+        &format!("{thread}?"),
+        200,
+        json!({ "members": [], "properties": {} }),
+    );
+    let dir = std::env::temp_dir().join(format!("ost-kept-open-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    *crate::timeline_cache::TEST_DIR.lock().unwrap() = Some(dir.clone());
+    let count = |p: &str| server.requests_to(p).len();
+    let pages = || count(&format!("{conv}/messages"));
+    let horizons = || count(&format!("{thread}/consumptionhorizons"));
+    let others = || {
+        count(&format!("{conv}?"))
+            + count(&format!("{conv}/rcmetadata"))
+            + count(&format!("{thread}?"))
+    };
+    // (A new start: nothing of this run's kept but the disk's.)
+    let new_start = || {
+        server_timelines().lock().unwrap().remove(chat);
+        open_extras().lock().unwrap().remove(chat);
+        older_pages().lock().unwrap().remove(chat);
+    };
+    let newest = Some("1797800000101".to_string());
+    // The chat list read in this run.
+    note_list_read(losses_now());
+
+    // A full read the first time, kept on disk with what an open needs.
+    load_messages(chat.into(), false, false, newest.clone())
+        .await
+        .unwrap();
+    assert_eq!((pages(), horizons(), others()), (1, 1, 3));
+    let kept_on_disk = || {
+        crate::timeline_cache::load_open(chat, &format!("8:orgid:{ME_OID}"))
+            .is_some_and(|(_, open)| open.is_some())
+    };
+    for _ in 0..50 {
+        if kept_on_disk() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(kept_on_disk());
+
+    // The next start: current, so only the read horizons.
+    new_start();
+    let json = load_messages(chat.into(), false, false, newest.clone())
+        .await
+        .unwrap()
+        .0;
+    assert_eq!((pages(), horizons(), others()), (1, 2, 3));
+    assert!(json.contains("m1797800000101"), "{json}");
+    // Again in this run (its own copy): the same.
+    load_messages(chat.into(), false, false, newest.clone())
+        .await
+        .unwrap();
+    assert_eq!((pages(), horizons(), others()), (1, 3, 3));
+
+    // A newer message while it wasn't open (the row's newest is another):
+    // read in full.
+    load_messages(chat.into(), false, false, Some("1797800000102".into()))
+        .await
+        .unwrap();
+    assert_eq!((pages(), others()), (2, 6));
+    // A push named it: read in full, and current again after that read.
+    note_chats_pushed(&[chat.to_string()]);
+    load_messages(chat.into(), false, false, newest.clone())
+        .await
+        .unwrap();
+    assert_eq!((pages(), others()), (3, 9));
+    load_messages(chat.into(), false, false, newest.clone())
+        .await
+        .unwrap();
+    assert_eq!((pages(), others()), (3, 9));
+    // Pushes lost: read in full until the chat list is read again.
+    note_pushes_lost();
+    load_messages(chat.into(), false, false, newest.clone())
+        .await
+        .unwrap();
+    assert_eq!(pages(), 4);
+    note_list_read(losses_now());
+    load_messages(chat.into(), false, false, newest)
+        .await
+        .unwrap();
+    assert_eq!(pages(), 4);
+
+    *crate::timeline_cache::TEST_DIR.lock().unwrap() = None;
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -330,7 +330,7 @@ pub fn follow_from(v: &serde_json::Value) -> std::collections::HashMap<String, i
 /// A thread's read state from its rcmetadata (measured on winpc
 /// 2026-11-10): `ch`, read to; `chb`, Mark as unread's bookmark (0 once
 /// cleared).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ThreadHorizon {
     pub read_to: i64,
     pub bookmark: i64,

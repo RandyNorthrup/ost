@@ -7536,8 +7536,14 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
     // A personal account's window opens with its shell while its chats
     // aren't read yet (Teams free's chat list comes in TASK-0293).
     let personal = client.identity().is_some_and(|i| i.is_personal());
+    // (Read whole with no push lost meanwhile: the rows' newest messages
+    // say which kept timelines are current, TASK-0917.)
+    let losses = losses_now();
     let chats = match api::list_chats_data(&client, CHAT_LIMIT).await {
-        Ok(c) => c,
+        Ok(c) => {
+            note_list_read(losses);
+            c
+        }
         Err(e) if personal => {
             tracing::warn!("personal account's chats: {}", short_error(&e));
             Vec::new()
@@ -10896,7 +10902,7 @@ async fn load_thread(thread: &str, tombstones: bool) -> anyhow::Result<()> {
     futures::stream::iter(timeline.iter_mut())
         .for_each_concurrent(LOCALIZE_AT_ONCE, |m| localize_message(&client, m))
         .await;
-    keep_on_disk(&client, generation, thread, &timeline);
+    keep_on_disk(&client, generation, thread, &timeline, None);
     server_timelines()
         .lock()
         .unwrap()
@@ -11121,6 +11127,156 @@ struct OpenExtras {
     pinned: Vec<String>,
 }
 
+/// What an open needs besides the messages, kept on disk with the chat's
+/// timeline (timeline_cache) by its last full read (TASK-0917): its facts,
+/// pins and saved marks, the older page's link, and how many Saved,
+/// followed-threads and reminder pushes had come when its saved marks were
+/// read (more since: they're read again).
+#[derive(serde::Serialize, serde::Deserialize)]
+struct KeptOpen {
+    cleared: Option<u64>,
+    modality: Option<String>,
+    rc: api::msgactions::RcMetadata,
+    pinned: Vec<String>,
+    older: Option<String>,
+    rc_pushes: u64,
+}
+
+/// Pushes the open's kept copy can't follow (TASK-0917): which chats a push
+/// named since their last full load (each with the push's number), how many
+/// times pushes were lost, how many there had been when the chat list was
+/// last read in this run (none read yet: None), and how many Saved,
+/// followed-threads or reminder pushes have come.
+#[derive(Default)]
+struct OpenFreshness {
+    pushed: HashMap<String, u64>,
+    seq: u64,
+    losses: u64,
+    list_read_at_losses: Option<u64>,
+    rc_pushes: u64,
+}
+
+fn open_freshness() -> &'static std::sync::Mutex<OpenFreshness> {
+    static F: OnceLock<std::sync::Mutex<OpenFreshness>> = OnceLock::new();
+    F.get_or_init(Default::default)
+}
+
+/// A push named these chats: their kept timelines may be behind until each
+/// is read in full again.
+pub(crate) fn note_chats_pushed(ids: &[String]) {
+    let mut f = open_freshness().lock().unwrap();
+    f.seq += 1;
+    let seq = f.seq;
+    for id in ids {
+        f.pushed.insert(id.clone(), seq);
+    }
+}
+
+/// Pushes were lost (the push channel's message loss, or falling behind):
+/// no kept copy is current until the chat list is read again.
+pub(crate) fn note_pushes_lost() {
+    open_freshness().lock().unwrap().losses += 1;
+}
+
+/// The chat list was read in full; `losses_before` is what
+/// [`losses_now`] said when its read began.
+pub(crate) fn note_list_read(losses_before: u64) {
+    let mut f = open_freshness().lock().unwrap();
+    if f.losses == losses_before {
+        f.list_read_at_losses = Some(losses_before);
+    }
+}
+
+pub(crate) fn losses_now() -> u64 {
+    open_freshness().lock().unwrap().losses
+}
+
+/// Saved, followed threads or reminders changed: kept saved marks are read
+/// again on open.
+pub(crate) fn note_rc_pushed() {
+    open_freshness().lock().unwrap().rc_pushes += 1;
+}
+
+/// Whether a chat's kept timeline, ending with `newest`, is current for an
+/// open from it: its row's newest message is the same, the chat list was
+/// read in this run with no push lost since, and no push named the chat
+/// after its last full load (TASK-0917).
+pub(crate) fn kept_is_current(chat_id: &str, newest: Option<&str>, row_last: Option<&str>) -> bool {
+    let f = open_freshness().lock().unwrap();
+    matches!((newest, row_last), (Some(n), Some(r)) if !r.is_empty() && n == r)
+        && f.list_read_at_losses == Some(f.losses)
+        && !f.pushed.contains_key(chat_id)
+}
+
+/// A full load of `chat_id` began when the pushes' number was `seq`: no
+/// push named it since, so its kept copy is current again.
+fn note_loaded(chat_id: &str, seq: u64) {
+    let mut f = open_freshness().lock().unwrap();
+    if f.pushed.get(chat_id).is_some_and(|s| *s <= seq) {
+        f.pushed.remove(chat_id);
+    }
+}
+
+fn push_seq() -> u64 {
+    open_freshness().lock().unwrap().seq
+}
+
+fn rc_pushes_now() -> u64 {
+    open_freshness().lock().unwrap().rc_pushes
+}
+
+/// The open's kept copy of `chat_id` if it is current (TASK-0917): the
+/// timeline (this run's, else the one kept on disk) and what the open needs
+/// besides it.
+fn kept_open(
+    owner: &str,
+    chat_id: &str,
+    row_last: Option<&str>,
+) -> Option<(Vec<api::messages::MessageView>, KeptOpen)> {
+    let in_run = server_timelines().lock().unwrap().get(chat_id).cloned();
+    let (timeline, from_disk) = match in_run {
+        Some(t) => (t, None),
+        None => {
+            let (t, open) = crate::timeline_cache::load_open(chat_id, owner)?;
+            (t, open)
+        }
+    };
+    let newest = timeline
+        .iter()
+        .rev()
+        .find(|m| m.id.bytes().all(|b| b.is_ascii_digit()))
+        .map(|m| m.id.as_str());
+    if !kept_is_current(chat_id, newest, row_last) {
+        return None;
+    }
+    let open = match from_disk {
+        Some(v) => serde_json::from_value::<KeptOpen>(v).ok()?,
+        None => {
+            // (This run's: its extras and older link, saved marks as fresh
+            // as the disk's copy says.)
+            let x = open_extras().lock().unwrap().get(chat_id).cloned()?;
+            let older = older_pages()
+                .lock()
+                .unwrap()
+                .get(chat_id)
+                .and_then(|(_, o)| o.clone());
+            let rc_pushes = crate::timeline_cache::load_open(chat_id, owner)
+                .and_then(|(_, o)| o)
+                .and_then(|v| v["rc_pushes"].as_u64())
+                .unwrap_or(u64::MAX);
+            KeptOpen {
+                cleared: x.cleared,
+                modality: x.modality,
+                rc: x.rc,
+                pinned: x.pinned,
+                older,
+                rc_pushes,
+            }
+        }
+    };
+    Some((timeline, open))
+}
+
 fn open_extras() -> &'static std::sync::Mutex<HashMap<String, OpenExtras>> {
     static MAP: OnceLock<std::sync::Mutex<HashMap<String, OpenExtras>>> = OnceLock::new();
     MAP.get_or_init(Default::default)
@@ -11191,6 +11347,7 @@ async fn load_messages(
     chat_id: String,
     tombstones: bool,
     page_only: bool,
+    row_last: Option<String>,
 ) -> anyhow::Result<(String, Option<(String, String)>, bool)> {
     use crate::open_timing::{Watch, mark, timed};
     use futures::StreamExt;
@@ -11205,49 +11362,108 @@ async fn load_messages(
         .then(|| open_extras().lock().unwrap().get(&chat_id).cloned())
         .flatten();
     let page_only = extras.is_some();
-    let (page, state, horizon, rc, pinned) = match extras {
-        Some(x) => (
-            timed(
-                "req: timeline page",
-                retry_throttled(|| {
-                    api::messages::read_timeline_page(
-                        &client,
-                        &chat_id,
-                        api::messages::PAGE_SIZE,
-                        None,
-                    )
-                }),
+    // (Pushes so far: one naming the chat after this leaves its kept copy
+    // behind again.)
+    let seq = push_seq();
+    // An open whose kept copy is current reads only the read horizons (and
+    // the saved marks if they may have changed), as Teams opens a chat from
+    // its own store (TASK-0917).
+    let owner = client.self_mri().unwrap_or_default();
+    let kept = (!page_only)
+        .then(|| kept_open(&owner, &chat_id, row_last.as_deref()))
+        .flatten();
+    let from_kept = kept.is_some();
+    let rc_asked = rc_pushes_now();
+    let (page, state, horizon, rc, pinned) = match (extras, kept) {
+        (None, Some((timeline, k))) => {
+            tracing::info!(chat = %chat_id, "opened from what was kept");
+            let horizon = timed(
+                "req: peer read horizon",
+                retry_throttled(|| api::messages::peer_read_horizon(&client, &chat_id)),
             )
-            .await,
-            Ok((
-                api::messages::ConversationFacts {
-                    cleared_ms: x.cleared,
-                    modality: x.modality,
-                },
-                None,
-            )),
-            Ok(x.seen),
-            Ok(x.rc),
-            Ok(x.pinned),
-        ),
-        None => {
-            let reads = open_reads(&client, &chat_id).await;
-            if let (Ok((facts, _)), Ok(seen), Ok(rc), Ok(pinned)) =
-                (&reads.1, &reads.2, &reads.3, &reads.4)
-            {
+            .await;
+            let rc = if k.rc_pushes == rc_asked {
+                Ok(k.rc.clone())
+            } else {
+                timed(
+                    "req: rc metadata",
+                    retry_throttled(|| api::msgactions::rc_metadata(&client, &chat_id)),
+                )
+                .await
+            };
+            if let (Ok(seen), Ok(rc)) = (&horizon, &rc) {
                 open_extras().lock().unwrap().insert(
                     chat_id.clone(),
                     OpenExtras {
-                        cleared: facts.cleared_ms,
-                        modality: facts.modality.clone(),
+                        cleared: k.cleared,
+                        modality: k.modality.clone(),
                         seen: *seen,
                         rc: rc.clone(),
-                        pinned: pinned.clone(),
+                        pinned: k.pinned.clone(),
                     },
                 );
             }
-            reads
+            (
+                Ok(api::messages::TimelinePage {
+                    messages: timeline,
+                    older: k.older,
+                }),
+                Ok((
+                    api::messages::ConversationFacts {
+                        cleared_ms: k.cleared,
+                        modality: k.modality,
+                    },
+                    None,
+                )),
+                horizon,
+                rc,
+                Ok(k.pinned),
+            )
         }
+        (extras, _) => match extras {
+            Some(x) => (
+                timed(
+                    "req: timeline page",
+                    retry_throttled(|| {
+                        api::messages::read_timeline_page(
+                            &client,
+                            &chat_id,
+                            api::messages::PAGE_SIZE,
+                            None,
+                        )
+                    }),
+                )
+                .await,
+                Ok((
+                    api::messages::ConversationFacts {
+                        cleared_ms: x.cleared,
+                        modality: x.modality,
+                    },
+                    None,
+                )),
+                Ok(x.seen),
+                Ok(x.rc),
+                Ok(x.pinned),
+            ),
+            None => {
+                let reads = open_reads(&client, &chat_id).await;
+                if let (Ok((facts, _)), Ok(seen), Ok(rc), Ok(pinned)) =
+                    (&reads.1, &reads.2, &reads.3, &reads.4)
+                {
+                    open_extras().lock().unwrap().insert(
+                        chat_id.clone(),
+                        OpenExtras {
+                            cleared: facts.cleared_ms,
+                            modality: facts.modality.clone(),
+                            seen: *seen,
+                            rc: rc.clone(),
+                            pinned: pinned.clone(),
+                        },
+                    );
+                }
+                reads
+            }
+        },
     };
     let page = page?;
     let merge_watch = Watch::start();
@@ -11404,7 +11620,29 @@ async fn load_messages(
     }
     let last_id = newest_ids(&timeline);
     keep_timeline(&chat_id);
-    keep_on_disk(&client, generation, &chat_id, &timeline);
+    // (A full read keeps what an open needs with the timeline; one from the
+    // kept copy or a page-only read keeps what the file has: TASK-0917.)
+    let open = (!page_only && !from_kept)
+        .then(|| {
+            let x = open_extras().lock().unwrap().get(&chat_id).cloned()?;
+            let older = older_pages()
+                .lock()
+                .unwrap()
+                .get(&chat_id)
+                .and_then(|(_, o)| o.clone());
+            serde_json::to_value(KeptOpen {
+                cleared: x.cleared,
+                modality: x.modality,
+                rc: x.rc,
+                pinned: x.pinned,
+                older,
+                rc_pushes: rc_asked,
+            })
+            .ok()
+        })
+        .flatten();
+    keep_on_disk(&client, generation, &chat_id, &timeline, open);
+    note_loaded(&chat_id, seq);
     let timeline = with_lies(&chat_id, timeline);
     let json = serde_json::to_string(&timeline)?;
     mark("load: serialize", serialize_watch.ms(), json.len() as i64);
@@ -11455,12 +11693,13 @@ fn keep_on_disk(
     generation: u64,
     key: &str,
     timeline: &[api::messages::MessageView],
+    open: Option<serde_json::Value>,
 ) {
     let owner = client.self_mri().unwrap_or_default();
     let key = key.to_string();
     let newest = crate::timeline_cache::kept_part(&key, timeline);
     tokio::task::spawn_blocking(move || {
-        crate::timeline_cache::save(generation, &key, &owner, &newest)
+        crate::timeline_cache::save_open(generation, &key, &owner, &newest, open)
     });
 }
 

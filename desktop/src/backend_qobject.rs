@@ -1143,6 +1143,7 @@ impl qobject::Backend {
                         // (What answered 404 may exist now: a missed push
                         // can't say so; TASK-0916.)
                         teams_cli::api::missing::forget_all();
+                        super::note_pushes_lost();
                         let _ = qt.queue(|mut this| {
                             this.as_mut().reload_messages();
                             this.as_mut().reload_chats_soon(true);
@@ -1160,8 +1161,10 @@ impl qobject::Backend {
                 // as Teams' Trouter listeners do on `trouter.message_loss`.
                 if ev.kind == EventKind::MessageLoss {
                     // (Nor can a lost one: what was kept as missing is asked
-                    // for again; TASK-0916.)
+                    // for again; TASK-0916. Nor is a kept timeline current,
+                    // TASK-0917.)
                     teams_cli::api::missing::forget_all();
+                    super::note_pushes_lost();
                     let tags: Vec<String> = serde_json::from_str::<serde_json::Value>(&ev.json)
                         .ok()
                         .and_then(|v| v["tags"].as_array().cloned())

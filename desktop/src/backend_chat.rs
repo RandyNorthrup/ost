@@ -6428,6 +6428,26 @@ impl qobject::ChatBackend {
         if ids.iter().any(|i| i == "48:drafts") {
             api::missing::changed(api::missing::What::Drafts);
         }
+        // (The chats it names have kept copies behind theirs, but for the
+        // open chat when it applied in place; Saved, followed threads or
+        // reminders: kept saved marks may be behind. TASK-0917.)
+        {
+            let named: Vec<String> = ids
+                .iter()
+                .filter(|i| !i.starts_with("48:"))
+                .filter(|i| !(open_applied && **i == current))
+                .cloned()
+                .collect();
+            if !named.is_empty() {
+                super::note_chats_pushed(&named);
+            }
+            if ids
+                .iter()
+                .any(|i| i == "48:saved" || i == "48:threads" || i == "48:reminders")
+            {
+                super::note_rc_pushed();
+            }
+        }
         // (A chat a push names may have changed its members: its read
         // horizons, refused before, are asked for again.)
         for id in ids.iter().filter(|i| !i.starts_with("48:")) {
@@ -9396,10 +9416,19 @@ impl qobject::ChatBackend {
         self.as_mut().rust_mut().messages_load_again_full = false;
         let tombstones = channel_keeps_tombstones(&chat_id, self.channel_is_threads(&chat_id));
         let qt = self.qt_thread();
+        // (Its row's newest message: whether its kept copy is current,
+        // TASK-0917.)
+        let row_last = self
+            .rust()
+            .chats
+            .iter()
+            .find(|c| c["id"].as_str() == Some(chat_id.as_str()))
+            .and_then(|c| c["lastId"].as_str())
+            .map(str::to_string);
         crate::open_timing::mark("reload: spawn", 0.0, 0);
         runtime().spawn(async move {
             let wanted = chat_id.clone();
-            let result = load_messages(chat_id, tombstones, page_only).await;
+            let result = load_messages(chat_id, tombstones, page_only, row_last).await;
             tracing::info!(ok = result.is_ok(), "messages loaded");
             crate::open_timing::mark("load: done", 0.0, 0);
             let _ = qt.queue(move |mut this| {
