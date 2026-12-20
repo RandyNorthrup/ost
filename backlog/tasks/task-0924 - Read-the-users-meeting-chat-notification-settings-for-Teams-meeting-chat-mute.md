@@ -3,9 +3,11 @@ id: TASK-0924
 title: >-
   Read the user's meeting-chat notification settings for Teams' meeting-chat
   mute
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-20T18:20:00Z'
+updated_date: '2026-12-20T22:51:00Z'
 labels:
   - parity
   - desktop
