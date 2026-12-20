@@ -4832,3 +4832,99 @@ fn readings_of_different_lengths_dont_crash() {
     assert!(v[0]["html"].as_str().unwrap().contains("Attendee"));
     forget();
 }
+
+/// TASK-0903 (the coordinator, after the Η crash): the masking reads
+/// untrusted text, so it runs over every Unicode scalar value (each one on
+/// its own through both readings; all of them in runs, alone and inside a
+/// name and an address, as text and as HTML) and over a few thousand
+/// random mixtures from a fixed seed. It never panics and gives back text.
+#[test]
+fn every_scalar_value_and_random_text_mask_without_panicking() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let scrubbed = |text: &str| {
+        let mut v = json!([{ "sender_mri": PRESENTER, "text": text,
+            "html": format!("<p>{text}</p>") }]);
+        current().scrub(&mut v, false);
+        assert!(
+            v[0]["text"].is_string() && v[0]["html"].is_string(),
+            "{text:?}"
+        );
+    };
+    let all: Vec<char> = (0..=0x10_FFFFu32).filter_map(char::from_u32).collect();
+    assert_eq!(all.len(), 0x11_0000 - 0x800);
+    for c in &all {
+        let s = c.to_string();
+        let _ = (looks(&s), looks_cased(&s), spaced_letters(&s));
+    }
+    for run in all.chunks(128) {
+        let r: String = run.iter().collect();
+        scrubbed(&r);
+        scrubbed(&format!("Hi A{r}nn Lee, Ann L{r}ee, A.n.{r}n L e e"));
+        scrubbed(&format!("ann{r}@contoso.com and ann_{r}.lee/{r}"));
+    }
+    // Random mixtures: names, separators, tags, references, marks, look-
+    // alikes, bidi and invisible characters, and any scalar value.
+    let pieces = [
+        "Ann",
+        "Lee",
+        "ann",
+        " ",
+        ".",
+        "-",
+        "_",
+        "@",
+        "/",
+        "<b>",
+        "</b>",
+        "<p>",
+        "<",
+        ">",
+        "&amp;",
+        "&#x41;",
+        "&#;",
+        "&",
+        "\u{301}",
+        "\u{410}",
+        "\u{435}",
+        "\u{39d}",
+        "\u{397}",
+        "\u{406}",
+        "\u{200b}",
+        "\u{202e}",
+        "\u{2066}",
+        "\u{a0}",
+        "ß",
+        "İ",
+        "ﬁ",
+        "ς",
+        "é",
+        "e\u{301}",
+        "\u{fe0f}",
+        "\u{1f600}",
+    ];
+    let mut seed: u64 = 0x0903_5EED;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for _ in 0..3000 {
+        let n = (next() % 24) as usize + 1;
+        let mut text = String::new();
+        for _ in 0..n {
+            let r = next();
+            if r % 4 == 0 {
+                if let Some(c) = char::from_u32(((r >> 8) % 0x11_0000) as u32) {
+                    text.push(c);
+                }
+            } else {
+                text.push_str(pieces[((r >> 8) % pieces.len() as u64) as usize]);
+            }
+        }
+        scrubbed(&text);
+    }
+    forget();
+}
