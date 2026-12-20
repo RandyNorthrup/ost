@@ -342,6 +342,8 @@ jobs:
       # Coverage workflow leaves out by name (docs/testing/coverage.md).
       - name: The release check finds test-support code (tools/ci/no-test-support.sh)
         run: sh tools/ci/test_no_test_support.sh
+      - name: The release check finds processes left after the Flatpak's quit (tools/ci/flatpak-quit-check.sh)
+        run: sh tools/ci/test_flatpak_quit_check.sh
       - name: Rust test code is left out of coverage
         if: ${{ !cancelled() }}
         run: sh tools/lint/lint.sh cov
