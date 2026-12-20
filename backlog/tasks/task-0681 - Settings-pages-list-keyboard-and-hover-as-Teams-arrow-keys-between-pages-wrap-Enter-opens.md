@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-11T23:57:00Z'
-updated_date: '2026-12-20T16:06:00Z'
+updated_date: '2026-12-20T17:48:00Z'
 labels:
   - parity
   - desktop
@@ -38,6 +38,8 @@ OST's page items take no keyboard focus at all; hover is the row hover colour.
 <!-- SECTION:NOTES:BEGIN -->
 - Teams 26334.1703.5459.7547 (testpc2): 10:43 keys (Down/Up/Home/End move the focus, wrap, no opening); 14:33 Enter on a focused page opened it and moved the focus to its first control (see review-fix-queue 14:33: the read's later keys changed a setting there, reverted); 16:09 one Space on a focused page did the same (General opened, focus on its first checkbox), read only.
 - OST: Enter or Space opens the page and focuses its first control. Live (winpc WSL 12:55 and testpc1 WSL 16:30, real key presses): 12/12 and 13/13 steps ok, the ring outside the focused page.
+
+- Codex on #794 (Tab after an arrow move returned to the open page's tab) fixed in f0fa1b14e; live on winpc WSL 2026-12-20 17:45 UTC at the rebased head 0a0d6e257: --settings-tabs-test 14/14 ok, Up then Tab goes into the page.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
