@@ -3,10 +3,11 @@ id: TASK-0826
 title: >-
   The Flatpak leaves Chromium sandbox processes (bwrap, zygote) running after
   OST quits
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@ci-agent'
 created_date: '2026-12-15T11:34:00Z'
-updated_date: '2026-12-17T10:06:00Z'
+updated_date: '2026-12-20T16:17:00Z'
 labels:
   - packaging
   - flatpak
@@ -37,4 +38,23 @@ Parked 2026-12-17 (coordinator), after three unattended rounds on linuxlt with t
 - Finding: SIGTERM to the flatpak run pid (the outer bwrap, what a script's $! of 'flatpak run ... &' holds) does NOT stop OST: only that bwrap ends; OST's sandbox init, ost-desktop, its zygotes and renderer keep running, orphaned, with the portal's zygote sandbox. The five old leftovers (flatpak ps listed no instance for them) most likely came from such orphaned OSTs ended partially later. 'No children' doesn't mark a stale outer bwrap (a live one has none either); stale = no ost-desktop of that run alive.
 - For agents: stop a Flatpak OST by ost-desktop's own pid (the ost-desktop process under OST's sandbox init: ps --ppid <child-pid from flatpak ps>), or by its own Quit, never by the flatpak run pid.
 - Not done: reproduce the old leftovers (likely: kill the flatpak-run pid, then ost-desktop, then check for an outer zygote bwrap with no ost-desktop of its run alive), and the upstream report (WatchBus) only once that's reproduced. Related: PR #706 makes SIGTERM to ost-desktop quit through OST's teardown.
+
+- 2026-12-19/20, CI agent: CAUSE FOUND. v0.6.0 Flatpak on linuxlt (flatpak and flatpak-portal 1.16.6, bubblewrap 0.11.1, KDE). Six ways of ending OST, one OST at a time, the portal's zygote sandboxes checked 10 s after each:
+  - OST's own quit (SIGTERM to ost-desktop): nothing left.
+  - SIGTERM to the flatpak run pid, then the quit: nothing left.
+  - SIGKILL to flatpak run, then SIGKILL to ost-desktop: nothing left.
+  - SIGKILL to ost-desktop: nothing left.
+  - Stopping the app's systemd scope: nothing left.
+  - SIGKILL to the app's pid-1 bwrap: the portal sandbox is LEFT. `flatpak kill io.github.RandyNorthrup.ost` does exactly that and leaves it too (reproduced 2026-12-19 16:10 UTC).
+- Mechanism (bubblewrap.c on main, v0.13.1):
+  - The zygote is spawned through org.freedesktop.portal.Flatpak.Spawn with EXPOSE_PIDS, so flatpak-portal runs `bwrap --userns FD --pidns FD --unshare-pid`.
+  - That bwrap's monitor sets PR_SET_CHILD_SUBREAPER, then its child setns()es into the app's pid namespace and leaves through fork_intermediate_child().
+  - The kernel reparents the orphan to the app namespace's pid 1, not to the monitor (a subreaper only applies within the orphan's own pid namespace). So the monitor (a child of flatpak-portal, no children, polling a signalfd and an eventfd) never gets a SIGCHLD for the sandbox.
+  - It only learns that the sandbox ended through the eventfd, which the nested pid 1 (do_init) writes when the zygote exits.
+  - SIGKILL to the app's pid 1 kills the whole namespace tree, including that nested pid 1, before it can write, and an eventfd gives no EOF. So the monitor waits forever, one per spawn: the 11-14-day-old leftovers.
+  - Plain bwrap reproduces it, with no Flatpak (bubblewrap 0.12.0, Arch). SIGKILL to the nested sandbox's own pid 1 hangs its monitor too.
+- Not OST's side: none of OST's code runs when its pid 1 is SIGKILLed.
+- Reported upstream: https://github.com/containers/bubblewrap/issues/855 (the plain-bwrap reproducer, with a pidfd fix suggested). No duplicate in bubblewrap, flatpak or xdg-desktop-portal.
+- The brief's STOPPING A FLATPAK OST rule now forbids `flatpak kill` and SIGKILL to the sandbox init, and says how to clear a leftover.
+- The certification check: tools/ci/flatpak-quit-check.sh in the release workflow's Flatpak job. The job used to end OST with `timeout … flatpak run`, which kills the flatpak run pid; the check starts OST, quits it through OST's own teardown, and fails on any leftover process of the run or new portal zygote sandbox. Its tests are tools/ci/test_flatpak_quit_check.sh, a fake flatpak, run in CI.
 <!-- SECTION:NOTES:END -->
