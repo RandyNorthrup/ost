@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-19T10:10:00Z'
+updated_date: '2026-12-20T18:21:00Z'
 labels:
   - parity
   - desktop
@@ -38,7 +39,19 @@ Bundle passes are read-only, from Teams' install on a test PC.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The rule that leaves these two chats out is found in Teams 26334's code (read-only), with its module and condition in the notes
-- [ ] #2 OST applies the same rule, with a unit test for each condition it reads, or the notes say why it can't
+- [x] #1 The rule that leaves these two chats out is found in Teams 26334's code (read-only), with its module and condition in the notes
+- [x] #2 OST applies the same rule, with a unit test for each condition it reads, or the notes say why it can't
 - [ ] #3 Re-measured for OST Test 2: OST's Chats badge equals fresh Teams' at the same moment
+- [ ] #4 Live check of Teams' RSVP mode in this tenant: a meeting chat someone else made, answered Tentative (and one answered Follow, if Teams web offers it), shows muted in Teams or not; muted means v1, and OST switches to it
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Found (2026-12-20, read-only: the thread reads of 17:30 UTC on testpc2, and Teams 26334's bundles from testpc1, on the laptop):
+  - Teams lists the two extras: the 12:31 UTC capture of 2026-12-19 has them as muted-chat rows in its Chats section (the capture script filed them under the section heads). So Teams shows them muted and leaves them out of the Chats badge; it doesn't drop them.
+  - Teams' mute (module 141703's tN) reads a chat's alerts property ('false' muted, 'true' not, trimmed, any case: tp); for a meeting chat without one, its default (tD): never a thread you made (creator); otherwise, in its v2 RSVP mode with the default settings, muted unless your RSVP is Accepted, Tentative or Follow (None, Declined or none: muted); in v1, Tentative and Follow are muted too. The badge (isConvUnread) skips muted chats; with a Muted chats section on, the folder code routes them there.
+  - OST Test 2's chats, thread reads: 'Meeting with OST Test 3' (NTRi...), made by someone else, no RSVP, no alerts: muted. 'OST declined meeting check' (NzM5...), made by ost-test1, RSVP None, no alerts: muted. 'Quarterly all-hands' (MzQ3..., a backroom chat), made by OST Test 2, no alerts: not muted. 'Meeting with OST Test 2' (YzZm...), made by OST Test 2, alerts true: not muted. No unpinnedTime, historyHiddenTime or clear-history time on any of them: the hidden and retention rules play no part.
+  - Teams' CSA mapper keeps a chat's creator (threadProperties.creator) and, when the sync says, its isMuted (as alerts); the chat service's conversation list has neither. OST takes both from the CSA sync it already reads.
+- Built (task-0911-meeting-chats-left-out): each meeting chat's maker and mute kept from the CSA sync (an older kept file synced clean once); alerts read as Teams reads them; the default mute applied to the row's muted, which drives the badge and the banners (muted chats banner only for mentions). Tests: the four chats above, your own chat with RSVP None, Accepted/Tentative/Follow/Declined, alerts overriding either way, the sync's isMuted standing in, a chat that isn't a meeting chat. The mode is v2 until the live check; the user's own notification settings are a task of their own.
+<!-- SECTION:NOTES:END -->
