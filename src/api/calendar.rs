@@ -887,6 +887,42 @@ fn parse_mt_events(v: &serde_json::Value) -> Vec<CalendarEvent> {
 /// address is kept as `group_address`.
 /// Whether an event's SkypeTeamsProperties put it in a channel (its `cid`
 /// a channel's thread, not a meeting chat's).
+/// An invitation's organizer as Teams' meeting apps name them: `{mri:
+/// "8:orgid:<id>", name, address}` from Graph's user by the event's
+/// organizer address, or null.
+async fn invitation_organizer(client: &TeamsClient, v: &serde_json::Value) -> serde_json::Value {
+    let address = v
+        .pointer("/organizer/emailAddress/address")
+        .and_then(|a| a.as_str())
+        .unwrap_or_default();
+    if !address.contains('@') || address.contains(['/', '?', '#']) {
+        return serde_json::Value::Null;
+    }
+    let path = format!(
+        "/users/{}?$select=id,displayName,mail",
+        super::tabs::encode_uri_component(address)
+    );
+    let u: serde_json::Value = match client.graph_get(&path).await {
+        Ok(r) => r.json().await.unwrap_or_default(),
+        Err(e) => {
+            tracing::debug!("Invitation organizer: {e:#}");
+            return serde_json::Value::Null;
+        }
+    };
+    match u
+        .get("id")
+        .and_then(|i| i.as_str())
+        .filter(|i| uuid::Uuid::parse_str(i).is_ok())
+    {
+        Some(id) => serde_json::json!({
+            "mri": format!("8:orgid:{id}"),
+            "name": u["displayName"],
+            "address": u.get("mail").filter(|m| m.is_string()).cloned().unwrap_or_else(|| serde_json::json!(address)),
+        }),
+        None => serde_json::Value::Null,
+    }
+}
+
 /// The meeting's chat thread from its SkypeTeamsProperties (`cid`):
 /// "19:…@thread.v2" (a channel's @thread.tacv2 / @thread.skype), or "" when
 /// it has none. An invitation's page reads the meeting's tabs from it
@@ -2270,7 +2306,7 @@ pub async fn event_detail(
     // (Its SkypeTeamsProperties too: a channel meeting's organizer is the
     // person in its `uid`, not the team Graph names.)
     let path = format!(
-        "{}?$select=body,attendees,recurrence,onlineMeeting,type,seriesMasterId,createdDateTime,isReminderOn,reminderMinutesBeforeStart,responseRequested,hideAttendees,isAllDay,showAs&$expand={}",
+        "{}?$select=body,attendees,recurrence,onlineMeeting,type,seriesMasterId,createdDateTime,isReminderOn,reminderMinutesBeforeStart,responseRequested,hideAttendees,isAllDay,showAs,organizer,isOrganizer&$expand={}",
         event_path_in(calendar, id)?,
         super::tabs::encode_uri_component(&format!(
             "singleValueExtendedProperties($filter=id eq '{}')",
@@ -2326,6 +2362,13 @@ pub async fn event_detail(
             }
         };
         serde_json::json!({ "mri": uid, "name": u["displayName"], "address": u["mail"] })
+    } else if !teams_thread(&v).is_empty()
+        && v.get("isOrganizer").and_then(|o| o.as_bool()) == Some(false)
+    {
+        // An invitation's Teams meeting: its organizer by their address (the
+        // meeting's apps, Meeting Whiteboard among them, go by their id;
+        // TASK-0863). None when Graph can't name them (another tenant's).
+        invitation_organizer(client, &v).await
     } else {
         serde_json::Value::Null
     };

@@ -69,6 +69,9 @@ Item {
     signal forwardMeeting(var people, string note)
     signal join()
     signal openChat()
+    /// A picture opened from a tab (an invitation's Shared): the image
+    /// viewer, as a chat's Shared tab opens it.
+    signal openImages(var list, int index, var message)
     signal copyLink()
     /// A command of Outlook's event form the calendar carries out for the
     /// event (CalendarView.tileAct's: "owa:Forward", "owa:Duplicate",
@@ -306,6 +309,8 @@ Item {
         // saved on the meeting's post.
         else if (key === "updateTab") updateTabRequested(t, tabHome)
         else if (key === "moveLeft" || key === "moveRight") moveAddedTab(t, key === "moveRight")
+        // (A meeting chat's tab: its link, as a chat's Copy link to tab.)
+        else if (key === "copyLink" && inviteTabs) appHostBackend.copyTabLink("", tabHome, JSON.stringify(t))
     }
     signal updateTabRequested(var tab, string home)
     /// The meeting channel's team thread (its General channel's id): the
@@ -3490,6 +3495,7 @@ Item {
                 canUpload: false
                 shown: true
                 onGoToMessage: root.openChat()
+                onOpenImages: (list, i, m) => root.openImages(list, i, m)
             }
         }
         Loader {

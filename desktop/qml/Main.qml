@@ -3734,6 +3734,7 @@ Window {
                 // (ChannelMeetingSchedulingForm: its channel's apps and its team's,
                 // the meeting apps first); the tab goes on the meeting's post.
                 onAddMeetingTab: (home, teamId) => window.openMeetingTabPicker(home, calendarSelf)
+                onOpenImageViewer: (l, i, m) => conversation.openImageViewer(l, i, m)
                 onUpdateMeetingTab: (t, home, team) => { tabConfig.meetingCalendar = calendarSelf; tabConfig.meetingTeamThread = team; tabConfig.startUpdate(t, home, "", false) }
                 events: calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []
                 teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
@@ -5545,11 +5546,18 @@ Window {
         }
         // A tab's Settings saved: the tabs read again and the tab's page
         // framed afresh at its new address.
-        onUpdated: tabId => { if (meetingPost) { (meetingCalendar || needCalendar()).reloadMeetingTabs(); return } conversation.tabRevision++; conversation.reloadTabs() }
+        // (A meeting's: its post's, or an invitation's chat, which the open
+        // page's tabs come from.)
+        function forMeeting() {
+            const cal = meetingCalendar || needCalendar()
+            return meetingPost || (!!cal && !!cal.form && cal.form.tabHome === conversationId) ? cal : null
+        }
+        onUpdated: tabId => { const cal = forMeeting(); if (cal) { cal.reloadMeetingTabs(); return } conversation.tabRevision++; conversation.reloadTabs() }
         onAbout: app => tabConfigAbout.start({ app_id: app.id, name: app.name })
         onSaved: tabId => {
             if (eventApp && eventsView.item) eventsView.item.townhallAppAdded()
-            if (meetingPost) (meetingCalendar || needCalendar()).reloadMeetingTabs()
+            const cal = forMeeting()
+            if (cal) cal.reloadMeetingTabs()
         }
     }
     TabAboutDialog { id: tabConfigAbout }
