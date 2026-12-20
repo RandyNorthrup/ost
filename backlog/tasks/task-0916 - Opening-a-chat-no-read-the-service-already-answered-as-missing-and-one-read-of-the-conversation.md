@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T15:41:00Z'
-updated_date: '2026-12-20T16:06:00Z'
+updated_date: '2026-12-20T16:09:00Z'
 labels:
   - performance
   - 0.6.1
@@ -47,4 +47,7 @@ TASK-0849's re-run (2026-12-19 13:20 UTC, OST Test 2 on testpc2, Teams 26334.170
 - OST's 62: 12 pages, 12 conversation reads (one per round, shared with the suggested replies), 12 threads, 11 read horizons (the 403 kept), 9 rcmetadata (3 of the 404s kept), 1 drafts (the 404 kept), 5 read writes.
 - The three extra rounds: "messages load asked again while one runs", each from select_chat (backend_chat.rs:6704), i.e. the chat selected a second time while its first load ran. The harness selected each chat once, so the second select came from the app's QML.
 - Now a select of a chat whose load is on its way starts no other load (select_loads).
+
+- Why the chat was selected twice: the harness, not the app. The remote-control `js` command evaluated its expression as a binding (QtObject { objectName: JSON.stringify(expr) }), so an expression that selects a chat ran again when what it read changed. The run log shows "Binding loop detected for property objectName" just before each of the three second selects. The app's own paths (chat list click, keyboard follow, Main's handlers) select once. HarnessTimers.qml now runs the expression once, in a function. The select guard stays: it also saves a reread for a real second select (a double click, a notification's Open) while the chat opens.
+- So TASK-0849's 89 and the re-measure's 62 each include about 15 requests of harness-made second rounds (3 rounds of 5).
 <!-- SECTION:NOTES:END -->
