@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-20T17:06:00Z'
-updated_date: '2026-12-20T17:21:00Z'
+updated_date: '2026-12-20T20:05:00Z'
 labels:
   - calls
   - video
@@ -48,3 +48,9 @@ WebRTC answers both: a pacer spreads each frame's packets at a multiple of the t
 3. Test-harness override of the camera's send size and rate for the size-or-rate A/B.
 4. Live on testpc2 Wi-Fi (slot from the coordinator): red drill with both off, the A/B, then #652 with this against main.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (#807): pacing. The camera and the shared screen pace their packets at 2.5x the encoder's target bitrate (packet_pacer.rs; 5 ms burst, nothing waits over 250 ms, probes only when nothing is queued), OST_VIDEO_PACING=0 turns it off. AC #5's tests and red drill are in #807. Still to come: NACK and RTX (ACs #1-#3) in the next PR, and the live checks (ACs #4, #6-#8) after it.
+<!-- SECTION:NOTES:END -->
