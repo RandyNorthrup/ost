@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-20T23:10:00Z'
+updated_date: '2026-12-20T23:14:00Z'
 labels:
   - parity
   - desktop
@@ -27,3 +28,9 @@ Teams 26334's Settings > Notifications and activity > Meetings (settings-app, rM
 - [ ] #2 Harness test per layout and for the Follow-fallback checkbox's save; red-drilled
 - [ ] #3 Checked live against Teams 26334 on a test account: the same card and the same saved values
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+ECS defaults (Teams 26334 config chunks, single values per cloud): config-prod enableMeetingChatNotifications, enableRSVPBasedDropdownsForMeetingChatNotificationSettings and enableRSVPBasedMeetingChatNotifications all true; config-life (Teams free / personal) enableMeetingChatNotifications true but the two RSVP-based flags false, so its card is the single meetingChatNotification dropdown. OST's personal branch shows ForTentativeMeetings (also writing ForAcceptedMeetings), from a Teams 26304 observation: check it against 26334 on a personal account. No chunk defines the RSVPv2 flags: v2 only where ECS sets them.
+<!-- SECTION:NOTES:END -->
