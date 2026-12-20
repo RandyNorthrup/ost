@@ -232,7 +232,7 @@ mod tests {
         set_aside_in(&d, Some("8:orgid:AAAA"), T);
         assert!(kept(&d).is_empty(), "moved, not left");
         signed_in_in(&d, Some(ME), T + ASIDE_FOR.as_secs() - 1);
-        assert_eq!(kept(&d).len(), 2);
+        assert_eq!(kept(&d).len(), FILES.len());
         assert!(kept(&d)[0].ends_with(ME));
         assert!(nothing_aside(&d));
         let _ = std::fs::remove_dir_all(&d);
