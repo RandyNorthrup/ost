@@ -727,6 +727,11 @@ pub mod qobject {
         /// A Teams ECS setting as JSON ("" when ECS doesn't set it).
         #[qinvokable]
         fn ecs_setting(self: &Backend, area: &QString, key: &QString) -> QString;
+        /// Teams' RSVP flags for meeting chats and the mode a chat with a
+        /// message now would have, as JSON (api::rsvp_settings_json; for the
+        /// Settings page, TASK-0911).
+        #[qinvokable]
+        fn rsvp_settings_json(self: &Backend) -> QString;
         /// Teams' Refresh license and restart (Accounts and orgs): start OST
         /// again, which reads your licence and organisations afresh.
         #[qinvokable]
@@ -7618,6 +7623,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "empty": c.empty,
                 "unlisted": c.unlisted,
                 "noLastMessage": c.no_last_message,
+                "rsvpMode": c.rsvp_mode.name(),
                 "hidden": c.hidden,
                 "isCreator": c.is_creator,
                 // The org's retention horizon (ms, 0 for none): Teams'
