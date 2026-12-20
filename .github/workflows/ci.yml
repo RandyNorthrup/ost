@@ -565,17 +565,18 @@ jobs:
         id: flows
         timeout-minutes: 15
         run: |
-          start=$(date +%s)
+          # (The build above made ost-mock-services: teams-cli's test-support
+          # is in TEST_FEATURES, and its own build here would rebuild the
+          # dependencies with other features, about 5 minutes.)
+          test -x target/debug/ost-mock-services || { echo "::error title=Harness flows::the build made no ost-mock-services"; exit 1; }
           command -v python3 >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends python3
-          cargo build --locked -p teams-cli --bin ost-mock-services --features audio,video,screencast,test-support,dev-hooks
-          built=$(date +%s)
-          set +e
-          python3 tools/coverage/flows/run.py --app target/debug/ost-desktop --mock target/debug/ost-mock-services \
-            --work "$RUNNER_TEMP/flows" --budget 600 tools/coverage/flows/*/ 2>&1 | tee "$RUNNER_TEMP/flows.out"
-          rc=${PIPESTATUS[0]}
-          set -e
+          start=$(date +%s)
+          # (POSIX sh: run.py's own status through a file, as the pipe's is tee's.)
+          { python3 tools/coverage/flows/run.py --app target/debug/ost-desktop --mock target/debug/ost-mock-services \
+              --work "$RUNNER_TEMP/flows" --budget 600 tools/coverage/flows/*/ 2>&1; echo $? > "$RUNNER_TEMP/flows.rc"; } | tee "$RUNNER_TEMP/flows.out"
+          rc=$(cat "$RUNNER_TEMP/flows.rc")
           end=$(date +%s)
-          echo "Harness flows: $((end - start)) s in all, $((built - start)) s of it building the mock services, $((end - built)) s running the flows" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Harness flows: $((end - start)) s" | tee -a "$GITHUB_STEP_SUMMARY"
           # (On a failure the last line names the flow and its first failed
           # check, as an error the pull request's checks show.)
           if [ "$rc" != 0 ]; then echo "::error title=Harness flows::$(tail -1 "$RUNNER_TEMP/flows.out")"; exit "$rc"; fi
