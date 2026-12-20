@@ -3,11 +3,11 @@ id: TASK-0849
 title: >-
   Chat-service request rate as Teams 26304: measure OST and Teams (start-up,
   opening chats, idle) for the same account and cut OST's bursts
-status: In Progress
+status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-17T00:37:00Z'
-updated_date: '2026-12-17T17:30:00Z'
+updated_date: '2026-12-20T17:43:00Z'
 labels:
   - parity
   - performance
@@ -25,10 +25,10 @@ Follow-up from issue #671: OST got HTTP 429 from the chat service (Retry-After u
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 OST's and Teams 26304's chat-service requests are measured for the same account at start-up, while opening 10 chats in a row, and idle for 10 minutes (counts, bursts, per endpoint), and written in docs/perf
-- [ ] #2 OST makes no more chat-service requests than Teams in each situation, or the remaining difference is explained, and no burst draws a 429 that Teams doesn't
-- [ ] #3 A regression test or CI check holds the request count of a chat open
-- [ ] #4 The open chat applies pushed edits, deletes, reactions, files and read receipts in place with no chat-service read, as Teams 26304 does; what it can't apply reads the newest page alone; a request-count test holds it
+- [x] #1 OST's and Teams 26304's chat-service requests are measured for the same account at start-up, while opening 10 chats in a row, and idle for 10 minutes (counts, bursts, per endpoint), and written in docs/perf
+- [x] #2 OST makes no more chat-service requests than Teams in each situation, or the remaining difference is explained, and no burst draws a 429 that Teams doesn't
+- [x] #3 A regression test or CI check holds the request count of a chat open
+- [x] #4 The open chat applies pushed edits, deletes, reactions, files and read receipts in place with no chat-service read, as Teams 26304 does; what it can't apply reads the newest page alone; a request-count test holds it
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -46,4 +46,52 @@ Built so far (the #671 PR):
 - 2026-12-17 15:00-15:29 UTC measurement (scripted test3 -> test2 traffic, 5:52 windows, chat-service + CSA requests): Teams 26304 6 (all PUT read horizon); OST main (32adb6b4) 215; OST with #694 161 (22 full open-chat re-reads x 6 requests; list reads 8 + 4 CSA). Start until quiet: Teams 12 (0 thread reads), OST 66-71 (12-13 thread reads). Idle 60 s with a chat open (13:40 dry run): Teams 0, OST 0.
 - AC #4 (this PR, task-0849-apply-pushes): event_hub chat_events; the open chat applies new/changed messages (text, rich text, files; NewMessage and MessageUpdate) and read receipts in place (apply_pushed, apply_pushed_to_open, seen_after_receipt); what it can't apply reads the newest page alone (load_messages page_only with the last full read's facts, rcmetadata, pins and Seen), logged once a kind at debug; pushed changes after a page was asked for win over its copy; the per-minute line's new_message field.
 - Tests: coverage flow chat_push_apply (run.py requests step: page, read horizons and rcmetadata read once across an edit, reactions, a receipt, an echo, a delete and a file; a card costs one page read); a_push_applied_in_place_shows_what_a_page_read_would; a_push_says_what_an_open_chat_applies_in_place. GitHub: clippy clean, 4426 tests pass.
+
+2026-12-19: testpc1 and testpc2 now run Teams 26334.1703.5459.7547, so the AC runs measure against 26334 (the title's 26304 is the version first measured).
+- AC run, 09:25 UTC (testpc2, OST Test 2; OST built from main 827168e43 + #740 + #764):
+  - start-up 120 s: OST 36, Teams 8;
+  - idle 10 min: OST 30 (the open chat's read horizons every 20 s), Teams 0;
+  - opening ten chats: not valid (the two clients opened different chats; a script fault), re-run at 13:20 UTC.
+  - No 429 on either side.
+- docs/perf/chat-service-requests.md holds the counts and what is left.
+- AC #3: a_chat_open_reads_its_thread_once (desktop/src/backend_net_tests.rs, #741).
+- AC #4: #726, with the chat_push_apply coverage flow.
+
+- Re-run, 13:20 UTC (testpc2, OST Test 2, Teams 26334.1703.5459.7547). OST build: main 69272b56f with #740, #764 and #778, built on linuxlt (build id 2bd993ea…). Both clients opened the same ten chats (Teams' first ten rows).
+  - Opening ten chats: OST 89, Teams 22.
+  - Idle 10 min: OST 0, Teams 0 (the receipt poll is gone with #778).
+  - No 429.
+- Every remaining difference is explained in docs/perf/chat-service-requests.md, with its follow-up.
+
+- Correction (2026-12-19 16:00 UTC): Teams' count for the ten opens is 11, not 22. The recorder attached to some targets twice in `record` mode, so each request was logged twice; cmp849.py now counts a request once per target and millisecond, and the recorder attaches once. Start-up (record-launch) and idle were not affected.
+
+- Correction (2026-12-20): the three second rounds in the 13:20 opens came from the measuring harness. Its js command ran as a QML binding and selected the chat again (#796). So about 15 of OST's 89 requests were harness-made. docs/perf says so.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OST's chat-service requests are measured against Teams desktop for the same account, and the write-up is docs/perf/chat-service-requests.md (linked from docs/perf/benchmarks.md).
+
+Teams version: the test PCs moved from 26304 to 26334.1703.5459.7547 during the task, so the start-up, opening and idle runs measure 26334. The burst was measured against 26304.
+
+What was cut (each change in its own PR):
+- The scripted 5-minute burst went from 215 requests to 9 (7 with #726's delete fix; Teams 6).
+  - #726: the open chat applies pushed edits, deletes, reactions, files and read receipts in place.
+  - #732, #733 and #740: no list read and no timed suggested-reply reads after a push.
+  - #741: one shared thread read for an open.
+- A fresh sign-in went from 33 requests in 6.5 s, with a 429, to 15 in 120 s with none (#764).
+- Idle went from 30 to 0 (#778, the open chat's receipt poll).
+- No run since #726 and #764 has drawn a 429; Teams drew none.
+
+Measured, 2026-12-19 (testpc2, OST Test 2):
+- Start-up, first 120 s: OST 36, Teams 8.
+- Opening ten chats: OST 89, Teams 11.
+- Idle 10 min: 0 for both.
+
+The write-up explains each remaining difference: Teams works from its own store and CSA's delta, while OST re-reads the chat list's older slices, the 48: streams, and each chat's page, thread and metadata. Each one has a follow-up task there.
+
+Tests:
+- AC #3: a_chat_open_reads_its_thread_once (#741).
+- AC #4: #726's in-place apply and the chat_push_apply coverage flow.
+<!-- SECTION:FINAL_SUMMARY:END -->

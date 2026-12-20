@@ -194,8 +194,18 @@ while IFS='|' read -r name ver url sum by; do
     echo "$name" >> "$S/.upfailed"
   elif curl -fsSL --retry 3 -o "$ud/${url##*/}" "$url" && printf '%s  %s\n' "$sum" "$ud/${url##*/}" | sha256sum -c --quiet -; then
     cp "$SRC_DIR/$script" "$ud/"
-    echo "$name $ver: ${url##*/}, ${script##*/}"
-    echo "$name|$ver|$url|${url##*/} ${script##*/}" >> "$S/.upstream"
+    # A build of OST's own from that source (OST's QtWebEngine): the
+    # recipe folder "Built by" names, with its patches, and the licence
+    # texts the recipe copies in (../licenses from it, as beside the
+    # script), so the archive alone rebuilds it.
+    recipe=$(echo "$by" | grep -o 'desktop/packaging/[a-z0-9-]*/' | head -n 1)
+    extra=""
+    if [ -n "$recipe" ] && [ -d "$SRC_DIR/$recipe" ]; then
+      cp -r "$SRC_DIR/$recipe" "$SRC_DIR/desktop/packaging/licenses" "$ud/" \
+        && extra=" ${recipe#desktop/packaging/} licenses/"
+    fi
+    echo "$name $ver: ${url##*/}, ${script##*/}$extra"
+    echo "$name|$ver|$url|${url##*/} ${script##*/}$extra" >> "$S/.upstream"
   else
     echo "error: no checked $name $ver source ($url)" >&2
     echo "$name" >> "$S/.upfailed"
@@ -246,8 +256,10 @@ cp "$LIST" "$S/BUNDLED-LIBRARIES.md"
     echo "SHA-256 BUNDLED-LIBRARIES.md lists) and the script that built it here"
     echo "(its configure line is also in the AppImage's"
     echo "usr/share/doc/<name>/BUILD-INFO), or that fetched the project's own"
-    echo "binaries. Run a build script with an install folder to build the same"
-    echo "libraries:"
+    echo "binaries. A component OST builds itself from that source (QtWebEngine,"
+    echo "with proprietary codecs and OST's patches) also has its recipe folder"
+    echo "(qtwebengine/: build-qtwebengine.sh, its manifest and patches/). Run a"
+    echo "build script with an install folder to build the same libraries:"
     echo
     echo "    sh build-ffmpeg.sh <install folder>"
     echo

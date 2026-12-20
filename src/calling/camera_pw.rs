@@ -1246,9 +1246,9 @@ fn stream(
                 _ => 1,
             };
             let frame = if planes.len() >= need {
-                pixfmt::to_i420(fmt, w, h, &planes[..need])
+                pixfmt::to_i420_for(fmt, w, h, &planes[..need], want)
             } else if let Some(p) = planes.first() {
-                pixfmt::to_i420(fmt, w, h, &pixfmt::split(fmt, h, p.data, p.stride))
+                pixfmt::to_i420_for(fmt, w, h, &pixfmt::split(fmt, h, p.data, p.stride), want)
             } else {
                 None
             };

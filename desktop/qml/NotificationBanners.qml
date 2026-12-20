@@ -7,6 +7,7 @@ import QtQuick.Window
 import QtQuick.Controls
 import QtQuick.Effects
 import QtMultimedia
+import "banner_header.mjs" as BannerHeader
 
 // Teams' own notification banners ("custom notifications", its
 // notifications-app; measured on winpc 2026-11-15 at Teams' 1x):
@@ -110,6 +111,9 @@ Window {
     readonly property color fill: root.th.hc("#444791", "#FFFFFF")
     /// The app's icon and name in the header (Teams' own there).
     readonly property string appName: "OST"
+    /// Teams' toast names the account in its header, "<UPN> - <organization>"
+    /// cut short (banner_header.mjs, TASK-0725); the app's name without one.
+    readonly property string accountLine: BannerHeader.accountLine(String(backend.userMail || ""), String(backend.orgName || ""))
 
     signal openChat(string chatId, string chatName)
     /// A banner that opens a view rather than a chat ("reminders": Teams'
@@ -403,8 +407,9 @@ Window {
         Accessible.name: toast ? [toast.title, toast.subtitle, toast.text].filter(s => s).join(", ") : ""
     }
 
-    // Teams' header (44 px; 42 compact): the app's icon and name, the
-    // urgent badge, then the buttons.
+    // Teams' header (44 px; 42 compact): the app's icon and the account
+    // line (the app's name without an account), the urgent badge, then the
+    // buttons.
     component Header: Item {
         id: hd
         property bool urgent
@@ -420,11 +425,12 @@ Window {
             x: 44; y: 12; height: 20
             verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
-            text: root.appName
+            text: root.accountLine || root.appName
+            width: Math.min(implicitWidth, buttonRow.x - x - (hd.urgent ? 24 : 0) - 8); elide: Text.ElideRight
             font.family: root.th.font; font.pixelSize: 12
             color: "white"
         }
-        UrgentBadge { visible: hd.urgent; x: appTitle.x + appTitle.implicitWidth + 8; y: 14 }
+        UrgentBadge { visible: hd.urgent; x: appTitle.x + appTitle.width + 8; y: 14 }
         Row { id: buttonRow; anchors.right: parent.right; anchors.rightMargin: 8; y: 6.33 }
     }
 
@@ -535,14 +541,52 @@ Window {
 
     // The sender's picture (48 px); Teams' bell for the test banner.
     component Picture: Item {
+        id: pic
         property var toast
         property int size: 48
         width: size; height: size
         Avatar {
-            visible: !!toast && toast.kind !== "test"
+            visible: !!pic.toast && pic.toast.kind !== "test"
             size: parent.size
-            name: toast ? (toast.senderName || toast.title || "?") : "?"
-            photoId: toast ? (toast.senderMri || "") : ""
+            name: pic.toast ? (pic.toast.senderName || pic.toast.title || "?") : "?"
+            photoId: pic.toast ? (pic.toast.senderMri || "") : ""
+        }
+        // A reaction's emoticon on the picture (Teams' toast: 20 px in a
+        // white ring at its bottom right, 30 in each way on a 48 px
+        // picture; Teams 26334.1703.5459.7547, testpc2, 2026-12-19,
+        // TASK-0725).
+        Rectangle {
+            id: reactionRing
+            visible: !!pic.toast && !!pic.toast.reaction
+            width: Math.round(pic.size / 2); height: width; radius: width / 2
+            x: pic.size * 30 / 48 - (width - pic.size * 20 / 48) / 2; y: x
+            color: root.th.hc("white", "#000000")
+            Emoticon {
+                anchors.centerIn: parent; size: Math.round(pic.size * 20 / 48); named: "large"
+                key: reactionRing.visible ? pic.toast.reaction : ""
+            }
+        }
+        // An @mention's red @, an @team mention's red team glyph: 12 px in a
+        // 20 px white circle at the same place, ringed in the banner's own
+        // colour where it overlaps the picture (Teams 26334, TASK-0725).
+        Rectangle {
+            id: markRing
+            readonly property string kind: pic.toast && !pic.toast.reaction ? (pic.toast.badge || "") : ""
+            visible: kind === "mention" || kind === "team"
+            readonly property real inner: Math.round(pic.size * 20 / 48)
+            width: inner + 4; height: width; radius: width / 2
+            x: pic.size * 30 / 48 - 2; y: x
+            color: root.fill
+            Rectangle {
+                id: hcMark
+                anchors.centerIn: parent; width: markRing.inner; height: width; radius: width / 2
+                color: root.th.hc("white", "#000000")
+                FluentIcon {
+                    anchors.centerIn: parent; size: Math.round(pic.size * 12 / 48)
+                    name: markRing.kind === "team" ? "people-team-16-filled" : "mention-16"
+                    color: root.th.onFill(hcMark, root.th.hc("#D13438", "#FFFFFF"))
+                }
+            }
         }
         Rectangle {
             id: hcFill3

@@ -3512,6 +3512,9 @@ Item {
     // from (7.7, 12.7).
     Popup {
         id: plusFlyout
+        // (No meeting's people: compose actions; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         onAboutToShow: plusFlyoutInside.active = true
         property Item anchorItem: null
         readonly property bool plain: root.newConversation || root.editing || root.personal

@@ -1949,3 +1949,70 @@ fn urgent_reminders_stop_when_that_message_is_read_or_seen() {
     assert!(chat::urgent_reminder_due(None, true, false, true));
     assert!(!chat::urgent_reminder_due(None, false, false, false));
 }
+
+/// Codex on #740: a suggested-reply read answers only if no set was pushed
+/// while it was on its way (the pushed set is newer).
+#[test]
+fn a_suggested_reply_read_yields_to_a_set_pushed_meanwhile() {
+    assert!(chat::read_answer_still_current(3, 3));
+    assert!(!chat::read_answer_still_current(3, 4));
+    // Counted by chat: a push for another chat (the main window's, while
+    // this one opens in its own window) doesn't outdate this chat's read.
+    let (a, b) = ("19:helper-0879-a@thread.v2", "19:helper-0879-b@thread.v2");
+    let asked = chat::smart_replies_pushed(a);
+    chat::note_smart_replies_pushed(b);
+    assert!(chat::read_answer_still_current(
+        asked,
+        chat::smart_replies_pushed(a)
+    ));
+    chat::note_smart_replies_pushed(a);
+    assert!(!chat::read_answer_still_current(
+        asked,
+        chat::smart_replies_pushed(a)
+    ));
+}
+
+/// Codex on #740: a chat in a window of its own takes its pushed suggested
+/// replies too, whichever chat the main window has open.
+#[test]
+fn pushed_suggested_replies_reach_a_chat_in_its_own_window() {
+    let mut windows = std::collections::HashMap::new();
+    assert!(chat::pushed_replies_shown(
+        "19:a@thread.v2",
+        &windows,
+        "19:a@thread.v2"
+    ));
+    assert!(!chat::pushed_replies_shown(
+        "19:b@thread.v2",
+        &windows,
+        "19:a@thread.v2"
+    ));
+    windows.insert("win:19:a@thread.v2".to_string(), 1);
+    assert!(chat::pushed_replies_shown(
+        "19:b@thread.v2",
+        &windows,
+        "19:a@thread.v2"
+    ));
+    assert!(chat::pushed_replies_shown("", &windows, "19:a@thread.v2"));
+    // A closed window's count left at nothing shows nothing.
+    windows.insert("win:19:a@thread.v2".to_string(), 0);
+    assert!(!chat::pushed_replies_shown(
+        "19:b@thread.v2",
+        &windows,
+        "19:a@thread.v2"
+    ));
+}
+
+/// TASK-0916: a chat selected again while its load is on its way doesn't
+/// start another (TASK-0849's ten opens read three chats twice that way).
+#[test]
+fn a_second_select_of_a_chat_opening_reads_nothing_more() {
+    assert!(chat::select_loads("19:a@thread.v2", None));
+    assert!(!chat::select_loads(
+        "19:a@thread.v2",
+        Some("19:a@thread.v2")
+    ));
+    // Another chat's load on its way: this one loads.
+    assert!(chat::select_loads("19:a@thread.v2", Some("19:b@thread.v2")));
+    assert!(!chat::select_loads("", None));
+}

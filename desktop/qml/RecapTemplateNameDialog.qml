@@ -18,6 +18,9 @@ import QtQuick.Controls.Basic
 // and is off while there's a message or no name.
 Popup {
     id: root
+    // (No meeting's people: a template's name; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     /// Your templates ({id, name}) a name mustn't repeat.

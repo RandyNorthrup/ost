@@ -19,6 +19,8 @@ import QtQuick.Controls.Basic
 // for reporting". (Never sent while testing.)
 Popup {
     id: root
+    // (Closed when a meeting's masking tightens: it names the person reported. TASK-0642.)
+    property bool keepOnMasking: false
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     parent: Overlay.overlay

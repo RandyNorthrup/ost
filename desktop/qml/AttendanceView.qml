@@ -372,6 +372,9 @@ Rectangle {
     // More: the attendee-count filter.
     Popup {
         id: filterPop
+        // (No meeting's people: an attendee-count filter; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         parent: moreBtn
         y: moreBtn.height
         x: -16

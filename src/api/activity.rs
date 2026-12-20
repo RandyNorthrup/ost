@@ -1520,6 +1520,79 @@ pub fn banner_wanted(
     }
 }
 
+/// Where a banner says an activity happened, as Teams' toast words it
+/// (its toast resolvers, not the feed's rows): a reaction in a chat is in
+/// "Chat with <who reacted>" (Teams desktop 26334.1703.5459.7547 on
+/// testpc2, 2026-12-19, and 26304 on 2026-12-12: "Chat with OST Test 3",
+/// where the feed says "In chat with you"); a channel's is "Team > Channel";
+/// anything else keeps the feed's place. `actor_shown`: the reactor's name
+/// as the banner may show it (identity_mask's, in a meeting that hides
+/// names).
+pub fn toast_place(item: &ActivityItem, actor_shown: &str) -> String {
+    if item.kind == "reaction" && item.thread_type == "chat" && !actor_shown.is_empty() {
+        return crate::i18n::fill(
+            &crate::i18n::tr_id("Chat with %1", "toastNotifications:k7wywxy5"),
+            &[actor_shown],
+        );
+    }
+    if item.channel.is_empty() {
+        item.context.clone()
+    } else {
+        format!("{} > {}", item.context, item.channel)
+    }
+}
+
+/// A banner's headline, as Teams' toast words it where it differs from the
+/// feed's (Teams desktop 26334.1703.5459.7547 on testpc2, 2026-12-19, its
+/// toastNotifications strings): a reply in a channel "<who> replied in a
+/// thread" (the feed: "replied to message"); an @team mention "<who>
+/// @mentioned <team> in <channel>", or "in a thread" in a reply (the feed:
+/// "mentioned <team>"). Anything else keeps the feed's headline
+/// (`title_shown`, as the banner may show it). `actor_shown`: who did it,
+/// as the banner may show it.
+pub fn toast_title(item: &ActivityItem, actor_shown: &str, title_shown: &str) -> String {
+    use crate::i18n::{fill, tr_id};
+    let in_channel = matches!(item.thread_type.as_str(), "space" | "topic");
+    let in_reply = !item.reply_chain.is_empty() && item.reply_chain != item.message_id;
+    if actor_shown.is_empty() || !in_channel {
+        return title_shown.to_string();
+    }
+    match (item.activity_type.as_str(), item.activity_subtype.as_str()) {
+        ("reply" | "replyToReply", _) => fill(
+            &tr_id("%1 replied in a thread", "toastNotifications:karcmegxi"),
+            &[actor_shown],
+        ),
+        ("mention", "team") if !item.context.is_empty() => {
+            if in_reply || item.channel.is_empty() {
+                fill(
+                    &tr_id(
+                        "%1 @mentioned %2 in a thread",
+                        "toastNotifications:k4169e21w",
+                    ),
+                    &[actor_shown, &item.context],
+                )
+            } else {
+                fill(
+                    &tr_id("%1 @mentioned %2 in %3", "toastNotifications:k219fz4wt"),
+                    &[actor_shown, &item.context, &item.channel],
+                )
+            }
+        }
+        _ => title_shown.to_string(),
+    }
+}
+
+/// The badge Teams' toast puts on the sender's picture for an activity,
+/// besides a reaction's own emoticon: "team" (a red team glyph in a white
+/// circle) for an @team mention; "" for none (Teams 26334 on testpc2,
+/// 2026-12-19: none on a reply).
+pub fn toast_badge(item: &ActivityItem) -> &'static str {
+    match (item.activity_type.as_str(), item.activity_subtype.as_str()) {
+        ("mention", "team") => "team",
+        _ => "",
+    }
+}
+
 /// "In chat with you" for chats, the channel or team name otherwise.
 fn in_where(thread_type: &str, topic: &str) -> String {
     match thread_type {
@@ -1657,6 +1730,109 @@ mod tests {
         ));
     }
     use super::*;
+
+    #[test]
+    fn a_banner_names_a_chat_reaction_chat_with_whoever_reacted() {
+        // Teams 26334's toast for OST Test 3's like in the 1:1 chat: "Chat with OST Test 3"
+        // (the feed row: "In chat with you").
+        let like = ActivityItem {
+            kind: "reaction".into(),
+            title: "OST Test 3 reacted to your message".into(),
+            context: "In chat with you".into(),
+            thread_type: "chat".into(),
+            actor_name: "OST Test 3".into(),
+            reaction: "yes".into(),
+            ..Default::default()
+        };
+        assert_eq!(toast_place(&like, "OST Test 3"), "Chat with OST Test 3");
+        // In a channel it's Team > Channel, as the feed's.
+        let in_channel = ActivityItem {
+            thread_type: "space".into(),
+            context: "OST Test Team".into(),
+            channel: "General".into(),
+            ..like.clone()
+        };
+        assert_eq!(
+            toast_place(&in_channel, "OST Test 3"),
+            "OST Test Team > General"
+        );
+        // Other chat activity keeps the feed's place until Teams' toast for it is read; so does a
+        // reaction whose reactor isn't named.
+        let reply = ActivityItem {
+            kind: "reply".into(),
+            ..like.clone()
+        };
+        assert_eq!(toast_place(&reply, "OST Test 3"), "In chat with you");
+        assert_eq!(toast_place(&like, ""), "In chat with you");
+        // The name is the one the banner may show (a meeting that hides who's who).
+        assert_eq!(
+            toast_place(&like, "Participant 2"),
+            "Chat with Participant 2"
+        );
+    }
+
+    #[test]
+    fn banners_word_channel_replies_and_team_mentions_as_teams_toasts() {
+        // Teams 26334's toasts for OST Test 3's activity in OST Test Team > General (2026-12-19).
+        let reply = ActivityItem {
+            kind: "reply".into(),
+            activity_type: "reply".into(),
+            title: "OST Test 3 replied to message".into(),
+            context: "OST Test Team".into(),
+            channel: "General".into(),
+            thread_type: "topic".into(),
+            message_id: "1797691626227".into(),
+            reply_chain: "1797691485740".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            toast_title(&reply, "OST Test 3", &reply.title),
+            "OST Test 3 replied in a thread"
+        );
+        assert_eq!(toast_badge(&reply), "");
+        let team = ActivityItem {
+            kind: "mention".into(),
+            activity_type: "mention".into(),
+            activity_subtype: "team".into(),
+            title: "OST Test 3 mentioned OST Test Team".into(),
+            message_id: "1797691597252".into(),
+            reply_chain: "1797691597252".into(),
+            ..reply.clone()
+        };
+        assert_eq!(
+            toast_title(&team, "OST Test 3", &team.title),
+            "OST Test 3 @mentioned OST Test Team in General"
+        );
+        assert_eq!(toast_badge(&team), "team");
+        // In a reply: "in a thread".
+        let team_in_reply = ActivityItem {
+            message_id: "1797691626227".into(),
+            reply_chain: "1797691597252".into(),
+            ..team.clone()
+        };
+        assert_eq!(
+            toast_title(&team_in_reply, "OST Test 3", &team.title),
+            "OST Test 3 @mentioned OST Test Team in a thread"
+        );
+        // The name the banner may show (a meeting that hides names) is the one used.
+        assert_eq!(
+            toast_title(&reply, "Participant 2", &reply.title),
+            "Participant 2 replied in a thread"
+        );
+        // A chat's reply, a followed post's reply and anything unnamed keep the feed's headline.
+        let in_chat = ActivityItem {
+            thread_type: "chat".into(),
+            ..reply.clone()
+        };
+        assert_eq!(toast_title(&in_chat, "OST Test 3", "feed"), "feed");
+        let followed = ActivityItem {
+            activity_type: "follow".into(),
+            activity_subtype: "channelReplyMessage".into(),
+            ..reply.clone()
+        };
+        assert_eq!(toast_title(&followed, "OST Test 3", "feed"), "feed");
+        assert_eq!(toast_title(&reply, "", "feed"), "feed");
+    }
 
     #[test]
     fn a_second_reaction_or_reply_on_the_same_item_is_new_for_a_banner() {

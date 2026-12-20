@@ -69,6 +69,7 @@ on:
       - src/api/me.rs
       - src/api/meeting_notes.rs
       - src/api/messages.rs
+      - src/api/missing.rs
       - src/api/mod.rs
       - src/api/msgactions.rs
       - src/api/outbox.rs
@@ -130,6 +131,7 @@ on:
       - src/calling/camera_node.rs
       - src/calling/camera_pw.rs
       - src/calling/codec.rs
+      - src/calling/compliance.rs
       - src/calling/consumer.rs
       - src/calling/content_camera.rs
       - src/calling/content_sharing.rs
@@ -214,7 +216,7 @@ on:
       - src/trouter/registrar.rs
       - src/trouter/session.rs
       - src/trouter/websocket.rs
-      - vfx/human_segmentation_pphumanseg_2023mar.onnx
+      - vfx/selfie_segmentation_landscape.onnx
       - vfx/src/avatar.rs
       - vfx/src/content_camera.rs
       - vfx/src/lib.rs
@@ -277,6 +279,7 @@ on:
       - src/api/me.rs
       - src/api/meeting_notes.rs
       - src/api/messages.rs
+      - src/api/missing.rs
       - src/api/mod.rs
       - src/api/msgactions.rs
       - src/api/outbox.rs
@@ -338,6 +341,7 @@ on:
       - src/calling/camera_node.rs
       - src/calling/camera_pw.rs
       - src/calling/codec.rs
+      - src/calling/compliance.rs
       - src/calling/consumer.rs
       - src/calling/content_camera.rs
       - src/calling/content_sharing.rs
@@ -422,7 +426,7 @@ on:
       - src/trouter/registrar.rs
       - src/trouter/session.rs
       - src/trouter/websocket.rs
-      - vfx/human_segmentation_pphumanseg_2023mar.onnx
+      - vfx/selfie_segmentation_landscape.onnx
       - vfx/src/avatar.rs
       - vfx/src/content_camera.rs
       - vfx/src/lib.rs

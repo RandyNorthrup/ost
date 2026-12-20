@@ -65,6 +65,47 @@ fn unlisted(
         || (meeting && left(thread))
 }
 
+/// The chats you opened or made in this sign-in (TASK-0890): listed even
+/// with no last message, as Teams lists a chat it fetched for you (a group
+/// chat just made, one opened from search, people, a profile card or a
+/// link). A new sign-in starts with none.
+fn opened_chats() -> &'static std::sync::Mutex<(u64, std::collections::HashSet<String>)> {
+    static OPENED: std::sync::OnceLock<std::sync::Mutex<(u64, std::collections::HashSet<String>)>> =
+        std::sync::OnceLock::new();
+    OPENED.get_or_init(Default::default)
+}
+
+/// Notes that you opened or made chat `id` in this sign-in
+/// ([`opened_chats`]).
+pub fn note_chat_opened(id: &str) {
+    let session = crate::auth::session();
+    let mut o = opened_chats().lock().unwrap_or_else(|e| e.into_inner());
+    if o.0 != session {
+        *o = (session, Default::default());
+    }
+    o.1.insert(id.to_string());
+}
+
+/// Whether you opened or made chat `id` in this sign-in.
+fn opened_this_session(id: &str) -> bool {
+    let o = opened_chats().lock().unwrap_or_else(|e| e.into_inner());
+    o.0 == crate::auth::session() && o.1.contains(id)
+}
+
+/// Whether Teams' chat list leaves a chat out for having no last message
+/// (Teams 26334.1703's list check: "Item does not have a last message
+/// defined or is empty"; TASK-0890). The chat service lists a group chat
+/// made for you with `lastMessage: {}` until something is said in it, and a
+/// fresh Teams leaves such chats out; Teams desktop lists them because it
+/// holds the AddMember it was pushed. So does OST once it knows the chat's
+/// newest message (`kept`: quiet_chats, from a push or the CSA delta).
+/// Teams' exceptions: your notes chat and "preview-" chats; and, as Teams
+/// lists a chat it fetched, one you opened or made in this sign-in
+/// (`opened`).
+fn no_last_message(id: &str, has_last: bool, kept: bool, opened: bool) -> bool {
+    !has_last && !kept && !opened && id != "48:notes" && !id.contains("preview-")
+}
+
 /// Whether a one-on-one chat is a bot's (see `ChatInfo::bot`).
 fn bot_one_on_one(id: &str, conv: &Conversation) -> bool {
     let Some(pair) = id
@@ -2504,16 +2545,45 @@ mod group_chat_tests {
             }
             m
         };
+        // Declined, never unhidden: hidden.
+        assert!(declined_meeting_hidden(Some("Declined"), 0, 0));
+        // Someone posts after you declined: still hidden, as in Teams (the
+        // last message's time isn't part of the rule).
         let declined = props(r#"{"rsvpStatus":"Declined"}"#, None);
-        assert!(declined_meeting_hidden(Some(&declined), Some(100)));
-        assert!(declined_meeting_hidden(Some(&declined), None));
-        // Shown again after its last activity: listed.
+        assert_eq!(
+            super::meeting_rsvp("19:meeting_x@thread.v2", Some(&declined)),
+            (Some("Declined".into()), 0)
+        );
+        assert!(declined_meeting_hidden(Some("Declined"), 0, 0));
+        // Unhidden (you sent, unmuted or joined): shown, whatever is said
+        // after; hidden again only if its history is hidden after that.
         let unhid = props(r#"{"rsvpStatus":"Declined"}"#, Some("200"));
-        assert!(!declined_meeting_hidden(Some(&unhid), Some(100)));
-        assert!(declined_meeting_hidden(Some(&unhid), Some(300)));
-        let accepted = props(r#"{"rsvpStatus":"Accepted"}"#, None);
-        assert!(!declined_meeting_hidden(Some(&accepted), Some(100)));
-        assert!(!declined_meeting_hidden(None, Some(100)));
+        assert_eq!(
+            super::meeting_rsvp("19:meeting_x@thread.v2", Some(&unhid)),
+            (Some("Declined".into()), 200)
+        );
+        assert!(!declined_meeting_hidden(Some("Declined"), 200, 0));
+        assert!(declined_meeting_hidden(Some("Declined"), 200, 300));
+        // Accepted, tentative or no answer: shown.
+        for r in ["Accepted", "Tentative", "None"] {
+            assert!(!declined_meeting_hidden(Some(r), 0, 0), "{r}");
+        }
+        assert!(!declined_meeting_hidden(None, 0, 0));
+        // The chat's own unhide time and the sync's RSVP, each on its own:
+        // unhidden in Teams after the kept sync, the chat stays shown.
+        let (r, u) = super::merge_rsvp(None, Some(500), Some(("Declined".into(), 0)));
+        assert_eq!((r.as_deref(), u), (Some("Declined"), 500));
+        assert!(!declined_meeting_hidden(r.as_deref(), u, 0));
+        // The later unhide time wins either way; the chat's own RSVP first.
+        assert_eq!(
+            super::merge_rsvp(
+                Some("Accepted".into()),
+                Some(5),
+                Some(("Declined".into(), 9))
+            ),
+            (Some("Accepted".into()), 9)
+        );
+        assert_eq!(super::merge_rsvp(None, None, None), (None, 0));
     }
 
     #[test]
@@ -2667,10 +2737,22 @@ pub async fn bot_chat(client: &TeamsClient, bot_id: &str) -> Option<(String, boo
     if bot.is_empty() || bot.len() > 64 {
         return None;
     }
-    for id in [
+    let ids = [
         format!("19:{me}_{bot}@unq.gbl.spaces"),
         format!("19:{bot}_{me}@unq.gbl.spaces"),
-    ] {
+    ];
+    // (Once the chat list was read, it says which of the two exists, and
+    // a bot with no chat listed has none: a fresh account read both ids of
+    // every bot in its app bar, each answered 404; TASK-0893. The block
+    // itself is read from that chat's thread alone.)
+    let ids: Vec<String> = if listed(client, &ids[0]).is_some() {
+        ids.into_iter()
+            .filter(|id| listed(client, id).flatten().is_some())
+            .collect()
+    } else {
+        ids.into()
+    };
+    for id in ids {
         let url = format!(
             "{}/v1/threads/{}?view=msnp24Equivalent",
             client.chat_service_url(),
@@ -2721,6 +2803,9 @@ pub struct ChatInfo {
     /// Teams' chat list leaves it out (an empty one-on-one, a lobby or
     /// breakout room chat, a meeting chat you left; see `unlisted`).
     pub unlisted: bool,
+    /// Teams' chat list leaves it out for having no last message, until one
+    /// comes or you open it (`no_last_message`; TASK-0890).
+    pub no_last_message: bool,
     /// When it last saw activity, for Teams' Most recent order: its last
     /// message, or when you joined it (an empty chat), whichever is later
     /// (Unix milliseconds).
@@ -2919,35 +3004,49 @@ pub fn listed_chats(chats: Vec<ChatInfo>, my_name: &str) -> Vec<ChatInfo> {
 }
 
 /// Whether a meeting chat stays out of the list because you declined the
-/// meeting (Teams 26304's hidden rule, enableRSVPBasedMeetingChatNotifications
-/// on): its `meetingInfo` property's `rsvpStatus` is "Declined" and it
-/// wasn't shown again (`lastMeetingUnhideTime`) after its last activity.
-pub fn declined_meeting_hidden(
+/// meeting, as Teams 26334.1703 has it (its hidden check in the v1 and v2
+/// RSVP modes; OST can't see Teams' ECS mode, and these are what Teams
+/// shows for OST Test 2): the RSVP is "Declined" and the chat's
+/// `lastMeetingUnhideTime` isn't later than its history-hidden time. A
+/// message someone else posts after you declined doesn't bring it back,
+/// in Teams either: only the unhide time does, which Teams sets when you
+/// send in the chat, unmute it or join the meeting (TASK-0890).
+pub fn declined_meeting_hidden(rsvp: Option<&str>, unhide_ms: i64, history_hidden_ms: i64) -> bool {
+    rsvp == Some("Declined") && history_hidden_ms >= unhide_ms
+}
+
+/// A meeting chat's RSVP and unhide time from its own properties
+/// (`meetingInfo`'s `rsvpStatus`, `lastMeetingUnhideTime`), else from the
+/// CSA sync, which Teams takes them from (`userMeetingInfo`).
+fn meeting_rsvp(
+    id: &str,
     properties: Option<&std::collections::HashMap<String, serde_json::Value>>,
-    last_ms: Option<i64>,
-) -> bool {
-    let Some(p) = properties else {
-        return false;
-    };
-    let rsvp = p
-        .get("meetingInfo")
+) -> (Option<String>, i64) {
+    let rsvp = properties
+        .and_then(|p| p.get("meetingInfo"))
         .and_then(|m| match m {
             serde_json::Value::String(s) => serde_json::from_str::<serde_json::Value>(s).ok(),
             v => Some(v.clone()),
         })
         .and_then(|m| m["rsvpStatus"].as_str().map(str::to_string));
-    if rsvp.as_deref() != Some("Declined") {
-        return false;
-    }
-    let unhid = p
-        .get("lastMeetingUnhideTime")
-        .and_then(|h| {
-            h.as_str()
-                .and_then(|s| s.parse().ok())
-                .or_else(|| h.as_i64())
-        })
-        .unwrap_or(0);
-    last_ms.unwrap_or(0) >= unhid
+    let unhide = properties
+        .and_then(|p| p.get("lastMeetingUnhideTime"))
+        .map(super::chat_sync::time_ms);
+    merge_rsvp(rsvp, unhide, super::chat_sync::meeting_rsvp(id))
+}
+
+/// A meeting chat's RSVP and unhide time from its own properties (`rsvp`,
+/// `unhide`) and the kept sync's (`synced`), each on its own: the RSVP the
+/// chat's own, else the sync's; the unhide time the later of the two (it
+/// only moves forward, and a sync kept from before you unhid the chat in
+/// Teams mustn't keep it hidden: Codex on #767).
+fn merge_rsvp(
+    rsvp: Option<String>,
+    unhide: Option<i64>,
+    synced: Option<(String, i64)>,
+) -> (Option<String>, i64) {
+    let (synced_rsvp, synced_unhide) = synced.map_or((None, 0), |(r, u)| (Some(r), u));
+    (rsvp.or(synced_rsvp), unhide.unwrap_or(0).max(synced_unhide))
 }
 
 /// Whether a chat you hid stays hidden: hidden at `hidden_ms` and its last
@@ -3035,16 +3134,23 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     // brought up to date from the first page as it's read.)
     // (Kept in place and brought up to date there; only the chats the
     // first page doesn't hold are copied into the list.)
-    static OLDER: std::sync::Mutex<Option<(std::time::Instant, Vec<serde_json::Value>, usize)>> =
-        std::sync::Mutex::new(None);
-    let fresh = OLDER
+    // (With whether they were all of them, the slices' cap not reached:
+    // Codex on #764.)
+    type Older = (std::time::Instant, Vec<serde_json::Value>, usize, bool);
+    static OLDER: std::sync::Mutex<Option<Older>> = std::sync::Mutex::new(None);
+    let kept_whole = OLDER
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
-        .is_some_and(|(at, _, _)| at.elapsed() < std::time::Duration::from_secs(600));
+        .filter(|(at, ..)| at.elapsed() < std::time::Duration::from_secs(600))
+        .map(|(.., whole)| *whole);
+    let fresh = kept_whole.is_some();
     // A slice that failed isn't kept: this list shows what was read, and
     // the next load reads them all again.
     let mut failed = false;
+    // (Whether every slice was read: what the list leaves out is known not
+    // to exist only then; TASK-0893's bot chats, Codex on #764.)
+    let mut whole_list = kept_whole.unwrap_or(true);
     if !fresh {
         let mut back = raw
             .pointer("/_metadata/backwardLink")
@@ -3073,6 +3179,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .map(std::mem::take)
                 .unwrap_or_default();
             if page.is_empty() {
+                back.clear();
                 break;
             }
             older.extend(page);
@@ -3082,8 +3189,9 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .unwrap_or_default()
                 .to_string();
         }
+        whole_list = !failed && back.is_empty();
         *OLDER.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some((std::time::Instant::now(), older, pages));
+            Some((std::time::Instant::now(), older, pages, whole_list));
     }
     let (extra, pages) = {
         let mut kept = OLDER.lock().unwrap_or_else(|e| e.into_inner());
@@ -3093,7 +3201,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             .map(Vec::as_slice)
             .unwrap_or_default();
         match kept.as_mut() {
-            Some((_, older, pages)) => {
+            Some((_, older, pages, _)) => {
                 refresh_older(older, first);
                 let mut seen: std::collections::HashSet<&str> = first
                     .iter()
@@ -3466,6 +3574,46 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             (Vec::new(), 0)
         };
         let alone = group_chat && members.len() == 1 && members[0].eq_ignore_ascii_case(&me);
+        // (Teams' declined-meeting rule, from the chat's or the sync's
+        // RSVP: TASK-0890.)
+        let (rsvp, unhide) = meeting_rsvp(&id, conv.properties.as_ref());
+        let history_hidden = conv
+            .properties
+            .as_ref()
+            .and_then(|p| p.get("historyHiddenTime"))
+            .map_or(0, super::chat_sync::time_ms);
+        let declined_hidden = declined_meeting_hidden(rsvp.as_deref(), unhide, history_hidden);
+        // (Teams' list rule: a chat with no last message isn't listed,
+        // TASK-0890.)
+        let no_last = no_last_message(
+            &id,
+            conv.last_message.as_ref().is_some_and(|m| {
+                m.content.as_deref().is_some_and(|c| !c.is_empty())
+                    || m.original_arrival_time.is_some()
+            }),
+            super::quiet_chats::newest_of(client, &id).is_some(),
+            opened_this_session(&id),
+        );
+        // OST_DEBUG_UNREAD=1: a meeting chat's list decisions (TASK-0890's
+        // live RSVP check).
+        // (With the thread's creator and the chat's alerts property, for
+        // Teams' meeting-chat mute rule: TASK-0890's follow-up.)
+        if id.contains("meeting_") && std::env::var_os("OST_DEBUG_UNREAD").is_some() {
+            let creator = conv
+                .thread_properties
+                .as_ref()
+                .and_then(|p| p.extra.get("creator"))
+                .and_then(|c| c.as_str())
+                .unwrap_or_default();
+            let alerts = conv.properties.as_ref().and_then(|p| p.get("alerts"));
+            // (Teams takes a chat's hidden time from historyHiddenTime, else
+            // unpinnedTime: module 141703's R6.)
+            let unpinned = conv.properties.as_ref().and_then(|p| p.get("unpinnedTime"));
+            tracing::info!(
+                "LIST-DEBUG {id} rsvp={rsvp:?} unhide={unhide} history_hidden={history_hidden} unpinned={unpinned:?} declined_hidden={declined_hidden} no_last={no_last} creator_is_me={} alerts={alerts:?}",
+                !creator.is_empty() && creator.eq_ignore_ascii_case(&me)
+            );
+        }
         chats.push(ChatInfo {
             horizon_ms: conv
                 .properties
@@ -3531,33 +3679,27 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .is_some_and(|e| e.eq_ignore_ascii_case("true")),
             // Hidden (Hide) or its history removed (Remove chat history):
             // listed again once something newer is said.
-            hidden: declined_meeting_hidden(
-                conv.properties.as_ref(),
-                conv.last_message
-                    .as_ref()
-                    .and_then(|m| m.original_arrival_time.as_deref())
-                    .and_then(crate::clock::parse_instant)
-                    .map(crate::clock::millis),
-            ) || hidden_until_newer(
-                ["historyHiddenTime", "clearHistoryTime"]
-                    .iter()
-                    .filter_map(|k| {
-                        conv.properties
-                            .as_ref()
-                            .and_then(|p| p.get(*k))
-                            .and_then(|h| {
-                                h.as_str()
-                                    .and_then(|s| s.parse().ok())
-                                    .or_else(|| h.as_i64())
-                            })
-                    })
-                    .max(),
-                conv.last_message
-                    .as_ref()
-                    .and_then(|m| m.original_arrival_time.as_deref())
-                    .and_then(crate::clock::parse_instant)
-                    .map(crate::clock::millis),
-            ),
+            hidden: declined_hidden
+                || hidden_until_newer(
+                    ["historyHiddenTime", "clearHistoryTime"]
+                        .iter()
+                        .filter_map(|k| {
+                            conv.properties
+                                .as_ref()
+                                .and_then(|p| p.get(*k))
+                                .and_then(|h| {
+                                    h.as_str()
+                                        .and_then(|s| s.parse().ok())
+                                        .or_else(|| h.as_i64())
+                                })
+                        })
+                        .max(),
+                    conv.last_message
+                        .as_ref()
+                        .and_then(|m| m.original_arrival_time.as_deref())
+                        .and_then(crate::clock::parse_instant)
+                        .map(crate::clock::millis),
+                ),
             backroom,
             topic,
             is_creator: conv
@@ -3622,13 +3764,65 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                     .is_some_and(|e| e.eq_ignore_ascii_case("true"));
                 unlisted(&p.extra, empty, !is_group, is_backroom)
             }),
+            no_last_message: no_last,
         });
     }
 
     // Teams' Most recent order (checked on winpc 2026-11-15: an empty Meet
     // now chat joined after a one-on-one's last message lists above it).
     chats.sort_by(|a, b| b.activity_ms.cmp(&a.activity_ms));
+    note_listed(client, whole_list.then_some(&chats[..]));
     Ok(chats)
+}
+
+/// The chats the last list read named, each with whether messaging is
+/// turned off in it (a blocked bot's chat), for what would otherwise read
+/// a chat's thread to learn it ([`bot_chat`], TASK-0893). None until a
+/// list was read.
+type Listed = std::collections::HashMap<String, std::collections::HashMap<String, bool>>;
+static LISTED: std::sync::RwLock<Option<Listed>> = std::sync::RwLock::new(None);
+
+/// Whose list: the account (and, in tests, the test server).
+fn lister(client: &TeamsClient) -> String {
+    let k = client.self_mri().unwrap_or_default().to_ascii_lowercase();
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some((addr, id)) = crate::auth::token_hosts::test_route::id() {
+        return format!("{k}@{addr}#{id}");
+    }
+    k
+}
+
+/// The last list read's chats, or None when it read only part of the
+/// list (an older slice failed, or the slices ran past their cap): what a
+/// partial list leaves out may still exist, so none counts as listed.
+fn note_listed(client: &TeamsClient, chats: Option<&[ChatInfo]>) {
+    let mut listed = LISTED.write().unwrap_or_else(|e| e.into_inner());
+    let listed = listed.get_or_insert_with(Default::default);
+    match chats {
+        Some(chats) => {
+            listed.insert(
+                lister(client),
+                chats
+                    .iter()
+                    .map(|c| (c.id.to_ascii_lowercase(), c.messaging_disabled))
+                    .collect(),
+            );
+        }
+        None => {
+            listed.remove(&lister(client));
+        }
+    }
+}
+
+/// Whether the last list read named `chat_id`, and if so whether messaging
+/// is off in it; None when no list was read yet.
+fn listed(client: &TeamsClient, chat_id: &str) -> Option<Option<bool>> {
+    LISTED
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(&lister(client)))
+        .map(|m| m.get(&chat_id.to_ascii_lowercase()).copied())
 }
 
 /// Read messages from a specific chat thread and return structured data.
@@ -5178,6 +5372,45 @@ mod list_preview_tests {
         assert_eq!(list_and(&l(&["A", "B", "C"]), "ar-sa"), "A وB وC");
         assert_eq!(list_and(&l(&["A", "B", "C"]), "he-il"), "A, B ו-C");
         assert_eq!(list_and(&l(&["A", "B", "C"]), "sr-latn-rs"), "A, B i C");
+    }
+
+    // TASK-0890: Teams 26334.1703 leaves out a chat whose last message is
+    // empty; a fresh Teams doesn't list the empty group chats Teams desktop
+    // knows from their pushed AddMember (OST Test 2, 2026-12-18).
+    #[test]
+    fn a_chat_with_no_last_message_is_left_out_unless_its_newest_is_known() {
+        use super::no_last_message;
+        let chat = "19:00000000000000000000000000000041@thread.v2";
+        // Empty, and nothing kept for it: left out.
+        assert!(no_last_message(chat, false, false, false));
+        // Its newest message kept (pushed, or the CSA delta's): listed.
+        assert!(!no_last_message(chat, false, true, false));
+        // A last message listed: listed.
+        assert!(!no_last_message(chat, true, false, false));
+        // Opened or made by you in this sign-in (a group chat just made with
+        // nothing sent yet; one opened from search, people, a profile card or
+        // a link): listed, as Teams lists a chat it fetched.
+        assert!(!no_last_message(chat, false, false, true));
+        // Teams' exceptions: your notes chat and "preview-" chats.
+        assert!(!no_last_message("48:notes", false, false, false));
+        assert!(!no_last_message(
+            "19:preview-abc@thread.v2",
+            false,
+            false,
+            false
+        ));
+    }
+
+    // The chats you opened or made are this sign-in's: a sign-out (here on
+    // this test's thread) starts with none.
+    #[test]
+    fn a_chat_opened_this_sign_in_is_listed_until_the_sign_in_ends() {
+        let chat = "19:00000000000000000000000000000042@thread.v2";
+        assert!(!super::opened_this_session(chat));
+        super::note_chat_opened(chat);
+        assert!(super::opened_this_session(chat));
+        crate::auth::oauth::sign_out_on_this_thread();
+        assert!(!super::opened_this_session(chat));
     }
 
     #[test]

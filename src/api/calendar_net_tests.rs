@@ -1161,6 +1161,156 @@ async fn a_personal_accounts_answer_goes_to_its_middle_tier() {
 }
 
 #[tokio::test]
+async fn with_the_browser_sign_in_answers_go_to_teams_calendar_service_first() {
+    let server = MockServer::start();
+    let client = web(&server);
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/mailboxSettings/timeZone"),
+        200,
+        json!({"value": "Pacific Standard Time"}),
+    );
+    server.json(
+        "POST",
+        &format!("{OWA}RespondToCalendarEvent"),
+        200,
+        owa_ok(),
+    );
+    server.on("PUT", &format!("{MT}/v2.0/me/calendars/events/"), |_| {
+        Reply::status(204)
+    });
+    let ev = RsvpTarget {
+        id: "AAkA-b_c".into(),
+        ical_uid: "040000008200E00074C5B7101A82E008".into(),
+        event_type: "singleInstance".into(),
+        start_utc: "2026-12-01T18:00:00Z".into(),
+    };
+    // Teams' calendar service answers: Outlook isn't asked.
+    respond(&client, &ev, "Accept", true, " ok ").await.unwrap();
+    let r = one(&server, "PUT", &format!("{MT}/v2.0/me/calendars/events/"));
+    assert_eq!(
+        r.path(),
+        "/api/mt/amer/v2.0/me/calendars/events/040000008200E00074C5B7101A82E008/respond"
+    );
+    assert_eq!(
+        r.json(),
+        json!({"responseType": "Accept", "sendResponse": true, "comment": "ok", "attendance": "None"})
+    );
+    assert!(
+        server
+            .requests_to(&format!("{OWA}RespondToCalendarEvent"))
+            .is_empty()
+    );
+
+    // The service refusing it: Outlook answers instead.
+    server.on("PUT", &format!("{MT}/v2.0/me/calendars/events/"), |_| {
+        Reply::status(500)
+    });
+    respond(&client, &ev, "Follow", false, "").await.unwrap();
+    let b = owa_json(&one(
+        &server,
+        "POST",
+        &format!("{OWA}RespondToCalendarEvent"),
+    ));
+    assert_eq!(b["Body"]["EventId"]["Id"], "AAkA/b+c");
+    assert_eq!(b["Body"]["Response"], "Tentative");
+    assert_eq!(b["Body"]["Attendance"], 3);
+    assert_eq!(
+        server
+            .requests_to(&format!("{MT}/v2.0/me/calendars/events/"))
+            .last()
+            .unwrap()
+            .json()["attendance"],
+        "Follow"
+    );
+}
+
+#[tokio::test]
+async fn an_answer_the_service_may_have_taken_isnt_sent_again_through_outlook() {
+    let server = MockServer::start();
+    let client = web(&server);
+    server.json(
+        "POST",
+        &format!("{OWA}RespondToCalendarEvent"),
+        200,
+        owa_ok(),
+    );
+    // The request reaches the service and the connection drops before its
+    // answer (a timeout or a lost connection, as OST sees it).
+    server.on("PUT", &format!("{MT}/v2.0/me/calendars/events/"), |_| {
+        Reply::hang_up()
+    });
+    let ev = RsvpTarget {
+        id: "AAkA-b_c".into(),
+        ical_uid: "040000008200E00074C5B7101A82E008".into(),
+        event_type: "singleInstance".into(),
+        start_utc: "2026-12-01T18:00:00Z".into(),
+    };
+    // The event has this answer, given just now: done, and Outlook isn't
+    // asked.
+    let now = crate::clock::format(jiff::Timestamp::now(), "%Y-%m-%dT%H:%M:%SZ");
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/events/"),
+        200,
+        json!({"responseStatus": {"response": "accepted", "time": now}}),
+    );
+    respond(&client, &ev, "Accept", true, "").await.unwrap();
+    let g = one(&server, "GET", &format!("{GRAPH}/me/events/"));
+    assert_eq!(g.path(), "/v1.0/me/events/AAkA-b_c");
+    assert_eq!(g.query("$select").as_deref(), Some("responseStatus"));
+    // The same answer from before (an accepted invitation answered again
+    // with a note): it doesn't say this one went; the error stands.
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/events/"),
+        200,
+        json!({"responseStatus": {"response": "accepted", "time": "2026-12-01T17:00:00Z"}}),
+    );
+    let err = respond(&client, &ev, "Accept", true, "see you")
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("may not have been sent"),
+        "{err:#}"
+    );
+    // It hasn't: the error stands, and Outlook still isn't asked (a second
+    // answer would mail the organizer twice).
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/events/"),
+        200,
+        json!({"responseStatus": {"response": "notResponded"}}),
+    );
+    let err = respond(&client, &ev, "Decline", true, "")
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("may not have been sent"),
+        "{err:#}"
+    );
+    // Follow can't be told from a tentative answer there: the error, no
+    // reading.
+    let reads = server.requests_to(&format!("{GRAPH}/me/events/")).len();
+    assert!(respond(&client, &ev, "Follow", true, "").await.is_err());
+    assert_eq!(
+        server.requests_to(&format!("{GRAPH}/me/events/")).len(),
+        reads
+    );
+    assert_eq!(
+        server
+            .requests_to(&format!("{MT}/v2.0/me/calendars/events/"))
+            .len(),
+        4
+    );
+    assert!(
+        server
+            .requests_to(&format!("{OWA}RespondToCalendarEvent"))
+            .is_empty()
+    );
+}
+
+#[tokio::test]
 async fn answers_and_proposals_through_outlook() {
     let server = MockServer::start();
     let client = web(&server);
@@ -2812,6 +2962,85 @@ async fn an_events_people_are_read_for_the_harness_check() {
     let r = one(&server, "GET", &format!("{GRAPH}/me/events/AAMkOrg"));
     assert!(r.url.contains("$select=organizer,attendees"), "{}", r.url);
     assert_eq!(r.header("prefer"), Some("IdType=\"ImmutableId\""));
+}
+
+#[tokio::test]
+async fn an_event_named_by_its_schedule_results_rest_id_is_read_under_its_immutable_id() {
+    // (TASK-0869: the middle tier's create answers with the event's REST id,
+    // 152 characters with its padding, which Graph won't read under
+    // IdType="ImmutableId": 400 ErrorInvalidIdMalformed. The harness check
+    // read the people of a meeting OST had just made from that id, failed,
+    // and refused the cancel. Now it translates the id and reads again.)
+    let rest = format!("AAMkAGI2NGVh{}AAA=", "Q".repeat(136));
+    assert_eq!(rest.len(), 152);
+    let immutable = "AAkALgAAAAAAHYQDEapmEc2byACqAC-EWg0AOdy1kHPzrkmQ8-8_8yvJmwAAAA";
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let attendees = json!([{ "emailAddress": { "address": "ost-test5@scnetsolutions.com" } }]);
+    let a = attendees.clone();
+    server.on("GET", &format!("{GRAPH}/me/events/{rest}"), |_| {
+        Reply::json(
+            400,
+            json!({ "error": { "code": "ErrorInvalidIdMalformed", "message": "Id is malformed." } }),
+        )
+    });
+    let (r2, i2) = (rest.clone(), immutable.to_string());
+    server.on(
+        "POST",
+        &format!("{GRAPH}/me/translateExchangeIds"),
+        move |_| {
+            Reply::json(
+                200,
+                json!({ "value": [{ "sourceId": r2.clone(), "targetId": i2.clone() }] }),
+            )
+        },
+    );
+    server.on("GET", &format!("{GRAPH}/me/events/{immutable}"), move |_| {
+        Reply::json(200, json!({ "organizer": { "emailAddress": { "address": "ost-test3@scnetsolutions.com" } }, "attendees": a.clone() }))
+    });
+    let people = event_people(&client, &rest).await.unwrap();
+    assert_eq!(people["attendees"], attendees);
+    let t = one(&server, "POST", &format!("{GRAPH}/me/translateExchangeIds"));
+    let body: Value = serde_json::from_str(&t.text()).unwrap();
+    assert_eq!(
+        body,
+        json!({ "inputIds": [rest], "sourceIdType": "restId", "targetIdType": "restImmutableEntryId" })
+    );
+    // The people read so are the check's: a test account's meeting goes
+    // ahead; one with someone else on it is still refused.
+    assert!(crate::api::harness_guard::decide("x", &Value::Null, Ok(&people)).is_ok());
+    let real = json!({ "attendees": [{ "emailAddress": { "address": "someone@example.com" } }] });
+    assert!(crate::api::harness_guard::decide("x", &Value::Null, Ok(&real)).is_err());
+}
+
+#[tokio::test]
+async fn an_event_id_that_cant_be_translated_still_refuses() {
+    // (Fail closed: a 400 whose id doesn't translate is an error, which the
+    // harness check turns into a refusal.)
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.on("GET", &format!("{GRAPH}/me/events/AAMkBad"), |_| {
+        Reply::json(
+            400,
+            json!({ "error": { "code": "ErrorInvalidIdMalformed" } }),
+        )
+    });
+    server.on("POST", &format!("{GRAPH}/me/translateExchangeIds"), |_| {
+        Reply::json(200, json!({ "value": [{ "sourceId": "AAMkBad", "errorDetails": { "code": "ErrorInvalidIdMalformed" } }] }))
+    });
+    let e = event_people(&client, "AAMkBad").await.unwrap_err();
+    assert!(format!("{e:#}").contains("No id for the event"), "{e:#}");
+    // Another failure (403) isn't retried under another id.
+    server.on("GET", &format!("{GRAPH}/me/events/AAMkNo"), |_| {
+        Reply::json(403, json!({ "error": { "code": "ErrorAccessDenied" } }))
+    });
+    assert!(event_people(&client, "AAMkNo").await.is_err());
+    assert_eq!(
+        server
+            .requests_to(&format!("{GRAPH}/me/translateExchangeIds"))
+            .len(),
+        1
+    );
 }
 
 #[tokio::test]

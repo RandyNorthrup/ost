@@ -3597,6 +3597,9 @@ Item {
     }
     Popup {
         id: details
+        // (No meeting's people: a calendar event as Teams shows it; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         onAboutToShow: detailsInside.active = true
         property var ev: ({})
         property bool confirming: false
@@ -4014,6 +4017,9 @@ Item {
     // (brand) and Discard, 12 apart at the right, 32.67 above the edge.
     Popup {
         id: cancelDialog
+        // (No meeting's people: a cancellation message; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         parent: Overlay.overlay
         modal: true; dim: true; focus: true
         x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
@@ -4285,6 +4291,9 @@ Item {
                 readonly property alias pop: oofDialog
                 Popup {
                     id: oofDialog
+                    // (No meeting's people: your out-of-office; what is typed in it stays when a
+                    // meeting's masking tightens. TASK-0642.)
+                    property bool keepOnMasking: true
                     property date from: new Date()
                     property date to: new Date()
                     property string zone: "UTC"
@@ -5300,6 +5309,9 @@ Item {
     // field 232 x 32 with a 0.67 #8A8A8A edge, Save and Cancel 32 tall) ──
     Popup {
         id: saveViewDialog
+        // (No meeting's people: a view's name; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         onAboutToShow: saveViewInside.active = true
         property var existing: null
         property int charm: 0

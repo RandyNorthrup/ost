@@ -468,6 +468,9 @@ Item {
     // #F5F5F5, rounded 4); Cancel and Insert (96 x 31.3).
     Popup {
         id: link
+        // (No meeting's people: a link; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         parent: Overlay.overlay
         width: 303.3; height: 262.7; padding: 0
         modal: false; focus: true

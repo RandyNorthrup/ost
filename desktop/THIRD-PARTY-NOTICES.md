@@ -10833,10 +10833,10 @@ Copyright (c) 2010 passive.ly LLC
 
 ## Machine-learning model
 
-OST desktop has PP-HumanSeg (`human_segmentation_pphumanseg_2023mar.onnx`,
-the person segmentation for video background effects) compiled in:
-by the PaddlePaddle Authors (PaddleSeg), as packaged in OpenCV Zoo
-(https://github.com/opencv/opencv_zoo/tree/main/models/human_segmentation_pphumanseg),
+OST desktop has MediaPipe Selfie Segmentation, landscape
+(`selfie_segmentation_landscape.onnx`, the person segmentation for video
+background effects) compiled in: by Google (MediaPipe), as exported to
+ONNX in https://huggingface.co/onnx-community/mediapipe_selfie_segmentation_landscape,
 under the Apache License 2.0 (its text is with the crates above, under
 Apache-2.0). The voice isolation and sign language detection models are
 not shipped: OST downloads them on first use (vfx/NOTICE.md).

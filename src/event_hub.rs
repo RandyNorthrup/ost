@@ -256,6 +256,28 @@ impl ChatPush {
             .collect()
     }
 
+    /// The suggested replies each conversation update in the push carries
+    /// (`properties.quickReplyAugmentation`, the JSON text Cortana writes a
+    /// few seconds after a message lands): Teams shows them from the push
+    /// and reads nothing (TASK-0879).
+    pub fn suggested_replies(&self) -> Vec<(String, String)> {
+        self.events
+            .iter()
+            .filter(|ev| {
+                ev.get("resourceType")
+                    .and_then(Value::as_str)
+                    .is_some_and(|t| t.eq_ignore_ascii_case("ConversationUpdate"))
+            })
+            .filter_map(|ev| {
+                let id = event_conversation_id(ev)?;
+                let p = ev
+                    .pointer("/resource/properties/quickReplyAugmentation")
+                    .and_then(Value::as_str)?;
+                Some((id, p.to_string()))
+            })
+            .collect()
+    }
+
     /// The read horizon each conversation update in the push carries
     /// (`properties.consumptionhorizon`, "{id};{time};{clientMessageId}"),
     /// for telling a client's own read's echo from another client's change
@@ -1520,6 +1542,22 @@ mod tests {
         let channel =
             msg("MessageUpdate", "109", "").replace("19:o_p@unq.gbl.spaces", "19:c@thread.tacv2");
         assert!(ChatPush::parse(&channel).chat_events().is_empty());
+    }
+
+    /// TASK-0879: the suggested replies a conversation update carries.
+    #[test]
+    fn a_conversation_update_carries_its_suggested_replies() {
+        let set = r#"{"suggestedActivities":[{"id":"1","replyToId":"1797520000001","suggestedActions":{"actions":[{"type":"imBack","title":"Yes","value":"Yes","channelData":{"type":"reply","targetMessageId":"1797520000001"}}]}}]}"#;
+        let push = serde_json::json!({"resourceType": "ConversationUpdate",
+            "resource": {"id": "19:o_p@unq.gbl.spaces", "properties": {"quickReplyAugmentation": set}}})
+        .to_string();
+        assert_eq!(
+            ChatPush::parse(&push).suggested_replies(),
+            [("19:o_p@unq.gbl.spaces".to_string(), set.to_string())]
+        );
+        // A read horizon's echo carries none.
+        let echo = r#"{"resourceType":"ConversationUpdate","resource":{"id":"19:o_p@unq.gbl.spaces","properties":{"consumptionhorizon":"1;2;3"}}}"#;
+        assert!(ChatPush::parse(echo).suggested_replies().is_empty());
     }
 
     /// TASK-0849: what a push changed of each conversation, for whether a
