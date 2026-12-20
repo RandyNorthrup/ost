@@ -4741,3 +4741,41 @@ fn a_name_with_its_letters_spaced_out_is_masked() {
     assert!(spaced_letters("A.n.n") && !spaced_letters("A.n") && !spaced_letters("An.n.n"));
     forget();
 }
+
+/// TASK-0903, Codex: an accented letter (a letter and the mark drawn on
+/// it) spaced out with the others is closed up too; an uppercase look-alike
+/// is read as written ("Ν", a Greek capital, is an "N", though its lower
+/// case looks like a "v"); and a name run together is found only where
+/// separators were closed up within it, not in a word written that way
+/// elsewhere in the message.
+#[test]
+fn spaced_accents_uppercase_look_alikes_and_only_closed_up_runs() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let mut r = roster("attendee");
+    r[1]["name"] = json!("R\u{e9}my Lee");
+    r[2]["name"] = json!("Nick Moss");
+    r[2]["unmasked_name"] = serde_json::Value::Null;
+    set(mask_of(true, &r, ME, THREAD, "Attendee", "Attendee (%1)"));
+    for (text, masked) in [
+        ("Hi R.\u{e9}.m.y L.e.e!", "Hi Attendee!"),
+        ("Hi R \u{e9} m y L e e!", "Hi Attendee!"),
+        ("Hi R.e\u{301}.m.y L.e.e!", "Hi Attendee!"),
+        ("Hi \u{39d}ick Moss", "Hi Attendee"),
+        ("Hi Nick \u{41c}oss", "Hi Attendee"),
+    ] {
+        let mut v = json!([{ "sender_mri": PRESENTER, "text": text }]);
+        current().scrub(&mut v, false);
+        assert_eq!(v[0]["text"], masked, "{text}");
+    }
+    forget();
+    set(mask(true, "attendee"));
+    for kept in ["U.S.A. Annlee", "Annlee", "A.B.C and Annlee there"] {
+        let mut v = json!([{ "sender_mri": PRESENTER, "text": kept }]);
+        current().scrub(&mut v, false);
+        assert_eq!(v[0]["text"], kept, "{kept}");
+    }
+    assert_eq!(looks_cased("\u{39d}ick"), "nick");
+    assert!(looks_alike("Nick", "\u{39d}ick") && looks_alike("Ivan", "\u{406}van"));
+    forget();
+}
