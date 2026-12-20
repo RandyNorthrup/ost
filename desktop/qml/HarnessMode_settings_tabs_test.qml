@@ -69,7 +69,15 @@ QtObject {
             } else if (step - 3 < plan.length) {
                 const p = plan[step - 3]
                 // (each key's result is read the step after it)
-                if (step > 3) { const q = plan[step - 4], s = st.tabsStateForTest(); check(q[0] + " leaves " + (q[1] || "the page") + " focused, " + q[2] + " open", s.focused === q[1] && s.page === q[2] && s.inPage === q[3] && (!q[3] || s.inView), s) }
+                if (step > 3) {
+                    const q = plan[step - 4], s = st.tabsStateForTest()
+                    check(q[0] + " leaves " + (q[1] || "the page") + " focused, " + q[2] + " open", s.focused === q[1] && s.page === q[2] && s.inPage === q[3] && (!q[3] || s.inView), s)
+                    // (the scroll's precondition for the Tab that follows:
+                    // the open page's first control out of view, so that
+                    // finding it in view after the Tab means it was scrolled
+                    // there)
+                    if (q[0] === "scrolldown") { const fc = st.firstControlForTest(); check("scrolled: the page's first control is out of view", fc.contentY > 0 && !fc.inView, fc) }
+                }
                 if (p[0] === "refocus") st.focusOpenTabForTest(); else if (p[0] === "scrolldown") st.scrollForTest(); else tc.keyClick(p[0])
             } else if (step - 3 === plan.length) {
                 const q = plan[plan.length - 1], s = st.tabsStateForTest()

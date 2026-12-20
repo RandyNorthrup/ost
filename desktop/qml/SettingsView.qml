@@ -6593,6 +6593,15 @@ Rectangle {
         if (it) it.forceActiveFocus(Qt.TabFocusReason)
         return !!it
     }
+    /// The open page's first control (what the pages list's Tab, Enter and
+    /// Space focus) and the page's scroll: whether that control is in view.
+    function firstControlForTest() {
+        const f = root.firstFocusable(pageCol)
+        const y = f ? f.mapToItem(content.contentItem, 0, 0).y : 0
+        return { name: f ? String(f.Accessible.name || f.accessibleName || f.label || f.text || f) : "", y: Math.round(y), height: f ? Math.round(f.height) : 0,
+            contentY: Math.round(content.contentY), view: Math.round(content.height), max: Math.round(Math.max(0, content.contentHeight - content.height)),
+            inView: !!f && y >= content.contentY && y + f.height <= content.contentY + content.height }
+    }
     /// The focused page's label ("" when the focus isn't on a page), the
     /// open page, and whether the focused page shows its ring.
     function tabsStateForTest() {
