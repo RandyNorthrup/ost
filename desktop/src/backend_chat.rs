@@ -6675,6 +6675,12 @@ impl qobject::ChatBackend {
     pub fn select_chat(mut self: Pin<&mut Self>, chat_id: &QString, chat_name: &QString) {
         use crate::open_timing::{Watch, mark};
         crate::open_timing::open_started();
+        // (Listed from now on in this sign-in even if nothing's been said in
+        // it, as Teams lists a chat it fetched: TASK-0890.)
+        api::note_chat_opened(&chat_id.to_string());
+        if chat_logic::list_opened_chat(&mut self.as_mut().rust_mut().chats, &chat_id.to_string()) {
+            self.as_mut().publish_chats();
+        }
         // Its messages start loading first: the views' own work for the
         // switch (hundreds of ms) then overlaps the requests (TASK-0457).
         read_at_open().lock().unwrap().remove(&chat_id.to_string());
@@ -10198,6 +10204,8 @@ impl qobject::ChatBackend {
                 match result {
                     Ok(id) => {
                         tracing::info!("group chat created");
+                        // (Listed though nothing's been sent in it yet.)
+                        api::note_chat_opened(&id);
                         let name = if topic.trim().is_empty() {
                             tr("New group chat")
                         } else {

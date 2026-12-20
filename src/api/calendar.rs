@@ -2646,6 +2646,38 @@ pub async fn propose_new_time(
     }
 }
 
+/// The words [`respond`] takes (`response`): what the app's RSVP menus
+/// and the harness's meeting check send must be one of these.
+pub const RSVP_RESPONSES: [&str; 4] = ["Accept", "Tentative", "Decline", "Follow"];
+
+/// An RSVP word ([`RSVP_RESPONSES`]) as Outlook's response and Teams'
+/// attendance: Follow is Tentative with attendance 3.
+fn rsvp_word(response: &str) -> Result<(&str, u8)> {
+    Ok(match response {
+        "Accept" | "Tentative" | "Decline" => (response, 0),
+        "Follow" => ("Tentative", 3),
+        other => bail!("Not a response: {other}"),
+    })
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod rsvp_word_tests {
+    // Every word respond is documented to take is taken, and a lowercase
+    // one isn't (the meeting check sent "decline" and was refused,
+    // TASK-0890's live run, 2026-12-19).
+    #[test]
+    fn respond_takes_exactly_its_rsvp_words() {
+        for w in super::RSVP_RESPONSES {
+            assert!(super::rsvp_word(w).is_ok(), "{w}");
+        }
+        for w in ["decline", "accept", "tentative", "Declined", ""] {
+            assert!(super::rsvp_word(w).is_err(), "{w}");
+        }
+        assert_eq!(super::rsvp_word("Follow").unwrap(), ("Tentative", 3));
+    }
+}
+
 async fn respond_with_time(
     client: &TeamsClient,
     ev: &RsvpTarget,
@@ -2654,11 +2686,7 @@ async fn respond_with_time(
     note: &str,
     proposed: Option<(jiff::ZonedDateTime, jiff::ZonedDateTime)>,
 ) -> Result<()> {
-    let (owa_response, attendance) = match response {
-        "Accept" | "Tentative" | "Decline" => (response, 0),
-        "Follow" => ("Tentative", 3),
-        other => bail!("Not a response: {other}"),
-    };
+    let (owa_response, attendance) = rsvp_word(response)?;
     // (A personal account answers as Teams for personal use does, through
     // its middle tier; it has no Outlook on the web session.)
     if client.is_personal() {

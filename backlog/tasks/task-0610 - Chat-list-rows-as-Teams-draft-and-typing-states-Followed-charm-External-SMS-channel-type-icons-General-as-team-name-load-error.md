@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-15T04:55:00Z'
+updated_date: '2026-12-19T07:50:00Z'
 labels:
   - parity
   - desktop
@@ -94,4 +94,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
   - The shared icon matches in all three themes: Light #616161 (2026-12-14), Dark #ADADAD in both apps, High contrast #FFFFFF in both.
   - Teams 26334 doesn't list an archived channel in the left rail. 'OST archived fixture' was shown for OST Test 2 and Teams was restarted, and it still listed only General and the shared fixture under OST Test Team. OST lists the archived channel with its Archive icon. The row code in Teams' bundles has an archive icon, but no live row shows one, so the archive icon can't be compared. That OST lists archived channels at all is the gap, filed as its own task.
 Built so far: shared and private channels carry Teams' icon after the name, with the measured gaps (2 after the name, New 10 after the icon, the small New badge), matched in Light, Dark and High contrast. Archived channels get the Archive icon from Teams' bundles, which can't be compared live because Teams 26334 doesn't list archived channels (new task).
+
+- Correction (2026-12-19): the harness's --chat-meeting-check=decline phase sent the RSVP word "decline", which api::calendar::respond has refused since before the phase was written (it takes "Accept", "Tentative", "Decline" or "Follow"; "Not a response: decline"). So a live decline from it would have failed even if the meeting chat had reached the list. No pass was recorded from it: the 2026-12-10 run above couldn't observe the decline, and AC #8 stays open. The phase now sends "Decline", and a desktop test holds every RSVP word the QML sends to respond's list (#767). Also, the declined rule as described above and in #369 (hidden unless shown again after its last activity, the RSVP read from the chat's own meetingInfo property) isn't Teams' condition: Teams 26334 hides a declined meeting's chat until its lastMeetingUnhideTime is later than its history-hidden time, and takes the RSVP from the CSA sync (userMeetingInfo), which the chat list's properties don't carry. #767 corrects OST's rule.
 <!-- SECTION:NOTES:END -->

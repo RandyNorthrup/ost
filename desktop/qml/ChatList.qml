@@ -1059,7 +1059,9 @@ Rectangle {
         // Teams leaves out lobby and breakout room chats, chats you left,
         // empty one-on-ones and chats you hid, unless open (api::chat's
         // unlisted); chats nothing has been said in are listed.
-        if ((c.unlisted || c.hidden) && c.id !== root.currentId) return false
+        // (nor, as Teams' list check, a chat with no last message until one
+        // comes or you open it: noLastMessage, TASK-0890)
+        if ((c.unlisted || c.hidden || c.noLastMessage) && c.id !== root.currentId) return false
         if (root.personal && c.request && !c.requestListed) return false
         if (category === "channels" || category === "communities") return false
         if (category === "chats" && isMeeting(c)) return false

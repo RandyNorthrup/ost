@@ -7617,6 +7617,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "bot": c.bot,
                 "empty": c.empty,
                 "unlisted": c.unlisted,
+                "noLastMessage": c.no_last_message,
                 "hidden": c.hidden,
                 "isCreator": c.is_creator,
                 // The org's retention horizon (ms, 0 for none): Teams'
