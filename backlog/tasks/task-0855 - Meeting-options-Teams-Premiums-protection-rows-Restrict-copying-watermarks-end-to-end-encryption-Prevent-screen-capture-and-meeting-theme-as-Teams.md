@@ -8,7 +8,7 @@ status: In Progress
 assignee:
   - '@meetx'
 created_date: '2026-12-17T02:22:00Z'
-updated_date: '2026-12-20T22:01:00Z'
+updated_date: '2026-12-20T23:59:00Z'
 labels:
   - meetings
   - parity
@@ -72,4 +72,10 @@ OST's Meeting options dialog (TASK-0107) draws a fixed list of 30 rows. With Tea
   - Production tools: Who has control of production tools, Enable Green room, Meeting Theme (with its description), Applied meeting theme (dropdown).
   - Meeting access also has "Reject anyone who can't bypass the lobby" (DisableLobby) after Show meeting info on join screen.
   - OST's same steps showed the same rows, alerts and locks. It differed in the Pattern (radios), the slider (full width, no box), the alert's size, and the labels' weight (600). All are fixed after s45, and DisableLobby is added.
+
+- s47, 2026-12-20 23:40-23:46 UTC, live, OST only (#808's head 11853e1f7 harness, testpc1's WSL):
+  - Setup: ost-test2 (meetx2, signed in by the run and signed out after) scheduled a test-only meeting and opened its calendar Meeting options.
+  - Grabs: Meeting access (DisableLobby), Advanced protection, the shared-content watermark turned on (alert, the two pattern cards, the 129 px slider with "30%" in its box), E2EE turned on (its alert; lockedBy MeetingEndToEndEncryption on Detect sensitive content, Interpretation, CART, AutoRecordAndTranscribeMode and RecorderOption), and Production tools. Side by side with s45's Teams shots, the rows, labels (bold), alerts (450 x 64, radius 8) and controls match.
+  - The dialog was closed with its changes dropped and no Apply. The options read again matched the baseline ("none" changed, 0 set-options calls). The meeting was cancelled on the first try; its chat wasn't listed. Log: 0 binding loops.
+  - Not done live by design: an Apply. Saving goes through the existing setEventOptions path, and the new types' POST shapes (RadioGroup, Range) are covered by the post_body test.
 <!-- SECTION:NOTES:END -->
