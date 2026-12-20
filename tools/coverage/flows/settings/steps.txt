@@ -4,7 +4,8 @@
 timeout 90
 expect 5 settingsBackend.readReceipts == false
 rc js settingsBackend.loadReadReceipts()
-expect 30 settingsBackend.readReceipts == true
+# (Red drill only, TASK-0926: a check broken on purpose; never merged.)
+expect 30 settingsBackend.readReceipts == "red drill"
 rc js settingsBackend.changeReadReceipts(false)
 expect 10 settingsBackend.readReceipts == false
 request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties
