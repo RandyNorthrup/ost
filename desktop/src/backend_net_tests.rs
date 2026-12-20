@@ -1317,6 +1317,7 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     let count = |p: &str| server.requests_to(p).len();
     let pages = || count(&format!("{conv}/messages"));
     let horizons = || count(&format!("{thread}/consumptionhorizons"));
+    // (The thread: its pins, and its members for the read receipts.)
     let others = || {
         count(&format!("{conv}?"))
             + count(&format!("{conv}/rcmetadata"))
@@ -1336,7 +1337,7 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     load_messages(chat.into(), false, false, newest.clone())
         .await
         .unwrap();
-    assert_eq!((pages(), horizons(), others()), (1, 1, 3));
+    assert_eq!((pages(), horizons(), others()), (1, 1, 4));
     let kept_on_disk = || {
         crate::timeline_cache::load_open(chat, &format!("8:orgid:{ME_OID}"))
             .is_some_and(|(_, open)| open.is_some())
@@ -1355,30 +1356,30 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
         .await
         .unwrap()
         .0;
-    assert_eq!((pages(), horizons(), others()), (1, 2, 3));
+    assert_eq!((pages(), horizons(), others()), (1, 2, 4));
     assert!(json.contains("m1797800000101"), "{json}");
     // Again in this run (its own copy): the same.
     load_messages(chat.into(), false, false, newest.clone())
         .await
         .unwrap();
-    assert_eq!((pages(), horizons(), others()), (1, 3, 3));
+    assert_eq!((pages(), horizons(), others()), (1, 3, 4));
 
     // A newer message while it wasn't open (the row's newest is another):
     // read in full.
     load_messages(chat.into(), false, false, Some("1797800000102".into()))
         .await
         .unwrap();
-    assert_eq!((pages(), others()), (2, 6));
+    assert_eq!((pages(), others()), (2, 8));
     // A push named it: read in full, and current again after that read.
     note_chats_pushed(&[chat.to_string()]);
     load_messages(chat.into(), false, false, newest.clone())
         .await
         .unwrap();
-    assert_eq!((pages(), others()), (3, 9));
+    assert_eq!((pages(), others()), (3, 12));
     load_messages(chat.into(), false, false, newest.clone())
         .await
         .unwrap();
-    assert_eq!((pages(), others()), (3, 9));
+    assert_eq!((pages(), others()), (3, 12));
     // Pushes lost: read in full until the chat list is read again.
     note_pushes_lost();
     load_messages(chat.into(), false, false, newest.clone())

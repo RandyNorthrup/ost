@@ -6308,6 +6308,27 @@ pub async fn mark_read(
 /// publishes horizons for members who have read receipts on, so a member
 /// without one means "not shared": `None`, as Teams has it.
 pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Option<SeenRule>> {
+    peer_read_horizon_among(client, chat_id, None).await
+}
+
+/// The chat's members as its read horizons were last read with (an open
+/// from a kept copy takes them from there: TASK-0917).
+pub fn kept_members(chat_id: &str) -> Option<Vec<String>> {
+    kept_horizons()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(chat_id)
+        .map(|(_, _, m)| m.clone())
+}
+
+/// [`peer_read_horizon`] with the chat's members known (`members`: a kept
+/// copy's), so its thread isn't read for them (TASK-0917: Teams' open reads
+/// the read horizons alone).
+pub async fn peer_read_horizon_among(
+    client: &TeamsClient,
+    chat_id: &str,
+    members: Option<Vec<String>>,
+) -> Result<Option<SeenRule>> {
     use super::missing::{What, asked, found_missing, known_missing};
     // (Refused once, "You don't have access to this": no read receipts in
     // this chat, and not asked again until a push names it; TASK-0916.)
@@ -6331,7 +6352,10 @@ pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Op
     };
     let text = resp.text().await.context("Consumption horizons reply")?;
     let me = client.self_mri().unwrap_or_default();
-    let members = chat_member_ids(client, chat_id).await?;
+    let members = match members.filter(|m| !m.is_empty()) {
+        Some(m) => m,
+        None => chat_member_ids(client, chat_id).await?,
+    };
     rosters()
         .lock()
         .unwrap()

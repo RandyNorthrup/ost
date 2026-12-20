@@ -11142,6 +11142,9 @@ struct KeptOpen {
     pinned: Vec<String>,
     older: Option<String>,
     rc_pushes: u64,
+    /// Its members as its read horizons were last read with.
+    #[serde(default)]
+    members: Vec<String>,
 }
 
 /// Pushes the open's kept copy can't follow (TASK-0917): which chats a push
@@ -11273,6 +11276,7 @@ fn kept_open(
                 pinned: x.pinned,
                 older,
                 rc_pushes,
+                members: api::messages::kept_members(chat_id).unwrap_or_default(),
             }
         }
     };
@@ -11381,7 +11385,13 @@ async fn load_messages(
             tracing::info!(chat = %chat_id, "opened from what was kept");
             let horizon = timed(
                 "req: peer read horizon",
-                retry_throttled(|| api::messages::peer_read_horizon(&client, &chat_id)),
+                retry_throttled(|| {
+                    api::messages::peer_read_horizon_among(
+                        &client,
+                        &chat_id,
+                        Some(k.members.clone()),
+                    )
+                }),
             )
             .await;
             let rc = if k.rc_pushes == rc_asked {
@@ -11639,6 +11649,7 @@ async fn load_messages(
                 pinned: x.pinned,
                 older,
                 rc_pushes: rc_asked,
+                members: api::messages::kept_members(&chat_id).unwrap_or_default(),
             })
             .ok()
         })
