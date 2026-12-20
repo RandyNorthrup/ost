@@ -780,8 +780,30 @@ pub struct ReofferAnswer {
     pub ack: Option<String>,
 }
 
+/// The other side refused our re-offer (its `call/rejection/` reply).
+#[derive(Debug)]
+pub struct ReofferRefused {
+    why: String,
+    /// For glare: its own renegotiation was in progress.
+    pub glare: bool,
+}
+
+impl std::fmt::Display for ReofferRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "The other side {}", self.why)
+    }
+}
+
+impl std::error::Error for ReofferRefused {}
+
+/// Whether `e` is the other side refusing our re-offer for glare.
+pub fn is_glare(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<ReofferRefused>().is_some_and(|r| r.glare)
+}
+
 /// The other side's reply to our re-offer: `Some(Ok(answer))`, or
-/// `Some(Err(..))` when it refused; `None` for other events.
+/// `Some(Err(..))` when it refused ([`ReofferRefused`]); `None` for other
+/// events.
 pub fn reoffer_reply(json: &str) -> Option<Result<ReofferAnswer>> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
     let path = v.get("callAgentPath")?.as_str()?;
@@ -812,7 +834,18 @@ pub fn reoffer_reply(json: &str) -> Option<Result<ReofferAnswer>> {
             let s = body.to_string();
             format!("refused: {}", crate::text::truncate_utf8(&s, 300))
         });
-        Some(Err(anyhow::anyhow!("The other side {why}")))
+        // Glare: refused because its own renegotiation is in progress
+        // (Teams' GLARE_ERROR 491, MEDIA_GLARE_ERROR 3118,
+        // "NegotiationIsInProgress"); ours goes again once theirs is done.
+        let glare = ["/mediaRejection", "/rejection", "/mediaNegotiationFailure"]
+            .iter()
+            .filter_map(|p| body.pointer(p))
+            .any(|r| {
+                r.get("code").and_then(|c| c.as_u64()) == Some(491)
+                    || r.get("subCode").and_then(|c| c.as_u64()) == Some(3118)
+                    || r.get("phrase").and_then(|c| c.as_str()) == Some("NegotiationIsInProgress")
+            });
+        Some(Err(anyhow::Error::new(ReofferRefused { why, glare })))
     } else {
         None
     }
@@ -2367,11 +2400,40 @@ impl ActiveCall {
         })
     }
 
-    /// The other side refused our re-offer.
-    pub fn cancel_reoffer(&self) {
+    /// The other side refused our re-offer (or it wasn't sent): what it
+    /// was for.
+    pub fn cancel_reoffer(&self) -> Option<super::webrtc_audio::Reoffer> {
+        self.webrtc.as_ref().and_then(|w| w.cancel_reoffer())
+    }
+
+    /// Our re-offer waiting for its answer: its token and what it changes.
+    pub fn pending_reoffer(&self) -> Option<(u64, super::webrtc_audio::Reoffer)> {
+        self.webrtc.as_ref().and_then(|w| w.pending_reoffer())
+    }
+
+    /// No answer came to our re-offer `token` in time: dropped as
+    /// refused (what it was for), unless answered or replaced meanwhile.
+    pub fn expire_reoffer(&self, token: u64) -> Option<super::webrtc_audio::Reoffer> {
+        self.webrtc.as_ref().and_then(|w| w.expire_reoffer(token))
+    }
+
+    /// The other side refused our re-offer for glare: it goes again once
+    /// theirs is answered.
+    pub fn note_glare(&self, change: super::webrtc_audio::Reoffer) {
         if let Some(w) = self.webrtc.as_ref() {
-            w.cancel_reoffer();
+            w.note_glare(change);
         }
+    }
+
+    /// Whether a re-offer of ours dropped by glare waits to go again.
+    pub fn glare_waiting(&self) -> bool {
+        self.webrtc.as_ref().is_some_and(|w| w.glare_waiting())
+    }
+
+    /// Our re-offer dropped by glare: `(change, true)` to send it again now,
+    /// `(change, false)` once given up.
+    pub fn take_glare_resend(&self) -> Option<(super::webrtc_audio::Reoffer, bool)> {
+        self.webrtc.as_ref().and_then(|w| w.take_glare_resend())
     }
 
     /// Start sending a screen capture.
@@ -4048,8 +4110,27 @@ mod tests {
                 .to_string()
                 .contains("declined")
         );
+        // A plain refusal isn't glare (TASK-0906).
+        assert!(!is_glare(&reoffer_reply(no).unwrap().unwrap_err()));
+        // Teams refusing it while its own renegotiation is in progress
+        // (its mediaNegotiationFailure: GLARE_ERROR 491, MEDIA_GLARE_ERROR
+        // 3118, "NegotiationIsInProgress") is, by any of the three.
+        for failure in [
+            r#"{"code":491,"subCode":3118,"phrase":"NegotiationIsInProgress"}"#,
+            r#"{"code":491}"#,
+            r#"{"subCode":3118}"#,
+            r#"{"phrase":"NegotiationIsInProgress"}"#,
+        ] {
+            let glare = format!(
+                r#"{{"callAgentPath":"call/rejection/","body":{{"mediaNegotiationFailure":{failure}}}}}"#
+            );
+            let e = reoffer_reply(&glare).unwrap().unwrap_err();
+            assert!(is_glare(&e), "{failure}");
+            assert!(e.to_string().starts_with("The other side"), "{e}");
+        }
         let empty = r#"{"callAgentPath":"call/mediaAnswer/","body":{}}"#;
         assert!(reoffer_reply(empty).unwrap().is_err());
+        assert!(!is_glare(&reoffer_reply(empty).unwrap().unwrap_err()));
         assert!(reoffer_reply(r#"{"callAgentPath":"call/end/","body":{}}"#).is_none());
         // A refusal with no phrase is quoted, cut at 300 bytes: an "é" across
         // byte 300 made String::truncate panic (TASK-0456).

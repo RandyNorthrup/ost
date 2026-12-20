@@ -5792,15 +5792,14 @@ Rectangle {
         target: chatBackend
         function onSmartRepliesReady(chatId, json) { if (chatId === root.chatId) root.smartReplies = JSON.parse(json) }
     }
-    // The service writes suggestions a moment after a message lands: ask on
-    // opening the chat and again shortly after someone else's message.
-    onNewestMessageChanged: if (newestMessage && !newestMessage.mine && !isChannel) { smartReplyRetry.count = 0; smartReplyRetry.restart() }
-    Timer {
-        id: smartReplyRetry
-        property int count: 0
-        interval: count === 0 ? 2500 : 5000
-        onTriggered: { chatBackend.loadSmartReplies(root.chatId); if (++count < 3 && !(root.smartReplies && root.newestMessage && root.smartReplies.target === root.newestMessage.id)) restart() }
-    }
+    // Suggested replies are read when the chat opens; after that they come
+    // only from the push (the conversation update Cortana's set brings,
+    // onSmartRepliesReady from on_pushed_suggested_replies). Teams 26304
+    // reads none during a burst of messages, edits and reactions
+    // (TASK-0879: in TASK-0849's 2026-12-17 21:38 UTC re-measure OST still
+    // read 21 times, 3 per new message from someone else, where Teams read
+    // none).
+
     // A suggestion chip (Teams' small Fluent button with the cardButton and
     // smartAction styles): 24 tall, radius 4, a 1 px BrandForeground1 edge,
     // 12/600 brand text, padding 0 14, 4 either side; a 20 px icon 4 before

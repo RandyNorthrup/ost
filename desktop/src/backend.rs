@@ -268,6 +268,10 @@ pub mod qobject {
         #[qproperty(bool, signed_in)]
         /// The machine is offline (NetworkManager): Teams' offline banner.
         #[qproperty(bool, network_offline)]
+        /// No tray icon could be shown (no StatusNotifierItem host): closing
+        /// the window then quits, as there'd be no way back or to Quit
+        /// (TASK-0839).
+        #[qproperty(bool, tray_missing)]
         #[qproperty(QString, user_name)]
         #[qproperty(QString, user_mail)]
         #[qproperty(QString, org_name)]
@@ -1665,6 +1669,7 @@ pub struct BackendRust {
     busy: bool,
     signed_in: bool,
     network_offline: bool,
+    tray_missing: bool,
     user_name: QString,
     user_mail: QString,
     org_name: QString,
@@ -2088,13 +2093,17 @@ impl MediaCall<'_> {
         auth: &Option<anyhow::Result<CallAuth>>,
         change: Reoffer,
     ) -> MediaOp<()> {
-        match self {
+        let op = match self {
             MediaCall::Answered(c) => MediaOp::Answered(match loaded_auth(auth) {
                 Ok(auth) => c.offer_media_op(auth, change),
                 Err(e) => Op::fail(e),
             }),
             MediaCall::Placed(c) => MediaOp::Placed(c.offer_media_op(change)),
+        };
+        if !op.is_failed() {
+            watch_reoffer(self);
         }
+        op
     }
 
     fn acknowledge_answer_request(
@@ -2137,8 +2146,28 @@ impl MediaCall<'_> {
         either!(self, c => c.take_reoffer_answer(answer))
     }
 
-    fn cancel_reoffer(&self) {
+    fn cancel_reoffer(&self) -> Option<Reoffer> {
         either!(self, c => c.cancel_reoffer())
+    }
+
+    fn pending_reoffer(&self) -> Option<(u64, Reoffer)> {
+        either!(self, c => c.pending_reoffer())
+    }
+
+    fn expire_reoffer(&self, token: u64) -> Option<Reoffer> {
+        either!(self, c => c.expire_reoffer(token))
+    }
+
+    fn note_glare(&self, change: Reoffer) {
+        either!(self, c => c.note_glare(change))
+    }
+
+    fn glare_waiting(&self) -> bool {
+        either!(self, c => c.glare_waiting())
+    }
+
+    fn take_glare_resend(&self) -> Option<(Reoffer, bool)> {
+        either!(self, c => c.take_glare_resend())
     }
 
     fn set_camera(&mut self, on: bool) -> anyhow::Result<()> {
@@ -2801,7 +2830,11 @@ async fn sync_unmixed_audio() {
                 return None;
             }
             tracing::info!(?change, "spatial audio: renegotiating the meeting's audio");
-            Some(call.offer_media_op(change))
+            let op = call.offer_media_op(change);
+            if !op.is_failed() {
+                watch_reoffer(&MediaCall::Placed(call));
+            }
+            Some(op)
         },
     )
     .await;
@@ -4532,6 +4565,32 @@ fn media_call_id(call: &MediaCall<'_>) -> Option<String> {
         MediaCall::Answered(c) => c.call_id(),
         MediaCall::Placed(c) => Some(c.call_id().to_string()),
     }
+}
+
+/// The call backend's Qt thread, kept from its call events, for what
+/// happens later on a timer (a re-offer left unanswered).
+static CALL_QT: std::sync::Mutex<Option<cxx_qt::CxxQtThread<calling::qobject::CallBackend>>> =
+    std::sync::Mutex::new(None);
+
+fn call_qt() -> Option<cxx_qt::CxxQtThread<calling::qobject::CallBackend>> {
+    CALL_QT.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The re-offer `call` just made waits for its answer
+/// ([`teams_cli::calling::webrtc_audio::REOFFER_ANSWER_TIMEOUT`], as Teams
+/// waits for its own): unanswered by then, it's dropped as refused and the
+/// window says so ([`calling::reoffer_timed_out`]), so the camera and Share
+/// work again (TASK-0906).
+fn watch_reoffer(call: &MediaCall<'_>) {
+    let (Some((token, _)), id) = (call.pending_reoffer(), media_call_id(call)) else {
+        return;
+    };
+    runtime().spawn(async move {
+        tokio::time::sleep(teams_cli::calling::webrtc_audio::REOFFER_ANSWER_TIMEOUT).await;
+        if let Some(qt) = call_qt() {
+            calling::reoffer_timed_out(&qt, id, token).await;
+        }
+    });
 }
 
 /// The call the window shows (as [`MediaCall::of`] picks it: answered,
@@ -7556,6 +7615,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "bot": c.bot,
                 "empty": c.empty,
                 "unlisted": c.unlisted,
+                "noLastMessage": c.no_last_message,
                 "hidden": c.hidden,
                 "isCreator": c.is_creator,
                 // The org's retention horizon (ms, 0 for none): Teams'
@@ -11579,6 +11639,7 @@ async fn answer_lost(refused_as_taken: bool) -> bool {
 }
 
 async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, json: &str) {
+    *CALL_QT.lock().unwrap_or_else(|e| e.into_inner()) = Some(qt.clone());
     // The event's callback tag, parsed once: which of our calls (the
     // consult, one we moved out of, the preheat, the kept or held main
     // meeting, the lobby return) it belongs to.
@@ -11765,6 +11826,12 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             let event = serde_json::from_str::<serde_json::Value>(json).ok();
             if let (Some((c, _, _)), Some(event)) = (slot.held_main.as_mut(), event.as_ref()) {
                 c.note_reduced_bots(event);
+                // Its capability updates (Allow reactions, attendee
+                // restrictions, the lock...): kept with it, so the way back
+                // shows the meeting as it allows things now (TASK-0897).
+                if c.apply_capability(event) {
+                    tracing::info!("the held main meeting's capability changed");
+                }
             }
             let recorders = event
                 .as_ref()
@@ -11788,6 +11855,20 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 let mut held = calling::held_main_compliance();
                 if let Some(v) = held_compliance_rejoins(&tag, &recorders, &reduced, &held) {
                     *held = v;
+                }
+            }
+            // Your own role changing while it's held (a demotion, a
+            // promotion): kept with it, so you come back as it has you now,
+            // and its masking with you (TASK-0904, Codex).
+            if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
+                let mine = held_main_roster_self(delta, &crate::backend::user_mri_any_thread());
+                if !mine.is_empty() {
+                    let _ = qt.queue(move |mut this| {
+                        teams_cli::calling::roster::apply(
+                            &mut this.as_mut().rust_mut().held_self,
+                            mine,
+                        );
+                    });
                 }
             }
             if let Some(rooms) = teams_cli::calling::breakout::all_rooms(json) {
@@ -13060,6 +13141,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             }
             Err(e) => tracing::warn!("re-offer not answered: {}", short_error(&e)),
         }
+        // Glare: a re-offer of ours that waited goes again now theirs is
+        // answered, as Teams does.
+        calling::resend_after_glare(qt).await;
         return;
     }
     // Our park's completion: its pickup code, and the call is over for us.
@@ -13593,8 +13677,32 @@ async fn members_with_presence(thread: &str) -> anyhow::Result<String> {
     Ok(serde_json::to_string(&list).unwrap_or_else(|_| "[]".into()))
 }
 
+/// Your role in a resumed meeting's people list (`people`), if it gives one.
+fn resumed_role(people: &[teams_cli::calling::roster::Participant], me: &str) -> Option<String> {
+    people
+        .iter()
+        .find(|p| !me.is_empty() && p.id.eq_ignore_ascii_case(me))
+        .map(|p| p.role.clone())
+        .filter(|r| !r.is_empty())
+}
+
+/// Your own entries in a held main meeting's roster update (`delta`): kept
+/// with it (held_self), so the role you come back with is its newest.
+fn held_main_roster_self(
+    delta: Vec<teams_cli::calling::roster::Participant>,
+    me: &str,
+) -> Vec<teams_cli::calling::roster::Participant> {
+    delta
+        .into_iter()
+        .filter(|p| !me.is_empty() && p.id.eq_ignore_ascii_case(me))
+        .collect()
+}
+
 /// A resumed meeting's people: who's in it now (its join-time roster is
-/// stale), then you as it knew you before the hold (your role).
+/// stale), then you as it knew you while it was held (your role: the one
+/// you left with, or a newer one it sent meanwhile, held_main_roster_self),
+/// unless the list itself gives your role (a newer one is never
+/// overwritten by the kept one; TASK-0904, Codex).
 async fn resume_roster(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     call: &outgoing::OutgoingCall,
@@ -13605,9 +13713,13 @@ async fn resume_roster(
     });
     tracing::info!(count = people.len(), "resumed roster");
     let _ = qt.queue(move |mut this| {
+        let me = core_user_mri();
+        let listed_role = resumed_role(&people, &me);
         this.as_mut().apply_roster(people);
         let mine = std::mem::take(&mut this.as_mut().rust_mut().held_self);
-        this.as_mut().apply_roster(mine);
+        if listed_role.is_none() {
+            this.as_mut().apply_roster(mine);
+        }
     });
 }
 
@@ -17799,28 +17911,47 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
 
-    // The sweep's time on a cache of 5,000 pictures (each a JPEG, its round
-    // PNG and its check): half old, the rest over a cap; under a second.
-    #[test]
-    fn photo_cache_sweeps_5000_pictures_in_under_a_second() {
-        let dir = sweep_dir("timing");
-        for n in 0..5000u32 {
-            let k = format!("user-{OID}-{n:08x}");
-            let age = if n % 2 == 0 { 40 * DAY } else { DAY };
+    /// The best of `runs` timings of `f` (the least disturbed by a busy
+    /// machine).
+    fn best_of(runs: usize, mut f: impl FnMut() -> std::time::Duration) -> std::time::Duration {
+        (0..runs).map(|_| f()).min().unwrap()
+    }
+
+    /// The sweep's time on a cache of `n` pictures (each a JPEG, its round
+    /// PNG and its check): half old, then the rest over a cap that keeps 30%.
+    fn sweep_time(n: u32) -> std::time::Duration {
+        let dir = sweep_dir(&format!("timing-{n}"));
+        for i in 0..n {
+            let k = format!("user-{OID}-{i:08x}");
+            let age = if i % 2 == 0 { 40 * DAY } else { DAY };
             put(&dir, &format!("{k}.jpg"), 200, age);
             put(&dir, &format!("{k}.round.png"), 400, age);
             put(&dir, &format!("{k}.checked"), 0, age);
         }
         let started = std::time::Instant::now();
-        let removed = sweep_photo_cache(&dir, 30 * DAY, 600 * 1500);
+        let removed = sweep_photo_cache(&dir, 30 * DAY, 600 * u64::from(n) * 3 / 10);
         let took = started.elapsed();
-        eprintln!(
-            "swept 5000 pictures ({} removed) in {took:?}",
-            removed.len()
+        assert_eq!(
+            removed.len() as u32,
+            n * 7 / 10,
+            "half old, then 20% over the cap"
         );
-        assert_eq!(removed.len(), 3500, "2500 old, then 1000 over the cap");
-        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+        took
+    }
+
+    // The sweep keeps up with a big cache: 5,000 pictures take no more than
+    // 15 times what 500 take (it reads, sorts and removes; a quadratic step
+    // would take about 100 times), and a few seconds at most even on a busy
+    // runner. (A one-second bound on 5,000 alone failed on a CI runner at
+    // 1.0128 s.)
+    #[test]
+    fn photo_cache_sweep_time_grows_with_the_cache_not_its_square() {
+        let small = best_of(3, || sweep_time(500));
+        let big = best_of(2, || sweep_time(5000));
+        eprintln!("swept 500 pictures in {small:?}, 5000 in {big:?}");
+        assert!(big <= small * 15, "5000: {big:?}, 500: {small:?}");
+        assert!(big < std::time::Duration::from_secs(5), "{big:?}");
     }
 
     // The Backend forgets the pictures the sweep removed (their avatars ask
@@ -17847,27 +17978,38 @@ mod tests {
         );
     }
 
-    // At the sweep test's scale (5,000 pictures in memory, 3,500 removed) the
-    // Backend's forgetting is a lookup each, not a scan (Codex on #766: the
-    // scan took about 6 s on the Qt thread).
-    #[test]
-    fn photo_cache_forgetting_5000_pictures_is_quick() {
-        let photos: HashMap<String, Option<String>> = (0..5000u32)
-            .map(|n| {
+    /// The Backend's forgetting time for `n` pictures in memory, 70% of
+    /// them swept.
+    fn forgetting_time(n: u32) -> std::time::Duration {
+        let photos: HashMap<String, Option<String>> = (0..n)
+            .map(|i| {
                 (
-                    format!("8:orgid:{n}\u{1f}Name {n}"),
-                    Some(format!("file:///c/photos/user-{OID}-{n:08x}.round.png#{n}")),
+                    format!("8:orgid:{i}\u{1f}Name {i}"),
+                    Some(format!("file:///c/photos/user-{OID}-{i:08x}.round.png#{i}")),
                 )
             })
             .collect();
-        let keys: Vec<String> = (0..3500u32)
-            .map(|n| format!("user-{OID}-{n:08x}"))
+        let keys: Vec<String> = (0..n * 7 / 10)
+            .map(|i| format!("user-{OID}-{i:08x}"))
             .collect();
         let started = std::time::Instant::now();
         let gone = swept_entries(&photos, &keys);
         let took = started.elapsed();
-        assert_eq!(gone.len(), 3500);
-        assert!(took < std::time::Duration::from_millis(200), "{took:?}");
+        assert_eq!(gone.len() as u32, n * 7 / 10);
+        took
+    }
+
+    // At the sweep test's scale the Backend's forgetting is a lookup each,
+    // not a scan (Codex on #766: the scan took about 6 s on the Qt thread):
+    // 5,000 pictures take no more than 15 times what 500 take, and well under
+    // a second.
+    #[test]
+    fn photo_cache_forgetting_time_grows_with_the_cache_not_its_square() {
+        let small = best_of(5, || forgetting_time(500));
+        let big = best_of(5, || forgetting_time(5000));
+        eprintln!("forgot 350 of 500 pictures in {small:?}, 3500 of 5000 in {big:?}");
+        assert!(big <= small * 15, "5000: {big:?}, 500: {small:?}");
+        assert!(big < std::time::Duration::from_secs(1), "{big:?}");
     }
 
     // A 304 for a picture whose file went (the sweep, while the conditional

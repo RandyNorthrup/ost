@@ -10,6 +10,7 @@ import "calendar_place.mjs" as CalPlace
 import "collab_pane.mjs" as CollabPane
 import "title_nav.mjs" as TitleNav
 import "activity_menu.mjs" as ActivityMenu
+import "lifecycle.mjs" as Lifecycle
 
 Window {
     id: window
@@ -859,9 +860,11 @@ Window {
     Shortcut { sequence: "Ctrl+-"; context: Qt.WindowShortcut; onActivated: window.zoomOut() }
     Shortcut { sequence: "Ctrl+0"; context: Qt.WindowShortcut; onActivated: window.zoomReset() }
     // Settings > General > On close, keep the application running: closing
-    // only hides the window; opening OST again brings it back.
+    // only hides the window; opening OST again, or the tray's Open, brings
+    // it back. Signed in or out, as Teams (TASK-0839); with no tray to come
+    // back to and quit from, closing quits (lifecycle.mjs).
     onClosing: close => {
-        if (settingsBackend.setting("keepRunning") !== "false" && !window.reallyQuit) { close.accepted = false; window.hide() }
+        if (Lifecycle.closeHides(settingsBackend.setting("keepRunning"), window.reallyQuit, window.trayShown, backend.trayMissing)) { close.accepted = false; window.hide() }
     }
     // (A launch with arguments quits on close; the login autostart's own
     // --autostart doesn't count.)
@@ -907,10 +910,13 @@ Window {
     function trayStatusLabel() { return titleBar.selfLabel }
     // The tray (desktop/src/tray.rs): kept current from here; it calls
     // back for Show and Quit.
-    readonly property bool trayShown: backend.signedIn && (Qt.application.arguments.length <= 1 || Qt.application.arguments.indexOf("--tray") >= 0 || (autostarted && Qt.application.arguments.length === 2))
+    // Signed out too, as Teams' (TASK-0839): then its plain logo with Open,
+    // Help › and Quit, so OST is never left running with no way to quit.
+    readonly property bool trayShown: Lifecycle.trayShown(Qt.application.arguments, autostarted)
+    readonly property string trayShownKind: Lifecycle.trayKind(backend.signedIn, trayKind)
     function refreshTray() {
         if (trayShown)
-            backend.updateTray(trayKind, trayStatusLabel(), backend.userName + (backend.orgName ? " | " + backend.orgName : ""))
+            backend.updateTray(trayShownKind, trayShownKind === "signedout" ? "" : trayStatusLabel(), trayShownKind === "signedout" ? "" : backend.userName + (backend.orgName ? " | " + backend.orgName : ""))
     }
     // Teams' taskbar badge (Windows' overlay on its taskbar button): the
     // app bar's badges added up (Activity, Chat), else your presence.
@@ -922,6 +928,8 @@ Window {
     onTaskbarCountChanged: refreshTaskbarBadge()
     Component.onCompleted: {
         refreshTaskbarBadge(); backend.installLinkHandler(); Qt.callLater(applyZoom)
+        // (The tray from the start, signed in or not: TASK-0839.)
+        Qt.callLater(refreshTray)
         if (globalKeysWanted) callBackend.startGlobalShortcuts()
         // (Your read receipts setting loads with the signed-in start:
         // Backend's overview, TASK-0685.)
@@ -960,7 +968,8 @@ Window {
         }
     }
     onTrayShownChanged: refreshTray()
-    onTrayKindChanged: { refreshTray(); refreshTaskbarBadge() }
+    onTrayKindChanged: refreshTaskbarBadge()
+    onTrayShownKindChanged: refreshTray()
     onMyPresenceChanged: { refreshTray(); if (backend.signedIn && myPresence) backend.noteAccountPresence(myPresence) }
     // ("In a call" over Busy changes the words, not the badge.)
     readonly property string traySelfLabel: titleBar.selfLabel
@@ -5317,17 +5326,8 @@ Window {
         drafts: chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []
         onOpenDraft: (id, name) => { chatList.draftsOpen = false; chatBackend.selectChat(id, name) }
     }
-    // While your newest message in the open chat is still unread, re-check
-    // the other person's read horizon now and then (push covers most cases).
-    Timer {
-        interval: 20000; repeat: true
-        running: backend.windowActive && chatBackend.currentChatId.length > 0 && rail.current === "chat" && (() => {
-            var msgs = chatBackend.messagesJson ? JSON.parse(chatBackend.messagesJson) : []
-            var mine = msgs.filter(m => m.mine && m.kind === "message")
-            return mine.length > 0 && !mine[mine.length - 1].seen
-        })()
-        onTriggered: chatBackend.refreshReceipts()
-    }
+    // (Read receipts come from the push: the open chat applies them as Teams
+    // does, and reads no horizon on a timer; TASK-0907.)
     LazyView {
         id: settingsHolder
         shown: rail.current === "settings"

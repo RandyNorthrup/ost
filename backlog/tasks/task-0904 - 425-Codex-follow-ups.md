@@ -1,10 +1,11 @@
 ---
 id: TASK-0904
 title: '#425 Codex follow-ups'
-status: To Do
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-19T08:03:00Z'
+updated_date: '2026-12-19T10:03:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -21,7 +22,15 @@ Highest priority, right after #425 (TASK-0642) merges and before TASK-0898 and T
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Text coloured like the surface it is drawn on (the bubble's, in every theme) inside a hidden name doesn't keep it from being masked, with a test
-- [ ] #2 A demotion while the main meeting is held for a breakout room is applied to it (role, demotion cleanup) and a newer self role is never overwritten by the saved one, with a test
-- [ ] #3 Each finding's Codex thread on #425 points here
+- [x] #1 Text coloured like the surface it is drawn on (the bubble's, in every theme) inside a hidden name doesn't keep it from being masked, with a test
+- [x] #2 A demotion while the main meeting is held for a breakout room is applied to it (role, demotion cleanup) and a newer self role is never overwritten by the saved one, with a test
+- [x] #3 Each finding's Codex thread on #425 points here
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+1. In a hidden-names meeting a message's text colours and backgrounds go before names are matched (without_colors: the color, background-color and background declarations in its tags' style attributes; other declarations and the text itself stay), so it is drawn in the view's own colours on whatever surface draws it (a bubble or a pane, in every theme) and the text matched is the text shown. This replaces #425's colour stack (tag_colors and drawn_unseen), which read only HTML backgrounds. A deliberate difference from Teams, which keeps message colours: docs/spec/call-and-meeting-window.md §6a says so. Mentions and links keep their look (the message stylesheet styles .mention, .mention-me and a by role, not inline colour), and meetings without hidden names keep their colours. Test: text_styled_unseen_inside_a_name_is_drawn (#425's transparent, same-as-background and ancestor-background cases, the bubble's, a coloured mention and link).
+2. Your own role updates in a held main meeting are kept with it (held_main_roster_self into held_self), and on the way back the role the meeting's people list gives is never overwritten by the kept one (resumed_role). The resumed roster is fetched fresh after the meeting view is cleared (reset_meeting_view), so no real names given before a demotion come back. This also fixes main's stale role after any breakout room visit, in every meeting. Test: a_held_main_meetings_role_change_is_kept_and_never_overwritten.
+3. Both Codex threads on #425 point here (2026-12-19). With TASK-0897 (the held main meeting's capability updates) in the same PR.
+<!-- SECTION:FINAL_SUMMARY:END -->

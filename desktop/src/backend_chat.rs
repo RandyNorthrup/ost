@@ -657,10 +657,6 @@ pub mod qobject {
         /// The window gained focus: mark the open chat read.
         #[qinvokable]
         fn mark_current_read(self: Pin<&mut ChatBackend>);
-        /// Re-check how far the other person has read the open chat, and
-        /// update the Seen marks.
-        #[qinvokable]
-        fn refresh_receipts(self: Pin<&mut ChatBackend>);
         /// Open (or start) the 1:1 chat with a person by object id.
         #[qinvokable]
         fn open_chat_with(self: Pin<&mut ChatBackend>, oid: &QString, name: &QString);
@@ -1223,6 +1219,49 @@ pub mod qobject {
 use super::*;
 
 domain::domain_slot!(CHAT, qobject::ChatBackend);
+
+/// Suggested-reply sets pushed so far, by chat (TASK-0879): a read's
+/// answer counts only if none came for its chat while it was on its way
+/// (Codex on #740; another chat's push doesn't outdate it).
+static SMART_REPLIES_PUSHED: std::sync::Mutex<Option<HashMap<String, u64>>> =
+    std::sync::Mutex::new(None);
+
+/// How many suggested-reply sets have been pushed for `chat`.
+pub(super) fn smart_replies_pushed(chat: &str) -> u64 {
+    SMART_REPLIES_PUSHED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(chat).copied())
+        .unwrap_or(0)
+}
+
+/// A suggested-reply set was pushed for `chat`.
+pub(super) fn note_smart_replies_pushed(chat: &str) {
+    *SMART_REPLIES_PUSHED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .entry(chat.to_string())
+        .or_insert(0) += 1;
+}
+
+/// Whether a read asked when `asked` sets had been pushed still stands now
+/// that `now` have.
+pub(super) fn read_answer_still_current(asked: u64, now: u64) -> bool {
+    asked == now
+}
+
+/// Whether a chat's pushed suggested replies are shown anywhere: the open
+/// chat, or a chat in a window of its own (its Conversation takes them by
+/// chat id; Codex on #740).
+pub(super) fn pushed_replies_shown(
+    current: &str,
+    windows: &HashMap<String, u32>,
+    chat: &str,
+) -> bool {
+    current == chat || windows.get(&format!("win:{chat}")).is_some_and(|n| *n > 0)
+}
 
 /// Your teams' tag cards for the To: line, kept 10 minutes (Teams keeps
 /// them in its people-targeting cache).
@@ -2945,11 +2984,8 @@ impl qobject::ChatBackend {
                 &it.preview,
             )
             .2;
-            let place = if it.channel.is_empty() {
-                it.context.clone()
-            } else {
-                format!("{} > {}", it.context, it.channel)
-            };
+            // (Teams' toast's place, not the feed row's: TASK-0725.)
+            let place = api::activity::toast_place(it, &actor_name);
             let preview = if prefs.previews {
                 preview_shown
                     .chars()
@@ -2965,7 +3001,13 @@ impl qobject::ChatBackend {
                     String::new(),
                 )
             } else {
-                (title_shown, place, preview)
+                // (Teams' toast's headline where it differs from the
+                // feed's: TASK-0725.)
+                (
+                    api::activity::toast_title(it, &actor_name, &title_shown),
+                    place,
+                    preview,
+                )
             };
             if banners_available() {
                 let banner = serde_json::json!({
@@ -2974,6 +3016,11 @@ impl qobject::ChatBackend {
                     "title": title, "subtitle": subtitle, "text": text,
                     "view": format!("activity:{}", it.id),
                     "senderMri": actor_mri, "senderName": actor_name,
+                    // A reaction's emoticon (Teams' badge on the picture);
+                    // none on a redacted banner.
+                    "reaction": if decision == Toast::Redacted || it.kind != "reaction" { "" } else { it.reaction.as_str() },
+                    // Teams' badge on the picture ("team": an @team mention).
+                    "badge": if decision == Toast::Redacted { "" } else { api::activity::toast_badge(it) },
                     "seconds": prefs.seconds,
                     "silent": silent,
                     "sound": prefs.sound_file,
@@ -3825,12 +3872,42 @@ impl qobject::ChatBackend {
         core_status(QString::from(msg.as_str()));
     }
 
+    /// Suggested replies a pushed conversation update carried (TASK-0879):
+    /// a shown chat's (the open one, or one in its own window) shown from
+    /// it, as Teams does, with no read.
+    pub(super) fn on_pushed_suggested_replies(self: Pin<&mut Self>, chat_id: String, set: String) {
+        if !pushed_replies_shown(
+            &self.rust().current_chat_id.to_string(),
+            &self.rust().chat_window_refs,
+            &chat_id,
+        ) {
+            return;
+        }
+        // (A read of them on its way began before this set: its answer is
+        // older, and doesn't replace it; Codex on #740.)
+        note_smart_replies_pushed(&chat_id);
+        let json = serde_json::to_string(&api::smart_replies::parse(&set))
+            .unwrap_or_else(|_| "null".into());
+        // (A pushed suggestion can name someone the chat's meeting hides,
+        // as a read one can: TASK-0642's sweep.)
+        let json = identity_mask::scrub_chat_json(&chat_id, &json);
+        let (chat, set) = (
+            QString::from(chat_id.as_str()),
+            QString::from(json.as_str()),
+        );
+        // identity_mask: masked above
+        self.smart_replies_ready(chat, set);
+    }
+
+    /// Read the open chat's suggested replies (on opening it, TASK-0879);
+    /// a set pushed while the read is on its way wins over its answer.
     pub fn load_smart_replies(self: Pin<&mut Self>, chat_id: &QString) {
         let chat = chat_id.to_string();
         if chat.is_empty() {
             return;
         }
         let qt = self.qt_thread();
+        let pushed = smart_replies_pushed(&chat);
         runtime().spawn(async move {
             let set = match TeamsClient::new().await {
                 Ok(client) => api::smart_replies::for_chat(&client, &chat)
@@ -3843,6 +3920,9 @@ impl qobject::ChatBackend {
             };
             let json = serde_json::to_string(&set).unwrap_or_else(|_| "null".into());
             let _ = qt.queue(move |mut this| {
+                if !read_answer_still_current(pushed, smart_replies_pushed(&chat)) {
+                    return;
+                }
                 // (A suggestion can name someone the chat's meeting hides:
                 // as it allows; the manual sweep, TASK-0642.)
                 let json = identity_mask::scrub_chat_json(&chat, &json);
@@ -4648,6 +4728,9 @@ impl qobject::ChatBackend {
                 "messageId": m.message_id,
                 "senderMri": m.sender_mri, "senderName": m.sender_name,
                 "urgent": m.urgent,
+                // Teams' red @ on the picture of an @mention's toast
+                // (TASK-0725).
+                "badge": if mention && decision != Toast::Redacted { "mention" } else { "" },
                 "quickReply": quick_reply,
                 "seconds": prefs.seconds,
                 "silent": silent,
@@ -6603,6 +6686,12 @@ impl qobject::ChatBackend {
     pub fn select_chat(mut self: Pin<&mut Self>, chat_id: &QString, chat_name: &QString) {
         use crate::open_timing::{Watch, mark};
         crate::open_timing::open_started();
+        // (Listed from now on in this sign-in even if nothing's been said in
+        // it, as Teams lists a chat it fetched: TASK-0890.)
+        api::note_chat_opened(&chat_id.to_string());
+        if chat_logic::list_opened_chat(&mut self.as_mut().rust_mut().chats, &chat_id.to_string()) {
+            self.as_mut().publish_chats();
+        }
         // Its messages start loading first: the views' own work for the
         // switch (hundreds of ms) then overlaps the requests (TASK-0457).
         read_at_open().lock().unwrap().remove(&chat_id.to_string());
@@ -10126,6 +10215,8 @@ impl qobject::ChatBackend {
                 match result {
                     Ok(id) => {
                         tracing::info!("group chat created");
+                        // (Listed though nothing's been sent in it yet.)
+                        api::note_chat_opened(&id);
                         let name = if topic.trim().is_empty() {
                             tr("New group chat")
                         } else {
@@ -12557,54 +12648,6 @@ impl qobject::ChatBackend {
             serde_json::to_string(&mentions).unwrap_or_default()
         };
         self.enqueue_with(chat_id, html, mentions);
-    }
-
-    pub fn refresh_receipts(self: Pin<&mut Self>) {
-        let chat_id = self.rust().current_chat_id.to_string();
-        if chat_id.is_empty() {
-            return;
-        }
-        let shown = self.rust().messages_raw.clone();
-        let qt = self.qt_thread();
-        runtime().spawn(async move {
-            let horizon = async {
-                let client = TeamsClient::new().await?;
-                api::messages::peer_read_horizon(&client, &chat_id).await
-            }
-            .await;
-            let horizon = match horizon {
-                Ok(h) => h,
-                Err(e) => {
-                    tracing::debug!("read horizons unavailable: {}", short_error(&e));
-                    return;
-                }
-            };
-            let Ok(mut timeline) = serde_json::from_str::<Vec<api::messages::MessageView>>(&shown)
-            else {
-                return;
-            };
-            api::messages::apply_seen(&mut timeline, horizon);
-            let Ok(json) = serde_json::to_string(&timeline) else {
-                return;
-            };
-            if json == shown {
-                return;
-            }
-            tracing::info!("read receipts changed");
-            let _ = qt.queue(move |mut this| {
-                // The kept timeline too: a message shown from a push
-                // redraws from it (TASK-0546).
-                if let Some(t) = server_timelines().lock().unwrap().get_mut(&chat_id) {
-                    api::messages::apply_seen(t, horizon);
-                }
-                // Only if the same chat is still open and unchanged meanwhile.
-                if this.rust().current_chat_id.to_string() == chat_id
-                    && this.rust().messages_raw == shown
-                {
-                    this.as_mut().show_messages(&json);
-                }
-            });
-        });
     }
 }
 

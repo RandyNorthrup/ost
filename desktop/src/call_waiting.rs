@@ -1237,8 +1237,10 @@ fn hold_shown(
         }
         c.stop_share();
         // A camera or share change still waiting for its answer is
-        // let go (the answer goes nowhere while it's held).
+        // let go (the answer goes nowhere while it's held), and one
+        // dropped by glare doesn't go again (TASK-0906).
         c.cancel_reoffer();
+        let _ = c.take_glare_resend();
     }
     if let Some(c) = slot.outgoing.as_mut() {
         c.set_held(true);
@@ -1248,8 +1250,10 @@ fn hold_shown(
         }
         c.stop_share();
         // A camera or share change still waiting for its answer is
-        // let go (the answer goes nowhere while it's held).
+        // let go (the answer goes nowhere while it's held), and one
+        // dropped by glare doesn't go again (TASK-0906).
         c.cancel_reoffer();
+        let _ = c.take_glare_resend();
         // A meeting lets go of its videos and presentation (asked
         // again from its roster on the way back). A 1:1 call on the
         // mixer keeps its subscriptions (its roster isn't kept to
