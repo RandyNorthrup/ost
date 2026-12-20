@@ -4972,6 +4972,35 @@ fn masking_time_for_a_message_and_a_history() {
             })
             .fold(f64::INFINITY, f64::min)
     };
+    // Ordinary non-ASCII text too: accented and Cyrillic.
+    let accented = "Bonjour Ann Lee, merci pour les notes de la r\u{e9}union d'hier. Bob Ray a \
+        mentionn\u{e9} que les chiffres du budget du troisi\u{e8}me trimestre doivent \u{ea}tre \
+        revus avant vendredi, alors pourriez-vous v\u{e9}rifier les montants et envoyer la feuille \
+        mise \u{e0} jour \u{e0} l'\u{e9}quipe d\u{e8}s qu'elle sera pr\u{ea}te ?";
+    let cyrillic = "\u{41f}\u{440}\u{438}\u{432}\u{435}\u{442}, Ann Lee! \u{421}\u{43f}\u{430}\u{441}\u{438}\u{431}\u{43e} \
+        \u{437}\u{430} \u{437}\u{430}\u{43c}\u{435}\u{442}\u{43a}\u{438} \u{441}\u{43e} \u{432}\u{447}\u{435}\u{440}\u{430}\u{448}\u{43d}\u{435}\u{439} \
+        \u{432}\u{441}\u{442}\u{440}\u{435}\u{447}\u{438}. Bob Ray \u{441}\u{43a}\u{430}\u{437}\u{430}\u{43b}, \u{447}\u{442}\u{43e} \
+        \u{446}\u{438}\u{444}\u{440}\u{44b} \u{431}\u{44e}\u{434}\u{436}\u{435}\u{442}\u{430} \u{43d}\u{430} \u{442}\u{440}\u{435}\u{442}\u{438}\u{439} \
+        \u{43a}\u{432}\u{430}\u{440}\u{442}\u{430}\u{43b} \u{43d}\u{443}\u{436}\u{43d}\u{43e} \u{435}\u{449}\u{451} \u{440}\u{430}\u{437} \
+        \u{43f}\u{440}\u{43e}\u{432}\u{435}\u{440}\u{438}\u{442}\u{44c} \u{434}\u{43e} \u{43f}\u{44f}\u{442}\u{43d}\u{438}\u{446}\u{44b}, \
+        \u{43f}\u{43e}\u{436}\u{430}\u{43b}\u{443}\u{439}\u{441}\u{442}\u{430}, \u{43f}\u{435}\u{440}\u{435}\u{43f}\u{440}\u{43e}\u{432}\u{435}\u{440}\u{44c}\u{442}\u{435} \
+        \u{441}\u{443}\u{43c}\u{43c}\u{44b} \u{438} \u{43e}\u{442}\u{43f}\u{440}\u{430}\u{432}\u{44c}\u{442}\u{435} \u{442}\u{430}\u{431}\u{43b}\u{438}\u{446}\u{443} \
+        \u{43a}\u{43e}\u{43c}\u{430}\u{43d}\u{434}\u{435}.";
+    let as_html = |t: &str| format!("<p>{}</p>", t.replacen("Bob Ray", "<b>Bob Ray</b>", 1));
+    let one = |t: &str, html: bool| {
+        if html {
+            json!([{ "sender_mri": PRESENTER, "html": as_html(t), "text": t }])
+        } else {
+            json!([{ "sender_mri": PRESENTER, "text": t }])
+        }
+    };
+    println!(
+        "MASKTIME2 accented_us={:.1} accented_html_us={:.1} cyrillic_us={:.1} cyrillic_html_us={:.1}",
+        best(&one(accented, false), 2000),
+        best(&one(accented, true), 2000),
+        best(&one(cyrillic, false), 2000),
+        best(&one(cyrillic, true), 2000)
+    );
     let one_plain = json!([{ "sender_mri": PRESENTER, "text": plain }]);
     let one_html = json!([{ "sender_mri": PRESENTER, "html": html, "text": plain }]);
     let history: Vec<Value> = (0..200)
@@ -4990,4 +5019,51 @@ fn masking_time_for_a_message_and_a_history() {
         best(&one_html, 2000),
         best(&history, 20)
     );
+}
+
+/// TASK-0903 (the coordinator): text all in ASCII takes the one-folding
+/// path, and masks as the full pass does. A hidden "Zoë Lee" written "Zoe
+/// Lee" is kept either way (an accent is part of a name, on main too); a
+/// hidden "Νick Moss" (a Greek capital in the name itself) written "Nick
+/// Moss" is masked either way.
+#[test]
+fn the_ascii_path_masks_as_the_full_pass_does() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let mut r = roster("attendee");
+    r[1]["name"] = json!("Zo\u{eb} Lee");
+    r[2]["name"] = json!("\u{39d}ick Moss");
+    r[2]["unmasked_name"] = serde_json::Value::Null;
+    set(mask_of(true, &r, ME, THREAD, "Attendee", "Attendee (%1)"));
+    let masked = |text: &str, html: bool| -> String {
+        let key = if html { "html" } else { "text" };
+        let value = if html {
+            format!("<p>{text}</p>")
+        } else {
+            text.to_string()
+        };
+        let mut v = json!([{ "sender_mri": PRESENTER, key: value }]);
+        current().scrub(&mut v, false);
+        v[0][key].as_str().unwrap_or_default().to_string()
+    };
+    for html in [false, true] {
+        // ASCII only (the one folding), and with a non-ASCII letter
+        // elsewhere (both foldings): the same outcome.
+        for (ascii, full) in [
+            ("Hi Zoe Lee", "Hi Zoe Lee \u{e9}"),
+            ("Hi Nick Moss", "Hi Nick Moss \u{e9}"),
+        ] {
+            let a = masked(ascii, html);
+            let f = masked(full, html);
+            assert_eq!(
+                a.contains("Attendee"),
+                f.contains("Attendee"),
+                "{ascii}: {a} / {f}"
+            );
+        }
+        assert!(!masked("Hi Zoe Lee", html).contains("Attendee"));
+        assert!(masked("Hi Zo\u{eb} Lee", html).contains("Attendee"));
+        assert!(masked("Hi Nick Moss", html).contains("Attendee"));
+    }
+    forget();
 }
