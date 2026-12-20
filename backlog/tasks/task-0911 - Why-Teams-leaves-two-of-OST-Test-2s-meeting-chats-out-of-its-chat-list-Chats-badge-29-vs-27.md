@@ -3,10 +3,10 @@ id: TASK-0911
 title: >-
   Why Teams leaves two of OST Test 2's meeting chats out of its chat list (Chats
   badge 29 vs 27)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-19T10:10:00Z'
-updated_date: '2026-12-20T18:21:00Z'
+updated_date: '2026-12-20T21:24:00Z'
 labels:
   - parity
   - desktop
@@ -54,4 +54,7 @@ Bundle passes are read-only, from Teams' install on a test PC.
   - OST Test 2's chats, thread reads: 'Meeting with OST Test 3' (NTRi...), made by someone else, no RSVP, no alerts: muted. 'OST declined meeting check' (NzM5...), made by ost-test1, RSVP None, no alerts: muted. 'Quarterly all-hands' (MzQ3..., a backroom chat), made by OST Test 2, no alerts: not muted. 'Meeting with OST Test 2' (YzZm...), made by OST Test 2, alerts true: not muted. No unpinnedTime, historyHiddenTime or clear-history time on any of them: the hidden and retention rules play no part.
   - Teams' CSA mapper keeps a chat's creator (threadProperties.creator) and, when the sync says, its isMuted (as alerts); the chat service's conversation list has neither. OST takes both from the CSA sync it already reads.
 - Built (task-0911-meeting-chats-left-out): each meeting chat's maker and mute kept from the CSA sync (an older kept file synced clean once); alerts read as Teams reads them; the default mute applied to the row's muted, which drives the badge and the banners (muted chats banner only for mentions). Tests: the four chats above, your own chat with RSVP None, Accepted/Tentative/Follow/Declined, alerts overriding either way, the sync's isMuted standing in, a chat that isn't a meeting chat. The mode is v2 until the live check; the user's own notification settings are a task of their own.
+
+- Live mode check, 2026-12-20 21:00 UTC (OST Test 2, a throwaway profile on testpc2; Teams web on winpc): inconclusive, nothing changed. 'Meeting with OST Test 3' has no calendar event for OST Test 2 within 60 days either side, and every live unanswered meeting someone else made has a chat OST Test 2 isn't a member of (not in its sync or list). So no meeting could be answered; no RSVP was changed. Teams web's capture matched rows by title, and three chats are titled 'Meeting with OST Test 3', so its rows can't be used; the capture is to scroll the whole Chats section and read muted chats by their own marks first. Next: read the mode from the ECS settings Teams web holds for OST Test 2 (read-only).
+Built so far (#806, 2026-12-20): Teams' meeting-chat mute (a chat's alerts, else for a meeting chat its default: never yours, by the CSA creator or the list's isCreator; otherwise muted unless your RSVP is Accepted, Tentative or Follow, v2), with the makers and mute kept from the CSA sync (an older kept file synced clean once, its RSVPs and makers kept), the row's muted driving the badge and the banners; tests for the four chats and every case: AC #1 and #2. Open: AC #3 (the badge re-measure) and AC #4 (the mode in this tenant).
 <!-- SECTION:NOTES:END -->
