@@ -27,3 +27,7 @@ norequest GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/
 norequest GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflownew%40thread.v2?
 samequery GET https://go.trouter.teams.microsoft.com/v4/a epid
 request POST https://teams.microsoft.com/registrar/prod/V2/registrations TeamsCDLWebWorker_1.9
+
+# (The harness ran a js command as a binding until #796: a side effect could run again
+# when what it read changed, and a loop logs this.)
+nolog Binding loop detected

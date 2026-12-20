@@ -83,3 +83,7 @@ wait 10 RC signal filesBackend.shareDone \["link",.*flow-share-2.*,""\]
 # A channel's Files tab: its folder and what's in it.
 rc js filesBackend.channelFilesLoad("44444444-0000-4000-8000-000000000001", "19:flowchannel@thread.tacv2", "", "")
 expect 15 (JSON.parse(filesBackend.channelFilesJson || "{}").items || []).map(i => i.name) == ["Flow check agenda.docx"]
+
+# (The harness ran a js command as a binding until #796: a side effect could run again
+# when what it read changed, and a loop logs this.)
+nolog Binding loop detected
