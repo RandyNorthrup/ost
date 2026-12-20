@@ -52,7 +52,12 @@ expect 1 leftover
 grep -q 'LEFT after the quit' "$t/out" || { echo "FAIL: leftover: no LEFT report"; fails=1; }
 pid=$(cat "$t/helper.pid")
 sleep 1
-if [ -d "/proc/$pid" ]; then echo "FAIL: the leftover helper $pid is still running"; kill -KILL "$pid"; fails=1; else echo "ok: the leftover was stopped"; fi
+# (a zombie is stopped too: in a CI container nobody may reap it)
+if [ -d "/proc/$pid" ] && ! grep -q '^State:.*Z' "/proc/$pid/status" 2>/dev/null; then
+  echo "FAIL: the leftover helper $pid is still running"; kill -KILL "$pid"; fails=1
+else
+  echo "ok: the leftover was stopped"
+fi
 expect 2 early
 expect 2 none
 
