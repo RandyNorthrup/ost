@@ -1263,6 +1263,13 @@ pub(super) fn pushed_replies_shown(
     current == chat || windows.get(&format!("win:{chat}")).is_some_and(|n| *n > 0)
 }
 
+/// Whether selecting `chat` starts its messages' load: not while a load of
+/// that chat is on its way (`opening`), which serves the second select too
+/// (TASK-0916).
+pub(super) fn select_loads(chat: &str, opening: Option<&str>) -> bool {
+    !chat.is_empty() && opening != Some(chat)
+}
+
 /// Your teams' tag cards for the To: line, kept 10 minutes (Teams keeps
 /// them in its people-targeting cache).
 static TAG_CARDS: std::sync::Mutex<Option<(std::time::Instant, Vec<serde_json::Value>)>> =
@@ -6700,8 +6707,14 @@ impl qobject::ChatBackend {
             .rust_mut()
             .marked_read
             .reopened(&chat_id.to_string());
-        if !chat_id.is_empty() {
+        // (Selected again while it opens: the load on its way serves both.
+        // TASK-0849's ten opens read three chats twice, a second select of
+        // each coming while its first load ran; TASK-0916.)
+        let opening = self.rust().messages_load.as_ref().map(|(c, _)| c.as_str());
+        if select_loads(&chat_id.to_string(), opening) {
             self.as_mut().start_messages_load(chat_id.to_string());
+        } else if !chat_id.is_empty() {
+            tracing::debug!("chat selected again while it opens: its load serves");
         }
         let watch = Watch::start();
         if self.as_mut().rust_mut().unread.remove(&chat_id.to_string()) {
