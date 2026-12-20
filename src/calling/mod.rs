@@ -73,6 +73,8 @@ pub mod much;
 pub mod muted_speech;
 pub mod network_quality;
 pub mod outgoing;
+#[cfg(feature = "video")]
+pub mod packet_pacer;
 pub mod phone_audio;
 pub mod phone_lines;
 #[cfg(feature = "video")]
