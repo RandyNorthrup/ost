@@ -1061,7 +1061,14 @@ Item {
     property int msDeadline: 0
     function msGo(next, steps) { root.ms = next; root.msDeadline = root.step + (steps || 75) }
     function calEvents() { try { return JSON.parse(root.refs.kCalendarBackend.calendarJson || "[]") } catch (e) { return [] } }
-    function testMeeting() { return root.calEvents().find(e => e.subject === root.meetingSubject && !e.is_cancelled) || null }
+    // --chat-meeting-chat=<chat id> (TASK-0911's live check of Teams' RSVP
+    // mode): the meeting found by its chat instead of its subject, 60 days
+    // back and ahead, as a meeting someone else made may be past.
+    readonly property string meetingChatId: { const a = Qt.application.arguments.find(x => x.startsWith("--chat-meeting-chat=")); return a ? a.slice("--chat-meeting-chat=".length) : "" }
+    function testMeeting() {
+        return root.calEvents().find(e => !e.is_cancelled && (root.meetingChatId ? root.meetingChat(e) === root.meetingChatId
+                                                                                   : e.subject === root.meetingSubject)) || null
+    }
     /// Its chat: the event's chat id, else the thread in its join link.
     function meetingChat(ev) {
         if (!ev) return ""
@@ -1070,7 +1077,9 @@ Item {
         return m ? m[0] : ""
     }
     function loadCal() {
-        const from = new Date(Date.now() - 3600 * 1000), to = new Date(Date.now() + 2 * 86400 * 1000)
+        const back = root.meetingChatId ? 60 * 86400 * 1000 : 3600 * 1000
+        const ahead = root.meetingChatId ? 60 * 86400 * 1000 : 2 * 86400 * 1000
+        const from = new Date(Date.now() - back), to = new Date(Date.now() + ahead)
         root.refs.kCalendarBackend.loadCalendar(from.toISOString(), to.toISOString())
     }
     Connections {
@@ -1153,7 +1162,15 @@ Item {
             if (s % 6 === 0) root.loadCal()
             const ev = root.testMeeting()
             if (!ev) return
+            // (rsvp-show: the meeting's answer as it is, nothing sent.)
+            if (root.meetingPhase === "rsvp-show") {
+                root.log("rsvp: show event response:", ev.response, "chat:", root.meetingChat(ev), "start:", ev.start_utc, "organizer:", ev.organizer_address || ev.organizer || "")
+                root.check("the meeting found", true)
+                finish()
+                return
+            }
             const response = root.rsvpWords[root.meetingPhase.slice(5)]
+            if (!response) { root.check("an RSVP word for " + root.meetingPhase, false); finish(); return }
             root.log("rsvp:", response, "event response before:", ev.response, "chat:", root.meetingChat(ev))
             Cal.calendarAction("respond", JSON.stringify({ id: ev.id, event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: false, response: response, send: true, note: "" }))
             root.md = Object.assign({}, root.md, { sent: true })
