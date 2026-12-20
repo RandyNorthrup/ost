@@ -1453,12 +1453,7 @@ async fn a_first_open_after_a_start_reads_what_changed_since_the_kept_copy() {
                 "from": "https://x/v1/users/ME/contacts/8:orgid:bbbb", "imdisplayname": "Bee",
                 "originalarrivaltime": "2026-12-20T10:00:00.000Z", "version": id, "properties": props })
     };
-    let (m99, m100, m101, m102) = (
-        "1797800000099",
-        "1797800000100",
-        "1797800000101",
-        "1797800000102",
-    );
+    let (m99, m100, m101) = ("1797800000099", "1797800000100", "1797800000101");
     server.json(
         "GET",
         &format!("{conv}/messages"),
@@ -1548,7 +1543,7 @@ async fn a_first_open_after_a_start_reads_what_changed_since_the_kept_copy() {
             .and_then(|(_, o)| o)
             .and_then(|o| o["sync"].as_str().map(str::to_string))
     };
-    let kept_with = |sync: &str| async move {
+    let kept_with = |sync: &'static str| async move {
         for _ in 0..50 {
             if kept_sync().is_some_and(|s| s.ends_with(sync)) {
                 return true;
