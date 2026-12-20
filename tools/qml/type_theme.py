@@ -297,7 +297,7 @@ def main(argv=None):
             new = transform(text, frozenset(themed_types))
         except Skip as e:
             if rel not in allowed:
-                skipped.append(f"{rel}: not typed: {e}; type it by hand")
+                skipped.append((rel, str(e)))
             continue
         if new != text and rel not in allowed:
             changed.append(rel)
@@ -306,13 +306,23 @@ def main(argv=None):
                     f.write(new)
         elif new == text and rel in allowed:
             typed_now.append(rel)
-    for s in skipped:
-        print(s)
+    # (In GitHub's annotation form, so CI shows each on its file; the merge loop's GitHub check
+    # reads "::error" lines as a failed lint.)
+    listed = os.path.relpath(UNTYPED, ROOT)
+    for rel, why in skipped:
+        print(
+            f"::error file={rel}::{rel} reads the theme untyped (a bare `theme.`), and tools/qml/type_theme.py "
+            f"can't type it ({why}): type it by hand, as the generator would (TASK-0666)"
+        )
     if a.check:
         for c in changed:
-            print(f"{c}: reads the theme untyped (a bare `theme.`): run tools/qml/type_theme.py {c} (TASK-0666)")
+            print(
+                f"::error file={c}::{c} reads the theme untyped (a bare `theme.`): type it with "
+                f"`python3 tools/qml/type_theme.py {c}`, which reads it through the root's typed alias "
+                f"(`root.th.<token>`), and commit the result (TASK-0666)"
+            )
         for c in typed_now:
-            print(f"{c}: typed now: take it off {os.path.relpath(UNTYPED, ROOT)}")
+            print(f"::error file={c}::{c} is typed now: take its line off {listed} (the list only shrinks)")
         return 1 if changed or skipped or typed_now else 0
     print(f"type_theme: {len(changed)} file(s) typed, {len(skipped)} left to type by hand")
     return 1 if skipped and a.files else 0
