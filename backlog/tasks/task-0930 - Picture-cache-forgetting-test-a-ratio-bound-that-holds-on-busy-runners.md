@@ -1,10 +1,11 @@
 ---
 id: TASK-0930
 title: 'Picture cache forgetting test: a ratio bound that holds on busy runners'
-status: In Progress
+status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-20T22:40:00Z'
+updated_date: '2026-12-20T23:29:00Z'
 labels:
   - tests
   - desktop
@@ -20,6 +21,12 @@ TASK-0919's photo_cache_forgetting_time_grows_with_the_cache_not_its_square fail
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The forgetting test compares sizes where linear work stays well under its bound and a quadratic scan well over it, best of several runs, and passes on CI's runners
-- [ ] #2 Red-drilled: the old quadratic forgetting scan still fails the test
+- [x] #1 The forgetting test compares sizes where linear work stays well under its bound and a quadratic scan well over it, best of several runs, and passes on CI's runners
+- [x] #2 Red-drilled: the old quadratic forgetting scan still fails the test
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The forgetting test now times 1,000 and 10,000 pictures (best of 7 each) against a 30x bound; the sweep test keeps 500/5,000 with its bound raised from 15x to 25x. On a GitHub runner, 12 samples each: forgetting 11.3-11.5x, sweep 11.0-12.6x (run 50692215867). The old quadratic forgetting scan fails at 95.7x (run 50690024974); the sweep's quadratic drill measured 42x. Fix build passed (run 50690017844); clippy clean (run 50692224614).
+<!-- SECTION:FINAL_SUMMARY:END -->
