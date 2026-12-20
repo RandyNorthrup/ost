@@ -14,6 +14,9 @@ import QtQuick
 // Main.qml's (its context), which the linter can't see from here:
 // qmllint disable unqualified
 QtObject {
+    id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property list<QtObject> timers: [
 
     // --settings-divider-test [--theme=<light|dark|highContrast>]
@@ -36,11 +39,14 @@ QtObject {
             else if (step === 2 || step === 4) {
                 const when = step === 2 ? "rest" : "scrolled"
                 const d = st.titleDividerForTest()
-                const want = theme.pick("#e0e0e0", "#0a0a0a", "#ffffff")
+                // (The theme's name from Theme's own flags: `mode` is only
+                // Main.qml's instance's, so a typed theme has none.)
+                const name = root.th.highContrast ? "highContrast" : root.th.dark ? "dark" : "light"
+                const want = root.th.pick("#e0e0e0", "#0a0a0a", "#ffffff")
                 const ok = d.color.toLowerCase() === want && d.height === 1 && d.y + d.height === d.headerBottom
                     && d.pageTop === d.headerBottom && d.clips && (when === "rest" ? d.scrolled === 0 : d.scrolled > 0)
-                console.warn("SETTINGS-DIVIDER", theme.mode, when, JSON.stringify(d), "want", want, ok ? "ok" : "WRONG")
-                window.contentItem.grabToImage(r => r.saveToFile(dir + "settings-divider-" + theme.mode + "-" + when + ".png"))
+                console.warn("SETTINGS-DIVIDER", name, when, JSON.stringify(d), "want", want, ok ? "ok" : "WRONG")
+                window.contentItem.grabToImage(r => r.saveToFile(dir + "settings-divider-" + name + "-" + when + ".png"))
                 if (step === 2) st.scrollByForTest(300)
             } else if (step === 5) { stop(); Qt.quit() }
             step++
