@@ -746,3 +746,63 @@ fn a_calendar_groups_id_is_no_event_and_gateway_queries_are_reads() {
         Some(Target::Nothing)
     );
 }
+
+#[test]
+fn a_person_known_only_by_an_id_that_resolves_to_a_test_account_is_allowed() {
+    // (Codex on #776: an ID-only attendee resolved to a test account was still counted as not one,
+    // by the body's own scan; the signed-in test account's own MRI too.)
+    let me_id = "11111111-1111-4111-8111-111111111111";
+    let me = crate::identity::AccountIdentity::work(
+        me_id,
+        None,
+        None,
+        Some("ost-test1@scnetsolutions.com".into()),
+    );
+    let found: std::collections::HashMap<String, String> = [
+        (
+            "22222222-2222-4222-8222-222222222222",
+            "ost-test2@scnetsolutions.com",
+        ),
+        (
+            "44444444-4444-4444-8444-444444444444",
+            "someone@example.com",
+        ),
+    ]
+    .into_iter()
+    .map(|(a, b)| (a.to_string(), b.to_string()))
+    .collect();
+    let body = json!({
+        "organizer": { "mri": format!("8:orgid:{me_id}") },
+        "attendees": [{ "mri": "8:orgid:22222222-2222-4222-8222-222222222222" }],
+        "participants": { "attendees": [{ "identity": { "user": { "id": "22222222-2222-4222-8222-222222222222" } } }] }
+    });
+    let ids = person_ids(&body);
+    let cleared = cleared_ids(&ids, Some(&me), &found);
+    let people = id_people_from(&ids, Some(&me), &found);
+    assert!(decide_cleared("x", &body, Ok(&people), &cleared).is_ok());
+    // Without the lookups (nothing cleared): refused, as before.
+    assert!(decide("x", &body, Ok(&people)).is_err());
+    // Someone the directory names as not a test account stays refused, and so does an explicit
+    // non-test address beside cleared ids.
+    let real = json!({ "attendees": [{ "mri": "8:orgid:44444444-4444-4444-8444-444444444444" }] });
+    let rids = person_ids(&real);
+    let r = decide_cleared(
+        "x",
+        &real,
+        Ok(&id_people_from(&rids, Some(&me), &found)),
+        &cleared_ids(&rids, Some(&me), &found),
+    );
+    assert!(r.is_err());
+    let mixed = json!({ "attendees": [{ "mri": "8:orgid:22222222-2222-4222-8222-222222222222" },
+        { "address": "someone@example.com" }] });
+    let mids = person_ids(&mixed);
+    assert!(
+        decide_cleared(
+            "x",
+            &mixed,
+            Ok(&id_people_from(&mids, Some(&me), &found)),
+            &cleared_ids(&mids, Some(&me), &found)
+        )
+        .is_err()
+    );
+}
