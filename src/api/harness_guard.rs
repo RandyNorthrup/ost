@@ -189,7 +189,11 @@ pub fn non_test_addresses(v: &Value) -> Vec<String> {
                     out.push(m["mri"].as_str().unwrap_or_default().to_string());
                 }
                 if identity_only(m) {
-                    out.push("identity-only participant".to_string());
+                    // (Its directory id when it has one: a lookup can clear it, see decide_cleared.)
+                    let id = m["identity"]["user"]["id"]
+                        .as_str()
+                        .filter(|i| !i.is_empty());
+                    out.push(id.unwrap_or("identity-only participant").to_string());
                 }
                 for (k, x) in m {
                     match x.as_str() {
@@ -349,6 +353,29 @@ pub(crate) fn id_people_from(
     Value::Array(people)
 }
 
+/// The ids a lookup showed to be OST test accounts (lower case; an MRI's
+/// object id too): the body's people known only by such an id aren't
+/// counted against the change ([`decide_cleared`]; Codex on #776).
+pub(crate) fn cleared_ids(
+    ids: &[String],
+    me: Option<&crate::identity::AccountIdentity>,
+    found: &std::collections::HashMap<String, String>,
+) -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    for id in ids {
+        let test = match id_person(id, me) {
+            IdPerson::Me(upn) => is_test_account(&upn),
+            IdPerson::Directory(oid) => found.get(&oid).is_some_and(|a| is_test_account(a)),
+            IdPerson::Unknown => false,
+        };
+        if test {
+            out.insert(id.to_ascii_lowercase());
+            out.insert(crate::identity::mri_id(id).to_ascii_lowercase());
+        }
+    }
+    out
+}
+
 /// Directory lookups already made in this run (object id → mail or
 /// sign-in name).
 static FOUND: std::sync::Mutex<Option<std::collections::HashMap<String, String>>> =
@@ -357,7 +384,7 @@ static FOUND: std::sync::Mutex<Option<std::collections::HashMap<String, String>>
 /// The people a body names by id ([`person_ids`]), read now: your own ids
 /// from your sign-in, a work object id from the directory (its mail, else
 /// its sign-in name); a lookup that fails refuses the change.
-async fn id_people(ids: &[String]) -> Result<Value> {
+async fn id_people(ids: &[String]) -> Result<(Value, std::collections::HashSet<String>)> {
     let client = crate::api::client::TeamsClient::new().await?;
     let me = client.identity();
     let mut found = FOUND
@@ -383,10 +410,11 @@ async fn id_people(ids: &[String]) -> Result<Value> {
         }
     }
     let people = id_people_from(ids, me, &found);
+    let cleared = cleared_ids(ids, me, &found);
     if let Ok(mut f) = FOUND.lock() {
         *f = Some(found);
     }
-    Ok(people)
+    Ok((people, cleared))
 }
 
 /// What a calendar change reaches besides the people its body names.
@@ -678,8 +706,28 @@ fn request_json(headers: &HeaderMap, body: Body) -> Option<Value> {
 /// The decision ([`check`]) with the target's people given: refused unless
 /// everyone the body names and everyone the target reaches is an OST test
 /// account; people who couldn't be read (Err) refuse too.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) fn decide(what: &str, body: &Value, people: Result<&Value, String>) -> Result<()> {
-    let mut bad = non_test_addresses(body);
+    decide_cleared(what, body, people, &std::collections::HashSet::new())
+}
+
+/// [`decide`], with the ids a lookup showed to be test accounts
+/// ([`cleared_ids`]): a body's person known only by one of them (an MRI, a
+/// directory id) isn't counted; explicit addresses always are.
+pub(crate) fn decide_cleared(
+    what: &str,
+    body: &Value,
+    people: Result<&Value, String>,
+    cleared: &std::collections::HashSet<String>,
+) -> Result<()> {
+    let mut bad: Vec<String> = non_test_addresses(body)
+        .into_iter()
+        .filter(|p| {
+            !(p.contains(':') || crate::identity::is_guid(p))
+                || !cleared.contains(&p.to_ascii_lowercase())
+        })
+        .collect();
     match people {
         Ok(p) => bad.extend(non_test_addresses(p)),
         Err(e) => bail!("Refused in a test run: {what} reaches people who couldn't be read ({e})"),
@@ -742,16 +790,19 @@ pub(crate) async fn check_from(
         )),
         Some(json) => {
             let ids = person_ids(json);
+            let mut cleared = std::collections::HashSet::new();
             let read = async {
                 let mut p = people(&target).await?;
                 if !ids.is_empty() {
-                    p = json!([p, id_people(&ids).await?]);
+                    let (named, ok) = id_people(&ids).await?;
+                    p = json!([p, named]);
+                    cleared = ok;
                 }
                 Ok::<Value, anyhow::Error>(p)
             }
             .await
             .map_err(|e| e.to_string());
-            decide(&what, json, read.as_ref().map_err(String::clone))
+            decide_cleared(&what, json, read.as_ref().map_err(String::clone), &cleared)
         }
     };
     if let Err(e) = &r {
