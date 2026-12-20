@@ -6698,6 +6698,18 @@ impl qobject::ChatBackend {
 
     pub fn select_chat(mut self: Pin<&mut Self>, chat_id: &QString, chat_name: &QString) {
         use crate::open_timing::{Watch, mark};
+        // (Selected again while it opens: the load on its way serves both,
+        // and what it set up for the open (its read position, its kept
+        // page) stays. TASK-0849's ten opens read three chats twice from a
+        // second select during the load; TASK-0916, Codex on #800.)
+        let opening = self.rust().messages_load.as_ref().map(|(c, _)| c.as_str());
+        if !chat_id.is_empty()
+            && self.rust().current_chat_id == *chat_id
+            && !select_loads(&chat_id.to_string(), opening)
+        {
+            tracing::debug!("chat selected again while it opens: its load serves");
+            return;
+        }
         crate::open_timing::open_started();
         // Its messages start loading first: the views' own work for the
         // switch (hundreds of ms) then overlaps the requests (TASK-0457).
@@ -6707,14 +6719,8 @@ impl qobject::ChatBackend {
             .rust_mut()
             .marked_read
             .reopened(&chat_id.to_string());
-        // (Selected again while it opens: the load on its way serves both.
-        // TASK-0849's ten opens read three chats twice, a second select of
-        // each coming while its first load ran; TASK-0916.)
-        let opening = self.rust().messages_load.as_ref().map(|(c, _)| c.as_str());
-        if select_loads(&chat_id.to_string(), opening) {
+        if !chat_id.is_empty() {
             self.as_mut().start_messages_load(chat_id.to_string());
-        } else if !chat_id.is_empty() {
-            tracing::debug!("chat selected again while it opens: its load serves");
         }
         let watch = Watch::start();
         if self.as_mut().rust_mut().unread.remove(&chat_id.to_string()) {
