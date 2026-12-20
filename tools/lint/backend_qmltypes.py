@@ -340,8 +340,10 @@ def mock_qml(o):
     (TASK-0818): the same properties, signals and methods with the same names
     and types, made from the same Rust as the lint's description, so it can't
     name a member the real type doesn't have. Each method records its call in
-    mockCalls ([name, args...]) and gives back mockReturns[name] (a value, or a
-    function of the arguments), else its type's empty value."""
+    mockCalls ([name, args...], in place: a binding that calls one doesn't
+    depend on mockCalls) and gives
+    back mockReturns[name] (a value, or a function of the arguments), else its
+    type's empty value."""
 
     def t(rust):
         return MOCK_TYPES.get(rust, ("var", "undefined"))
@@ -357,10 +359,17 @@ def mock_qml(o):
         "import QtQuick",
         "",
         f"{base} {{",
-        "    property var mockCalls: []",
+        "    // The calls go into mockRec.calls (a plain object's array, which",
+        "    // mockCalls is) in place: a binding that calls a method doesn't depend",
+        "    // on mockCalls, so neither a call (which used to notify every binding",
+        "    // that had made one, and they re-ran each other without end) nor a",
+        "    // test's mockCalls = [] re-runs it (TASK-0923).",
+        "    readonly property var mockRec: ({ calls: [] })",
+        "    property var mockCalls: mockRec.calls",
+        "    onMockCallsChanged: mockRec.calls = mockCalls",
         "    property var mockReturns: ({})",
         "    function mockCall(name, args, empty) {",
-        "        mockCalls = mockCalls.concat([[name].concat(args)])",
+        "        mockRec.calls.push([name].concat(args))",
         "        const r = mockReturns[name]",
         '        return typeof r === "function" ? r.apply(null, args) : r === undefined ? empty : r',
         "    }",
