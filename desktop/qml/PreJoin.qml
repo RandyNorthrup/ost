@@ -324,7 +324,11 @@ Window {
     readonly property color brandFill: shades ? shades.fillRest : theme.brandFill
     readonly property color brandHover: shades ? shades.fillHover : theme.brandHover
     readonly property color brandForeground1: shades ? shades.foregroundRest : theme.brandForeground1
-    readonly property color brandLinkHover: shades ? shades.foregroundHover : theme.brandHover
+    /// A link's hover colour: the theme's accent foreground hover, or
+    /// Fluent's colorBrandForegroundLinkHover in Teams 26334's own themes
+    /// (#444791, Dark #9299F7, High contrast #FFFF00; read from its code,
+    /// 2026-12-20, and live in Light, s40).
+    readonly property color brandLinkHover: shades ? shades.foregroundHover : theme.pick("#444791", "#9299F7", "#FFFF00")
     readonly property color checkedFill: shades ? shades.foregroundRest : theme.checkedFill
     readonly property color brandOnFill: shades ? shades.onFill : "white"
     /// Teams' pre-join alert for the meeting (calling-app fO;
@@ -1776,8 +1780,9 @@ Window {
                     font.family: theme.font; font.pixelSize: 14
                     font.underline: testHover.hovered
                     // In the lobby too, as Teams 26334: its link colour (s39),
-                    // and a click opens the test (s40, 2026-12-19).
-                    color: win.brandForeground1
+                    // and a click opens the test (s40, 2026-12-19); on hover
+                    // the links' hover colour.
+                    color: testHover.hovered ? win.brandLinkHover : win.brandForeground1
                     HoverHandler { id: testHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: audioTest.start() }
                     Accessible.role: Accessible.Button

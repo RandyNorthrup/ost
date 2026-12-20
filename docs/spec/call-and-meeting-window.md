@@ -903,7 +903,7 @@ Window title: "Meeting join | {{meetingTitle}}" (`calling_meeting_window_title`)
 - **The pre-join in Dark and High contrast as Teams 26334.1703.5459.7547 draws it** (no theme, testpc2, 2026-12-19, s40 and s42; TASK-0905):
   - Dark: the page #1F1F1F, its cards (the account card, the video panel, the audio options) #292929 with #525252 edges; Computer audio's device rows #1A1A1A.
   - Cancel's fill at rest is the page's (#F5F5F5, Dark #1F1F1F, High contrast black), its edge #D1D1D1 (Dark #666666); on hover the fill stays in Light, turns #3D3D3D in Dark and #1AEBFF in High contrast, the edge NeutralStroke1Hover (#C7C7C7, Dark #757575). It casts Fluent's shadow 4 (none in High contrast), Join now shadow 2 (s42, 2026-12-19).
-  - Change, in Light, is the links' #4F52B2, not the brand fill.
+  - Change, in Light, is the links' #4F52B2, not the brand fill. Links (Change, "Test mic and speaker") take Fluent's colorBrandForegroundLinkHover on hover: #444791, Dark #9299F7, High contrast #FFFF00 (Teams 26334's theme code, read 2026-12-20; Light also live in s40).
   - The radios' rings start 22.83 px in from the card's edge, their labels at 55.17.
   - High contrast: no logo for any meeting (not only a themed one) and the block closes up (the title at 158.36 of 712 at 1184, 30.5 above Light's); an option you can't choose (Phone audio without dial-in) is filled #3FF23F, edge and all, with a black label; the chosen card is edged #1AEBFF; a 1 px #FFFFFF frame runs round the window, the content 1 px inside it (the viewport 711 tall), so the footer link sits at 686.
 - **The lobby as Teams 26334.1703.5459.7547 draws it** (no theme, testpc2, 2026-12-19, s39 in Light, s40 in Light, Dark and High contrast; TASK-0888):

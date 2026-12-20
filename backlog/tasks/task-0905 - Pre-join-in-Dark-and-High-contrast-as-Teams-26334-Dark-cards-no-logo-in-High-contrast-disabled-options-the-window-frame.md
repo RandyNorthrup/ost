@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx'
 created_date: '2026-12-19T08:47:00Z'
-updated_date: '2026-12-20T17:27:00Z'
+updated_date: '2026-12-20T17:30:00Z'
 labels:
   - meetings
   - parity
@@ -54,4 +54,6 @@ Teams 26334.1703.5459.7547 (testpc2, 2026-12-19, s40, read without a theme at 11
 - Changed after s42: Cancel's hover fill, hover edge and shadow 4; Join now's shadow 2; Change's Light colour.
 
 - Codex (#788): the window's covering Rectangle still painted theme.pane (#1A1A1A in Dark), so s42's OST Dark page was #1A1A1A, not #1F1F1F (its page pixel reads 26). The rectangle now takes the pre-join's page fill. Dark's cards, account card, video panel and Cancel matched in s42.
+
+- The links' hover colour, from Teams 26334.1703.5459.7547's own code (its hashed-assets, copied read-only from testpc1 on 2026-12-20; module 368077's themes): colorBrandForegroundLink #4F52B2 / #7F85F5 / #FFFF00, colorBrandForegroundLinkHover #444791 / #9299F7 / #FFFF00. Light's matches s40's live read. OST's links (Change, Test mic and speaker) now use it on hover.
 <!-- SECTION:NOTES:END -->
