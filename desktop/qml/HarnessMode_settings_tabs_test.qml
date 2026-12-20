@@ -66,7 +66,9 @@ QtObject {
         function check(what, ok, state) { if (!ok) fails++; console.warn("TABS", ok ? "ok  " : "FAIL", what, JSON.stringify(state)) }
         onTriggered: {
             const st = needSettings()
-            if (step === 0) { rail.current = "settings"; window.requestActivate() }
+            // (the window's size fixed, whatever the run asked for: the
+            // scroll case needs a page taller than its page area)
+            if (step === 0) { harness.overlapCommand("size", "1000x800"); rail.current = "settings"; window.requestActivate() }
             else if (step === 1) st.pageForTest("notifications")
             else if (step === 2) {
                 tc = Qt.createQmlObject('import QtTest; TestCase { when: false; name: "settingsTabs" }', window.contentItem)
@@ -84,7 +86,13 @@ QtObject {
                     // the open page's first control out of view, so that
                     // finding it in view after the Tab means it was scrolled
                     // there)
-                    if (q[0] === "scrolldown") { const fc = st.firstControlForTest(); check("scrolled: the page's first control is out of view", fc.contentY > 0 && !fc.inView, fc) }
+                    if (q[0] === "scrolldown") {
+                        const fc = st.firstControlForTest()
+                        // (loudly if the page no longer scrolls at this size:
+                        // the Tab after it would then prove nothing)
+                        if (fc.max === 0) check("the page the scroll case relies on (Notifications and activity) is taller than the 1000x800 window's page: it no longer is, so this check proves nothing until it uses a page that scrolls", false, fc)
+                        check("scrolled: the page's first control is out of view", fc.contentY > 0 && !fc.inView, fc)
+                    }
                 }
                 if (p[0] === "refocus") st.focusOpenTabForTest(); else if (p[0] === "scrolldown") st.scrollForTest(); else tc.keyClick(p[0])
             } else if (step - 3 === plan.length) {
