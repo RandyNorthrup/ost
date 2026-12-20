@@ -74,7 +74,9 @@ QtObject {
     // The newest Calendar item (ACTCAL open: the pane shown, the page in
     // it, its subject; actcal-pane png; an invitation's RSVP popover,
     // ACTCAL rsvp, actcal-rsvp png; with --activity-calendar-answer=<answer>
-    // that answer pressed, ACTCAL rsvp answered), the next one, a chat's item (the
+    // that answer pressed, ACTCAL rsvp answered; an invitation's details,
+    // Hide meeting info then Show meeting info, ACTCAL meeting info,
+    // actcal-folded png), the next one, a chat's item (the
     // page leaves), the first again, then the page's Close (Escape's path:
     // the page leaves, the feed stays). Items it opened that were unread
     // are made unread again; nothing else changes.
@@ -143,31 +145,39 @@ QtObject {
                 const answer = (Qt.application.arguments.find(a => a.startsWith("--activity-calendar-answer=")) || "").slice(27)
                 if (f && activityMeetingPane.hosting && answer) log("rsvp answered", answer, f.rsvpAnswerForTest(answer))
                 else if (f && activityMeetingPane.hosting) log("rsvp closed", f.rsvpForTest(false))
+                // (An invitation's details: Hide meeting info pressed,
+                // TASK-0913.)
+                if (f && activityMeetingPane.hosting) { log("meeting info", f.meetingInfoForTest(true)); log("meeting info hidden", f.meetingInfoForTest(false)); shot("folded") }
+                return
+            }
+            if (st === 7) {
+                const f = window.calendarView ? window.calendarView.form : null
+                if (f && activityMeetingPane.hosting) log("meeting info shown", f.meetingInfoForTest(true))
                 if (cal.length > 1) open(cal[1])
                 return
             }
-            if (st === 8) { log("second", cal.length > 1 ? cal[1].preview : "", pane()); shot("second"); return }
-            if (st === 9) {
+            if (st === 9) { log("second", cal.length > 1 ? cal[1].preview : "", pane()); shot("second"); return }
+            if (st === 10) {
                 const other = activityView.items.find(i => i.thread_id && !i.reply_chain && !window.activityMeetingOf(i) && ["app", "missedCall", "voicemail"].indexOf(i.kind) < 0)
                 log("other item", other ? other.kind + " " + other.title : "none")
                 open(other)
                 return
             }
-            if (st === 11) { log("other", pane()); return }
-            if (st === 12) { open(cal[0]); return }
-            if (st === 15) { log("reopen", pane()); if (window.calendarView && window.calendarView.form) window.calendarView.form.requestClose(); return }
-            if (st === 16) {
+            if (st === 12) { log("other", pane()); return }
+            if (st === 13) { open(cal[0]); return }
+            if (st === 16) { log("reopen", pane()); if (window.calendarView && window.calendarView.form) window.calendarView.form.requestClose(); return }
+            if (st === 17) {
                 const c = window.calendarView
                 log("closed", pane(), "page home", !!c && !c.formHost && c.form.parent !== activityMeetingPane)
                 shot("closed")
                 return
             }
-            if (st === 17) {
+            if (st === 18) {
                 for (const id of unread) chatBackend.setActivityItemUnread(id, true)
                 log("unread again", unread.length)
                 return
             }
-            if (st === 19) { log("done"); Qt.quit() }
+            if (st === 20) { log("done"); Qt.quit() }
         }
     }
     ]
