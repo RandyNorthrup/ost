@@ -7600,14 +7600,11 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
         // team, not with the chats.
         .filter(|c| !c.id.ends_with("@thread.tacv2") && !c.id.ends_with("@thread.skype"))
         .map(|c| {
-            json!({
+            let mut row = json!({
                 "id": c.id,
                 "name": c.name,
                 "isGroup": c.is_group,
                 "time": c.last_message_time,
-                // Its newest message's id: whether the kept timeline is
-                // current, for an open from it (TASK-0917).
-                "lastId": c.last_message_id,
                 // What the list is ordered by (the last message or your
                 // joining, whichever is later): a pushed message's row
                 // goes in by it (TASK-0492.01).
@@ -7656,7 +7653,12 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "external": c.external,
                 "favorite": fav_rank(&c.id).is_some(),
                 "favoriteRank": fav_rank(&c.id),
-            })
+            });
+            // Its newest message's id: whether the kept timeline is
+            // current, for an open from it (TASK-0917). (Apart: one more
+            // field in the macro passes its recursion limit.)
+            row["lastId"] = json!(c.last_message_id);
+            row
         })
         .collect();
     list.extend(rest);
