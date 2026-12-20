@@ -45,6 +45,7 @@ QtObject {
         // --cal-cancel: the id of the event whose page it opened (TASK-0835).
         property string cancelId: ""
         property int cancelWaits: 0
+        property bool cancelNextWeek: false
         property int deletedAt: 0
         property bool liveDialogShot: false
         property int liveOpenedAt: 0
@@ -405,6 +406,13 @@ QtObject {
                     : CalTestEvents.bySubject(ch ? evs.filter(e => !!e.channel_id) : evs, ch ? subj.slice(0, -8) : subj)
                 if (found.ambiguous) { console.warn("CALTEST cancel ambiguous", found.ids.length, found.ids.join(" ")); Qt.quit() }
                 else if (!found.event && calTest.cancelWaits < 10) { calTest.cancelWaits++; return }
+                // Not in this week and no --cal-date: the next week once (a meeting made for
+                // "tomorrow" on a Saturday is there; live 2026-12-19, the check missed it).
+                else if (!found.event && !calTest.cancelNextWeek && !arg("cal-date")) {
+                    calTest.cancelNextWeek = true; calTest.cancelWaits = 0
+                    const c = needCalendar(), n = new Date(c.start); n.setDate(n.getDate() + 7); c.start = n
+                    console.warn("CALTEST cancel next week", c.start.toISOString().slice(0, 10)); return
+                }
                 else {
                     calTest.cancelId = found.event ? found.event.id : ""
                     console.warn("CALTEST cancel page", !!calTest.cancelId && needCalendar().pageByIdForTest(calTest.cancelId), "id", calTest.cancelId)
