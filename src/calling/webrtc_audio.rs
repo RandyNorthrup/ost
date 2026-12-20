@@ -4665,9 +4665,11 @@ fn tone_packet(tone: &Tone, step: u32) -> Option<(bool, [u8; 4])> {
 /// Seal and send what a camera or screen sender produced, counting it for
 /// Call health, with an RTCP sender report each second (as WebRTC sends
 /// for video: the processor's receiver reports on it then carry the
-/// round-trip time). On a line given as `probe_line` (the camera's and the
-/// shared screen's), bandwidth probes go out between frames whenever the
-/// call's send side asks for one and nothing is waiting to be sent
+/// round-trip time). The packets are paced (TASK-0921): a frame's go out
+/// spread at a multiple of the target bitrate `probe_line`'s sender aims
+/// at, not back to back. On a line given as `probe_line` (the camera's and
+/// the shared screen's), bandwidth probes go out between frames whenever
+/// the call's send side asks for one and nothing is waiting to be sent
 /// (TASK-0845); with both lines sending, whichever asks first sends it.
 #[cfg(feature = "video")]
 #[allow(clippy::too_many_arguments)]
@@ -4681,64 +4683,69 @@ async fn forward_video(
     bwe: Option<super::send_bwe::Shared>,
     probe_line: Option<Arc<super::webrtc_video::RtpLine>>,
 ) {
+    use super::packet_pacer::PacketPacer;
     let health = super::call_health::current().stream(kind, ssrc);
-    let (mut packets, mut octets, mut last_ts) = (0u32, 0u32, 0u32);
-    let mut last_pt: Option<u8> = None;
-    let mut last_seq = 0u16;
-    // Whether the last packet sent ended a frame (the marker bit): probes
-    // go between frames, never inside one.
-    let mut frame_done = false;
+    let mut sent = SentVideo::default();
+    let mut pacer = PacketPacer::new(super::packet_pacer::enabled());
+    let mut open = true;
     let mut last_report = std::time::Instant::now();
+    let mut paced_logged = std::time::Instant::now();
     let mut idle = tokio::time::interval(Duration::from_millis(100));
     idle.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
-        let got = tokio::select! {
-            p = rx.recv() => match p {
-                Some(p) => Some(p),
-                None => break,
+        let now = std::time::Instant::now();
+        // The pacer's next slot (an hour away: nothing is waiting).
+        let slot = pacer
+            .next_at(now)
+            .unwrap_or(now + Duration::from_secs(3600));
+        tokio::select! {
+            p = rx.recv(), if open => match p {
+                Some(p) => pacer.push(p, std::time::Instant::now()),
+                None => open = false,
             },
-            _ = idle.tick() => None,
-        };
-        if let Some(mut p) = got {
-            let plain_len = p.len();
-            if let Some(b) = &bwe {
-                b.lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .stamp(&mut p, std::time::Instant::now());
-            }
-            let sealed = srtp.lock().await.as_mut().and_then(|c| c.protect(&p).ok());
-            if let Some(sealed) = sealed
-                && socket.send_to(&sealed, peer).await.is_ok()
-            {
-                let payload = plain_len.saturating_sub(12);
-                health.sent(payload);
-                packets = packets.wrapping_add(1);
-                octets = octets.wrapping_add(payload as u32);
-                if let Some(b) = p.get(4..8) {
-                    last_ts = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
-                }
-                last_pt = p.get(1).map(|b| b & 0x7f);
-                frame_done = p.get(1).is_some_and(|b| b & 0x80 != 0);
-                if let Some(b) = p.get(2..4) {
-                    last_seq = u16::from_be_bytes([b[0], b[1]]);
-                }
+            _ = tokio::time::sleep_until(tokio::time::Instant::from_std(slot)) => {}
+            _ = idle.tick() => {}
+        }
+        // A frame's packets come together: queue them all.
+        while let Ok(p) = rx.try_recv() {
+            pacer.push(p, std::time::Instant::now());
+        }
+        if !open && pacer.is_empty() {
+            break;
+        }
+        let target = probe_line.as_ref().map_or(0, |l| l.target_bps());
+        while let Some(p) = pacer.pop(target, std::time::Instant::now()) {
+            sent.send(p, &socket, peer, &srtp, bwe.as_ref(), &health)
+                .await;
+        }
+        if paced_logged.elapsed() >= Duration::from_secs(10) {
+            paced_logged = std::time::Instant::now();
+            let waited = pacer.take_max_wait();
+            if !waited.is_zero() {
+                tracing::debug!(
+                    ssrc,
+                    max_wait_ms = waited.as_millis() as u64,
+                    target_kbps = target / 1000,
+                    "video packets paced"
+                );
             }
         }
         // A probe, between frames: nothing waits behind it.
-        if let (Some(b), Some(line), Some(pt)) = (&bwe, &probe_line, last_pt)
-            && frame_done
+        if let (Some(b), Some(line), Some(pt)) = (&bwe, &probe_line, sent.last_pt)
+            && sent.frame_done
             && rx.is_empty()
+            && pacer.is_empty()
         {
             let due = b
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .probe_due(std::time::Instant::now());
             if let Some(cluster) = due {
-                last_seq = send_probe(
+                sent.last_seq = send_probe(
                     cluster,
                     line,
                     pt,
-                    (last_seq, last_ts),
+                    (sent.last_seq, sent.last_ts),
                     &socket,
                     peer,
                     &srtp,
@@ -4747,14 +4754,14 @@ async fn forward_video(
                 .await;
             }
         }
-        if last_report.elapsed() >= Duration::from_secs(1) && packets > 0 {
+        if last_report.elapsed() >= Duration::from_secs(1) && sent.packets > 0 {
             last_report = std::time::Instant::now();
             let sr = super::rtcp::build_sender_report(
                 &super::rtcp::RtpSendStats {
-                    packets_sent: packets,
-                    bytes_sent: octets,
+                    packets_sent: sent.packets,
+                    bytes_sent: sent.octets,
                     ssrc,
-                    last_rtp_timestamp: last_ts,
+                    last_rtp_timestamp: sent.last_ts,
                 },
                 &super::rtcp::RtpRecvStats::default(),
                 0,
@@ -4768,6 +4775,59 @@ async fn forward_video(
             if let Some(sealed) = sealed {
                 let _ = socket.send_to(&sealed, peer).await;
             }
+        }
+    }
+}
+
+/// What a video line has sent: the sender report's counts, and where its
+/// numbering and frames stand (for probes).
+#[cfg(feature = "video")]
+#[derive(Default)]
+struct SentVideo {
+    packets: u32,
+    octets: u32,
+    last_ts: u32,
+    last_pt: Option<u8>,
+    last_seq: u16,
+    /// Whether the last packet sent ended a frame (the marker bit): probes
+    /// go between frames, never inside one.
+    frame_done: bool,
+}
+
+#[cfg(feature = "video")]
+impl SentVideo {
+    /// Stamp, seal and send one packet, counting it.
+    async fn send(
+        &mut self,
+        mut p: Vec<u8>,
+        socket: &MediaSocket,
+        peer: Route,
+        srtp: &Mutex<Option<srtp::SrtpStreams>>,
+        bwe: Option<&super::send_bwe::Shared>,
+        health: &super::call_health::Stream,
+    ) {
+        let plain_len = p.len();
+        if let Some(b) = bwe {
+            b.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .stamp(&mut p, std::time::Instant::now());
+        }
+        let sealed = srtp.lock().await.as_mut().and_then(|c| c.protect(&p).ok());
+        let Some(sealed) = sealed else { return };
+        if socket.send_to(&sealed, peer).await.is_err() {
+            return;
+        }
+        let payload = plain_len.saturating_sub(12);
+        health.sent(payload);
+        self.packets = self.packets.wrapping_add(1);
+        self.octets = self.octets.wrapping_add(payload as u32);
+        if let Some(b) = p.get(4..8) {
+            self.last_ts = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+        }
+        self.last_pt = p.get(1).map(|b| b & 0x7f);
+        self.frame_done = p.get(1).is_some_and(|b| b & 0x80 != 0);
+        if let Some(b) = p.get(2..4) {
+            self.last_seq = u16::from_be_bytes([b[0], b[1]]);
         }
     }
 }

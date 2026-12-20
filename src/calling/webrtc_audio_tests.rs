@@ -1662,3 +1662,103 @@ async fn the_camera_line_sends_a_padding_probe_after_the_first_frame() {
         .unwrap()
         .unwrap();
 }
+
+/// The camera's packets are paced (TASK-0921): a keyframe-sized frame
+/// leaves spread at 2.5 times the line's target, not as one burst, while
+/// a small frame after it goes out at once.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_keyframe_leaves_the_forwarder_spread_not_as_one_burst() {
+    let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let (ours, theirs) = (material(9), material(10));
+    let srtp = Arc::new(Mutex::new(Some(
+        srtp::SrtpStreams::new(&ours, &theirs).unwrap(),
+    )));
+    let mut peer_srtp = srtp::SrtpStreams::new(&theirs, &ours).unwrap();
+    let line = super::super::webrtc_video::RtpLine::new(OUR_VIDEO);
+    // 600 kbit/s: paced at 187.5 kB/s.
+    line.set_target_kbps(600);
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let fwd = tokio::spawn(forward_video(
+        rx,
+        Arc::new(MediaSocket::from(socket)),
+        peer.local_addr().unwrap().into(),
+        srtp,
+        super::super::call_health::Kind::VideoSend,
+        OUR_VIDEO,
+        None,
+        Some(line.clone()),
+    ));
+    // A 33 kB keyframe: 30 packets of 1100 bytes, handed over at once.
+    for i in 0..30 {
+        let mut p = rtp::encode(
+            PT_H264_OFFER,
+            line.take_seq(),
+            90_000,
+            OUR_VIDEO,
+            &[0x65; 1088],
+        );
+        if i == 29 {
+            p[1] |= 0x80;
+        }
+        tx.send(p).unwrap();
+    }
+    let handed = std::time::Instant::now();
+    let mut buf = [0u8; 1500];
+    let mut arrivals = Vec::new();
+    while arrivals.len() < 30 {
+        let (n, _) = tokio::time::timeout(Duration::from_secs(2), peer.recv_from(&mut buf))
+            .await
+            .expect("all 30 arrive")
+            .unwrap();
+        if buf[1] == 200 {
+            continue;
+        }
+        peer_srtp.unprotect(&buf[..n]).unwrap();
+        arrivals.push(handed.elapsed());
+    }
+    // The first at once; the last ~176 ms later at the pacing rate (a
+    // burst would take a millisecond or two).
+    assert!(
+        arrivals[0] < Duration::from_millis(50),
+        "first {:?}",
+        arrivals[0]
+    );
+    let spread = arrivals[29] - arrivals[0];
+    assert!(
+        spread >= Duration::from_millis(120) && spread <= Duration::from_millis(400),
+        "keyframe spread over {spread:?}"
+    );
+    // A small frame, once the keyframe is out: at once.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    tx.send(rtp::encode(
+        PT_H264_OFFER,
+        line.take_seq(),
+        93_000,
+        OUR_VIDEO,
+        &[0x41; 300],
+    ))
+    .unwrap();
+    let handed = std::time::Instant::now();
+    loop {
+        let (n, _) = tokio::time::timeout(Duration::from_secs(2), peer.recv_from(&mut buf))
+            .await
+            .unwrap()
+            .unwrap();
+        if buf[1] != 200 {
+            peer_srtp.unprotect(&buf[..n]).unwrap();
+            break;
+        }
+    }
+    assert!(
+        handed.elapsed() < Duration::from_millis(50),
+        "small frame {:?}",
+        handed.elapsed()
+    );
+    drop(tx);
+    tokio::time::timeout(Duration::from_secs(5), fwd)
+        .await
+        .unwrap()
+        .unwrap();
+}
