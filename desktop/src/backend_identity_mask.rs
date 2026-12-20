@@ -731,13 +731,19 @@ impl Text<'_> {
         // separator and a letter, as "A.n.n"; "need a second" isn't one.)
         let mut last = [' '; 5];
         for c in s.chars() {
-            odd = invisible(c) || (c.is_whitespace() && c != ' ') || looks_like_another(c);
+            // (ASCII has nothing drawn as nothing, no mark and no
+            // look-alike: only its white space other than a space is odd.)
+            if c.is_ascii() {
+                odd = c.is_ascii_whitespace() && c != ' ';
+            } else {
+                odd = invisible(c) || c.is_whitespace() || looks_like_another(c);
+                if !odd && mark(c) {
+                    continue;
+                }
+            }
             // (An odd character is enough: the text is matched in full.)
             if odd {
                 break;
-            }
-            if mark(c) {
-                continue;
             }
             spaced = spaced
                 || (c.is_alphanumeric()
