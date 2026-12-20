@@ -39,3 +39,7 @@ request DELETE https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations
 request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages?
 request PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/properties?name=consumptionhorizon
 request POST https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages Flow check: sent from the flow
+
+# (The harness ran a js command as a binding until #796: a side effect could run again
+# when what it read changed, and a loop logs this.)
+nolog Binding loop detected
