@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-20T17:06:00Z'
+updated_date: '2026-12-20T17:17:00Z'
 labels:
   - calls
   - video
@@ -19,7 +20,11 @@ priority: high
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-OST answers a peer video line with rtcp-fb nack pli and ccm fir only: no generic nack and no RTX payload type, although Teams offers rtcp-fb * nack and RTX (apt=114/119/122 in Teams desktop 26334 1:1 offers). So a receiver that loses one packet of our camera or shared screen cannot ask for it again; it asks for a keyframe instead, and Teams desktop does so at what looks like its limit of one request every ~4.5 s. Measured 2026-12-20 (the PLI bisect for #652, Teams desktop 26334.1703 on testpc2 Wi-Fi receiving OST on testpc1): with 7-62 lost units seen inbound on the same link, OST at 960x540 30 fps got 22-29 keyframe requests in 2 min (every 4.47 s), main at 640x360 15 fps 5-6 (every ~10 s); a loss-free run got 4; Teams web on a wired PC got 0. Each request costs an IDR and a short freeze on the receiving side. Teams recovers single losses by NACK and RTX (RFC 4585 generic NACK, RFC 4588 RTX with a history of sent packets).
+OST answers a peer video line with rtcp-fb nack pli and ccm fir only: no generic nack and no RTX payload type, although Teams offers rtcp-fb * nack and an RTX payload type for each video format (Teams desktop 26334's 1:1 offer: 99 apt=107 for H.264, 100/125/115 for its others). So a receiver that loses a packet of our camera or shared screen cannot ask for it again; it asks for a keyframe instead. And our senders burst: a frame's packets go out back to back (no packet pacer), and the encoder adds a keyframe of its own every 2 s (its intra period, there so a receiver that lost packets recovers: a stand-in for retransmission).
+
+Measured 2026-12-20 (the PLI bisect for #652, Teams desktop 26334.1703 on testpc2 Wi-Fi receiving OST on testpc1, ~2.5 min legs): at 960x540 30 fps (#652 round 1) Teams asked for 22-25 keyframes, every 4.47 s, each 0.24-1.1 s after one of our own 2 s keyframes (median 0.43 s; 41 of 47 within 0.6 s); at 640x360 15 fps (main) 5-6, about every 10 s, 0.4-1.9 s after one (median 1.0-1.6 s), so not tied to them. Teams seems to ask at most every ~4 s: 4.47 s is two of our keyframe intervals plus that 0.45 s. So the big keyframe bursts are what gets lost on the Wi-Fi link, and with no retransmission each loss costs a keyframe. Inbound loss on the same link was 7-62 lost units per leg; a loss-free run got 4 requests; Teams web on a wired PC got 0.
+
+WebRTC answers both: a pacer spreads each frame's packets at a multiple of the target rate (libwebrtc: 2.5x), and NACKs are answered from a history of sent packets on RTX (RFC 4585 generic NACK, RFC 4588 RTX), retransmissions going first. Once both are in, the 2 s keyframe interval could go as WebRTC's does (keyframes only when asked); that is a separate decision, not this task.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
@@ -28,4 +33,8 @@ OST answers a peer video line with rtcp-fb nack pli and ccm fir only: no generic
 - [ ] #2 The senders keep a bounded history of sent packets (about 1 s, with a size cap) and answer a NACK by resending those packets on RTX (the original sequence number in the payload), not what is too old; tests cover the history bound, a NACK for kept and for dropped packets, and the RTX packet format
 - [ ] #3 Received NACKs and retransmissions are counted (debug log and Call health), and retransmission stays within a share of the send rate so a burst of loss cannot double the bitrate
 - [ ] #4 Live, Teams desktop 1:1 on a lossy link (testpc2 Wi-Fi, or netem loss of 1-2 percent): keyframe requests for our camera drop from every ~4.5 s to rare, with NACKs answered by RTX in the log; no regression on a clean wired link (Teams web 720p30)
+- [ ] #5 The camera and share senders pace their packets instead of sending each frame back to back: spread at a multiple of the send rate (libwebrtc paces at 2.5x the target), retransmissions ahead of new media; tests cover a keyframe-sized frame going out spread, a small frame going out at once, and the pacer never falling behind the stream
+- [ ] #6 Red drill, live: with RTX and pacing turned off (a runtime switch in the same build), the same lossy leg gets its keyframe requests right after our own keyframes again
+- [ ] #7 Size or rate: on the same link with RTX and pacing off, 960x540 at 15 fps against 640x360 at 30 fps, two legs each (a test-harness override of the camera's send size and rate), shows which one drives the loss
+- [ ] #8 #652 merges after: #652 with this task against today's main on the same testpc2 link, two legs each, gets keyframe requests at or below main's with inbound loss in the same range
 <!-- AC:END -->
