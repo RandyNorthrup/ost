@@ -269,6 +269,16 @@ a pushed `vX.Y.Z` tag. Every package uses the app ID
 `io.github.RandyNorthrup.ost` (desktop entry, icon, AppStream metainfo,
 Wayland app id).
 
+The release job starts the Flatpak, quits it and fails if anything of
+that run is left running (`tools/ci/flatpak-quit-check.sh`, TASK-0826).
+To stop a Flatpak OST from a terminal, quit it, or send SIGTERM to its
+`ost-desktop` process. Don't use `flatpak kill`: it SIGKILLs the sandbox's
+first process, and each Chromium zygote sandbox the portal started for OST
+is then left running for good, a bubblewrap bug
+(https://github.com/containers/bubblewrap/issues/855). Killing the
+`flatpak run` process only ends its outer bubblewrap, and OST keeps
+running.
+
 `ost-desktop --version` prints the version and `ost-desktop --help` the
 options; neither starts the app.
 
