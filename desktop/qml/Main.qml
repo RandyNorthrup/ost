@@ -3815,6 +3815,9 @@ Window {
         rail.current = "chat"; window.composing = false
         const c = chatList.chats.find(c => c.id === thread)
         chatBackend.selectChat(thread, c ? c.name : subject)
+        // (The chat may already be open on another tab: the messages come
+        // back first, as Conversation's own Shared does.)
+        conversation.tab = ""
         if (id) conversation.showFound(id, [], "")
     }
     function calendarMeetingChat(url, subject, evs, recap) {
