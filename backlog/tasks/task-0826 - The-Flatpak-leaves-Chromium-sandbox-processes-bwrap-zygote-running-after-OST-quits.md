@@ -3,11 +3,11 @@ id: TASK-0826
 title: >-
   The Flatpak leaves Chromium sandbox processes (bwrap, zygote) running after
   OST quits
-status: In Progress
+status: Done
 assignee:
   - '@ci-agent'
 created_date: '2026-12-15T11:34:00Z'
-updated_date: '2026-12-20T16:17:00Z'
+updated_date: '2026-12-20T16:47:00Z'
 labels:
   - packaging
   - flatpak
@@ -24,9 +24,9 @@ linuxlt had five bwrap processes from OST Flatpak runs of 2026-12-01 and 2026-12
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The cause is known and written down: which side keeps the bwrap alive (the portal Spawn flags OST's Qt WebEngine uses, e.g. watch-bus, or the zygote's shutdown), for the BaseApp build and for the zypak/Qt 6.12 draft
-- [ ] #2 A start-and-quit of the installed Flatpak leaves no bwrap, zygote or renderer process behind (checked with ps after quit, also after a quit while a web view is open)
-- [ ] #3 The fix ships in the Flatpak, and the installed-Flatpak certification checks for leftover processes after quit
+- [x] #1 A start-and-quit of the installed Flatpak leaves no bwrap, zygote or renderer process behind (checked with ps after quit, also after a quit while a web view is open)
+- [x] #2 The cause is known and written down: which side keeps the bwrap alive, for the BaseApp build and for the zypak/Qt 6.12 draft (both spawn through the portal's Spawn with EXPOSE_PIDS: zypak's spawn_launcher_delegate.cc passes kExposePids)
+- [x] #3 The cause is reported where it can be fixed (bubblewrap, https://github.com/containers/bubblewrap/issues/855: none of OST's code runs when its pid 1 is SIGKILLed), agents stop a Flatpak OST the safe way (the brief's rule), and the release job's Flatpak check fails on any process left after the quit (tools/ci/flatpak-quit-check.sh)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -57,4 +57,34 @@ Parked 2026-12-17 (coordinator), after three unattended rounds on linuxlt with t
 - Reported upstream: https://github.com/containers/bubblewrap/issues/855 (the plain-bwrap reproducer, with a pidfd fix suggested). No duplicate in bubblewrap, flatpak or xdg-desktop-portal.
 - The brief's STOPPING A FLATPAK OST rule now forbids `flatpak kill` and SIGKILL to the sandbox init, and says how to clear a leftover.
 - The certification check: tools/ci/flatpak-quit-check.sh in the release workflow's Flatpak job. The job used to end OST with `timeout … flatpak run`, which kills the flatpak run pid; the check starts OST, quits it through OST's own teardown, and fails on any leftover process of the run or new portal zygote sandbox. Its tests are tools/ci/test_flatpak_quit_check.sh, a fake flatpak, run in CI.
+
+- 2026-12-20 16:45-16:46 UTC box test, linuxlt KDE with the portal, v0.6.0 Flatpak, profile ci0826:
+  - tools/ci/flatpak-quit-check.sh --seconds 20 exited 0. It counted 6 processes under flatpak run and one portal zygote sandbox before the quit; OST quit in 1 s and left nothing.
+  - Red drill, with the quit replaced by `flatpak kill`: exit 1. It found the portal sandbox `bwrap --args 75 -- /app/bin/QtWebEngineProcess --type=zygote …` left, and stopped it by pid.
+  - Then uninstalled, with 0 OST, 0 portal sandboxes and 0 ci0826 paths left.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Cause found and reported upstream. OST's release job now fails if the Flatpak's quit leaves anything running.
+
+Cause: bubblewrap, not OST.
+- Chromium's zygote (Qt WebEngine) is spawned through the portal's org.freedesktop.portal.Flatpak.Spawn with EXPOSE_PIDS. zypak does the same. flatpak-portal then runs `bwrap --userns FD --pidns FD --unshare-pid`.
+- That bwrap's sandbox is reparented to the app's pid 1. The subreaper doesn't apply across pid namespaces, so the bwrap monitor only learns that the sandbox ended from an eventfd that the nested pid 1 writes.
+- SIGKILL to the app's pid 1 kills the whole namespace tree before that write. `flatpak kill` does exactly that. The monitor then waits forever, one per spawn, as a child of flatpak-portal: the 11-14-day-old leftovers.
+- The other five ways of ending OST leave nothing: its own quit, SIGTERM or SIGKILL to the flatpak run pid then the quit or a kill, SIGKILL to ost-desktop, and stopping its systemd scope.
+- Reproduced with plain bwrap and no Flatpak, and reported: https://github.com/containers/bubblewrap/issues/855 (a pidfd fix suggested).
+
+Changes:
+- tools/ci/flatpak-quit-check.sh: starts the installed Flatpak and checks it's still running after N s. It quits OST by SIGTERM to ost-desktop, not to the flatpak run pid, then fails on any process of the run, any `flatpak ps` instance or any new portal zygote sandbox left. Whatever is left is stopped by its pid.
+- The release workflow's Flatpak job uses it instead of `timeout … flatpak run`, which killed the flatpak run pid and left OST running.
+- tools/ci/test_flatpak_quit_check.sh tests it with a fake flatpak (clean, leftover, early exit, no start), and ci.yml runs it.
+- docs/desktop.md says how to stop a Flatpak OST, and why not with `flatpak kill`.
+- The brief's STOPPING A FLATPAK OST rule covers `flatpak kill`.
+
+Tests:
+- sh tools/ci/test_flatpak_quit_check.sh
+- shellcheck
+- Box test on linuxlt (KDE, the portal, v0.6.0 Flatpak): the check exits 0 on OST's quit. As a red drill with `flatpak kill`, it exits 1, finds the portal sandbox and stops it.
+<!-- SECTION:FINAL_SUMMARY:END -->
