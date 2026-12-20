@@ -1153,13 +1153,14 @@ async fn an_open_asks_nothing_answered_as_missing_and_reads_the_conversation_onc
     };
     open().await;
     open().await;
+    // (Reads only: a write's URL begins the same way, "…/rcmetadata/100".)
     let count = |p: &str| server.requests_to(p).len();
     assert_eq!(count(&format!("{conv}/messages")), 2);
     // Once per open: the facts and the suggested replies share it.
     assert_eq!(count(&format!("{conv}?")), 2);
     // Once in all: what answered 404 or 403 isn't asked again.
     assert_eq!(count(&format!("{thread}/consumptionhorizons")), 1);
-    assert_eq!(count(&format!("{conv}/rcmetadata")), 1);
+    assert_eq!(count(&format!("{conv}/rcmetadata?")), 1);
     assert_eq!(count(&format!("{drafts}?")), 1);
     // A draft written here (a scheduled message cancelled) and the chat's
     // reply-chain metadata written (a follow): each is asked for again.
@@ -1180,7 +1181,7 @@ async fn an_open_asks_nothing_answered_as_missing_and_reads_the_conversation_onc
     // A push naming the chat: its read horizons too.
     teams_cli::api::missing::changed(teams_cli::api::missing::What::ReadHorizons(chat));
     open().await;
-    assert_eq!(count(&format!("{conv}/rcmetadata")), 2);
+    assert_eq!(count(&format!("{conv}/rcmetadata?")), 2);
     assert_eq!(count(&format!("{drafts}?")), 2);
     assert_eq!(count(&format!("{thread}/consumptionhorizons")), 2);
 }
