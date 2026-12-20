@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T15:41:00Z'
-updated_date: '2026-12-20T16:09:00Z'
+updated_date: '2026-12-20T17:01:00Z'
 labels:
   - performance
   - 0.6.1
@@ -26,11 +26,11 @@ TASK-0849's re-run (2026-12-19 13:20 UTC, OST Test 2 on testpc2, Teams 26334.170
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A drafts list or a chat's rcmetadata that answered 404 isn't asked again in the session until something here writes it (a draft saved, a save, follow or reminder) or a push names it, as #764 does for the 48: streams
-- [ ] #2 An open reads the conversation once (the two reads shared)
+- [x] #1 A drafts list or a chat's rcmetadata that answered 404 isn't asked again in the session until something here writes it (a draft saved, a save, follow or reminder) or a push names it, as #764 does for the 48: streams
+- [x] #2 An open reads the conversation once (the two reads shared)
 - [ ] #3 The 403 on a chat's read horizons is explained (whose chat, why: left, a meeting chat's rule, or other) and handled as Teams handles it (its bundle and its own requests for the same chat), with no retry of what Teams takes as final
-- [ ] #4 A test counts an open's requests against the mock services (a missing drafts list and rcmetadata included) and a re-measure of the ten opens on testpc2 shows the count
-- [ ] #5 An open runs its round once: what asked for the three second rounds in TASK-0849's re-run is found (a load asked for while the open's ran: the call site is now logged), and it no longer reads the chat again
+- [x] #4 A test counts an open's requests against the mock services (a missing drafts list and rcmetadata included) and a re-measure of the ten opens on testpc2 shows the count
+- [x] #5 An open runs its round once: what asked for the three second rounds in TASK-0849's re-run is found (a load asked for while the open's ran: the call site is now logged), and it no longer reads the chat again
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -50,4 +50,7 @@ TASK-0849's re-run (2026-12-19 13:20 UTC, OST Test 2 on testpc2, Teams 26334.170
 
 - Why the chat was selected twice: the harness, not the app. The remote-control `js` command evaluated its expression as a binding (QtObject { objectName: JSON.stringify(expr) }), so an expression that selects a chat ran again when what it read changed. The run log shows "Binding loop detected for property objectName" just before each of the three second selects. The app's own paths (chat list click, keyboard follow, Main's handlers) select once. HarnessTimers.qml now runs the expression once, in a function. The select guard stays: it also saves a reread for a real second select (a double click, a notification's Open) while the chat opens.
 - So TASK-0849's 89 and the re-measure's 62 each include about 15 requests of harness-made second rounds (3 rounds of 5).
+
+- Built so far (2026-12-20): AC #1, #2, #4 and #5. AC #3 in part: the refused chat is known ("OST meet now check 3", a Meet now chat), Teams never asks for its read horizons, and OST now asks once per session. The rule Teams uses to skip it isn't found yet.
+- Checks on 1a2f874a0: ghbuild clippy and the full harness tests (teams-cli 3898, desktop 662) pass.
 <!-- SECTION:NOTES:END -->
