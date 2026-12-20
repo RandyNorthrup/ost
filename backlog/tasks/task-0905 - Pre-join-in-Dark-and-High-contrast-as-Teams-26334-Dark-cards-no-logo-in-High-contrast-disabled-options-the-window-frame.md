@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx'
 created_date: '2026-12-19T08:47:00Z'
-updated_date: '2026-12-20T16:06:00Z'
+updated_date: '2026-12-20T17:27:00Z'
 labels:
   - meetings
   - parity
@@ -52,4 +52,6 @@ Teams 26334.1703.5459.7547 (testpc2, 2026-12-19, s40, read without a theme at 11
   - The test link's hover didn't take in this read (its colour stayed at rest), so its Dark and High contrast hover is still to read. Light's #444791 is from s40.
   - OST side by side (s42 grabs): Dark's page, cards, account card, video panel and Cancel match. The radios' labels are at 685.17 as Teams'. High contrast has no logo and the title at 160.5 (Teams 158.36, with its 1 px inset).
 - Changed after s42: Cancel's hover fill, hover edge and shadow 4; Join now's shadow 2; Change's Light colour.
+
+- Codex (#788): the window's covering Rectangle still painted theme.pane (#1A1A1A in Dark), so s42's OST Dark page was #1A1A1A, not #1F1F1F (its page pixel reads 26). The rectangle now takes the pre-join's page fill. Dark's cards, account card, video panel and Cancel matched in s42.
 <!-- SECTION:NOTES:END -->
