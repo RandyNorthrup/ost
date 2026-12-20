@@ -7,6 +7,7 @@ import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import "hover_bar.js" as HoverPlace
+import "keyed_rows.js" as KeyedRows
 
 // Teams desktop (1x): white post cards on #FAFAFA, with author, time, body,
 // reactions, replies below a divider and an inline "Reply in thread" box.
@@ -629,8 +630,19 @@ Item {
         const m = String(mri || "").toLowerCase()
         return m.indexOf("8:orgid:") === 0 ? (root.presences[m] || "") : ""
     }
+    // The posts' rows, kept by id and changed in place (keyed_rows.js, as
+    // Conversation's rows, TASK-0457): a new reply, a reaction or the
+    // scheduled list read again leaves the other posts' cards as they are,
+    // so a post or reply being edited keeps what was typed in it
+    // (TASK-0918).
+    ListModel { id: postModel }
+    readonly property var postStore: new Map()
+    readonly property var postRows: ({})
+    function syncPosts() { KeyedRows.sync(postModel, root.postStore, root.postRows, root.posts, String(root.channelId)) }
+    Component.onCompleted: syncPosts()
     // Meeting posts name their author only by MRI: resolve those names.
     onPostsChanged: {
+        root.syncPosts()
         const want = root.posts.filter(g => g.post && g.post.kind === "call" && !g.post.sender && g.post.sender_mri && !root.peopleNames[g.post.sender_mri]).map(g => g.post.sender_mri)
         if (want.length) root.appApi.resolveNames(JSON.stringify(Array.from(new Set(want))))
         const people = {}
@@ -703,7 +715,7 @@ Item {
         // Newest activity at the bottom: posts sit at the top while they
         // fit, and the list opens scrolled to the end once they don't. At
         // the top: the list opens at its start.
-        model: root.posts
+        model: postModel
         onCountChanged: Qt.callLater(() => root.placeHeld() || (root.newestAtTop ? positionViewAtBeginning() : positionViewAtEnd()))
         onMovementStarted: root.heldPost = ""
         topMargin: root.newestAtTop ? 0 : 8; bottomMargin: 8
@@ -722,7 +734,10 @@ Item {
         }
         delegate: Item {
             id: slot
-            required property var modelData
+            required property string rowKey
+            required property int rowRev
+            // Its post and replies, read again when they change (rowRev).
+            readonly property var modelData: { rowRev; return root.postStore.get(rowKey) || ({}) }
             width: list.width; height: card.height
             function onCard(px) { return px >= card.x && px <= card.x + card.width }
             // Esc in a reply box with a draft: the post's card has the focus.
@@ -744,6 +759,12 @@ Item {
             readonly property bool open: !!root.replyOpen[modelData.id]
             // Teams shows the newest three replies under the post.
             readonly property var shown: replies.length <= 3 ? replies : replies.slice(replies.length - 3)
+            // ... kept by id, changed in place, as the posts are (TASK-0918).
+            ListModel { id: shownModel }
+            readonly property var shownStore: new Map()
+            readonly property var shownRows: ({})
+            function syncShown() { KeyedRows.sync(shownModel, card.shownStore, card.shownRows, card.shown, String(card.modelData.id || "")) }
+            onShownChanged: syncShown()
             // (When it comes into view — shown in the active window's posts
             // view, about a second after it appears, or when the view or the
             // window is shown again — not as each reply arrives: on winpc, 2026-11-29,
@@ -752,7 +773,7 @@ Item {
             readonly property bool inView: root.visible && Qt.application.state === Qt.ApplicationActive
                 && slot.y + slot.height > list.contentY && slot.y < list.contentY + list.height
             onInViewChanged: if (inView) root.cameIntoView(modelData.id); else root.wentOutOfView(modelData.id)
-            Component.onCompleted: if (inView) root.cameIntoView(modelData.id)
+            Component.onCompleted: { syncShown(); if (inView) root.cameIntoView(modelData.id) }
             // A channel meeting's post: live while a start (its own or a
             // rejoin's) has no end; then its subject says "ended".
             readonly property bool meeting: !!post && post.kind === "call"
@@ -1222,11 +1243,14 @@ Item {
                         y: 8.7
                         width: parent.width
                         Repeater {
-                            model: card.shown
+                            model: shownModel
                             Item {
                                 id: rep
-                                required property var modelData
+                                required property string rowKey
+                                required property int rowRev
                                 required property int index
+                                // Its reply, read again when it changes (rowRev).
+                                readonly property var modelData: { rowRev; return card.shownStore.get(rowKey) || ({}) }
                                 readonly property bool editing: !!root.host && root.host.editingId === modelData.id
                                 // Teams groups a person's replies sent minutes
                                 // apart: the later ones drop the avatar (and

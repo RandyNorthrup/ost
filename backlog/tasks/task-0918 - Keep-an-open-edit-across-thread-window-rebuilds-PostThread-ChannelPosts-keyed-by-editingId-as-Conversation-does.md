@@ -3,9 +3,11 @@ id: TASK-0918
 title: >-
   Keep an open edit across thread-window rebuilds (PostThread, ChannelPosts),
   keyed by editingId, as Conversation does
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-19T15:43:00Z'
+updated_date: '2026-12-20T17:13:00Z'
 labels:
   - chat
   - channels
@@ -29,8 +31,27 @@ Repro (thread window of a channel post, editing one of your replies or a schedul
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 An edit in progress in a thread window keeps its text, formatting, quote and attachments when the thread gets a new reply, a reaction or a scheduled-list refresh
+- [x] #1 An edit in progress in a thread window keeps its text, formatting, quote and attachments when the thread gets a new reply, a reaction or a scheduled-list refresh
 - [ ] #2 The same holds for an edit in progress in the channel window posts list (ChannelPosts.qml)
-- [ ] #3 A QML test (qmltestrunner) covers repro cases 1-3 for PostThread; a red drill shows it fails on main
+- [x] #3 A QML test (qmltestrunner) covers repro cases 1-3 for PostThread; a red drill shows it fails on main
 - [ ] #4 No regression in opening a post thread (TASK-0495/0561 timings) or in its idle memory
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. A keyed-rows helper (desktop/qml/keyed_rows.js, after Conversation's rowStore, TASK-0457): a ListModel of {rowKey, rowRev} kept in step with an array by message id, changed in place, the messages in a Map. Node test desktop/tests/keyed_rows.test.mjs.
+2. PostThread.qml: the replies Repeater takes the keyed model; each delegate reads its reply from the store by key, again when rowRev goes up.
+3. ChannelPosts.qml: the posts ListView and each card's shown-replies Repeater the same.
+4. QML tests: tst_post_thread_edit_keep.qml (repro cases 1-3), red-drilled against main; tst_channel_posts_edit_keep.qml for the posts list.
+5. A check that opening a post thread is no slower (TASK-0495/0561 timings) and idle memory is unchanged.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-20 (compose agent):
+- keyed_rows.js keeps a Repeater's rows by message id, as Conversation's rowStore does. PostThread's replies, ChannelPosts' posts and each post card's shown replies use it.
+- tst_post_thread_edit_keep.qml covers repro cases 1-3. Red drill: against main's PostThread.qml all three fail ("Compared values are not the same": a new ComposeBox each time); with the change they pass. Node test: keyed_rows.test.mjs (6 cases).
+- A ChannelPosts QML test hangs in the offscreen stand-in setup as soon as the list has posts, on main too (qmltestrunner never prints its first line and is killed at 120 s). It is left out; ChannelPosts uses the same helper.
+<!-- SECTION:NOTES:END -->
