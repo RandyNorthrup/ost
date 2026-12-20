@@ -260,7 +260,7 @@
    "unqualified": 2
   },
   "desktop/qml/ChatWindow.qml": {
-   "unqualified": 11
+   "unqualified": 10
   },
   "desktop/qml/ChildWindowTitleBar.qml": {
    "unqualified": 10
@@ -360,7 +360,7 @@
   },
   "desktop/qml/CoreAppWindow.qml": {
    "missing-property": 5,
-   "unqualified": 58
+   "unqualified": 53
   },
   "desktop/qml/CreateChannelDialog.qml": {
    "unqualified": 9
@@ -514,7 +514,7 @@
    "unqualified": 13
   },
   "desktop/qml/HelpWindow.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/HeroCard.qml": {
    "unqualified": 8
@@ -544,7 +544,7 @@
    "unqualified": 1
   },
   "desktop/qml/LimitTip.qml": {
-   "unqualified": 3
+   "unqualified": 1
   },
   "desktop/qml/ListCard.qml": {
    "unqualified": 23
@@ -692,7 +692,7 @@
   },
   "desktop/qml/OdslBlock.qml": {
    "missing-property": 2,
-   "unqualified": 10
+   "unqualified": 2
   },
   "desktop/qml/OdslCards.qml": {
    "missing-property": 3,
@@ -876,7 +876,7 @@
    "unqualified": 1
   },
   "desktop/qml/ReminderPresets.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/ReportDialog.qml": {
    "unqualified": 7
@@ -931,7 +931,7 @@
    "unqualified": 2
   },
   "desktop/qml/SeeMoreLink.qml": {
-   "unqualified": 3
+   "unqualified": 1
   },
   "desktop/qml/SeeMoreRules.qml": {
    "unqualified": 1
@@ -980,7 +980,7 @@
    "unqualified": 3
   },
   "desktop/qml/SiteTile.qml": {
-   "unqualified": 3
+   "unqualified": 1
   },
   "desktop/qml/SmartReplyFeedback.qml": {
    "unqualified": 3

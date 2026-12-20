@@ -94,6 +94,68 @@ class Transform(unittest.TestCase):
         src = qml("    color: \"red\"\n")
         self.assertEqual(T.transform(src), src)
 
+    def test_an_inherited_alias_is_read_not_added(self):
+        out = T.transform(qml("    color: theme.surface\n", root="Base"), {"Base": "th"})
+        self.assertIn("color: root.th.surface", out)
+        self.assertNotIn("property Theme", out)
+
+    def test_an_inline_component_gets_its_own_alias(self):
+        # (another file may make it, where this file's root isn't there)
+        src = qml(
+            "    color: theme.surface\n"
+            "    component RowItem: Rectangle {\n"
+            "        color: theme.text\n"
+            "        Text { color: theme.textStrong }\n"
+            "    }\n"
+        )
+        out = T.transform(src)
+        self.assertIn("    component RowItem: Rectangle {\n        id: rowItem\n", out)
+        self.assertIn("        readonly property Theme th: theme\n", out)
+        self.assertIn("color: rowItem.th.text", out)
+        self.assertIn("Text { color: rowItem.th.textStrong }", out)
+        self.assertIn("    color: root.th.surface", out)
+        self.assertEqual(out.count("property Theme th: theme"), 2)  # neither alias rewritten
+        self.assertEqual(T.transform(out), out)
+
+    def test_an_inline_component_keeps_its_own_id(self):
+        src = qml(
+            "    component C: Rectangle {\n        id: root\n        color: theme.text\n    }\n"
+            "    width: theme.radius\n"
+        )
+        out = T.transform(src)
+        self.assertIn("        id: root\n        /// The window", out)
+        self.assertIn("        color: root.th.text", out)
+        self.assertIn("    width: root.th.radius", out)
+
+    def test_nested_inline_components_each_get_one(self):
+        src = qml(
+            "    component Outer: Item {\n"
+            "        width: theme.radius\n"
+            "        component Inner: Rectangle {\n"
+            "            color: theme.text\n"
+            "        }\n"
+            "    }\n"
+        )
+        out = T.transform(src)
+        self.assertIn("width: outer.th.radius", out)
+        self.assertIn("color: inner.th.text", out)
+        self.assertNotIn("root.th", out)  # (the root reads nothing)
+
+    def test_an_inline_component_with_no_theme_is_left(self):
+        src = qml("    color: theme.surface\n    component C: Item {\n        width: 3\n    }\n")
+        out = T.transform(src)
+        self.assertIn("    component C: Item {\n        width: 3\n    }", out)
+
+    def test_a_root_without_an_id_that_reads_an_outside_root_gets_self(self):
+        out = T.transform(qml("    color: theme.surface\n    width: root.width\n", rid=None))
+        self.assertIn("    id: self\n", out)
+        self.assertIn("color: self.th.surface", out)
+        self.assertIn("width: root.width", out)
+
+    def test_a_js_object_key_named_id_is_no_id(self):
+        out = T.transform(qml("    color: theme.surface\n    function f() { g({ id: root.chatId }) }\n"))
+        self.assertIn("color: root.th.surface", out)
+
     def test_typed_output_is_stable(self):
         out = T.transform(qml("    color: theme.surface\n    Child { th: theme }\n"))
         self.assertEqual(T.transform(out), out)
@@ -120,24 +182,35 @@ class Refusals(unittest.TestCase):
         src = qml("    color: theme.surface\n    Item { id: badge }\n", rid="badge")
         self.check(src, "another object's id is badge")
 
-    def test_an_inline_component_with_the_root_id(self):
-        src = qml("    color: theme.surface\n    component C: Item {\n        id: root\n    }\n")
-        self.check(src, "another object's id is root")
+    def test_a_one_line_inline_component_reading_the_theme(self):
+        src = qml("    color: theme.surface\n    component C: Item { width: theme.radius }\n")
+        self.check(src, "an inline component on one line")
 
-    def test_no_root_id_and_an_outside_root(self):
-        src = qml("    color: theme.surface\n    width: root.width\n", rid=None)
-        self.check(src, "already reads a `root` from outside")
+    def test_no_root_id_and_both_root_and_self_read_from_outside(self):
+        src = qml("    color: theme.surface\n    width: root.width + self.x\n", rid=None)
+        self.check(src, "already reads a `self` from outside")
+
+    def test_a_nested_property_named_theme_that_reads_none_inside(self):
+        src = qml(
+            "    color: theme.surface\n"
+            "    QtObject {\n        readonly property string theme: \"dark\"\n        signal s()\n    }\n"
+        )
+        out = T.transform(src)
+        self.assertIn("color: root.th.surface", out)
+        self.assertIn('readonly property string theme: "dark"', out)
+        bad = qml(
+            "    color: theme.surface\n"
+            "    QtObject {\n        readonly property var theme: x\n        property int r: theme.radius\n    }\n"
+        )
+        self.check(bad, "its object reads a `theme.`")
 
     def test_a_property_named_theme(self):
-        self.check(qml("    required property var theme\n    color: theme.surface\n"), "a property is named theme")
+        self.check(qml("    required property var theme\n    color: theme.surface\n"), "property named theme")
 
     def test_a_js_variable_named_theme(self):
         src = qml("    color: theme.surface\n    function f() { const theme = g(); return theme.x }\n")
         self.check(src, "named theme")
 
-    def test_an_inherited_alias(self):
-        with self.assertRaises(T.Skip):
-            T.transform(qml("    color: theme.surface\n", root="Base"), frozenset({"Base"}))
 
 
 class Check(unittest.TestCase):

@@ -9,6 +9,8 @@ import QtQuick.Controls.Basic
 // Picking an emoticon emits picked(key, on) and closes.
 Popup {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     // (No meeting's people: reactions; what is typed in it stays when a
     // meeting's masking tightens. TASK-0642.)
     property bool keepOnMasking: true
@@ -23,7 +25,7 @@ Popup {
     width: 317; height: 372; padding: 0
     modal: false; focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+    background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
     onOpened: panel.reset()
     // Test hook (the tones of an emoticon in Recent's first row).
     function tonesForTest(id) { panel.tonesForTest(id) }

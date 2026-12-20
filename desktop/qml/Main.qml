@@ -144,8 +144,8 @@ Window {
     QtObject { Component.onCompleted: backend.watchCtrl(window.webAppOnCtrl) }
     Theme {
         id: theme
-        readonly property string forced: (Qt.application.arguments.find(a => a.startsWith("--theme=")) || "").slice(8)
-        readonly property string mode: forced || settingsBackend.themeMode
+        forced: (Qt.application.arguments.find(a => a.startsWith("--theme=")) || "").slice(8)
+        mode: forced || settingsBackend.themeMode
         dark: mode === "dark" || mode === "highContrast" || (mode === "system" && Qt.styleHints.colorScheme === Qt.ColorScheme.Dark)
         classic: mode === "classic"
         highContrast: mode === "highContrast"
