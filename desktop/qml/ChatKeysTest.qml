@@ -1077,8 +1077,9 @@ Item {
         return m ? m[0] : ""
     }
     function loadCal() {
-        const back = root.meetingChatId ? 60 * 86400 * 1000 : 3600 * 1000
-        const ahead = root.meetingChatId ? 60 * 86400 * 1000 : 2 * 86400 * 1000
+        const wide = root.meetingChatId !== "" || root.meetingPhase === "rsvp-list"
+        const back = wide ? 60 * 86400 * 1000 : 3600 * 1000
+        const ahead = wide ? 60 * 86400 * 1000 : 2 * 86400 * 1000
         const from = new Date(Date.now() - back), to = new Date(Date.now() + ahead)
         root.refs.kCalendarBackend.loadCalendar(from.toISOString(), to.toISOString())
     }
@@ -1160,6 +1161,20 @@ Item {
                 return
             }
             if (s % 6 === 0) root.loadCal()
+            // (rsvp-list: every meeting the calendar has, each with its chat,
+            // answer, organizer and whether it's cancelled; nothing sent. The
+            // calendar's first answer is waited for.)
+            if (root.meetingPhase === "rsvp-list") {
+                const evs = root.calEvents()
+                if (evs.length === 0 && root.step < root.msDeadline - 10) return
+                for (const e of evs) {
+                    const chat = root.meetingChat(e)
+                    if (chat) root.log("rsvp: list", chat, e.response || "none", e.is_cancelled ? "cancelled" : "live", e.organizer_address || "", e.start_utc || "")
+                }
+                root.check("the calendar listed", evs.length > 0)
+                finish()
+                return
+            }
             const ev = root.testMeeting()
             if (!ev) return
             // (rsvp-show: the meeting's answer as it is, nothing sent.)
