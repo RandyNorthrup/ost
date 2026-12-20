@@ -18,13 +18,15 @@ QtObject {
 
     // --settings-tabs-test [--shots=<dir>]: Settings ▸ Notifications and
     // activity, the open page focused as Tab brings it, then real key
-    // presses (QtTest's keyClick) through the pages list as Teams' moves
-    // (Down, Down, End, Down wraps to General, Up wraps to About, Home,
-    // Enter opens General and takes the focus into it; back on the list,
-    // Down, Space opens Appearance the same way; back again, the page
-    // scrolled to its end, Up to another page, then Tab leaves the list for
-    // the open page's first control, scrolled into view; every focus in a
-    // page must be in view): "TABS ok|FAIL <what> <state>" each, a picture with the ring
+    // presses (QtTest's keyClick) through the pages list as Teams' moves:
+    // the page scrolled to its end (its first control then out of view,
+    // checked and logged), Up to another page, Tab to the open page's first
+    // control, scrolled into view; back on the list, Down, Down, End, Down
+    // wraps to General, Up wraps to About, Home, Enter opens General and
+    // takes the focus into it; back on the list, Down, Space opens
+    // Appearance the same way; back again, Up, then Tab goes into the open
+    // page; every focus in a page must be in view: "TABS ok|FAIL <what>
+    // <state>" each, a picture with the ring
     // (settings-tabs-ring.png), "TABS-DONE <failures>" and quit. Only
     // Settings' open page and the focus change (nothing is chosen in a
     // page: the keys stop once the focus is in one); General at the end.
@@ -40,6 +42,13 @@ QtObject {
         // it), what it should leave: the focused page ("" off the list) and
         // the open one, and whether the focus is in the page]
         readonly property var plan: [
+            // (first, on Notifications and activity, the long page: scrolled
+            // to its end, Up to another page, then Tab must bring the open
+            // page's first control into view)
+            ["scrolldown", "Notifications and activity", "notifications", false],
+            [Qt.Key_Up, "Chats and channels", "notifications", false],
+            [Qt.Key_Tab, "", "notifications", true],
+            ["refocus", "Notifications and activity", "notifications", false],
             [Qt.Key_Down, "Accounts and orgs", "notifications", false],
             [Qt.Key_Down, "Privacy", "notifications", false],
             [Qt.Key_End, "About OST", "notifications", false],
@@ -51,7 +60,6 @@ QtObject {
             [Qt.Key_Down, "Appearance", "general", false],
             [Qt.Key_Space, "", "appearance", true],
             ["refocus", "Appearance", "appearance", false],
-            ["scrolldown", "Appearance", "appearance", false],
             [Qt.Key_Up, "General", "appearance", false],
             [Qt.Key_Tab, "", "appearance", true]
         ]
