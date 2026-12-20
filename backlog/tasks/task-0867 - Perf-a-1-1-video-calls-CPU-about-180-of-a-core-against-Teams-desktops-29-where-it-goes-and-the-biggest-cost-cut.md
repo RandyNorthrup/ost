@@ -65,7 +65,7 @@ The same-rig Teams reference (AC #3/#4; linuxlt, 2026-12-20 21:44-21:53 UTC, QUI
   - OST sends 640x360 at 15 fps (its send setting, SEND_W/SEND_H/SEND_FPS), where Teams web sends 960x540 at 30.
   - OST receives 320x180 where Teams web receives 960x540: likely an OST receive-side issue, passed to the call bar agent by the coordinator.
   - On testpc1's WSLg the window is drawn by llvmpipe (software GL), a property of the rig and not of OST. The preview pacer (#742) cuts renders there.
-  - The camera thread's last conversion cost (TASK-0912, low priority).
+  - The camera thread's last conversion cost (a low-priority follow-up task).
 - A slip, recorded here: on 2026-12-19 at 17:00 UTC the first camera check called getUserMedia({video:true}) once. It opened linuxlt's real camera ('Integrated Camera') for a moment before stopping it. No footage was kept or sent.
   - Since 2026-12-20 the check lists the devices first and opens only the test device, by its exact deviceId; nothing is opened if the test device isn't listed.
   - uvcvideo is unloaded for every run, and reloaded with /dev/video0 confirmed afterwards (the exit trap and a systemd backstop).
