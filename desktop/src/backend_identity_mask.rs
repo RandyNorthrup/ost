@@ -1230,23 +1230,34 @@ fn across_html(
     // letter looks in lower case (looks), once as it looks as written
     // (looks_cased: a Greek capital "Ν" is an "N", its lower case "ν" a
     // "v"; Codex), TASK-0903.
-    let folded_by = |f: fn(&str) -> String| {
+    // Each character also keeps the other reading where it differs and is
+    // as long (`alt`): a name with one look-alike of each kind ("Νick Іvan")
+    // matches letter by letter (Codex).
+    let folded_by = |f: fn(&str) -> String, g: fn(&str) -> String| {
         let mut text: Vec<char> = Vec::new();
         let mut owner: Vec<(usize, usize)> = Vec::new();
+        let mut alt: Vec<Option<char>> = Vec::new();
         for &(a, z) in &pieces {
             let each: Vec<String> = shown[a..z].iter().map(|s| f(&s.0.to_string())).collect();
+            let other: Vec<String> = shown[a..z].iter().map(|s| g(&s.0.to_string())).collect();
             let whole = f(&shown[a..z].iter().map(|s| s.0).collect::<String>());
             if each.concat() == whole {
                 for (k, folded) in each.iter().enumerate() {
-                    for l in folded.chars() {
-                        text.push(l);
+                    let mine: Vec<char> = folded.chars().collect();
+                    let theirs: Vec<char> = other[k].chars().collect();
+                    for (n, l) in mine.iter().enumerate() {
+                        text.push(*l);
                         owner.push((a + k, a + k + 1));
+                        alt.push(
+                            (theirs.len() == mine.len() && theirs[n] != *l).then_some(theirs[n]),
+                        );
                     }
                 }
             } else {
                 for l in whole.chars() {
                     text.push(l);
                     owner.push((a, z));
+                    alt.push(None);
                 }
             }
         }
@@ -1254,24 +1265,51 @@ fn across_html(
         // is "Ann Lee", "A n n" "Ann": close_spaced_letters), and where each
         // character kept stood.
         let closed = close_spaced_letters(&text, &owner);
-        (f, text, owner, closed)
+        let closed_alt: Vec<Option<char>> = closed.kept.iter().map(|k| alt[*k]).collect();
+        (f, text, owner, alt, closed, closed_alt)
     };
-    let foldings = [folded_by(looks), folded_by(looks_cased)];
+    let foldings = [folded_by(looks, looks_cased), folded_by(looks_cased, looks)];
+    // A word's edge: not in an address or a file name ("_", "@", "/" and
+    // "\\" join, and so does a "." with more of the word beyond it), as the
+    // plain pass reads it (replace_word_except; Codex).
+    let joins = |c: char| c.is_alphanumeric() || matches!(c, '_' | '@' | '/' | '\\');
+    let edge = |text: &[char], k: Option<usize>, step: isize| -> bool {
+        let Some(c) = k.and_then(|k| text.get(k)) else {
+            return true;
+        };
+        if *c == '.' {
+            let beyond = k.unwrap_or_default() as isize + step;
+            return beyond < 0 || text.get(beyond as usize).is_none_or(|d| !joins(*d));
+        }
+        !joins(*c)
+    };
     // Matches as spans of `shown`, starting and ending on an owner's edge:
     // in the text as shown, then in it closed up (where a name's words may
     // have run together: "A n n L e e" is "AnnLee"), there only a match
     // that takes in a separator closed up (Codex).
     let find = |word: &str| -> Vec<(usize, usize)> {
         let mut out = Vec::new();
-        for (f, text, owner, closed) in &foldings {
+        for (f, text, owner, alt, closed, closed_alt) in &foldings {
             let w: Vec<char> = f(word).chars().collect();
             let joined: Vec<char> = w.iter().copied().filter(|c| !c.is_whitespace()).collect();
             let views = [
-                (text, owner, &w, None),
-                (&closed.text, &closed.owner, &w, Some(&closed.kept)),
-                (&closed.text, &closed.owner, &joined, Some(&closed.kept)),
+                (text, owner, alt, &w, None),
+                (
+                    &closed.text,
+                    &closed.owner,
+                    closed_alt,
+                    &w,
+                    Some(&closed.kept),
+                ),
+                (
+                    &closed.text,
+                    &closed.owner,
+                    closed_alt,
+                    &joined,
+                    Some(&closed.kept),
+                ),
             ];
-            for (text, owner, w, kept) in views {
+            for (text, owner, alt, w, kept) in views {
                 if w.is_empty()
                     || w.len() > text.len()
                     || (kept.is_some() && closed.kept.len() == closed.total)
@@ -1280,12 +1318,11 @@ fn across_html(
                 }
                 for at in 0..=text.len() - w.len() {
                     let last = at + w.len() - 1;
-                    let edge = |n: Option<&char>| n.is_none_or(|c| !c.is_alphanumeric());
-                    if text[at..=last] == w[..]
+                    if (0..w.len()).all(|n| text[at + n] == w[n] || alt[at + n] == Some(w[n]))
                         && (at == 0 || owner[at - 1] != owner[at])
                         && (last + 1 == text.len() || owner[last + 1] != owner[last])
-                        && edge(at.checked_sub(1).and_then(|p| text.get(p)))
-                        && edge(text.get(last + 1))
+                        && edge(text.as_slice(), at.checked_sub(1), -1)
+                        && edge(text.as_slice(), Some(last + 1), 1)
                         && kept.is_none_or(|k| k[last] - k[at] > last - at)
                     {
                         out.push((owner[at].0, owner[last].1));

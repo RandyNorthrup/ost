@@ -4779,3 +4779,39 @@ fn spaced_accents_uppercase_look_alikes_and_only_closed_up_runs() {
     assert!(looks_alike("Nick", "\u{39d}ick") && looks_alike("Ivan", "\u{406}van"));
     forget();
 }
+
+/// TASK-0903, Codex: a name with look-alikes of both kinds in it ("Νick
+/// Іvan": a Greek capital nu reads as N as written, a Cyrillic capital І as
+/// i in lower case) is matched letter by letter; and a look-alike elsewhere
+/// in a message doesn't make the full pass mask a name inside an address
+/// or a file name, as the plain pass doesn't.
+#[test]
+fn mixed_look_alikes_match_and_addresses_keep_their_names() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let mut r = roster("attendee");
+    r[1]["name"] = json!("Nick Ivan");
+    set(mask_of(true, &r, ME, THREAD, "Attendee", "Attendee (%1)"));
+    let mut v = json!([{ "sender_mri": PRESENTER, "text": "Hi \u{39d}ick \u{406}van",
+        "html": "<p>Hi <b>\u{39d}ick</b> \u{406}van</p>" }]);
+    current().scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "Hi Attendee");
+    let html = v[0]["html"].as_str().unwrap();
+    assert!(html.contains("Attendee") && !html.contains("ick"), "{html}");
+    forget();
+    let m = mask_of(
+        true,
+        &[json!({ "id": ANN, "name": "Ann", "identity_masked": true })],
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    let mut v = json!([{ "sender_mri": PRESENTER,
+        "text": "See ann@contoso.com, ann_contoso_com and ann.lee in th\u{435} folder, Ann." }]);
+    m.scrub(&mut v, false);
+    assert_eq!(
+        v[0]["text"],
+        "See ann@contoso.com, ann_contoso_com and ann.lee in th\u{435} folder, Attendee."
+    );
+}
