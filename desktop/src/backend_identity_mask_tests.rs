@@ -3780,7 +3780,9 @@ fn qml_name_like(k: &str) -> bool {
 
 /// `src` (a QML file) with its comments out and its strings emptied (their
 /// quotes kept), each line where it was: a quote or apostrophe string ends
-/// at its line's end (one in a regular expression takes no more).
+/// at its line's end (one in a regular expression takes no more). A
+/// template literal keeps its `${…}` expressions, which are code (a
+/// person's field can be copied there: Codex).
 fn qml_code(src: &str) -> String {
     let b = src.as_bytes();
     let lines = |from: usize, to: usize| b[from..to].iter().filter(|&&c| c == b'\n').count();
@@ -3795,7 +3797,39 @@ fn qml_code(src: &str) -> String {
             let end = src[i + 2..].find("*/").map_or(b.len(), |e| i + 2 + e + 2);
             out.extend(std::iter::repeat_n('\n', lines(i, end)));
             i = end;
-        } else if matches!(b[i], b'"' | b'\'' | b'`') {
+        } else if b[i] == b'`' {
+            out.push('`');
+            let mut j = i + 1;
+            while j < b.len() && b[j] != b'`' {
+                if b[j] == b'\\' {
+                    j += 2;
+                } else if b[j] == b'\n' {
+                    out.push('\n');
+                    j += 1;
+                } else if b[j] == b'$' && b.get(j + 1) == Some(&b'{') {
+                    let start = j + 2;
+                    let mut depth = 0;
+                    let mut k = start;
+                    while k < b.len() {
+                        match b[k] {
+                            b'{' => depth += 1,
+                            b'}' if depth == 0 => break,
+                            b'}' => depth -= 1,
+                            _ => {}
+                        }
+                        k += 1;
+                    }
+                    out.push_str("${");
+                    out.push_str(&src[start..k]);
+                    out.push('}');
+                    j = k + 1;
+                } else {
+                    j += 1;
+                }
+            }
+            out.push('`');
+            i = (j + 1).min(b.len());
+        } else if matches!(b[i], b'"' | b'\'') {
             let q = b[i];
             let mut j = i + 1;
             while j < b.len() && b[j] != q && (q == b'`' || b[j] != b'\n') {
@@ -4337,6 +4371,7 @@ Item {
             p.displayName
         root.joined = others
             .map(o => o.name)
+        root.labelled = `${p.displayName} (${p.email})`
     }
     readonly property string bound: someone.name
     onPicked: p => box.title = p.name
@@ -4360,6 +4395,7 @@ Item {
             ("tally".to_string(), false),
             ("held2".to_string(), false),
             ("joined".to_string(), false),
+            ("labelled".to_string(), false),
             ("box.title".to_string(), false),
             ("held".to_string(), true),
             ("menu.who".to_string(), true),
