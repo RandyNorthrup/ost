@@ -1921,7 +1921,7 @@ pub(crate) fn keep_prejoin(mask: Mask) -> bool {
     let key = mask.thread.to_ascii_lowercase();
     if !mask.active
         || key.is_empty()
-        || !(mask.from_roster || !mask.people.is_empty())
+        || (!mask.from_roster && mask.people.is_empty())
         || s.call
             .as_ref()
             .is_some_and(|m| m.active && m.thread.eq_ignore_ascii_case(&key))
