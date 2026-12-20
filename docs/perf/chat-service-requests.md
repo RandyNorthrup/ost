@@ -11,7 +11,7 @@ These are the latest runs, all for OST Test 2 against Teams 26334.1703.5459.7547
 | Situation | OST | Teams | What's left |
 |---|---|---|---|
 | Start-up, warm, first 120 s | 36 | 8 | TASK-0908, TASK-0909, TASK-0902 |
-| Opening ten chats | 89 | 11 | TASK-0916, TASK-0917 |
+| Opening ten chats | 89 (about 15 of them the harness's second selects, #796) | 11 | TASK-0916, TASK-0917 |
 | Idle, 10 minutes | 0 | 0 | none (TASK-0907) |
 | Receiving the 5-minute burst | 9 (7 with #726's delete fix) | 6 | none |
 
@@ -125,10 +125,14 @@ No 429 on either side.
 - the page, the read horizons, rcmetadata and the thread;
 - the drafts list, which this account doesn't have.
 
-Opening the open chat again read it all again. Three chats also ran their open round a second time, for a reason not yet found. Their rounds had error answers in them, a 404 on rcmetadata or a 403 on the read horizons of "OST meet now check 3", but so did rounds that weren't repeated.
+Opening the open chat again read it all again. Three chats also ran their open round a second time. That came from the measuring harness, not the app.
+- The harness's remote-control `js` command ran its expression as a QML binding, so `selectChat(…)` ran again when what it read changed.
+- Each second select came right after "rc-js: Binding loop detected for property objectName" in the log.
+- #796 makes the command run once, and #800 (TASK-0916) makes a second select of a chat that is still opening read nothing more.
+- So about 15 of the 89 requests (3 rounds of 5) were the harness's.
 
 Follow-ups:
-- TASK-0916: nothing re-asked that answered 404, one conversation read, no second round, and the 403 explained.
+- TASK-0916 (#800): nothing re-asked that answered 404, one conversation read, and a second select of a chat that is still opening reads nothing. Its re-measure (2026-12-19 17:00 UTC, nine chats, the harness rounds still in) was OST 62, Teams 8.
 - TASK-0917: opens from a kept store, as Teams does.
 
 ## Idle for ten minutes
