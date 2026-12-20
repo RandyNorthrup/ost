@@ -288,11 +288,13 @@ QtObject {
         // callBackend in scope) and log the result as JSON (stage checks).
         else if (cmd === "js") {
             try {
-                // The expression as a binding of a throwaway object in the
-                // harness's context (its ids and context properties in scope).
-                const o = Qt.createQmlObject("import QtQuick; QtObject { objectName: JSON.stringify(" + arg + ") }", harness, "rc-js")
-                console.warn("RC js", o.objectName)
-                o.destroy()
+                // The expression in a throwaway object's function, in the
+                // harness's context (its ids and context properties in
+                // scope), run once. (Not a binding: one re-ran whenever what
+                // it read changed, and an expression that opens a chat
+                // opened it again while it loaded; TASK-0916.)
+                const o = Qt.createQmlObject("import QtQuick; QtObject { function run() { return JSON.stringify(" + arg + ") } }", harness, "rc-js")
+                try { console.warn("RC js", o.run()) } finally { o.destroy() }
             } catch (e) { console.warn("RC js error", e) }
         }
         // zoom in|out|reset|up|down|left|right (TASK-0626): the viewed
