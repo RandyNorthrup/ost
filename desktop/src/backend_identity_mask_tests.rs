@@ -4816,3 +4816,19 @@ fn mixed_look_alikes_match_and_addresses_keep_their_names() {
         "See ann@contoso.com, ann_contoso_com and ann.lee in th\u{435} folder, Attendee."
     );
 }
+
+/// TASK-0903, Codex: a character whose two readings differ in length (a
+/// Greek capital eta: "h" as written, "n" and a mark in lower case) doesn't
+/// crash the masking: its other reading is looked at only when as long.
+#[test]
+fn readings_of_different_lengths_dont_crash() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let mut v = json!([{ "sender_mri": PRESENTER, "text": "\u{397}ello Ann Lee",
+        "html": "<p>\u{397}\u{399} Ann Lee</p>" }]);
+    current().scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "\u{397}ello Attendee");
+    assert!(v[0]["html"].as_str().unwrap().contains("Attendee"));
+    forget();
+}

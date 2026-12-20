@@ -1249,7 +1249,7 @@ fn across_html(
                         text.push(*l);
                         owner.push((a + k, a + k + 1));
                         alt.push(
-                            (theirs.len() == mine.len() && theirs[n] != *l).then_some(theirs[n]),
+                            (theirs.len() == mine.len() && theirs[n] != *l).then(|| theirs[n]),
                         );
                     }
                 }
