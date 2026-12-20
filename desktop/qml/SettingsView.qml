@@ -737,6 +737,18 @@ Rectangle {
         anchors { left: nav.right; right: parent.right; top: parent.top }
         height: 61
         color: theme.surface
+        // Teams' page title (entity-header) ends in a 1 px border, the
+        // header's last pixel row, at rest and scrolled alike, with no
+        // shadow: #E0E0E0 in Light, #0A0A0A in Dark, white in High contrast
+        // (Teams 26334.1703.5459.7547 on testpc2, 2026-12-19, TASK-0865).
+        // The page starts under it, so its cards scroll up to the line and
+        // are cut there.
+        Rectangle {
+            id: titleDivider
+            anchors.bottom: parent.bottom
+            width: parent.width; height: 1
+            color: root.th.pick("#E0E0E0", "#0A0A0A", "#FFFFFF")
+        }
         Row {
             x: 20; y: 17.6; spacing: 8
             Text {
@@ -5219,6 +5231,9 @@ Rectangle {
                         }
                         Popup {
                             id: ciPicker
+                            // (No meeting's people: a setting; what is typed in it stays when a
+                            // meeting's masking tightens. TASK-0642.)
+                            property bool keepOnMasking: true
                             x: 12; y: ciMention.y
                             width: 320; padding: 8
                             background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
@@ -6389,6 +6404,14 @@ Rectangle {
     function oofForTest() { return oofPage }
     function scrollForTest() { content.contentY = Math.max(0, content.contentHeight - content.height) }
     function scrollByForTest(dy) { content.contentY = Math.max(0, Math.min(content.contentHeight - content.height, content.contentY + dy)) }
+    /// The page title's divider (TASK-0865's --settings-divider-test): its
+    /// place and colour in the window, where the page starts and whether it
+    /// clips there, and how far the page is scrolled.
+    function titleDividerForTest() {
+        const d = titleDivider.mapToItem(null, 0, 0), c = content.mapToItem(null, 0, 0)
+        return { x: d.x, y: d.y, width: titleDivider.width, height: titleDivider.height, color: String(titleDivider.color),
+            headerBottom: header.mapToItem(null, 0, header.height).y, pageTop: c.y, clips: content.clip, scrolled: content.contentY }
+    }
     function greetingDialogForTest() { return greetingDialog }
     /// Each visible card on the page: [y in the window, height, first text].
     function cardsForTest() {

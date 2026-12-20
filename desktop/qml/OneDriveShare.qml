@@ -12,6 +12,9 @@ import QtQuick.Controls.Basic
 // summary, and the "You've invited" confirmation.
 Popup {
     id: root
+    // (No meeting's people: a file's sharing; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole dialog).
     readonly property Theme th: theme
     parent: Overlay.overlay

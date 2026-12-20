@@ -104,6 +104,9 @@ Item {
 
     Popup {
         id: dialog
+        // (No meeting's people: an emoji; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         parent: Overlay.overlay
         modal: true; focus: true
         width: 600; height: 633.3; padding: 0

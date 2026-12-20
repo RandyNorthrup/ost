@@ -739,6 +739,136 @@ async fn a_video_call_negotiates_camera_and_share_changes_by_reoffer() {
     assert!(!a.reoffer_pending());
 }
 
+/// The session version on an SDP's `o=` line.
+#[cfg(feature = "video")]
+fn sdp_version(sdp: &str) -> u64 {
+    let o = sdp.lines().find_map(|l| l.strip_prefix("o=")).unwrap();
+    o.split(' ').nth(2).unwrap().parse().unwrap()
+}
+
+/// Two video calls' sides, A's offer answered by B (both can send video).
+#[cfg(feature = "video")]
+async fn video_pair() -> (WebRtcAudioSession, WebRtcAudioSession) {
+    let (la, lb) = (local(7, true).await, local(8, true).await);
+    let offer_sdp = la.offer_sdp_with_video();
+    let parsed = WebRtcOffer::parse(&offer_sdp).unwrap();
+    let answer_sdp = lb.answer_sdp_with(&parsed, true);
+    call(la, lb, &offer_sdp, &answer_sdp).await
+}
+
+/// TASK-0906: a re-offer the other side never answers no longer blocks the
+/// camera and Share for the rest of the call. Its timer drops it as refused
+/// (Teams' mediaAnswerTimeoutSec), only its own timer does, and what goes
+/// next is newer than it (the dropped one may still reach the other side).
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn an_unanswered_reoffer_is_dropped_by_its_timer_and_the_camera_works_again() {
+    let (a, b) = video_pair().await;
+    let first = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let (token, change) = a.pending_reoffer().unwrap();
+    assert_eq!(change, Reoffer::Camera(true));
+    // Unanswered, it holds every other change back (as before).
+    assert!(format!("{}", a.reoffer(Reoffer::Share(true)).unwrap_err()).contains("still waiting"));
+    // Another re-offer's timer drops nothing.
+    assert_eq!(a.expire_reoffer(token + 1), None);
+    assert!(a.reoffer_pending());
+    // Its own drops it as refused: nothing negotiated changes.
+    assert_eq!(a.expire_reoffer(token), Some(Reoffer::Camera(true)));
+    assert!(!a.reoffer_pending() && !a.camera_negotiated());
+    assert_eq!(a.expire_reoffer(token), None);
+    // The camera can be asked for again, newer than the dropped offer, and
+    // is answered as usual.
+    let again = a.reoffer(Reoffer::Camera(true)).unwrap();
+    assert!(sdp_version(&again) > sdp_version(&first));
+    // Its token is its own: the first one's timer can't drop it.
+    assert_ne!(a.pending_reoffer().unwrap().0, token);
+    assert_eq!(a.expire_reoffer(token), None);
+    let answer = b.answer_reoffer(&again).unwrap();
+    assert_eq!(
+        a.take_reoffer_answer(&answer).unwrap(),
+        (Reoffer::Camera(true), true)
+    );
+    assert!(a.camera_negotiated());
+    // A refused one (cancelled) also leaves the next one newer.
+    let off = a.reoffer(Reoffer::Camera(false)).unwrap();
+    assert_eq!(a.cancel_reoffer(), Some(Reoffer::Camera(false)));
+    assert!(sdp_version(&a.reoffer(Reoffer::Camera(false)).unwrap()) > sdp_version(&off));
+}
+
+/// TASK-0906, glare: the other side re-offers while ours waits. As Teams
+/// does, theirs is answered (newer than ours) and ours, dropped, goes again
+/// after it and is answered.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn glare_their_reoffer_is_answered_and_ours_goes_again() {
+    let (a, b) = video_pair().await;
+    let ours = a.reoffer(Reoffer::Camera(true)).unwrap();
+    // B re-offers before ours reaches it (its camera on).
+    let theirs = b.reoffer(Reoffer::Camera(true)).unwrap();
+    // Tokens are never reused, across sessions too (a new media session
+    // starts its versions over): one side's timer can't drop the other's.
+    let (a_token, b_token) = (
+        a.pending_reoffer().unwrap().0,
+        b.pending_reoffer().unwrap().0,
+    );
+    assert_ne!(a_token, b_token);
+    assert_eq!(b.expire_reoffer(a_token), None);
+    let answer = a.answer_reoffer(&theirs).unwrap();
+    assert!(sdp_version(&answer) > sdp_version(&ours));
+    assert!(!a.reoffer_pending());
+    // Ours, dropped, still goes first: another change waits for it.
+    assert!(a.glare_waiting());
+    assert!(format!("{}", a.reoffer(Reoffer::Share(true)).unwrap_err()).contains("still waiting"));
+    assert_eq!(
+        b.take_reoffer_answer(&answer).unwrap(),
+        (Reoffer::Camera(true), true)
+    );
+    // Ours goes again (once), newer than that answer, and B answers it.
+    assert_eq!(a.take_glare_resend(), Some((Reoffer::Camera(true), true)));
+    assert_eq!(a.take_glare_resend(), None);
+    assert!(!a.glare_waiting());
+    let again = a.reoffer(Reoffer::Camera(true)).unwrap();
+    assert!(sdp_version(&again) > sdp_version(&answer));
+    let answered = b.answer_reoffer(&again).unwrap();
+    assert_eq!(
+        a.take_reoffer_answer(&answered).unwrap(),
+        (Reoffer::Camera(true), true)
+    );
+    assert!(a.camera_negotiated());
+    // Nothing of ours waited: their next re-offer leaves nothing to resend.
+    let more = b.reoffer(Reoffer::Camera(false)).unwrap();
+    a.answer_reoffer(&more).unwrap();
+    assert_eq!(a.take_glare_resend(), None);
+}
+
+/// TASK-0906, glare refusals: ours goes again at most GLARE_RETRIES times
+/// in a row (Teams' renegotiationAttempts), then is given up; an answer
+/// starts the count over.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn glare_resends_are_bounded_and_an_answer_starts_them_over() {
+    let (a, b) = video_pair().await;
+    for _ in 0..GLARE_RETRIES {
+        a.note_glare(Reoffer::Share(true));
+        assert_eq!(a.take_glare_resend(), Some((Reoffer::Share(true), true)));
+    }
+    a.note_glare(Reoffer::Share(true));
+    assert_eq!(a.take_glare_resend(), Some((Reoffer::Share(true), false)));
+    // Given up; the next glare counts from the start again.
+    a.note_glare(Reoffer::Camera(true));
+    assert_eq!(a.take_glare_resend(), Some((Reoffer::Camera(true), true)));
+    // An answer starts the count over too.
+    a.note_glare(Reoffer::Camera(true));
+    assert_eq!(a.take_glare_resend(), Some((Reoffer::Camera(true), true)));
+    let offer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let answer = b.answer_reoffer(&offer).unwrap();
+    a.take_reoffer_answer(&answer).unwrap();
+    for _ in 0..GLARE_RETRIES {
+        a.note_glare(Reoffer::Camera(false));
+        assert_eq!(a.take_glare_resend(), Some((Reoffer::Camera(false), true)));
+    }
+}
+
 fn material(seed: u8) -> srtp::SrtpKeyingMaterial {
     srtp::SrtpKeyingMaterial {
         master_key: std::array::from_fn(|i| seed.wrapping_add(i as u8)),

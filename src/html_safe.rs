@@ -184,6 +184,68 @@ pub fn text_content(html: &str) -> String {
     tokenize(sink, html).0.into_inner().out
 }
 
+/// The character reference at the start of `s` (which starts with `&`):
+/// what it stands for and how many bytes it takes, as a browser reads it
+/// (`&#110;`, `&#x6E;`, `&eacute;`, a legacy name without its `;`); None
+/// when `s` doesn't start with one. An out-of-range or NUL code point is
+/// U+FFFD.
+pub fn char_ref_at(s: &str) -> Option<(String, usize)> {
+    let rest = s.strip_prefix('&')?;
+    if let Some(num) = rest.strip_prefix('#') {
+        let (hex, digits) = match num.strip_prefix(['x', 'X']) {
+            Some(h) => (true, h),
+            None => (false, num),
+        };
+        let n = digits
+            .bytes()
+            .take_while(|c| {
+                if hex {
+                    c.is_ascii_hexdigit()
+                } else {
+                    c.is_ascii_digit()
+                }
+            })
+            .count();
+        if n == 0 {
+            return None;
+        }
+        let c = u32::from_str_radix(&digits[..n], if hex { 16 } else { 10 })
+            .ok()
+            .and_then(char::from_u32)
+            .filter(|c| *c != '\0')
+            .unwrap_or('\u{FFFD}');
+        let semi = usize::from(digits[n..].starts_with(';'));
+        return Some((c.to_string(), 2 + usize::from(hex) + n + semi));
+    }
+    let n = rest.bytes().take_while(u8::is_ascii_alphanumeric).count();
+    if n == 0 {
+        return None;
+    }
+    let text = |&(a, b): &(u32, u32)| -> String {
+        [a, b]
+            .into_iter()
+            .filter(|c| *c != 0)
+            .filter_map(char::from_u32)
+            .collect()
+    };
+    // (The table also holds every name's prefixes, as (0, 0), for the
+    // tokenizer's matching: those aren't references.)
+    let named = |k: &str| {
+        html5ever::data::NAMED_ENTITIES
+            .get(k)
+            .filter(|(a, _)| *a != 0)
+    };
+    if rest[n..].starts_with(';')
+        && let Some(v) = named(&rest[..=n])
+    {
+        return Some((text(v), n + 2));
+    }
+    // A legacy name without its `;` (the longest the table has).
+    (1..=n)
+        .rev()
+        .find_map(|k| named(&rest[..k]).map(|v| (text(v), k + 1)))
+}
+
 /// Whether OST would open `href` from content (web, mail and phone links,
 /// as the desktop's link gate allows).
 pub fn link_ok(href: &str) -> bool {
@@ -706,6 +768,25 @@ fn sizes_ok(prop: &str, v: &str) -> bool {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn character_references_read_as_a_browser_reads_them() {
+        let at = |s: &str| char_ref_at(s);
+        assert_eq!(at("&#110;n Lee"), Some(("n".into(), 6)));
+        assert_eq!(at("&#x6E;"), Some(("n".into(), 6)));
+        assert_eq!(at("&#X6e"), Some(("n".into(), 5)));
+        assert_eq!(at("&#0;"), Some(("\u{FFFD}".into(), 4)));
+        assert_eq!(at("&#99999999999;"), Some(("\u{FFFD}".into(), 14)));
+        assert_eq!(at("&eacute;e"), Some(("é".into(), 8)));
+        assert_eq!(at("&shy;"), Some(("\u{ad}".into(), 5)));
+        // A legacy name without its `;`.
+        assert_eq!(at("&eacute e"), Some(("é".into(), 7)));
+        assert_eq!(at("&amp"), Some(("&".into(), 4)));
+        assert_eq!(at("&nosuch;"), None);
+        assert_eq!(at("&#;"), None);
+        assert_eq!(at("& b"), None);
+        assert_eq!(at("x"), None);
+    }
 
     fn clean(h: &str) -> String {
         sanitize(h)

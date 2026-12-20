@@ -337,6 +337,31 @@ impl TeamsClient {
         check_response(resp, &url).await
     }
 
+    /// Graph's translateExchangeIds (`POST /me/translateExchangeIds`): an
+    /// Exchange id from one form to another. It changes nothing, so it isn't
+    /// sent through the harness check, which itself uses it to read an
+    /// event's people (TASK-0869; checking it there would loop).
+    pub async fn graph_translate_exchange_ids(
+        &self,
+        ids: &[&str],
+        source: &str,
+        target: &str,
+    ) -> Result<serde_json::Value> {
+        let token = self.graph_token()?;
+        let url = format!("{}/me/translateExchangeIds", GRAPH_BASE);
+        token_hosts::ensure(&url, Audience::Graph)?;
+        tracing::debug!("Graph POST {}", url);
+        let resp = self
+            .http
+            .post(&url)
+            .bearer_auth(&token)
+            .json(&serde_json::json!({ "inputIds": ids, "sourceIdType": source, "targetIdType": target }))
+            .send_timed()
+            .await
+            .with_context(|| format!("Graph POST {} failed", url))?;
+        Ok(check_response(resp, &url).await?.json().await?)
+    }
+
     /// GET or POST on Graph's beta endpoint (features v1.0 lacks, such as
     /// a site's recycle bin). `body` None is a GET.
     pub async fn graph_beta(
@@ -734,10 +759,11 @@ impl TeamsClient {
             .post(url)
             .header("Authentication", format!("skypetoken={}", token))
             .json(body);
-        let resp = self
-            .chat_send(url, self.chat_product(resp))
-            .await
-            .with_context(|| format!("Chat POST {} failed", url))?;
+        // (A thread changed: its next read is a new one; TASK-0881.)
+        super::thread_read::wrote(self, &reqwest::Method::POST, url);
+        let resp = self.chat_send(url, self.chat_product(resp)).await;
+        super::thread_read::wrote(self, &reqwest::Method::POST, url);
+        let resp = resp.with_context(|| format!("Chat POST {} failed", url))?;
 
         check_response(resp, url).await
     }
@@ -1005,8 +1031,12 @@ impl TeamsClient {
         // (A user property written: the kept properties are read again,
         // TASK-0883.)
         super::user_props::wrote(self, &method, url);
+        super::thread_read::wrote(self, &method, url);
+        super::quick_views::wrote(self, &method, url);
         let resp = self.chat_send(url, req).await;
         super::user_props::wrote(self, &method, url);
+        super::thread_read::wrote(self, &method, url);
+        super::quick_views::wrote(self, &method, url);
         let resp = resp.with_context(|| format!("Chat {} {} failed", method, url))?;
         check_response(resp, url).await
     }
@@ -1029,8 +1059,12 @@ impl TeamsClient {
         // (A user property written: the kept properties are read again,
         // TASK-0883.)
         super::user_props::wrote(self, &method, url);
+        super::thread_read::wrote(self, &method, url);
+        super::quick_views::wrote(self, &method, url);
         let resp = self.chat_send(url, self.chat_product(resp)).await;
         super::user_props::wrote(self, &method, url);
+        super::thread_read::wrote(self, &method, url);
+        super::quick_views::wrote(self, &method, url);
         let resp = resp.with_context(|| format!("Chat {} {} failed", method, url))?;
         check_response(resp, url).await
     }

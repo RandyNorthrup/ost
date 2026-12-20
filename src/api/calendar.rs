@@ -2353,20 +2353,59 @@ pub async fn event_people(client: &TeamsClient, id: &str) -> Result<serde_json::
     let v: serde_json::Value = if client.is_personal() {
         personal_event(client, id).await?
     } else {
-        client
-            .graph_get_with(
-                &format!(
-                    "/me/events/{}?$select=organizer,attendees",
-                    event_path_id(id)?
-                ),
-                &[("Prefer", "IdType=\"ImmutableId\"")],
-            )
-            .await?
-            .json()
-            .await
-            .context("The event's people")?
+        match work_event_people(client, id).await {
+            Ok(v) => v,
+            // An id Graph won't read as an immutable one: the REST id the
+            // middle tier's create answers with, which OST's own schedule
+            // result carries (TASK-0869: 400 ErrorInvalidIdMalformed, so a
+            // test run's cancel of a meeting it had just made was refused).
+            // Read under its immutable id instead.
+            Err(e) if bad_request(&e) => {
+                let immutable = immutable_of_rest(client, id).await.with_context(|| {
+                    format!("The event's people: its id wasn't read ({e:#}), nor translated")
+                })?;
+                work_event_people(client, &immutable).await?
+            }
+            Err(e) => return Err(e),
+        }
     };
     Ok(event_people_of(&v))
+}
+
+/// A work account's event's organizer and attendees from Graph, by its
+/// immutable id (as OST's calendar reads give it).
+async fn work_event_people(client: &TeamsClient, id: &str) -> Result<serde_json::Value> {
+    client
+        .graph_get_with(
+            &format!(
+                "/me/events/{}?$select=organizer,attendees",
+                event_path_id(id)?
+            ),
+            &[("Prefer", "IdType=\"ImmutableId\"")],
+        )
+        .await?
+        .json()
+        .await
+        .context("The event's people")
+}
+
+/// Whether Graph answered 400 (an id it can't read in that form).
+fn bad_request(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<crate::api::client::HttpError>()
+        .is_some_and(|h| h.status == 400)
+}
+
+/// An event's immutable id from its REST id (the middle tier's
+/// `objectId`), by Graph's translateExchangeIds.
+async fn immutable_of_rest(client: &TeamsClient, rest: &str) -> Result<String> {
+    let v = client
+        .graph_translate_exchange_ids(&[event_path_id(rest)?], "restId", "restImmutableEntryId")
+        .await?;
+    v.pointer("/value/0/targetId")
+        .and_then(|t| t.as_str())
+        .filter(|t| !t.is_empty())
+        .map(|t| t.replace('/', "-").replace('+', "_"))
+        .context("No id for the event")
 }
 
 /// Just an event's organizer and attendees (a personal event's organizer
@@ -2607,6 +2646,38 @@ pub async fn propose_new_time(
     }
 }
 
+/// The words [`respond`] takes (`response`): what the app's RSVP menus
+/// and the harness's meeting check send must be one of these.
+pub const RSVP_RESPONSES: [&str; 4] = ["Accept", "Tentative", "Decline", "Follow"];
+
+/// An RSVP word ([`RSVP_RESPONSES`]) as Outlook's response and Teams'
+/// attendance: Follow is Tentative with attendance 3.
+fn rsvp_word(response: &str) -> Result<(&str, u8)> {
+    Ok(match response {
+        "Accept" | "Tentative" | "Decline" => (response, 0),
+        "Follow" => ("Tentative", 3),
+        other => bail!("Not a response: {other}"),
+    })
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod rsvp_word_tests {
+    // Every word respond is documented to take is taken, and a lowercase
+    // one isn't (the meeting check sent "decline" and was refused,
+    // TASK-0890's live run, 2026-12-19).
+    #[test]
+    fn respond_takes_exactly_its_rsvp_words() {
+        for w in super::RSVP_RESPONSES {
+            assert!(super::rsvp_word(w).is_ok(), "{w}");
+        }
+        for w in ["decline", "accept", "tentative", "Declined", ""] {
+            assert!(super::rsvp_word(w).is_err(), "{w}");
+        }
+        assert_eq!(super::rsvp_word("Follow").unwrap(), ("Tentative", 3));
+    }
+}
+
 async fn respond_with_time(
     client: &TeamsClient,
     ev: &RsvpTarget,
@@ -2615,11 +2686,7 @@ async fn respond_with_time(
     note: &str,
     proposed: Option<(jiff::ZonedDateTime, jiff::ZonedDateTime)>,
 ) -> Result<()> {
-    let (owa_response, attendance) = match response {
-        "Accept" | "Tentative" | "Decline" => (response, 0),
-        "Follow" => ("Tentative", 3),
-        other => bail!("Not a response: {other}"),
-    };
+    let (owa_response, attendance) = rsvp_word(response)?;
     // (A personal account answers as Teams for personal use does, through
     // its middle tier; it has no Outlook on the web session.)
     if client.is_personal() {
@@ -2629,6 +2696,38 @@ async fn respond_with_time(
         return personal_respond(client, &ev.id, response, send_response, note).await;
     }
     if crate::auth::oauth::browser_sign_in() {
+        // Teams 26334's own pages (the one beside Activity, the meeting
+        // chat's) answer through its calendar service, which also updates
+        // the meeting chat's RSVP state (TASK-0899): that first; Outlook's
+        // request (the hosted calendar's) when it can't take the answer, for
+        // an event without an iCalUId, and for a proposed time.
+        // Outlook answers only after the service's definite no (an HTTP
+        // error status) or when nothing was sent. A request that got no answer (a timeout, a lost
+        // connection) may have been applied, and Outlook answering again
+        // would send the organizer a second response: the event's own
+        // answer says whether it was, else the error stands.
+        if proposed.is_none() && ical_uid_ok(&ev.ical_uid) {
+            let asked = crate::clock::now_ms();
+            match respond_mt_outcome(client, ev, response, send_response, note).await {
+                Ok(MtAnswer::Taken) => {
+                    tracing::info!(response, "answered through Teams' calendar service");
+                    return Ok(());
+                }
+                Ok(MtAnswer::Refused(why) | MtAnswer::NotSent(why)) => tracing::warn!(
+                    "Teams' calendar service didn't take the answer ({why}); answering through Outlook"
+                ),
+                Err(err) => {
+                    if answered_as(client, ev, response, asked).await {
+                        tracing::info!(
+                            response,
+                            "Teams' calendar service didn't confirm the answer, but the event has it"
+                        );
+                        return Ok(());
+                    }
+                    return Err(err.context("Your response may not have been sent"));
+                }
+            }
+        }
         let id = event_path_id(&ev.id)?;
         let tz = mailbox_time_zone().await;
         let mut body = respond_body(
@@ -2766,6 +2865,63 @@ async fn respond_mt(
     send_response: bool,
     note: &str,
 ) -> Result<()> {
+    match respond_mt_outcome(client, ev, response, send_response, note).await? {
+        MtAnswer::Taken => Ok(()),
+        MtAnswer::Refused(why) | MtAnswer::NotSent(why) => bail!("{why}"),
+    }
+}
+
+/// How Teams' calendar service took an answer: taken; refused with an HTTP
+/// error status (its status and reason); or not sent at all (no token for
+/// it). A request that got no answer is the `Err` of
+/// [`respond_mt_outcome`].
+#[derive(Debug, PartialEq, Eq)]
+enum MtAnswer {
+    Taken,
+    Refused(String),
+    NotSent(String),
+}
+
+/// Whether the event's own answer (Graph's responseStatus) is `response`,
+/// given since `asked` (ms; 30 s allowed for the clocks): after a request
+/// that got no answer. An earlier answer, even the same one, doesn't say
+/// this one (its note, its mail to the organizer) went; and Follow can't be
+/// told from a tentative answer there: never.
+async fn answered_as(client: &TeamsClient, ev: &RsvpTarget, response: &str, asked: i64) -> bool {
+    let want = match response {
+        "Accept" => "accepted",
+        "Tentative" => "tentativelyAccepted",
+        "Decline" => "declined",
+        _ => return false,
+    };
+    let Ok(id) = event_path_id(&ev.id) else {
+        return false;
+    };
+    let Ok(r) = client
+        .graph_get(&format!("/me/events/{id}?$select=responseStatus"))
+        .await
+    else {
+        return false;
+    };
+    let v: serde_json::Value = r.json().await.unwrap_or_default();
+    let when = v
+        .pointer("/responseStatus/time")
+        .and_then(|t| t.as_str())
+        .and_then(crate::clock::parse_instant)
+        .map(crate::clock::millis);
+    v.pointer("/responseStatus/response")
+        .and_then(|r| r.as_str())
+        == Some(want)
+        && when.is_some_and(|t| t >= asked - 30_000)
+}
+
+async fn respond_mt_outcome(
+    client: &TeamsClient,
+    ev: &RsvpTarget,
+    response: &str,
+    send_response: bool,
+    note: &str,
+) -> Result<MtAnswer> {
     let (kind, attendance) = match response {
         "Accept" => ("Accept", "None"),
         "Tentative" => ("TentativelyAccept", "None"),
@@ -2787,7 +2943,11 @@ async fn respond_mt(
     let start = event_instant(&ev.start_utc)
         .map(|d| crate::clock::format(d, "%Y-%m-%dT%H:%M:%S.000Z"))
         .unwrap_or_default();
-    let (base, token) = crate::api::tabs::middle_tier(client).await?;
+    // (Nothing sent yet: the service's address or token unknown.)
+    let (base, token) = match crate::api::tabs::middle_tier(client).await {
+        Ok(t) => t,
+        Err(err) => return Ok(MtAnswer::NotSent(format!("{err:#}"))),
+    };
     let url = crate::auth::token_hosts::service_url(
         &base,
         crate::auth::token_hosts::Audience::Teams,
@@ -2803,7 +2963,7 @@ async fn respond_mt(
         .await?;
     let status = r.status();
     if !status.is_success() {
-        bail!(
+        return Ok(MtAnswer::Refused(format!(
             "{status}: {}",
             r.text()
                 .await
@@ -2811,9 +2971,9 @@ async fn respond_mt(
                 .chars()
                 .take(300)
                 .collect::<String>()
-        );
+        )));
     }
-    Ok(())
+    Ok(MtAnswer::Taken)
 }
 
 fn respond_body(
@@ -5047,21 +5207,7 @@ pub async fn with_immutable_id(client: &TeamsClient, answer: &mut serde_json::Va
     else {
         return;
     };
-    let id: Result<String> = async {
-        let v: serde_json::Value = client
-            .graph_post(
-                "/me/translateExchangeIds",
-                &serde_json::json!({ "inputIds": [event_path_id(&object_id)?], "sourceIdType": "restId", "targetIdType": "restImmutableEntryId" }),
-            )
-            .await?
-            .json()
-            .await?;
-        v.pointer("/value/0/targetId")
-            .and_then(|t| t.as_str())
-            .map(|t| t.replace('/', "-").replace('+', "_"))
-            .context("No id for the event")
-    }
-    .await;
+    let id = immutable_of_rest(client, &object_id).await;
     match id {
         Ok(id) => answer["immutableId"] = serde_json::json!(id),
         Err(e) => tracing::warn!("new event's immutable id: {e:#}"),

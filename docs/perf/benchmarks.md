@@ -2,6 +2,8 @@
 
 OST should be faster than Microsoft's Teams client wherever it can be. This page is the measuring stick. It defines each metric and how to rerun it (`tools/perf/`). It also holds the latest scoreboard and an analysis of where OST loses. TASK-0476 built it.
 
+How many requests OST sends to the chat service, compared with Teams for the same account, is on its own page: [chat-service-requests.md](chat-service-requests.md) (TASK-0849).
+
 ## Method
 
 ### Clients and machines

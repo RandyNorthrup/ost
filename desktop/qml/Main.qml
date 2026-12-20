@@ -10,6 +10,7 @@ import "calendar_place.mjs" as CalPlace
 import "collab_pane.mjs" as CollabPane
 import "title_nav.mjs" as TitleNav
 import "activity_menu.mjs" as ActivityMenu
+import "lifecycle.mjs" as Lifecycle
 
 Window {
     id: window
@@ -595,6 +596,9 @@ Window {
     ConfirmDialog {
         id: btPairDialog
         property string deviceName: ""
+        // (No meeting's people, and closing it answers the pairing: it stays
+        // when a meeting's masking tightens; TASK-0642.)
+        property bool keepOnMasking: true
         title: qsTr("Connection request")
         body: qsTr("%1 would like to pair with your PC.\nClick on \"Connect\" to approve.").arg(deviceName)
         confirmText: qsTr("Connect")
@@ -649,7 +653,7 @@ Window {
     Shortcut { sequence: "Alt+N"; onActivated: { rail.current = "calendar"; needCalendar().newMeeting() } }
     // (a group chat's call asks first, as the header's: Conversation.groupCall)
     Shortcut { sequence: "Alt+Shift+A"; onActivated: if (conversation.visible && !callBackend.callState && !conversation.callsDisabled) conversation.groupCall(false) }
-    Shortcut { sequence: "Alt+Shift+V"; onActivated: if (conversation.visible && !callBackend.callState && !conversation.callsDisabled) conversation.groupCall(true) }
+    Shortcut { sequence: "Alt+Shift+V"; onActivated: if (conversation.visible && !callBackend.callState && !conversation.callsDisabled && !conversation.videoPolicyOff) conversation.groupCall(true) }
     // Call keys work from the call window and the toast too.
     // (Without audio, Teams' Mic shortcut asks "Turn audio on?" as its button.)
     Shortcut { sequence: "Ctrl+Shift+M"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().pressMic(false) }
@@ -856,9 +860,11 @@ Window {
     Shortcut { sequence: "Ctrl+-"; context: Qt.WindowShortcut; onActivated: window.zoomOut() }
     Shortcut { sequence: "Ctrl+0"; context: Qt.WindowShortcut; onActivated: window.zoomReset() }
     // Settings > General > On close, keep the application running: closing
-    // only hides the window; opening OST again brings it back.
+    // only hides the window; opening OST again, or the tray's Open, brings
+    // it back. Signed in or out, as Teams (TASK-0839); with no tray to come
+    // back to and quit from, closing quits (lifecycle.mjs).
     onClosing: close => {
-        if (settingsBackend.setting("keepRunning") !== "false" && !window.reallyQuit) { close.accepted = false; window.hide() }
+        if (Lifecycle.closeHides(settingsBackend.setting("keepRunning"), window.reallyQuit, window.trayShown, backend.trayMissing)) { close.accepted = false; window.hide() }
     }
     // (A launch with arguments quits on close; the login autostart's own
     // --autostart doesn't count.)
@@ -904,10 +910,13 @@ Window {
     function trayStatusLabel() { return titleBar.selfLabel }
     // The tray (desktop/src/tray.rs): kept current from here; it calls
     // back for Show and Quit.
-    readonly property bool trayShown: backend.signedIn && (Qt.application.arguments.length <= 1 || Qt.application.arguments.indexOf("--tray") >= 0 || (autostarted && Qt.application.arguments.length === 2))
+    // Signed out too, as Teams' (TASK-0839): then its plain logo with Open,
+    // Help › and Quit, so OST is never left running with no way to quit.
+    readonly property bool trayShown: Lifecycle.trayShown(Qt.application.arguments, autostarted)
+    readonly property string trayShownKind: Lifecycle.trayKind(backend.signedIn, trayKind)
     function refreshTray() {
         if (trayShown)
-            backend.updateTray(trayKind, trayStatusLabel(), backend.userName + (backend.orgName ? " | " + backend.orgName : ""))
+            backend.updateTray(trayShownKind, trayShownKind === "signedout" ? "" : trayStatusLabel(), trayShownKind === "signedout" ? "" : backend.userName + (backend.orgName ? " | " + backend.orgName : ""))
     }
     // Teams' taskbar badge (Windows' overlay on its taskbar button): the
     // app bar's badges added up (Activity, Chat), else your presence.
@@ -919,6 +928,8 @@ Window {
     onTaskbarCountChanged: refreshTaskbarBadge()
     Component.onCompleted: {
         refreshTaskbarBadge(); backend.installLinkHandler(); Qt.callLater(applyZoom)
+        // (The tray from the start, signed in or not: TASK-0839.)
+        Qt.callLater(refreshTray)
         if (globalKeysWanted) callBackend.startGlobalShortcuts()
         // (Your read receipts setting loads with the signed-in start:
         // Backend's overview, TASK-0685.)
@@ -957,7 +968,8 @@ Window {
         }
     }
     onTrayShownChanged: refreshTray()
-    onTrayKindChanged: { refreshTray(); refreshTaskbarBadge() }
+    onTrayKindChanged: refreshTaskbarBadge()
+    onTrayShownKindChanged: refreshTray()
     onMyPresenceChanged: { refreshTray(); if (backend.signedIn && myPresence) backend.noteAccountPresence(myPresence) }
     // ("In a call" over Busy changes the words, not the badge.)
     readonly property string traySelfLabel: titleBar.selfLabel
@@ -2726,6 +2738,17 @@ Window {
     property string pendingQuickMessage: ""
     Connections {
         target: chatBackend
+        // A meeting's masking changed: the hover card lets go of the name
+        // and photo it showed (TASK-0642, Codex).
+        // (And a picture opened from a message names its sender as copied
+        // then: named again from the message as it shows now; TASK-0642.)
+        function onMaskingGenerationChanged() {
+            hoverCard.invalidate()
+            if (imageLightbox.visible) {
+                const m = JSON.parse(chatBackend.messagesJson || "[]").find(x => x.id === imageLightbox.messageId)
+                imageLightbox.sender = m ? (m.sender || "") : ""
+            }
+        }
         function onCurrentChatIdChanged() {
             if (!chatBackend.currentChatId) return
             if (window.pendingCall) { const v = window.pendingCall === "video"; window.pendingCall = ""; Qt.callLater(() => v ? callBackend.startVideoCall() : callBackend.startCall()) }
@@ -5236,7 +5259,9 @@ Window {
                     if (action.kind === "imBack") {
                         const esc = s => theme.esc(s || "")
                         const target = m.sender_app ? "mention-bot:" + m.sender_mri + "|" + m.sender_app : "mention:" + m.sender_mri
-                        chatBackend.sendThreadReply(channel, root, '<p><a href="' + esc(target) + '">' + esc(m.sender) + '</a>&nbsp;' + esc(action.text) + '</p>', "[]", "", false)
+                        // (Its text as the bot gave it, not the masked view's: Codex.)
+                        const sent = JSON.parse(Backends.chat.itemAsSent(ctx(""), "", JSON.stringify(action0)) || "{}")
+                        chatBackend.sendThreadReply(channel, root, '<p><a href="' + esc(target) + '">' + esc(m.sender) + '</a>&nbsp;' + esc(sent.text) + '</p>', "[]", "", false)
                         return
                     }
                     if (action.kind === "botMention") Object.assign(action, { mentions: [{ mri: m.sender_mri, name: m.sender, appId: m.sender_app || "" }], quote: m })
@@ -5301,17 +5326,8 @@ Window {
         drafts: chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []
         onOpenDraft: (id, name) => { chatList.draftsOpen = false; chatBackend.selectChat(id, name) }
     }
-    // While your newest message in the open chat is still unread, re-check
-    // the other person's read horizon now and then (push covers most cases).
-    Timer {
-        interval: 20000; repeat: true
-        running: backend.windowActive && chatBackend.currentChatId.length > 0 && rail.current === "chat" && (() => {
-            var msgs = chatBackend.messagesJson ? JSON.parse(chatBackend.messagesJson) : []
-            var mine = msgs.filter(m => m.mine && m.kind === "message")
-            return mine.length > 0 && !mine[mine.length - 1].seen
-        })()
-        onTriggered: chatBackend.refreshReceipts()
-    }
+    // (Read receipts come from the push: the open chat applies them as Teams
+    // does, and reads no horizon on a timer; TASK-0907.)
     LazyView {
         id: settingsHolder
         shown: rail.current === "settings"
@@ -5690,7 +5706,10 @@ Window {
             if (action.kind === "imBack") {
                 const esc = s => theme.esc(s || "")
                 const target = m.sender_app ? "mention-bot:" + m.sender_mri + "|" + m.sender_app : "mention:" + m.sender_mri
-                const html = '<p><a href="' + esc(target) + '">' + esc(m.sender) + '</a>&nbsp;' + esc(action.text) + '</p>'
+                // (Its text as the bot gave it, not the masked view's: Codex.)
+                const ctx = JSON.stringify({ thread_id: chatBackend.currentChatId, server_message_id: m.id, client_message_id: m.client_message_id || "", bot_mri: m.sender_mri, app_id: m.sender_app || "", message_type: "Text" })
+                const sent = JSON.parse(Backends.chat.itemAsSent(ctx, "", JSON.stringify(action0)) || "{}")
+                const html = '<p><a href="' + esc(target) + '">' + esc(m.sender) + '</a>&nbsp;' + esc(sent.text) + '</p>'
                 if (conversation.isChannel) chatBackend.sendThreadReply(chatBackend.currentChatId, m.root_id || m.id, html, "[]", "", false)
                 else chatBackend.sendRich(html)
                 return

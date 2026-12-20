@@ -21,6 +21,31 @@ static bool onGuiThread()
 
 // Put `text` on the clipboard with an HTML form, as Teams copies links
 // (the HTML carries the name the link reads as).
+#include <QtCore/QVariant>
+#include <QtGui/QWindow>
+
+/// Close every open popup (Popup, Menu, Dialog, ToolTip...) in every
+/// window, but those whose `keepOnMasking` property is true: a meeting's
+/// masking now hides more than before, and what they show was copied from
+/// the views as they were (TASK-0642). How many closed. The Qt thread.
+extern "C" int ost_close_popups_for_masking() noexcept
+{
+    int closed = 0;
+    const auto windows = QGuiApplication::topLevelWindows();
+    for (QWindow *w : windows) {
+        const auto all = w->findChildren<QObject *>();
+        for (QObject *o : all) {
+            if (!o->inherits("QQuickPopup") || !o->property("opened").toBool())
+                continue;
+            if (o->property("keepOnMasking").toBool())
+                continue;
+            if (QMetaObject::invokeMethod(o, "close"))
+                ++closed;
+        }
+    }
+    return closed;
+}
+
 extern "C" void ost_set_clipboard(const char *text, const char *html) noexcept
 {
     if (!onGuiThread())

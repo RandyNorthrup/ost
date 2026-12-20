@@ -37,6 +37,9 @@ import QtQuick.Controls.Basic
 //   the same rows without the heading (their rows weren't seen yet).
 Popup {
     id: pop
+    // (No meeting's people: files; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     property Item anchorItem: null

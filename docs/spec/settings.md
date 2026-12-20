@@ -22,6 +22,11 @@ targets). The dumps and screenshots live in the session scratchpad.
   Recognition; About Teams.
 - **Header:** 61 tall, with the title (18/25.7 bold) at 20, 17.6. A sub-page shows
   "Page › Sub-page", for example "General › Out of office".
+  - Its last pixel row is a 1 px border (`entity-header`, Teams 26334.1703.5459.7547 on
+    testpc2, 2026-12-19): #E0E0E0 in Light, #0A0A0A in Dark and white in High contrast, over
+    the header's opaque background (white, #1F1F1F, black). It looks the same at rest and
+    scrolled, with no shadow. The page's scroller starts under it, so cards scroll up to the
+    line and are cut there.
 - **Page:** a scroller padded 0 8 32 20. Cards fill the page less 42 (594 in a 984-wide
   window, 790 at 1280, 1070 at 1600, 1310 at 1920), from 12 down, 12 apart.
   - A card has a 0.67 #D1D1D1 border, radius 8 and padding 20 x 12.

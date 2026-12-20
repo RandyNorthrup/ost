@@ -454,7 +454,11 @@ pub async fn thread_facts(client: &TeamsClient, id: &str) -> Option<ThreadFacts>
         "{base}/v1/users/ME/conversations/{seg}?view=msnp24Equivalent"
     ))
     .await;
-    let thread = get(format!("{base}/v1/threads/{seg}?view=msnp24Equivalent")).await;
+    // (Shared with the thread's other readers asking meanwhile, TASK-0881.)
+    let thread = super::thread_read::thread_view(client, id)
+        .await
+        .map(|v| Some((*v).clone()))
+        .map_err(|e| e.to_string());
     let gone = |r: &Result<Option<serde_json::Value>, String>| matches!(r, Err(e) if e.contains("HTTP 404") || e.contains("HTTP 403"));
     let failed_at = |meanwhile: Option<ThreadFacts>| {
         // (Not before the service's own wait, when it throttled.)
