@@ -1941,10 +1941,13 @@ Rectangle {
                         readonly property bool stacked: root.notifStacked
                         // (The body is the card less 86.)
                         readonly property real stackedWidth: SettingsRows.bodyRowDropWidth(parent.width + 86, 57, 6.6)
-                        width: parent.width; height: 68.7 + (stacked ? SettingsRows.STACK_EXTRA : 0)
-                        Text { x: 6.6; y: mentionRow.stacked ? 0 : 5; width: mentionRow.stacked ? mentionRow.stackedWidth : parent.width - 6.6 - 249.3 - 28 - 24; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: mentionRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: mentionsCard.on ? theme.text : theme.disabled }
+                        // (Stacked, the dropdown goes 6 under the label however
+                        // many lines it takes.)
+                        readonly property real labelBlock: mentionLabel.height + SettingsRows.DROP_GAP
+                        width: parent.width; height: 68.7 + (stacked ? labelBlock : 0)
+                        Text { id: mentionLabel; x: 6.6; y: mentionRow.stacked ? 0 : 5; width: mentionRow.stacked ? mentionRow.stackedWidth : parent.width - 6.6 - 249.3 - 28 - 24; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: mentionRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: mentionsCard.on ? theme.text : theme.disabled }
                         OutlineDropdown {
-                            x: mentionRow.stacked ? 6.6 : parent.width - 28 - width; y: mentionRow.stacked ? SettingsRows.STACK_EXTRA : 0
+                            x: mentionRow.stacked ? 6.6 : parent.width - 28 - width; y: mentionRow.stacked ? mentionRow.labelBlock : 0
                             width: mentionRow.stacked ? mentionRow.stackedWidth : 249.3; height: 30
                             enabled: mentionsCard.on
                             options: mentionRow.modelData.off ? notif.levels : notif.levels.slice(0, 2)
@@ -2024,10 +2027,11 @@ Rectangle {
                         readonly property bool stacked: root.notifStacked
                         readonly property bool twoLine: !stacked && modelData.key.indexOf("Tentative") > 0 && !modelData.also
                         readonly property real stackedWidth: SettingsRows.bodyRowDropWidth(parent.width + 86, 57, 0)
-                        width: parent.width; height: stacked ? 68.7 + SettingsRows.STACK_EXTRA : twoLine ? 80.3 : 68.7
+                        readonly property real labelBlock: mcLabel.height + SettingsRows.DROP_GAP
+                        width: parent.width; height: stacked ? 68.7 + labelBlock : twoLine ? 80.3 : 68.7
                         Text { id: mcLabel; y: mcRow.stacked ? 0 : 5; width: mcRow.stacked ? mcRow.stackedWidth : parent.width - 249.3 - 40; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: mcRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                         OutlineDropdown {
-                            x: mcRow.stacked ? 0 : parent.width - 28 - width; y: mcRow.stacked ? SettingsRows.STACK_EXTRA : 0
+                            x: mcRow.stacked ? 0 : parent.width - 28 - width; y: mcRow.stacked ? mcRow.labelBlock : 0
                             width: mcRow.stacked ? mcRow.stackedWidth : 249.3; height: mcRow.twoLine ? 50 : 30
                             options: [{ label: qsTr("Mute") }, { label: qsTr("Unmute") }, { label: qsTr("Mute until I join or send a message") }]
                             current: Math.max(0, mcRow.values.indexOf(root.prop("userPersonalSettings", ["chatSettings", mcRow.modelData.key], mcRow.modelData.dflt)))
@@ -2265,10 +2269,11 @@ Rectangle {
                         // under the label, 10 in from the card's edge.)
                         readonly property bool stacked: root.notifStacked
                         readonly property real stackedWidth: SettingsRows.bodyRowDropWidth(parent.width + 86, 57, 0)
-                        width: parent.width; height: 68.7 + (stacked ? SettingsRows.STACK_EXTRA : 0)
-                        Text { y: calRow.stacked ? 0 : 5; width: calRow.stacked ? calRow.stackedWidth : parent.width - 249.3 - 40; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: calRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                        readonly property real labelBlock: calLabel.height + SettingsRows.DROP_GAP
+                        width: parent.width; height: 68.7 + (stacked ? labelBlock : 0)
+                        Text { id: calLabel; y: calRow.stacked ? 0 : 5; width: calRow.stacked ? calRow.stackedWidth : parent.width - 249.3 - 40; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: calRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                         OutlineDropdown {
-                            x: calRow.stacked ? 0 : parent.width - 28 - width; y: calRow.stacked ? SettingsRows.STACK_EXTRA : 0
+                            x: calRow.stacked ? 0 : parent.width - 28 - width; y: calRow.stacked ? calRow.labelBlock : 0
                             width: calRow.stacked ? calRow.stackedWidth : 249.3; height: 30
                             options: notif.levels
                             current: calNotif.lvl(calRow.modelData.key)
