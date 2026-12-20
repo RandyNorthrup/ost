@@ -188,6 +188,8 @@ Popup {
             { name: "AllowPstnUsersToBypassLobby", kind: "switch", label: qsTr("People dialing in can bypass the lobby") },
             { name: "UsersCanAdmitFromLobby", kind: "list", label: qsTr("Who can admit from the lobby") },
             { name: "AllowedUsersForMeetingDetails", kind: "list", label: qsTr("Show meeting info on join screen"), desc: qsTr("Display details about the meeting like title and start time, number of others joined, and presence of the organizer.", "reply:meetingsOptions") },
+            // (Teams 26334 shows it here when the reply carries it, s45.)
+            { name: "DisableLobby", kind: "switch", label: qsTr("Reject anyone who can't bypass the lobby", "reply:meetingsOptions") },
             { name: "EntryExitAnnouncementsEnabled", kind: "switch", label: qsTr("Announce when people dialing in join or leave") },
             { name: "AllowAnonymousUsersToJoinMeeting", kind: "switch", label: qsTr("Require unverified participants to verify their info before joining", "reply:meetingsOptions"), desc: qsTr("When this is on, unverified participants will need to sign in or verify their emails with a code before joining the meeting. Your license and admin policy also determine how they’ll join.", "reply:meetingsOptions") }] },
         // Teams Premium's protection (Teams 26334's form: the section after
@@ -197,10 +199,10 @@ Popup {
             { name: "IsCopyRestrictionEnforced", kind: "switch", label: qsTr("Restrict copying or forwarding of meeting content", "reply:meetingsOptions"), desc: qsTr("Copying or sharing meeting chat messages, live captions, live transcripts, and AI-generated content will be disabled. This also restricts forwarding and sharing messages to Outlook.", "reply:meetingsOptions") },
             { name: "MeetingEndToEndEncryption", kind: "switch", label: qsTr("End-to-end encryption", "reply:meetingsOptions") },
             { name: "WatermarkVbssEnabled", kind: "switch", label: qsTr("Apply a watermark to shared content", "reply:meetingsOptions") },
-            { name: "WatermarkForScreenSharingPattern", kind: "radio", label: qsTr("Pattern", "reply:meetingsOptions"), showWhen: ["WatermarkVbssEnabled", true] },
+            { name: "WatermarkForScreenSharingPattern", kind: "pattern", label: qsTr("Pattern", "reply:meetingsOptions"), showWhen: ["WatermarkVbssEnabled", true] },
             { name: "WatermarkForScreenSharingOpacity", kind: "range", label: qsTr("Transparency level", "reply:meetingsOptions"), showWhen: ["WatermarkVbssEnabled", true] },
             { name: "WatermarkVideoEnabled", kind: "switch", label: qsTr("Apply a watermark to everyone's video feed", "reply:meetingsOptions") },
-            { name: "WatermarkForCameraVideoPattern", kind: "radio", label: qsTr("Pattern", "reply:meetingsOptions"), showWhen: ["WatermarkVideoEnabled", true] },
+            { name: "WatermarkForCameraVideoPattern", kind: "pattern", label: qsTr("Pattern", "reply:meetingsOptions"), showWhen: ["WatermarkVideoEnabled", true] },
             { name: "WatermarkForCameraVideoOpacity", kind: "range", label: qsTr("Transparency level", "reply:meetingsOptions"), showWhen: ["WatermarkVideoEnabled", true] },
             { name: "PreventScreenCapture", kind: "switch", label: qsTr("Prevent screen captures", "reply:meetingsOptions") },
             { name: "DetectSensitiveContentDuringScreenSharing", kind: "switch", label: qsTr("Detect sensitive content during screen sharing", "reply:meetingsOptions"), desc: qsTr("Organizers and presenters will get a notification when someone is sharing content that contains personal or other sensitive info. One notification will be sent for each piece of sensitive data.", "reply:meetingsOptions") }] },
@@ -486,7 +488,8 @@ Popup {
                                         textFormat: Text.PlainText
                                         text: field.modelData.label
                                         wrapMode: Text.Wrap
-                                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                                        // (Bold in Teams 26334: 14/20 700, s45 2026-12-20.)
+                                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold
                                         lineHeight: 20; lineHeightMode: Text.FixedHeight
                                         color: root.th.textSecondary
                                     }
@@ -510,7 +513,10 @@ Popup {
                                     lineHeight: 16; lineHeightMode: Text.FixedHeight
                                     color: root.th.textSecondary
                                 }
-                                Item { visible: !field.isSwitch; width: 1; height: 8.7 }
+                                // (Under the label: a dropdown 8.7, Pattern's
+                                // cards 8, the Transparency level's slider row
+                                // at once; Teams 26334, s45.)
+                                Item { visible: !field.isSwitch; width: 1; height: field.modelData.kind === "pattern" ? 8 : field.modelData.kind === "range" ? 0.5 : 8.7 }
                                 Dropdown {
                                     visible: field.modelData.kind === "list"
                                     x: 0.67; width: 497.3
@@ -556,6 +562,73 @@ Popup {
                                         }
                                     }
                                 }
+                                // A watermark's Pattern: Teams' two picture cards
+                                // (217 x 158, 17 apart, 8 under the label): a
+                                // preview over a white strip with the radio and
+                                // the value's name, the chosen card edged in
+                                // brand, the other NeutralStroke1 (Teams 26334,
+                                // read live in s45 2026-12-20). OST draws its
+                                // own previews (Teams' pictures are its own).
+                                Row {
+                                    visible: field.modelData.kind === "pattern"
+                                    spacing: 17
+                                    enabled: !field.locked
+                                    opacity: field.locked ? 0.5 : 1
+                                    Repeater {
+                                        model: field.modelData.kind === "pattern" ? (field.opt.values && field.opt.values.length ? field.opt.values : ["tiled", "single"]) : []
+                                        Rectangle {
+                                            id: card
+                                            required property var modelData
+                                            readonly property bool chosen: root.value(field.modelData.name) === modelData
+                                            width: 217; height: 158; radius: 4
+                                            color: root.th.surface
+                                            border.width: 1; border.color: chosen ? root.th.brand : root.th.stroke
+                                            // The preview: a dark slide under the
+                                            // viewer's address as a watermark,
+                                            // repeated or once.
+                                            Rectangle {
+                                                x: 1; y: 1; width: parent.width - 2; height: 118.6; topLeftRadius: 3; topRightRadius: 3
+                                                color: "#141414"; clip: true
+                                                Column {
+                                                    x: 14; y: 14; spacing: 4
+                                                    Rectangle { width: 70; height: 8; radius: 2; color: "#5C5C5C" }
+                                                    Rectangle { width: 46; height: 8; radius: 2; color: "#5C5C5C" }
+                                                }
+                                                Repeater {
+                                                    model: card.modelData === "single" ? 1 : 9
+                                                    Text {
+                                                        required property int index
+                                                        readonly property bool single: card.modelData === "single"
+                                                        x: single ? 18 : -30 + (index % 3) * 82
+                                                        y: single ? 50 : 12 + Math.floor(index / 3) * 38
+                                                        rotation: -24
+                                                        textFormat: Text.PlainText
+                                                        text: "name@example.com"
+                                                        font.family: root.th.font; font.pixelSize: single ? 20 : 10
+                                                        color: Qt.rgba(1, 1, 1, 0.55)
+                                                    }
+                                                }
+                                            }
+                                            Rectangle {
+                                                x: 8; y: 119.6 + (38.4 - 16) / 2; width: 16; height: 16; radius: 8
+                                                color: "transparent"; border.width: 1
+                                                border.color: card.chosen ? root.th.brand : root.th.textSecondary
+                                                Rectangle { visible: card.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.brand }
+                                            }
+                                            Text {
+                                                x: 33; y: 119.6; height: 38.4; verticalAlignment: Text.AlignVCenter
+                                                textFormat: Text.PlainText
+                                                text: root.valueName(field.modelData.name, card.modelData)
+                                                font.family: root.th.font; font.pixelSize: 14
+                                                color: card.chosen ? root.th.text : root.th.textSecondary
+                                            }
+                                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                            TapHandler { onTapped: root.change(field.modelData.name, card.modelData) }
+                                            Accessible.role: Accessible.RadioButton; Accessible.checked: card.chosen
+                                            Accessible.name: root.valueName(field.modelData.name, card.modelData)
+                                        }
+                                    }
+                                }
                                 // A Range (the watermarks' Transparency level):
                                 // Teams' Fluent Slider (medium: 32 tall, a
                                 // 4 px rail, a 20 px thumb) and the value as
@@ -572,7 +645,10 @@ Popup {
                                     readonly property real cur: Number(root.value(field.modelData.name) || minV)
                                     Item {
                                         id: slider
-                                        width: 498.7 - 10 - pct.width; height: 32
+                                        // (Fluent's slider at its own width, 129;
+                                        // the value in a NeutralBackground3 box
+                                        // 47 x 31 beside it; Teams 26334, s45.)
+                                        width: 129; height: 31
                                         readonly property real span: width - 20
                                         readonly property real frac: rangeRow.maxV > rangeRow.minV ? (rangeRow.cur - rangeRow.minV) / (rangeRow.maxV - rangeRow.minV) : 0
                                         Rectangle { x: 10; anchors.verticalCenter: parent.verticalCenter; width: slider.span; height: 4; radius: 2; color: root.th.pick("#616161", "#ADADAD", "#FFFFFF") }
@@ -602,34 +678,41 @@ Popup {
                                         Accessible.role: Accessible.Slider
                                         Accessible.name: field.modelData.label
                                     }
-                                    Text {
-                                        id: pct
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        textFormat: Text.PlainText
-                                        text: Math.round(rangeRow.cur) + "%"
-                                        font.family: root.th.font; font.pixelSize: 14
-                                        color: root.th.text
+                                    Rectangle {
+                                        width: Math.max(47, pct.implicitWidth + 16); height: 31; radius: 4
+                                        color: root.th.pick("#F5F5F5", "#141414", "#000000")
+                                        border.width: root.th.highContrast ? 1 : 0; border.color: root.th.stroke
+                                        Text {
+                                            id: pct
+                                            x: 8; anchors.verticalCenter: parent.verticalCenter
+                                            textFormat: Text.PlainText
+                                            text: Math.round(rangeRow.cur) + "%"
+                                            font.family: root.th.font; font.pixelSize: 14
+                                            color: root.th.textStrong
+                                        }
                                     }
                                 }
                                 // Teams' AlertMessage under an option that's on
                                 // and has one (end-to-end encryption, the
                                 // watermarks, Prevent screen captures): a
-                                // NeutralBackground3 alert, radius 5, padding 5,
-                                // the info glyph, the 12/16 text and Learn more
-                                // (Teams 26334's form, read from its code).
-                                Item { visible: alert.visible; width: 1; height: 2 }
+                                // NeutralBackground3 alert 3.2 under the label,
+                                // as wide as the description (450 beside a
+                                // switch), radius 8, padding 8, the info glyph,
+                                // 6.4 to the 12/16 text and Learn more (Teams
+                                // 26334, read live in s45 2026-12-20).
+                                Item { visible: alert.visible; width: 1; height: 3.2 }
                                 Rectangle {
                                     id: alert
                                     readonly property string msg: field.isSwitch && root.value(field.modelData.name) === true ? (root.strings["meetingsOptions_" + field.modelData.name + "_True_AlertMessage"] || root.strings["meetingsOptions_" + field.modelData.name + "_AlertMessage"] || "") : ""
                                     readonly property string more: root.strings["meetingsOptions_" + field.modelData.name + "_LearnMore"] || ""
                                     visible: msg !== ""
-                                    width: 498.7; height: alertText.implicitHeight + 10; radius: 5
+                                    width: field.isSwitch ? 450 : 498.7; height: alertText.implicitHeight + 16; radius: 8
                                     color: root.th.pick("#F5F5F5", "#141414", "#000000")
                                     border.width: root.th.highContrast ? 1 : 0; border.color: root.th.stroke
-                                    FluentIcon { x: 5; y: 5.5; name: "info-16"; size: 16; color: root.th.text }
+                                    FluentIcon { x: 8; y: 8.8; name: "info-16"; size: 16; color: root.th.text }
                                     Text {
                                         id: alertText
-                                        x: 25; y: 5; width: 468.7
+                                        x: 30.4; y: 8; width: parent.width - 30.4 - 8
                                         wrapMode: Text.Wrap
                                         textFormat: Text.StyledText
                                         text: root.th.esc(alert.msg) + (alert.more ? "&nbsp;<a href=\"https://" + root.th.esc(alert.more) + "\">" + qsTr("Learn more") + "</a>" : "")
