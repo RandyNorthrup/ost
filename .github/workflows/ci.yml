@@ -571,8 +571,9 @@ jobs:
           test -x target/debug/ost-mock-services || { echo "::error title=Harness flows::the build made no ost-mock-services"; exit 1; }
           command -v python3 >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends python3
           start=$(date +%s)
-          # (POSIX sh: run.py's own status through a file, as the pipe's is tee's.)
-          { python3 tools/coverage/flows/run.py --app target/debug/ost-desktop --mock target/debug/ost-mock-services \
+          # (POSIX sh: run.py's own status through a file, as the pipe's is tee's;
+          # set +e there, as dash keeps -e inside a pipeline's group.)
+          { set +e; python3 tools/coverage/flows/run.py --app target/debug/ost-desktop --mock target/debug/ost-mock-services \
               --work "$RUNNER_TEMP/flows" --budget 600 tools/coverage/flows/*/ 2>&1; echo $? > "$RUNNER_TEMP/flows.rc"; } | tee "$RUNNER_TEMP/flows.out"
           rc=$(cat "$RUNNER_TEMP/flows.rc")
           end=$(date +%s)
