@@ -9416,19 +9416,22 @@ impl qobject::ChatBackend {
         self.as_mut().rust_mut().messages_load_again_full = false;
         let tombstones = channel_keeps_tombstones(&chat_id, self.channel_is_threads(&chat_id));
         let qt = self.qt_thread();
-        // (Its row's newest message: whether its kept copy is current,
-        // TASK-0917.)
-        let row_last = self
+        // (Its row's newest message and thread version: whether its kept
+        // copy is current, and its kept pins and members, TASK-0917.)
+        let row = self
             .rust()
             .chats
             .iter()
             .find(|c| c["id"].as_str() == Some(chat_id.as_str()))
-            .and_then(|c| c["lastId"].as_str())
-            .map(str::to_string);
+            .map(|c| super::RowNow {
+                last: c["lastId"].as_str().map(str::to_string),
+                thread: c["threadVersion"].as_str().map(str::to_string),
+            })
+            .unwrap_or_default();
         crate::open_timing::mark("reload: spawn", 0.0, 0);
         runtime().spawn(async move {
             let wanted = chat_id.clone();
-            let result = load_messages(chat_id, tombstones, page_only, row_last).await;
+            let result = load_messages(chat_id, tombstones, page_only, row).await;
             tracing::info!(ok = result.is_ok(), "messages loaded");
             crate::open_timing::mark("load: done", 0.0, 0);
             let _ = qt.queue(move |mut this| {

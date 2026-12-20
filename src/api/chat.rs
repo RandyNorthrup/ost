@@ -2787,6 +2787,23 @@ pub async fn bot_chat(client: &TeamsClient, bot_id: &str) -> Option<(String, boo
 
 /// Chat metadata for TUI display.
 #[allow(dead_code)]
+/// A thread's version and roster version from its properties as the chat
+/// list gives them (`version/rosterVersion`), "" when it gives neither: the
+/// thread's pins and members change only with them (TASK-0917).
+fn thread_stamp(extra: &std::collections::HashMap<String, serde_json::Value>) -> String {
+    let v = |k: &str| match extra.get(k) {
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(serde_json::Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    };
+    let (version, roster) = (v("version"), v("rosterVersion"));
+    if version.is_empty() && roster.is_empty() {
+        String::new()
+    } else {
+        format!("{version}/{roster}")
+    }
+}
+
 #[derive(Default)]
 pub struct ChatInfo {
     pub id: String,
@@ -2796,6 +2813,10 @@ pub struct ChatInfo {
     /// chat whose kept timeline ends with it opens from what was kept
     /// (TASK-0917).
     pub last_message_id: String,
+    /// Its thread's version and roster version as the list gave them ("/"
+    /// without): a chat's pins and members kept from an open stand while it
+    /// is the same (TASK-0917).
+    pub thread_version: String,
     pub last_message_time: Option<String>,
     pub last_message_sender: Option<String>,
     pub last_message_preview: Option<String>,
@@ -3652,6 +3673,11 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .as_ref()
                 .and_then(|m| m.id.clone())
                 .unwrap_or_default(),
+            thread_version: conv
+                .thread_properties
+                .as_ref()
+                .map(|p| thread_stamp(&p.extra))
+                .unwrap_or_default(),
             last_message_time: last_time,
             last_message_sender: last_sender,
             last_message_preview: last_preview,
@@ -4232,6 +4258,29 @@ mod older_slice_tests {
         // Nothing more to take: no change.
         assert!(!refresh_older(&mut older, &first));
         assert_eq!(older.len(), 3);
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod thread_stamp_tests {
+    use super::thread_stamp;
+    use serde_json::json;
+
+    /// TASK-0917: a thread's version and roster version, as text or
+    /// numbers; none when the list gives neither.
+    #[test]
+    fn a_threads_stamp_is_its_version_and_roster_version() {
+        let props = |v: serde_json::Value| {
+            serde_json::from_value::<std::collections::HashMap<String, serde_json::Value>>(v)
+                .unwrap()
+        };
+        assert_eq!(
+            thread_stamp(&props(json!({ "version": "1797", "rosterVersion": 1798 }))),
+            "1797/1798"
+        );
+        assert_eq!(thread_stamp(&props(json!({ "version": 5 }))), "5/");
+        assert_eq!(thread_stamp(&props(json!({ "topic": "x" }))), "");
     }
 }
 

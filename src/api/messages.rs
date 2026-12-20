@@ -2267,6 +2267,9 @@ pub fn reaction_emoji(key: &str) -> &'static str {
 pub struct TimelinePage {
     pub messages: Vec<MessageView>,
     pub older: Option<String>,
+    /// The newest page's `syncState` (a link): read later, it gives what
+    /// changed since ([`read_messages_delta`], TASK-0917).
+    pub sync: Option<String>,
 }
 
 /// One message by id (for a pinned message that isn't loaded).
@@ -2365,13 +2368,43 @@ pub async fn read_timeline_page(
     let v: serde_json::Value = resp.json().await.context("Messages reply")?;
     let body_ms = body_start.elapsed().as_secs_f64() * 1000.0;
     let views_start = std::time::Instant::now();
+    let mut out = page_views(client, chat_id, &v);
+    let views_ms = views_start.elapsed().as_secs_f64() * 1000.0;
+    let names_start = std::time::Instant::now();
+    name_events(client, chat_id, &mut out).await;
+    // Timing of a conversation's open (TASK-0457): counts and times only.
+    tracing::debug!(
+        target: "ost_perf",
+        body_ms,
+        views_ms,
+        names_ms = names_start.elapsed().as_secs_f64() * 1000.0,
+        messages = out.len(),
+        "page: body read and parsed, messages viewed, event names"
+    );
+    let older = v.get("_metadata").and_then(backward_token);
+    // (The newest page's: an older page's isn't where a delta starts.)
+    let sync = sync_state
+        .is_none()
+        .then(|| v.pointer("/_metadata/syncState").and_then(|s| s.as_str()))
+        .flatten()
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    Ok(TimelinePage {
+        messages: out,
+        older,
+        sync,
+    })
+}
+
+/// A messages reply's messages as the timeline shows them, oldest first.
+/// A channel keeps everyone's deleted messages as tombstones: Teams' post
+/// view (a post's reply chain, TASK-0409) and a posts channel's list
+/// (TASK-0410) show "This message has been deleted." for each; a chat shows
+/// only its sender's. (A threads channel is shown as a chat, so the app
+/// drops them there again, by the channel's layout.)
+fn page_views(client: &TeamsClient, chat_id: &str, v: &serde_json::Value) -> Vec<MessageView> {
     let me = client.self_mri().unwrap_or_default();
     let own_name = client.display_name().unwrap_or_default();
-    // A channel keeps everyone's deleted messages as tombstones: Teams'
-    // post view (a post's reply chain, TASK-0409) and a posts channel's
-    // list (TASK-0410) show "This message has been deleted." for each; a
-    // chat shows only its sender's. (A threads channel is shown as a chat,
-    // so the app drops them there again, by the channel's layout.)
     let tombstones = keeps_tombstones(chat_id);
     let mut out: Vec<MessageView> = v
         .get("messages")
@@ -2388,23 +2421,117 @@ pub async fn read_timeline_page(
     if let Some(raw) = v.get("messages").and_then(|m| m.as_array()) {
         attach_recaps(raw, &mut out, jiff::Timestamp::now());
     }
-    let views_ms = views_start.elapsed().as_secs_f64() * 1000.0;
-    let names_start = std::time::Instant::now();
-    name_events(client, chat_id, &mut out).await;
-    // Timing of a conversation's open (TASK-0457): counts and times only.
-    tracing::debug!(
-        target: "ost_perf",
-        body_ms,
-        views_ms,
-        names_ms = names_start.elapsed().as_secs_f64() * 1000.0,
-        messages = out.len(),
-        "page: body read and parsed, messages viewed, event names"
-    );
-    let older = v.get("_metadata").and_then(backward_token);
-    Ok(TimelinePage {
-        messages: out,
-        older,
+    out
+}
+
+/// What changed in a chat since a `syncState` of its newest page
+/// ([`TimelinePage::sync`]): each message the service changed since, new,
+/// edited, reacted to or deleted, at its latest version (the TASK-0917
+/// probe, 2026-12-20), by id; None for one the timeline doesn't show.
+#[derive(Debug, Default)]
+pub struct MessagesDelta {
+    pub changed: Vec<(String, Option<MessageView>)>,
+    /// The `syncState` to read the next delta from.
+    pub sync: Option<String>,
+    /// As many as one answer holds: more may have changed than it says.
+    pub full: bool,
+}
+
+/// The delta link `sync` if it is this chat's on this account's chat
+/// service (it was kept on disk; the account's token goes with it).
+fn delta_url(client: &TeamsClient, chat_id: &str, sync: &str) -> Option<reqwest::Url> {
+    let url = reqwest::Url::parse(sync).ok()?;
+    let base = reqwest::Url::parse(&client.chat_service_url()).ok()?;
+    let path = crate::text::percent_decode_strict(url.path())?;
+    (url.scheme() == base.scheme()
+        && url.host_str() == base.host_str()
+        && url.port_or_known_default() == base.port_or_known_default()
+        && path == format!("/v1/users/ME/conversations/{chat_id}/messages")
+        && url
+            .query_pairs()
+            .any(|(k, v)| k == "syncState" && !v.is_empty()))
+    .then_some(url)
+}
+
+/// Read what changed in `chat_id` since `sync` (TASK-0917: a chat's first
+/// open after a start, from its kept copy). An error (a syncState the
+/// service no longer takes answers 400) means: read the newest page.
+pub async fn read_messages_delta(
+    client: &TeamsClient,
+    chat_id: &str,
+    sync: &str,
+) -> Result<MessagesDelta> {
+    let Some(url) = delta_url(client, chat_id, sync) else {
+        anyhow::bail!("not this chat's messages delta");
+    };
+    let v: serde_json::Value = client
+        .chat_get(url.as_str())
+        .await?
+        .json()
+        .await
+        .context("Messages delta reply")?;
+    let raw: Vec<&serde_json::Value> = v
+        .get("messages")
+        .and_then(|m| m.as_array())
+        .into_iter()
+        .flatten()
+        .collect();
+    // (Its page size, else the one the newest page was read with.)
+    let size = url
+        .query_pairs()
+        .find(|(k, _)| k == "pageSize")
+        .and_then(|(_, n)| n.parse::<usize>().ok())
+        .unwrap_or(PAGE_SIZE);
+    let mut views = page_views(client, chat_id, &v);
+    name_events(client, chat_id, &mut views).await;
+    let mut shown: std::collections::HashMap<String, MessageView> =
+        views.into_iter().map(|m| (m.id.clone(), m)).collect();
+    let mut changed = Vec::new();
+    for m in &raw {
+        if let Some(id) = m.get("id").and_then(|i| i.as_str())
+            && !changed
+                .iter()
+                .any(|c: &(String, Option<MessageView>)| c.0 == id)
+        {
+            changed.push((id.to_string(), shown.remove(id)));
+        }
+    }
+    Ok(MessagesDelta {
+        changed,
+        sync: v
+            .pointer("/_metadata/syncState")
+            .and_then(|s| s.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        full: raw.len() >= size.max(1),
     })
+}
+
+/// `kept` (a kept timeline, oldest first) with a delta's changes: a message
+/// it has is replaced, or dropped when the timeline shows it no more; a new
+/// one is added unless it is older than everything kept (outside what was
+/// kept). Oldest first again.
+pub fn apply_delta(kept: &mut Vec<MessageView>, changed: Vec<(String, Option<MessageView>)>) {
+    let num = |id: &str| id.parse::<u64>().ok();
+    let oldest = kept.iter().filter_map(|m| num(&m.id)).min();
+    for (id, view) in changed {
+        match kept.iter().position(|m| m.id == id) {
+            Some(i) => match view {
+                Some(v) => kept[i] = v,
+                None => {
+                    kept.remove(i);
+                }
+            },
+            None => {
+                if let Some(v) = view
+                    && oldest.is_none_or(|o| num(&id).is_some_and(|n| n >= o))
+                {
+                    kept.push(v);
+                }
+            }
+        }
+    }
+    sort_by_arrival(kept);
 }
 
 /// How long Teams offers Undo after a delete (its `KE`: a day from the
