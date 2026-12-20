@@ -6,7 +6,7 @@
 // event it opened. `node --test desktop/tests/*.test.mjs`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { runSubject, bySubject, cancelledById } from "../qml/cal_test_events.mjs";
+import { runSubject, bySubject, cancelledEvent, madeSince } from "../qml/cal_test_events.mjs";
 
 const BASE = "OST calendar test: created from OST";
 
@@ -30,13 +30,13 @@ test("two events with one subject: the check follows the cancelled one's id", ()
     // After the cancel the first is gone (or marked cancelled); the second stays.
     const gone = [second];
     const marked = [{ ...first, is_cancelled: true }, second];
-    assert.equal(cancelledById(gone, first.id), true);
-    assert.equal(cancelledById(marked, first.id), true);
+    assert.equal(cancelledEvent(gone, first), true);
+    assert.equal(cancelledEvent(marked, first), true);
     // The old check by subject found the other meeting and said false.
     const bySubjectCheck = evs => { const e = evs.find(x => x.subject === BASE); return !e || e.is_cancelled; };
     assert.equal(bySubjectCheck(gone), false);
     // And the one not cancelled reads as not cancelled.
-    assert.equal(cancelledById(gone, second.id), false);
+    assert.equal(cancelledEvent(gone, second), false);
 });
 
 test("one event or none by subject; no id is never cancelled", () => {
@@ -44,7 +44,7 @@ test("one event or none by subject; no id is never cancelled", () => {
     assert.deepEqual(bySubject([only], "Other"), { event: only, ids: ["X"], ambiguous: false });
     assert.deepEqual(bySubject([only], "Missing"), { event: null, ids: [], ambiguous: false });
     assert.deepEqual(bySubject(null, "Other"), { event: null, ids: [], ambiguous: false });
-    assert.equal(cancelledById([only], ""), false);
+    assert.equal(cancelledEvent([only], { id: "" }), false);
 });
 
 // The work-week trap (live, 2026-12-19, a Saturday): the calendar's default view, the work week,
@@ -85,4 +85,24 @@ test("--calendar-test and --cal-cancel set the lookup view", () => {
     const read = f => readFileSync(new URL(`../qml/${f}`, import.meta.url), "utf8");
     assert.match(read("HarnessMode_calendar_test.qml"), /needCalendar\(\)\.view = CalTestEvents\.LOOKUP_VIEW/);
     assert.match(read("HarnessMode_cal_test.qml"), /else if \(arg\("cal-cancel"\)\) needCalendar\(\)\.view = CalTestEvents\.LOOKUP_VIEW/);
+});
+
+test("an event whose id changes form is followed by its iCalUId: not cancelled, not reported so", () => {
+    // (Codex on #786: a new work-account event opened under its REST id can come back under its
+    // immutable id with the same iCalUId, uncancelled; the old check said true as the id vanished.)
+    const opened = { id: "AAMkREST152", ical_uid: "040000008200E0", subject: "S" };
+    const refreshed = [{ id: "AAkALgIMMUTABLE", ical_uid: "040000008200E0", subject: "S", is_cancelled: false }];
+    assert.equal(cancelledEvent(refreshed, opened), false);
+    assert.equal(cancelledEvent([{ ...refreshed[0], is_cancelled: true }], opened), true);
+    assert.equal(cancelledEvent([], opened), true);
+});
+
+test("the meeting just made is the new one with the subject, never a rerun's older one", () => {
+    const older = { id: "OLD", ical_uid: "U-OLD", subject: "OST guard check 1" };
+    const made = { id: "NEW", ical_uid: "U-NEW", subject: "OST guard check 1" };
+    const other = { id: "X", ical_uid: "U-X", subject: "Something else" };
+    assert.deepEqual(madeSince([older], [older, made, other], "OST guard check 1"), { event: made, ambiguous: false });
+    // (Its id changed form since: still the older one by its iCalUId, so not new.)
+    assert.deepEqual(madeSince([older], [{ ...older, id: "OLD-IMM" }], "OST guard check 1"), { event: null, ambiguous: false });
+    assert.equal(madeSince([], [older, made], "OST guard check 1").ambiguous, true);
 });

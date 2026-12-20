@@ -44,6 +44,9 @@ QtObject {
         property string done: ""
         // --cal-cancel: the id of the event whose page it opened (TASK-0835).
         property string cancelId: ""
+        // (Its iCalUId, and the events with the --cal-schedule subject before the schedule.)
+        property string cancelUid: ""
+        property var scheduledBefore: []
         property int cancelWaits: 0
         property bool cancelNextWeek: false
         property int deletedAt: 0
@@ -279,24 +282,28 @@ QtObject {
                 needCalendar().pageFormForTest().pickRepeatForTest(parseInt(arg("cal-repeat")))
             } else if (arg("cal-schedule") && step === 4 && arg("cal-repeat")) {
                 cap("recurrence"); needCalendar().pageFormForTest().saveRecurrenceForTest(arg("cal-until") ? new Date(arg("cal-until") + "T00:00:00") : null)
-            } else if (arg("cal-schedule") && step === 5) cap("form-filled")
+            } else if (arg("cal-schedule") && step === 5) { calTest.scheduledBefore = JSON.parse(calendarBackend.calendarJson || "[]").filter(e => e.subject === arg("cal-schedule")); cap("form-filled") }
             else if (arg("cal-schedule") && step === 6) { if (args.indexOf("--cal-save-only") < 0) needCalendar().pageFormForTest().submitForTest(); else Qt.quit() }
             else if (arg("cal-schedule") && step === 12) { const e = ev(arg("cal-schedule")); console.warn("CALTEST scheduled", arg("cal-schedule"), !!e, e ? JSON.stringify({ join: !!e.join_url, channel: e.channel_id, attendees: e.attendees.length, type: e.event_type, categories: e.categories, sensitivity: e.sensitivity, calendar: e.calendar_id || "" }) : ""); if (e) needCalendar().cardForTest(e.subject) }
             else if (arg("cal-schedule") && step === 13) cap("scheduled")
             else if (arg("cal-schedule") && step === 14 && args.indexOf("--cal-schedule-cancel") < 0) Qt.quit()
             // --cal-schedule-cancel: cancel the meeting just made, from its event page, under the id
             // OST holds for it now (the schedule result's REST id when its immutable id wasn't found
-            // yet; TASK-0869), then check that id is gone or cancelled. In a test run the guard reads
-            // its people first; a refusal shows as "Refused in a test run" and false.
+            // yet; TASK-0869), then check it's gone or cancelled. The meeting is the one with that
+            // subject that wasn't there before the schedule (a rerun's older one is never taken), and
+            // the check follows its id, then its iCalUId (its id can change form). In a test run the
+            // guard reads its people first; a refusal shows as "Refused in a test run" and false.
             else if (arg("cal-schedule") && step === 14) {
-                const e = ev(arg("cal-schedule"))
-                calTest.cancelId = e ? e.id : ""
+                const m = CalTestEvents.madeSince(calTest.scheduledBefore, JSON.parse(calendarBackend.calendarJson || "[]"), arg("cal-schedule"))
+                if (m.ambiguous) console.warn("CALTEST schedule-cancel ambiguous: more than one new event with that subject")
+                const e = m.event
+                calTest.cancelId = e ? e.id : ""; calTest.cancelUid = e ? (e.ical_uid || "") : ""
                 console.warn("CALTEST schedule-cancel id", calTest.cancelId, "form", calTest.cancelId.length > 100 ? "rest" : "immutable", "page", !!e && needCalendar().pageByIdForTest(calTest.cancelId))
                 if (!e) Qt.quit()
             } else if (arg("cal-schedule") && step === 15) needCalendar().pageFormForTest().openCancelForTest()
             else if (arg("cal-schedule") && step === 16) needCalendar().pageFormForTest().confirmCancelForTest("")
             else if (arg("cal-schedule") && step === 21) {
-                console.warn("CALTEST schedule-cancel cancelled", CalTestEvents.cancelledById(JSON.parse(calendarBackend.calendarJson || "[]"), calTest.cancelId), "id", calTest.cancelId)
+                console.warn("CALTEST schedule-cancel cancelled", CalTestEvents.cancelledEvent(JSON.parse(calendarBackend.calendarJson || "[]"), { id: calTest.cancelId, ical_uid: calTest.cancelUid }), "id", calTest.cancelId)
                 Qt.quit()
             }
             // --cal-card-cancel=<subject>|<single|occurrence|following|series>|<message>:
@@ -414,13 +421,13 @@ QtObject {
                     console.warn("CALTEST cancel next week", c.start.toISOString().slice(0, 10)); return
                 }
                 else {
-                    calTest.cancelId = found.event ? found.event.id : ""
+                    calTest.cancelId = found.event ? found.event.id : ""; calTest.cancelUid = found.event ? (found.event.ical_uid || "") : ""
                     console.warn("CALTEST cancel page", !!calTest.cancelId && needCalendar().pageByIdForTest(calTest.cancelId), "id", calTest.cancelId)
                     if (!calTest.cancelId) Qt.quit()
                 }
             } else if (arg("cal-cancel") && step === 3 && calTest.cancelId) { needCalendar().pageFormForTest().openCancelForTest(); }
             else if (arg("cal-cancel") && step === 4 && calTest.cancelId) { cap("cancel"); needCalendar().pageFormForTest().confirmCancelForTest(arg("cal-cancel-note")) }
-            else if (arg("cal-cancel") && step === 9 && calTest.cancelId) { console.warn("CALTEST cancelled", CalTestEvents.cancelledById(JSON.parse(calendarBackend.calendarJson || "[]"), calTest.cancelId), "id", calTest.cancelId); Qt.quit() }
+            else if (arg("cal-cancel") && step === 9 && calTest.cancelId) { console.warn("CALTEST cancelled", CalTestEvents.cancelledEvent(JSON.parse(calendarBackend.calendarJson || "[]"), { id: calTest.cancelId, ical_uid: calTest.cancelUid }), "id", calTest.cancelId); Qt.quit() }
             // --cal-joinid=<meeting ID>|<passcode>: Join with an ID, its
             // pre-join captured, then cancelled (never joined).
             else if (arg("cal-joinid") && step === 2) { const p = arg("cal-joinid").split("|"); needCalendar().joinIdForTest.openFresh(); needCalendar().joinIdForTest.close(); needCalendar().joinWithId(p[0], p[1] || "") }

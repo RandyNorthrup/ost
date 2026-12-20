@@ -32,10 +32,29 @@ export function bySubject(events, subject) {
     };
 }
 
-/// Whether the event with this id is cancelled now: gone from the
-/// calendar, or there and marked cancelled. No id: false.
-export function cancelledById(events, id) {
+/// Whether an event is cancelled now: gone from the calendar, or there and
+/// marked cancelled. `ref` is the event as it was opened ({ id, ical_uid }).
+/// It's looked up by its id, then by its iCalUId: a new work-account event
+/// can come back under another id (the schedule result's REST id, later
+/// its immutable one), and its iCalUId stays. No id: false.
+export function cancelledEvent(events, ref) {
+    const id = ref && ref.id, uid = ref && ref.ical_uid;
     if (!id) return false;
-    const e = (events || []).find(x => x && x.id === id);
+    const list = events || [];
+    const e = list.find(x => x && x.id === id) || (uid ? list.find(x => x && x.ical_uid === uid) : undefined);
     return !e || !!e.is_cancelled;
+}
+
+/// The one event with this subject that wasn't there before (`before`: the
+/// events as they were before the schedule): `event` (null when none or two
+/// or more) and `ambiguous`. A rerun's older meeting with the same title is
+/// never taken for the one just made.
+export function madeSince(before, after, subject) {
+    const old = new Set();
+    for (const e of before || []) {
+        if (e && e.subject === subject) { if (e.id) old.add("id:" + e.id); if (e.ical_uid) old.add("uid:" + e.ical_uid); }
+    }
+    const made = (after || []).filter(e => e && e.subject === subject
+        && !old.has("id:" + e.id) && !(e.ical_uid && old.has("uid:" + e.ical_uid)));
+    return { event: made.length === 1 ? made[0] : null, ambiguous: made.length > 1 };
 }
