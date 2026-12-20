@@ -107,6 +107,15 @@ QtObject {
                 // (The whole activityContext, and the link's query keys.)
                 cal.slice(0, 2).forEach(i => log("calendar item context", i.activity_subtype || "", i.activity_context || null,
                     String(i.link || "").replace(/^[^?]*\??/, "").split("&").map(kv => kv.split("=")[0]).filter(k => k)))
+                // (An update's link: its orderBy and context values, decoded.)
+                cal.filter(i => i.activity_subtype === "privateMeetingUpdated").slice(0, 2).forEach(i => {
+                    var q = {}
+                    String(i.link || "").replace(/^[^?]*\??/, "").split("&").forEach(kv => {
+                        var k = kv.split("=")[0], v = kv.slice(k.length + 1)
+                        if (k === "context" || k === "orderBy") { try { q[k] = decodeURIComponent(v.replace(/\+/g, " ")) } catch (e) { q[k] = v } }
+                    })
+                    log("calendar update link", i.preview || "", q)
+                })
                 if (cal.length) {
                     const l = /^https:\/\/([^/?#]+)(\/[^?#]*)/.exec(cal[0].link || "")
                     log("link", l ? l[1] + l[2] : "", "eventId", /[?&]eventId=/.test(cal[0].link || ""))
