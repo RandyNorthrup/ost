@@ -437,6 +437,11 @@ impl Mask {
                 names: &names,
                 permitted: &self.named,
                 attendee: &self.attendee,
+                // (Once for every string: TASK-0903, timed.)
+                odd_names: names
+                    .iter()
+                    .chain(&self.named)
+                    .any(|n| !decomposed(n) || n.chars().any(looks_like_another)),
             };
             self.scrub_names(v, &text);
         }
@@ -655,6 +660,10 @@ struct Text<'a> {
     names: &'a [String],
     permitted: &'a [String],
     attendee: &'a str,
+    /// Whether some name (hidden or permitted) is written in another
+    /// canonical form, or has a letter that looks like another: then every
+    /// text is matched in full.
+    odd_names: bool,
 }
 
 impl Text<'_> {
@@ -713,17 +722,31 @@ impl Text<'_> {
         // the other: "é" as one character or as "e" and a mark (Codex
         // security review).
         // Or letters that look like others, or letters spaced out (TASK-0903).
-        let drawn_differently = s.contains(['&', '\u{a0}'])
+        // Or letters that look like others, or letters spaced out (TASK-0903),
+        // found in the same pass over the characters (timed: no slower than
+        // main for plain ASCII text).
+        let (mut odd, mut spaced) = (false, false);
+        let mut last = ['\0'; 4];
+        for c in s.chars() {
+            odd = invisible(c) || (c.is_whitespace() && c != ' ') || looks_like_another(c);
+            spaced = spaced
+                || (c.is_alphanumeric()
+                    && last[3] == last[1]
+                    && LETTER_SEPARATORS.contains(&last[1])
+                    && last[0].is_alphanumeric()
+                    && last[2].is_alphanumeric());
+            // (An odd character is enough: the text is matched in full.)
+            if odd {
+                break;
+            }
+            last = [last[1], last[2], last[3], c];
+        }
+        let drawn_differently = odd
+            || self.odd_names
+            || s.contains(['&', '\u{a0}'])
             || s.contains("  ")
-            || s.chars()
-                .any(|c| invisible(c) || (c.is_whitespace() && c != ' ') || looks_like_another(c))
             || !decomposed(s)
-            || spaced_letters(s)
-            || self
-                .names
-                .iter()
-                .chain(self.permitted)
-                .any(|n| !decomposed(n) || n.chars().any(looks_like_another));
+            || (spaced && spaced_letters(s));
         if html || drawn_differently {
             out = across_html(&out, self.names, self.permitted, self.attendee, html);
         }
@@ -1013,26 +1036,6 @@ fn close_spaced_letters(text: &[char], owner: &[(usize, usize)]) -> Closed {
 
 /// Whether `s` has letters spaced out (close_spaced_letters closes some up).
 fn spaced_letters(s: &str) -> bool {
-    // (ASCII with no single letter, separator, single letter, the same
-    // separator and a letter anywhere has none: no allocation; timed.)
-    if s.is_ascii() {
-        let b = s.as_bytes();
-        let seps: Vec<u8> = LETTER_SEPARATORS
-            .iter()
-            .filter(|c| c.is_ascii())
-            .map(|c| *c as u8)
-            .collect();
-        let found = b.windows(5).any(|w| {
-            w[0].is_ascii_alphanumeric()
-                && seps.contains(&w[1])
-                && w[2].is_ascii_alphanumeric()
-                && w[3] == w[1]
-                && w[4].is_ascii_alphanumeric()
-        });
-        if !found {
-            return false;
-        }
-    }
     let text: Vec<char> = s.chars().collect();
     let owner: Vec<(usize, usize)> = (0..text.len()).map(|k| (k, k + 1)).collect();
     close_spaced_letters(&text, &owner).text.len() != text.len()
