@@ -48,7 +48,6 @@ desktop/qml/HarnessMode_fold_hold_test.qml
 desktop/qml/HarnessMode_notif_rows_test.qml
 desktop/qml/HarnessMode_paste_picture_test.qml
 desktop/qml/HarnessMode_regional_test.qml
-desktop/qml/HarnessMode_settings_divider_test.qml
 desktop/qml/HarnessMode_settings_test.qml
 desktop/qml/HarnessMode_thread_reply_send.qml
 desktop/qml/HarnessTimers.qml
