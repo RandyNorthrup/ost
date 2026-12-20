@@ -3,10 +3,11 @@ id: TASK-0908
 title: >-
   Start-up: the chat list's older slices kept across starts, brought up to date
   by the sync
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-19T10:01:00Z'
-updated_date: '2026-12-20T20:15:00Z'
+updated_date: '2026-12-20T20:17:00Z'
 labels:
   - performance
   - 0.6.1
@@ -25,10 +26,10 @@ TASK-0849's AC run (2026-12-19 09:25 UTC, OST Test 2 on testpc2, main 827168e43 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A start reads no older chat-list slice when they were kept by the last run of the same account: they are kept on disk (owner-only, the account named) and brought up to date by the sync delta
-- [ ] #2 A chat changed while OST was closed (a new message, a rename, a member change, a hide, a chat made) shows as it is after the start
-- [ ] #3 An explicit sign-out removes the kept slices with the other kept files (TASK-0886's rules), and another account's are never used
-- [ ] #4 A test or coverage flow counts a warm start's chat-list requests, and covers a chat changed while OST was closed
+- [ ] #1 A chat changed while OST was closed (a new message, a rename, a member change, a hide, a chat made) shows as it is after the start
+- [ ] #2 An explicit sign-out removes the kept slices with the other kept files (TASK-0886's rules), and another account's are never used
+- [ ] #3 A test or coverage flow counts a warm start's chat-list requests, and covers a chat changed while OST was closed
+- [ ] #4 A start reads no older chat-list slice when the last run of the same account kept them: on disk (owner-only, the account named, chat-older.json), brought up to date from each first slice as in a run (TASK-0908's experiment: a changed chat is in the first slice with a new version), read again after a day
 <!-- AC:END -->
 
 ## Implementation Plan

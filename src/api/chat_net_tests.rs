@@ -1739,7 +1739,8 @@ fn find<'a>(chats: &'a [ChatInfo], id: &str) -> &'a ChatInfo {
 }
 
 /// Everything that reads the chat list, in order: its older slices are
-/// kept (for ten minutes, for the whole process) once read.
+/// kept (for a day, for the whole process, and on disk for the next start:
+/// TASK-0908) once read.
 #[tokio::test]
 async fn the_chat_list_as_teams_lists_it() {
     // Listing chats runs the chat sync, whose state is the process's: take
@@ -2358,6 +2359,123 @@ async fn the_chat_list_as_teams_lists_it() {
         assert!(server.requests_to(&thread_url(named)).is_empty());
     }
 
+    KEPT_NAMES_DIR.with(|d| *d.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// TASK-0908: the chat list's older slices are kept on disk for the next
+/// start of the same account (chat-older.json), brought up to date from the
+/// first page as in a run: a warm start reads none of them. Another
+/// account's, or ones kept longer than a day, are read again; a sign-out
+/// deletes them.
+#[tokio::test]
+async fn older_slices_are_kept_for_the_next_start_of_the_same_account() {
+    // (The list's process-wide state: the list tests' turn.)
+    let _sync = crate::api::chat_sync::net_tests::turn().await;
+    const OLDER_A: &str = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats&syncState=net0908a";
+    const OLDER_B: &str = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats&syncState=net0908b";
+    const NEW: &str = "19:new-net0908@thread.v2";
+    const OLD: &str = "19:old-net0908@thread.v2";
+    let dir = std::env::temp_dir().join(format!(
+        "ost-chat-older-{}-{}",
+        std::process::id(),
+        uuid::Uuid::new_v4().simple()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    KEPT_NAMES_DIR.with(|d| *d.borrow_mut() = Some(dir.clone()));
+    let kept = dir.join("chat-older.json");
+    let server = MockServer::start();
+    let client = server.sign_in();
+    mock_aad(&server, "test-mt");
+    let first = |old: Option<serde_json::Value>| {
+        let mut list =
+            vec![json!({"id": NEW, "version": 10, "threadProperties": {"topic": "New chat"}})];
+        list.extend(old);
+        json!({"conversations": list, "_metadata": {"backwardLink": OLDER_A}})
+    };
+    server.json("GET", CSA, 200, first(None));
+    server.json(
+        "GET",
+        OLDER_A,
+        200,
+        json!({"conversations": [{"id": OLD, "version": 5, "threadProperties": {"topic": "Old chat"}}],
+               "_metadata": {"backwardLink": OLDER_B}}),
+    );
+    server.json("GET", OLDER_B, 200, json!({"conversations": []}));
+    let named = |chats: &[ChatInfo], id: &str| {
+        chats
+            .iter()
+            .filter(|c| c.id == id)
+            .map(|c| c.name.clone())
+            .collect::<Vec<_>>()
+    };
+    let older_reads = || server.requests_to(OLDER_A).len();
+
+    // A start with nothing kept: the slices are read, and kept.
+    super::forget_older_in_run();
+    let chats = list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(named(&chats, OLD), ["Old chat"]);
+    assert_eq!(older_reads(), 1);
+    assert!(kept.exists());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&kept).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+
+    // The next start: none is read, the old chat still listed.
+    super::forget_older_in_run();
+    let chats = list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(named(&chats, OLD), ["Old chat"]);
+    assert_eq!(older_reads(), 1);
+
+    // Renamed while OST was closed: the first page has it, with a new
+    // version (TASK-0908's experiment), and the list shows it once, changed.
+    super::forget_older_in_run();
+    server.json(
+        "GET",
+        CSA,
+        200,
+        first(Some(
+            json!({"id": OLD, "version": 6, "threadProperties": {"topic": "Old chat, renamed"}}),
+        )),
+    );
+    let chats = list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(named(&chats, OLD), ["Old chat, renamed"]);
+    assert_eq!(older_reads(), 1);
+    // ... and the kept slices were brought up to date on disk too.
+    super::forget_older_in_run();
+    server.json("GET", CSA, 200, first(None));
+    let chats = list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(named(&chats, OLD), ["Old chat, renamed"]);
+    assert_eq!(older_reads(), 1);
+
+    // Another account's kept slices aren't used: read again.
+    let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&kept).unwrap()).unwrap();
+    v["mri"] = json!("8:orgid:09080908-0908-0908-0908-090809080908");
+    std::fs::write(&kept, v.to_string()).unwrap();
+    super::forget_older_in_run();
+    list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(older_reads(), 2);
+
+    // Kept longer than a day: read again.
+    let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&kept).unwrap()).unwrap();
+    v["read_at"] = json!(v["read_at"].as_u64().unwrap() - 2 * 24 * 3600);
+    std::fs::write(&kept, v.to_string()).unwrap();
+    super::forget_older_in_run();
+    list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(older_reads(), 3);
+
+    // A sign-out deletes them (with the chat names), and this run's.
+    crate::api::forget_kept_names();
+    assert!(!kept.exists());
+    list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(older_reads(), 4);
+
+    super::forget_older_in_run();
     KEPT_NAMES_DIR.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(&dir);
 }

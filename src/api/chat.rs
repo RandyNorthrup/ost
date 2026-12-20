@@ -1034,6 +1034,11 @@ pub fn forget_kept_names() {
     if let Some(p) = kept_names_path() {
         let _ = std::fs::remove_file(p);
     }
+    // (And the chat list's older slices, kept and in this run: TASK-0908.)
+    if let Some(p) = kept_older_path() {
+        let _ = std::fs::remove_file(p);
+    }
+    *OLDER.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// Read the short profiles of these people (one request per 50) into the
@@ -3144,6 +3149,67 @@ pub struct MessageInfo {
 }
 
 /// List recent chats and return structured data.
+/// The chat list's older slices (its first page's backward links), as last
+/// read for an account: kept for the process, and on disk with the profile
+/// for its next start (`chat-older.json`, owner-only; TASK-0908).
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Older {
+    /// Whose list (the account's MRI).
+    mri: String,
+    /// When the slices were read (seconds since the epoch).
+    read_at: u64,
+    conversations: Vec<serde_json::Value>,
+    /// How many slices.
+    pages: usize,
+    /// Whether every slice was read (the slices' cap not reached).
+    whole: bool,
+}
+
+impl Older {
+    fn age(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(unix_now().saturating_sub(self.read_at))
+    }
+}
+
+static OLDER: std::sync::Mutex<Option<Older>> = std::sync::Mutex::new(None);
+
+/// How long kept older slices stand before they're read again (in a run,
+/// and from one start to the next).
+const KEPT_OLDER_FOR: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+fn kept_older_path() -> Option<std::path::PathBuf> {
+    kept_names_path().and_then(|p| p.parent().map(|d| d.join("chat-older.json")))
+}
+
+/// The older slices kept on disk for `me`, if they're `me`'s.
+fn load_kept_older(me: &str) -> Option<Older> {
+    let path = kept_older_path()?;
+    let kept: Older = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    (!me.is_empty() && kept.mri.eq_ignore_ascii_case(me)).then_some(kept)
+}
+
+fn save_kept_older(o: &Older) {
+    let Some(path) = kept_older_path() else {
+        return;
+    };
+    match serde_json::to_vec(o) {
+        Ok(bytes) => {
+            if let Err(e) = crate::private_fs::write_private(&path, &bytes) {
+                tracing::debug!("older chat list slices not kept: {e}");
+            }
+        }
+        Err(e) => tracing::debug!("older chat list slices not kept: {e}"),
+    }
+}
+
+/// A new start, for tests: what this run kept of the older slices goes
+/// (what's on disk stays).
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub(crate) fn forget_older_in_run() {
+    *OLDER.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<ChatInfo>> {
     // Strategy 1: CSA AFD endpoint with Bearer auth
     let csa_url = format!(
@@ -3205,14 +3271,25 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     // first page doesn't hold are copied into the list.)
     // (With whether they were all of them, the slices' cap not reached:
     // Codex on #764.)
-    type Older = (std::time::Instant, Vec<serde_json::Value>, usize, bool);
-    static OLDER: std::sync::Mutex<Option<Older>> = std::sync::Mutex::new(None);
-    let kept_whole = OLDER
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_ref()
-        .filter(|(at, ..)| at.elapsed() < std::time::Duration::from_secs(600))
-        .map(|(.., whole)| *whole);
+    // (Kept on disk with the profile for the next start too, the account
+    // named, and brought up to date from each first page as in a run:
+    // TASK-0849's warm start read 9 older slices again. TASK-0908's
+    // experiment: a chat that changed while OST was closed, even one only
+    // its reader changed (a hide), is in the first page with a new version.
+    // Read again after KEPT_OLDER_FOR, which also drops chats gone since.)
+    let me = client.self_mri().unwrap_or_default();
+    let kept_whole = {
+        let mut kept = OLDER.lock().unwrap_or_else(|e| e.into_inner());
+        if kept
+            .as_ref()
+            .is_none_or(|o| !o.mri.eq_ignore_ascii_case(&me))
+        {
+            *kept = load_kept_older(&me);
+        }
+        kept.as_ref()
+            .filter(|o| o.mri.eq_ignore_ascii_case(&me) && o.age() < KEPT_OLDER_FOR)
+            .map(|o| o.whole)
+    };
     let fresh = kept_whole.is_some();
     // A slice that failed isn't kept: this list shows what was read, and
     // the next load reads them all again.
@@ -3259,8 +3336,13 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .to_string();
         }
         whole_list = !failed && back.is_empty();
-        *OLDER.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some((std::time::Instant::now(), older, pages, whole_list));
+        *OLDER.lock().unwrap_or_else(|e| e.into_inner()) = Some(Older {
+            mri: me.clone(),
+            read_at: unix_now(),
+            conversations: older,
+            pages,
+            whole: whole_list,
+        });
     }
     let (extra, pages) = {
         let mut kept = OLDER.lock().unwrap_or_else(|e| e.into_inner());
@@ -3270,8 +3352,14 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             .map(Vec::as_slice)
             .unwrap_or_default();
         match kept.as_mut() {
-            Some((_, older, pages, _)) => {
-                refresh_older(older, first);
+            Some(o) => {
+                let changed = refresh_older(&mut o.conversations, first);
+                // (Kept on disk when read, and when a first page changed
+                // one; not a slice that failed.)
+                if (changed || !fresh) && !failed {
+                    save_kept_older(o);
+                }
+                let (older, pages) = (&o.conversations, &o.pages);
                 let mut seen: std::collections::HashSet<&str> = first
                     .iter()
                     .filter_map(|c| c.get("id").and_then(|i| i.as_str()))
