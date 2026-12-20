@@ -4686,7 +4686,10 @@ async fn forward_video(
     use super::packet_pacer::PacketPacer;
     let health = super::call_health::current().stream(kind, ssrc);
     let mut sent = SentVideo::default();
-    let mut pacer = PacketPacer::new(super::packet_pacer::enabled());
+    let pacing = super::packet_pacer::enabled();
+    let mut pacer = PacketPacer::new(pacing);
+    // Each keyframe's time in the queue, for the log (TASK-0921).
+    let mut clock = super::packet_pacer::FrameClock::default();
     let mut open = true;
     let mut last_report = std::time::Instant::now();
     let mut paced_logged = std::time::Instant::now();
@@ -4700,7 +4703,11 @@ async fn forward_video(
             .unwrap_or(now + Duration::from_secs(3600));
         tokio::select! {
             p = rx.recv(), if open => match p {
-                Some(p) => pacer.push(p, std::time::Instant::now()),
+                Some(p) => {
+                    let now = std::time::Instant::now();
+                    clock.handed(&p, now);
+                    pacer.push(p, now);
+                }
                 None => open = false,
             },
             _ = tokio::time::sleep_until(tokio::time::Instant::from_std(slot)) => {}
@@ -4708,15 +4715,29 @@ async fn forward_video(
         }
         // A frame's packets come together: queue them all.
         while let Ok(p) = rx.try_recv() {
-            pacer.push(p, std::time::Instant::now());
+            let now = std::time::Instant::now();
+            clock.handed(&p, now);
+            pacer.push(p, now);
         }
         if !open && pacer.is_empty() {
             break;
         }
         let target = probe_line.as_ref().map_or(0, |l| l.target_bps());
         while let Some(p) = pacer.pop(target, std::time::Instant::now()) {
+            let keyframe = clock.sent(&p, std::time::Instant::now());
             sent.send(p, &socket, peer, &srtp, bwe.as_ref(), &health)
                 .await;
+            if let Some(k) = keyframe {
+                tracing::info!(
+                    ssrc,
+                    packets = k.packets,
+                    kbytes = k.bytes / 1000,
+                    queued_ms = k.queued.as_millis() as u64,
+                    pacing,
+                    target_kbps = target / 1000,
+                    "keyframe sent"
+                );
+            }
         }
         if paced_logged.elapsed() >= Duration::from_secs(10) {
             paced_logged = std::time::Instant::now();
