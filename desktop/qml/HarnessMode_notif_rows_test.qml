@@ -14,6 +14,9 @@ import QtQuick
 // Main.qml's (its context), which the linter can't see from here:
 // qmllint disable unqualified
 QtObject {
+    id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property list<QtObject> timers: [
 
     // --notif-rows-test [--notif-rows-sizes=<W>x<H>,...] [--shots=<dir>]:
@@ -43,7 +46,7 @@ QtObject {
                 if (view === 0) console.warn("NOTIFROWS", sizes[size], st.notifRowsForTest())
                 const name = "notif-" + sizes[size] + "-" + view
                 window.contentItem.grabToImage(r => r.saveToFile(dir + name + ".png"))
-                harness.overlapScan(name + "-" + theme.mode, {})
+                harness.overlapScan(name + "-" + root.th.mode, {})
                 const s = st.scrollStateForTest()
                 if (s.y >= s.max - 0.5) { size++; phase = "size" } else { st.scrollByForTest(600); view++ }
             }

@@ -18,6 +18,8 @@ import "rc_eval.mjs" as RcEval
 // qmllint disable unqualified
 QtObject {
     id: harness
+    /// The window's theme, typed: read it as harness.th.<token> (TASK-0666).
+    readonly property Theme th: theme
 
     // The harness's modes (TASK-0866): each mode's timers, connections and
     // loaders are in a file of their own, HarnessMode_<flag>.qml
@@ -338,7 +340,7 @@ QtObject {
         || (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "").slice(8))
     function overlapScan(name, options) {
         if (!overlapScanner) overlapScanner = createHarness("OverlapScan.qml")
-        var o = Object.assign({ theme: theme.mode }, options || {})
+        var o = Object.assign({ theme: harness.th.mode }, options || {})
         return overlapScanner ? overlapScanner.scan(window, name, overlapDir, o) : null
     }
     function overlapCommand(cmd, arg) {
@@ -373,7 +375,7 @@ QtObject {
             // (OverlapScan.qml scanScrolled: to, dy, by, v, after)
             if (!overlapScanner) overlapScanner = createHarness("OverlapScan.qml")
             var sp2 = arg.indexOf(" ")
-            var o2 = Object.assign({ theme: theme.mode }, sp2 < 0 ? {} : JSON.parse(arg.slice(sp2 + 1)))
+            var o2 = Object.assign({ theme: harness.th.mode }, sp2 < 0 ? {} : JSON.parse(arg.slice(sp2 + 1)))
             var st = overlapScanner ? overlapScanner.scanScrolled(window, sp2 < 0 ? arg : arg.slice(0, sp2), overlapDir, o2) : null
             console.warn("RC overlap-scroll", arg.split(" ")[0], st ? JSON.stringify(st) : "skipped")
         } else if (cmd === "overlap-transition") {
@@ -382,7 +384,7 @@ QtObject {
             // closes: <name>-open40 ... <name>-close450)
             if (!overlapScanner) overlapScanner = createHarness("OverlapScan.qml")
             var tw = arg.split(" ")
-            if (overlapScanner) overlapScanner.transition(window, tw[1] || tw[0], overlapDir, { theme: theme.mode },
+            if (overlapScanner) overlapScanner.transition(window, tw[1] || tw[0], overlapDir, { theme: harness.th.mode },
                 () => harness.overlapCommand("overlap-open", tw[0]), () => harness.overlapCommand("overlap-open", "close"))
         } else if (cmd === "overlap-lists") {
             // overlap-lists: log the lists on show (OVERLAP-LISTS <json>) for a sweep to scroll
@@ -397,7 +399,7 @@ QtObject {
             // overlap-hovercard fixture | close: the people hover card with a made-up person
             // (name, email, presence; no account or network needed), under the window's top left
             // quarter, as the pointer resting on a name opens it (TASK-0877); close closes it
-            var hc = theme.hoverCard
+            var hc = harness.th.hoverCard
             if (hc && arg === "fixture") {
                 var anchor = Qt.createQmlObject("import QtQuick; Item { x: 400; y: 70; width: 10; height: 10 }", window.contentItem, "overlap-hc-anchor")
                 hc.showCardForTest({ id: "00000000-0000-4000-8000-000000000877", displayName: "Fixture Person", mail: "fixture.person@example.com",
@@ -412,7 +414,7 @@ QtObject {
             if (!overlapScanner) overlapScanner = createHarness("OverlapScan.qml")
             var hp = null
             if (arg === "email") {
-                var er = theme.hoverCard && theme.hoverCard.visible ? theme.hoverCard.emailRowForTest : null
+                var er = harness.th.hoverCard && harness.th.hoverCard.visible ? harness.th.hoverCard.emailRowForTest : null
                 if (er && er.visible) hp = er.mapToItem(window.contentItem, er.width / 2, er.height / 2)
             } else {
                 var hxy = arg.split(" ").map(Number)
@@ -487,7 +489,7 @@ QtObject {
         onTriggered: {
             if (step < 0) { step++; return }
             var per = wait + 1, k = Math.floor(step / per), phase = step % per
-            if (step === 0) console.warn("OVERLAP-START", JSON.stringify({ views: views, sizes: sizes, theme: theme.mode }))
+            if (step === 0) console.warn("OVERLAP-START", JSON.stringify({ views: views, sizes: sizes, theme: harness.th.mode }))
             if (k >= views.length * sizes.length) {
                 console.warn("OVERLAP-DONE", total, "in", scans, "scans of", views.length * sizes.length)
                 stop()
@@ -497,7 +499,7 @@ QtObject {
             var view = views[Math.floor(k / sizes.length)], size = sizes[k % sizes.length]
             if (phase === 0) { harness.overlapCommand("view", view); harness.overlapCommand("size", size) }
             else if (phase === wait) {
-                var name = (view + "-" + size + "-" + theme.mode).replace(/[^A-Za-z0-9_.-]+/g, "_")
+                var name = (view + "-" + size + "-" + harness.th.mode).replace(/[^A-Za-z0-9_.-]+/g, "_")
                 var r = harness.overlapScan(name, {})
                 if (r) { total += r.findings.length; scans++ } else console.warn("OVERLAP-SKIP", name, "the scan did not run (OverlapScan.qml failed to load?)")
             }

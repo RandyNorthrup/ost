@@ -170,7 +170,7 @@ def rebinds(code, name, root_line):
     property, or a JS variable or parameter."""
     lines = code.split("\n")
     for i, ln in enumerate(lines):
-        if i != root_line and re.search(rf"(?<![\w.$])id:\s*{name}\b", ln):
+        if i != root_line and re.search(rf"(?<![\w.$])id:\s*{name}(?![\w$.(\[])", ln):
             return f"another object's id is {name}"
         if re.search(rf"(?<![\w.$])property\s+\S+\s+{name}\b", ln):
             return f"a property is named {name}"
@@ -182,10 +182,133 @@ def rebinds(code, name, root_line):
     return f"a JS variable or parameter is named {name}" if any(re.search(p, code) for p in pats) else None
 
 
-def transform(text, themed_types=frozenset()):
+INLINE = re.compile(r"^(\s*)component\s+(\w+)\s*:\s*([A-Z][\w.]*)\s*\{\s*$")
+ALIAS_LINE = re.compile(r"(?m)^[ \t]*readonly property Theme thm?: theme[ \t]*$")
+
+
+def inline_components(code_lines):
+    """[(name, its root type, first line, last line)] of the file's inline
+    components (`component Name: Type {` ... the `}` at its indent), from the
+    file's lines with comments and strings blanked."""
+    out = []
+    for i, ln in enumerate(code_lines):
+        m = INLINE.match(ln)
+        if not m:
+            if re.match(r"^\s*component\s+\w+\s*:", ln) and BARE.search(ln):
+                raise Skip("an inline component on one line reads the theme")
+            continue
+        end = re.compile(rf"^{m.group(1)}\}}\s*$")
+        close = next((j for j in range(i + 1, len(code_lines)) if end.match(code_lines[j])), None)
+        if close is None:
+            raise Skip(f"inline component {m.group(2)}: no closing brace at its indent")
+        out.append((m.group(2), m.group(3), i, close))
+    return out
+
+
+def type_scope(text, first, last, opening, label, themed_types, own_id=None, new_id=None):
+    """`text` with the theme read typed inside lines first..last, the object that
+    opens on line `first` (the root, or an inline component's root): an alias
+    on that object, `readonly property Theme th: theme`, and each bare
+    `theme.` there read as `<its id>.th.` (`theme` passed on as `<its id>.th`).
+    Lines of inline components inside it are already typed (innermost first).
+    `opening`: the object's type; `own_id`/`new_id`: its id, or the id to give it."""
+    lines = text.split("\n")
+    code_lines = code_only(text).split("\n")
+    seg_code = "\n".join(code_lines[first:last + 1])
+    if not BARE.search(seg_code):
+        return text
+    indent = next((re.match(r"\s*", ln).group(0) for ln in lines[first + 1:last + 1] if ln.strip()), "    ") or "    "
+    sid = own_id
+    id_line = None
+    if sid is not None:
+        id_line = next(i for i in range(first + 1, last + 1) if re.match(rf"^{indent}id:\s*{sid}\b", lines[i]))
+    else:
+        sid = new_id
+    # the scope's code, with its id line and the typed inline components inside it blanked
+    inner = [ln for ln in code_lines]
+    for j in range(len(inner)):
+        if j < first or j > last or j == id_line:
+            inner[j] = ""
+    for _, _, a, b in inline_components(code_lines):
+        if first < a and b <= last:
+            for j in range(a, b + 1):
+                inner[j] = ""
+    why = rebinds("\n".join(inner), sid, None)
+    if why:
+        raise Skip(f"{label}: {why}, so `{sid}.th` could mean something else there")
+    if own_id is None and re.search(rf"(?<![\w.$]){sid}\b", "\n".join(code_lines[first:last + 1])):
+        raise Skip(f"{label}: has no id, and its code already reads a `{sid}` from outside")
+    name, alias = None, False
+    if opening in themed_types:
+        name, alias = themed_types[opening], True  # (its type's own alias, inherited)
+    else:
+        for cand in ("th", "thm"):
+            if re.search(rf"(?m)^{indent}readonly property Theme {cand}: theme\s*$", "\n".join(lines[first:last + 1])):
+                name, alias = cand, True
+                break
+            declared = rf"(?m)^{indent}(readonly\s+)?(required\s+)?property\s+\S+\s+{cand}\b"
+            if not re.search(declared, "\n".join(lines[first:last + 1])):
+                name = cand
+                break
+    if name is None:
+        raise Skip(f"{label}: declares both th and thm for something else")
+    seg = "\n".join(lines[first:last + 1])
+    kept = ALIAS_LINE.findall(seg)
+    seg = ALIAS_LINE.sub("\0ALIAS\0", seg)
+    seg = replace_code(seg, BARE, f"{sid}.{name}.")
+
+    def value(m):
+        st, k = m.string, m.start() - 1
+        while k >= 0 and st[k] in " \t":
+            k -= 1
+        after = st[m.end():].lstrip(" \t")[:1]
+        if k >= 0 and st[k] in "{," and after in ",}":
+            return m.group(0)  # (a shorthand object key, `{ a, theme }`)
+        return f"{sid}.{name}"
+
+    seg = replace_code(seg, VALUE, value)
+    for k in kept:
+        seg = seg.replace("\0ALIAS\0", k, 1)
+    lines[first:last + 1] = seg.split("\n")
+    add = []
+    if id_line is None:
+        add.append(f"{indent}id: {sid}")
+    if not alias:
+        add += [f"{indent}{COMMENT.format(rid=sid, name=name)}", f"{indent}readonly property Theme {name}: theme"]
+    at = first + 1 if id_line is None else id_line + 1
+    lines[at:at] = add
+    return "\n".join(lines)
+
+
+def own_theme_property(code):
+    """Raises Skip if a `theme.` may read a property named theme rather than
+    the window's: one on the root, or on a nested object that reads `theme.`
+    inside itself (LoopPage's WebChannel object has one, and reads none)."""
+    code_lines = code.split("\n")
+    for i, ln in enumerate(code_lines):
+        m = re.match(r"^(\s*)(readonly\s+)?(required\s+)?property\s+\S+\s+theme\b", ln)
+        if not m:
+            continue
+        d = m.group(1)
+        if len(d) <= 4:
+            raise Skip("the root has a property named theme, so a `theme.` may read it rather than the window's")
+        outer = d[:-4]
+        opening = next((j for j in range(i - 1, -1, -1) if re.match(rf"^{outer}\S.*\{{\s*$", code_lines[j])), None)
+        close = next((j for j in range(i + 1, len(code_lines)) if re.match(rf"^{outer}\}}", code_lines[j])), None)
+        if opening is None or close is None or BARE.search("\n".join(code_lines[opening:close + 1])):
+            raise Skip(f"a property is named theme (line {i + 1}), and its object reads a `theme.`")
+
+
+def transform(text, themed_types=None):
     """The file typed; unchanged if it needs nothing. Raises Skip where the
     rewrite isn't safe to make mechanically. `themed_types`: the QML types
-    whose root has a theme alias of its own (a root of one of them inherits it)."""
+    whose root has a theme alias of its own, and its name (th or thm): an
+    object of one of them reads the alias it inherits.
+
+    Each inline component that reads the theme gets an alias of its own and
+    reads it through its own id (another file may make it, where the file's
+    root isn't there); the rest of the file reads the root's."""
+    themed_types = themed_types or {}
     lines = text.split("\n")
     # holders typed var / QtObject
     for i, ln in enumerate(lines):
@@ -196,70 +319,45 @@ def transform(text, themed_types=frozenset()):
     code = code_only(text)
     if re.search(r"(?<![\w.$])id:\s*theme\b", code):
         return text  # its own Theme (Main.qml, CallWindow.qml, PreJoin.qml): an id, typed already
-    if re.search(r"(?m)^\s*(readonly\s+)?(required\s+)?property\s+\S+\s+theme\b", code):
-        if not BARE.search(code):
-            return text
-        raise Skip("a property is named theme, so a `theme.` may read it rather than the window's")
     if not BARE.search(code):
         return text
-    start, indent, rid = root_of(lines)
-    if ROOT_OPEN.match(lines[start]).group(1) in themed_types:
-        raise Skip(f"the root's type, {ROOT_OPEN.match(lines[start]).group(1)}, has a theme alias of its own")
-    root_line = None
-    if rid is None:
-        rid = "root"
-        if re.search(r"(?<![\w.$])root\b", code):
-            raise Skip("the root has no id, and the file already reads a `root` from outside")
-    else:
-        root_line = next(i for i in range(start + 1, len(lines)) if re.match(rf"^{indent}id:\s*{rid}\b", lines[i]))
-    why = rebinds(code, rid, root_line)
-    if why:
-        raise Skip(f"{why}, so `{rid}.th` could mean something else there")
-    name = None
-    for cand in ("th", "thm"):
-        if re.search(rf"(?m)^{indent}readonly property Theme {cand}: theme\s*$", text):
-            name, alias = cand, True
-            break
-        if not re.search(rf"(?m)^{indent}(readonly\s+)?(required\s+)?property\s+\S+\s+{cand}\b", text):
-            name, alias = cand, False
-            break
-    if name is None:
-        raise Skip("the root declares both th and thm for something else")
+    own_theme_property(code)
     if re.search(r"\b(var|let|const)\s+theme\b|function\s*\w*\s*\([^)]*\btheme\b[^)]*\)|\btheme\s*=>", code):
         raise Skip("a JS variable or parameter is named theme")
-    keep = f"{indent}readonly property Theme {name}: theme"
-    out = text.replace(keep, "\0ALIAS\0") if alias else text
-    out = replace_code(out, BARE, f"{rid}.{name}.")
-
-    def value(m):
-        s, k = m.string, m.start() - 1
-        while k >= 0 and s[k] in " \t":
-            k -= 1
-        after = s[m.end():].lstrip(" \t")[:1]
-        if k >= 0 and s[k] in "{," and after in ",}":
-            return m.group(0)  # (a shorthand object key, `{ a, theme }`)
-        return f"{rid}.{name}"
-
-    out = replace_code(out, VALUE, value).replace("\0ALIAS\0", keep)
-    lines = out.split("\n")
-    add = []
-    if root_line is None:
-        add.append(f"{indent}id: {rid}")
-    if not alias:
-        add += [f"{indent}{COMMENT.format(rid=rid, name=name)}", f"{indent}readonly property Theme {name}: theme"]
-    # (after the root's id where it has one, else first)
-    at = start + 1 if root_line is None else root_line + 1
-    lines[at:at] = add
-    return "\n".join(lines)
+    # inline components, innermost (latest) first, until none reads the theme bare
+    done = set()
+    while True:
+        code_lines = code_only(text).split("\n")
+        todo = [c for c in inline_components(code_lines)
+                if c[0] not in done and BARE.search("\n".join(code_lines[c[2]:c[3] + 1]))]
+        if not todo:
+            break
+        name, typ, a, b = max(todo, key=lambda c: c[2])
+        done.add(name)
+        lines = text.split("\n")
+        ind = next((re.match(r"\s*", ln).group(0) for ln in lines[a + 1:b + 1] if ln.strip()), "")
+        ids = (re.match(rf"^{ind}id:\s*(\w+)\b", ln) for ln in lines[a + 1:b + 1])
+        own = next((m.group(1) for m in ids if m), None)
+        text = type_scope(text, a, b, typ, f"inline component {name}", themed_types,
+                          own_id=own, new_id=name[0].lower() + name[1:])
+    # the rest: the root's alias
+    lines = text.split("\n")
+    start, indent, rid = root_of(lines)
+    new_id = "root"
+    if rid is None and re.search(r"(?<![\w.$])root\b", code_only(text)):
+        new_id = "self"  # (a root with no id whose code reads an outside `root`: a harness mode's, HarnessTimers')
+    return type_scope(text, start, len(lines) - 1, ROOT_OPEN.match(lines[start]).group(1), "the root", themed_types,
+                      own_id=rid, new_id=new_id)
 
 
 def is_typed(text):
-    """Whether the file's root already has the theme alias."""
+    """The name of the file's root's theme alias (th or thm), or None."""
     try:
         _, indent, _ = root_of(text.split("\n"))
     except Skip:
-        return False
-    return bool(re.search(rf"(?m)^{indent}readonly property Theme (th|thm): theme\s*$", text))
+        return None
+    m = re.search(rf"(?m)^{indent}readonly property Theme (th|thm): theme\s*$", text)
+    return m.group(1) if m else None
 
 
 def load_untyped(path=None):
@@ -281,12 +379,13 @@ def main(argv=None):
     files = a.files or sorted(
         os.path.join(QML, f) for f in os.listdir(QML) if f.endswith(".qml") and f != "Theme.qml"
     )
-    themed_types = set()
+    themed_types = {}
     for f in os.listdir(QML):
         if f.endswith(".qml"):
             with open(os.path.join(QML, f), encoding="utf-8") as fh:
-                if is_typed(fh.read()):
-                    themed_types.add(f[:-4])
+                alias = is_typed(fh.read())
+                if alias:
+                    themed_types[f[:-4]] = alias
     allowed = load_untyped() if a.check else set()
     changed, skipped, typed_now = [], [], []
     for path in files:
@@ -294,7 +393,7 @@ def main(argv=None):
             text = f.read()
         rel = os.path.relpath(path, ROOT)
         try:
-            new = transform(text, frozenset(themed_types))
+            new = transform(text, themed_types)
         except Skip as e:
             if rel not in allowed:
                 skipped.append((rel, str(e)))

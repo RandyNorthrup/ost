@@ -17,6 +17,9 @@ import QtQuick
 // Main.qml's (its context), which the linter can't see from here:
 // qmllint disable unqualified
 QtObject {
+    id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property list<QtObject> timers: [
 
     // --accounts-cmd=<file> --shots=<dir> (TASK-0290, test-harness builds;
@@ -79,7 +82,7 @@ QtObject {
                 else if (c === "change") needPreJoin().changeAccountForTest(true)
                 else if (c === "change-close") needPreJoin().changeAccountForTest(false)
                 else if (c === "prejoin-cancel") needPreJoin().cancel()
-                else if (c === "send") conversation.adoptAndSend({ text: arg, html: "<p>" + theme.esc(arg).replace(/(https:\/\/[^\s<]+)/g, "<a href=\"$1\">$1</a>") + "</p>", media: [], importance: "", files: [], cloud: [], clip: null })
+                else if (c === "send") conversation.adoptAndSend({ text: arg, html: "<p>" + root.th.esc(arg).replace(/(https:\/\/[^\s<]+)/g, "<a href=\"$1\">$1</a>") + "</p>", media: [], importance: "", files: [], cloud: [], clip: null })
                 else if (c === "people-empty") { if (personalPeople.item) personalPeople.item.data_ = { personal: true, contacts: [], blocked: [] } }
                 else if (c === "newchat") { rail.current = "chat"; window.startNewChat(); Qt.callLater(() => needNewChat().setFieldForTest(arg)) }
                 else if (c === "newchat-pick") needNewChat().pickFirstForTest()
