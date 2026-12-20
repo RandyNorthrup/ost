@@ -3,7 +3,7 @@ id: TASK-0910
 title: >-
   Calls: 'in a call on another device' without polling: OST reads the user call
   store every minute while idle, Teams reads it only on pushes
-status: To Do
+status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-19T10:10:00Z'
@@ -27,3 +27,15 @@ Found by the compose agent's idle-traffic measurement (OST Test 2 on testpc2, ag
 - [ ] #3 Live: with OST idle, the other device starting a call shows the banner (and ending it takes it down) about as quickly as in Teams
 - [ ] #4 If no push OST can get exists, that is shown with evidence before any timer is kept, and a kept timer is the slowest that still meets the live check
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-19, Teams' bundle (26304 web build): what tells Teams about a call on another device.
+  - ActiveCallStart (115) and ActiveCallEnd (116) reach Teams' JS only as SlimCore "proxied-push-notification" events. calling-electron's SlimCoreElectronCallRegistry._onProxiedPushNotification raises "proxiedPushNotification" {eventId, payload}, and the app's processProxiedPushNotification handles it, registered with eventingService.registerHandlerForExternalEvent.
+  - So the pushes come over SlimCore's own native Trouter connection and registration in the desktop app. Teams web, which is pluginless with no SlimCore, has no source for them in this bundle.
+  - Next: find SlimCore's registrar registration (appId, templateKey) from a live capture on testpc2, and check whether OST's registrations (TeamsCDLWebWorker, SkypeSpacesWeb, NextGenCalling) could carry 115/116. Also check whether Teams web shows the banner without them (start and activation only).
+  - Teams desktop's SlimCore ECS cache (testpc2, sc-tfw/slimcore-ecs-cache.data) names the PNM registrar REST endpoint (https://teams.microsoft.com/registrar/prod/V2/registrations, "PushNotificationRegistrarImpl":"REST"). The templateKey isn't there; it's in the native code.
+  - OST already registers NextGenCalling with templateKey "DesktopNgc_2.5:SkypeNgc" and path NGCallManagerWin (src/trouter/registrar.rs), the desktop NGC template, so 115/116 may already reach OST and be dropped. on_call_event drops non-invitation call events at debug level. No "unhandled data frame" line (info level) appears in the 54 saved OST logs on testpc1.
+  - Live experiment asked for: OST test3 idle with teams_cli::trouter and calling at debug level, while Teams web as test3 starts and ends a Meet now. Read every frame OST gets.
+<!-- SECTION:NOTES:END -->
