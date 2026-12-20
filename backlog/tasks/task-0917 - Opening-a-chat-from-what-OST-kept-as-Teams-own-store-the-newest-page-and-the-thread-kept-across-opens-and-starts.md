@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T15:42:00Z'
-updated_date: '2026-12-20T20:18:00Z'
+updated_date: '2026-12-20T23:21:00Z'
 labels:
   - performance
   - 0.6.1
@@ -44,3 +44,9 @@ Teams 26334 opens a chat from its own store: in TASK-0849's re-run it read read 
 6. Kept data follows the kept chat list's rules (owner-only, by account, set aside after a refused token, deleted on sign-out or another account's sign-in).
 7. Tests: opens against the mock services count requests (current kept copy: no page, thread, rcmetadata or conversation read); each change kind while not open, or while OST was closed, shows changed. Then re-measure ten opens against Teams on testpc2.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-20 23:12-23:21 UTC probe (examples/msg_delta.rs on probe-0917, not for merge; test5 posting, test6 reading; linuxlt, throwaway profiles signed out and removed, keyring entries checked gone): the newest page's _metadata.syncState (a URL) read later answers 200 with each message changed since at its latest version: a new message, an older one edited (edittime, new version), deleted (deletetime, no content, new version) and reacted to (emotions, new version); one syncState read after all four gave 3 (edit and reaction folded in). Each answer has the next syncState. A changed syncState answers HTTP 400; one older than 45 s untried. Test chat: "OST TEST 917 delta" (test5, test6), 19:8e36c7dce3a74d11969c82a22a73dd76@thread.v2, left empty (the probe's messages deleted and read back gone). Option B (approved): a first open after a start reads this delta instead of the full open.
+<!-- SECTION:NOTES:END -->
