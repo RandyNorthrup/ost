@@ -194,6 +194,15 @@ class Check(unittest.TestCase):
         self.listed()
         self.assertEqual(self.run_check(), 1)
 
+    def test_the_message_says_what_to_run(self):
+        self.write("B.qml", qml("    color: theme.surface\n"))
+        self.listed()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(T.main(["--check"]), 1)
+        self.assertIn("::error file=desktop/qml/B.qml::", out.getvalue())
+        self.assertIn("`python3 tools/qml/type_theme.py desktop/qml/B.qml`", out.getvalue())
+
     def test_check_changes_nothing(self):
         src = qml("    color: theme.surface\n")
         self.write("B.qml", src)
