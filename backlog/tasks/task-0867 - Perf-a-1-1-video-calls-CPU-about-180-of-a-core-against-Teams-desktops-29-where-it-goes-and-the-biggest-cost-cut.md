@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-17T11:03:00Z'
-updated_date: '2026-12-20T21:54:00Z'
+updated_date: '2026-12-20T22:39:00Z'
 labels:
   - perf
   - calling
@@ -71,3 +71,16 @@ The same-rig Teams reference (AC #3/#4; linuxlt, 2026-12-20 21:44-21:53 UTC, QUI
   - uvcvideo is unloaded for every run, and reloaded with /dev/video0 confirmed afterwards (the exit trap and a systemd backstop).
   - The 2026-12-20 debug also showed that patching Teams web's own getUserMedia late leaves its camera blank, which is why attempt 3's Teams web legs sent no video. The runs no longer patch it.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OST's CPU in a 1:1 video call, measured and cut.
+- Where it went: on testpc1's WSLg (the E3 rig), llvmpipe software GL drew the window: 162 % of OST's 217 %. On linuxlt's GPU, the camera thread was two thirds of OST's cost.
+- Built: the preview pacer and the I420 scaler (#742), and the one-pass convert and halve (#758).
+- Result on linuxlt (two-stream call, test camera through PipeWire): ost-desktop 33.9 % to 14.6-15.2 %, the camera thread 23.0 % to 2.6-2.9 %.
+- Against Teams web in Chrome on the same machine, call and clip: OST 13.5-13.6 % against 56.2-59.3 %.
+  - OST sent 640x360 at 15 fps and received 320x180, where Teams web sent 960x540 at 30 and received 960x540 at 20.
+  - Per sent plus received megapixel a second, Teams web was more efficient: 2.2 % of a core against 2.9 %.
+- What remains: OST's send size, its receive size (the sender's feedback), GPU decode, and the camera's last conversion cost, each in a follow-up task or PR.
+<!-- SECTION:FINAL_SUMMARY:END -->
