@@ -342,6 +342,9 @@ jobs:
       # Coverage workflow leaves out by name (docs/testing/coverage.md).
       - name: The release check finds test-support code (tools/ci/no-test-support.sh)
         run: sh tools/ci/test_no_test_support.sh
+      - name: The fuzz runner leaves out video-only targets without video (fuzz/run.sh)
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/test_fuzz_run.sh
       - name: Rust test code is left out of coverage
         if: ${{ !cancelled() }}
         run: sh tools/lint/lint.sh cov
