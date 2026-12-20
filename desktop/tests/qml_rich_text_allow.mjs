@@ -153,6 +153,8 @@ export const RICH_TEXT_ALLOW = [
   { file: "Main.qml", id: "16b5214417", why: "rich only for the fixed threads, work-location and offline banners (escaped); meeting subjects show as plain text" }, // appBanner.kind === "live" ? (window.liveMeetings.length > 1 ? qsTr("Me
   // MeetingFileShareDialog.qml
   { file: "MeetingFileShareDialog.qml", id: "515d4ee295", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // "<style>a { color: " + root.th.brandForeground1 + "; }</style>" + qsTr("
+  // MeetingForm.qml
+  { file: "MeetingForm.qml", id: "52458e1d0c", why: "time-change banner: both times escaped (theme.esc), then its own &nbsp; and <s>" }, // root.timeChanged ? root.th.esc(root.bannerNew()) + "&nbsp;".repeat(Math.max(1, Math.r
   // MeetingInfoPane.qml
   { file: "MeetingInfoPane.qml", id: "aa14c291ac", why: "meeting body from meeting_info::body_for_display (html_safe::sanitize)" }, // root.info ? "<html><head><style>a { color: " + root.th.brandLink + "; te
   // MeetingRecapsView.qml

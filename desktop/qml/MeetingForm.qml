@@ -145,11 +145,17 @@ Item {
     /// notification.data.oldTime, as Teams 26334 reads it: cal38); null
     /// otherwise.
     property var previousTime: null
+    /// An invitation's page beside Activity: Teams' details column
+    /// (inviteFields), not the form's fields (TASK-0913).
+    readonly property bool inviteLayout: teamsPage && readOnly && !outlookPage && existing
+    /// Hide meeting info folds the place row away and Show meeting info
+    /// brings it back; the description stays (Teams 26334, cal40).
+    property bool meetingInfoShown: true
     /// Teams' time-change banner (cal34): the new time, then the old one
     /// struck through, while they differ.
     /// (An all-day event's by its days: the page's first and last, the
     /// old range's floating dates, its end exclusive.)
-    readonly property bool timeChanged: teamsPage && readOnly && !!previousTime && !isNaN(previousTime.start) && !isNaN(previousTime.end)
+    readonly property bool timeChanged: inviteLayout && !!previousTime && !isNaN(previousTime.start) && !isNaN(previousTime.end)
         && (allDay ? !ActivityMeeting.sameDays(previousDays, currentDays)
                    : previousTime.start !== startAt.getTime() || previousTime.end !== endAt.getTime())
     readonly property var currentDays: ({ first: new Date(startAt.getFullYear(), startAt.getMonth(), startAt.getDate()),
@@ -521,6 +527,7 @@ Item {
                 html = html.replace(m[0], "")
             }
         }
+        meetingInfoShown = true
         setBody(html); bodyAtLoad = bodyHtml()
         // A series' repeat (an occurrence shows its series').
         if (detail.recurrence && !dirty) { recurrence = scopedRecurrence(fromGraph(detail.recurrence, startAt)); recurrenceAtLoad = recurrenceKey(recurrence) }
@@ -1831,7 +1838,7 @@ Item {
         visible: root.tab === "Details"
         anchors { top: bar.bottom; bottom: parent.bottom; left: parent.left; topMargin: root.outlookPage ? 10 : 0; leftMargin: root.outlookPage ? 16 : 0 }
         width: root.outlookPage ? (optionsPane.visible && root.paneOpen && root.width >= 1000 ? optionsPane.x - 32 : root.width - 32) : optionsPane.visible && root.paneOpen ? optionsPane.x : parent.width
-        contentHeight: root.outlookPage ? ofields.height + 16 : fields.height + 60
+        contentHeight: root.outlookPage ? ofields.height + 16 : root.inviteLayout ? inviteFields.y + inviteFields.height + 40 : fields.height + 60
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
@@ -1840,9 +1847,116 @@ Item {
         readonly property real fieldW: root.outlookPage ? width - 74 : Math.max(320, Math.min(1037, width - 74 - 32))
         // Outlook's white cards behind the fields: from the title on.
 
+        // An invitation's page beside Activity (Teams 26334, cal34 and
+        // cal40; TASK-0913): 17 under the command bar the time (or its
+        // time-change banner), the place, Hide meeting info, then the
+        // description; no fields.
+        Column {
+            id: inviteFields
+            visible: root.inviteLayout
+            y: 17
+            width: parent.width
+            Item {
+                id: timeRow
+                width: parent.width; height: root.timeChanged ? timeBanner.height : timePlain.height + 4
+                // Teams' time-change banner (26334, cal34): #FFFEF5 /
+                // #4C4400 / black, a 1 px #FDE300 / #FDEA3D / white edge,
+                // radius 3, from 32 in (the row's icon inside it, 16 px,
+                // 11 in); the new time 14/500 45 in, the old one struck
+                // through 20 after it on the same line, wrapping where it
+                // must, both #817400 / #FEEE66 / white; 6 above, 6 below,
+                // 20 a line.
+                Rectangle {
+                    id: timeBanner
+                    visible: root.timeChanged
+                    x: 32; width: Math.min(647.5, parent.width - 32 - 16); height: bannerText.lineCount * 20 + 12
+                    radius: 3; color: root.th.pick("#FFFEF5", "#4C4400", "#000000")
+                    border.width: 1; border.color: root.th.pick("#FDE300", "#FDEA3D", "#FFFFFF")
+                    readonly property color ink: root.th.pick("#817400", "#FEEE66", "#FFFFFF")
+                    FluentIcon { x: 11; anchors.verticalCenter: parent.verticalCenter; name: "calendar-ltr-16"; size: 16; color: timeBanner.ink }
+                    TextMetrics { id: bannerGap; font: bannerText.font; text: "\u00a0" }
+                    Text {
+                        id: bannerText
+                        x: 45; y: 6; width: timeBanner.width - 45 - 38
+                        wrapMode: Text.Wrap; textFormat: Text.StyledText
+                        text: root.timeChanged ? root.th.esc(root.bannerNew())
+                                                 + "&nbsp;".repeat(Math.max(1, Math.round(20 / Math.max(1, bannerGap.advanceWidth))))
+                                                 + "<s>" + root.th.esc(root.bannerOld()) + "</s>" : ""
+                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Medium; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: timeBanner.ink
+                        Accessible.name: root.timeChanged ? qsTr("%1, previously %2").arg(root.bannerNew()).arg(root.bannerOld()) : ""
+                    }
+                }
+                // (Unchanged: the row without its box, 3 down: a 16 px
+                // calendar 42 in, Teams' info glyph while the meeting info is
+                // hidden; the time 14/500 #616161 / #ADADAD / white 73 in.)
+                FluentIcon { id: timeIcon; visible: !root.timeChanged; x: 42; y: 5; name: root.meetingInfoShown ? "calendar-ltr-16" : "info-16-regular"; size: 16; color: root.th.textSecondary }
+                Text {
+                    id: timePlain
+                    visible: !root.timeChanged
+                    x: 73; y: 3; width: Math.min(647.5, parent.width - 32 - 16) - 41
+                    wrapMode: Text.Wrap; textFormat: Text.PlainText
+                    text: root.bannerNew()
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Medium; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.textSecondary
+                }
+            }
+            // The place, 17 under the time and folded away by Hide meeting
+            // info: a 16 px pin 42 in, its name 14/500 #616161 / #ADADAD /
+            // white 73 in.
+            Item {
+                id: placeRow
+                visible: !!root.event.location && root.meetingInfoShown
+                width: parent.width; height: visible ? 41 : 0
+                FluentIcon { x: 42; y: 22; name: "location-20"; size: 16; color: root.th.textSecondary }
+                Text {
+                    x: 73; y: 20; height: 20; width: Math.min(647.5, parent.width - 32 - 16) - 41; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                    textFormat: Text.PlainText; text: root.event.location || ""
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Medium; color: root.th.textSecondary
+                }
+            }
+            // Hide meeting info, 22 under the row above, 64 in (Show meeting
+            // info, folded, 32 in): 32 tall, a 1 px #D1D1D1 / #5C5C5C edge
+            // (2 px white in High contrast), radius 4; its label 14/600
+            // #5B5FC7 / #9399F5 / #00EBFF 15 in, a chevron after it.
+            Item {
+                id: toggleRow
+                visible: !!root.event.location
+                width: parent.width; height: visible ? 54 : 0
+                Rectangle {
+                    id: infoToggle
+                    x: root.meetingInfoShown ? 64 : 32; y: 22; height: 32; width: infoLabel.implicitWidth + 15 + 4 + 20 + 11; radius: 4
+                    color: infoHover.hovered ? root.th.rowHover : "transparent"
+                    border.width: root.th.highContrast ? 2 : 1; border.color: root.th.pick("#D1D1D1", "#5C5C5C", "#FFFFFF")
+                    readonly property color ink: root.th.pick("#5B5FC7", "#9399F5", "#00EBFF")
+                    function toggle() { root.meetingInfoShown = !root.meetingInfoShown }
+                    Text { id: infoLabel; x: 15; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText
+                           text: root.meetingInfoShown ? qsTr("Hide meeting info") : qsTr("Show meeting info")
+                           font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: infoToggle.ink }
+                    FluentIcon { x: infoLabel.x + infoLabel.implicitWidth + 8; anchors.verticalCenter: parent.verticalCenter
+                                 name: root.meetingInfoShown ? "chevron-up-16" : "chevron-down-16"; size: 12; color: infoToggle.ink }
+                    HoverHandler { id: infoHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: infoToggle.toggle() }
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: infoToggle.toggle()
+                    Keys.onReturnPressed: infoToggle.toggle()
+                    Keys.onEnterPressed: infoToggle.toggle()
+                    Accessible.role: Accessible.Button
+                    Accessible.name: infoLabel.text
+                    Accessible.onPressAction: infoToggle.toggle()
+                }
+            }
+            // The description: a 20 px glyph in a 32 px box 32 in, 15 under
+            // the button; the body 84 in, 595.5 wide (to the banner's
+            // right edge), 14.67/500 #616161 / #ADADAD / white.
+            Item {
+                width: parent.width; height: Math.max(32, inviteBody.height + 5) + 15
+                FluentIcon { x: 38; y: 21; name: "text-description-20"; size: 20; color: root.th.textSecondary }
+                Item { id: inviteBody; x: 84; y: 20; width: Math.min(647.5, parent.width - 32 - 16) - 52; height: editor.contentHeight }
+            }
+        }
+
         Column {
             id: fields
-            visible: !root.outlookPage
+            visible: !root.outlookPage && !root.inviteLayout
             y: 22
             width: parent.width
             spacing: 14
@@ -2188,42 +2302,9 @@ Item {
                 // (A narrow window wraps the row: the duration and All day go
                 // on a second line instead of past the form's edge, 800 px.)
                 FieldRow {
-                    icon: root.timeChanged ? "" : "clock-20"; height: root.timeChanged ? timeBanner.height : root.readOnly ? 32 : timeFlow.height
-                    // Teams' time-change banner (26334, cal34): #FFFEF5 /
-                    // #4C4400 / black, a 1 px #FDE300 / #FDEA3D / white edge,
-                    // radius 3, from 32 in (the row's icon inside it, 16 px,
-                    // 11 in); the new time 14/500 35 in, the old one struck
-                    // through 10 after it, both #817400 / #FEEE66 / white,
-                    // wrapping; 6 above, 7 below.
-                    Rectangle {
-                        id: timeBanner
-                        visible: root.timeChanged
-                        x: -42; width: Math.min(647.5, parent.width + 42 - 16); height: timeTexts.height + 13
-                        radius: 3; color: root.th.pick("#FFFEF5", "#4C4400", "#000000")
-                        border.width: 1; border.color: root.th.pick("#FDE300", "#FDEA3D", "#FFFFFF")
-                        readonly property color ink: root.th.pick("#817400", "#FEEE66", "#FFFFFF")
-                        FluentIcon { x: 11; anchors.verticalCenter: parent.verticalCenter; name: "calendar-ltr-16"; size: 16; color: timeBanner.ink }
-                        Flow {
-                            id: timeTexts
-                            x: 35; y: 6; width: timeBanner.width - 35 - 12
-                            spacing: 10
-                            Text {
-                                width: Math.min(implicitWidth, timeTexts.width); wrapMode: Text.Wrap
-                                textFormat: Text.PlainText
-                                text: root.timeChanged ? root.bannerNew() : ""
-                                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Medium; lineHeight: 19; lineHeightMode: Text.FixedHeight; color: timeBanner.ink
-                            }
-                            Text {
-                                width: Math.min(implicitWidth, timeTexts.width); wrapMode: Text.Wrap
-                                textFormat: Text.PlainText
-                                text: root.timeChanged ? root.bannerOld() : ""
-                                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Medium; font.strikeout: true; lineHeight: 19; lineHeightMode: Text.FixedHeight; color: timeBanner.ink
-                                Accessible.name: qsTr("Previously %1").arg(text)
-                            }
-                        }
-                    }
+                    icon: "clock-20"; height: root.readOnly ? 32 : timeFlow.height
                     Text {
-                        visible: root.readOnly && !root.timeChanged
+                        visible: root.readOnly
                         anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: root.allDay ? theme.fmtDate(root.startAt, "ddd M/d/yyyy") + "  " + qsTr("All day")
@@ -2616,15 +2697,15 @@ Item {
                         id: editor
                         // Outlook's form: in its body card (black text; an
                         // invitation's #616161, read-only).
-                        parent: root.outlookEdit ? oBodySlot : root.outlookRead ? oReadBody : detailsBox
-                        x: root.outlookPage ? 0 : 12; y: root.outlookPage ? 0 : fmtBar.visible ? fmtBar.height + 12 : 12
-                        width: parent.width - (root.outlookPage ? 0 : 24)
+                        parent: root.outlookEdit ? oBodySlot : root.outlookRead ? oReadBody : root.inviteLayout ? inviteBody : detailsBox
+                        x: root.outlookPage || root.inviteLayout ? 0 : 12; y: root.outlookPage || root.inviteLayout ? 0 : fmtBar.visible ? fmtBar.height + 12 : 12
+                        width: parent.width - (root.outlookPage || root.inviteLayout ? 0 : 24)
                         textFormat: TextEdit.RichText
                         wrapMode: TextEdit.Wrap
                         readOnly: root.readOnly
                         selectByMouse: true
-                        font.family: theme.font; font.pixelSize: 14
-                        color: root.outlookEdit ? theme.pick("#000000", "#FFFFFF", "#FFFFFF") : root.outlookRead ? theme.textSecondary : theme.text
+                        font.family: theme.font; font.pixelSize: root.inviteLayout ? 14.67 : 14; font.weight: root.inviteLayout ? Font.Medium : Font.Normal
+                        color: root.outlookEdit ? theme.pick("#000000", "#FFFFFF", "#FFFFFF") : root.outlookRead || root.inviteLayout ? theme.textSecondary : theme.text
                         onTextChanged: { root.markDirty(); root.checkBodySpelling() }
                         onActiveFocusChanged: if (activeFocus && root.outlookEdit && !root.spellingOn) { root.spellingOn = true; root.checkBodySpelling() }
                         onLinkActivated: link => backend.openExternal(link)
@@ -4947,6 +5028,15 @@ Item {
         if (!rsvpPop.opened || ["Accept", "Tentative", "Decline"].indexOf(r) < 0) return false
         rsvpPop.answer(r, r === "Accept" ? rsvpAccept : r === "Tentative" ? rsvpTentative : rsvpDecline)
         return true
+    }
+    /// An invitation's details column (--activity-calendar-test): Hide
+    /// meeting info pressed while `shown` differs (Show meeting info for
+    /// true); what the column shows then.
+    function meetingInfoForTest(shown) {
+        if (infoToggle.visible && meetingInfoShown !== shown) infoToggle.toggle()
+        return { invite: inviteLayout, shown: meetingInfoShown, banner: timeChanged, timeIcon: timeIcon.visible ? timeIcon.name : "",
+                 rows: [timeRow.height, placeRow.height, toggleRow.height], place: placeRow.visible,
+                 button: infoToggle.visible ? [infoToggle.x, infoToggle.width, infoLabel.text] : null }
     }
     function meetingTabDialogForTest() { return meetingTabDialog }
     function removePlaceForTest(name) { const i = places.findIndex(p => p.name === name); if (i >= 0) removePlace(i); return i >= 0 }
