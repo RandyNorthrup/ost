@@ -801,7 +801,8 @@ Window {
         // Bluetooth room discovery stops with the pre-join screen.
         if (!visible) callBackend.nearbyRooms(false)
     }
-    Rectangle { anchors.fill: parent; color: theme.pane }
+    // The page (Teams 26334: #F5F5F5, Dark #1F1F1F; s40, s42).
+    Rectangle { anchors.fill: parent; color: win.pageFill }
     // A meeting theme's background picture behind the page (TASK-0780), as
     // Teams' calling-screen-background (read live 2026-12-17/18, 26304 and
     // 26334): the picture covers the page (cover, centred) under a gradient
