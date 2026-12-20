@@ -17913,28 +17913,47 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
 
-    // The sweep's time on a cache of 5,000 pictures (each a JPEG, its round
-    // PNG and its check): half old, the rest over a cap; under a second.
-    #[test]
-    fn photo_cache_sweeps_5000_pictures_in_under_a_second() {
-        let dir = sweep_dir("timing");
-        for n in 0..5000u32 {
-            let k = format!("user-{OID}-{n:08x}");
-            let age = if n % 2 == 0 { 40 * DAY } else { DAY };
+    /// The best of `runs` timings of `f` (the least disturbed by a busy
+    /// machine).
+    fn best_of(runs: usize, mut f: impl FnMut() -> std::time::Duration) -> std::time::Duration {
+        (0..runs).map(|_| f()).min().unwrap()
+    }
+
+    /// The sweep's time on a cache of `n` pictures (each a JPEG, its round
+    /// PNG and its check): half old, then the rest over a cap that keeps 30%.
+    fn sweep_time(n: u32) -> std::time::Duration {
+        let dir = sweep_dir(&format!("timing-{n}"));
+        for i in 0..n {
+            let k = format!("user-{OID}-{i:08x}");
+            let age = if i % 2 == 0 { 40 * DAY } else { DAY };
             put(&dir, &format!("{k}.jpg"), 200, age);
             put(&dir, &format!("{k}.round.png"), 400, age);
             put(&dir, &format!("{k}.checked"), 0, age);
         }
         let started = std::time::Instant::now();
-        let removed = sweep_photo_cache(&dir, 30 * DAY, 600 * 1500);
+        let removed = sweep_photo_cache(&dir, 30 * DAY, 600 * u64::from(n) * 3 / 10);
         let took = started.elapsed();
-        eprintln!(
-            "swept 5000 pictures ({} removed) in {took:?}",
-            removed.len()
+        assert_eq!(
+            removed.len() as u32,
+            n * 7 / 10,
+            "half old, then 20% over the cap"
         );
-        assert_eq!(removed.len(), 3500, "2500 old, then 1000 over the cap");
-        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+        took
+    }
+
+    // The sweep keeps up with a big cache: 5,000 pictures take no more than
+    // 15 times what 500 take (it reads, sorts and removes; a quadratic step
+    // would take about 100 times), and a few seconds at most even on a busy
+    // runner. (A one-second bound on 5,000 alone failed on a CI runner at
+    // 1.0128 s.)
+    #[test]
+    fn photo_cache_sweep_time_grows_with_the_cache_not_its_square() {
+        let small = best_of(3, || sweep_time(500));
+        let big = best_of(2, || sweep_time(5000));
+        eprintln!("swept 500 pictures in {small:?}, 5000 in {big:?}");
+        assert!(big <= small * 15, "5000: {big:?}, 500: {small:?}");
+        assert!(big < std::time::Duration::from_secs(5), "{big:?}");
     }
 
     // The Backend forgets the pictures the sweep removed (their avatars ask
@@ -17961,27 +17980,38 @@ mod tests {
         );
     }
 
-    // At the sweep test's scale (5,000 pictures in memory, 3,500 removed) the
-    // Backend's forgetting is a lookup each, not a scan (Codex on #766: the
-    // scan took about 6 s on the Qt thread).
-    #[test]
-    fn photo_cache_forgetting_5000_pictures_is_quick() {
-        let photos: HashMap<String, Option<String>> = (0..5000u32)
-            .map(|n| {
+    /// The Backend's forgetting time for `n` pictures in memory, 70% of
+    /// them swept.
+    fn forgetting_time(n: u32) -> std::time::Duration {
+        let photos: HashMap<String, Option<String>> = (0..n)
+            .map(|i| {
                 (
-                    format!("8:orgid:{n}\u{1f}Name {n}"),
-                    Some(format!("file:///c/photos/user-{OID}-{n:08x}.round.png#{n}")),
+                    format!("8:orgid:{i}\u{1f}Name {i}"),
+                    Some(format!("file:///c/photos/user-{OID}-{i:08x}.round.png#{i}")),
                 )
             })
             .collect();
-        let keys: Vec<String> = (0..3500u32)
-            .map(|n| format!("user-{OID}-{n:08x}"))
+        let keys: Vec<String> = (0..n * 7 / 10)
+            .map(|i| format!("user-{OID}-{i:08x}"))
             .collect();
         let started = std::time::Instant::now();
         let gone = swept_entries(&photos, &keys);
         let took = started.elapsed();
-        assert_eq!(gone.len(), 3500);
-        assert!(took < std::time::Duration::from_millis(200), "{took:?}");
+        assert_eq!(gone.len() as u32, n * 7 / 10);
+        took
+    }
+
+    // At the sweep test's scale the Backend's forgetting is a lookup each,
+    // not a scan (Codex on #766: the scan took about 6 s on the Qt thread):
+    // 5,000 pictures take no more than 15 times what 500 take, and well under
+    // a second.
+    #[test]
+    fn photo_cache_forgetting_time_grows_with_the_cache_not_its_square() {
+        let small = best_of(5, || forgetting_time(500));
+        let big = best_of(5, || forgetting_time(5000));
+        eprintln!("forgot 350 of 500 pictures in {small:?}, 3500 of 5000 in {big:?}");
+        assert!(big <= small * 15, "5000: {big:?}, 500: {small:?}");
+        assert!(big < std::time::Duration::from_secs(1), "{big:?}");
     }
 
     // A 304 for a picture whose file went (the sweep, while the conditional
