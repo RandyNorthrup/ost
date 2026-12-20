@@ -6486,6 +6486,24 @@ Rectangle {
         }
     }
     NumberAnimation { id: scrollAnim; target: content; property: "contentY"; duration: 300; easing.type: Easing.InOutQuad }
+    // A control in the page that takes the keyboard's focus is scrolled into
+    // view (Codex on #794: the open page's first control, focused from the
+    // pages list by Tab, Enter or Space, could sit above the viewport, and
+    // Space then change a setting out of sight).
+    function revealInPage(it) {
+        let up = it
+        while (up && up !== pageCol) up = up.parent
+        if (!it || up !== pageCol) return
+        pageCol.forceLayout()
+        const y = it.mapToItem(content.contentItem, 0, 0).y, m = 12
+        if (y < content.contentY) content.contentY = Math.max(0, y - m)
+        else if (y + it.height > content.contentY + content.height)
+            content.contentY = Math.max(0, Math.min(content.contentHeight - content.height, y + it.height - content.height + m))
+    }
+    Connections {
+        target: root.Window.window
+        function onActiveFocusItemChanged() { if (root.visible) root.revealInPage(root.Window.window.activeFocusItem) }
+    }
     /// Customize app bar: Appearance at the App bar card.
     function showSetting(category, settingId) {
         launchSection(category, { settingCategory: category, settingId: settingId, settingSectionId: settingId })
@@ -6580,10 +6598,14 @@ Rectangle {
     function tabsStateForTest() {
         const tabs = nav.navItems(), i = Window.window ? tabs.indexOf(Window.window.activeFocusItem) : -1
         const tab = i >= 0 ? tabs[i] : null
-        let up = Window.window ? Window.window.activeFocusItem : null
+        const f = Window.window ? Window.window.activeFocusItem : null
+        let up = f
         while (up && up !== pageCol) up = up.parent
         const inPage = up === pageCol
-        return { focused: tab ? tab.def.label : "", page: page, ring: tab ? tab.ringShown : false, inPage: inPage }
+        // (in the page: whether the focused control is within the viewport)
+        const y = inPage ? f.mapToItem(content.contentItem, 0, 0).y : 0
+        const inView = inPage && y >= content.contentY && y + f.height <= content.contentY + content.height
+        return { focused: tab ? tab.def.label : "", page: page, ring: tab ? tab.ringShown : false, inPage: inPage, inView: inView }
     }
     function greetingDialogForTest() { return greetingDialog }
     /// Each visible card on the page: [y in the window, height, first text].

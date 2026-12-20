@@ -21,9 +21,10 @@ QtObject {
     // presses (QtTest's keyClick) through the pages list as Teams' moves
     // (Down, Down, End, Down wraps to General, Up wraps to About, Home,
     // Enter opens General and takes the focus into it; back on the list,
-    // Down, Space opens Appearance the same way; back again, Up to another
-    // page, then Tab leaves the list for the open page): "TABS ok|FAIL
-    // <what> <state>" each, a picture with the ring
+    // Down, Space opens Appearance the same way; back again, the page
+    // scrolled to its end, Up to another page, then Tab leaves the list for
+    // the open page's first control, scrolled into view; every focus in a
+    // page must be in view): "TABS ok|FAIL <what> <state>" each, a picture with the ring
     // (settings-tabs-ring.png), "TABS-DONE <failures>" and quit. Only
     // Settings' open page and the focus change (nothing is chosen in a
     // page: the keys stop once the focus is in one); General at the end.
@@ -50,6 +51,7 @@ QtObject {
             [Qt.Key_Down, "Appearance", "general", false],
             [Qt.Key_Space, "", "appearance", true],
             ["refocus", "Appearance", "appearance", false],
+            ["scrolldown", "Appearance", "appearance", false],
             [Qt.Key_Up, "General", "appearance", false],
             [Qt.Key_Tab, "", "appearance", true]
         ]
@@ -67,11 +69,11 @@ QtObject {
             } else if (step - 3 < plan.length) {
                 const p = plan[step - 3]
                 // (each key's result is read the step after it)
-                if (step > 3) { const q = plan[step - 4], s = st.tabsStateForTest(); check(q[0] + " leaves " + (q[1] || "the page") + " focused, " + q[2] + " open", s.focused === q[1] && s.page === q[2] && s.inPage === q[3], s) }
-                if (p[0] === "refocus") st.focusOpenTabForTest(); else tc.keyClick(p[0])
+                if (step > 3) { const q = plan[step - 4], s = st.tabsStateForTest(); check(q[0] + " leaves " + (q[1] || "the page") + " focused, " + q[2] + " open", s.focused === q[1] && s.page === q[2] && s.inPage === q[3] && (!q[3] || s.inView), s) }
+                if (p[0] === "refocus") st.focusOpenTabForTest(); else if (p[0] === "scrolldown") st.scrollForTest(); else tc.keyClick(p[0])
             } else if (step - 3 === plan.length) {
                 const q = plan[plan.length - 1], s = st.tabsStateForTest()
-                check(q[0] + " leaves " + (q[1] || "the page") + " focused, " + q[2] + " open", s.focused === q[1] && s.page === q[2] && s.inPage === q[3], s)
+                check(q[0] + " leaves " + (q[1] || "the page") + " focused, " + q[2] + " open", s.focused === q[1] && s.page === q[2] && s.inPage === q[3] && (!q[3] || s.inView), s)
             } else { st.pageForTest("general"); console.warn("TABS-DONE", fails); stop(); Qt.quit() }
             step++
         }
