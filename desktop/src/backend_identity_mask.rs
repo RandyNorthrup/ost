@@ -1908,6 +1908,41 @@ pub(crate) fn set(mut mask: Mask) -> bool {
     true
 }
 
+/// A meeting's masking learned before joining it (the pre-join's preheat:
+/// its capability hides names, its people, your role there; TASK-0901),
+/// kept for the meeting's chat as a joined call's is, so its chat opened
+/// before joining is masked too (Teams leaves that chat as the service
+/// gives it; OST masks it as the meeting will). Not while the meeting's
+/// own call masking is up, and not from no people. True when what's kept
+/// changed.
+pub(crate) fn keep_prejoin(mask: Mask) -> bool {
+    let mut s = state();
+    let key = mask.thread.to_ascii_lowercase();
+    if !mask.active
+        || key.is_empty()
+        || mask.people.is_empty()
+        || s.call
+            .as_ref()
+            .is_some_and(|m| m.active && m.thread.eq_ignore_ascii_case(&key))
+    {
+        return false;
+    }
+    let before = s.kept.get(&key);
+    if before == Some(&mask) {
+        return false;
+    }
+    if tightens(before, &mask) {
+        TIGHTENED.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    s.kept.insert(key, mask);
+    if !s.owner.is_empty()
+        && let Some(path) = kept_path()
+    {
+        save_kept(&path, &s.owner, &s.kept);
+    }
+    true
+}
+
 /// The meeting of chat `thread` says it no longer hides names (its own
 /// capability, explicitly): the masking kept for its chat goes, on disk too
 /// (Codex). True when there was one.

@@ -1694,6 +1694,29 @@ pub(crate) fn remask_call_views() {
     }
 }
 
+/// A meeting the pre-join preheated, whose capability hides names
+/// (TASK-0901): its chat's masking from the preheat's people (`roster`,
+/// as the backend makes a roster) and your role there, kept as a joined
+/// call's is (identity_mask::keep_prejoin), so its chat opened before
+/// joining is masked; every view that names people goes out again when it
+/// changes. Only when the preheat names you as an attendee: an organizer or
+/// presenter sees names, and a role not yet known masks nothing.
+pub(crate) fn keep_prejoin_mask(thread: &str, roster: serde_json::Value) {
+    let list = roster.as_array().cloned().unwrap_or_default();
+    let mask = identity_mask::mask_of(
+        true,
+        &list,
+        &crate::backend::core_user_mri(),
+        thread,
+        &tr("Attendee"),
+        &tr("Attendee (%1)"),
+    );
+    if mask.viewer_attendee && identity_mask::keep_prejoin(mask) {
+        tracing::info!("pre-join: the meeting hides names; its chat is masked before joining");
+        crate::backend::republish_people_views();
+    }
+}
+
 /// The call's roster, captions and transcript (what changes with every
 /// update) published through the masking.
 fn publish_call_people(roster: &str) {

@@ -1,11 +1,11 @@
 ---
 id: TASK-0901
 title: A hidden-name meeting's chat opened before joining is masked (after TASK-0642)
-status: To Do
+status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-19T05:54:00Z'
-updated_date: '2026-12-19T05:57:00Z'
+updated_date: '2026-12-20T17:31:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -25,3 +25,11 @@ Teams' bundle (read-only pass, 2026-12-19, the Teams web chunks extracted 2026-1
 - [ ] #2 If the service doesn't mask it: OST learns the meeting's maskIdentitiesForRole at chat open and masks the chat by it before any join, without masking chats of meetings that don't hide names
 - [ ] #3 A test covers a hidden-name meeting chat opened before joining
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (2026-12-20, partial PR):
+- Code side (part of AC #2, AC #3): when the pre-join preheats a meeting whose capability hides names (maskIdentitiesForRole), OST builds that meeting's masking from the preheat's people and your role there. Only if the preheat names you an attendee, it keeps it for the meeting's chat as a joined call's masking is kept (identity_mask::keep_prejoin, on disk too), so the chat opened before joining is masked from then on. Never over the call's own masking, never from no people, and never for chats of meetings that don't hide names. Test: a_hidden_name_meetings_chat_is_masked_before_joining. Teams itself leaves that chat as the service gives it (its bundles read no chat-side mask flag): OST masks it as the meeting will. A chat opened before ever opening the pre-join still has no source (Teams learns the masking only from the call).
+- Live check (AC #1) blocked by licensing/rollout: "Hide attendee names" isn't offered to ost-test3 in this tenant. Checked 2026-12-20 17:15-17:27 UTC: a plain meeting's options in earlier checks (10 optchecks to 12-18), a classic webinar draft's 8 option sections, and the new Events flow's options. test3 has a Teams Premium trial seat (assigned 2026-12-13, review-fix-queue.md) and AttendeeIdentityMasking=Enabled applied, read back 2026-12-20 17:29 UTC ("OST-TEST attendee masking", Direct). Microsoft Learn: events-licensing (updated 2026-12-15) lists Hide attendee names as a Foundational event feature included with Business Basic, Standard and Premium; meetings-events-feature-comparison marks it for meetings and events up to 1,000; settings-policies-reference gives AttendeeIdentityMasking (default DisabledUserOverride). The April 1, 2026 licensing note says some features moving to Teams Enterprise 'might not be available in your organization yet'. One re-check is booked for 2026-12-21 14:45 UTC (plain meeting, webinar, the new Events flow's 'Who can attend?'); if it's still missing, the live AC stays blocked on Microsoft's rollout.
+<!-- SECTION:NOTES:END -->

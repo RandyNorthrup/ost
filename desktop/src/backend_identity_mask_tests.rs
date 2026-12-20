@@ -4678,3 +4678,55 @@ fn a_held_main_meetings_role_change_is_kept_and_never_overwritten() {
     assert!(held.contains("if c.apply_capability(event) {"));
     assert!(include_str!("backend_calling.rs").contains("let view = JoinedView::of(&main);"));
 }
+
+/// TASK-0901: a hidden-name meeting's masking learned before joining (the
+/// pre-join's preheat) is kept for its chat as a joined call's is, so the
+/// chat opened before joining is masked; never over the call's own masking,
+/// never from no people, and only for an attendee (the pre-join's caller
+/// keeps it only when the preheat names you one).
+#[test]
+fn a_hidden_name_meetings_chat_is_masked_before_joining() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    // Before: nothing for the chat; its messages as the service gives them.
+    assert!(for_chat(THREAD).is_none());
+    let msg =
+        json!([{ "sender_mri": PRESENTER, "chat_id": THREAD, "text": "Hi Ann Lee" }]).to_string();
+    assert_eq!(scrub_chat_json(THREAD, &msg), msg);
+    // The preheat says the meeting hides names: the chat is masked.
+    let prejoin = mask(true, "attendee");
+    assert!(prejoin.viewer_attendee);
+    assert!(keep_prejoin(prejoin.clone()));
+    assert!(
+        !keep_prejoin(prejoin.clone()),
+        "the same masking again changes nothing"
+    );
+    assert!(for_chat(THREAD).is_some());
+    let shown: Value = serde_json::from_str(&scrub_chat_json(THREAD, &msg)).unwrap();
+    assert_eq!(shown[0]["text"], "Hi Attendee");
+    // Other chats stay as they are.
+    assert!(for_chat("19:other_meeting@thread.v2").is_none());
+    // Not from a meeting that doesn't hide names, nor from no people.
+    forget();
+    assert!(!keep_prejoin(mask(false, "attendee")));
+    assert!(!keep_prejoin(Mask {
+        active: true,
+        thread: THREAD.into(),
+        ..Default::default()
+    }));
+    // Not over the call's own masking for that meeting.
+    set(mask(true, "attendee"));
+    assert!(!keep_prejoin(mask(true, "attendee")));
+    forget();
+    // The pre-join's caller keeps it only for an attendee, and only for a
+    // meeting whose capability hides names.
+    let calling = include_str!("backend_calling.rs");
+    let keep = body(calling, "pub(crate) fn keep_prejoin_mask(");
+    assert!(keep.contains("if mask.viewer_attendee && identity_mask::keep_prejoin(mask) {"));
+    assert!(keep.contains("crate::backend::republish_people_views();"));
+    let backend = include_str!("backend.rs");
+    assert!(
+        backend.contains("if call.capability().mask_identities && !link.thread_id.is_empty() {")
+    );
+    assert!(!mask(true, "presenter").viewer_attendee);
+}

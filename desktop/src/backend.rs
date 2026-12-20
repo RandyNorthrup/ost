@@ -4034,6 +4034,13 @@ async fn preheat_for_prejoin(
                             String::new()
                         };
                         let _ = qt.queue(move |_| calling::set_prejoin_event_json(QString::from(ev.as_str())));
+                        // A meeting that hides names: its chat is masked
+                        // from here, before joining (TASK-0901).
+                        if call.capability().mask_identities && !link.thread_id.is_empty() {
+                            let roster = serde_json::to_value(call.joined_roster()).unwrap_or_default();
+                            let thread = link.thread_id.clone();
+                            let _ = qt.queue(move |_| calling::keep_prejoin_mask(&thread, roster));
+                        }
                         if let Some(p) = slot.preheat.as_mut() {
                             p.cancel = None;
                             // What came while it was being placed (the
