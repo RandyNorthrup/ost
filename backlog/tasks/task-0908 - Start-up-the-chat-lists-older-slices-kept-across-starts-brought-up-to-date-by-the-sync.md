@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-19T10:01:00Z'
-updated_date: '2026-12-20T20:12:00Z'
+updated_date: '2026-12-20T20:15:00Z'
 labels:
   - performance
   - 0.6.1
@@ -55,4 +55,6 @@ Experiment, 2026-12-20 20:10 UTC (linuxlt, ost-test1 through its perf profile; p
 - A rename and a member change were not made: the remaining old "OST TEST" chats are ones ost-test1 left (403 AclCheckFailed). A second pass found no old one it is still in.
 - Every change was put back and read back: the message deleted, the hide undone (x908/restore.log).
 - So far: what changes a chat (for the reader too: a hide) gives it a new version and brings it into the first slice. Kept older slices brought up to date from the first slice (refresh_older) hold both kinds seen. The syncState delta can confirm it in one request.
+
+- Test chat for the unproven cases, made 2026-12-20 20:14 UTC by ost-test1 in OST: "OST TEST 908" (ost-test1, ost-test2, ost-test3), 19:8141e09ca1cc4570bfe76bc75e6ae541@thread.v2. No message was posted in it, so it adds no unread state. Once it is in an older slice of ost-test1's list, it is for the rename and member-change checks, which stay unproven until then.
 <!-- SECTION:NOTES:END -->
