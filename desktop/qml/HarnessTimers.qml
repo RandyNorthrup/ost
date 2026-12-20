@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Window
 import com.ost.desktop
 import "web_auth.mjs" as WebAuth
+import "rc_eval.mjs" as RcEval
 
 // The desktop test harness's timers (the --*-test launch flags and the
 // harness runs docs/desktop.md describes), moved out of Main.qml: built in
@@ -290,14 +291,14 @@ QtObject {
             try {
                 // The expression run once, when a throwaway object in the
                 // harness's context (its ids and context properties in
-                // scope) is made. (Not a binding: one re-ran whenever what it
-                // read changed, and an expression that opens a chat opened it
-                // again while it loaded; TASK-0916.)
-                const o = Qt.createQmlObject("import QtQuick; QtObject { Component.onCompleted: { try { objectName = 'ok:' + JSON.stringify(" + arg + ") } catch (e) { objectName = 'error:' + e } } }", harness, "rc-js")
-                const r = o.objectName
+                // scope) is made: rc_eval.mjs's source. (Not a binding: one
+                // re-ran whenever what it read changed, and an expression that
+                // opens a chat opened it again while it loaded; TASK-0916.)
+                const o = Qt.createQmlObject(RcEval.source(arg), harness, "rc-js")
+                const r = RcEval.result(o.objectName)
                 o.destroy()
-                if (r.startsWith("error:")) console.warn("RC js error", r.slice(6))
-                else console.warn("RC js", r.slice(3))
+                if (r.error) console.warn("RC js error", r.text)
+                else console.warn("RC js", r.text)
             } catch (e) { console.warn("RC js error", e) }
         }
         // zoom in|out|reset|up|down|left|right (TASK-0626): the viewed
