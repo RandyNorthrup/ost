@@ -4939,3 +4939,55 @@ fn every_scalar_value_and_random_text_mask_without_panicking() {
         scrubbed(&m, &text, true);
     }
 }
+
+/// How long the masking takes on a typical chat message (about 300
+/// characters naming two hidden people, as text and as HTML) and on a
+/// 200-message history: best of five, in microseconds per call. A timing
+/// to compare builds with (run in release, with --ignored --nocapture);
+/// it asserts nothing about the numbers.
+#[test]
+#[ignore]
+fn masking_time_for_a_message_and_a_history() {
+    let mut r = roster("attendee");
+    r[2]["unmasked_name"] = serde_json::Value::Null;
+    let m = mask_of(true, &r, ME, THREAD, "Attendee", "Attendee (%1)");
+    let plain = "Hi Ann Lee, thanks for the notes from yesterday's review. Bob Ray mentioned that the \
+        budget numbers for the third quarter still need a second look before Friday, so could you \
+        both go over the figures again and send the updated sheet to the team channel when it's ready? \
+        Let me know if anything is unclear.";
+    let html = "<p>Hi <span class=\"mention\">Ann Lee</span>, thanks for the notes from yesterday's \
+        review. <b>Bob Ray</b> mentioned that the budget numbers for the third quarter still need a \
+        second look before Friday, so could you both go over the figures again and send the updated \
+        sheet to the <a href=\"https://contoso.com/x\">team channel</a> when it's ready?</p>";
+    let best = |v: &Value, n: u32| -> f64 {
+        (0..5)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                for _ in 0..n {
+                    let mut w = v.clone();
+                    m.scrub(&mut w, false);
+                    std::hint::black_box(&w);
+                }
+                start.elapsed().as_secs_f64() * 1e6 / f64::from(n)
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    let one_plain = json!([{ "sender_mri": PRESENTER, "text": plain }]);
+    let one_html = json!([{ "sender_mri": PRESENTER, "html": html, "text": plain }]);
+    let history: Vec<Value> = (0..200)
+        .map(|i| {
+            if i % 2 == 0 {
+                json!({ "sender_mri": PRESENTER, "text": plain })
+            } else {
+                json!({ "sender_mri": PRESENTER, "html": html, "text": plain })
+            }
+        })
+        .collect();
+    let history = Value::Array(history);
+    println!(
+        "MASKTIME plain_us={:.1} html_us={:.1} history_us={:.0}",
+        best(&one_plain, 2000),
+        best(&one_html, 2000),
+        best(&history, 20)
+    );
+}
