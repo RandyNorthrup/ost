@@ -168,10 +168,13 @@ fn a_conversation_is_named_by_its_topic_then_sender_then_id() {
     let bare = conv(json!({"id": "19:c@thread.v2", "lastMessage": {"imdisplayname": ""}}));
     assert_eq!(conversation_name(&bare), "19:c@thread.v2");
     assert_eq!(conversation_name(&conv(json!({}))), "[unknown]");
-    // Muted: alerts "false" only.
-    assert!(is_muted(&conv(json!({"properties": {"alerts": "false"}}))));
-    assert!(!is_muted(&conv(json!({"properties": {"alerts": "true"}}))));
-    assert!(!is_muted(&bare));
+    // Muted: alerts "false" (any case, trimmed, as Teams reads it); "true"
+    // is not; anything else says nothing.
+    assert_eq!(alerts_muted(Some("false")), Some(true));
+    assert_eq!(alerts_muted(Some(" False ")), Some(true));
+    assert_eq!(alerts_muted(Some("true")), Some(false));
+    assert_eq!(alerts_muted(Some("")), None);
+    assert_eq!(alerts_muted(None), None);
 }
 
 #[test]

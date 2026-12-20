@@ -88,6 +88,18 @@ struct Kept {
     /// [`SyncState::rsvp`]; None in a file from before RSVPs were kept.
     #[serde(default)]
     rsvp: Option<HashMap<String, (String, i64)>>,
+    /// [`SyncState::meetings`]; None in a file from before they were kept.
+    #[serde(default)]
+    meetings: Option<HashMap<String, MeetingFacts>>,
+}
+
+/// What a sync says of a meeting chat for Teams' mute rule (TASK-0911):
+/// who made its thread (`creator`) and, when it says, whether you muted
+/// it (`isMuted`, which Teams keeps as the chat's `alerts`).
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct MeetingFacts {
+    pub(crate) creator: String,
+    pub(crate) muted: Option<bool>,
 }
 
 #[cfg(test)]
@@ -129,15 +141,17 @@ fn load_kept(s: &mut SyncState, me: &str) {
     else {
         return;
     };
-    // (A file from before RSVPs were kept names none, and a meeting
-    // answered before its token is in no delta: its token goes, so the next
-    // sync is a clean one that names every meeting's RSVP. Codex on #767.)
-    match kept.rsvp {
-        Some(rsvp) => {
+    // (A file from before RSVPs, or meeting chats' makers, were kept names
+    // none, and a chat unchanged since its token is in no delta: its token
+    // goes, so the next sync is a clean one that names them all. Codex on
+    // #767; TASK-0911.)
+    match (kept.rsvp, kept.meetings) {
+        (Some(rsvp), Some(meetings)) => {
             s.token = kept.token;
             s.rsvp = rsvp;
+            s.meetings = meetings;
         }
-        None => s.token = None,
+        _ => s.token = None,
     }
     s.kinds = kept.kinds;
     s.members = kept.members;
@@ -168,6 +182,7 @@ fn kept_snapshot(s: &SyncState) -> KeptSnapshot {
             .map(|m| m.values().cloned().collect()),
         pending_new: s.pending_new.clone(),
         rsvp: Some(s.rsvp.clone()),
+        meetings: Some(s.meetings.clone()),
     };
     let bytes = serde_json::to_vec(&kept).ok()?;
     Some((p, bytes, crate::private_fs::next_snapshot()))
@@ -245,6 +260,9 @@ struct SyncState {
     /// (`userMeetingInfo`'s `rsvpStatus`, `lastMeetingUnhideTime`): what
     /// Teams' declined-meeting rule reads (TASK-0890).
     rsvp: HashMap<String, (String, i64)>,
+    /// Meeting chats' makers and mute as the sync names them
+    /// ([`MeetingFacts`]): what Teams' meeting-chat mute reads (TASK-0911).
+    meetings: HashMap<String, MeetingFacts>,
 }
 
 /// A Viva Engage community you belong to, as Teams' chat list lists it
@@ -555,6 +573,42 @@ pub(crate) fn meeting_rsvp(id: &str) -> Option<(String, i64)> {
     with_state(|s| s.rsvp.get(id).cloned())
 }
 
+/// Keep what a sync says of its meeting chats ([`MeetingFacts`]): a delta
+/// that leaves a field out keeps what an earlier sync said.
+fn absorb_meetings(s: &mut SyncState, v: &serde_json::Value) {
+    for c in v
+        .get("chats")
+        .and_then(|c| c.as_array())
+        .into_iter()
+        .flatten()
+    {
+        let Some(id) = c
+            .get("id")
+            .and_then(|i| i.as_str())
+            .filter(|i| i.starts_with("19:meeting_"))
+        else {
+            continue;
+        };
+        let creator = c.get("creator").and_then(|x| x.as_str());
+        let muted = c.get("isMuted").and_then(serde_json::Value::as_bool);
+        if creator.is_none() && muted.is_none() {
+            continue;
+        }
+        let f = s.meetings.entry(id.to_string()).or_default();
+        if let Some(creator) = creator {
+            f.creator = creator.to_string();
+        }
+        if muted.is_some() {
+            f.muted = muted;
+        }
+    }
+}
+
+/// A meeting chat's maker and mute as the kept syncs name them.
+pub(crate) fn meeting_facts(id: &str) -> Option<MeetingFacts> {
+    with_state(|s| s.meetings.get(id).cloned())
+}
+
 /// The wait before asking again after `failures` refused syncs in a row,
 /// the last one asking for `retry_after`.
 fn backoff(failures: u32, retry_after: Option<Duration>) -> Duration {
@@ -626,6 +680,8 @@ async fn sync(client: &TeamsClient, token: Option<&str>) -> Result<serde_json::V
                 delta = token.is_some(),
                 rsvp = ?c.get("userMeetingInfo").map(|m| m.to_string().chars().take(120).collect::<String>()),
                 unhide = ?c.get("lastMeetingUnhideTime"),
+                creator = ?c.get("creator"),
+                muted = ?c.get("isMuted"),
                 "CSA-SYNC-CHAT {}",
                 c.get("id").and_then(|i| i.as_str()).unwrap_or_default()
             );
@@ -705,6 +761,7 @@ pub(crate) async fn meeting_kinds(
                 );
                 s.kinds.extend(kinds);
                 s.rsvp.extend(rsvp_from(&v));
+                absorb_meetings(s, &v);
                 s.asked.extend(wanted.iter().cloned());
                 let left_out = wanted.iter().filter(|id| !s.kinds.contains_key(*id));
                 tracing::info!(
@@ -807,6 +864,7 @@ pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> 
                 s.members.extend(members_from(&v));
                 s.kinds.extend(kinds);
                 s.rsvp.extend(rsvp_from(&v));
+                absorb_meetings(s, &v);
                 if next.is_some() {
                     s.token = next;
                 }
@@ -1080,6 +1138,43 @@ mod tests {
     // TASK-0890: the RSVP Teams' declined-meeting rule reads comes with the
     // sync (`userMeetingInfo`, as an object or a JSON string) and so does
     // the unhide time (milliseconds or a date).
+    // TASK-0911: a sync names its meeting chats' makers and mute (CSA's
+    // creator and isMuted); a delta that leaves one out keeps what was said.
+    #[test]
+    fn a_sync_names_its_meeting_chats_makers_and_mute() {
+        let mut s = SyncState::default();
+        absorb_meetings(
+            &mut s,
+            &serde_json::json!({"chats": [
+                {"id": "19:meeting_a@thread.v2", "creator": "8:orgid:A", "isMuted": false},
+                {"id": "19:meeting_b@thread.v2", "creator": "8:orgid:b"},
+                {"id": "19:meeting_c@thread.v2"},
+                {"id": "19:plain@thread.v2", "creator": "8:orgid:a", "isMuted": true}
+            ]}),
+        );
+        assert_eq!(s.meetings.len(), 2);
+        assert_eq!(
+            s.meetings["19:meeting_a@thread.v2"],
+            MeetingFacts {
+                creator: "8:orgid:A".into(),
+                muted: Some(false)
+            }
+        );
+        assert_eq!(s.meetings["19:meeting_b@thread.v2"].muted, None);
+        // A delta: muted now, its maker left out.
+        absorb_meetings(
+            &mut s,
+            &serde_json::json!({"chats": [{"id": "19:meeting_a@thread.v2", "isMuted": true}]}),
+        );
+        assert_eq!(
+            s.meetings["19:meeting_a@thread.v2"],
+            MeetingFacts {
+                creator: "8:orgid:A".into(),
+                muted: Some(true)
+            }
+        );
+    }
+
     #[test]
     fn a_sync_names_its_meeting_chats_rsvp_and_unhide_time() {
         let v = serde_json::json!({"chats": [
@@ -1195,17 +1290,25 @@ mod tests {
         assert_eq!(s.token, None);
         assert!(s.kinds.contains_key(m));
         assert!(s.rsvp.is_empty());
+        // (RSVPs but not meeting chats' makers, TASK-0911: clean again.)
         let mut new = old.clone();
         new["rsvp"] = serde_json::json!({m: ["Declined", 0]});
         std::fs::write(&path, new.to_string()).unwrap();
         let mut s = SyncState::default();
         load_kept(&mut s, "8:orgid:a");
+        assert_eq!(s.token, None);
+        new["meetings"] = serde_json::json!({m: {"creator": "8:orgid:b", "muted": null}});
+        std::fs::write(&path, new.to_string()).unwrap();
+        let mut s = SyncState::default();
+        load_kept(&mut s, "8:orgid:a");
         assert_eq!(s.token.as_deref(), Some("t-old"));
         assert_eq!(s.rsvp.get(m), Some(&("Declined".to_string(), 0)));
+        assert_eq!(s.meetings[m].creator, "8:orgid:b");
         // What's written back names its RSVPs, so it isn't taken as old again.
         let written = kept_snapshot(&s).unwrap().1;
         let back: serde_json::Value = serde_json::from_slice(&written).unwrap();
         assert_eq!(back["rsvp"][m][0], "Declined");
+        assert_eq!(back["meetings"][m]["creator"], "8:orgid:b");
         KEPT_DIR.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1319,6 +1422,7 @@ pub async fn new_chats_after_loss(client: &TeamsClient) -> Vec<String> {
                 s.members.extend(members_from(&v));
                 s.kinds.extend(kinds);
                 s.rsvp.extend(rsvp_from(&v));
+                absorb_meetings(s, &v);
                 if next.is_some() {
                     s.token = next;
                 }
