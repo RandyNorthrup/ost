@@ -4677,6 +4677,7 @@ fn a_held_main_meetings_role_change_is_kept_and_never_overwritten() {
         .unwrap()];
     assert!(held.contains("if c.apply_capability(event) {"));
     assert!(include_str!("backend_calling.rs").contains("let view = JoinedView::of(&main);"));
+}
 
 /// TASK-0903: a hidden name written with look-alike letters from another
 /// script (its Unicode TR39 skeleton: a Cyrillic "А" and "е" for the Latin
