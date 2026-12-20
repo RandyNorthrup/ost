@@ -3772,6 +3772,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     // now chat joined after a one-on-one's last message lists above it).
     chats.sort_by(|a, b| b.activity_ms.cmp(&a.activity_ms));
     note_listed(client, whole_list.then_some(&chats[..]));
+    debug_threads(client, &me).await;
     Ok(chats)
 }
 
@@ -3810,6 +3811,63 @@ fn note_listed(client: &TeamsClient, chats: Option<&[ChatInfo]>) {
         }
         None => {
             listed.remove(&lister(client));
+        }
+    }
+}
+
+/// OST_DEBUG_THREADS=<id>,<id>,…: each named chat's thread as the chat
+/// service has it, logged once a sign-in (TASK-0911: why Teams leaves some
+/// meeting chats out of its list). Read only: its thread properties (each
+/// value cut to 160 characters) and your own member entry.
+async fn debug_threads(client: &TeamsClient, me: &str) {
+    static DONE: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
+    let Ok(ids) = std::env::var("OST_DEBUG_THREADS") else {
+        return;
+    };
+    let session = client.session();
+    {
+        let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+        if *done == Some(session) {
+            return;
+        }
+        *done = Some(session);
+    }
+    for id in ids
+        .split(',')
+        .map(str::trim)
+        .filter(|id| id.starts_with("19:"))
+    {
+        match super::thread_read::thread_view(client, id).await {
+            Ok(v) => {
+                let cut = |v: &serde_json::Value| {
+                    let s = v.as_str().map_or_else(|| v.to_string(), str::to_string);
+                    s.chars().take(160).collect::<String>()
+                };
+                let mut props: Vec<String> = v
+                    .get("properties")
+                    .and_then(|p| p.as_object())
+                    .map(|o| o.iter().map(|(k, v)| format!("{k}={}", cut(v))).collect())
+                    .unwrap_or_default();
+                props.sort();
+                let mine = v
+                    .get("members")
+                    .and_then(|m| m.as_array())
+                    .and_then(|m| {
+                        m.iter().find(|x| {
+                            x.get("id")
+                                .and_then(|i| i.as_str())
+                                .is_some_and(|i| i.eq_ignore_ascii_case(me))
+                        })
+                    })
+                    .map(cut);
+                let members = v.get("members").and_then(|m| m.as_array()).map(Vec::len);
+                tracing::info!(
+                    "THREAD-DEBUG {id} type={:?} members={members:?} mine={mine:?} props=[{}]",
+                    v.get("type"),
+                    props.join(" | ")
+                );
+            }
+            Err(e) => tracing::info!("THREAD-DEBUG {id} read failed: {e:#}"),
         }
     }
 }
