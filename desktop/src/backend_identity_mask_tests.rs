@@ -4706,7 +4706,16 @@ fn a_hidden_name_meetings_chat_is_masked_before_joining() {
     assert_eq!(shown[0]["text"], "Hi Attendee");
     // Other chats stay as they are.
     assert!(for_chat("19:other_meeting@thread.v2").is_none());
-    // Not from a meeting that doesn't hide names, nor from no people.
+    // A later pre-join without Ann (she left) keeps her masked: merged with
+    // what was kept, as set merges (Codex).
+    let mut r = roster("attendee");
+    r.remove(1);
+    let without_ann = mask_of(true, &r, ME, THREAD, "Attendee", "Attendee (%1)");
+    keep_prejoin(without_ann);
+    let shown: Value = serde_json::from_str(&scrub_chat_json(THREAD, &msg)).unwrap();
+    assert_eq!(shown[0]["text"], "Hi Attendee");
+    // Not from a meeting that doesn't hide names, nor from no roster; a
+    // roster of only you is one (Codex).
     forget();
     assert!(!keep_prejoin(mask(false, "attendee")));
     assert!(!keep_prejoin(Mask {
@@ -4714,6 +4723,17 @@ fn a_hidden_name_meetings_chat_is_masked_before_joining() {
         thread: THREAD.into(),
         ..Default::default()
     }));
+    let alone = mask_of(
+        true,
+        &[json!({ "id": ME, "name": "Me Self", "role": "attendee" })],
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    assert!(alone.from_roster && alone.people.is_empty());
+    assert!(keep_prejoin(alone));
+    forget();
     // Not over the call's own masking for that meeting.
     set(mask(true, "attendee"));
     assert!(!keep_prejoin(mask(true, "attendee")));
@@ -4722,11 +4742,14 @@ fn a_hidden_name_meetings_chat_is_masked_before_joining() {
     // meeting whose capability hides names.
     let calling = include_str!("backend_calling.rs");
     let keep = body(calling, "pub(crate) fn keep_prejoin_mask(");
-    assert!(keep.contains("if mask.viewer_attendee && identity_mask::keep_prejoin(mask) {"));
+    assert!(keep.contains("r.eq_ignore_ascii_case(\"attendee\")"));
+    assert!(keep.contains("if !attendee {"));
+    let forget_it = body(calling, "pub(crate) fn forget_prejoin_mask(");
+    assert!(forget_it.contains("if call.active && call.thread.eq_ignore_ascii_case(thread) {"));
+    assert!(forget_it.contains("if identity_mask::unkeep(thread) {"));
     assert!(keep.contains("crate::backend::republish_people_views();"));
     let backend = include_str!("backend.rs");
-    assert!(
-        backend.contains("if call.capability().mask_identities && !link.thread_id.is_empty() {")
-    );
+    assert!(backend.contains("let thread = call.thread().to_string();"));
+    assert!(backend.contains("calling::forget_prejoin_mask(&thread)"));
     assert!(!mask(true, "presenter").viewer_attendee);
 }

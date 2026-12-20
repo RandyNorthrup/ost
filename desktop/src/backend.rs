@@ -4036,10 +4036,17 @@ async fn preheat_for_prejoin(
                         let _ = qt.queue(move |_| calling::set_prejoin_event_json(QString::from(ev.as_str())));
                         // A meeting that hides names: its chat is masked
                         // from here, before joining (TASK-0901).
-                        if call.capability().mask_identities && !link.thread_id.is_empty() {
-                            let roster = serde_json::to_value(call.joined_roster()).unwrap_or_default();
-                            let thread = link.thread_id.clone();
-                            let _ = qt.queue(move |_| calling::keep_prejoin_mask(&thread, roster));
+                        // (The chat thread as the preheat resolved it: a short
+                        // /meet/ link names none; Codex. One that stopped
+                        // hiding names lets go of what was kept.)
+                        let thread = call.thread().to_string();
+                        if !thread.is_empty() {
+                            if call.capability().mask_identities {
+                                let roster = serde_json::to_value(call.joined_roster()).unwrap_or_default();
+                                let _ = qt.queue(move |_| calling::keep_prejoin_mask(&thread, roster));
+                            } else {
+                                let _ = qt.queue(move |_| calling::forget_prejoin_mask(&thread));
+                            }
                         }
                         if let Some(p) = slot.preheat.as_mut() {
                             p.cancel = None;

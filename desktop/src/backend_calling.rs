@@ -1699,20 +1699,48 @@ pub(crate) fn remask_call_views() {
 /// as the backend makes a roster) and your role there, kept as a joined
 /// call's is (identity_mask::keep_prejoin), so its chat opened before
 /// joining is masked; every view that names people goes out again when it
-/// changes. Only when the preheat names you as an attendee: an organizer or
-/// presenter sees names, and a role not yet known masks nothing.
+/// changes. Only when the preheat names you, as an attendee, explicitly: an
+/// organizer or presenter sees names, and a role not yet known (you not in
+/// it, or no role) masks nothing (Codex).
 pub(crate) fn keep_prejoin_mask(thread: &str, roster: serde_json::Value) {
     let list = roster.as_array().cloned().unwrap_or_default();
+    let me = crate::backend::core_user_mri();
+    let attendee = list.iter().any(|p| {
+        p["id"]
+            .as_str()
+            .is_some_and(|id| id.eq_ignore_ascii_case(&me))
+            && p["role"]
+                .as_str()
+                .is_some_and(|r| r.eq_ignore_ascii_case("attendee"))
+    });
+    if !attendee {
+        return;
+    }
     let mask = identity_mask::mask_of(
         true,
         &list,
-        &crate::backend::core_user_mri(),
+        &me,
         thread,
         &tr("Attendee"),
         &tr("Attendee (%1)"),
     );
-    if mask.viewer_attendee && identity_mask::keep_prejoin(mask) {
+    if identity_mask::keep_prejoin(mask) {
         tracing::info!("pre-join: the meeting hides names; its chat is masked before joining");
+        crate::backend::republish_people_views();
+    }
+}
+
+/// A meeting the pre-join preheated whose capability says it doesn't hide
+/// names (TASK-0901, Codex): the masking kept for its chat goes (a meeting
+/// that stopped hiding them), unless its call's own masking is up, and
+/// every view that names people goes out again without it.
+pub(crate) fn forget_prejoin_mask(thread: &str) {
+    let call = identity_mask::current();
+    if call.active && call.thread.eq_ignore_ascii_case(thread) {
+        return;
+    }
+    if identity_mask::unkeep(thread) {
+        tracing::info!("pre-join: the meeting no longer hides names; its chat's masking goes");
         crate::backend::republish_people_views();
     }
 }
