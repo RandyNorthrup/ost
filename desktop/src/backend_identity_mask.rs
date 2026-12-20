@@ -869,6 +869,11 @@ const BREAKS: [&str; 28] = [
 /// and a combining accent, "Ａｎｎ" and "ANN" are all "ann" (Codex
 /// security review; the coordinator's NFKC check).
 pub(crate) fn fold(s: &str) -> String {
+    // (ASCII is its own canonical form, with nothing drawn as nothing in
+    // it: its lower case.)
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
+    }
     let nfkd = icu_normalizer::DecomposingNormalizerBorrowed::new_nfkd();
     // (What is drawn as nothing isn't part of it: invisible.)
     let folded: String = nfkd
@@ -1038,6 +1043,10 @@ fn decomposed(s: &str) -> bool {
 /// Whether `c` is drawn on the character before it (a combining mark: its
 /// canonical decomposition starts with one).
 fn mark(c: char) -> bool {
+    // (No ASCII character is a mark.)
+    if c.is_ascii() {
+        return false;
+    }
     let nfd = icu_normalizer::DecomposingNormalizerBorrowed::new_nfd();
     let mut buf = [0u8; 4];
     nfd.normalize(c.encode_utf8(&mut buf))
@@ -1268,7 +1277,14 @@ fn across_html(
         let closed_alt: Vec<Option<char>> = closed.kept.iter().map(|k| alt[*k]).collect();
         (f, text, owner, alt, closed, closed_alt)
     };
-    let foldings = [folded_by(looks, looks_cased), folded_by(looks_cased, looks)];
+    // (Text all in ASCII reads the same both ways: one folding, which a name
+    // is looked for in by both its readings.)
+    let ascii = shown.iter().all(|(c, _, _)| c.is_ascii());
+    let foldings = if ascii {
+        vec![folded_by(looks, looks)]
+    } else {
+        vec![folded_by(looks, looks_cased), folded_by(looks_cased, looks)]
+    };
     // A word's edge: not in an address or a file name ("_", "@", "/" and
     // "\\" join, and so does a "." with more of the word beyond it), as the
     // plain pass reads it (replace_word_except; Codex).
@@ -1290,42 +1306,53 @@ fn across_html(
     let find = |word: &str| -> Vec<(usize, usize)> {
         let mut out = Vec::new();
         for (f, text, owner, alt, closed, closed_alt) in &foldings {
-            let w: Vec<char> = f(word).chars().collect();
-            let joined: Vec<char> = w.iter().copied().filter(|c| !c.is_whitespace()).collect();
-            let views = [
-                (text, owner, alt, &w, None),
-                (
-                    &closed.text,
-                    &closed.owner,
-                    closed_alt,
-                    &w,
-                    Some(&closed.kept),
-                ),
-                (
-                    &closed.text,
-                    &closed.owner,
-                    closed_alt,
-                    &joined,
-                    Some(&closed.kept),
-                ),
-            ];
-            for (text, owner, alt, w, kept) in views {
-                if w.is_empty()
-                    || w.len() > text.len()
-                    || (kept.is_some() && closed.kept.len() == closed.total)
-                {
-                    continue;
+            // (ASCII text has the one folding: the name is looked for in it
+            // by both its readings.)
+            let mut readings = vec![f(word)];
+            if ascii {
+                let cased = looks_cased(word);
+                if cased != readings[0] {
+                    readings.push(cased);
                 }
-                for at in 0..=text.len() - w.len() {
-                    let last = at + w.len() - 1;
-                    if (0..w.len()).all(|n| text[at + n] == w[n] || alt[at + n] == Some(w[n]))
-                        && (at == 0 || owner[at - 1] != owner[at])
-                        && (last + 1 == text.len() || owner[last + 1] != owner[last])
-                        && edge(text.as_slice(), at.checked_sub(1), -1)
-                        && edge(text.as_slice(), Some(last + 1), 1)
-                        && kept.is_none_or(|k| k[last] - k[at] > last - at)
+            }
+            for reading in readings {
+                let w: Vec<char> = reading.chars().collect();
+                let joined: Vec<char> = w.iter().copied().filter(|c| !c.is_whitespace()).collect();
+                let views = [
+                    (text, owner, alt, &w, None),
+                    (
+                        &closed.text,
+                        &closed.owner,
+                        closed_alt,
+                        &w,
+                        Some(&closed.kept),
+                    ),
+                    (
+                        &closed.text,
+                        &closed.owner,
+                        closed_alt,
+                        &joined,
+                        Some(&closed.kept),
+                    ),
+                ];
+                for (text, owner, alt, w, kept) in views {
+                    if w.is_empty()
+                        || w.len() > text.len()
+                        || (kept.is_some() && closed.kept.len() == closed.total)
                     {
-                        out.push((owner[at].0, owner[last].1));
+                        continue;
+                    }
+                    for at in 0..=text.len() - w.len() {
+                        let last = at + w.len() - 1;
+                        if (0..w.len()).all(|n| text[at + n] == w[n] || alt[at + n] == Some(w[n]))
+                            && (at == 0 || owner[at - 1] != owner[at])
+                            && (last + 1 == text.len() || owner[last + 1] != owner[last])
+                            && edge(text.as_slice(), at.checked_sub(1), -1)
+                            && edge(text.as_slice(), Some(last + 1), 1)
+                            && kept.is_none_or(|k| k[last] - k[at] > last - at)
+                        {
+                            out.push((owner[at].0, owner[last].1));
+                        }
                     }
                 }
             }
