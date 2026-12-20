@@ -55,7 +55,7 @@ Repro (thread window of a channel post, editing one of your replies or a schedul
 - tst_post_thread_edit_keep.qml covers repro cases 1-3. Red drill: against main's PostThread.qml all three fail ("Compared values are not the same": a new ComposeBox each time); with the change they pass. Node test: keyed_rows.test.mjs (6 cases).
 - A ChannelPosts QML test hangs in the offscreen stand-in setup as soon as the list has posts, on main too (qmltestrunner never prints its first line and is killed at 120 s). It is left out; ChannelPosts uses the same helper.
 
-- The ChannelPosts hang was the QML test stand-ins (TASK-0923, #801), not ChannelPosts. With #801: tst_channel_posts_edit_keep.qml (a post and a reply being edited, while a reply, a new post, a reaction and the scheduled list come) passes with the change. Against main's ChannelPosts.qml both cases fail (a new ComposeBox each time). It needs #801 on main to run in CI.
+- The ChannelPosts hang was the QML test stand-ins (#801), not ChannelPosts. With #801: tst_channel_posts_edit_keep.qml (a post and a reply being edited, while a reply, a new post, a reaction and the scheduled list come) passes with the change. Against main's ChannelPosts.qml both cases fail (a new ComposeBox each time). It needs #801 on main to run in CI.
 
 AC #4, 2026-12-20 19:15 UTC, linuxlt as ost-test1 (perf profile spatest), cold launches, all valid:
 - Builds (GitHub): main 655ce1c6f + #796, build id 213e66b1…; branch = the same + TASK-0918 6b1a2bbcb, build id 0cbe7603….
