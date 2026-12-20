@@ -624,6 +624,18 @@ Popup {
                                             }
                                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                                             TapHandler { onTapped: root.change(field.modelData.name, card.modelData) }
+                                            // By keyboard too: a Tab stop, Space or
+                                            // Enter picks it, Fluent's 2 px ring.
+                                            activeFocusOnTab: true
+                                            Keys.onSpacePressed: root.change(field.modelData.name, card.modelData)
+                                            Keys.onReturnPressed: root.change(field.modelData.name, card.modelData)
+                                            Keys.onEnterPressed: root.change(field.modelData.name, card.modelData)
+                                            Rectangle {
+                                                visible: card.activeFocus
+                                                anchors.fill: parent; radius: 4
+                                                color: "transparent"; border.width: 2
+                                                border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+                                            }
                                             Accessible.role: Accessible.RadioButton; Accessible.checked: card.chosen
                                             Accessible.name: root.valueName(field.modelData.name, card.modelData)
                                         }
