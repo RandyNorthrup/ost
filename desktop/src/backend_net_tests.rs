@@ -1305,11 +1305,13 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
         200,
         json!({ "rcMetadataList": [] }),
     );
+    // (With its members: an open from the kept copy reads the horizons
+    // with the members kept from the last read, not the thread for them.)
     server.json(
         "GET",
         &format!("{thread}?"),
         200,
-        json!({ "members": [], "properties": {} }),
+        json!({ "members": [{ "id": "8:orgid:bbbb" }, { "id": format!("8:orgid:{ME_OID}") }], "properties": {} }),
     );
     let dir = std::env::temp_dir().join(format!("ost-kept-open-{}", uuid::Uuid::new_v4().simple()));
     std::fs::create_dir_all(&dir).unwrap();
