@@ -7599,6 +7599,9 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "name": c.name,
                 "isGroup": c.is_group,
                 "time": c.last_message_time,
+                // Its newest message's id: whether the kept timeline is
+                // current, for an open from it (TASK-0917).
+                "lastId": c.last_message_id,
                 // What the list is ordered by (the last message or your
                 // joining, whichever is later): a pushed message's row
                 // goes in by it (TASK-0492.01).

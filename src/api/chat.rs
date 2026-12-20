@@ -395,6 +395,10 @@ pub fn live_call(
 
 #[derive(Debug, Deserialize)]
 struct NativeMessage {
+    /// Its id (a row's newest message: whether a kept timeline is current,
+    /// TASK-0917).
+    #[serde(default)]
+    id: Option<String>,
     #[serde(rename = "composetime")]
     compose_time: Option<String>,
     #[serde(rename = "originalarrivaltime")]
@@ -2788,6 +2792,10 @@ pub struct ChatInfo {
     pub id: String,
     pub name: String,
     pub is_group: bool,
+    /// The newest message's id, as the list gave it ("" without one): a
+    /// chat whose kept timeline ends with it opens from what was kept
+    /// (TASK-0917).
+    pub last_message_id: String,
     pub last_message_time: Option<String>,
     pub last_message_sender: Option<String>,
     pub last_message_preview: Option<String>,
@@ -3639,6 +3647,11 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             name,
             is_group,
             named,
+            last_message_id: conv
+                .last_message
+                .as_ref()
+                .and_then(|m| m.id.clone())
+                .unwrap_or_default(),
             last_message_time: last_time,
             last_message_sender: last_sender,
             last_message_preview: last_preview,

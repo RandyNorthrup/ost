@@ -36,6 +36,12 @@ struct Stored {
     /// The conversation ("<chat id>", or "<channel>;messageid=<post>").
     key: String,
     messages: Vec<MessageView>,
+    /// What an open needs besides the messages, from the full read they
+    /// came with (its facts, pins, saved marks, the older page's link), so
+    /// a chat whose kept timeline is current opens from it with no read
+    /// (TASK-0917). Opaque here; kept across saves that don't give it.
+    #[serde(default)]
+    open: Option<serde_json::Value>,
 }
 
 /// This build of OST: its version and its executable's size and time, so
@@ -113,10 +119,15 @@ fn stored(key: &str, owner: &str, timeline: &[MessageView]) -> Stored {
         owner: owner.to_ascii_lowercase(),
         key: key.to_string(),
         messages,
+        open: None,
     }
 }
 
-fn parse(bytes: &[u8], key: &str, owner: &str) -> Option<Vec<MessageView>> {
+fn parse(
+    bytes: &[u8],
+    key: &str,
+    owner: &str,
+) -> Option<(Vec<MessageView>, Option<serde_json::Value>)> {
     let s: Stored = serde_json::from_slice(bytes).ok()?;
     (s.format == FORMAT
         && s.version == build_tag()
@@ -124,7 +135,7 @@ fn parse(bytes: &[u8], key: &str, owner: &str) -> Option<Vec<MessageView>> {
         && s.owner == owner.to_ascii_lowercase()
         && s.key == key
         && !s.messages.is_empty())
-    .then_some(s.messages)
+    .then_some((s.messages, s.open))
 }
 
 /// The writes and the clears, one at a time, with the number of clears so
@@ -140,27 +151,60 @@ pub fn generation() -> u64 {
 /// unless the timelines were cleared since `generation`. An empty one
 /// (history removed, its last message deleted) forgets the kept one.
 pub fn save(generation: u64, key: &str, owner: &str, timeline: &[MessageView]) {
+    save_open(generation, key, owner, timeline, None);
+}
+
+/// [`save`], with what an open of it needs besides the messages (`open`;
+/// None keeps what the file had).
+pub fn save_open(
+    generation: u64,
+    key: &str,
+    owner: &str,
+    timeline: &[MessageView],
+    open: Option<serde_json::Value>,
+) {
     if owner.is_empty() {
         return;
     }
     let Some(dir) = dir() else { return };
-    save_at(&dir, generation, key, owner, timeline);
+    save_at(&dir, generation, key, owner, timeline, open);
 }
 
-fn save_at(dir: &Path, generation: u64, key: &str, owner: &str, timeline: &[MessageView]) {
+fn save_at(
+    dir: &Path,
+    generation: u64,
+    key: &str,
+    owner: &str,
+    timeline: &[MessageView],
+    open: Option<serde_json::Value>,
+) {
     let g = GENERATION.lock().unwrap_or_else(|e| e.into_inner());
     if *g != generation {
         return;
     }
-    save_in(dir, key, owner, timeline);
+    save_in(dir, key, owner, timeline, open);
 }
 
-fn save_in(dir: &Path, key: &str, owner: &str, timeline: &[MessageView]) {
+fn save_in(
+    dir: &Path,
+    key: &str,
+    owner: &str,
+    timeline: &[MessageView],
+    open: Option<serde_json::Value>,
+) {
     if timeline.is_empty() {
         let _ = std::fs::remove_file(dir.join(file_name(key)));
         return;
     }
-    let Ok(bytes) = serde_json::to_vec(&stored(key, owner, timeline)) else {
+    let mut kept = stored(key, owner, timeline);
+    kept.open = open.or_else(|| {
+        std::fs::read(dir.join(file_name(key)))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Stored>(&b).ok())
+            .filter(|s| s.key == key && s.owner == kept.owner && s.version == kept.version)
+            .and_then(|s| s.open)
+    });
+    let Ok(bytes) = serde_json::to_vec(&kept) else {
         return;
     };
     if let Err(e) = teams_cli::private_fs::write_private(&dir.join(file_name(key)), &bytes) {
@@ -172,10 +216,20 @@ fn save_in(dir: &Path, key: &str, owner: &str, timeline: &[MessageView]) {
 
 /// `key`'s last timeline, if this account kept one.
 pub fn load(key: &str, owner: &str) -> Option<Vec<MessageView>> {
+    load_in(&dir()?, key, owner).map(|(t, _)| t)
+}
+
+/// [`load`], with what an open of it needs besides the messages, if that
+/// was kept with them.
+pub fn load_open(key: &str, owner: &str) -> Option<(Vec<MessageView>, Option<serde_json::Value>)> {
     load_in(&dir()?, key, owner)
 }
 
-fn load_in(dir: &Path, key: &str, owner: &str) -> Option<Vec<MessageView>> {
+fn load_in(
+    dir: &Path,
+    key: &str,
+    owner: &str,
+) -> Option<(Vec<MessageView>, Option<serde_json::Value>)> {
     let bytes = std::fs::read(dir.join(file_name(key))).ok()?;
     parse(&bytes, key, owner)
 }
@@ -241,8 +295,8 @@ mod tests {
     fn round_trip_keeps_the_newest_without_visit_marks() {
         let d = tmp();
         let timeline: Vec<_> = (0..150).map(|i| msg(&i.to_string())).collect();
-        save_in(&d, "19:a@thread.v2", "8:orgid:me", &timeline);
-        let back = load_in(&d, "19:a@thread.v2", "8:orgid:me").unwrap();
+        save_in(&d, "19:a@thread.v2", "8:orgid:me", &timeline, None);
+        let back = load_in(&d, "19:a@thread.v2", "8:orgid:me").unwrap().0;
         assert_eq!(back.len(), KEEP_MESSAGES);
         assert_eq!(back.first().unwrap().id, "50");
         assert_eq!(back.last().unwrap().id, "149");
@@ -254,7 +308,7 @@ mod tests {
     #[test]
     fn another_owner_or_conversation_sees_nothing() {
         let d = tmp();
-        save_in(&d, "19:a@thread.v2", "8:orgid:me", &[msg("1")]);
+        save_in(&d, "19:a@thread.v2", "8:orgid:me", &[msg("1")], None);
         assert!(load_in(&d, "19:a@thread.v2", "8:orgid:other").is_none());
         assert!(load_in(&d, "19:a@thread.v2", "").is_none());
         assert!(load_in(&d, "19:b@thread.v2", "8:orgid:me").is_none());
@@ -275,10 +329,41 @@ mod tests {
         let before = generation();
         // (A clear: the generation moves on.)
         *GENERATION.lock().unwrap() += 1;
-        save_at(&d, before, "k", "me", &[msg("1")]);
+        save_at(&d, before, "k", "me", &[msg("1")], None);
         assert!(load_in(&d, "k", "me").is_none());
-        save_at(&d, generation(), "k", "me", &[msg("1")]);
+        save_at(&d, generation(), "k", "me", &[msg("1")], None);
         assert!(load_in(&d, "k", "me").is_some());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// TASK-0917: what an open needs besides the messages is kept with
+    /// them, and a later save that doesn't give it (messages shown from a
+    /// push) keeps it.
+    #[test]
+    fn what_an_open_needs_stays_with_the_messages() {
+        let d = tmp();
+        let open = serde_json::json!({ "pinned": ["7"], "older": "token" });
+        save_in(
+            &d,
+            "19:o@thread.v2",
+            "8:orgid:me",
+            &[msg("1")],
+            Some(open.clone()),
+        );
+        assert_eq!(
+            load_in(&d, "19:o@thread.v2", "8:orgid:me").unwrap().1,
+            Some(open.clone())
+        );
+        save_in(
+            &d,
+            "19:o@thread.v2",
+            "8:orgid:me",
+            &[msg("1"), msg("2")],
+            None,
+        );
+        let (t, kept) = load_in(&d, "19:o@thread.v2", "8:orgid:me").unwrap();
+        assert_eq!(t.len(), 2);
+        assert_eq!(kept, Some(open));
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -304,8 +389,8 @@ mod tests {
     #[test]
     fn an_empty_timeline_forgets_the_kept_one() {
         let d = tmp();
-        save_in(&d, "k", "me", &[msg("1")]);
-        save_in(&d, "k", "me", &[]);
+        save_in(&d, "k", "me", &[msg("1")], None);
+        save_in(&d, "k", "me", &[], None);
         assert!(load_in(&d, "k", "me").is_none());
         assert!(!d.join(file_name("k")).exists());
         std::fs::remove_dir_all(&d).unwrap();
@@ -326,7 +411,7 @@ mod tests {
     fn trim_keeps_the_most_recent_files() {
         let d = tmp();
         for i in 0..5 {
-            save_in(&d, &format!("k{i}"), "me", &[msg("1")]);
+            save_in(&d, &format!("k{i}"), "me", &[msg("1")], None);
             // (Distinct modification times.)
             let t = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1000 + i);
             std::fs::File::options()
@@ -349,7 +434,7 @@ mod tests {
     fn files_are_owner_only() {
         use std::os::unix::fs::PermissionsExt;
         let d = tmp().join("sub");
-        save_in(&d, "k", "me", &[msg("1")]);
+        save_in(&d, "k", "me", &[msg("1")], None);
         let mode = std::fs::metadata(d.join(file_name("k")))
             .unwrap()
             .permissions()
