@@ -123,6 +123,103 @@ impl PacketPacer {
     }
 }
 
+/// When the frames in a pacer were handed over, for the log: how long
+/// each keyframe took from handover to its last packet out. That is the
+/// delay pacing adds to it (about a millisecond without pacing), bounded
+/// by [`MAX_QUEUE_DELAY`].
+#[derive(Default)]
+pub struct FrameClock {
+    frames: VecDeque<Frame>,
+}
+
+struct Frame {
+    timestamp: u32,
+    handed: Instant,
+    packets: u32,
+    bytes: usize,
+    keyframe: bool,
+}
+
+/// A keyframe sent: its packets and bytes, and how long it was queued.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyframeSent {
+    pub packets: u32,
+    pub bytes: usize,
+    pub queued: Duration,
+}
+
+/// Frames tracked at most (a stalled queue can't grow this without end).
+const CLOCKED_FRAMES: usize = 64;
+
+impl FrameClock {
+    /// A media packet went into the pacer at `now`.
+    pub fn handed(&mut self, packet: &[u8], now: Instant) {
+        let Some(timestamp) = rtp_timestamp(packet) else {
+            return;
+        };
+        if self.frames.back().is_none_or(|f| f.timestamp != timestamp) {
+            self.frames.push_back(Frame {
+                timestamp,
+                handed: now,
+                packets: 0,
+                bytes: 0,
+                keyframe: starts_keyframe(packet),
+            });
+            while self.frames.len() > CLOCKED_FRAMES {
+                self.frames.pop_front();
+            }
+        }
+        if let Some(f) = self.frames.back_mut() {
+            f.packets += 1;
+            f.bytes += packet.len();
+        }
+    }
+
+    /// A media packet left at `now`: a keyframe's last one (the marker
+    /// bit) gives how long the keyframe was queued.
+    pub fn sent(&mut self, packet: &[u8], now: Instant) -> Option<KeyframeSent> {
+        let timestamp = rtp_timestamp(packet)?;
+        if packet[1] & 0x80 == 0 {
+            return None;
+        }
+        // Frames before this one ended without a marker seen: gone.
+        while self
+            .frames
+            .front()
+            .is_some_and(|f| f.timestamp != timestamp)
+        {
+            self.frames.pop_front();
+        }
+        let f = self.frames.pop_front()?;
+        f.keyframe.then(|| KeyframeSent {
+            packets: f.packets,
+            bytes: f.bytes,
+            queued: now.saturating_duration_since(f.handed),
+        })
+    }
+}
+
+fn rtp_timestamp(packet: &[u8]) -> Option<u32> {
+    let b = packet.get(4..8)?;
+    Some(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+/// Whether an H.264 RTP packet (RFC 6184) starts a keyframe: an SPS or an
+/// IDR slice alone, first in a STAP-A, or a FU-A's first fragment of one.
+fn starts_keyframe(packet: &[u8]) -> bool {
+    let Some(header) = super::rtp::full_header_len(packet) else {
+        return false;
+    };
+    let p = &packet[header..];
+    let nal = |b: &u8| b & 0x1f;
+    match p.first().map(nal) {
+        Some(5 | 7) => true,
+        Some(24) => p.get(3).is_some_and(|b| matches!(nal(b), 5 | 7)),
+        Some(28) => p.get(1).is_some_and(|b| b & 0x80 != 0 && nal(b) == 5),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
@@ -240,6 +337,66 @@ mod tests {
             assert!(d[1] < Duration::from_millis(10), "frame took {:?}", d[1]);
             now += Duration::from_micros(33_333);
         }
+    }
+
+    /// An H.264 packet of frame `ts` carrying `payload`, the frame's last
+    /// with `marker`.
+    fn h264(ts: u32, marker: bool, payload: &[u8]) -> Vec<u8> {
+        let mut p = super::super::rtp::encode(107, 1, ts, 9, payload);
+        if marker {
+            p[1] |= 0x80;
+        }
+        p
+    }
+
+    #[test]
+    fn keyframes_are_told_by_their_first_packet() {
+        // SPS, IDR, a STAP-A with the SPS first, an IDR's first fragment.
+        for first in [
+            vec![0x67, 1],
+            vec![0x65, 1],
+            vec![0x78, 0, 2, 0x67, 1],
+            vec![0x7c, 0x85, 1],
+        ] {
+            assert!(starts_keyframe(&h264(1, false, &first)), "{first:?}");
+        }
+        // A P slice, a later fragment of an IDR, a STAP-A of other units.
+        for first in [
+            vec![0x41, 1],
+            vec![0x7c, 0x05, 1],
+            vec![0x78, 0, 2, 0x41, 1],
+        ] {
+            assert!(!starts_keyframe(&h264(1, false, &first)), "{first:?}");
+        }
+    }
+
+    #[test]
+    fn a_keyframe_is_clocked_from_handover_to_its_last_packet() {
+        let t0 = Instant::now();
+        let mut c = FrameClock::default();
+        // A keyframe of 3 packets, then a P frame, handed over together.
+        c.handed(&h264(100, false, &[0x67, 1]), t0);
+        c.handed(&h264(100, false, &[0x7c, 0x85, 1]), t0);
+        c.handed(&h264(100, true, &[0x7c, 0x45, 1]), t0);
+        c.handed(&h264(200, true, &[0x41, 1]), t0);
+        let ms = Duration::from_millis;
+        assert_eq!(c.sent(&h264(100, false, &[0x67, 1]), t0), None);
+        assert_eq!(
+            c.sent(&h264(100, false, &[0x7c, 0x85, 1]), t0 + ms(6)),
+            None
+        );
+        let k = c
+            .sent(&h264(100, true, &[0x7c, 0x45, 1]), t0 + ms(12))
+            .unwrap();
+        assert_eq!((k.packets, k.queued), (3, ms(12)));
+        assert_eq!(k.bytes, 12 + 2 + 2 * (12 + 3));
+        // The P frame isn't a keyframe: nothing to log.
+        assert_eq!(c.sent(&h264(200, true, &[0x41, 1]), t0 + ms(14)), None);
+        // A keyframe whose frame before it never showed its marker.
+        c.handed(&h264(300, false, &[0x41, 1]), t0);
+        c.handed(&h264(400, true, &[0x65, 1]), t0 + ms(30));
+        let k = c.sent(&h264(400, true, &[0x65, 1]), t0 + ms(40)).unwrap();
+        assert_eq!((k.packets, k.queued), (1, ms(10)));
     }
 
     #[test]

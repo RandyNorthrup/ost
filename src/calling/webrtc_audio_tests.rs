@@ -1707,8 +1707,10 @@ async fn a_keyframe_leaves_the_forwarder_spread_not_as_one_burst() {
     let handed = std::time::Instant::now();
     let mut buf = [0u8; 1500];
     let mut arrivals = Vec::new();
+    // One deadline for them all: sender reports keep coming every second.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     while arrivals.len() < 30 {
-        let (n, _) = tokio::time::timeout(Duration::from_secs(2), peer.recv_from(&mut buf))
+        let (n, _) = tokio::time::timeout_at(deadline, peer.recv_from(&mut buf))
             .await
             .expect("all 30 arrive")
             .unwrap();
@@ -1741,10 +1743,11 @@ async fn a_keyframe_leaves_the_forwarder_spread_not_as_one_burst() {
     ))
     .unwrap();
     let handed = std::time::Instant::now();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     loop {
-        let (n, _) = tokio::time::timeout(Duration::from_secs(2), peer.recv_from(&mut buf))
+        let (n, _) = tokio::time::timeout_at(deadline, peer.recv_from(&mut buf))
             .await
-            .unwrap()
+            .expect("the small frame arrives")
             .unwrap();
         if buf[1] != 200 {
             peer_srtp.unprotect(&buf[..n]).unwrap();
