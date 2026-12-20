@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T10:01:00Z'
-updated_date: '2026-12-20T20:17:00Z'
+updated_date: '2026-12-20T21:04:00Z'
 labels:
   - performance
   - 0.6.1
@@ -27,9 +27,9 @@ TASK-0849's AC run (2026-12-19 09:25 UTC, OST Test 2 on testpc2, main 827168e43 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 A chat changed while OST was closed (a new message, a rename, a member change, a hide, a chat made) shows as it is after the start
-- [ ] #2 An explicit sign-out removes the kept slices with the other kept files (TASK-0886's rules), and another account's are never used
-- [ ] #3 A test or coverage flow counts a warm start's chat-list requests, and covers a chat changed while OST was closed
-- [ ] #4 A start reads no older chat-list slice when the last run of the same account kept them: on disk (owner-only, the account named, chat-older.json), brought up to date from each first slice as in a run (TASK-0908's experiment: a changed chat is in the first slice with a new version), read again after a day
+- [x] #2 An explicit sign-out removes the kept slices with the other kept files (TASK-0886's rules), and another account's are never used
+- [x] #3 A test or coverage flow counts a warm start's chat-list requests, and covers a chat changed while OST was closed
+- [x] #4 A start reads no older chat-list slice when the last run of the same account kept them: on disk (owner-only, the account named, chat-older.json), brought up to date from each first slice as in a run (TASK-0908's experiment: a changed chat is in the first slice with a new version), read again after a day
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -58,4 +58,7 @@ Experiment, 2026-12-20 20:10 UTC (linuxlt, ost-test1 through its perf profile; p
 - So far: what changes a chat (for the reader too: a hide) gives it a new version and brings it into the first slice. Kept older slices brought up to date from the first slice (refresh_older) hold both kinds seen. The syncState delta can confirm it in one request.
 
 - Test chat for the unproven cases, made 2026-12-20 20:14 UTC by ost-test1 in OST: "OST TEST 908" (ost-test1, ost-test2, ost-test3), 19:8141e09ca1cc4570bfe76bc75e6ae541@thread.v2. No message was posted in it, so it adds no unread state. Once it is in an older slice of ost-test1's list, it is for the rename and member-change checks, which stay unproven until then.
+
+- Built so far (2026-12-20): AC #2, #3 and #4. AC #1 in part: a message and a hide are proven live (the experiment). A rename, a member change and a new chat are covered by the first-page rule and the test, not yet live; the OST TEST 908 chat is for that check once it is in an older slice.
+- Checks: ghbuild clippy, the full harness tests (teams-cli 3919 + 1 kept-aside count, fixed: 92 of the "kept" tests pass), desktop 664.
 <!-- SECTION:NOTES:END -->
