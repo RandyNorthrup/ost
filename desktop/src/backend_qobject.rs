@@ -2255,6 +2255,10 @@ impl qobject::Backend {
         }
     }
 
+    pub fn rsvp_settings_json(&self) -> QString {
+        QString::from(api::rsvp_settings_json().to_string().as_str())
+    }
+
     pub fn ecs_setting(&self, area: &QString, key: &QString) -> QString {
         api::ecs::setting(&area.to_string(), &key.to_string())
             .map(|v| QString::from(v.to_string().as_str()))
