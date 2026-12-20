@@ -945,7 +945,9 @@ Window {
             font.family: theme.font; font.pixelSize: 12; font.underline: true
             // (High contrast: the system's link colour, yellow, as Teams'
             // Change; s36, 2026-12-18.)
-            color: win.lobby ? theme.disabled : theme.highContrast ? theme.hcLink : changeHover.hovered ? win.brandLinkHover : win.brand
+            // (Light: #4F52B2, the links' colour, not the brand fill; s40
+            // and s42, 2026-12-19.)
+            color: win.lobby ? theme.disabled : theme.highContrast ? theme.hcLink : changeHover.hovered ? win.brandLinkHover : win.brandForeground1
             HoverHandler { id: changeHover; enabled: !win.lobby; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: !win.lobby; onTapped: accountsDialog.open() }
             Accessible.role: Accessible.Link
@@ -1987,12 +1989,17 @@ Window {
             id: cancelButton
             th: theme
             restColor: win.pageFill
+            hoverColor: theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF")
             width: win.narrow ? (win.narrowW - 8) / 2 : 96; height: 32
             onClicked: win.cancel()
         }
         Rectangle {
             id: hcFill3
             width: win.narrow ? (win.narrowW - 8) / 2 : 96; height: 32; radius: theme.radius
+            // Fluent's shadow 2 under it, as Teams 26334's (s42, 2026-12-19):
+            // 0 0 2px and 0 1px 2px.
+            RectangularShadow { z: -1; anchors.fill: parent; radius: parent.radius; blur: 2; color: theme.shadowAmbient }
+            RectangularShadow { z: -1; anchors.fill: parent; offset.y: 1; radius: parent.radius; blur: 2; color: theme.shadowKey }
             // The split button's left half: square on its right.
             Rectangle { visible: !!win.eventJoin; anchors.right: parent.right; width: theme.radius; height: parent.height; color: parent.color }
             // Disabled in the lobby (Fluent's disabled primary button).

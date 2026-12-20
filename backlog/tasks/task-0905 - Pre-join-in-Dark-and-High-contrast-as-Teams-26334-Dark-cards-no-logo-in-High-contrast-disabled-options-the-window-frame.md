@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx'
 created_date: '2026-12-19T08:47:00Z'
-updated_date: '2026-12-19T15:42:00Z'
+updated_date: '2026-12-20T16:06:00Z'
 labels:
   - meetings
   - parity
@@ -39,3 +39,17 @@ Teams 26334.1703.5459.7547 (testpc2, 2026-12-19, s40, read without a theme at 11
 2. Read live what s40 didn't capture: the test link's hover colour in Dark and High contrast, Cancel's hover, and the buttons' box-shadow values. Code them from the reading.
 3. Confirm side by side live in Light, Dark and High contrast at 1184 and 1008.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- s42, 2026-12-19 18:40-18:59 UTC, live:
+  - Setup: Teams 26334.1703.5459.7547 on testpc2 as ost-test2 and OST (#788's head, 64f94cc0) as ost-test3 on testpc2's WSL opened the pre-join of a test-only meeting. ost-test5 organised it through OST on winpc's WSL, didn't join, and cancelled it after (calendar-id fallback). Teams was read in Light, Dark and High contrast at 1184 and 1008, then put back to Light. Both profiles were already signed in.
+  - Teams' DOM: page #F5F5F5 / #1F1F1F / #000000, account card #FFFFFF / #292929 with shadow 4, audio cards #FFFFFF / #292929 with #E0E0E0 / #525252 edges. Radio indicators 20 px at the card's left + 23, labels at + 55, the chosen one's edge the brand.
+  - Cancel: rest is the page's fill with a #D1D1D1 / #666666 / #FFFFFF edge and shadow 4 (none in High contrast). On hover the fill stays #F5F5F5 in Light, turns #3D3D3D in Dark and #1AEBFF in High contrast, the edge #C7C7C7 / #757575 / #1AEBFF.
+  - Join now: shadow 2 (rest #5B5FC7, hover #4F52B2 in Light; Dark #4F52B2 then #5B5FC7).
+  - Change in Light is #4F52B2.
+  - The test link's hover didn't take in this read (its colour stayed at rest), so its Dark and High contrast hover is still to read. Light's #444791 is from s40.
+  - OST side by side (s42 grabs): Dark's page, cards, account card, video panel and Cancel match. The radios' labels are at 685.17 as Teams'. High contrast has no logo and the title at 160.5 (Teams 158.36, with its 1 px inset).
+- Changed after s42: Cancel's hover fill, hover edge and shadow 4; Join now's shadow 2; Change's Light colour.
+<!-- SECTION:NOTES:END -->
