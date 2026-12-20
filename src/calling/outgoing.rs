@@ -1395,6 +1395,9 @@ impl OutgoingCall {
         self.properties_link = link("updateParticipantProperties");
         self.role_link = link("updateParticipantRole");
         self.settings_link = link("updateMeetingSettings");
+        // (Where UpdateConversationLinks registers the callbacks: the
+        // meeting's now, not the lobby's; Codex.)
+        self.notification_link = link("notificationLinks").or(self.notification_link.take());
         self.group_links = (
             link("joinMeetingGroup").or(self.group_links.0.take()),
             link("leaveMeetingGroup").or(self.group_links.1.take()),

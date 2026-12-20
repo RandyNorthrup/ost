@@ -2993,3 +2993,17 @@ async fn the_conversation_and_roster_links_are_registered_again_as_teams_does() 
     none.notification_link = None;
     assert!(none.update_conversation_links_request().is_err());
 }
+
+/// TASK-0876, Codex: admitted from the lobby, the call takes the meeting's
+/// notificationLinks link from the admission, so UpdateConversationLinks
+/// registers the callbacks with the conversation joined (an admission
+/// without one keeps the link it had).
+#[test]
+fn the_notification_link_is_the_meetings_once_admitted() {
+    let mut c = call();
+    c.notification_link = Some(l("lobbyNotificationLinks"));
+    c.admit_from_lobby(&json!({ "links": { "notificationLinks": l("notificationLinks") } }));
+    assert_eq!(c.notification_link, Some(l("notificationLinks")));
+    c.admit_from_lobby(&json!({ "links": {} }));
+    assert_eq!(c.notification_link, Some(l("notificationLinks")));
+}

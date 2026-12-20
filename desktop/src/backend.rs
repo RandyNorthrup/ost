@@ -14641,7 +14641,7 @@ async fn watch_call_roster_pushes(
         || roster_pushes_of(&tag) > 0,
         current,
         || register_call_links_again(call_id.clone()),
-        || reread_call_roster(qt.clone(), call_id.clone()),
+        || reread_call_roster(qt.clone(), call_id.clone(), tag.clone()),
     )
     .await;
     if end != PushWatchEnd::Pushed {
@@ -14680,7 +14680,11 @@ async fn register_call_links_again(call_id: String) {
 async fn reread_call_roster(
     qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     call_id: String,
+    tag: String,
 ) {
+    // (A push that comes while the list is being read is newer than it:
+    // the list is dropped then; Codex.)
+    let pushed_before = roster_pushes_of(&tag);
     let request = {
         let slot = call_slot().lock().await;
         slot.outgoing
@@ -14711,6 +14715,12 @@ async fn reread_call_roster(
             .as_ref()
             .is_some_and(|p| p.0 == call_id);
         if !same_call {
+            return;
+        }
+        if roster_pushes_of(&tag) != pushed_before {
+            tracing::info!(
+                "roster: a push came while the participant list was read; the list is dropped"
+            );
             return;
         }
         let me = core_user_mri().to_ascii_lowercase();

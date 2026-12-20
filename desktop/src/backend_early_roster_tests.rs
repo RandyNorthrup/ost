@@ -141,3 +141,21 @@ fn roster_pushes_are_counted_per_call_and_a_meetings_are_watched() {
     let seed = &seed[..seed.find("\n}\n").unwrap()];
     assert!(seed.contains("watch_call_roster_pushes(qt, call_id, tag)"));
 }
+
+/// TASK-0876, Codex: a participant list read while pushes are missing is
+/// dropped if a push came while it was being read (the push is newer).
+#[test]
+fn a_list_read_overtaken_by_a_push_is_dropped() {
+    let src = include_str!("backend.rs");
+    let reread = &src[src.find("async fn reread_call_roster(").unwrap()..];
+    let reread = &reread[..reread.find("\n}\n").unwrap()];
+    let noted = reread
+        .find("let pushed_before = roster_pushes_of(&tag);")
+        .unwrap();
+    let asked = reread.find("request.await").unwrap();
+    let dropped = reread
+        .find("if roster_pushes_of(&tag) != pushed_before {")
+        .unwrap();
+    let applied = reread.find("this.as_mut().apply_roster(changes);").unwrap();
+    assert!(noted < asked && asked < dropped && dropped < applied);
+}
