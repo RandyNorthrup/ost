@@ -3,10 +3,11 @@ id: TASK-0917
 title: >-
   Opening a chat from what OST kept, as Teams' own store: the newest page and
   the thread kept across opens and starts
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-19T15:42:00Z'
-updated_date: '2026-12-19T15:47:00Z'
+updated_date: '2026-12-20T20:18:00Z'
 labels:
   - performance
   - 0.6.1
@@ -30,3 +31,16 @@ TASK-0849's re-run (2026-12-19 13:20 UTC): for ten opens Teams 26334 read 1 mess
 - [ ] #3 The kept copies follow the kept chat list's rules: owner-only, the account named, removed on an explicit sign-out or another account's sign-in, set aside after a refused token
 - [ ] #4 A test or coverage flow counts the opens' requests, and a re-measure of the ten opens on testpc2 is no higher than Teams
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Teams 26334 opens a chat from its own store: in TASK-0849's re-run it read read horizons (5 of 9 chats), wrote your read, and read one page; no thread, rcmetadata or conversation. OST (after TASK-0916) reads, on each open, the page, the conversation (shared with the suggestions), the read horizons, rcmetadata and the thread. Plan, each step measured:
+1. The page: OST already shows the kept timeline at once (timeline_cache on disk, server_timelines in the run). Read the newest page only when the kept one is not current: its newest message is not the chat list row's lastMessage (the list is kept current by pushes and list loads), pushes were lost since it was kept (the push channel's message loss, Lagged), or nothing is kept.
+2. The thread (pins, members, layout, meeting): kept per chat, in the run and on disk with the timeline, with the thread's version (threadProperties.version in the list row). Read only when the version moved on or a thread push came.
+3. The conversation (facts, your read position, suggested replies): taken from the list row's properties where it has them (consumptionhorizon, the suggestions from pushes, TASK-0879); read only for what the row lacks.
+4. rcmetadata (saved, followed, reminders): kept per chat. Writes here (the client hook) and pushes to 48:saved, 48:threads or 48:reminders make it read again.
+5. Read horizons and your read: as Teams (horizons on open, then pushes; the read PUT).
+6. Kept data follows the kept chat list's rules (owner-only, by account, set aside after a refused token, deleted on sign-out or another account's sign-in).
+7. Tests: opens against the mock services count requests (current kept copy: no page, thread, rcmetadata or conversation read); each change kind while not open, or while OST was closed, shows changed. Then re-measure ten opens against Teams on testpc2.
+<!-- SECTION:PLAN:END -->
