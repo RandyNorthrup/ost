@@ -21,8 +21,9 @@ QtObject {
     // presses (QtTest's keyClick) through the pages list as Teams' moves
     // (Down, Down, End, Down wraps to General, Up wraps to About, Home,
     // Enter opens General and takes the focus into it; back on the list,
-    // Down, Space opens Appearance the same way; back again, Tab leaves the
-    // list for the page): "TABS ok|FAIL <what> <state>" each, a picture with the ring
+    // Down, Space opens Appearance the same way; back again, Up to another
+    // page, then Tab leaves the list for the open page): "TABS ok|FAIL
+    // <what> <state>" each, a picture with the ring
     // (settings-tabs-ring.png), "TABS-DONE <failures>" and quit. Only
     // Settings' open page and the focus change (nothing is chosen in a
     // page: the keys stop once the focus is in one); General at the end.
@@ -49,6 +50,7 @@ QtObject {
             [Qt.Key_Down, "Appearance", "general", false],
             [Qt.Key_Space, "", "appearance", true],
             ["refocus", "Appearance", "appearance", false],
+            [Qt.Key_Up, "General", "appearance", false],
             [Qt.Key_Tab, "", "appearance", true]
         ]
         function check(what, ok, state) { if (!ok) fails++; console.warn("TABS", ok ? "ok  " : "FAIL", what, JSON.stringify(state)) }
