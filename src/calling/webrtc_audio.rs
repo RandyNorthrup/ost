@@ -80,6 +80,10 @@ type VideoControl = dyn Fn(i64, &[String]) + Send + Sync;
 /// The H.264 payload type we offer for screen sharing (its own, so the
 /// two video streams can be told apart).
 const PT_H264_SHARE_OFFER: u8 = 102;
+/// The RTX payload types we offer for the camera's H.264 (Teams' own
+/// number for it) and the screen's (TASK-0921).
+const PT_RTX_OFFER: u8 = 99;
+const PT_RTX_SHARE_OFFER: u8 = 98;
 /// The mids of the camera and sharing lines in our offers.
 const VIDEO_MID: &str = "1";
 const SHARE_MID: &str = "2";
@@ -670,7 +674,11 @@ pub fn with_added_line(sdp: &str, mid: &str, section: &str) -> String {
 }
 
 /// A video section of ours moved to another line: payload type `from` to
-/// `pt` (with the profile `profile`), mid, direction and DTLS role.
+/// `pt` (with the profile `profile`), mid, direction and DTLS role. Its
+/// RTX (TASK-0921) moves to the line's RTX payload type `rtx`, or goes
+/// when the line has none: the RTX payload type, generic NACKs, and the
+/// RTX stream's SSRC from the range and FID group.
+#[allow(clippy::too_many_arguments)]
 pub fn retarget_video_section(
     section: &str,
     from: u8,
@@ -679,16 +687,64 @@ pub fn retarget_video_section(
     mid: &str,
     direction: &str,
     setup: &str,
+    rtx: Option<u8>,
 ) -> String {
+    // Our RTX payload type for `from`, whatever RTX is set to now.
+    let ours: Option<u8> = section.lines().find_map(|l| {
+        let (p, params) = l.trim_end().strip_prefix("a=fmtp:")?.split_once(' ')?;
+        (params.trim() == format!("apt={from}"))
+            .then(|| p.parse().ok())
+            .flatten()
+    });
+    let media = section
+        .lines()
+        .find_map(|l| l.trim_end().strip_prefix("a=ssrc-group:FID "))
+        .and_then(|g| g.split_whitespace().next()?.parse::<u32>().ok());
     let mut out = String::new();
     for l in section.split_inclusive('\n') {
         let t = l.trim_end();
+        if let Some(o) = ours {
+            if t == format!("a=rtpmap:{o} rtx/90000") {
+                if let Some(r) = rtx {
+                    out.push_str(&format!("a=rtpmap:{r} rtx/90000\r\n"));
+                }
+                continue;
+            }
+            if t == format!("a=fmtp:{o} apt={from}") {
+                if let Some(r) = rtx {
+                    out.push_str(&format!("a=fmtp:{r} apt={pt}\r\n"));
+                }
+                continue;
+            }
+            if rtx.is_none()
+                && (t == format!("a=rtcp-fb:{from} nack") || t.starts_with("a=ssrc-group:FID "))
+            {
+                continue;
+            }
+            if rtx.is_none()
+                && t.starts_with("a=x-ssrc-range:")
+                && let Some(m) = media
+            {
+                out.push_str(&format!("a=x-ssrc-range:{m}-{m}\r\n"));
+                continue;
+            }
+        }
         let line = if let Some(m) = t.strip_prefix("m=video ") {
-            let mut f: Vec<&str> = m.split(' ').collect();
-            let p = pt.to_string();
-            for x in f.iter_mut().skip(2) {
-                if *x == from.to_string() {
-                    *x = &p;
+            let (p, o, r) = (
+                pt.to_string(),
+                ours.map(|o| o.to_string()),
+                rtx.map(|r| r.to_string()),
+            );
+            let mut f: Vec<&str> = Vec::new();
+            for (i, x) in m.split(' ').enumerate() {
+                if i >= 2 && *x == from.to_string() {
+                    f.push(&p);
+                } else if i >= 2 && Some(x) == o.as_deref() {
+                    if let Some(r) = &r {
+                        f.push(r);
+                    }
+                } else {
+                    f.push(x);
                 }
             }
             format!("m=video {}", f.join(" "))
@@ -810,6 +866,9 @@ pub struct OfferedVideo {
     pub sends: bool,
     /// The peer takes video (`sendrecv` or `recvonly`): we may send ours.
     pub receives: bool,
+    /// The RTX payload type for `payload_type` (TASK-0921): what a NACKed
+    /// packet goes again in. None when the line has none (or RTX is off).
+    pub rtx: Option<u8>,
 }
 
 impl OfferedVideo {
@@ -941,6 +1000,7 @@ fn video_line(sdp: &str, mid: &str, avoid: Option<u8>) -> Option<OfferedVideo> {
                 .and_then(|r| r.split_whitespace().next()?.parse().ok())
         });
     let dir = section_direction(text);
+    let rtx = rtx_payload_type(text, payload_type);
     let profile = fmtp(payload_type)
         .split(';')
         .find_map(|p| p.trim().strip_prefix("profile-level-id="))
@@ -953,6 +1013,42 @@ fn video_line(sdp: &str, mid: &str, avoid: Option<u8>) -> Option<OfferedVideo> {
         ssrc,
         sends: matches!(dir, "sendrecv" | "sendonly"),
         receives: matches!(dir, "sendrecv" | "recvonly"),
+        rtx,
+    })
+}
+
+/// Whether we offer and answer RTX: built with video, and not turned off
+/// (`OST_VIDEO_RTX=0`).
+fn rtx_on() -> bool {
+    #[cfg(feature = "video")]
+    return super::rtx::enabled();
+    #[cfg(not(feature = "video"))]
+    false
+}
+
+/// `pt` as the RTX payload type of an offer of ours, when RTX is on.
+fn rtx_offered(pt: u8) -> Option<u8> {
+    rtx_on().then_some(pt)
+}
+
+/// The RTX payload type an m-section gives media payload type `apt`
+/// (`a=rtpmap:<pt> rtx/90000` with `a=fmtp:<pt> apt=<apt>`), when RTX is
+/// on.
+pub fn rtx_payload_type(section: &str, apt: u8) -> Option<u8> {
+    if !rtx_on() {
+        return None;
+    }
+    section.lines().find_map(|l| {
+        let (pt, params) = l.trim_end().strip_prefix("a=fmtp:")?.split_once(' ')?;
+        let is_rtx = section.lines().any(|m| {
+            m.trim_end()
+                .eq_ignore_ascii_case(&format!("a=rtpmap:{pt} rtx/90000"))
+        });
+        (is_rtx
+            && params
+                .split(';')
+                .any(|kv| kv.trim() == format!("apt={apt}")))
+        .then(|| pt.parse().ok())?
     })
 }
 
@@ -1171,6 +1267,9 @@ struct VideoLine<'a> {
     ssrc: u32,
     /// Carries the transport-wide extension (and `transport-cc`).
     twcc: bool,
+    /// The RTX payload type for `pt` (TASK-0921): generic NACKs, and our
+    /// RTX stream's SSRC in the line's range and FID group.
+    rtx: Option<u8>,
 }
 
 impl WebRtcOffer {
@@ -1456,6 +1555,7 @@ impl LocalAudio {
                 label: "main-video",
                 ssrc: self.video_ssrc,
                 twcc: self.twcc,
+                rtx: rtx_offered(PT_RTX_OFFER),
             },
         ));
         // Screen sharing, off until one side re-offers it (as Teams'
@@ -1472,6 +1572,7 @@ impl LocalAudio {
                 label: "applicationsharing-video",
                 ssrc: self.share_ssrc,
                 twcc: self.twcc,
+                rtx: rtx_offered(PT_RTX_SHARE_OFFER),
             },
         ));
         // The data line give / take control runs on (TASK-0524). Teams
@@ -1542,6 +1643,9 @@ impl LocalAudio {
                     } else {
                         ("recvonly", "main-video", 1)
                     };
+                    // Retransmission for what we send (the receive slots
+                    // don't NACK).
+                    let sends = mid == mm::CAMERA_MID || mid == mm::SHARE_MID;
                     let section = self.video_section(
                         port,
                         &addr,
@@ -1554,6 +1658,7 @@ impl LocalAudio {
                             label,
                             ssrc,
                             twcc: self.twcc,
+                            rtx: v.rtx.filter(|_| sends),
                         },
                     );
                     // OST_VIDEO_NATIVE=1 (protocol research): a receive
@@ -1645,6 +1750,7 @@ impl LocalAudio {
                 label: "main-video",
                 ssrc: self.video_ssrc,
                 twcc: self.twcc,
+                rtx: rtx_offered(PT_RTX_OFFER),
             },
         );
         // OST_VIDEO_NATIVE_SEND=1 (protocol research, off by default): our
@@ -1672,6 +1778,7 @@ impl LocalAudio {
                     label: "main-video",
                     ssrc: 1,
                     twcc: self.twcc,
+                    rtx: None,
                 },
             );
             if native {
@@ -1693,6 +1800,7 @@ impl LocalAudio {
                 label: "applicationsharing-video",
                 ssrc: self.share_ssrc,
                 twcc: self.twcc,
+                rtx: rtx_offered(PT_RTX_SHARE_OFFER),
             },
         ));
         s.push_str(&mm::data_section(
@@ -1745,9 +1853,13 @@ impl LocalAudio {
             label,
             ssrc,
             twcc,
+            rtx,
         } = line;
         let mut s = String::new();
-        s.push_str(&format!("m=video {port} RTP/SAVP {pt}\r\n"));
+        match rtx {
+            Some(r) => s.push_str(&format!("m=video {port} RTP/SAVP {pt} {r}\r\n")),
+            None => s.push_str(&format!("m=video {port} RTP/SAVP {pt}\r\n")),
+        }
         s.push_str(&format!("c=IN IP4 {addr}\r\n"));
         s.push_str(&format!("a=ice-ufrag:{}\r\n", self.ufrag));
         s.push_str(&format!("a=ice-pwd:{}\r\n", self.pwd));
@@ -1763,6 +1875,10 @@ impl LocalAudio {
         s.push_str(&format!(
             "a=fmtp:{pt} level-asymmetry-allowed=1;packetization-mode=1;profile-level-id={profile}\r\n"
         ));
+        if let Some(r) = rtx {
+            s.push_str(&format!("a=rtpmap:{r} rtx/90000\r\n"));
+            s.push_str(&format!("a=fmtp:{r} apt={pt}\r\n"));
+        }
         s.push_str("a=x-signaling-fb:* x-message app send:src recv:src,vc\r\n");
         if twcc {
             s.push_str(&format!(
@@ -1773,13 +1889,29 @@ impl LocalAudio {
             s.push_str("a=rtcp-fb:* transport-cc\r\n");
         }
         s.push_str("a=rtcp-rsize\r\n");
+        if rtx.is_some() {
+            s.push_str(&format!("a=rtcp-fb:{pt} nack\r\n"));
+        }
         s.push_str(&format!("a=rtcp-fb:{pt} nack pli\r\n"));
         s.push_str(&format!("a=rtcp-fb:{pt} ccm fir\r\n"));
         s.push_str(&format!("a=label:{label}\r\n"));
         // Only the SSRC range, as Teams' own clients write it: Teams then
         // names the stream after the line's label (`applicationsharingVideo-
         // <ssrc>` for a shared screen), which is how it knows what it is.
-        s.push_str(&format!("a=x-ssrc-range:{0}-{0}\r\n", ssrc));
+        // With RTX, the range takes in the RTX stream's SSRC too, and the
+        // FID group pairs the two (as Teams writes its own).
+        match rtx {
+            Some(_) => {
+                let r = super::rtx::rtx_ssrc(ssrc);
+                s.push_str(&format!(
+                    "a=x-ssrc-range:{}-{}\r\n",
+                    ssrc.min(r),
+                    ssrc.max(r)
+                ));
+                s.push_str(&format!("a=ssrc-group:FID {ssrc} {r}\r\n"));
+            }
+            None => s.push_str(&format!("a=x-ssrc-range:{0}-{0}\r\n", ssrc)),
+        }
         s
     }
 
@@ -1956,6 +2088,7 @@ impl LocalAudio {
                         label: "main-video",
                         ssrc: self.video_ssrc,
                         twcc,
+                        rtx: v.rtx,
                     },
                 ));
             } else if let Some(sh) = sharing.filter(|v| v.mid == *mid) {
@@ -1971,6 +2104,7 @@ impl LocalAudio {
                         label: "applicationsharing-video",
                         ssrc: self.share_ssrc,
                         twcc,
+                        rtx: sh.rtx,
                     },
                 ));
             } else {
@@ -2157,6 +2291,8 @@ struct VideoOut {
     /// Where the RTCP reader flags keyframe requests for the camera.
     keyframe_req: KeyframeSlot,
     bwe: Option<super::send_bwe::Shared>,
+    /// The line's retransmission (TASK-0921).
+    resend: Arc<super::rtx::Resender>,
 }
 
 impl Drop for WebRtcAudioSession {
@@ -2350,6 +2486,8 @@ impl WebRtcAudioSession {
             .map(|m| m.to_ours(offer));
         let offer = mapped.as_deref().unwrap_or(offer);
         *self.current_sdp.lock().unwrap_or_else(|e| e.into_inner()) = sdp.clone();
+        #[cfg(feature = "video")]
+        self.refresh_rtx(&sdp, offer);
         self.held_by_peer
             .store(offer_holds(offer), Ordering::Relaxed);
         // They stopped presenting: take their last shared frame down.
@@ -2459,6 +2597,7 @@ impl WebRtcAudioSession {
             &theirs.mid,
             answer_to(section_direction(text)),
             self.dtls_role,
+            theirs.rtx,
         );
         if let Some((pt, r)) = &self.share_route {
             pt.store(theirs.payload_type, Ordering::Relaxed);
@@ -2800,6 +2939,7 @@ impl WebRtcAudioSession {
                 v.ssrc,
                 v.bwe.clone(),
                 Some(v.rtp.clone()),
+                Some(v.resend.clone()),
             ));
             self.camera = Some((sender, fwd));
             Ok(())
@@ -3004,9 +3144,35 @@ impl WebRtcAudioSession {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .1 = 0;
+        #[cfg(feature = "video")]
+        self.refresh_rtx(&sdp, answer);
         *self.current_sdp.lock().unwrap_or_else(|e| e.into_inner()) =
             sdp.replace("a=setup:actpass", &format!("a=setup:{}", self.dtls_role));
         Ok((change, accepted))
+    }
+
+    /// What RTX each line we send on has after an offer/answer exchange
+    /// (`ours` and `theirs`, one the offer and the other the answer): the
+    /// RTX payload type both give the line's payload type, or none
+    /// (TASK-0921). A line either leaves out keeps what it had.
+    #[cfg(feature = "video")]
+    fn refresh_rtx(&self, ours: &str, theirs: &str) {
+        let camera = self.video_mid.clone().zip(self.video_out.as_ref());
+        let share = self
+            .share_mid()
+            .zip(self.share_out.as_ref().map(|(v, _)| v));
+        for (mid, v) in camera.into_iter().chain(share) {
+            let (Some(a), Some(b)) = (section_with_mid(ours, &mid), section_with_mid(theirs, &mid))
+            else {
+                continue;
+            };
+            let pt = v.pt.load(Ordering::Relaxed);
+            let rtx = rtx_payload_type(a, pt).filter(|r| rtx_payload_type(b, pt) == Some(*r));
+            if v.resend.payload_type(pt) != rtx {
+                tracing::info!(%mid, pt, ?rtx, "video retransmission negotiated");
+            }
+            v.resend.set_payload_type(pt, rtx);
+        }
     }
 
     /// Drop our re-offer (the other side refused it, or it wasn't sent);
@@ -3140,6 +3306,7 @@ impl WebRtcAudioSession {
             v.ssrc,
             v.bwe.clone(),
             Some(v.rtp.clone()),
+            Some(v.resend.clone()),
         ));
         self.share = Some((sender, fwd));
         Ok(())
@@ -3200,6 +3367,7 @@ impl WebRtcAudioSession {
                 ssrc: None,
                 sends: false,
                 receives: false,
+                rtx: None,
             });
             let port = local.public_port();
             local.video_section(
@@ -3214,6 +3382,7 @@ impl WebRtcAudioSession {
                     label: "applicationsharing-video",
                     ssrc: local.share_ssrc,
                     twcc: local.twcc,
+                    rtx: rtx_offered(PT_RTX_SHARE_OFFER),
                 },
             )
         });
@@ -3251,6 +3420,7 @@ impl WebRtcAudioSession {
                 ssrc: None,
                 sends: false,
                 receives: false,
+                rtx: None,
             });
         }
         if local.receive_video && answer.sharing.is_none() {
@@ -3261,6 +3431,7 @@ impl WebRtcAudioSession {
                 ssrc: None,
                 sends: false,
                 receives: false,
+                rtx: None,
             });
         }
         Self::start_with_role(local, answer, true, dtls_client).await
@@ -3374,6 +3545,21 @@ impl WebRtcAudioSession {
         let share_control = super::webrtc_video::SendControl::for_call(local.meeting);
         #[cfg(feature = "video")]
         let share_keyframe_req: KeyframeSlot = Default::default();
+        // Retransmission for the camera and the screen, with the RTX payload
+        // type each line negotiated (none: nothing is kept or resent).
+        #[cfg(feature = "video")]
+        let camera_resend = super::rtx::Resender::new(local.video_ssrc);
+        #[cfg(feature = "video")]
+        let share_resend = super::rtx::Resender::new(local.share_ssrc);
+        #[cfg(feature = "video")]
+        {
+            if let Some(v) = &offer.video {
+                camera_resend.set_payload_type(v.payload_type, v.rtx);
+            }
+            if let Some(v) = &offer.sharing {
+                share_resend.set_payload_type(v.payload_type, v.rtx);
+            }
+        }
         // The peer's video, when the answer accepted it.
         #[cfg(feature = "video")]
         // The peer's camera ("remote") and screen share ("share"): each a
@@ -3540,6 +3726,11 @@ impl WebRtcAudioSession {
             keyframe_req: vec![
                 (local.video_ssrc, keyframe_req.clone()),
                 (local.share_ssrc, share_keyframe_req.clone()),
+            ],
+            #[cfg(feature = "video")]
+            resend: vec![
+                (local.video_ssrc, camera_resend.clone()),
+                (local.share_ssrc, share_resend.clone()),
             ],
         })));
 
@@ -3910,6 +4101,7 @@ impl WebRtcAudioSession {
                 rtp: super::webrtc_video::RtpLine::new(local.video_ssrc),
                 keyframe_req: keyframe_req.clone(),
                 bwe: bwe.clone(),
+                resend: camera_resend.clone(),
             });
         // The screen-sharing line, for sharing ours later (a re-offer turns
         // it on).
@@ -3923,6 +4115,7 @@ impl WebRtcAudioSession {
             rtp: super::webrtc_video::RtpLine::new(local.share_ssrc),
             keyframe_req: share_keyframe_req.clone(),
             bwe: bwe.clone(),
+            resend: share_resend.clone(),
         });
         Ok(Self {
             tasks,
@@ -4098,6 +4291,10 @@ struct RecvCtx {
     /// flag the peer's keyframe requests for it.
     #[cfg(feature = "video")]
     keyframe_req: Vec<(u32, KeyframeSlot)>,
+    /// The camera's and the screen's retransmission, by media SSRC: where
+    /// the NACKs naming them go.
+    #[cfg(feature = "video")]
+    resend: Vec<(u32, Arc<super::rtx::Resender>)>,
 }
 
 /// Where the RTCP reader flags a keyframe request for one stream we send
@@ -4278,6 +4475,18 @@ async fn recv_loop(ctx: RecvCtx) {
                     }
                 }
                 if (72..=78).contains(&pt) {
+                    // RTCP: NACKs for what we send go to its retransmission
+                    // (TASK-0921).
+                    #[cfg(feature = "video")]
+                    if let Some(p) = &rtcp_plain {
+                        for (ssrc, r) in &ctx.resend {
+                            let lost = super::rtx::nacked(p, *ssrc);
+                            if !lost.is_empty() {
+                                tracing::trace!(ssrc, ?lost, "NACK");
+                                r.ask(&lost);
+                            }
+                        }
+                    }
                     // RTCP: keyframe requests for what we send.
                     #[cfg(feature = "video")]
                     {
@@ -4671,6 +4880,9 @@ fn tone_packet(tone: &Tone, step: u32) -> Option<(bool, [u8; 4])> {
 /// the shared screen's), bandwidth probes go out between frames whenever
 /// the call's send side asks for one and nothing is waiting to be sent
 /// (TASK-0845); with both lines sending, whichever asks first sends it.
+/// With `resend` (the line's retransmission, once RTX is negotiated), the
+/// packets sent are kept for NACKs, and what a NACK asks for goes again on
+/// the RTX stream ahead of new media (TASK-0921).
 #[cfg(feature = "video")]
 #[allow(clippy::too_many_arguments)]
 async fn forward_video(
@@ -4682,6 +4894,7 @@ async fn forward_video(
     ssrc: u32,
     bwe: Option<super::send_bwe::Shared>,
     probe_line: Option<Arc<super::webrtc_video::RtpLine>>,
+    resend: Option<Arc<super::rtx::Resender>>,
 ) {
     use super::packet_pacer::PacketPacer;
     let health = super::call_health::current().stream(kind, ssrc);
@@ -4693,6 +4906,7 @@ async fn forward_video(
     let mut open = true;
     let mut last_report = std::time::Instant::now();
     let mut paced_logged = std::time::Instant::now();
+    let mut resend_logged = super::rtx::Counts::default();
     let mut idle = tokio::time::interval(Duration::from_millis(100));
     idle.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -4711,6 +4925,14 @@ async fn forward_video(
                 None => open = false,
             },
             _ = tokio::time::sleep_until(tokio::time::Instant::from_std(slot)) => {}
+            () = resend_asked(resend.as_deref()) => {
+                if let Some(r) = &resend {
+                    let now = std::time::Instant::now();
+                    for p in r.take(now, resend_gap(&health)) {
+                        pacer.push_urgent(p, now);
+                    }
+                }
+            }
             _ = idle.tick() => {}
         }
         // A frame's packets come together: queue them all.
@@ -4724,8 +4946,18 @@ async fn forward_video(
         }
         let target = probe_line.as_ref().map_or(0, |l| l.target_bps());
         while let Some(p) = pacer.pop(target, std::time::Instant::now()) {
-            let keyframe = clock.sent(&p, std::time::Instant::now());
-            sent.send(p, &socket, peer, &srtp, bwe.as_ref(), &health)
+            // Our media is kept for NACKs (a retransmission is on the RTX
+            // stream's SSRC, and isn't), and clocked for the keyframe log.
+            let media = p.get(8..12) == Some(&ssrc.to_be_bytes()[..]);
+            if let Some(r) = resend.as_ref().filter(|_| media) {
+                r.record(&p, std::time::Instant::now());
+            }
+            let keyframe = if media {
+                clock.sent(&p, std::time::Instant::now())
+            } else {
+                None
+            };
+            sent.send(p, media, &socket, peer, &srtp, bwe.as_ref(), &health)
                 .await;
             if let Some(k) = keyframe {
                 tracing::info!(
@@ -4749,6 +4981,21 @@ async fn forward_video(
                     target_kbps = target / 1000,
                     "video packets paced"
                 );
+            }
+            if let Some(r) = &resend {
+                let c = r.counts();
+                if c.asked != resend_logged.asked {
+                    tracing::info!(
+                        ssrc,
+                        asked = c.asked - resend_logged.asked,
+                        resent = c.resent - resend_logged.resent,
+                        missing = c.missing - resend_logged.missing,
+                        held = c.held - resend_logged.held,
+                        kbytes = (c.resent_bytes - resend_logged.resent_bytes) / 1000,
+                        "video packets retransmitted (10 s)"
+                    );
+                    resend_logged = c;
+                }
             }
         }
         // A probe, between frames: nothing waits behind it.
@@ -4817,10 +5064,13 @@ struct SentVideo {
 
 #[cfg(feature = "video")]
 impl SentVideo {
-    /// Stamp, seal and send one packet, counting it.
+    /// Stamp, seal and send one packet, counting it: in the sender report
+    /// and for probes only when it's the line's `media` (not a
+    /// retransmission on the RTX stream).
     async fn send(
         &mut self,
         mut p: Vec<u8>,
+        media: bool,
         socket: &MediaSocket,
         peer: Route,
         srtp: &Mutex<Option<srtp::SrtpStreams>>,
@@ -4840,6 +5090,9 @@ impl SentVideo {
         }
         let payload = plain_len.saturating_sub(12);
         health.sent(payload);
+        if !media {
+            return;
+        }
         self.packets = self.packets.wrapping_add(1);
         self.octets = self.octets.wrapping_add(payload as u32);
         if let Some(b) = p.get(4..8) {
@@ -4849,6 +5102,28 @@ impl SentVideo {
         self.frame_done = p.get(1).is_some_and(|b| b & 0x80 != 0);
         if let Some(b) = p.get(2..4) {
             self.last_seq = u16::from_be_bytes([b[0], b[1]]);
+        }
+    }
+}
+
+/// A NACK for the line (never, without retransmission).
+#[cfg(feature = "video")]
+async fn resend_asked(resend: Option<&super::rtx::Resender>) {
+    match resend {
+        Some(r) => r.asked().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// How long a packet resent waits before a NACK sends it again: the
+/// round-trip time the peer's receiver reports give (a copy is on its way
+/// until then), within 10-200 ms; [`super::rtx::RESEND_GAP`] without one.
+#[cfg(feature = "video")]
+fn resend_gap(health: &super::call_health::Stream) -> Duration {
+    match health.rtt_us.load(Ordering::Relaxed) {
+        0 => super::rtx::RESEND_GAP,
+        us => {
+            Duration::from_micros(us).clamp(Duration::from_millis(10), Duration::from_millis(200))
         }
     }
 }
@@ -5732,7 +6007,8 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
                 profile: "42e01f".into(),
                 ssrc: Some(3236),
                 sends: true,
-                receives: true
+                receives: true,
+                rtx: None
             }
         );
         // A recvonly offer is answered sendonly; an inactive one is no video.
@@ -6028,6 +6304,7 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
             "appsharing_3",
             "recvonly",
             "active",
+            None,
         );
         assert!(moved.starts_with("m=video 9 RTP/SAVP 107\r\n"), "{moved}");
         for l in [
@@ -6470,7 +6747,16 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
         assert!(sections[0].starts_with("audio ") && sections[0].contains("a=label:main-audio"));
         // Our camera sendrecv, the slots receive only (range 1-1), sharing
         // sendrecv: H.264 at the processor's type, DTLS active.
-        assert!(sections[1].starts_with("video ") && sections[1].contains(" RTP/SAVP 107\r\n"));
+        // The camera with the processor's RTX for it (TASK-0921); the slots
+        // without (we don't NACK).
+        assert!(
+            sections[1].starts_with("video ")
+                && sections[1].contains(" RTP/SAVP 107 99\r\n")
+                && sections[1].contains("a=fmtp:99 apt=107\r\n"),
+            "{}",
+            sections[1]
+        );
+        assert!(!sections[2].contains("rtx/90000"), "{}", sections[2]);
         assert!(sections[1].contains("a=sendrecv") && sections[1].contains("a=label:main-video"));
         assert!(sections[2].contains("a=recvonly") && sections[2].contains("a=x-ssrc-range:1-1"));
         assert!(
@@ -6541,3 +6827,7 @@ mod share_line_tests;
 #[cfg(all(test, feature = "video"))]
 #[path = "webrtc_audio_our_share_tests.rs"]
 mod our_share_tests;
+
+#[cfg(all(test, feature = "video"))]
+#[path = "webrtc_audio_rtx_tests.rs"]
+mod rtx_tests;

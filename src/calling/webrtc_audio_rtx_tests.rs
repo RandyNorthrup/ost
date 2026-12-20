@@ -1,0 +1,232 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! RTX in our SDP (TASK-0921): answered when a peer offers it for the
+//! H.264 we take, offered on the lines we send, moved with a sharing line
+//! we take over, and what each line's retransmission then uses.
+
+use super::session_tests::{call, local};
+use super::*;
+
+/// Teams desktop 26334's 1:1 offer, trimmed: X-H264UC and H.264, each
+/// with its RTX, and Teams' SSRC range and FID group.
+const TEAMS_OFFER: &str = "v=0\r\na=group:BUNDLE audio_0 video_1\r\n\
+    m=audio 9 RTP/SAVP 111 0\r\na=ice-ufrag:u\r\na=ice-pwd:pppppppppppppppppppppp\r\n\
+    a=fingerprint:sha-256 AA:BB\r\na=setup:actpass\r\na=mid:audio_0\r\na=sendrecv\r\n\
+    a=rtpmap:111 opus/48000/2\r\na=rtpmap:0 PCMU/8000\r\na=label:main-audio\r\n\
+    m=video 9 RTP/SAVP 122 125 107 99 123\r\na=x-ssrc-range:25779-25878\r\n\
+    a=ssrc-group:FID 25779 25829\r\na=rtcp-fb:* nack\r\na=rtcp-fb:* nack pli\r\n\
+    a=label:main-video\r\na=mid:video_1\r\na=sendrecv\r\n\
+    a=rtpmap:122 X-H264UC/90000\r\na=fmtp:122 packetization-mode=1;mst-mode=NI-TC\r\n\
+    a=rtpmap:125 rtx/90000\r\na=fmtp:125 apt=122\r\n\
+    a=rtpmap:107 H264/90000\r\n\
+    a=fmtp:107 profile-level-id=42C02A;packetization-mode=1;max-mbps=3600;max-fs=240;max-br=208;max-fps=1500\r\n\
+    a=rtpmap:99 rtx/90000\r\na=fmtp:99 apt=107\r\na=rtpmap:123 x-ulpfecuc/90000\r\n";
+
+fn lines(section: &str) -> Vec<&str> {
+    section.lines().map(str::trim_end).collect()
+}
+
+#[tokio::test]
+async fn teams_rtx_for_the_h264_we_take_is_answered_with_our_rtx_stream() {
+    let o = WebRtcOffer::parse(TEAMS_OFFER).unwrap();
+    let v = o.video.clone().unwrap();
+    assert_eq!((v.payload_type, v.rtx), (107, Some(99)));
+    let la = local(31, true).await;
+    let ssrc = la.video_ssrc;
+    let a = la.answer_sdp_with(&o, true);
+    let line = section_with_mid(&a, "video_1").unwrap();
+    let got = lines(line);
+    assert!(got[0].ends_with(" RTP/SAVP 107 99"), "{line}");
+    for want in [
+        "a=rtpmap:99 rtx/90000".to_string(),
+        "a=fmtp:99 apt=107".to_string(),
+        "a=rtcp-fb:107 nack".to_string(),
+        "a=rtcp-fb:107 nack pli".to_string(),
+        format!("a=x-ssrc-range:{ssrc}-{}", ssrc + 1),
+        format!("a=ssrc-group:FID {ssrc} {}", ssrc + 1),
+    ] {
+        assert!(got.contains(&want.as_str()), "{want} in {line}");
+    }
+    // X-H264UC's RTX isn't ours to answer.
+    assert!(!got.contains(&"a=rtpmap:125 rtx/90000") && !line.contains("apt=122"));
+}
+
+#[tokio::test]
+async fn without_rtx_offered_none_is_answered() {
+    let plain = TEAMS_OFFER
+        .replace("a=rtpmap:99 rtx/90000\r\na=fmtp:99 apt=107\r\n", "")
+        .replace(" 107 99 ", " 107 ");
+    let o = WebRtcOffer::parse(&plain).unwrap();
+    assert_eq!(o.video.as_ref().unwrap().rtx, None);
+    let la = local(32, true).await;
+    let ssrc = la.video_ssrc;
+    let line = section_with_mid(&la.answer_sdp_with(&o, true), "video_1")
+        .unwrap()
+        .to_string();
+    let got = lines(&line);
+    assert!(got[0].ends_with(" RTP/SAVP 107"), "{line}");
+    assert!(!line.contains("rtx") && !line.contains("FID"), "{line}");
+    assert!(!got.contains(&"a=rtcp-fb:107 nack"), "{line}");
+    assert!(got.contains(&format!("a=x-ssrc-range:{ssrc}-{ssrc}").as_str()));
+}
+
+#[tokio::test]
+async fn our_offers_carry_rtx_on_the_lines_we_send_only() {
+    let la = local(33, true).await;
+    let o = la.offer_sdp_with_video();
+    let camera = section_with_mid(&o, VIDEO_MID).unwrap();
+    assert!(lines(camera)[0].ends_with(" RTP/SAVP 107 99"), "{camera}");
+    assert!(lines(camera).contains(&"a=fmtp:99 apt=107"));
+    let share = section_with_mid(&o, SHARE_MID).unwrap();
+    assert!(lines(share)[0].ends_with(" RTP/SAVP 102 98"), "{share}");
+    assert!(lines(share).contains(&"a=fmtp:98 apt=102"));
+    // A meeting: the camera and the screen, not the receive slots.
+    let m = la.offer_sdp_meeting();
+    use super::super::meeting_media as mm;
+    assert!(
+        section_with_mid(&m, mm::CAMERA_MID)
+            .unwrap()
+            .contains("a=fmtp:99 apt=107")
+    );
+    assert!(
+        section_with_mid(&m, mm::SHARE_MID)
+            .unwrap()
+            .contains("a=fmtp:98 apt=102")
+    );
+    for mid in mm::slot_mids() {
+        let slot = section_with_mid(&m, &mid).unwrap();
+        assert!(!slot.contains("rtx") && !slot.contains("FID"), "{slot}");
+    }
+    // Teams' answer to it, as an offer of ours parses: RTX for the camera.
+    assert_eq!(
+        WebRtcOffer::parse(&o).unwrap().video.unwrap().rtx,
+        Some(PT_RTX_OFFER)
+    );
+}
+
+#[tokio::test]
+async fn a_sharing_line_we_take_over_moves_its_rtx_or_drops_it() {
+    let la = local(34, true).await;
+    let s = la.share_ssrc;
+    let o = la.offer_sdp_with_video();
+    let ours = section_with_mid(&o, SHARE_MID).unwrap();
+    let moved = retarget_video_section(
+        ours,
+        PT_H264_SHARE_OFFER,
+        107,
+        "42C02A",
+        "appsharing_3",
+        "recvonly",
+        "active",
+        Some(99),
+    );
+    let got = lines(&moved);
+    assert!(got[0].ends_with(" RTP/SAVP 107 99"), "{moved}");
+    for want in [
+        "a=rtpmap:99 rtx/90000".to_string(),
+        "a=fmtp:99 apt=107".to_string(),
+        "a=rtcp-fb:107 nack".to_string(),
+        format!("a=ssrc-group:FID {s} {}", s + 1),
+    ] {
+        assert!(got.contains(&want.as_str()), "{want} in {moved}");
+    }
+    assert!(
+        !got.contains(&"a=rtpmap:98 rtx/90000") && !moved.contains("apt=102"),
+        "{moved}"
+    );
+    let dropped = retarget_video_section(
+        ours,
+        PT_H264_SHARE_OFFER,
+        107,
+        "42C02A",
+        "appsharing_3",
+        "recvonly",
+        "active",
+        None,
+    );
+    let got = lines(&dropped);
+    assert!(got[0].ends_with(" RTP/SAVP 107"), "{dropped}");
+    assert!(
+        !dropped.contains("rtx") && !dropped.contains("FID"),
+        "{dropped}"
+    );
+    assert!(!got.contains(&"a=rtcp-fb:107 nack"), "{dropped}");
+    assert!(
+        got.contains(&format!("a=x-ssrc-range:{s}-{s}").as_str()),
+        "{dropped}"
+    );
+}
+
+/// `sdp` without its `mid` line (and the mid out of BUNDLE).
+fn without_line(sdp: &str, mid: &str) -> String {
+    let section = section_with_mid(sdp, mid).unwrap();
+    sdp.replace(section, "")
+        .replace("a=group:BUNDLE 0 1 2 3", "a=group:BUNDLE 0 1 3")
+}
+
+/// The other side's answer to `offer`, receiving on the line `mid`, with
+/// or without its RTX.
+fn receiving(offer: &str, mid: &str, rtx: bool) -> String {
+    let line = section_with_mid(offer, mid).unwrap();
+    let mut answered = line
+        .replace("a=sendonly", "a=recvonly")
+        .replace("a=setup:actpass", "a=setup:active");
+    if !rtx {
+        answered = answered
+            .lines()
+            .filter(|l| !l.contains("rtx/90000") && !l.contains("apt="))
+            .map(|l| format!("{l}\r\n"))
+            .collect();
+    }
+    offer.replace(line, &answered)
+}
+
+/// A 1:1 call placed without a sharing line (as Teams desktop 26334
+/// places its own): the answering side.
+async fn answered_call(n: u32) -> (WebRtcAudioSession, WebRtcAudioSession) {
+    let (la, lb) = (local(n, true).await, local(n + 1, true).await);
+    let offer_sdp = without_line(&la.offer_sdp_with_video(), SHARE_MID);
+    let parsed = WebRtcOffer::parse(&offer_sdp).unwrap();
+    let answer_sdp = lb.answer_sdp_with(&parsed, true);
+    call(la, lb, &offer_sdp, &answer_sdp).await
+}
+
+fn share_rtx(s: &WebRtcAudioSession) -> Option<u8> {
+    let (v, _) = s.share_out.as_ref().unwrap();
+    v.resend.payload_type(v.pt.load(Ordering::Relaxed))
+}
+
+#[tokio::test]
+async fn each_line_resends_on_the_rtx_its_offer_and_answer_agree_on() {
+    let (a, b) = answered_call(35).await;
+    let camera = |s: &WebRtcAudioSession| {
+        let v = s.video_out.as_ref().unwrap();
+        v.resend.payload_type(v.pt.load(Ordering::Relaxed))
+    };
+    // The camera: the answering side from the offer it answered. Neither
+    // camera was on, so the answer left the line inactive: the calling
+    // side takes RTX from the re-offer that turns its camera on.
+    assert_eq!(camera(&b), Some(PT_RTX_OFFER));
+    assert_eq!(camera(&a), None);
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    a.take_reoffer_answer(&receiving(&reoffer, VIDEO_MID, true))
+        .unwrap();
+    assert_eq!(camera(&a), Some(PT_RTX_OFFER));
+    // The sharing line we add: nothing until an answer takes it, then the
+    // RTX that answer keeps.
+    assert_eq!(share_rtx(&b), None);
+    let reoffer = b.reoffer(Reoffer::Share(true)).unwrap();
+    b.take_reoffer_answer(&receiving(&reoffer, ADDED_SHARE_MID, true))
+        .unwrap();
+    assert_eq!(share_rtx(&b), Some(PT_RTX_SHARE_OFFER));
+}
+
+#[tokio::test]
+async fn an_answer_without_rtx_leaves_the_line_without_retransmission() {
+    let (_a, b) = answered_call(37).await;
+    let reoffer = b.reoffer(Reoffer::Share(true)).unwrap();
+    b.take_reoffer_answer(&receiving(&reoffer, ADDED_SHARE_MID, false))
+        .unwrap();
+    assert_eq!(share_rtx(&b), None);
+}

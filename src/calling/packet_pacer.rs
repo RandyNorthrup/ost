@@ -58,6 +58,8 @@ pub fn enabled() -> bool {
 /// The packets of one line waiting to go, and when the next may.
 pub struct PacketPacer {
     queue: VecDeque<(Instant, Vec<u8>)>,
+    /// Retransmissions: they go first (a receiver waits on them).
+    urgent: VecDeque<(Instant, Vec<u8>)>,
     /// The bytes waiting.
     bytes: usize,
     /// When everything sent so far has gone at the pacing rate: the next
@@ -76,6 +78,7 @@ impl PacketPacer {
     pub fn new(paced: bool) -> Self {
         Self {
             queue: VecDeque::new(),
+            urgent: VecDeque::new(),
             bytes: 0,
             free_at: None,
             paced,
@@ -90,8 +93,14 @@ impl PacketPacer {
         self.queue.push_back((now, packet));
     }
 
+    /// Queue a retransmission ahead of the media waiting.
+    pub fn push_urgent(&mut self, packet: Vec<u8>, now: Instant) {
+        self.bytes += packet.len();
+        self.urgent.push_back((now, packet));
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.queue.is_empty()
+        self.queue.is_empty() && self.urgent.is_empty()
     }
 
     /// The rate the queue goes out at, in bytes a second: the target's
@@ -111,7 +120,9 @@ impl PacketPacer {
     /// When the next packet may go (`now` once its slot has come; None:
     /// nothing is waiting).
     pub fn next_at(&self, now: Instant) -> Option<Instant> {
-        self.queue.front()?;
+        if self.is_empty() {
+            return None;
+        }
         Some(match self.free_at {
             Some(free) if self.paced && free > now + self.burst => free - self.burst,
             _ => now,
@@ -125,7 +136,7 @@ impl PacketPacer {
         }
         let rate = self.rate(target_bps, now);
         self.burst = BURST_INTERVAL.max(Duration::from_secs_f64(BURST_BYTES as f64 / rate));
-        let (queued, packet) = self.queue.pop_front()?;
+        let (queued, packet) = self.urgent.pop_front().or_else(|| self.queue.pop_front())?;
         self.bytes -= packet.len();
         self.max_wait = self.max_wait.max(now.saturating_duration_since(queued));
         let start = self.free_at.map_or(now, |f| f.max(now));
@@ -432,6 +443,27 @@ mod tests {
         c.handed(&h264(400, true, &[0x65, 1]), t0 + ms(30));
         let k = c.sent(&h264(400, true, &[0x65, 1]), t0 + ms(40)).unwrap();
         assert_eq!((k.packets, k.queued), (1, ms(10)));
+    }
+
+    #[test]
+    fn a_retransmission_goes_ahead_of_the_media_waiting() {
+        let t0 = Instant::now();
+        let mut p = PacketPacer::new(true);
+        for i in 0..5u8 {
+            p.push(vec![i; PACKET], t0);
+        }
+        assert_eq!(p.pop(TARGET, t0), Some(vec![0; PACKET]));
+        p.push_urgent(vec![9; PACKET], t0);
+        let mut order = Vec::new();
+        let mut now = t0;
+        while let Some(at) = p.next_at(now) {
+            now = now.max(at);
+            while let Some(x) = p.pop(TARGET, now) {
+                order.push(x[0]);
+            }
+            now += Duration::from_millis(1);
+        }
+        assert_eq!(order, vec![9, 1, 2, 3, 4]);
     }
 
     #[test]

@@ -99,6 +99,7 @@ pub mod roster;
 pub mod rtcp;
 pub mod rtp;
 pub mod rtt;
+pub mod rtx;
 pub mod screen_control;
 #[cfg(feature = "screencast")]
 pub mod screencast;

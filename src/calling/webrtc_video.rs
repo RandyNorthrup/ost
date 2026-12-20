@@ -1801,6 +1801,34 @@ pub(crate) fn sender_estimate(bwe: Option<&super::send_bwe::Shared>) -> u64 {
     bwe.map_or(0, |b| b.lock().unwrap_or_else(|e| e.into_inner()).bps())
 }
 
+/// A fixed size and frame rate for the camera's stream, in test builds
+/// only (`OST_TEST_VIDEO_SEND=960x540@15`, see [`crate::dev_env`]): live
+/// comparisons of size against rate (TASK-0921).
+fn forced_send() -> Option<(u32, u32, u32)> {
+    static FORCED: std::sync::OnceLock<Option<(u32, u32, u32)>> = std::sync::OnceLock::new();
+    *FORCED.get_or_init(|| {
+        let forced =
+            crate::dev_env_string("OST_TEST_VIDEO_SEND").and_then(|v| parse_forced_send(&v));
+        if let Some((w, h, fps)) = forced {
+            tracing::info!(
+                w,
+                h,
+                fps,
+                "camera sent at a fixed size and rate (OST_TEST_VIDEO_SEND)"
+            );
+        }
+        forced
+    })
+}
+
+/// `WxH@FPS` as (width, height, fps): even sides, 1-60 fps.
+fn parse_forced_send(v: &str) -> Option<(u32, u32, u32)> {
+    let (size, fps) = v.trim().split_once('@')?;
+    let (w, h) = size.split_once('x')?;
+    let (w, h, fps): (u32, u32, u32) = (w.parse().ok()?, h.parse().ok()?, fps.parse().ok()?);
+    (w >= 2 && h >= 2 && (1..=60).contains(&fps)).then_some((w & !1, h & !1, fps))
+}
+
 /// WebRTC's CPU overuse detection, for the camera: when the effects (if
 /// any are on) and the encoder take most of each frame's time, the camera is sent a step
 /// smaller (before the effects, so they cost less too), and a step larger
@@ -1974,6 +2002,8 @@ fn send_loop(
     let mut pacsi = NativePacsi::new(ssrc);
     let mut was_native = false;
     let mut estimate_cap = EstimateCap::for_sender(control.as_deref());
+    // Test builds: the camera at a size and rate set from outside.
+    let forced = if cfg.effects { forced_send() } else { None };
     while !stop.load(Ordering::Relaxed) {
         // A meeting's processor may ask for less (Teams' vdclc).
         let limits = control.as_ref().and_then(|c| c.get());
@@ -1984,6 +2014,7 @@ fn send_loop(
             (cfg.fps, cfg.kbps)
         };
         let fps = limits.map_or(base_fps, |l| l.max_fps.clamp(1, 30));
+        let fps = forced.map_or(fps, |f| f.2);
         let kbps = limits.map_or(base_kbps, |l| l.max_kbps.clamp(50, 4000));
         // Also what the send-side estimate leaves for video after audio and
         // packet overhead (Teams' encoder follows its send limit the same
@@ -2092,6 +2123,7 @@ fn send_loop(
         } else {
             (tw, th)
         };
+        let (tw, th) = forced.map_or((tw, th), |f| (f.0, f.1));
         let f = if (tw, th) != (f.width, f.height) {
             super::camera::YuvFrame {
                 width: tw,
@@ -2269,6 +2301,24 @@ pub fn pli(sender: u32, media: u32) -> Vec<u8> {
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
+    #[test]
+    fn a_forced_send_size_and_rate_is_read_as_written() {
+        use super::parse_forced_send as p;
+        assert_eq!(p("960x540@15"), Some((960, 540, 15)));
+        assert_eq!(p(" 641x361@30 "), Some((640, 360, 30)));
+        for bad in [
+            "960x540",
+            "960@15",
+            "x540@15",
+            "960x540@0",
+            "960x540@61",
+            "1x540@15",
+            "axb@c",
+        ] {
+            assert_eq!(p(bad), None, "{bad}");
+        }
+    }
+
     use super::*;
 
     #[test]
