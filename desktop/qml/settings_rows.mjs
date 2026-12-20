@@ -36,17 +36,13 @@ export const STACK_BELOW = 768;
 /// Dismiss notifications after: beside from this width (833 under its
 /// label, 834 beside).
 export const TIME_BESIDE_FROM = 834;
-/// The dropdown's distance under its label's line (20 tall).
+/// The dropdown's distance under its label (its last line: a label that
+/// wraps pushes the dropdown down).
 export const DROP_GAP = 6;
-/// The label's line height.
-export const LABEL_LINE = 20;
 /// A stacked dropdown's end, in from its card's edge: card rows 9, the
 /// @Mentions, meeting chat and Calendar rows 10.
 export const CARD_ROW_END = 9;
 export const BODY_ROW_END = 10;
-/// The extra height a stacked row takes (its dropdown under the label):
-/// Teams' rows go from 64 to 90 (cards) and 70 to 96 (rows in a card).
-export const STACK_EXTRA = LABEL_LINE + DROP_GAP;
 
 /// Whether the rows stack in a page area this wide.
 export function rowsStacked(areaWidth) {

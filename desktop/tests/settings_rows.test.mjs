@@ -50,9 +50,8 @@ test("rows in a card's body end their stacked dropdowns 10 in from the card's ed
     near(R.bodyRowDropWidth(594, 57, 0), 527, 0.01, "meeting chat");
 });
 
-test("a stacked row grows by the label's line and the 6 px gap", () => {
-    // Teams: card rows 64 -> 90, rows in a card 70 -> 96.
-    assert.equal(R.STACK_EXTRA, 26);
+test("a stacked dropdown goes 6 under its label", () => {
+    // Teams: a one-line label (20) and the gap make card rows 64 -> 90 and rows in a card 70 -> 96.
     assert.equal(R.DROP_GAP, 6);
 });
 

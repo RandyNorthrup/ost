@@ -17,7 +17,7 @@ QtObject {
     property list<QtObject> timers: [
 
     // --notif-rows-test [--notif-rows-sizes=<W>x<H>,...] [--shots=<dir>]:
-    // Settings ▸ Notifications and activity at each size (default 1000x800
+    // Settings ▸ Notifications and activity at each size (default 800x600 (OST's least), 1000x800
     // and 1616x868, Teams' two reads): "NOTIFROWS <size> <json>" (every
     // shown dropdown's box and its label's in its card, SettingsView
     // notifRowsForTest), then the page scrolled 600 at a time, each view a
@@ -27,7 +27,7 @@ QtObject {
         readonly property var args: Qt.application.arguments
         running: args.indexOf("--notif-rows-test") >= 0 && backend.signedIn
         interval: 1500; repeat: true
-        readonly property var sizes: ((args.find(a => a.startsWith("--notif-rows-sizes=")) || "--notif-rows-sizes=1000x800,1616x868").slice(19)).split(",").filter(Boolean)
+        readonly property var sizes: ((args.find(a => a.startsWith("--notif-rows-sizes=")) || "--notif-rows-sizes=800x600,1000x800,1616x868").slice(19)).split(",").filter(Boolean)
         readonly property string dir: (args.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
         property string phase: "start"
         property int size: 0
