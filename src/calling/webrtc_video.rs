@@ -2277,9 +2277,15 @@ impl Cadence {
                 None => one,
             };
             self.gap = Some(gap);
-            // The rate to the nearest 5 frames a second (a 15 fps camera is
-            // 15, not 14.8 then 15.2).
-            let own = ((1.0 / gap.as_secs_f64().max(1e-3) / 5.0).round() as u32 * 5).max(5);
+            // The rate in steps of 5 frames a second (a 15 fps camera is
+            // 15, not 14.8 then 15.2), up to the next step unless within one
+            // frame a second of the one below: a 17 fps camera is 20, so it
+            // is never encoded for fewer frames than it gives (each frame
+            // goes at most at this rate, see `admit_at`).
+            let own = (((1.0 / gap.as_secs_f64().max(1e-3) - 1.0) / 5.0)
+                .ceil()
+                .max(1.0) as u32)
+                * 5;
             match self.seen {
                 Some((r, since)) if r == own => {
                     if now.saturating_duration_since(since) >= Self::SETTLE {
@@ -2306,8 +2312,9 @@ impl Cadence {
 
     /// The frame rate that is sent at a send limit of `fps`: the limit
     /// while the camera keeps up with it (within a tenth), else the
-    /// camera's own rate once that has held for SETTLE (to the nearest 5
-    /// frames a second, so its encoder isn't remade on every wobble). What
+    /// camera's own rate once that has held for SETTLE (in steps of 5
+    /// frames a second, rounded up, so its encoder isn't remade on every
+    /// wobble). What
     /// the encoder is set up for and what the bitrate scaler weighs a rate
     /// against.
     fn camera_fps(&self, fps: u32) -> u32 {
@@ -2329,6 +2336,21 @@ fn send_rate(cadence: &Cadence, fps: u32, camera: bool) -> u32 {
     } else {
         fps.max(1)
     }
+}
+
+/// Whether a frame at `now` goes, and the frame rate it is encoded at: the
+/// sender's rate at a send limit of `fps` ([`send_rate`]), with the frames
+/// paced to that rate, so the encoder is never set up for fewer frames
+/// than it is given (a level or a bitrate for 15 fps given 17).
+fn admit_at(
+    cadence: &Cadence,
+    pacer: &mut Pacer,
+    now: std::time::Instant,
+    fps: u32,
+    camera: bool,
+) -> Option<u32> {
+    let send_fps = send_rate(cadence, fps, camera);
+    pacer.admit(now, send_fps).then_some(send_fps)
 }
 
 /// Holds a sender to its frame rate: a frame goes when it is no more than
@@ -2509,11 +2531,14 @@ fn send_loop(
             continue;
         }
         // Cameras may ignore the frame rate asked for, and a peer's level or
-        // a processor may ask for less than the camera gives: pace to `fps`.
+        // a processor may ask for less than the camera gives: pace to the
+        // rate frames go out at. That is the camera's own where it delivers
+        // fewer than the limit (a 15 fps camera at a 30 fps limit), so the
+        // encoder spreads the bitrate over the frames there are.
         let now = std::time::Instant::now();
-        if !pacer.admit(now, fps) {
+        let Some(send_fps) = admit_at(&cadence, &mut pacer, now, fps, cfg.effects) else {
             continue;
-        }
+        };
         last_sent = now;
         let started = std::time::Instant::now();
         // Overloaded: the camera a step smaller, before the effects, and
@@ -2592,10 +2617,6 @@ fn send_loop(
         } else {
             f
         };
-        // The rate frames go out at: the camera's own where it delivers
-        // fewer than the limit (a 15 fps camera at a 30 fps limit), so the
-        // encoder spreads the bitrate over the frames there are.
-        let send_fps = send_rate(&cadence, fps, cfg.effects);
         // A new encoder for a new size or frame rate; a new bitrate is set
         // in place (no keyframe).
         if let Some(((w, h, k, r), enc)) = encoder.as_mut()
@@ -3749,6 +3770,44 @@ mod bitrate_tests {
         assert_eq!(feed(&mut s, t0, 122, 29, 1700, 30), None);
         assert_eq!(feed(&mut s, t0, 151, 2, 1700, 30), Some(0));
         assert_eq!(s.max_fs(), 0);
+    }
+
+    /// A camera between two steps (17 fps under a 30 fps limit) is encoded
+    /// at the step above (20), never below what it gives; one just over a
+    /// step (15.4) is encoded at 15 and paced to it. Either way no more
+    /// frames go to the encoder than it was set up for.
+    #[test]
+    fn a_camera_is_never_encoded_for_fewer_frames_than_it_is_sent() {
+        for (gap_us, want) in [(58_824u64, 20u32), (64_935, 15), (66_667, 15), (33_333, 30)] {
+            let (mut c, mut p) = (Cadence::default(), Pacer::default());
+            let mut t = Instant::now();
+            let mut admitted = Vec::new();
+            for _ in 0..(20_000_000 / gap_us) {
+                t += Duration::from_micros(gap_us);
+                c.note(t, 1);
+                if let Some(fps) = admit_at(&c, &mut p, t, 30, true) {
+                    admitted.push((t, fps));
+                }
+            }
+            // The last 10 s, once settled.
+            let start = t - Duration::from_secs(10);
+            let last: Vec<u32> = admitted
+                .iter()
+                .filter(|(at, _)| *at > start)
+                .map(|(_, fps)| *fps)
+                .collect();
+            assert!(
+                last.iter().all(|&f| f == want),
+                "{gap_us} us: {:?}",
+                &last[..3]
+            );
+            // (One more at most: where a 10 s window falls.)
+            assert!(
+                last.len() as u32 <= 10 * want + 1,
+                "{gap_us} us: {} frames in 10 s for a {want} fps encoder",
+                last.len()
+            );
+        }
     }
 
     #[test]
