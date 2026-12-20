@@ -11127,6 +11127,9 @@ struct OpenExtras {
     seen: Option<api::messages::SeenRule>,
     rc: api::msgactions::RcMetadata,
     pinned: Vec<String>,
+    /// Saved, followed-threads and reminder pushes when `rc` was read
+    /// (TASK-0917: more since, it is read again).
+    rc_pushes: u64,
 }
 
 /// What an open needs besides the messages, kept on disk with the chat's
@@ -11234,18 +11237,13 @@ fn rc_pushes_now() -> u64 {
 /// timeline (this run's, else the one kept on disk) and what the open needs
 /// besides it.
 fn kept_open(
-    owner: &str,
     chat_id: &str,
     row_last: Option<&str>,
 ) -> Option<(Vec<api::messages::MessageView>, KeptOpen)> {
-    let in_run = server_timelines().lock().unwrap().get(chat_id).cloned();
-    let (timeline, from_disk) = match in_run {
-        Some(t) => (t, None),
-        None => {
-            let (t, open) = crate::timeline_cache::load_open(chat_id, owner)?;
-            (t, open)
-        }
-    };
+    // (This run's copy only: pushes keep it current. One on disk from an
+    // earlier run could miss an older message edited or deleted while OST
+    // was closed, which its row doesn't show; that open reads in full.)
+    let timeline = server_timelines().lock().unwrap().get(chat_id).cloned()?;
     let newest = timeline
         .iter()
         .rev()
@@ -11254,31 +11252,21 @@ fn kept_open(
     if !kept_is_current(chat_id, newest, row_last) {
         return None;
     }
-    let open = match from_disk {
-        Some(v) => serde_json::from_value::<KeptOpen>(v).ok()?,
-        None => {
-            // (This run's: its extras and older link, saved marks as fresh
-            // as the disk's copy says.)
-            let x = open_extras().lock().unwrap().get(chat_id).cloned()?;
-            let older = older_pages()
-                .lock()
-                .unwrap()
-                .get(chat_id)
-                .and_then(|(_, o)| o.clone());
-            let rc_pushes = crate::timeline_cache::load_open(chat_id, owner)
-                .and_then(|(_, o)| o)
-                .and_then(|v| v["rc_pushes"].as_u64())
-                .unwrap_or(u64::MAX);
-            KeptOpen {
-                cleared: x.cleared,
-                modality: x.modality,
-                rc: x.rc,
-                pinned: x.pinned,
-                older,
-                rc_pushes,
-                members: api::messages::kept_members(chat_id).unwrap_or_default(),
-            }
-        }
+    // (Its extras and older link, as this run's last full read left them.)
+    let x = open_extras().lock().unwrap().get(chat_id).cloned()?;
+    let older = older_pages()
+        .lock()
+        .unwrap()
+        .get(chat_id)
+        .and_then(|(_, o)| o.clone());
+    let open = KeptOpen {
+        cleared: x.cleared,
+        modality: x.modality,
+        rc: x.rc,
+        pinned: x.pinned,
+        older,
+        rc_pushes: x.rc_pushes,
+        members: api::messages::kept_members(chat_id).unwrap_or_default(),
     };
     Some((timeline, open))
 }
@@ -11374,9 +11362,8 @@ async fn load_messages(
     // An open whose kept copy is current reads only the read horizons (and
     // the saved marks if they may have changed), as Teams opens a chat from
     // its own store (TASK-0917).
-    let owner = client.self_mri().unwrap_or_default();
     let kept = (!page_only)
-        .then(|| kept_open(&owner, &chat_id, row_last.as_deref()))
+        .then(|| kept_open(&chat_id, row_last.as_deref()))
         .flatten();
     let from_kept = kept.is_some();
     let rc_asked = rc_pushes_now();
@@ -11412,6 +11399,7 @@ async fn load_messages(
                         seen: *seen,
                         rc: rc.clone(),
                         pinned: k.pinned.clone(),
+                        rc_pushes: rc_asked,
                     },
                 );
             }
@@ -11470,6 +11458,7 @@ async fn load_messages(
                             seen: *seen,
                             rc: rc.clone(),
                             pinned: pinned.clone(),
+                            rc_pushes: rc_asked,
                         },
                     );
                 }

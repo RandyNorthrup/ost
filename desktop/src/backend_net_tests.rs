@@ -1361,19 +1361,23 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     }
     assert!(kept_on_disk());
 
-    // The next start: current, so only the read horizons.
-    new_start();
+    // Again in this run (its own copy, kept current by pushes): only the
+    // read horizons.
     let json = load_messages(chat.into(), false, false, newest.clone())
         .await
         .unwrap()
         .0;
     assert_eq!((pages(), horizons(), reads()), (1, 2, after_full));
     assert!(json.contains("m1797800000101"), "{json}");
-    // Again in this run (its own copy): the same.
+    // The next start: the disk's copy could miss an older message edited
+    // or deleted while OST was closed, so it is read in full.
+    new_start();
+    let before = reads();
     load_messages(chat.into(), false, false, newest.clone())
         .await
         .unwrap();
-    assert_eq!((pages(), horizons(), reads()), (1, 3, after_full));
+    assert_eq!(pages(), 2);
+    assert!(full(before), "{:?}", reads());
 
     // A newer message while it wasn't open (the row's newest is another):
     // read in full.
@@ -1381,7 +1385,7 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     load_messages(chat.into(), false, false, Some("1797800000102".into()))
         .await
         .unwrap();
-    assert_eq!(pages(), 2);
+    assert_eq!(pages(), 3);
     assert!(full(before), "{:?}", reads());
     // A push named it: read in full, and current again after that read.
     note_chats_pushed(&[chat.to_string()]);
@@ -1389,24 +1393,24 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     load_messages(chat.into(), false, false, newest.clone())
         .await
         .unwrap();
-    assert_eq!(pages(), 3);
+    assert_eq!(pages(), 4);
     assert!(full(before), "{:?}", reads());
     let after_full = reads();
     load_messages(chat.into(), false, false, newest.clone())
         .await
         .unwrap();
-    assert_eq!((pages(), reads()), (3, after_full));
+    assert_eq!((pages(), reads()), (4, after_full));
     // Pushes lost: read in full until the chat list is read again.
     note_pushes_lost();
     load_messages(chat.into(), false, false, newest.clone())
         .await
         .unwrap();
-    assert_eq!(pages(), 4);
+    assert_eq!(pages(), 5);
     note_list_read(losses_now());
     load_messages(chat.into(), false, false, newest)
         .await
         .unwrap();
-    assert_eq!(pages(), 4);
+    assert_eq!(pages(), 5);
 
     *crate::timeline_cache::TEST_DIR.lock().unwrap() = None;
     let _ = std::fs::remove_dir_all(&dir);
