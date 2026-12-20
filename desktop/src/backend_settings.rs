@@ -190,8 +190,23 @@ impl cxx_qt::Constructor<()> for qobject::SettingsBackend {
         SettingsRust::default()
     }
 
-    fn initialize(self: Pin<&mut Self>, _: ()) {
+    fn initialize(mut self: Pin<&mut Self>, _: ()) {
+        // Your meeting-chat notification settings go to the chat list's
+        // mute as they load or change (TASK-0924).
+        self.as_mut()
+            .on_settings_json_changed(|s| hand_over_meeting_chat_settings(&s.settings_json().to_string()))
+            .release();
         SETTINGS_BACKEND.register(self);
+    }
+}
+
+/// Hand your chatSettings (from the settings JSON's
+/// props.userPersonalSettings) to the chat list's meeting-chat mute; the
+/// rows it mutes follow when they change. None loaded: Teams' defaults.
+fn hand_over_meeting_chat_settings(settings_json: &str) {
+    let all: serde_json::Value = serde_json::from_str(settings_json).unwrap_or_default();
+    if api::set_meeting_chat_settings(&all["props"]["userPersonalSettings"]["chatSettings"]) {
+        super::chat::meeting_chat_settings_changed();
     }
 }
 

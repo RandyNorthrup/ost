@@ -2016,3 +2016,29 @@ fn a_second_select_of_a_chat_opening_reads_nothing_more() {
     assert!(chat::select_loads("19:a@thread.v2", Some("19:b@thread.v2")));
     assert!(!chat::select_loads("", None));
 }
+
+/// TASK-0924: a meeting chat muted by your meeting-chat notification
+/// settings follows them when they change; one whose alerts say (no
+/// settingsMute) or that you muted from the menu (settingsMute null)
+/// doesn't.
+#[test]
+fn meeting_chats_muted_by_your_settings_follow_them() {
+    let mut rows = vec![
+        json!({"id": "19:meeting_a@thread.v2", "muted": false, "settingsMute": {"madeByYou": false, "rsvp": "Accepted"}}),
+        json!({"id": "19:meeting_b@thread.v2", "muted": true, "settingsMute": {"madeByYou": false, "rsvp": null}}),
+        json!({"id": "19:meeting_c@thread.v2", "muted": false, "settingsMute": {"madeByYou": true, "rsvp": "Accepted"}}),
+        json!({"id": "19:meeting_d@thread.v2", "muted": false, "settingsMute": null}),
+        json!({"id": "19:meeting_e@thread.v2", "muted": false}),
+    ];
+    // Accepted meetings' chats muted, unanswered ones not, yours never.
+    let rule = |mine: bool, rsvp: Option<&str>| !mine && rsvp == Some("Accepted");
+    assert!(remute_by_settings(&mut rows, rule));
+    let muted: Vec<bool> = rows.iter().map(|c| c["muted"].as_bool().unwrap()).collect();
+    assert_eq!(muted, [true, false, false, false, false]);
+    // The same settings again: nothing changes.
+    assert!(!remute_by_settings(&mut rows, rule));
+    // Back to Teams' defaults (api's rule, nothing handed over here).
+    assert!(remute_by_settings(&mut rows, api::meeting_chat_muted_by_default));
+    let muted: Vec<bool> = rows.iter().map(|c| c["muted"].as_bool().unwrap()).collect();
+    assert_eq!(muted, [false, true, false, false, false]);
+}

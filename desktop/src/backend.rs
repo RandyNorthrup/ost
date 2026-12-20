@@ -6761,6 +6761,30 @@ fn listed_chat_name(
         .map(str::to_string)
 }
 
+/// The chat rows whose mute is by your meeting-chat notification settings
+/// (their `settingsMute`: who made the meeting chat and your RSVP) muted
+/// again by `muted_by_default` (api::chat's
+/// meeting_chat_muted_by_default, as your settings now say); whether any
+/// changed. TASK-0924.
+fn remute_by_settings(
+    rows: &mut [serde_json::Value],
+    muted_by_default: impl Fn(bool, Option<&str>) -> bool,
+) -> bool {
+    let mut changed = false;
+    for c in rows.iter_mut() {
+        let m = &c["settingsMute"];
+        if !m.is_object() {
+            continue;
+        }
+        let muted = muted_by_default(m["madeByYou"].as_bool().unwrap_or(false), m["rsvp"].as_str());
+        if c["muted"].as_bool() != Some(muted) {
+            c["muted"] = json!(muted);
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// Whether you muted the chat (the chat list's `muted`).
 fn chat_muted(chats: &[serde_json::Value], id: &str) -> bool {
     chats
@@ -7616,6 +7640,13 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "previewSystem": c.last_message_system,
                 "liveCall": c.live_call,
                 "muted": c.muted,
+                // A meeting chat muted (or not) by your meeting-chat
+                // notification settings: its mute follows them
+                // (remute_by_settings, TASK-0924).
+                "settingsMute": c.settings_mute.as_ref().map(|m| json!({
+                    "madeByYou": m.made_by_you,
+                    "rsvp": m.rsvp,
+                })),
                 "messagingDisabled": c.messaging_disabled,
                 // No call control in a disabled or write-locked thread
                 // (TASK-0613).

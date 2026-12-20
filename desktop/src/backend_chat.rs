@@ -1298,6 +1298,17 @@ async fn my_tag_cards_cached(client: &TeamsClient) -> Vec<serde_json::Value> {
 pub(crate) fn chats_json() -> QString {
     CHAT.with(|o| o.chats_json().clone()).unwrap_or_default()
 }
+/// Your meeting-chat notification settings changed (TASK-0924): the
+/// meeting chats muted by them follow, with no list read.
+pub(crate) fn meeting_chat_settings_changed() {
+    CHAT.queue(|mut o| {
+        let changed =
+            remute_by_settings(&mut o.as_mut().rust_mut().chats, api::meeting_chat_muted_by_default);
+        if changed {
+            o.as_mut().publish_chats();
+        }
+    });
+}
 pub(crate) fn set_chats_json(v: QString) {
     CHAT.with(|o| o.show_chats(&v.to_string()));
 }
@@ -8408,6 +8419,8 @@ impl qobject::ChatBackend {
             .find(|c| c["id"].as_str() == Some(chat_id.as_str()))
         {
             c["muted"] = json!(muted);
+            // (Yours now, not your meeting-chat settings'.)
+            c["settingsMute"] = serde_json::Value::Null;
         }
         self.as_mut().publish_chats();
         let qt = self.qt_thread();
