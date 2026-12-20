@@ -70,6 +70,8 @@ Popup {
     /// meeting options" banner over the sections and a diamond after each
     /// such option's label; those options are disabled (`isDisabled`).
     readonly property bool freePlan: backend.personalAccount
+    /// A link from the dialog's notes and alerts, in the system browser.
+    function openLink(url) { backend.openExternal(url) }
     readonly property bool premiumBanner: freePlan && Object.keys(options).some(k => !!options[k].isPremium && !!options[k].isDisabled)
     onAboutToShow: changes = ({})
     function isPeople(o) { return !!o && (o.type === "PeopleSelection" || o.type === "PresenterSelection") }
@@ -463,7 +465,7 @@ Popup {
                                         font.family: root.th.font; font.pixelSize: 12
                                         lineHeight: 16; lineHeightMode: Text.FixedHeight
                                         color: root.th.text
-                                        onLinkActivated: url => backend.openExternal(url)
+                                        onLinkActivated: url => root.openLink(url)
                                         HoverHandler { cursorShape: noteText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                                     }
                                     Accessible.role: Accessible.AlertMessage
@@ -584,14 +586,15 @@ Popup {
                                             Rectangle { anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: root.th.checkedFill }
                                         }
                                         MouseArea {
+                                            id: sliderArea
                                             anchors.fill: parent
                                             cursorShape: Qt.PointingHandCursor
-                                            function setFrom(mx) {
+                                            function setFrom(mx: real) {
                                                 const f = Math.max(0, Math.min(1, (mx - 10) / slider.span))
                                                 root.change(field.modelData.name, Math.round(rangeRow.minV + f * (rangeRow.maxV - rangeRow.minV)))
                                             }
-                                            onPressed: m => setFrom(m.x)
-                                            onPositionChanged: m => { if (pressed) setFrom(m.x) }
+                                            onPressed: m => sliderArea.setFrom(m.x)
+                                            onPositionChanged: m => { if (sliderArea.pressed) sliderArea.setFrom(m.x) }
                                         }
                                         activeFocusOnTab: true
                                         Keys.onLeftPressed: root.change(field.modelData.name, Math.max(rangeRow.minV, rangeRow.cur - 1))
@@ -634,7 +637,7 @@ Popup {
                                         font.family: root.th.font; font.pixelSize: 12
                                         lineHeight: 16; lineHeightMode: Text.FixedHeight
                                         color: root.th.text
-                                        onLinkActivated: url => backend.openExternal(url)
+                                        onLinkActivated: url => root.openLink(url)
                                         HoverHandler { cursorShape: alertText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                                     }
                                     Accessible.role: Accessible.AlertMessage
