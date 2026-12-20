@@ -338,6 +338,8 @@ Item {
     onClearReplies: { for (const id of Object.keys(root.replyBoxes)) root.closeReply(id); replyStateForTest = "" }
     /// The harness: a post's reply box, opened.
     function openReplyForTest(id) { return root.openReply(id) }
+    /// The post card at row `i` (the list's delegate), for the QML tests.
+    function postSlotForTest(i) { return list.itemAtIndex(i) }
     function replyBoxForTest(id) { return root.replyBoxes[id] || null }
     /// The harness: a post's reply row as drawn, in the card's terms.
     function replyGeometryForTest(id) {
