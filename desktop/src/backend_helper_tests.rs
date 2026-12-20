@@ -2002,3 +2002,17 @@ fn pushed_suggested_replies_reach_a_chat_in_its_own_window() {
         "19:a@thread.v2"
     ));
 }
+
+/// TASK-0916: a chat selected again while its load is on its way doesn't
+/// start another (TASK-0849's ten opens read three chats twice that way).
+#[test]
+fn a_second_select_of_a_chat_opening_reads_nothing_more() {
+    assert!(chat::select_loads("19:a@thread.v2", None));
+    assert!(!chat::select_loads(
+        "19:a@thread.v2",
+        Some("19:a@thread.v2")
+    ));
+    // Another chat's load on its way: this one loads.
+    assert!(chat::select_loads("19:a@thread.v2", Some("19:b@thread.v2")));
+    assert!(!chat::select_loads("", None));
+}

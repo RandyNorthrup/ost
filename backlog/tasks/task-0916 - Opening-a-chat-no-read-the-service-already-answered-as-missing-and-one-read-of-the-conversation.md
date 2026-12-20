@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T15:41:00Z'
-updated_date: '2026-12-19T15:55:00Z'
+updated_date: '2026-12-20T16:06:00Z'
 labels:
   - performance
   - 0.6.1
@@ -41,4 +41,10 @@ TASK-0849's re-run (2026-12-19 13:20 UTC, OST Test 2 on testpc2, Teams 26334.170
 - The conversation read is shared (thread_read::conversation_view); the suggested replies read the msnp24Equivalent view now.
 - The 403: "OST meet now check 3" (19:64969f87…@thread.v2, a Meet now chat) answers 403 "You don't have access to this" to GET /v1/threads/{id}/consumptionhorizons. Teams 26334 read only its page in the same run, never its read horizons. Teams' request builder is thread_consumptionhorizons (eJ4) in precompiled-shared-worker-a4bc541cdf3e6f62.js; the rule that skips the chat isn't found yet. OST now shows no receipts there and asks again only after a push names the chat.
 - The repeated rounds: the re-run's 10th name ("OST TEST compose pane check") matched the 9th chat's row ("… check 2") in both clients, so the 9th was opened twice. OST's re-select read the chat again; Teams' read nothing. Three more second rounds came from a load asked for while the open's ran. start_messages_load_as now logs the caller at debug ("messages load asked again while one runs") for the re-measure.
+
+2026-12-19 17:00 UTC re-measure (testpc2, Teams 26334; OST main eb33cebca + #740 + #778 + TASK-0916 2210c088b, build id 6474b283…). The names held Teams' "Unread" heading, so both clients opened nine chats.
+- OST 62 requests, Teams 8 (6 read-horizon reads, 2 read writes).
+- OST's 62: 12 pages, 12 conversation reads (one per round, shared with the suggested replies), 12 threads, 11 read horizons (the 403 kept), 9 rcmetadata (3 of the 404s kept), 1 drafts (the 404 kept), 5 read writes.
+- The three extra rounds: "messages load asked again while one runs", each from select_chat (backend_chat.rs:6704), i.e. the chat selected a second time while its first load ran. The harness selected each chat once, so the second select came from the app's QML.
+- Now a select of a chat whose load is on its way starts no other load (select_loads).
 <!-- SECTION:NOTES:END -->
