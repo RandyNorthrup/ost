@@ -726,20 +726,27 @@ impl Text<'_> {
         // found in the same pass over the characters (timed: no slower than
         // main for plain ASCII text).
         let (mut odd, mut spaced) = (false, false);
-        let mut last = ['\0'; 4];
+        // (The five letters or separators before this one, marks left out:
+        // a candidate is a lone letter, a separator, a letter, the same
+        // separator and a letter, as "A.n.n"; "need a second" isn't one.)
+        let mut last = [' '; 5];
         for c in s.chars() {
             odd = invisible(c) || (c.is_whitespace() && c != ' ') || looks_like_another(c);
-            spaced = spaced
-                || (c.is_alphanumeric()
-                    && last[3] == last[1]
-                    && LETTER_SEPARATORS.contains(&last[1])
-                    && last[0].is_alphanumeric()
-                    && last[2].is_alphanumeric());
             // (An odd character is enough: the text is matched in full.)
             if odd {
                 break;
             }
-            last = [last[1], last[2], last[3], c];
+            if mark(c) {
+                continue;
+            }
+            spaced = spaced
+                || (c.is_alphanumeric()
+                    && !last[0].is_alphanumeric()
+                    && last[1].is_alphanumeric()
+                    && LETTER_SEPARATORS.contains(&last[2])
+                    && last[3].is_alphanumeric()
+                    && last[4] == last[2]);
+            last = [last[1], last[2], last[3], last[4], c];
         }
         let drawn_differently = odd
             || self.odd_names
