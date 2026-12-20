@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { previousTimeOf } from "../qml/activity_meeting.mjs";
+import { previousTimeOf, allDayDays, sameDays } from "../qml/activity_meeting.mjs";
 
 const link = ctx => "https://teams.microsoft.com/l/meeting/details?eventId=AAMk%3D&orderBy=1797790534603&context=" + encodeURIComponent(JSON.stringify(ctx));
 
@@ -45,4 +45,27 @@ test("only notification.data.oldTime counts, nothing else in the context", () =>
     }
     // Another query value holding the same JSON isn't read either.
     assert.equal(previousTimeOf("https://teams.microsoft.com/l/meeting/details?eventId=" + encodeURIComponent(JSON.stringify({ notification: { data: { oldTime: old } } }))), null);
+});
+
+test("an all-day range's days: its start's date to the day before its end", () => {
+    // Floating dates at UTC midnight: those dates, whatever the zone.
+    const one = allDayDays(Date.parse("2026-12-21T00:00:00Z"), Date.parse("2026-12-22T00:00:00Z"));
+    assert.equal(one.first.getTime(), new Date(2026, 11, 21).getTime());
+    assert.equal(one.last.getTime(), new Date(2026, 11, 21).getTime());
+    const two = allDayDays(Date.parse("2026-12-21T00:00:00Z"), Date.parse("2026-12-23T00:00:00Z"));
+    assert.equal(two.last.getTime(), new Date(2026, 11, 22).getTime());
+    // Local midnights (the page's own, end inclusive already the day
+    // after): their local dates.
+    const local = allDayDays(new Date(2026, 11, 21, 0, 0).getTime(), new Date(2026, 11, 22, 0, 0).getTime());
+    assert.equal(local.first.getTime(), new Date(2026, 11, 21).getTime());
+    // An end at or before the start: one day.
+    const odd = allDayDays(Date.parse("2026-12-21T00:00:00Z"), Date.parse("2026-12-21T00:00:00Z"));
+    assert.equal(odd.last.getTime(), odd.first.getTime());
+});
+
+test("two all-day ranges are the same days, or not", () => {
+    const a = allDayDays(Date.parse("2026-12-21T00:00:00Z"), Date.parse("2026-12-22T00:00:00Z"));
+    const b = { first: new Date(2026, 11, 21), last: new Date(2026, 11, 21) };
+    assert.ok(sameDays(a, b));
+    assert.ok(!sameDays(a, { first: new Date(2026, 11, 21), last: new Date(2026, 11, 22) }));
 });

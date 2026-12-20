@@ -28,3 +28,26 @@ export function previousTimeOf(link) {
     const start = Date.parse(old.startTime || ""), end = Date.parse(old.endTime || "");
     return isNaN(start) || isNaN(end) || end < start ? null : { start, end };
 }
+
+/// An all-day range's days: {first, last} as local midnights, the start's
+/// date and the day before its (exclusive) end's, each read as a floating
+/// date (a UTC midnight's date as it is, anything else in local time). So
+/// an all-day event's old time compares and shows as the page shows its
+/// days.
+export function allDayDays(start, end) {
+    const day = ms => {
+        const d = new Date(ms);
+        if (d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0)
+            return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+        return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    };
+    const first = day(start);
+    const after = day(end);
+    const last = new Date(after.getFullYear(), after.getMonth(), after.getDate() - 1);
+    return { first, last: last < first ? first : last };
+}
+
+/// Whether two all-day ranges ({first, last}) are the same days.
+export function sameDays(a, b) {
+    return a.first.getTime() === b.first.getTime() && a.last.getTime() === b.last.getTime();
+}

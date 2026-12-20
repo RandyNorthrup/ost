@@ -3735,6 +3735,7 @@ Window {
                 // the meeting apps first); the tab goes on the meeting's post.
                 onAddMeetingTab: (home, teamId) => window.openMeetingTabPicker(home, calendarSelf)
                 onOpenImageViewer: (l, i, m) => conversation.openImageViewer(l, i, m)
+                onOpenChatMessage: (thread, id, subject) => window.calendarChatMessage(thread, id, subject)
                 onUpdateMeetingTab: (t, home, team) => { tabConfig.meetingCalendar = calendarSelf; tabConfig.meetingTeamThread = team; tabConfig.startUpdate(t, home, "", false) }
                 events: calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []
                 teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
@@ -3808,6 +3809,14 @@ Window {
     /// The calendar's Chat (and, with `recap`, the card's Recap: the chat
     /// on its Recap tab once it's open).
     property bool pendingRecapTab: false
+    /// A meeting chat at a message, from the calendar (an invitation's
+    /// Shared item: Go to chat). (Older pages load until it's there.)
+    function calendarChatMessage(thread, id, subject) {
+        rail.current = "chat"; window.composing = false
+        const c = chatList.chats.find(c => c.id === thread)
+        chatBackend.selectChat(thread, c ? c.name : subject)
+        if (id) conversation.showFound(id, [], "")
+    }
     function calendarMeetingChat(url, subject, evs, recap) {
         const m = /meetup-join\/([^/?]+)/.exec(url)
         const ev = m ? null : (evs || []).find(e => e.join_url === url && e.chat_id)

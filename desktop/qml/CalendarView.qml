@@ -467,6 +467,8 @@ Item {
     signal updateMeetingTab(var tab, string home, string teamThread)
     /// A picture from the page's tabs (an invitation's Shared).
     signal openImageViewer(var images, int index, var message)
+    /// A chat at a message (an invitation's Shared item: Go to chat).
+    signal openChatMessage(string thread, string messageId, string subject)
     /// The channel meeting page's added tabs read again (after Settings).
     function reloadMeetingTabs() { if (pageOpen && form) form.loadAddedTabs() }
     signal searchPeople(string query)
@@ -5946,6 +5948,7 @@ Item {
                     onAddTabRequested: home => root.addMeetingTab(home, form.channel ? form.channel.teamId || "" : "")
                     onUpdateTabRequested: (t, home) => root.updateMeetingTab(t, home, form.teamThread)
                     onOpenImages: (list, i, m) => root.openImageViewer(list, i, m)
+                    onOpenChatAt: (thread, id) => root.openChatMessage(thread, id, form.event.subject || qsTr("Meeting"))
                     onAvailabilityWanted: mails => {
                         const s = form.startAt, e = form.endAt
                         root.calendarAction("availability", JSON.stringify({ people: mails.map(m => [m, m]), start: root.isoLocal(s), end: root.isoLocal(e) }))

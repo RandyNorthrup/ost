@@ -11,6 +11,7 @@ import "html_attr.mjs" as HtmlAttr
 import "command_bar.mjs" as CommandBar
 import "rsvp_day.mjs" as RsvpDay
 import "meeting_join.mjs" as MeetingJoin
+import "activity_meeting.mjs" as ActivityMeeting
 
 // Teams' own scheduling form ("calv2": New meeting, a channel meeting, the
 // organizer's meeting details) and the attendee's event page, measured in
@@ -72,6 +73,8 @@ Item {
     /// A picture opened from a tab (an invitation's Shared): the image
     /// viewer, as a chat's Shared tab opens it.
     signal openImages(var list, int index, var message)
+    /// The meeting's chat at a message (an invitation's Shared: Go to chat).
+    signal openChatAt(string thread, string messageId)
     signal copyLink()
     /// A command of Outlook's event form the calendar carries out for the
     /// event (CalendarView.tileAct's: "owa:Forward", "owa:Duplicate",
@@ -144,8 +147,22 @@ Item {
     property var previousTime: null
     /// Teams' time-change banner (cal34): the new time, then the old one
     /// struck through, while they differ.
+    /// (An all-day event's by its days: the page's first and last, the
+    /// old range's floating dates, its end exclusive.)
     readonly property bool timeChanged: teamsPage && readOnly && !!previousTime && !isNaN(previousTime.start) && !isNaN(previousTime.end)
-        && (previousTime.start !== startAt.getTime() || previousTime.end !== endAt.getTime())
+        && (allDay ? !ActivityMeeting.sameDays(previousDays, currentDays)
+                   : previousTime.start !== startAt.getTime() || previousTime.end !== endAt.getTime())
+    readonly property var currentDays: ({ first: new Date(startAt.getFullYear(), startAt.getMonth(), startAt.getDate()),
+                                          last: new Date(endAt.getFullYear(), endAt.getMonth(), endAt.getDate()) })
+    readonly property var previousDays: previousTime ? ActivityMeeting.allDayDays(previousTime.start, previousTime.end) : null
+    /// An all-day range as the banner words it: "Friday, December 18, 2026"
+    /// (" - " and its last day when there are more).
+    function dayRange(first, last) {
+        const day = d => theme.fmtDate(d, "dddd, MMMM d, yyyy")
+        return first.toDateString() === last.toDateString() ? day(first) : day(first) + " - " + day(last)
+    }
+    function bannerNew() { return allDay ? dayRange(currentDays.first, currentDays.last) : rangeText(startAt.getTime(), endAt.getTime()) }
+    function bannerOld() { return allDay ? dayRange(previousDays.first, previousDays.last) : rangeText(previousTime.start, previousTime.end) }
     /// A time range as the banner words it: "Friday, December 18, 2026
     /// 9:30 PM - 10:00 PM" (the end's day too when it's another).
     function rangeText(s, e) {
@@ -2193,13 +2210,13 @@ Item {
                             Text {
                                 width: Math.min(implicitWidth, timeTexts.width); wrapMode: Text.Wrap
                                 textFormat: Text.PlainText
-                                text: root.timeChanged ? root.rangeText(root.startAt.getTime(), root.endAt.getTime()) : ""
+                                text: root.timeChanged ? root.bannerNew() : ""
                                 font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Medium; lineHeight: 19; lineHeightMode: Text.FixedHeight; color: timeBanner.ink
                             }
                             Text {
                                 width: Math.min(implicitWidth, timeTexts.width); wrapMode: Text.Wrap
                                 textFormat: Text.PlainText
-                                text: root.timeChanged ? root.rangeText(root.previousTime.start, root.previousTime.end) : ""
+                                text: root.timeChanged ? root.bannerOld() : ""
                                 font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Medium; font.strikeout: true; lineHeight: 19; lineHeightMode: Text.FixedHeight; color: timeBanner.ink
                                 Accessible.name: qsTr("Previously %1").arg(text)
                             }
@@ -3494,7 +3511,7 @@ Item {
                 chatId: root.meetingThread
                 canUpload: false
                 shown: true
-                onGoToMessage: root.openChat()
+                onGoToMessage: id => root.openChatAt(root.meetingThread, id)
                 onOpenImages: (list, i, m) => root.openImages(list, i, m)
             }
         }
