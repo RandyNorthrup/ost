@@ -1013,6 +1013,26 @@ fn close_spaced_letters(text: &[char], owner: &[(usize, usize)]) -> Closed {
 
 /// Whether `s` has letters spaced out (close_spaced_letters closes some up).
 fn spaced_letters(s: &str) -> bool {
+    // (ASCII with no single letter, separator, single letter, the same
+    // separator and a letter anywhere has none: no allocation; timed.)
+    if s.is_ascii() {
+        let b = s.as_bytes();
+        let seps: Vec<u8> = LETTER_SEPARATORS
+            .iter()
+            .filter(|c| c.is_ascii())
+            .map(|c| *c as u8)
+            .collect();
+        let found = b.windows(5).any(|w| {
+            w[0].is_ascii_alphanumeric()
+                && seps.contains(&w[1])
+                && w[2].is_ascii_alphanumeric()
+                && w[3] == w[1]
+                && w[4].is_ascii_alphanumeric()
+        });
+        if !found {
+            return false;
+        }
+    }
     let text: Vec<char> = s.chars().collect();
     let owner: Vec<(usize, usize)> = (0..text.len()).map(|k| (k, k + 1)).collect();
     close_spaced_letters(&text, &owner).text.len() != text.len()
@@ -1239,31 +1259,66 @@ fn across_html(
     // letter looks in lower case (looks), once as it looks as written
     // (looks_cased: a Greek capital "Ν" is an "N", its lower case "ν" a
     // "v"; Codex), TASK-0903.
+    // Each character's two readings, read once (text repeats its letters;
+    // timed: TASK-0903): as it looks in lower case (looks) and as written
+    // (looks_cased).
+    let ascii = shown.iter().all(|(c, _, _)| c.is_ascii());
+    let mut memo: HashMap<char, (String, String)> = HashMap::new();
+    let readings: Vec<(String, String)> = shown
+        .iter()
+        .map(|(c, _, _)| {
+            memo.entry(*c)
+                .or_insert_with(|| {
+                    let s = c.to_string();
+                    if ascii {
+                        let l = s.to_ascii_lowercase();
+                        (l.clone(), l)
+                    } else {
+                        (looks(&s), looks_cased(&s))
+                    }
+                })
+                .clone()
+        })
+        .collect();
+    // Whether some character reads differently in length the two ways, or
+    // some piece is a letter with marks (read whole): then the text is also
+    // read the second way as a whole.
+    let uneven = !ascii
+        && (readings
+            .iter()
+            .any(|(a, b)| a.chars().count() != b.chars().count())
+            || pieces.iter().any(|(a, z)| z - a > 1));
     // Each character also keeps the other reading where it differs and is
     // as long (`alt`): a name with one look-alike of each kind ("Νick Іvan")
     // matches letter by letter (Codex).
-    let folded_by = |f: fn(&str) -> String, g: fn(&str) -> String| {
+    let folded_by = |cased: bool| {
+        let f: fn(&str) -> String = if cased { looks_cased } else { looks };
         let mut text: Vec<char> = Vec::new();
         let mut owner: Vec<(usize, usize)> = Vec::new();
         let mut alt: Vec<Option<char>> = Vec::new();
         for &(a, z) in &pieces {
-            let each: Vec<String> = shown[a..z].iter().map(|s| f(&s.0.to_string())).collect();
-            let other: Vec<String> = shown[a..z].iter().map(|s| g(&s.0.to_string())).collect();
-            let whole = f(&shown[a..z].iter().map(|s| s.0).collect::<String>());
-            if each.concat() == whole {
-                for (k, folded) in each.iter().enumerate() {
-                    let mine: Vec<char> = folded.chars().collect();
-                    let theirs: Vec<char> = other[k].chars().collect();
+            let pick = |k: usize| {
+                let (l, c) = &readings[k];
+                if cased { (c, l) } else { (l, c) }
+            };
+            let whole =
+                (z - a > 1).then(|| f(&shown[a..z].iter().map(|s| s.0).collect::<String>()));
+            let each_concat: String = (a..z).map(|k| pick(k).0.as_str()).collect();
+            if whole.as_ref().is_none_or(|w| *w == each_concat) {
+                for k in a..z {
+                    let (mine, theirs) = pick(k);
+                    let mine: Vec<char> = mine.chars().collect();
+                    let theirs: Vec<char> = theirs.chars().collect();
                     for (n, l) in mine.iter().enumerate() {
                         text.push(*l);
-                        owner.push((a + k, a + k + 1));
+                        owner.push((k, k + 1));
                         alt.push(
                             (theirs.len() == mine.len() && theirs[n] != *l).then(|| theirs[n]),
                         );
                     }
                 }
             } else {
-                for l in whole.chars() {
+                for l in whole.unwrap_or_default().chars() {
                     text.push(l);
                     owner.push((a, z));
                     alt.push(None);
@@ -1279,11 +1334,10 @@ fn across_html(
     };
     // (Text all in ASCII reads the same both ways: one folding, which a name
     // is looked for in by both its readings.)
-    let ascii = shown.iter().all(|(c, _, _)| c.is_ascii());
-    let foldings = if ascii {
-        vec![folded_by(looks, looks)]
+    let foldings = if uneven {
+        vec![folded_by(false), folded_by(true)]
     } else {
-        vec![folded_by(looks, looks_cased), folded_by(looks_cased, looks)]
+        vec![folded_by(false)]
     };
     // A word's edge: not in an address or a file name ("_", "@", "/" and
     // "\\" join, and so does a "." with more of the word beyond it), as the
@@ -1309,7 +1363,7 @@ fn across_html(
             // (ASCII text has the one folding: the name is looked for in it
             // by both its readings.)
             let mut readings = vec![f(word)];
-            if ascii {
+            if foldings.len() == 1 {
                 let cased = looks_cased(word);
                 if cased != readings[0] {
                     readings.push(cased);
