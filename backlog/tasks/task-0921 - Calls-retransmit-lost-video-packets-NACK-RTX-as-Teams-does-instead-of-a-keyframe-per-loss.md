@@ -3,10 +3,11 @@ id: TASK-0921
 title: >-
   Calls: retransmit lost video packets (NACK + RTX) as Teams does, instead of a
   keyframe per loss
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-20T17:06:00Z'
-updated_date: '2026-12-20T17:17:00Z'
+updated_date: '2026-12-20T17:21:00Z'
 labels:
   - calls
   - video
@@ -38,3 +39,12 @@ WebRTC answers both: a pacer spreads each frame's packets at a multiple of the t
 - [ ] #7 Size or rate: on the same link with RTX and pacing off, 960x540 at 15 fps against 640x360 at 30 fps, two legs each (a test-harness override of the camera's send size and rate), shows which one drives the loss
 - [ ] #8 #652 merges after: #652 with this task against today's main on the same testpc2 link, two legs each, gets keyframe requests at or below main's with inbound loss in the same range
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Pacing first, its own PR on main: a packet pacer (packet_pacer.rs) in forward_video, at 2.5x the line's target bitrate (RtpLine carries the target the sender sets), 5 ms burst, nothing waiting over 250 ms, probes only when nothing is queued; OST_VIDEO_PACING=0 turns it off. Tests: unit tests with explicit instants, and forward_video spreading a keyframe-sized frame (red drill: unpaced, it bursts).
+2. NACK + RTX second, a PR on top: generic NACK parsing, a 1 s send history per line with a quarter-of-the-rate budget, RTX packets (OSN first) through the pacer ahead of media, SDP offers and answers with rtx/apt, generic nack, the RTX SSRC in the range and FID group; OST_VIDEO_RTX=0 turns it off.
+3. Test-harness override of the camera's send size and rate for the size-or-rate A/B.
+4. Live on testpc2 Wi-Fi (slot from the coordinator): red drill with both off, the A/B, then #652 with this against main.
+<!-- SECTION:PLAN:END -->
