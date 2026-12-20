@@ -1140,6 +1140,10 @@ impl qobject::Backend {
                     Ok(ev) => ev,
                     Err(RecvError::Lagged(n)) => {
                         tracing::warn!("missed {n} push events; reloading");
+                        // A missed call push can't leave the other-device
+                        // banner stale (TASK-0910).
+                        tracing::info!("calls on other devices read again: pushes were missed");
+                        CALL.queue(|mut call| call.as_mut().other_device_calls_changed());
                         // (What answered 404 may exist now: a missed push
                         // can't say so; TASK-0916.)
                         teams_cli::api::missing::forget_all();
@@ -1154,6 +1158,11 @@ impl qobject::Backend {
                 if ev.kind == EventKind::Connected {
                     // Teams replays its offline queue when Trouter connects.
                     outbox().replay();
+                    // Connected again: a call push may have come while away,
+                    // so the other-device banner reads the call store again
+                    // (TASK-0910: no timer reads it any more).
+                    tracing::info!("calls on other devices read again: the push channel connected");
+                    CALL.queue(|mut call| call.as_mut().other_device_calls_changed());
                     continue;
                 }
                 // Pushes lost while away (TASK-0707): each flow read again
@@ -1162,6 +1171,10 @@ impl qobject::Backend {
                     // (Nor can a lost one: what was kept as missing is asked
                     // for again; TASK-0916.)
                     teams_cli::api::missing::forget_all();
+                    // A call push may be among the lost ones: the other-device
+                    // banner reads the call store again (TASK-0910).
+                    tracing::info!("calls on other devices read again: pushes may have been lost");
+                    CALL.queue(|mut call| call.as_mut().other_device_calls_changed());
                     let tags: Vec<String> = serde_json::from_str::<serde_json::Value>(&ev.json)
                         .ok()
                         .and_then(|v| v["tags"].as_array().cloned())
