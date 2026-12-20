@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-19T10:01:00Z'
-updated_date: '2026-12-19T10:39:00Z'
+updated_date: '2026-12-20T20:12:00Z'
 labels:
   - performance
   - 0.6.1
@@ -46,4 +46,13 @@ TASK-0849's AC run (2026-12-19 09:25 UTC, OST Test 2 on testpc2, main 827168e43 
 
 <!-- SECTION:NOTES:BEGIN -->
 Also at start (the same run): the list's first read cost three requests. CSA's /api/v1/teams/users/ME/conversations?view=mychats and the aggregator's /api/v2/users/ME/conversations?view=mychats were each followed by the next leg within 150 ms (list_chats_data falls through on an error; teams_cli::api::chat wasn't logged at debug, so the statuses aren't in the log), and the chat service's answered. Find out why the first two fail for OST Test 2, and ask only the leg that answers (or Teams' CSA delta, teams/users/me/updates, with TASK-0902).
+
+Experiment, 2026-12-20 20:10 UTC (linuxlt, ost-test1 through its perf profile; probe examples/list_slices.rs; shapes only):
+- The list: 487 chats over several slices. The first slice's _metadata holds backwardLink, forwardLink, syncState and totalCount.
+- Six "OST TEST" group chats were only in older slices (slices 2 to 8). Four of them are chats ost-test1 has left, which stay in its list.
+- A message from ost-test2 in an old chat (slice 8): the chat was in the first slice right after, its version moved on (1795754454885 to 1797797441922), and the syncState delta held it. The delta, taken from a snapshot 8 s before the change, returned 46 chats.
+- A hide by ost-test1 of an old chat (slice 3): the same, first slice and delta, version moved on (1795790014716 to 1797797460508). There is no lastMessage in the hidden chat's row, and no properties.hidden either.
+- A rename and a member change were not made: the remaining old "OST TEST" chats are ones ost-test1 left (403 AclCheckFailed). A second pass found no old one it is still in.
+- Every change was put back and read back: the message deleted, the hide undone (x908/restore.log).
+- So far: what changes a chat (for the reader too: a hide) gives it a new version and brings it into the first slice. Kept older slices brought up to date from the first slice (refresh_older) hold both kinds seen. The syncState delta can confirm it in one request.
 <!-- SECTION:NOTES:END -->
