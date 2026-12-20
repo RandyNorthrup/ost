@@ -2469,6 +2469,31 @@ async fn older_slices_are_kept_for_the_next_start_of_the_same_account() {
     list_chats_data(&client, 30).await.unwrap();
     assert_eq!(older_reads(), 4);
 
+    // A sign-in that ended (its refresh token refused, nothing deleted in
+    // this run) and began again after the kept files went: this run's
+    // aren't used, they're read again (Codex on #814).
+    crate::auth::oauth::sign_out_on_this_thread();
+    std::fs::remove_file(&kept).unwrap();
+    let client = server.sign_in();
+    let chats = list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(named(&chats, OLD), ["Old chat"]);
+    assert_eq!(older_reads(), 5);
+    assert!(kept.exists());
+
+    // A sign-out while a read is under way: what it reads makes its list,
+    // but nothing is kept, on disk or in this run (Codex on #814).
+    crate::auth::oauth::sign_out_on_this_thread();
+    crate::api::forget_kept_names();
+    let chats = list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(named(&chats, OLD), ["Old chat"]);
+    assert_eq!(older_reads(), 6);
+    assert!(!kept.exists());
+    // (Nor would a list in the new sign-in find them.)
+    let client = server.sign_in();
+    list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(older_reads(), 7);
+    assert!(kept.exists());
+
     super::forget_older_in_run();
     KEPT_NAMES_DIR.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(&dir);

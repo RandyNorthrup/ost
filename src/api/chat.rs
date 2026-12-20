@@ -3094,6 +3094,12 @@ struct Older {
     pages: usize,
     /// Whether every slice was read (the slices' cap not reached).
     whole: bool,
+    /// The sign-in session they were read or loaded in (not kept on disk):
+    /// a sign-in that ended, even without a sign-out, and began again
+    /// takes them from disk again, where the kept-aside rule applies (Codex
+    /// on #814).
+    #[serde(skip)]
+    session: u64,
 }
 
 impl Older {
@@ -3208,19 +3214,24 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     // experiment: a chat that changed while OST was closed, even one only
     // its reader changed (a hide), is in the first page with a new version.
     // Read again after KEPT_OLDER_FOR, which also drops chats gone since.)
+    // (Only this sign-in's: they're taken, kept and saved through the
+    // session the client was made in, so a sign-out meanwhile leaves none
+    // behind, in this run or on disk, and a sign-in that ended (its refresh
+    // token refused) and began again doesn't use this run's: Codex on #814.)
     let me = client.self_mri().unwrap_or_default();
-    let kept_whole = {
+    let session = client.session();
+    let mine = |o: &Older| o.session == session && o.mri.eq_ignore_ascii_case(&me);
+    let mut kept_whole = None;
+    crate::auth::save_in_session(session, || {
         let mut kept = OLDER.lock().unwrap_or_else(|e| e.into_inner());
-        if kept
-            .as_ref()
-            .is_none_or(|o| !o.mri.eq_ignore_ascii_case(&me))
-        {
-            *kept = load_kept_older(&me);
+        if !kept.as_ref().is_some_and(mine) {
+            *kept = load_kept_older(&me).map(|o| Older { session, ..o });
         }
-        kept.as_ref()
-            .filter(|o| o.mri.eq_ignore_ascii_case(&me) && o.age() < KEPT_OLDER_FOR)
-            .map(|o| o.whole)
-    };
+        kept_whole = kept
+            .as_ref()
+            .filter(|o| o.age() < KEPT_OLDER_FOR)
+            .map(|o| o.whole);
+    });
     let fresh = kept_whole.is_some();
     // A slice that failed isn't kept: this list shows what was read, and
     // the next load reads them all again.
@@ -3228,6 +3239,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     // (Whether every slice was read: what the list leaves out is known not
     // to exist only then; TASK-0893's bot chats, Codex on #764.)
     let mut whole_list = kept_whole.unwrap_or(true);
+    let mut unkept = None;
     if !fresh {
         let mut back = raw
             .pointer("/_metadata/backwardLink")
@@ -3267,48 +3279,68 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .to_string();
         }
         whole_list = !failed && back.is_empty();
-        *OLDER.lock().unwrap_or_else(|e| e.into_inner()) = Some(Older {
+        let mut read = Some(Older {
             mri: me.clone(),
             read_at: unix_now(),
             conversations: older,
             pages,
             whole: whole_list,
+            session,
         });
+        // (Not kept when a slice failed, nor once this sign-in ended: then
+        // they make this list only.)
+        if !failed {
+            crate::auth::save_in_session(session, || {
+                *OLDER.lock().unwrap_or_else(|e| e.into_inner()) = read.take();
+            });
+        }
+        unkept = read;
     }
-    let (extra, pages) = {
-        let mut kept = OLDER.lock().unwrap_or_else(|e| e.into_inner());
-        let first: &[serde_json::Value] = raw
-            .get("conversations")
-            .and_then(|c| c.as_array())
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        match kept.as_mut() {
-            Some(o) => {
-                let changed = refresh_older(&mut o.conversations, first);
-                // (Kept on disk when read, and when a first page changed
-                // one; not a slice that failed.)
-                if (changed || !fresh) && !failed {
-                    save_kept_older(o);
-                }
-                let (older, pages) = (&o.conversations, &o.pages);
-                let mut seen: std::collections::HashSet<&str> = first
-                    .iter()
-                    .filter_map(|c| c.get("id").and_then(|i| i.as_str()))
-                    .collect();
-                let extra: Vec<serde_json::Value> = older
-                    .iter()
-                    .filter(|c| {
-                        c.get("id")
-                            .and_then(|i| i.as_str())
-                            .is_some_and(|i| seen.insert(i))
-                    })
-                    .cloned()
-                    .collect();
-                (extra, *pages)
+    let first: &[serde_json::Value] = raw
+        .get("conversations")
+        .and_then(|c| c.as_array())
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    // Each kept chat brought up to date from the first page; the ones it
+    // doesn't hold copied into the list.
+    let with = |o: &mut Older| {
+        let changed = refresh_older(&mut o.conversations, first);
+        let mut seen: std::collections::HashSet<&str> = first
+            .iter()
+            .filter_map(|c| c.get("id").and_then(|i| i.as_str()))
+            .collect();
+        let extra: Vec<serde_json::Value> = o
+            .conversations
+            .iter()
+            .filter(|c| {
+                c.get("id")
+                    .and_then(|i| i.as_str())
+                    .is_some_and(|i| seen.insert(i))
+            })
+            .cloned()
+            .collect();
+        (changed, extra, o.pages)
+    };
+    let (changed, extra, pages) = match unkept.as_mut() {
+        Some(o) => with(o),
+        None => {
+            let mut kept = OLDER.lock().unwrap_or_else(|e| e.into_inner());
+            match kept.as_mut().filter(|o| mine(o)) {
+                Some(o) => with(o),
+                None => (false, Vec::new(), 0),
             }
-            None => (Vec::new(), 0),
         }
     };
+    // (Kept on disk when read, and when a first page changed one; not a
+    // slice that failed; only while this sign-in holds.)
+    if unkept.is_none() && (changed || !fresh) {
+        crate::auth::save_in_session(session, || {
+            let kept = OLDER.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(o) = kept.as_ref().filter(|o| mine(o)) {
+                save_kept_older(o);
+            }
+        });
+    }
     if failed {
         *OLDER.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
