@@ -95,3 +95,34 @@ export function applied(current, o) {
 export function quickImages(tenantShown, catalog, showCatalog, n) {
     return (tenantShown || []).concat(showCatalog ? (catalog || []) : []).slice(0, n);
 }
+
+// Where Teams offers backgrounds and effects at all, by the policy (Teams
+// 26334.1703.5459.7547, read from its code 2026-12-21; TASK-0721). Teams
+// counts your organization's images for these only while it reads them
+// (ECS enableMandatoryTenantBackground). `o`: {policy, mandatoryTenant,
+// tenantCount, videoBackground (ECS enableVideoBackground), extensibility
+// (Teams' video effects apps: OST's Custom Filters), policySet (the policy
+// came from ECS), greenScreenPref (ECS enableGreenScreenVideoEffect-
+// Preference), userUpload (ECS enableVideoBackgroundUserUpload)}.
+function orgImages(o) { return !!o.mandatoryTenant && (o.tenantCount || 0) > 0; }
+
+/// The quick pickers' Backgrounds part (pre-join and Camera ▾): not under
+/// No filters, unless the organization has images (Teams'
+/// shouldShowBackgroundsPart).
+export function backgroundsPart(o) { return o.policy !== NO_FILTERS || orgImages(o); }
+
+/// Video effects are offered in a call: the call bar's and More's "Video
+/// effects and settings", the pane's title and its Video effects tab.
+/// Otherwise they're "Video settings" (with avatars "Video settings and
+/// avatar") and the pane opens on Settings (Teams' oU and the pane's tabs).
+export function effectsOn(o) { return (!!o.videoBackground && o.policy !== NO_FILTERS) || orgImages(o) || !!o.extensibility; }
+
+/// Green screen (its Settings row, the pane's "Green screen settings"):
+/// only with a policy that allows virtual backgrounds, neither No filters
+/// nor Blur only (Teams' useShouldShowGreenScreenSetting; no policy, none).
+export function greenScreen(o) { return !!o.policySet && o.policy !== NO_FILTERS && o.policy !== BLUR_ONLY && !!o.greenScreenPref; }
+
+/// Add new: in the pane only (not the quick pickers), under All filters
+/// (or no policy) with ECS allowing your uploads (Teams'
+/// _getBackgroundsOperationItemsMetaDataBasedOnPolicy).
+export function addNew(o) { return !o.quickPicker && (!o.policy || o.policy === ALL_FILTERS) && !!o.userUpload; }

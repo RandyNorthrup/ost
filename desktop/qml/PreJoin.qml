@@ -1506,7 +1506,10 @@ Window {
                 visible: win.effectsOpen
                 x: 1; y: cameraPanel.barY + 44; width: parent.width - 2
                 readonly property real tabsH: win.avatarsOffered ? 46 : 0
-                height: tabsH + (win.pickerTab === "avatars" ? avatarsPart.height : win.cameraOn && videoEffects.quickFilters.length > 0 ? 194 : 114)
+                // (Backgrounds 71.2 and Filters 80 within; under No filters
+                // the Backgrounds part is left out, TASK-0721.)
+                height: tabsH + (win.pickerTab === "avatars" ? avatarsPart.height
+                    : !win.cameraOn ? 114 : 114 - (videoEffects.backgroundsPart ? 0 : 71.2) + (videoEffects.quickFilters.length > 0 ? 80 : 0))
                 color: theme.inputFilledDark; border.color: theme.transparentStroke
                 radius: 3
                 Rectangle { width: parent.width; height: 4; color: parent.color }
@@ -1593,13 +1596,17 @@ Window {
                 Column {
                     visible: win.cameraOn && win.pickerTab === "effects"
                     y: picker.tabsH + 12; width: parent.width
+                    // Teams leaves the Backgrounds part out under No filters
+                    // unless the organization has images (TASK-0721).
                     Text {
+                        visible: videoEffects.backgroundsPart
                         x: 12; height: 18; verticalAlignment: Text.AlignVCenter
                         text: qsTr("Backgrounds")
                         font.family: theme.font; font.pixelSize: 12
                         color: theme.text
                     }
                     Row {
+                        visible: videoEffects.backgroundsPart
                         x: 9; height: 53.2
                         Cell {
                             visible: videoEffects.showNone

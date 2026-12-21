@@ -3911,6 +3911,8 @@ Rectangle {
                 visible: root.page === "devices" && !root.subPage
                 icon: "video-20"; title: qsTr("Video settings")
                 readonly property bool showing: visible && root.visible
+                /// Green Screen is on and the policy offers it (TASK-0721).
+                readonly property bool greenScreen: videoEffects.greenScreen && videoEffects.greenScreenShown
                 property bool previewing: false
                 property bool picking: false
                 property var cameras: []
@@ -3994,7 +3996,7 @@ Rectangle {
                 // Green Screen's detected backdrop until you pick one.
                 Timer {
                     interval: 500; repeat: true
-                    running: videoCard.showing && videoEffects.greenScreen && videoEffects.greenScreenColor === ""
+                    running: videoCard.showing && videoCard.greenScreen && videoEffects.greenScreenColor === ""
                     onTriggered: { const c = backend.greenScreenDetected(); if (c) videoEffects.detectedColor = c }
                 }
                 Item {
@@ -4041,12 +4043,12 @@ Rectangle {
                             color: Qt.rgba(0, 0, 0, 0.5)
                             Text {
                                 anchors.centerIn: parent
-                                text: videoEffects.greenScreen ? qsTr("What is your background color?") : qsTr("Preview")
+                                text: videoCard.greenScreen ? qsTr("What is your background color?") : qsTr("Preview")
                                 font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
                                 color: theme.onFill(hcFill7, "white")
                             }
                             Rectangle {
-                                visible: videoEffects.greenScreen
+                                visible: videoCard.greenScreen
                                 x: parent.width - 23; y: 1; width: 22; height: 22; radius: 5
                                 color: "transparent"; border.color: "white"; border.width: 2
                                 Rectangle {
@@ -4140,8 +4142,12 @@ Rectangle {
                     color: theme.textSecondary
                 }
                 SettingsParts.Gap { visible: !autoCamRow.on; size: 30.1 }
+                // Only where the policy allows virtual backgrounds (neither
+                // No filters nor Blur only, Teams' useShouldShowGreenScreen-
+                // Setting; TASK-0721).
                 SettingsParts.SwitchRow {
                     id: greenScreenRow
+                    visible: videoEffects.greenScreenShown
                     label: qsTr("Green Screen")
                     sublabel: qsTr("Turn on Green screen for a better look when you're using a virtual background.")
                     on: videoEffects.greenScreen

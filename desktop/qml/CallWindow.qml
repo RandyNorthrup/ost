@@ -2574,13 +2574,20 @@ Window {
     // follows the recorder's state.
     readonly property bool transcribing: recordingState === "Transcribing" || recordingState === "RecordingAndTranscribing"
     readonly property bool recording: recordingState === "Recording" || recordingState === "RecordingAndTranscribing"
+    /// The video effects button's name, as Teams 26334's call bar names it
+    /// (TASK-0721): "Video settings" (with avatars "Video settings and
+    /// avatar") when the policy leaves no video effects.
+    function effectsLabel() {
+        return videoEffects.effectsOn ? qsTr("Video effects and settings")
+            : avatarsOffered ? qsTr("Video settings and avatar") : qsTr("Video settings")
+    }
     function moreLabel(n) {
         if (n === "MeetingInfoButton") return { label: qsTr("Meeting info"), icon: "info-20" }
         // Teams' PstnButton ("Call me", the Call glyph).
         if (n === "PstnButton") return { label: qsTr("Call me"), icon: "call-20", enabled: live }
         // Teams' FacilitatorButton: its glyph in brand while Facilitator is on.
         if (n === "FacilitatorButton") return { label: qsTr("Facilitator"), icon: "ai-facilitator", iconColor: aiFacilitator ? theme.brand : undefined }
-        if (n === "CameraEffectsButton") return { label: qsTr("Video effects and settings"), icon: "video-background-effect-20" }
+        if (n === "CameraEffectsButton") return { label: effectsLabel(), icon: "video-background-effect-20" }
         if (n === "AudioSettingsButton") return { label: qsTr("Audio settings"), icon: "speaker-settings-20" }
         // A town hall attendee's More (Teams' DeviceSettingsButton).
         if (n === "DeviceSettingsButton") return { label: qsTr("Device settings"), icon: "speaker-settings-20" }
@@ -7292,7 +7299,7 @@ Window {
         if (n === "ChatBubblesButton") return chatBubblesSuppressed ? { label: qsTr("Show chat bubbles"), icon: "nmc-bubbles" }
                                                                    : { label: qsTr("Don't show chat bubbles"), icon: "nmc-bubbles-off" }
         if (n === "ToggleHideMyselfButton") return hideMe ? { label: qsTr("Unhide me"), icon: "nmc-show-me" } : { label: qsTr("Hide me"), icon: "nmc-hide-me" }
-        if (n === "CameraEffectsButton") return { label: qsTr("Video effects and settings"), icon: "nmc-effects", checked: side === "video" }
+        if (n === "CameraEffectsButton") return { label: effectsLabel(), icon: "nmc-effects", checked: side === "video" }
         if (n === "AudioSettingsButton") return { label: qsTr("Audio settings"), icon: "nmc-audio", checked: side === "audio" }
         if (n === "ByodMeetingRoomModeButton") return { label: qsTr("Optimize for room"), icon: "nmc-room", checked: roomMode }
         if (n === "ReportMeetingButton") return { label: qsTr("Report a concern"), icon: "nmc-report" }

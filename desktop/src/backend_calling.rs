@@ -422,8 +422,13 @@ pub mod qobject {
         fn video_tenant_backgrounds(self: Pin<&mut CallBackend>) -> QString;
         /// What Teams' effects pane reads from ECS Calling for the
         /// backgrounds: {policy (customVideoBackgroundsFilterByPolicy:
-        /// NoFilters, BlurOnly, BlurAndDefaultBackgrounds, AllFilters),
-        /// tenantOn, mandatoryTenant, requiredOn, bannerOn, mandatoryBlur}.
+        /// NoFilters, BlurOnly, BlurAndDefaultBackgrounds, AllFilters;
+        /// AllFilters when ECS has none, and then policySet is false),
+        /// tenantOn, mandatoryTenant, requiredOn, bannerOn, mandatoryBlur,
+        /// videoBackground, userUpload, greenScreenPref, extensibility,
+        /// tenantCount}
+        /// (TASK-0721). Once ECS loads, video_tenant_backgrounds_ready
+        /// follows.
         #[qinvokable]
         fn video_background_policy(self: &CallBackend) -> QString;
         /// Teams' Add new: keep the picture at `url` (a decoded file URL or
@@ -2735,14 +2740,38 @@ impl qobject::CallBackend {
     }
 
     pub fn video_background_policy(&self) -> QString {
+        // (ECS loading tells the views to read this again: the call bar and
+        // Settings read it before any picker opens.)
+        let _ = crate::video_effects::PICKER_QT.set(self.qt_thread());
         let raw = |k: &str| teams_cli::api::ecs::setting("calling", k);
         let flag = crate::video_effects::ecs_flag;
-        let policy = raw("customVideoBackgroundsFilterByPolicy")
+        let set = raw("customVideoBackgroundsFilterByPolicy")
             .and_then(|v| v.as_str().map(str::to_string))
-            .filter(|p| !p.is_empty())
-            .unwrap_or_else(|| "AllFilters".into());
+            .filter(|p| !p.is_empty());
+        let policy_set = set.is_some();
+        let policy = set.unwrap_or_else(|| "AllFilters".into());
+        // Teams 26334's own defaults where ECS says nothing (its prod
+        // config, for the desktop app): video backgrounds on, uploads on,
+        // the green screen preference on (Calling's, or Host's own key).
+        let host_green =
+            teams_cli::api::ecs::setting("host", "enableGreenscreenVideoEffectPreference")
+                .is_some_and(|v| {
+                    v.as_bool().unwrap_or_else(|| {
+                        v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true"))
+                    })
+                });
         let v = serde_json::json!({
             "policy": policy,
+            "policySet": policy_set,
+            "videoBackground": flag("enableVideoBackground", true),
+            "userUpload": flag("enableVideoBackgroundUserUpload", true),
+            "greenScreenPref": host_green || flag("enableGreenScreenVideoEffectPreference", true),
+            // Teams' video effects apps (its video extensibility): OST's
+            // Custom Filters, unless the organization blocks the app.
+            "extensibility": teams_cli::policy::current().app_allowed(crate::video_effects::FILTERS_APP, false),
+            // The organization's images loaded so far (their count, without
+            // starting a load: ECS loading loads them).
+            "tenantCount": crate::video_effects::tenant().len(),
             "tenantOn": flag("enableTenantMeetingBackgroundImages", true),
             "mandatoryTenant": flag("enableMandatoryTenantBackground", true),
             "requiredOn": flag("enableRequiredTenantBackground", true),
