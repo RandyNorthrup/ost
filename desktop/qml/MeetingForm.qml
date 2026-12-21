@@ -562,11 +562,13 @@ Item {
 
     // Links in the details as Teams' event page draws them (Outlook's
     // editor, measured 2026-11-23): the browser's #0000EE in light, #BA7CFF
-    // in dark and in high contrast (whose event page is dark), underlined.
+    // in dark and in high contrast (whose event page is dark), underlined;
+    // on an invitation's page beside Activity #0000EE / #E49FFF / #FFFF01
+    // (cal34, cal41).
     // Qt's rich text would draw #0000FF, so a style sheet goes ahead of the
     // HTML, and bodyHtml() takes the colour out again so the saved body
     // keeps its links as they came.
-    readonly property color bodyLink: theme.pick("#0000EE", "#BA7CFF", "#BA7CFF")
+    readonly property color bodyLink: inviteLayout ? theme.pick("#0000EE", "#E49FFF", "#FFFF01") : theme.pick("#0000EE", "#BA7CFF", "#BA7CFF")
     // Outlook's event page's cards in Teams 26334's themes (TASK-0812):
     // #292929 on its #1F1F1F page in Dark and High contrast, without High
     // contrast's white outline; in High contrast the Tracking pane and the
@@ -1786,7 +1788,9 @@ Item {
             }
             BarButton2 { visible: !root.readOnly; icon: "more-horizontal-20"; label: ""; accessible: qsTr("Meeting options"); onClicked: { root.paneOpen = true } }
         }
-        Rectangle { visible: !root.outlookPage; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.dividerSoft }
+        // (An invitation's page beside Activity: Teams' 1 px rgba(37, 36,
+        // 35, 0.14) in every theme, cal41.)
+        Rectangle { visible: !root.outlookPage; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.inviteLayout ? Qt.rgba(37 / 255, 36 / 255, 35 / 255, 0.14) : root.th.dividerSoft }
     }
     // Copilot's 44 px round button right of the command bar (white, the
     // depth-16 shadow, its 24 px logo).
@@ -1847,14 +1851,15 @@ Item {
         readonly property real fieldW: root.outlookPage ? width - 74 : Math.max(320, Math.min(1037, width - 74 - 32))
         // Outlook's white cards behind the fields: from the title on.
 
-        // An invitation's page beside Activity (Teams 26334, cal34 and
-        // cal40; TASK-0913): 17 under the command bar the time (or its
-        // time-change banner), the place, Hide meeting info, then the
-        // description; no fields.
+        // An invitation's page beside Activity (Teams 26334, cal34, cal40
+        // and cal41; TASK-0913): 16 under the command bar (17 under its
+        // 1 px line) the time (or its time-change banner), the place, Hide
+        // meeting info, then the description; no fields. (High contrast's
+        // page sits 1 px further right and down.)
         Column {
             id: inviteFields
             visible: root.inviteLayout
-            y: 17
+            x: root.th.highContrast ? 1 : 0; y: root.th.highContrast ? 17 : 16
             width: parent.width
             Item {
                 id: timeRow
@@ -1887,9 +1892,11 @@ Item {
                     }
                 }
                 // (Unchanged: the row without its box, 3 down: a 16 px
-                // calendar 42 in, Teams' info glyph while the meeting info is
-                // hidden; the time 14/500 #616161 / #ADADAD / white 73 in.)
-                FluentIcon { id: timeIcon; visible: !root.timeChanged; x: 42; y: 5; name: root.meetingInfoShown ? "calendar-ltr-16" : "info-16-regular"; size: 16; color: root.th.textSecondary }
+                // calendar 42 in, or while the meeting info is hidden Teams'
+                // 20 px info glyph 40 in; the time 14/500 #616161 / #ADADAD /
+                // white 73 in.)
+                FluentIcon { id: timeIcon; visible: !root.timeChanged; x: root.meetingInfoShown ? 42 : 40; y: root.meetingInfoShown ? 5 : 3
+                             name: root.meetingInfoShown ? "calendar-ltr-16" : "info-20"; size: root.meetingInfoShown ? 16 : 20; color: root.th.textSecondary }
                 Text {
                     id: timePlain
                     visible: !root.timeChanged
@@ -1900,13 +1907,13 @@ Item {
                 }
             }
             // The place, 17 under the time and folded away by Hide meeting
-            // info: a 16 px pin 42 in, its name 14/500 #616161 / #ADADAD /
-            // white 73 in.
+            // info: the 20 px pin 40 in (cal41: 14 x 16), its name 14/500
+            // #616161 / #ADADAD / white 73 in.
             Item {
                 id: placeRow
                 visible: !!root.event.location && root.meetingInfoShown
                 width: parent.width; height: visible ? 41 : 0
-                FluentIcon { x: 42; y: 22; name: "location-20"; size: 16; color: root.th.textSecondary }
+                FluentIcon { x: 40; y: 20; name: "location-20"; size: 20; color: root.th.textSecondary }
                 Text {
                     x: 73; y: 20; height: 20; width: Math.min(647.5, parent.width - 32 - 16) - 41; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
                     textFormat: Text.PlainText; text: root.event.location || ""
@@ -1916,19 +1923,20 @@ Item {
             // Hide meeting info, 22 under the row above, 64 in (Show meeting
             // info, folded, 32 in): 32 tall, a 1 px #D1D1D1 / #5C5C5C edge
             // (2 px white in High contrast), radius 4; its label 14/600
-            // #5B5FC7 / #9399F5 / #00EBFF 15 in, a chevron after it.
+            // #5B5FC7 / #9399F5 / #00EBFF 15 in, a chevron after it, 11 to
+            // the edge (High contrast: 22 in, 18 to the edge).
             Item {
                 id: toggleRow
                 visible: !!root.event.location
                 width: parent.width; height: visible ? 54 : 0
                 Rectangle {
                     id: infoToggle
-                    x: root.meetingInfoShown ? 64 : 32; y: 22; height: 32; width: infoLabel.implicitWidth + 15 + 4 + 20 + 11; radius: 4
+                    x: root.meetingInfoShown ? 64 : 32; y: 22; height: 32; width: infoLabel.x + infoLabel.implicitWidth + 4 + 20 + (root.th.highContrast ? 18 : 11); radius: 4
                     color: infoHover.hovered ? root.th.rowHover : "transparent"
                     border.width: root.th.highContrast ? 2 : 1; border.color: root.th.pick("#D1D1D1", "#5C5C5C", "#FFFFFF")
                     readonly property color ink: root.th.pick("#5B5FC7", "#9399F5", "#00EBFF")
                     function toggle() { root.meetingInfoShown = !root.meetingInfoShown }
-                    Text { id: infoLabel; x: 15; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText
+                    Text { id: infoLabel; x: root.th.highContrast ? 22 : 15; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText
                            text: root.meetingInfoShown ? qsTr("Hide meeting info") : qsTr("Show meeting info")
                            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: infoToggle.ink }
                     FluentIcon { x: infoLabel.x + infoLabel.implicitWidth + 8; anchors.verticalCenter: parent.verticalCenter
