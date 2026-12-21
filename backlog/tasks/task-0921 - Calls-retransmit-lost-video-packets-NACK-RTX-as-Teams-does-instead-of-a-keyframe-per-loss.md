@@ -35,9 +35,8 @@ WebRTC answers both: a pacer spreads each frame's packets at a multiple of the t
 - [x] #3 Received NACKs and retransmissions are counted (debug log and Call health), and retransmission stays within a share of the send rate so a burst of loss cannot double the bitrate
 - [ ] #4 Live, Teams desktop 1:1 on a lossy link (testpc2 Wi-Fi, or netem loss of 1-2 percent): keyframe requests for our camera drop from every ~4.5 s to rare, with NACKs answered by RTX in the log; no regression on a clean wired link (Teams web 720p30)
 - [x] #5 The camera and share senders pace their packets instead of sending each frame back to back: spread at a multiple of the send rate (libwebrtc paces at 2.5x the target), retransmissions ahead of new media; tests cover a keyframe-sized frame going out spread, a small frame going out at once, and the pacer never falling behind the stream
-- [ ] #6 Red drill, live: with RTX and pacing turned off (a runtime switch in the same build), the same lossy leg gets its keyframe requests right after our own keyframes again
-- [ ] #7 Size or rate: on the same link with RTX and pacing off, 960x540 at 15 fps against 640x360 at 30 fps, two legs each (a test-harness override of the camera's send size and rate), shows which one drives the loss
-- [ ] #8 #652 merges after: #652 with this task against today's main on the same testpc2 link, two legs each, gets keyframe requests at or below main's with inbound loss in the same range
+- [x] #6 Red drill, live: with RTX and pacing turned off (a runtime switch in the same build), the same lossy leg gets its keyframe requests right after our own keyframes again
+- [x] #7 #652 merges after: #652 with this task against today's main on the same testpc2 link, two legs each, gets keyframe requests at or below main's with inbound loss in the same range
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -61,4 +60,6 @@ Burst allowance (#807, 2026-12-21): spreading every keyframe cost receivers ~34 
 Built so far (#818): NACK and RTX on top of #807. Each sending line keeps a second of its packets once RTX is negotiated and answers a generic NACK on its RTX stream (rtx.rs), within a quarter of the line's rate, through the pacer ahead of media (AC #5's retransmission lane); SDP offers and answers RTX with generic NACK, the RTX SSRC in the range and an FID group; OST_VIDEO_RTX=0 turns it off; OST_TEST_VIDEO_SEND=WxH@FPS in test builds. ACs #1-#3 and #5 done with tests and red drills.
 
 AC #3 as built: NACKed, resent, missing and held packets are logged every 10 s ("video packets retransmitted (10 s)"); Call health counts retransmitted packets in the send bitrate and packet count, as WebRTC's bytesSent does. Teams' pane has no NACK row of its own, so none was added.
+
+Live, 2026-12-21 06:13-06:51 UTC (testpc1 egress netem loss 1% rate 6Mbit limit 12, 1.5 % of OST's packets dropped; Teams desktop on testpc2 calling OST; main 0ec2a6587 for every build): keyframe requests per ~3.5 min leg, main 141/139/131, main+#807 137/134/141, main+#652+TASK-0921 1/1 (the start request only; NACKs 108/108 and 101/101 answered on RTX, none missing or held), the same build with OST_VIDEO_RTX=0 OST_VIDEO_PACING=0 97/90 (AC #6's red drill). #652's gate met: 2 requests against main's 411, inbound loss in the same range. The size-or-rate comparison (the former AC #7) moved to the keyframe-interval task's live check, as the coordinator decided. AC #4: requests drop to rare with NACKs answered by RTX (done under controlled loss); its clean-link part is the 07:00 UTC Teams web run.
 <!-- SECTION:NOTES:END -->
