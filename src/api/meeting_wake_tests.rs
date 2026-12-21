@@ -195,15 +195,16 @@ fn teams_flags_say_whether_it_answers_at_all() {
                     "enableMCRSVPMentionUnhidesDeclinedChat"
                 )
         )
-        .then(|| json!(false))
+        .then_some(json!(false))
     };
     for act in [Act::Send, Act::Join, Act::Mention] {
         assert!(!enabled_from(act, &off, false), "{act:?}");
     }
     assert!(enabled_from(Act::MenuUnmute, &off, false));
     // ECS turning the personal build's mention on.
-    let on =
-        |_: &str, key: &str| (key == "enableMCRSVPMentionUnhidesDeclinedChat").then(|| json!(true));
+    let on = |_: &str, key: &str| {
+        (key == "enableMCRSVPMentionUnhidesDeclinedChat").then_some(json!(true))
+    };
     assert!(enabled_from(Act::Mention, &on, true));
 }
 
