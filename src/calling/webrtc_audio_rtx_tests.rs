@@ -230,3 +230,18 @@ async fn an_answer_without_rtx_leaves_the_line_without_retransmission() {
         .unwrap();
     assert_eq!(share_rtx(&b), None);
 }
+
+/// The RTX lookup reads a section once, however many attributes it has: a
+/// section of 8,000 fmtp lines that name nothing is read in well under a
+/// second (scanning the section again for each of them takes seconds).
+#[test]
+fn the_rtx_lookup_is_one_pass_over_a_huge_section() {
+    let mut s = String::from("m=video 9 RTP/SAVP 107 99\r\na=rtpmap:107 H264/90000\r\n");
+    for i in 0..8_000 {
+        s.push_str(&format!("a=fmtp:{} x={i}\r\n", i % 128));
+    }
+    s.push_str("a=rtpmap:99 rtx/90000\r\na=fmtp:99 apt=107\r\n");
+    let t = std::time::Instant::now();
+    assert_eq!(rtx_payload_type(&s, 107), Some(99));
+    assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
+}

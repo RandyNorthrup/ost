@@ -1038,18 +1038,27 @@ pub fn rtx_payload_type(section: &str, apt: u8) -> Option<u8> {
     if !rtx_on() {
         return None;
     }
-    section.lines().find_map(|l| {
-        let (pt, params) = l.trim_end().strip_prefix("a=fmtp:")?.split_once(' ')?;
-        let is_rtx = section.lines().any(|m| {
-            m.trim_end()
-                .eq_ignore_ascii_case(&format!("a=rtpmap:{pt} rtx/90000"))
-        });
-        (is_rtx
-            && params
-                .split(';')
-                .any(|kv| kv.trim() == format!("apt={apt}")))
-        .then(|| pt.parse().ok())?
-    })
+    // One pass, whatever the section's size: the payload types mapped to
+    // rtx, and those whose fmtp names `apt` (payload types are 7 bits, so
+    // both are bounded sets).
+    let apt = format!("apt={apt}");
+    let (mut rtx, mut repeats) = ([false; 128], [false; 128]);
+    let pt_of = |p: &str| p.parse::<u8>().ok().filter(|p| *p < 128);
+    for l in section.lines() {
+        let l = l.trim_end();
+        if let Some((p, codec)) = l.strip_prefix("a=rtpmap:").and_then(|r| r.split_once(' '))
+            && let Some(p) = pt_of(p)
+            && codec.eq_ignore_ascii_case("rtx/90000")
+        {
+            rtx[p as usize] = true;
+        } else if let Some((p, params)) = l.strip_prefix("a=fmtp:").and_then(|r| r.split_once(' '))
+            && let Some(p) = pt_of(p)
+            && params.split(';').any(|kv| kv.trim() == apt)
+        {
+            repeats[p as usize] = true;
+        }
+    }
+    (0..128u8).find(|p| rtx[*p as usize] && repeats[*p as usize])
 }
 
 /// Our re-offer: our current SDP with each `(mid, direction)` in `lines`
