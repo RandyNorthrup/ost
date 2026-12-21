@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-10T14:45:00Z'
-updated_date: '2026-12-20T17:24:00Z'
+updated_date: '2026-12-21T00:01:00Z'
 labels:
   - performance
   - qml
@@ -89,4 +89,16 @@ Scheduling: the change touches nearly every QML file (327 read theme). Run it as
 - Lesson for step 2: the rich-text lint's allowlist (desktop/tests/qml_rich_text_allow.mjs) identifies each reviewed binding by a hash of its text, so typing a file changes those ids. Step 1 remapped nine, each one to one. The generator should remap them itself: hash each old binding with theme. -> <root id>.th. applied, then match. Also run `node --test desktop/tests/*.test.mjs`, which has source-text tests such as deleted_message.test.mjs.
 
 - Built so far (step 1, PR #795): Main, TitleBar, Conversation, ComposeBox, FormatBar, Avatar, PresenceBadge and FilterMarks read the theme as `<root id>.th.<token>`, which compiles 328 more bindings to C++ (Qt 6.10.2) and measured -25 to -27 ms at start-up, lower in 7-8 of 8 rounds. tools/qml/type_theme.py types a file and refuses where it isn't safe. `lint.sh qml` runs `type_theme.py --check` against tools/qml/theme-untyped.txt (106 files; the list only shrinks). Left: step 2, the listed files through the generator at a quiet moment the coordinator picks, with the "how to resolve" line in the brief first; then AC #2-#5.
+
+- Built so far (step 2, batch 1): the generator types inline components through their own alias and id. It also reads an inherited alias, narrows the property-named-theme refusal, falls back to `id: self`, and ignores JS object keys named id. With that, all 105 listed files type mechanically.
+  - remap_rich_text_ids.mjs moves the rich-text allowlist ids.
+  - Theme.qml declares `forced` and `mode`, which Main sets. tst_theme_mode.qml and theme_mode.test.mjs test them.
+  - 28 files typed: HarnessTimers, 12 harness modes, 15 windows and components. theme-untyped.txt is now 82 files.
+- Batch 1 measured 2026-12-20 23:51-23:59 UTC, linuxlt QUIET, ost-test1 in spatest, 8 rounds alternating, cold. Release test-harness builds came from GitHub (ghbuild harness --release, #811): main e067289cf (run 50689442230, build id c745375b3579) and batch 1 13e6064a5 (run 50689442367, e2c84bda1280). Both runs concluded success, and the build ids were checked on linuxlt.
+  - Start-up to chat list: 1949 -> 1866 ms (median of pairs -81 ms, lower in 8/8).
+  - Start-up to interactive: 1964 -> 1881 ms (-82 ms, 8/8).
+  - qml_ready: 982 -> 912 ms (-67 ms, 8/8).
+  - These are GitHub-built binaries, so not comparable in absolute terms with step 1's box-built figures.
+  - A benchmark run makes no harness timers (Main.qml perfOnlyRun), so the gain isn't from HarnessTimers. Likely cause, not verified: Main's window theme declared `forced`/`mode` on the instance, which makes it a type derived from Theme, and the typed reads (`root.th.x`) may take a slower path on such an object. With batch 1 it is a plain Theme.
+- Left: batches 2-4 (82 listed files), then AC #2-#5.
 <!-- SECTION:NOTES:END -->
