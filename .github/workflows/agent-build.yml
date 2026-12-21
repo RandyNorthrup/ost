@@ -64,7 +64,7 @@ jobs:
       TAG: ${{ inputs.tag }}
       RELEASE: ${{ inputs.release }}
       # CI's test features (ci.yml, Build and test: keep the two the same).
-      TEST_FEATURES: ost-desktop/test-harness,teams-cli/audio,teams-cli/video,teams-cli/screencast
+      TEST_FEATURES: ost-desktop/test-harness,teams-cli/audio,teams-cli/video,teams-cli/screencast,teams-cli/test-support
     steps:
       - name: Check inputs
         run: |

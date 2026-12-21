@@ -569,7 +569,6 @@ jobs:
           # is in TEST_FEATURES, and its own build here would rebuild the
           # dependencies with other features, about 5 minutes.)
           test -x target/debug/ost-mock-services || { echo "::error title=Harness flows::the build made no ost-mock-services"; exit 1; }
-          command -v python3 >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends python3
           start=$(date +%s)
           # (POSIX sh: run.py's own status through a file, as the pipe's is tee's;
           # set +e there, as dash keeps -e inside a pipeline's group.)
