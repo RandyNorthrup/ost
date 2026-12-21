@@ -517,6 +517,18 @@ async fn a_thread_without_pins_has_none_and_a_failed_read_pins_nothing() {
     assert!(server.requests().iter().all(|r| r.method == "GET"));
 }
 
+/// TASK-0917: a chat with no thread (a 1:1 chat's answers 404) has no pins,
+/// not an error.
+#[tokio::test]
+async fn a_chat_with_no_thread_has_no_pins() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let chat = "19:aaaa_bbbb@unq.gbl.spaces";
+    let thread = format!("{CHAT}/v1/threads/19%3Aaaaa_bbbb%40unq.gbl.spaces");
+    server.json("GET", &thread, 404, json!({ "errorCode": 404 }));
+    assert!(pinned_ids(&client, chat).await.unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn readers_are_the_members_whose_horizon_passed_the_message() {
     let server = MockServer::start();
