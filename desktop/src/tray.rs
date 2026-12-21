@@ -35,9 +35,17 @@ fn tray_png(kind: &str) -> &'static [u8] {
         "dnd" => include_bytes!("../assets/tray/ost-dnd.png"),
         "oof" => include_bytes!("../assets/tray/ost-oof.png"),
         "offline" => include_bytes!("../assets/tray/ost-offline.png"),
+        // Signed out: the logo alone, as Teams' icon has no badge then.
+        SIGNED_OUT => include_bytes!("../assets/tray/ost-signedout.png"),
         _ => include_bytes!("../assets/tray/ost-unknown.png"),
     }
 }
+
+/// The tray's kind while no account is signed in (TASK-0839): Teams 26334
+/// keeps its notification-area icon signed out (its logo, no badge), with
+/// Open Teams, Help › and Quit Teams, and closing its window leaves it
+/// running there, so Quit is always within reach.
+pub const SIGNED_OUT: &str = "signedout";
 
 /// The menu's presence icons (coloured; a DBus menu can't tint).
 fn presence_png(kind: &str) -> &'static [u8] {
@@ -142,6 +150,28 @@ impl Tray for OstTray {
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
+        let help = || -> MenuItem<Self> {
+            SubMenu {
+                label: tr("Help"),
+                submenu: vec![item(
+                    &tr("Collect Support Files"),
+                    &[],
+                    Action::CollectSupportFiles,
+                )],
+                ..Default::default()
+            }
+            .into()
+        };
+        // Signed out: Open, Help › and Quit (Teams 26334 on testpc1,
+        // 2026-12-19: Open Teams | Help › | Quit Teams).
+        if self.kind == SIGNED_OUT {
+            return vec![
+                item(&tr("Open OST"), &[], Action::Show),
+                MenuItem::Separator,
+                help(),
+                item(&tr("Quit OST"), &[], Action::Quit),
+            ];
+        }
         let mut status_rows: Vec<MenuItem<Self>> = presence::statuses()
             .into_iter()
             .map(|(key, label)| {
@@ -168,16 +198,7 @@ impl Tray for OstTray {
             }
             .into(),
             MenuItem::Separator,
-            SubMenu {
-                label: tr("Help"),
-                submenu: vec![item(
-                    &tr("Collect Support Files"),
-                    &[],
-                    Action::CollectSupportFiles,
-                )],
-                ..Default::default()
-            }
-            .into(),
+            help(),
             item(&tr("Quit OST"), &[], Action::Quit),
         ]
     }
@@ -248,6 +269,35 @@ mod tests {
             }
         }
         assert_eq!(rx.try_recv().unwrap(), Action::Status("DoNotDisturb"));
+    }
+
+    // Signed out (TASK-0839): the plain logo, and Open, Help › and Quit, as
+    // Teams 26334's icon signed out; Open shows the window.
+    #[test]
+    fn signed_out_the_tray_offers_open_help_and_quit() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut t = OstTray::new(tx);
+        t.kind = SIGNED_OUT.into();
+        let menu = t.menu();
+        let label = |m: &MenuItem<OstTray>| match m {
+            MenuItem::Standard(s) => s.label.clone(),
+            MenuItem::SubMenu(s) => s.label.clone(),
+            MenuItem::Separator => "-".into(),
+            _ => "?".into(),
+        };
+        let labels: Vec<String> = menu.iter().map(label).collect();
+        assert_eq!(labels, ["Open OST", "-", "Help", "Quit OST"]);
+        if let MenuItem::Standard(open) = &menu[0] {
+            (open.activate)(&mut t);
+        }
+        assert_eq!(rx.try_recv().unwrap(), Action::Show);
+        if let MenuItem::Standard(quit) = &menu[3] {
+            (quit.activate)(&mut t);
+        }
+        assert_eq!(rx.try_recv().unwrap(), Action::Quit);
+        let icon = pixmap(tray_png(SIGNED_OUT)).expect("decodes");
+        assert_eq!((icon.width, icon.height), (64, 64));
+        assert_ne!(tray_png(SIGNED_OUT), tray_png("unknown"));
     }
 }
 

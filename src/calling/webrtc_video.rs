@@ -1489,14 +1489,37 @@ pub fn fit_to_fs(w: u32, h: u32, max_fs: u32) -> (u32, u32) {
     (nw.max(2), nh.max(2))
 }
 
-/// One plane resized (bilinear), appended to `out`. Each output column's two
-/// source columns and weight are worked out once, and every row is blended
-/// from its two source rows in 8.8 fixed point, which the compiler
-/// vectorises: 5x faster than per-pixel float sampling, the same picture
-/// within one level (TASK-0867: the camera's frames and the encoder's, every
-/// frame, were up to a third of a core). Exactly half the size, the common
-/// case (a 1280x720 camera sent at 640x360), it's each 2x2 block's average,
-/// the same values bilinear sampling gives there, 18x faster.
+/// One plane halved into `dst` (`hw` wide): each output pixel the mean of
+/// a 2x2 block (an odd last column or row left out).
+fn halve_into(src: &[u8], w: usize, dst: &mut [u8], hw: usize) {
+    for (y, row) in dst.chunks_exact_mut(hw).enumerate() {
+        let a = &src[2 * y * w..2 * y * w + 2 * hw];
+        let b = &src[(2 * y + 1) * w..(2 * y + 1) * w + 2 * hw];
+        for ((o, pa), pb) in row.iter_mut().zip(a.chunks_exact(2)).zip(b.chunks_exact(2)) {
+            let sum = pa[0] as u16 + pa[1] as u16 + pb[0] as u16 + pb[1] as u16;
+            *o = ((sum + 2) >> 2) as u8;
+        }
+    }
+}
+
+/// One plane halved, as a new plane.
+fn halve_plane(src: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
+    let (hw, hh) = (w / 2, h / 2);
+    let mut out = vec![0u8; hw * hh];
+    halve_into(src, w, &mut out, hw);
+    (out, hw, hh)
+}
+
+/// One plane resized, appended to `out`. While it shrinks by half or more
+/// it is halved (2x2 means), so a large step down doesn't alias; a halving
+/// that lands on the size is written straight out (a 1280x720 camera sent
+/// at 640x360: the values bilinear sampling gives there, 18x faster). The
+/// rest is bilinear: each output column's two source columns and weight
+/// are worked out once, and every row is blended from its two source rows
+/// in 8.8 fixed point, which the compiler vectorises (TASK-0867: 5x faster
+/// than per-pixel float sampling, the same picture within one level; the
+/// camera's frames and the encoder's, every frame, were up to a third of a
+/// core).
 fn scale_plane(src: &[u8], w: usize, h: usize, nw: usize, nh: usize, out: &mut Vec<u8>) {
     let start = out.len();
     out.resize(start + nw * nh, 0);
@@ -1504,16 +1527,16 @@ fn scale_plane(src: &[u8], w: usize, h: usize, nw: usize, nh: usize, out: &mut V
         return;
     }
     let dst = &mut out[start..];
-    if w == nw * 2 && h == nh * 2 {
-        for (y, row) in dst.chunks_exact_mut(nw).enumerate() {
-            let a = &src[2 * y * w..(2 * y + 1) * w];
-            let b = &src[(2 * y + 1) * w..(2 * y + 2) * w];
-            for ((o, pa), pb) in row.iter_mut().zip(a.chunks_exact(2)).zip(b.chunks_exact(2)) {
-                let sum = pa[0] as u16 + pa[1] as u16 + pb[0] as u16 + pb[1] as u16;
-                *o = ((sum + 2) >> 2) as u8;
-            }
+    let mut halved;
+    let (mut src, mut w, mut h) = (src, w, h);
+    while w >= 2 * nw && h >= 2 * nh && w >= 2 && h >= 2 {
+        if w == 2 * nw && h == 2 * nh {
+            halve_into(src, w, dst, nw);
+            return;
         }
-        return;
+        let (p, hw, hh) = halve_plane(src, w, h);
+        halved = p;
+        (src, w, h) = (&halved, hw, hh);
     }
     // Where output position `i` of `n` samples a side `len` long: its two
     // neighbours and the second one's weight out of 256.
@@ -1579,6 +1602,9 @@ pub struct RtpLine {
     ssrc: u32,
     next_seq: AtomicU16,
     epoch: std::time::Instant,
+    /// The bitrate its sender encodes at (kbit/s; 0 until one starts): what
+    /// the line's packets are paced to.
+    target_kbps: std::sync::atomic::AtomicU32,
 }
 
 impl RtpLine {
@@ -1587,11 +1613,22 @@ impl RtpLine {
             ssrc,
             next_seq: AtomicU16::new((ssrc >> 7) as u16),
             epoch: std::time::Instant::now(),
+            target_kbps: std::sync::atomic::AtomicU32::new(0),
         })
     }
 
     pub fn ssrc(&self) -> u32 {
         self.ssrc
+    }
+
+    /// The sender's encoder now aims at `kbps`.
+    pub(crate) fn set_target_kbps(&self, kbps: u32) {
+        self.target_kbps.store(kbps, Ordering::Relaxed);
+    }
+
+    /// What the line's sender aims at, in bit/s (0: none yet).
+    pub(crate) fn target_bps(&self) -> u64 {
+        u64::from(self.target_kbps.load(Ordering::Relaxed)) * 1000
     }
 
     /// The next packet's sequence number (unique even while an old sender
@@ -1764,6 +1801,146 @@ pub(crate) fn sender_estimate(bwe: Option<&super::send_bwe::Shared>) -> u64 {
     bwe.map_or(0, |b| b.lock().unwrap_or_else(|e| e.into_inner()).bps())
 }
 
+/// WebRTC's CPU overuse detection, for the camera: when the effects (if
+/// any are on) and the encoder take most of each frame's time, the camera is sent a step
+/// smaller (before the effects, so they cost less too), and a step larger
+/// again once that would leave room.
+pub struct Overuse {
+    /// Index into OVERUSE_FS.
+    level: usize,
+    /// The share of a frame's time spent, eased over about a second.
+    busy: f64,
+    /// Since when the camera has been over OVERUSE_HIGH (a step down
+    /// after OVERUSE_DOWN of it), and since when a step up would have had
+    /// room (a step up after OVERUSE_UP of it). A brief stall that eases
+    /// back under starts neither clock again from where it was.
+    over: Option<std::time::Instant>,
+    room: Option<std::time::Instant>,
+    /// The camera's own frame size (pixels), what step 0 sends.
+    camera_px: u32,
+    /// What the sent picture is capped at after the step (a meeting's
+    /// layer request, efficiency mode; macroblocks, 0: none).
+    cap_fs: u32,
+}
+
+/// The steps (16x16 macroblocks a frame): as it is, 960x540, 640x360.
+const OVERUSE_FS: [u32; 3] = [0, 2040, 920];
+/// Over this share of the frame time for OVERUSE_DOWN: a step down.
+const OVERUSE_HIGH: f64 = 0.8;
+const OVERUSE_DOWN: std::time::Duration = std::time::Duration::from_secs(2);
+/// Under this share (at the larger size) for OVERUSE_UP: a step up.
+const OVERUSE_LOW: f64 = 0.5;
+const OVERUSE_UP: std::time::Duration = std::time::Duration::from_secs(10);
+
+impl Default for Overuse {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Overuse {
+    pub fn new() -> Self {
+        Self {
+            level: 0,
+            busy: 0.0,
+            over: None,
+            room: None,
+            camera_px: SEND_W * SEND_H,
+            cap_fs: 0,
+        }
+    }
+
+    /// The camera's frame as it comes, before any step down: what a step
+    /// back up to "as it is" would cost.
+    pub fn camera_size(&mut self, w: u32, h: u32) {
+        self.camera_px = (w * h).max(1);
+    }
+
+    /// What the picture is capped at after this step (macroblocks, 0:
+    /// none): a step up costs at most that, whatever its own size.
+    pub fn cap(&mut self, max_fs: u32) {
+        self.cap_fs = max_fs;
+    }
+
+    /// The largest frame size now (0: any).
+    pub fn max_fs(&self) -> u32 {
+        OVERUSE_FS[self.level]
+    }
+
+    /// A frame of `w` x `h` took `spent` of its `interval`: the new step,
+    /// if it changes.
+    pub fn note(
+        &mut self,
+        spent: std::time::Duration,
+        interval: std::time::Duration,
+        size: (u32, u32),
+    ) -> Option<usize> {
+        self.note_at(std::time::Instant::now(), spent, interval, size)
+    }
+
+    /// [`Overuse::note`] at `now`.
+    fn note_at(
+        &mut self,
+        now: std::time::Instant,
+        spent: std::time::Duration,
+        interval: std::time::Duration,
+        (w, h): (u32, u32),
+    ) -> Option<usize> {
+        let share = spent.as_secs_f64() / interval.as_secs_f64().max(1e-3);
+        self.busy = self.busy * 0.95 + share * 0.05;
+        // How long a condition has held without a break (0: it doesn't).
+        let held = |since: &mut Option<std::time::Instant>, holds: bool| {
+            if holds {
+                now.saturating_duration_since(*since.get_or_insert(now))
+            } else {
+                *since = None;
+                std::time::Duration::ZERO
+            }
+        };
+        let over = self.busy > OVERUSE_HIGH && self.level + 1 < OVERUSE_FS.len();
+        // What a frame would cost a step larger.
+        let room = self.level > 0 && {
+            let up = match OVERUSE_FS[self.level - 1] {
+                0 => self.camera_px as f64,
+                // A camera smaller than the step is sent as it is.
+                fs => ((fs * 256) as f64).min(self.camera_px as f64),
+            };
+            // As sent: no larger than the cap after the step.
+            let up = match self.cap_fs {
+                0 => up,
+                cap => up.min((cap * 256) as f64),
+            };
+            self.busy * up / ((w * h).max(1) as f64) < OVERUSE_LOW
+        };
+        let next = if held(&mut self.over, over) >= OVERUSE_DOWN {
+            self.level + 1
+        } else if held(&mut self.room, room) >= OVERUSE_UP {
+            self.level - 1
+        } else {
+            return None;
+        };
+        self.level = next;
+        (self.over, self.room) = (None, None);
+        // Measured afresh at the new size.
+        self.busy = OVERUSE_HIGH * 0.75;
+        Some(next)
+    }
+}
+
+/// What a camera's sending took, logged every LOG_EVERY.
+#[derive(Default)]
+struct SendStats {
+    frames: u32,
+    skipped: u32,
+    effects: std::time::Duration,
+    encode: std::time::Duration,
+    mask_age: std::time::Duration,
+    model: std::time::Duration,
+    masks: u32,
+}
+
+const LOG_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+
 fn send_loop(
     frames: mpsc::Receiver<super::camera::YuvFrame>,
     out: RtpOut,
@@ -1790,6 +1967,9 @@ fn send_loop(
     let mut sent = 0u64;
     let mut last_frame: Option<std::time::Instant> = None;
     let mut effects = cfg.effects.then(ost_vfx::Processor::new);
+    let mut overuse = Overuse::new();
+    let mut stats = SendStats::default();
+    let mut logged = std::time::Instant::now();
     // TASK-0342 research: the camera in X-H264UC once negotiated.
     let mut pacsi = NativePacsi::new(ssrc);
     let mut was_native = false;
@@ -1820,7 +2000,15 @@ fn send_loop(
         // A little under the frame interval, so 15 fps cameras aren't halved.
         let min_gap = std::time::Duration::from_millis(1000 / fps as u64 * 8 / 10);
         let f = match frames.recv_timeout(std::time::Duration::from_millis(250)) {
-            Ok(f) => f,
+            // The newest frame: any that waited while we were busy are
+            // skipped, so a slow moment never leaves the picture behind.
+            Ok(mut f) => {
+                while let Ok(newer) = frames.try_recv() {
+                    f = newer;
+                    stats.skipped += 1;
+                }
+                f
+            }
             // Nothing new: resend the last picture now and then, if asked.
             Err(mpsc::RecvTimeoutError::Timeout) => match (&last, cfg.repeat) {
                 (Some(l), Some(every)) if last_sent.elapsed() >= every => super::camera::YuvFrame {
@@ -1842,11 +2030,50 @@ fn send_loop(
         }
         last_frame = Some(now);
         last_sent = now;
+        let started = std::time::Instant::now();
+        // Overloaded: the camera a step smaller, before the effects.
+        // (`cfg.effects` is true for every camera, with effects on or off,
+        // so a machine where the encoder alone is too slow steps too; a
+        // shared screen keeps its size, for text to stay readable.)
+        overuse.camera_size(f.width, f.height);
+        overuse.cap(
+            [
+                limits.map_or(0, |l| l.max_fs),
+                if efficient { EFFICIENT_FS } else { 0 },
+            ]
+            .into_iter()
+            .filter(|&fs| fs > 0)
+            .min()
+            .unwrap_or(0),
+        );
+        let mut f = match overuse.max_fs() {
+            0 => f,
+            fs if cfg.effects => {
+                let (ow, oh) = fit_to_fs(f.width, f.height, fs);
+                if (ow, oh) == (f.width, f.height) {
+                    f
+                } else {
+                    super::camera::YuvFrame {
+                        width: ow,
+                        height: oh,
+                        data: scale_i420(&f.data, f.width, f.height, ow, oh),
+                    }
+                }
+            }
+            _ => f,
+        };
         // Your background and brightness, as chosen in Video effects.
-        let mut f = f;
         if let Some(fx) = effects.as_mut() {
             fx.process(f.width, f.height, &mut f.data);
+            let st = fx.stats();
+            if let Some(age) = st.mask_age {
+                stats.mask_age += age;
+                stats.model += st.segment;
+                stats.masks += 1;
+            }
         }
+        let effects_done = std::time::Instant::now();
+        stats.effects += effects_done - started;
         if let Some(key) = cfg.preview {
             publish_preview(key, &f.data, f.width, f.height);
         }
@@ -1881,6 +2108,7 @@ fn send_loop(
             && *k != kbps
         {
             enc.set_bitrate(kbps);
+            line.set_target_kbps(kbps);
             tracing::info!(from = *k, kbps, "video bitrate");
             *k = kbps;
         }
@@ -1894,6 +2122,7 @@ fn send_loop(
                 fps * 2,
             ) {
                 Ok(e) => {
+                    line.set_target_kbps(kbps);
                     tracing::info!(w = f.width, h = f.height, kbps, fps, "video encoder");
                     encoder = Some((made_for, e));
                     // A new encoder starts with a keyframe anyway.
@@ -1914,6 +2143,7 @@ fn send_loop(
             enc.force_keyframe();
         }
         was_native = native;
+        let encoding = std::time::Instant::now();
         let mut nals = match enc.encode(&f.data) {
             Ok(n) => n,
             Err(e) => {
@@ -1921,6 +2151,45 @@ fn send_loop(
                 continue;
             }
         };
+        let done = std::time::Instant::now();
+        stats.encode += done - encoding;
+        stats.frames += 1;
+        // (Every camera, effects or not; not a shared screen.)
+        if cfg.effects {
+            let interval = std::time::Duration::from_secs_f64(1.0 / fps.max(1) as f64);
+            let spent = (effects_done - started) + (done - encoding);
+            if let Some(level) = overuse.note(spent, interval, (f.width, f.height)) {
+                tracing::info!(
+                    level,
+                    max_fs = OVERUSE_FS[level],
+                    busy = format!("{:.2}", overuse.busy),
+                    "camera: CPU overuse, sent at another size"
+                );
+            }
+        }
+        if logged.elapsed() >= LOG_EVERY && stats.frames > 0 {
+            let ms = |d: std::time::Duration, n: u32| {
+                format!("{:.1}", d.as_secs_f64() * 1000.0 / n.max(1) as f64)
+            };
+            tracing::info!(
+                fps = format!(
+                    "{:.1}",
+                    stats.frames as f64 / logged.elapsed().as_secs_f64()
+                ),
+                skipped = stats.skipped,
+                w = f.width,
+                h = f.height,
+                effects_ms = ms(stats.effects, stats.frames),
+                encode_ms = ms(stats.encode, stats.frames),
+                mask_age_ms = ms(stats.mask_age, stats.masks),
+                model_ms = ms(stats.model, stats.masks),
+                busy = format!("{:.2}", overuse.busy),
+                level = overuse.level,
+                "camera send"
+            );
+            stats = SendStats::default();
+            logged = std::time::Instant::now();
+        }
         // Standout and Reporter: where the person is (Teams' cropping info).
         let crop = (cfg.effects && ost_vfx::presenter_mask() && (native || crop_sei_enabled()))
             .then(|| person_window(&f.data, f.width, f.height))
@@ -2240,8 +2509,9 @@ mod tests {
         assert_eq!(fit_to_fs(640, 360, 3600), (640, 360), "never larger");
     }
 
-    /// The scaler against per-pixel float bilinear sampling (what it was):
-    /// identical at exactly half the size, within one level otherwise.
+    /// The scaler against per-pixel float bilinear sampling (what it was),
+    /// after the same halving steps for a shrink by half or more: identical
+    /// at exactly half the size, within one level otherwise.
     #[test]
     fn i420_scaling_matches_bilinear_sampling() {
         fn reference(src: &[u8], w: usize, h: usize, nw: usize, nh: usize) -> Vec<u8> {
@@ -2275,7 +2545,13 @@ mod tests {
         ] {
             let mut got = Vec::new();
             scale_plane(&src, w, h, nw, nh, &mut got);
-            let want = reference(&src, w, h, nw, nh);
+            // 80x44 is a quarter: halved twice first (to 80x45), as the
+            // scaler does so that a large step down doesn't alias.
+            let (mut r, mut rw, mut rh) = (src.clone(), w, h);
+            while rw >= 2 * nw && rh >= 2 * nh {
+                (r, rw, rh) = halve_plane(&r, rw, rh);
+            }
+            let want = reference(&r, rw, rh, nw, nh);
             assert_eq!(got.len(), want.len());
             let worst = got
                 .iter()
@@ -2300,6 +2576,27 @@ mod tests {
         assert_eq!(s.len(), 4 * 2 * 3 / 2);
         assert!(s[..8].iter().all(|&v| v == 200));
         assert!(s[8..].iter().all(|&v| v == 100));
+    }
+
+    #[test]
+    fn scaling_follows_a_ramp_and_averages_fine_detail_away() {
+        // A horizontal ramp keeps its values (bilinear, 1280 to 960).
+        let (w, h) = (1280usize, 8usize);
+        let ramp: Vec<u8> = (0..h).flat_map(|_| (0..w).map(|x| (x / 5) as u8)).collect();
+        let mut out = Vec::new();
+        scale_plane(&ramp, w, h, 960, 6, &mut out);
+        for (x, &v) in out[..960].iter().enumerate() {
+            let want = ((x as f32 + 0.5) * 1280.0 / 960.0 - 0.5) / 5.0;
+            assert!((v as f32 - want).abs() <= 1.0, "x {x}: {v} vs {want}");
+        }
+        // A one-pixel checkerboard shrunk 4x is flat grey, not a moire.
+        let (w, h) = (64usize, 64usize);
+        let checks: Vec<u8> = (0..h)
+            .flat_map(|y| (0..w).map(move |x| if (x + y) % 2 == 0 { 0 } else { 255 }))
+            .collect();
+        let mut out = Vec::new();
+        scale_plane(&checks, w, h, 16, 16, &mut out);
+        assert!(out.iter().all(|&v| (127..=129).contains(&v)), "{out:?}");
     }
 
     #[test]
@@ -2443,3 +2740,138 @@ mod sender_tests;
 #[cfg(test)]
 #[path = "webrtc_video_depacketizer_tests.rs"]
 mod depacketizer_tests;
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod overuse_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    const FRAME: Duration = Duration::from_millis(33);
+
+    /// Frames that each take `spent`, one every FRAME from `*t`: the first
+    /// step change, if any.
+    fn run(
+        o: &mut Overuse,
+        t: &mut Instant,
+        n: usize,
+        spent: Duration,
+        size: (u32, u32),
+    ) -> Option<usize> {
+        (0..n).find_map(|_| {
+            *t += FRAME;
+            o.note_at(*t, spent, FRAME, size)
+        })
+    }
+
+    #[test]
+    fn overload_steps_down_and_room_steps_back_up() {
+        let (mut o, mut t) = (Overuse::new(), Instant::now());
+        // 30 ms of every 33: over OVERUSE_HIGH once eased in, then for
+        // OVERUSE_DOWN.
+        let start = t;
+        assert_eq!(
+            run(&mut o, &mut t, 400, Duration::from_millis(30), (1280, 720)),
+            Some(1)
+        );
+        assert!(t - start >= OVERUSE_DOWN);
+        assert_eq!(o.max_fs(), 2040);
+        // Not again at once: measured afresh first.
+        assert_eq!(
+            run(&mut o, &mut t, 1, Duration::from_millis(30), (960, 540)),
+            None
+        );
+        // Light work for OVERUSE_UP: back to the full size.
+        let start = t;
+        assert_eq!(
+            run(&mut o, &mut t, 1000, Duration::from_millis(5), (960, 540)),
+            Some(0)
+        );
+        assert!(t - start >= OVERUSE_UP);
+        assert_eq!(o.max_fs(), 0);
+    }
+
+    /// One long stall (half a second) after normal work lifts `busy` over
+    /// OVERUSE_HIGH for a few frames only: no step down.
+    #[test]
+    fn a_brief_stall_doesnt_step_down() {
+        let (mut o, mut t) = (Overuse::new(), Instant::now());
+        assert_eq!(
+            run(&mut o, &mut t, 300, Duration::from_millis(10), (1280, 720)),
+            None
+        );
+        assert_eq!(
+            run(&mut o, &mut t, 1, Duration::from_millis(500), (1280, 720)),
+            None
+        );
+        assert!(o.busy > OVERUSE_HIGH, "the stall shows: {}", o.busy);
+        assert_eq!(
+            run(&mut o, &mut t, 600, Duration::from_millis(10), (1280, 720)),
+            None
+        );
+        assert_eq!(o.level, 0);
+    }
+
+    #[test]
+    fn a_large_camera_isnt_stepped_back_up_while_its_step_is_busy() {
+        // A 720p camera sent at 960x540, which takes 20 ms of 33: at 720p
+        // it would take about 36 ms, so it stays a step down.
+        let (mut o, mut t) = (Overuse::new(), Instant::now());
+        o.camera_size(1280, 720);
+        o.level = 1;
+        // Settled at that step (as after stepping down).
+        o.busy = 20.0 / 33.0;
+        assert_eq!(
+            run(&mut o, &mut t, 1000, Duration::from_millis(20), (960, 540)),
+            None
+        );
+        // With little to do it goes back up.
+        assert_eq!(
+            run(&mut o, &mut t, 1000, Duration::from_millis(5), (960, 540)),
+            Some(0)
+        );
+    }
+
+    /// A meeting caps the picture between the 360p and 540p steps (1600
+    /// macroblocks): a step up costs what is sent then, so with room for
+    /// that the camera comes back up from 360p.
+    #[test]
+    fn a_step_up_is_judged_at_the_capped_size() {
+        let (mut o, mut t) = (Overuse::new(), Instant::now());
+        o.camera_size(1280, 720);
+        o.cap(1600);
+        o.level = 2;
+        o.busy = 0.25;
+        // 25 % at 640x360: 57 % at 960x540, 44 % at the cap's 848x476.
+        let spent = Duration::from_secs_f64(0.25 * FRAME.as_secs_f64());
+        assert_eq!(run(&mut o, &mut t, 1000, spent, (640, 360)), Some(1));
+        // Without the cap it would stay.
+        let (mut o, mut t) = (Overuse::new(), Instant::now());
+        o.camera_size(1280, 720);
+        o.level = 2;
+        o.busy = 0.25;
+        assert_eq!(run(&mut o, &mut t, 1000, spent, (640, 360)), None);
+    }
+
+    #[test]
+    fn a_step_up_costs_no_more_than_the_camera() {
+        // A 640x480 camera at level 2 (556x416 sent): the 960x540 step is
+        // sent as the camera's own 640x480, 44 % of 33 % at 556x416, not
+        // the 75 % of 2040x256 pixels.
+        let (mut o, mut t) = (Overuse::new(), Instant::now());
+        o.camera_size(640, 480);
+        o.level = 2;
+        o.busy = 0.33;
+        let spent = Duration::from_secs_f64(0.33 * FRAME.as_secs_f64());
+        assert_eq!(run(&mut o, &mut t, 1000, spent, (556, 416)), Some(1));
+    }
+
+    #[test]
+    fn a_moderate_load_stays_put() {
+        let (mut o, mut t) = (Overuse::new(), Instant::now());
+        assert_eq!(
+            run(&mut o, &mut t, 1000, Duration::from_millis(16), (1280, 720)),
+            None
+        );
+    }
+}

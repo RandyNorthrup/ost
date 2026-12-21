@@ -77,6 +77,17 @@ Window {
     /// speaker off (TASK-0605).
     property bool speakerOn: true
     readonly property string speakerTip: speakerOn ? qsTr("Turn speaker off (%1)").arg("Ctrl+Shift+U") : qsTr("Turn speaker on (%1)").arg("Ctrl+Shift+U")
+    /// Your meeting policy turned video off (Teams' isVideoAllowedByPolicy,
+    /// Settings' mt.callingPolicy): the camera switch off and disabled with
+    /// Teams' reason (calling-app's camera toggle: on `u&&g`,
+    /// `disabled:!u||…`, tooltip calling_video_disabled_by_admin; TASK-0642).
+    readonly property bool videoPolicyOff: {
+        let s = {}
+        try { s = JSON.parse(win.settings.settingsJson || "{}") } catch (e) {}
+        return ((s.mt || {}).callingPolicy || {}).videoAllowedByPolicy === false
+    }
+    onVideoPolicyOffChanged: if (videoPolicyOff) cameraOn = false
+    readonly property string videoAdminTip: qsTr("Video sharing is disabled by the administrator")
     Shortcut {
         sequence: "Ctrl+Shift+U"
         enabled: win.visible && win.audio === "computer" && !win.connecting
@@ -100,7 +111,7 @@ Window {
         micOn = win.settings.setting("prejoinMicState") !== "false"
         // (Not while it's covered by the companion choice: no camera
         // running behind it.)
-        cameraOn = !companion && win.settings.setting("prejoinVideoState") === "true"
+        cameraOn = !companion && !videoPolicyOff && win.settings.setting("prejoinVideoState") === "true"
     }
     /// Join now was pressed (Teams' Connecting state, preset aN): the
     /// title reads "Connecting" with its animated dots, everything but
@@ -207,6 +218,21 @@ Window {
     /// title says someone will let you in, Join now and the audio choices
     /// are disabled; the mic and camera switches still work.
     property bool lobby: false
+    /// High contrast in the lobby: Teams 26334 fills the options you
+    /// didn't choose #3FF23F (its disabled colour), border and all, with
+    /// black labels (s40, 2026-12-19).
+    readonly property bool hcLobby: theme.highContrast && lobby
+    /// Teams 26334's pre-join (s40, 2026-12-19, without a theme): the page
+    /// #F5F5F5 (Dark #1F1F1F) and its cards, the account card, the video
+    /// panel and the audio options, #FFFFFF (Dark #292929, with #525252
+    /// edges). The app's panes and surfaces are a step darker in Dark
+    /// (#1A1A1A and #1F1F1F).
+    readonly property color pageFill: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
+    readonly property color cardFill: theme.pick("#FFFFFF", "#292929", "#000000")
+    /// The audio options' radios: their ring 23.17 in from the card's edge,
+    /// the label 55.17 (Teams 26334's, s40 at 1184 and 1008: ring from 653
+    /// and label at 685.17 on a card at 630.17).
+    readonly property real radioX: 23.17
     /// Someone is in the meeting (else Teams says "when the meeting
     /// starts").
     property bool presenterConnected: true
@@ -298,7 +324,11 @@ Window {
     readonly property color brandFill: shades ? shades.fillRest : theme.brandFill
     readonly property color brandHover: shades ? shades.fillHover : theme.brandHover
     readonly property color brandForeground1: shades ? shades.foregroundRest : theme.brandForeground1
-    readonly property color brandLinkHover: shades ? shades.foregroundHover : theme.brandHover
+    /// A link's hover colour: the theme's accent foreground hover, or
+    /// Fluent's colorBrandForegroundLinkHover in Teams 26334's own themes
+    /// (#444791, Dark #9299F7, High contrast #FFFF00; read from its code,
+    /// 2026-12-20, and live in Light, s40).
+    readonly property color brandLinkHover: shades ? shades.foregroundHover : theme.pick("#444791", "#9299F7", "#FFFF00")
     readonly property color checkedFill: shades ? shades.foregroundRest : theme.checkedFill
     readonly property color brandOnFill: shades ? shades.onFill : "white"
     /// Teams' pre-join alert for the meeting (calling-app fO;
@@ -414,13 +444,19 @@ Window {
     /// meeting's, with no title field, 550 (528) (Teams 26334, read at 650,
     /// 712 and 800 tall under the account card, 2026-12-12).
     readonly property real blockH: (meetNow ? (compactLayout ? 542 : 564) : (compactLayout ? 528 : 550)) - noLogoCut
-    /// A meeting theme in High contrast: Teams draws no logo at all there
-    /// (neither the theme's nor its own) and closes the block up, still
-    /// centred: its title and panels sat 28.2-28.5 higher (s36 and s37,
-    /// Teams 26334.1703.5459.7547, 2026-12-18/19, 1184 and 1008 wide;
-    /// TASK-0884): the block is 57 shorter, the heading 2 under its top.
-    readonly property bool noLogo: !!meetingTheme && theme.highContrast
-    readonly property real noLogoCut: noLogo ? logoBlockH - 2 : 0
+    /// High contrast: Teams draws no logo at all there, for any meeting
+    /// (a theme's or its own), and closes the block up, still centred
+    /// (Teams 26334.1703.5459.7547, 1184 and 1008 wide):
+    /// - with a theme its title and panels sat 28.2-28.5 higher (s36, s37;
+    ///   TASK-0884): the block 57 shorter, the heading 2 under its top;
+    /// - without one they sat 30.5 higher (s40, s42; TASK-0905), half a
+    ///   pixel of it the 1 px window frame (the content 1 in, 3 shorter):
+    ///   the panels 30 higher is the block 60 shorter, the logo's 59 and
+    ///   1 more, and the heading 1 over where the logo's gap ended.
+    readonly property bool noLogo: theme.highContrast
+    readonly property real noLogoCut: !noLogo ? 0 : meetingTheme ? logoBlockH - 2 : logoBlockH + 1
+    /// The heading's place in the closed-up block (see noLogoCut).
+    readonly property real noLogoHeadingShift: !noLogo ? 0 : meetingTheme ? 2 : -1
     /// The logo and the gaps under it down to the heading: 40 + 6 + 7 + 6
     /// (Meet now's large layout 13 for the 7).
     readonly property real logoBlockH: 40 + 6 + (meetNow && !compactLayout ? 13 : 7) + 6
@@ -476,7 +512,7 @@ Window {
         policy: QC.ScrollBar.AlwaysOn
         z: 5
     }
-    color: theme.pane
+    color: win.pageFill
     title: qsTr("Meeting join | %1").arg(subject)
 
     function openMeetNow(channel, subj, rootId) {
@@ -698,7 +734,7 @@ Window {
         // your camera stays the camera.
         const avatar = win.avatarsOffered && videoEffects.avatarCamera && !!videoEffects.avatarId
         if (videoEffects.avatarCamera && !videoEffects.avatarId) videoEffects.setAvatarCamera(false)
-        win.join(computer && win.micOn, computer, win.cameraOn || avatar)
+        win.join(computer && win.micOn, computer, !win.videoPolicyOff && (win.cameraOn || avatar))
     }
     /// Preview as Attendee: Connecting too, until the call connects.
     function previewAsAttendee() {
@@ -774,7 +810,8 @@ Window {
         // Bluetooth room discovery stops with the pre-join screen.
         if (!visible) callBackend.nearbyRooms(false)
     }
-    Rectangle { anchors.fill: parent; color: theme.pane }
+    // The page (Teams 26334: #F5F5F5, Dark #1F1F1F; s40, s42).
+    Rectangle { anchors.fill: parent; color: win.pageFill }
     // A meeting theme's background picture behind the page (TASK-0780), as
     // Teams' calling-screen-background (read live 2026-12-17/18, 26304 and
     // 26334): the picture covers the page (cover, centred) under a gradient
@@ -891,9 +928,10 @@ Window {
         // Teams 26334 shows it for a scheduled meeting too (an invitee's,
         // opened from its calendar or a link; none for Meet now), as its
         // code's meetings-only rule says (testpc2, 2026-12-12).
-        visible: (win.fromLink || (!win.meetNow && win.contextType)) && !win.lobby
+        // (It stays in the lobby, its Change disabled: Teams 26334, s39.)
+        visible: win.fromLink || (!win.meetNow && win.contextType)
         depth: 4; radius: 4
-        color: theme.surface
+        color: win.cardFill
         // (Hanging from the title row, or the alert under it.)
         y: titleRow.height + alertBar.height - 4
         anchors.horizontalCenter: parent.horizontalCenter
@@ -917,12 +955,15 @@ Window {
             font.family: theme.font; font.pixelSize: 12; font.underline: true
             // (High contrast: the system's link colour, yellow, as Teams'
             // Change; s36, 2026-12-18.)
-            color: theme.highContrast ? theme.hcLink : changeHover.hovered ? win.brandLinkHover : win.brand
-            HoverHandler { id: changeHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: accountsDialog.open() }
+            // (Light: #4F52B2, the links' colour, not the brand fill; s40
+            // and s42, 2026-12-19.)
+            color: win.lobby ? theme.disabled : theme.highContrast ? theme.hcLink : changeHover.hovered ? win.brandLinkHover : win.brandForeground1
+            HoverHandler { id: changeHover; enabled: !win.lobby; cursorShape: Qt.PointingHandCursor }
+            TapHandler { enabled: !win.lobby; onTapped: accountsDialog.open() }
             Accessible.role: Accessible.Link
             Accessible.name: qsTr("Change account or org")
-            Accessible.onPressAction: accountsDialog.open()
+            // (Disabled in the lobby for assistive technology too.)
+            Accessible.onPressAction: if (!win.lobby) accountsDialog.open()
         }
     }
     // "Change account or org" (Teams 26304, 2026-11-29): a 440 x 540
@@ -1082,7 +1123,7 @@ Window {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -win.sidePaneW / 2
         // (Under the account card when it shows.)
-        y: win.headerTop - win.narrowScroll + (win.noLogo ? 2 : 0)
+        y: win.headerTop - win.narrowScroll + win.noLogoHeadingShift
         spacing: 6
         // A meeting theme's logo is 44 x 44 in Teams' branded pre-join,
         // centred on the same 40 x 40 slot: it overhangs it by 2 all round
@@ -1105,6 +1146,7 @@ Window {
         Item { visible: !win.noLogo; width: 1; height: win.meetNow && !win.compactLayout ? 13 : 7 }
         // The title, or in the lobby Teams' lobby text in its place.
         Text {
+            id: headingText
             anchors.horizontalCenter: parent.horizontalCenter
             height: win.meetNow ? (win.compactLayout ? 22 : 28) : implicitHeight
             verticalAlignment: Text.AlignVCenter
@@ -1133,9 +1175,14 @@ Window {
                 }
             }
         }
-        // Connecting: the meeting's title under it, in the date line's place.
+        // Connecting, and in the lobby: the meeting's title under it, in
+        // the date line's place (Teams 26334's lobby: 37 under the heading's
+        // top, compact 31; s39 2026-12-19). OST's 16 px heading is a pixel
+        // taller than Teams' at compact (22, Teams 21), so the gap is kept
+        // from the heading's top.
         Text {
-            visible: win.connecting
+            visible: win.connecting || win.lobby
+            topPadding: win.lobby && !win.connecting ? (win.compactLayout ? 31 : 37) - headingText.height - 6 : 0
             anchors.horizontalCenter: parent.horizontalCenter
             textFormat: Text.PlainText
             text: win.subject
@@ -1187,7 +1234,7 @@ Window {
         // 7:32 PM – 9:02 PM PST", then " • " and the participant summary (a
         // button opening "In this meeting"), and a series' icon.
         Row {
-            visible: !win.meetNow && !win.connecting && win.contextShown && win.contextType && (win.timesKnown || win.participantSummary.length > 0)
+            visible: !win.meetNow && !win.connecting && !win.lobby && win.contextShown && win.contextType && (win.timesKnown || win.participantSummary.length > 0)
             anchors.horizontalCenter: parent.horizontalCenter
             // (Teams 26334: its text 34 under the heading's, compact 30.)
             topPadding: win.compactLayout ? 2 : 3
@@ -1326,7 +1373,7 @@ Window {
             readonly property real barY: win.narrow ? Math.round(width * 9 / 16) : win.columnH - 44
             height: barY + 44 + (win.effectsOpen ? picker.height : 0); radius: 4
             // Teams: a 1 px NeutralStroke2 edge and shadow 2 on each card.
-            color: theme.surface; border.color: theme.divider
+            color: win.cardFill; border.color: theme.divider
             VideoFrame {
                 id: preview
                 visible: (win.cameraOn || win.avatarPreview) && hasFrame
@@ -1380,14 +1427,18 @@ Window {
                     id: camToggle
                     anchors.verticalCenter: parent.verticalCenter
                     on: win.cameraOn
+                    blocked: win.videoPolicyOff
+                    usable: !win.videoPolicyOff
                     onToggled: v => win.cameraOn = v
                     Accessible.name: qsTr("Camera")
-                    Accessible.description: win.cameraBlocked
+                    // (Video turned off by your meeting policy: Teams' admin
+                    // reason first; TASK-0642.)
+                    Accessible.description: win.videoPolicyOff ? win.videoAdminTip : win.cameraBlocked
                     // Teams' camera toggle without camera access: "Allow
                     // Teams to access your camera. Go to your privacy
                     // settings to allow it." (here naming the desktop's page).
-                    QC.ToolTip.visible: camToggle.hovered && win.cameraBlocked !== "" && !cameraCoachmark.visible
-                    QC.ToolTip.text: win.cameraBlocked
+                    QC.ToolTip.visible: camToggle.hovered && (win.videoPolicyOff || (win.cameraBlocked !== "" && !cameraCoachmark.visible))
+                    QC.ToolTip.text: win.videoPolicyOff ? win.videoAdminTip : win.cameraBlocked
                     // Teams' device permission coachmark (PreJoinDevicePermissionCoachmark):
                     // a bold title and its close button, the text, and "Open
                     // privacy settings" where the desktop has that page.
@@ -1653,7 +1704,21 @@ Window {
                 // preview.)
                 width: parent.width; height: win.audio === "computer" ? Math.max(win.audioHeaderH + (win.compactLayout ? 105 : 139), win.columnH - 3 * (win.otherCardHeight + audioColumn.spacing)) : win.otherCardHeight; radius: 4
                 clip: true
-                color: theme.surface; border.color: theme.divider
+                // (High contrast in the lobby, not chosen: filled #3FF23F as
+                // the other options Teams 26334 fills there, s40.)
+                color: win.hcLobby && win.audio !== "computer" ? "#3FF23F" : win.cardFill
+                // (High contrast: the chosen option's card edged #1AEBFF too;
+                // Teams 26334, s40.)
+                border.color: win.hcLobby && win.audio !== "computer" ? "#3FF23F" : theme.highContrast && win.audio === "computer" ? theme.hcHighlight : theme.divider
+                // In the lobby Teams 26334 shades the chosen option's header:
+                // #F5F5F5 in Light (s39), #1F1F1F in Dark; High contrast keeps
+                // its #1AEBFF band (s40, 2026-12-19). The options not chosen
+                // keep their card's colour.
+                Rectangle {
+                    visible: win.lobby && !theme.highContrast && win.audio === "computer"
+                    x: 1; y: 1; width: parent.width - 2; height: win.audioHeaderH - 2; topLeftRadius: 3; topRightRadius: 3
+                    color: theme.dark ? "#1F1F1F" : "#F5F5F5"
+                }
                 // High contrast: the chosen option's band is #1AEBFF (Teams).
                 Rectangle {
                     visible: theme.highContrast && win.audio === "computer"
@@ -1661,9 +1726,8 @@ Window {
                     color: theme.hcHighlight
                 }
                 Radio {
-                    x: 16; y: win.compactLayout ? 24 : 16; on: win.audio === "computer"; label: qsTr("Computer audio")
+                    x: win.radioX; y: win.compactLayout ? 24 : 16; on: win.audio === "computer"; label: qsTr("Computer audio")
                     highlighted: win.audio === "computer"; unusable: win.lobby
-                    opacity: win.lobby && !theme.highContrast ? 0.45 : 1
                     TapHandler { enabled: !win.lobby; onTapped: win.audio = "computer" }
                 }
                 // Teams: the header's own edge, then the device rows on
@@ -1720,9 +1784,12 @@ Window {
                     text: qsTr("Test mic and speaker")
                     font.family: theme.font; font.pixelSize: 14
                     font.underline: testHover.hovered
-                    color: win.lobby ? theme.disabled : win.brandForeground1
-                    HoverHandler { id: testHover; enabled: !win.lobby; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { enabled: !win.lobby; onTapped: audioTest.start() }
+                    // In the lobby too, as Teams 26334: its link colour (s39),
+                    // and a click opens the test (s40, 2026-12-19); on hover
+                    // the links' hover colour.
+                    color: testHover.hovered ? win.brandLinkHover : win.brandForeground1
+                    HoverHandler { id: testHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: audioTest.start() }
                     Accessible.role: Accessible.Button
                     Accessible.name: text
                 }
@@ -1738,19 +1805,23 @@ Window {
                 id: phoneCard
                 readonly property bool selected: win.audio === "phone"
                 readonly property bool usable: win.phoneAvailable && !win.lobby
+                // High contrast: an option you can't choose (no dial-in, or
+                // in the lobby) is filled #3FF23F, edge and all, with a black
+                // label, as Teams 26334 draws it (s40, 2026-12-19).
+                readonly property bool hcOff: theme.highContrast && !selected && !usable
                 width: parent.width; radius: 4
                 height: selected ? phoneHeader.height + 89.3 : win.otherCardHeight
-                color: theme.highContrast && selected ? theme.hcHighlight : theme.surface
-                border.color: theme.divider; border.width: 1
+                color: hcOff ? "#3FF23F" : theme.highContrast && selected ? theme.hcHighlight : win.cardFill
+                border.color: hcOff ? "#3FF23F" : theme.highContrast && selected ? theme.hcHighlight : theme.divider; border.width: 1
                 Item {
                     id: phoneHeader
                     width: parent.width
                     height: phoneCard.selected ? Math.max(44.7, win.columnH - 3 * win.otherCardHeight - 3 * audioColumn.spacing - 89.3) : parent.height
                     Radio {
-                        x: 16; anchors.verticalCenter: parent.verticalCenter
+                        x: win.radioX; anchors.verticalCenter: parent.verticalCenter
                         on: phoneCard.selected; label: qsTr("Phone audio")
                         highlighted: phoneCard.selected; unusable: !phoneCard.usable
-                        opacity: phoneCard.usable || theme.highContrast ? 1 : 0.45
+                        opacity: phoneCard.usable || theme.highContrast || win.lobby ? 1 : 0.45
                     }
                     HoverHandler { id: phoneHover; cursorShape: phoneCard.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     TapHandler { enabled: phoneCard.usable; onTapped: win.audio = "phone" }
@@ -1797,23 +1868,23 @@ Window {
                 readonly property bool selected: win.audio === "room"
                 width: parent.width; radius: 4
                 height: selected ? roomHeader.height + 89.2 : win.otherCardHeight
-                color: theme.surface; border.color: theme.divider; border.width: 1
+                color: win.hcLobby && !selected ? "#3FF23F" : win.cardFill
+                border.color: win.hcLobby && !selected ? "#3FF23F" : theme.divider; border.width: 1
                 Item {
                     id: roomHeader
                     width: parent.width
                     height: roomCard.selected ? Math.max(44.7, win.columnH - 3 * win.otherCardHeight - 3 * audioColumn.spacing - 89.2) : parent.height
                     Radio {
                         id: roomRadio
-                        x: 16; anchors.verticalCenter: parent.verticalCenter
+                        x: win.radioX; anchors.verticalCenter: parent.verticalCenter
                         on: roomCard.selected; label: ""
-                        opacity: win.lobby ? 0.45 : 1
                     }
                     Column {
-                        x: 48; anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 48 - 20
+                        x: win.radioX + 32; anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - x - 20
                         Item {
                             width: parent.width; height: 20
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Room audio"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: win.connecting && !roomCard.selected ? theme.disabled : theme.text }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Room audio"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: win.hcLobby && !roomCard.selected ? "#000000" : (win.connecting || win.lobby) && !roomCard.selected ? theme.disabled : theme.textStrong }
                             // Teams' "(suggested)" tag, at the title row's end.
                             Text {
                                 visible: win.roomSuggested
@@ -1877,17 +1948,16 @@ Window {
                 readonly property real headerHeight: selected ? Math.max(44.7, win.columnH - 3 * win.otherCardHeight - 3 * audioColumn.spacing - 89.3) : win.otherCardHeight
                 width: parent.width; radius: 4
                 height: selected ? headerHeight + 89.3 : win.otherCardHeight
-                color: theme.highContrast && selected ? theme.hcHighlight : theme.surface
-                border.color: theme.divider; border.width: 1
+                color: win.hcLobby && !selected ? "#3FF23F" : theme.highContrast && selected ? theme.hcHighlight : win.cardFill
+                border.color: win.hcLobby && !selected ? "#3FF23F" : theme.highContrast && selected ? theme.hcHighlight : theme.divider; border.width: 1
                 Item {
                     id: noneHeader
                     width: parent.width
                     height: noneCard.headerHeight
                     Radio {
-                        x: 16; anchors.verticalCenter: parent.verticalCenter
+                        x: win.radioX; anchors.verticalCenter: parent.verticalCenter
                         on: noneCard.selected; label: qsTr("Don't use audio")
                         highlighted: noneCard.selected; unusable: win.lobby
-                        opacity: !win.lobby || theme.highContrast ? 1 : 0.45
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { enabled: !win.lobby; onTapped: win.audio = "none" }
@@ -1929,17 +1999,26 @@ Window {
         PreJoinCancelButton {
             id: cancelButton
             th: theme
+            restColor: win.pageFill
+            hoverColor: theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF")
             width: win.narrow ? (win.narrowW - 8) / 2 : 96; height: 32
             onClicked: win.cancel()
         }
         Rectangle {
             id: hcFill3
             width: win.narrow ? (win.narrowW - 8) / 2 : 96; height: 32; radius: theme.radius
+            // Fluent's shadow 2 under it, as Teams 26334's (s42, 2026-12-19):
+            // 0 0 2px and 0 1px 2px.
+            RectangularShadow { z: -1; anchors.fill: parent; radius: parent.radius; blur: 2; color: theme.shadowAmbient }
+            RectangularShadow { z: -1; anchors.fill: parent; offset.y: 1; radius: parent.radius; blur: 2; color: theme.shadowKey }
             // The split button's left half: square on its right.
             Rectangle { visible: !!win.eventJoin; anchors.right: parent.right; width: theme.radius; height: parent.height; color: parent.color }
             // Disabled in the lobby (Fluent's disabled primary button).
             color: !win.canJoin ? theme.pick("#F0F0F0", "#141414", "#000000") : jnh.hovered ? win.brandHover : win.brandFill
-            border.color: !win.canJoin ? theme.pick("#E0E0E0", "#424242", "#FFFFFF") : "transparent"
+            // (Teams' disabled button has no border, only its shadow: in
+            // Light the edge stands in for it; Dark's shadow doesn't show
+            // and High contrast has none; s40 2026-12-19.)
+            border.color: !win.canJoin ? theme.pick("#E0E0E0", "transparent", "transparent") : "transparent"
             Text { anchors.centerIn: parent; text: qsTr("Join now"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, !win.canJoin ? theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : win.brandOnFill) }
             HoverHandler { id: jnh; cursorShape: win.canJoin ? Qt.PointingHandCursor : Qt.ArrowCursor }
             // Room audio waits for a room (Teams disables Join until one is
@@ -2299,8 +2378,9 @@ Window {
                 anchors.horizontalCenter: parent.horizontalCenter; y: 47
                 text: qsTr("Test mic and speaker")
                 font.family: win.th.font; font.pixelSize: 14
-                color: win.lobby ? win.th.disabled : win.brandForeground1
-                TapHandler { enabled: !win.lobby; onTapped: audioTest.start() }
+                color: win.brandForeground1
+                // (In the lobby too, as Teams 26334's; s40.)
+                TapHandler { onTapped: audioTest.start() }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 Accessible.role: Accessible.Button
                 Accessible.name: text
@@ -2327,10 +2407,12 @@ Window {
         id: tg
         property bool on
         property bool usable: true
+        /// Turned off for good (your policy): drawn disabled.
+        property bool blocked: false
         signal toggled(bool on)
         width: 40; height: 20; radius: 10
         // (Disabled while connecting: Fluent's disabled switch.)
-        readonly property bool off: win.connecting
+        readonly property bool off: win.connecting || tg.blocked
         color: off ? (on ? win.th.disabled : "transparent") : on ? win.checkedFill : "transparent"
         border.color: off ? (on ? "transparent" : win.th.disabled) : on ? "transparent" : win.th.textStrong
         Rectangle {
@@ -2359,10 +2441,14 @@ Window {
         /// and label), or unavailable (#3FF23F).
         property bool highlighted: false
         property bool unusable: false
-        readonly property string ink: !win.th.highContrast ? "" : highlighted ? "#000000" : unusable || win.connecting ? "#3FF23F" : "#FFFFFF"
-        // Connecting (Teams, testpc2 2026-12-09): the radios disabled, the
-        // chosen one's label as it was, the others' greyed.
-        readonly property bool off: win.connecting
+        // High contrast in the lobby (Teams 26334, s40 2026-12-19): every
+        // ring and dot #3FF23F (the chosen one's on its #1AEBFF band, the
+        // others lost in their #3FF23F cards), every label black.
+        readonly property string ink: !win.th.highContrast ? "" : win.lobby ? "#3FF23F" : highlighted ? "#000000" : unusable || win.connecting ? "#3FF23F" : "#FFFFFF"
+        // Connecting (Teams, testpc2 2026-12-09) and in the lobby (Teams
+        // 26334, s39 2026-12-19): the radios disabled, the chosen one's
+        // label as it was, the others' greyed (#BDBDBD), rings grey.
+        readonly property bool off: win.connecting || win.lobby
         spacing: 12
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
@@ -2370,7 +2456,7 @@ Window {
             color: "transparent"; border.color: radio.ink.length ? radio.ink : radio.off ? win.th.disabled : parent.on ? win.brand : win.th.textStrong; border.width: 1
             Rectangle { visible: radio.on; anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: radio.ink.length ? radio.ink : radio.off ? win.th.disabled : win.brand }
         }
-        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.label; font.family: win.th.font; font.pixelSize: win.th.base; font.weight: Font.DemiBold; color: radio.ink.length ? radio.ink : radio.off && !radio.on ? win.th.disabled : win.th.textStrong }
+        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.label; font.family: win.th.font; font.pixelSize: win.th.base; font.weight: Font.DemiBold; color: win.th.highContrast && (win.lobby || radio.unusable) ? "#000000" : radio.ink.length ? radio.ink : radio.off && !radio.on ? win.th.disabled : win.th.textStrong }
         Accessible.role: Accessible.RadioButton
         Accessible.name: label
         Accessible.checked: on
@@ -2463,10 +2549,13 @@ Window {
         // where OST's was centred, 8 further right).
         x: win.narrow ? (parent.width - width) / 2 : parent.width / 2 + (brandInfo.visible ? -20 : 0) - 38.15
         // (Narrow: in the flow, 28 under the buttons, as Teams' reflow.)
-        // (Wide: 26 above the bottom, Teams 26334's footer link at 686 of 712,
-        // with or without a theme, read 2026-12-19.)
-        y: win.narrow ? buttonsRow.y + 32 + 28 : parent.height - 10 - height
-        visible: !win.lobby
+        // (Wide: Teams 26334's footer row is 32 tall, 8 above and below the
+        // link, at the window's foot: the link at 688 of 712 in Light and
+        // Dark (s39, s40). The theme's 24 px info button makes the row
+        // taller, the link at 686 (s37, s38). High contrast draws a 1 px
+        // frame round the window, so its row ends 2 higher: 686 (s40, the
+        // footer's DOM read 2026-12-19).)
+        y: win.narrow ? buttonsRow.y + 32 + 28 : parent.height - (brandInfo.visible || theme.highContrast ? 10 : 8) - height
         text: qsTr("Need help?")
         font.family: theme.font; font.pixelSize: 12; font.underline: true
         color: win.brandForeground1
@@ -2740,5 +2829,17 @@ Window {
         reason: win.retryReason
         onRetry: { win.retryReason = ""; win.rejoin() }
         onDismiss: { win.retryReason = ""; win.close() }
+    }
+    // High contrast: Teams 26334 draws a 1 px #FFFFFF frame round the whole
+    // window (s40, 2026-12-19: its edge pixels white all round). Teams'
+    // content sits inside it, 1 px in; OST's isn't moved, so it sits 1 px
+    // higher and further left there (the footer link already takes
+    // Teams' 686).
+    Rectangle {
+        visible: theme.highContrast
+        anchors.fill: parent
+        z: 1000
+        color: "transparent"
+        border.width: 1; border.color: "#FFFFFF"
     }
 }

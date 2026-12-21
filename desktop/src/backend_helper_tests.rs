@@ -1949,3 +1949,106 @@ fn urgent_reminders_stop_when_that_message_is_read_or_seen() {
     assert!(chat::urgent_reminder_due(None, true, false, true));
     assert!(!chat::urgent_reminder_due(None, false, false, false));
 }
+
+/// Codex on #740: a suggested-reply read answers only if no set was pushed
+/// while it was on its way (the pushed set is newer).
+#[test]
+fn a_suggested_reply_read_yields_to_a_set_pushed_meanwhile() {
+    assert!(chat::read_answer_still_current(3, 3));
+    assert!(!chat::read_answer_still_current(3, 4));
+    // Counted by chat: a push for another chat (the main window's, while
+    // this one opens in its own window) doesn't outdate this chat's read.
+    let (a, b) = ("19:helper-0879-a@thread.v2", "19:helper-0879-b@thread.v2");
+    let asked = chat::smart_replies_pushed(a);
+    chat::note_smart_replies_pushed(b);
+    assert!(chat::read_answer_still_current(
+        asked,
+        chat::smart_replies_pushed(a)
+    ));
+    chat::note_smart_replies_pushed(a);
+    assert!(!chat::read_answer_still_current(
+        asked,
+        chat::smart_replies_pushed(a)
+    ));
+}
+
+/// Codex on #740: a chat in a window of its own takes its pushed suggested
+/// replies too, whichever chat the main window has open.
+#[test]
+fn pushed_suggested_replies_reach_a_chat_in_its_own_window() {
+    let mut windows = std::collections::HashMap::new();
+    assert!(chat::pushed_replies_shown(
+        "19:a@thread.v2",
+        &windows,
+        "19:a@thread.v2"
+    ));
+    assert!(!chat::pushed_replies_shown(
+        "19:b@thread.v2",
+        &windows,
+        "19:a@thread.v2"
+    ));
+    windows.insert("win:19:a@thread.v2".to_string(), 1);
+    assert!(chat::pushed_replies_shown(
+        "19:b@thread.v2",
+        &windows,
+        "19:a@thread.v2"
+    ));
+    assert!(chat::pushed_replies_shown("", &windows, "19:a@thread.v2"));
+    // A closed window's count left at nothing shows nothing.
+    windows.insert("win:19:a@thread.v2".to_string(), 0);
+    assert!(!chat::pushed_replies_shown(
+        "19:b@thread.v2",
+        &windows,
+        "19:a@thread.v2"
+    ));
+}
+
+/// TASK-0916: a chat selected again while its load is on its way doesn't
+/// start another (TASK-0849's ten opens read three chats twice that way).
+#[test]
+fn a_second_select_of_a_chat_opening_reads_nothing_more() {
+    assert!(chat::select_loads("19:a@thread.v2", None));
+    assert!(!chat::select_loads(
+        "19:a@thread.v2",
+        Some("19:a@thread.v2")
+    ));
+    // Another chat's load on its way: this one loads.
+    assert!(chat::select_loads("19:a@thread.v2", Some("19:b@thread.v2")));
+    assert!(!chat::select_loads("", None));
+}
+
+/// TASK-0924: a meeting chat muted by your meeting-chat notification
+/// settings follows them when they change, in its own RSVP mode (its
+/// rsvpMode; none: v2); one whose alerts say (no settingsMute) or that you
+/// muted from the menu (settingsMute null) doesn't.
+#[test]
+fn meeting_chats_muted_by_your_settings_follow_them() {
+    let mut rows = vec![
+        json!({"id": "19:meeting_a@thread.v2", "muted": false, "rsvpMode": "v2", "settingsMute": {"madeByYou": false, "rsvp": "Accepted"}}),
+        json!({"id": "19:meeting_b@thread.v2", "muted": true, "rsvpMode": "v2", "settingsMute": {"madeByYou": false, "rsvp": null}}),
+        json!({"id": "19:meeting_c@thread.v2", "muted": false, "rsvpMode": "v2", "settingsMute": {"madeByYou": true, "rsvp": "Accepted"}}),
+        json!({"id": "19:meeting_d@thread.v2", "muted": false, "rsvpMode": "v2", "settingsMute": null}),
+        json!({"id": "19:meeting_e@thread.v2", "muted": false, "rsvpMode": "v1"}),
+        json!({"id": "19:meeting_f@thread.v2", "muted": true, "rsvpMode": "v1", "settingsMute": {"madeByYou": false, "rsvp": null}}),
+        json!({"id": "19:meeting_g@thread.v2", "muted": true, "rsvpMode": "legacy", "settingsMute": {"madeByYou": true, "rsvp": null}}),
+        json!({"id": "19:meeting_h@thread.v2", "muted": false, "settingsMute": {"madeByYou": false, "rsvp": "Tentative"}}),
+    ];
+    // Accepted meetings' chats muted in v2 (yours never), nothing in v1 or
+    // legacy; each row by its own mode.
+    let rule = |mode: api::RsvpMode, mine: bool, rsvp: Option<&str>| {
+        mode == api::RsvpMode::V2 && !mine && rsvp == Some("Accepted")
+    };
+    assert!(remute_by_settings(&mut rows, rule));
+    let muted: Vec<bool> = rows.iter().map(|c| c["muted"].as_bool().unwrap()).collect();
+    assert_eq!(
+        muted,
+        [true, false, false, false, false, false, false, false]
+    );
+    // The same settings again: nothing changes.
+    assert!(!remute_by_settings(&mut rows, rule));
+    // Back to Teams' defaults (api's rule, nothing handed over here): v2
+    // mutes the unanswered one, v1 the unanswered one, legacy yours too.
+    assert!(remute_by_settings(&mut rows, api::meeting_chat_muted_in));
+    let muted: Vec<bool> = rows.iter().map(|c| c["muted"].as_bool().unwrap()).collect();
+    assert_eq!(muted, [false, true, false, false, false, true, true, false]);
+}

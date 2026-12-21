@@ -802,6 +802,9 @@ Item {
     onCheckoutRequested: c => checkoutDialog.start(c)
     Popup {
         id: checkoutDialog
+        // (No meeting's people: a purchase; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         property var teamsCart: null
         function start(c) {
             const now = new Date().toISOString()

@@ -12,10 +12,14 @@
 
 import QtQuick
 import "overlap_check.mjs" as OverlapCheck
+import "cal_test_events.mjs" as CalTestEvents
 // The names this file reads unqualified are HarnessTimers.qml's and
 // Main.qml's (its context), which the linter can't see from here:
 // qmllint disable unqualified
 QtObject {
+    id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property list<QtObject> timers: [
 
     // --cal-test (docs/desktop.md): the calendar as Teams lays it out, its
@@ -32,8 +36,22 @@ QtObject {
         property int step: 0
         property var cardSeen: []
         onRunningChanged: console.warn("CALTEST running", running)
-        Component.onCompleted: if (args.indexOf("--cal-test") >= 0) console.warn("CALTEST ready", args.indexOf("--cal-test"), backend.signedIn, calendarBackend.calendarJson.length)
+        Component.onCompleted: if (args.indexOf("--cal-test") >= 0) {
+            console.warn("CALTEST ready", args.indexOf("--cal-test"), backend.signedIn, calendarBackend.calendarJson.length)
+            // A picture path as the first argument makes other harness runs take their picture
+            // after ~30 s and quit. A --cal-test run quits by itself, and quitting under it cut a
+            // schedule-and-cancel run short after it had sent (TASK-0835, 2026-12-19): ignored
+            // here (HarnessMode_see_more_test.qml leaves --cal-test runs alone). Pictures: --shots=<dir>.
+            if (window.shotPath.length > 0) console.warn("CALTEST picture-and-quit ignored: --cal-test quits by itself; use --shots=<dir> for pictures (got", window.shotPath + ")")
+        }
         property string done: ""
+        // --cal-cancel: the id of the event whose page it opened (TASK-0835).
+        property string cancelId: ""
+        // (Its iCalUId, and the events with the --cal-schedule subject before the schedule.)
+        property string cancelUid: ""
+        property var scheduledBefore: []
+        property int cancelWaits: 0
+        property bool cancelNextWeek: false
         property int deletedAt: 0
         property bool liveDialogShot: false
         property int liveOpenedAt: 0
@@ -93,9 +111,12 @@ QtObject {
                 rail.current = "calendar"
                 // --cal-theme=dark|contrast: this window only (the theme
                 // setting itself is left alone: it roams to the account).
-                if (arg("cal-theme") === "dark") theme.dark = true
-                else if (arg("cal-theme") === "contrast") { theme.dark = true; theme.highContrast = true }
+                if (arg("cal-theme") === "dark") root.th.dark = true
+                else if (arg("cal-theme") === "contrast") { root.th.dark = true; root.th.highContrast = true }
                 if (arg("cal-view")) needCalendar().view = arg("cal-view")
+                // --cal-cancel looks in the whole week: a weekend meeting isn't in the work week
+                // view, the default (live 2026-12-19: Sunday's meetings were never found).
+                else if (arg("cal-cancel")) needCalendar().view = CalTestEvents.LOOKUP_VIEW
                 if (d) needCalendar().start = needCalendar().startFor(new Date(d + "T12:00:00"))
             } else if (args.indexOf("--cal-card-test") >= 0 && arg("cal-card-join") && step >= 7 && step <= 16) {
                 // --cal-card-join=<subject> (with --cal-card-test): that
@@ -264,11 +285,30 @@ QtObject {
                 needCalendar().pageFormForTest().pickRepeatForTest(parseInt(arg("cal-repeat")))
             } else if (arg("cal-schedule") && step === 4 && arg("cal-repeat")) {
                 cap("recurrence"); needCalendar().pageFormForTest().saveRecurrenceForTest(arg("cal-until") ? new Date(arg("cal-until") + "T00:00:00") : null)
-            } else if (arg("cal-schedule") && step === 5) cap("form-filled")
+            } else if (arg("cal-schedule") && step === 5) { calTest.scheduledBefore = JSON.parse(calendarBackend.calendarJson || "[]").filter(e => e.subject === arg("cal-schedule")); cap("form-filled") }
             else if (arg("cal-schedule") && step === 6) { if (args.indexOf("--cal-save-only") < 0) needCalendar().pageFormForTest().submitForTest(); else Qt.quit() }
             else if (arg("cal-schedule") && step === 12) { const e = ev(arg("cal-schedule")); console.warn("CALTEST scheduled", arg("cal-schedule"), !!e, e ? JSON.stringify({ join: !!e.join_url, channel: e.channel_id, attendees: e.attendees.length, type: e.event_type, categories: e.categories, sensitivity: e.sensitivity, calendar: e.calendar_id || "" }) : ""); if (e) needCalendar().cardForTest(e.subject) }
             else if (arg("cal-schedule") && step === 13) cap("scheduled")
-            else if (arg("cal-schedule") && step === 14) Qt.quit()
+            else if (arg("cal-schedule") && step === 14 && args.indexOf("--cal-schedule-cancel") < 0) Qt.quit()
+            // --cal-schedule-cancel: cancel the meeting just made, from its event page, under the id
+            // OST holds for it now (the schedule result's REST id when its immutable id wasn't found
+            // yet; TASK-0869), then check it's gone or cancelled. The meeting is the one with that
+            // subject that wasn't there before the schedule (a rerun's older one is never taken), and
+            // the check follows its id, then its iCalUId (its id can change form). In a test run the
+            // guard reads its people first; a refusal shows as "Refused in a test run" and false.
+            else if (arg("cal-schedule") && step === 14) {
+                const m = CalTestEvents.madeSince(calTest.scheduledBefore, JSON.parse(calendarBackend.calendarJson || "[]"), arg("cal-schedule"))
+                if (m.ambiguous) console.warn("CALTEST schedule-cancel ambiguous: more than one new event with that subject")
+                const e = m.event
+                calTest.cancelId = e ? e.id : ""; calTest.cancelUid = e ? (e.ical_uid || "") : ""
+                console.warn("CALTEST schedule-cancel id", calTest.cancelId, "form", calTest.cancelId.length > 100 ? "rest" : "immutable", "page", !!e && needCalendar().pageByIdForTest(calTest.cancelId))
+                if (!e) Qt.quit()
+            } else if (arg("cal-schedule") && step === 15) needCalendar().pageFormForTest().openCancelForTest()
+            else if (arg("cal-schedule") && step === 16) needCalendar().pageFormForTest().confirmCancelForTest("")
+            else if (arg("cal-schedule") && step === 21) {
+                console.warn("CALTEST schedule-cancel cancelled", CalTestEvents.cancelledEvent(JSON.parse(calendarBackend.calendarJson || "[]"), { id: calTest.cancelId, ical_uid: calTest.cancelUid }), "id", calTest.cancelId)
+                Qt.quit()
+            }
             // --cal-card-cancel=<subject>|<single|occurrence|following|series>|<message>:
             // the card's Cancel (a series' ▾ menu), the cancel message, Send.
             else if (arg("cal-card-cancel") && step === 5) {
@@ -364,11 +404,33 @@ QtObject {
             else if (arg("cal-window-close") && step === 19) { cap("window-discard"); needCalendar().pageFormForTest().discardOkForTest(); Qt.callLater(() => console.warn("CALTEST window-close discard ok shown", needCalendar().formShownForTest())) }
             else if (arg("cal-window-close") && step === 21) Qt.quit()
             else if (arg("cal-cancel") && step === 2) {
-                // --cal-cancel=<subject> [--cal-cancel-note=<text>]: the event page's Cancel meeting.
-                console.warn("CALTEST cancel page", needCalendar().pageForTest(arg("cal-cancel")))
-            } else if (arg("cal-cancel") && step === 3) { needCalendar().pageFormForTest().openCancelForTest(); }
-            else if (arg("cal-cancel") && step === 4) { cap("cancel"); needCalendar().pageFormForTest().confirmCancelForTest(arg("cal-cancel-note")) }
-            else if (arg("cal-cancel") && step === 9) { console.warn("CALTEST cancelled", !ev(arg("cal-cancel")) || ev(arg("cal-cancel")).is_cancelled); Qt.quit() }
+                // --cal-cancel=<subject> [--cal-cancel-id=<id>] [--cal-cancel-note=<text>]: the
+                // event page's Cancel meeting, for the event with that id, else the only one with
+                // that subject. Two or more with the subject and no id: it names them and stops
+                // rather than pick one (TASK-0835). The check after follows the opened event's id.
+                // An event in another week needs --cal-date=<its day>; that week's events load a few
+                // seconds after the switch, so it waits up to 30 s for the event to show.
+                const evs = JSON.parse(calendarBackend.calendarJson || "[]")
+                const want = arg("cal-cancel-id"), subj = arg("cal-cancel"), ch = subj.endsWith("#channel")
+                const found = want ? { event: evs.find(e => e.id === want) || null, ids: [want], ambiguous: false }
+                    : CalTestEvents.bySubject(ch ? evs.filter(e => !!e.channel_id) : evs, ch ? subj.slice(0, -8) : subj)
+                if (found.ambiguous) { console.warn("CALTEST cancel ambiguous", found.ids.length, found.ids.join(" ")); Qt.quit() }
+                else if (!found.event && calTest.cancelWaits < 10) { calTest.cancelWaits++; return }
+                // Not in this week and no --cal-date: the next week once (a meeting made for
+                // "tomorrow" on a Saturday is there; live 2026-12-19, the check missed it).
+                else if (!found.event && !calTest.cancelNextWeek && !arg("cal-date")) {
+                    calTest.cancelNextWeek = true; calTest.cancelWaits = 0
+                    const c = needCalendar(), n = new Date(c.start); n.setDate(n.getDate() + 7); c.start = n
+                    console.warn("CALTEST cancel next week", c.start.toISOString().slice(0, 10)); return
+                }
+                else {
+                    calTest.cancelId = found.event ? found.event.id : ""; calTest.cancelUid = found.event ? (found.event.ical_uid || "") : ""
+                    console.warn("CALTEST cancel page", !!calTest.cancelId && needCalendar().pageByIdForTest(calTest.cancelId), "id", calTest.cancelId)
+                    if (!calTest.cancelId) Qt.quit()
+                }
+            } else if (arg("cal-cancel") && step === 3 && calTest.cancelId) { needCalendar().pageFormForTest().openCancelForTest(); }
+            else if (arg("cal-cancel") && step === 4 && calTest.cancelId) { cap("cancel"); needCalendar().pageFormForTest().confirmCancelForTest(arg("cal-cancel-note")) }
+            else if (arg("cal-cancel") && step === 9 && calTest.cancelId) { console.warn("CALTEST cancelled", CalTestEvents.cancelledEvent(JSON.parse(calendarBackend.calendarJson || "[]"), { id: calTest.cancelId, ical_uid: calTest.cancelUid }), "id", calTest.cancelId); Qt.quit() }
             // --cal-joinid=<meeting ID>|<passcode>: Join with an ID, its
             // pre-join captured, then cancelled (never joined).
             else if (arg("cal-joinid") && step === 2) { const p = arg("cal-joinid").split("|"); needCalendar().joinIdForTest.openFresh(); needCalendar().joinIdForTest.close(); needCalendar().joinWithId(p[0], p[1] || "") }

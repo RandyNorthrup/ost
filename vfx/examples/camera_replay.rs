@@ -187,6 +187,7 @@ fn main() {
     let mut p = Processor::new();
     let mut last_segment = None;
     let (mut took, mut age, mut seg) = (Vec::new(), Vec::new(), Vec::new());
+    let mut steps: [Vec<f64>; 4] = Default::default();
     let (mut over, mut n) = (0, 0);
     let start = Instant::now();
     while let Some(mut frame) = input.next() {
@@ -211,6 +212,12 @@ fn main() {
                 last_segment = Some(s.segment);
                 seg.push(s.segment.as_secs_f64() * 1000.0);
             }
+            for (v, d) in steps
+                .iter_mut()
+                .zip([s.denoise, s.input, s.wait, s.effects])
+            {
+                v.push(d.as_secs_f64() * 1000.0);
+            }
         }
         if let Some(o) = out.as_mut() {
             o.write_all(b"FRAME\n").unwrap();
@@ -223,6 +230,12 @@ fn main() {
     summary("per frame", &mut took);
     summary("mask age", &mut age);
     summary("model per mask", &mut seg);
+    for (name, v) in ["denoise", "input", "wait", "effects"]
+        .iter()
+        .zip(steps.iter_mut())
+    {
+        summary(name, v);
+    }
     let a = {
         age.sort_by(|a, b| a.partial_cmp(b).unwrap());
         age.get(age.len() / 2).copied().unwrap_or(0.0)

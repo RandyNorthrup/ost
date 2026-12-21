@@ -739,6 +739,136 @@ async fn a_video_call_negotiates_camera_and_share_changes_by_reoffer() {
     assert!(!a.reoffer_pending());
 }
 
+/// The session version on an SDP's `o=` line.
+#[cfg(feature = "video")]
+fn sdp_version(sdp: &str) -> u64 {
+    let o = sdp.lines().find_map(|l| l.strip_prefix("o=")).unwrap();
+    o.split(' ').nth(2).unwrap().parse().unwrap()
+}
+
+/// Two video calls' sides, A's offer answered by B (both can send video).
+#[cfg(feature = "video")]
+async fn video_pair() -> (WebRtcAudioSession, WebRtcAudioSession) {
+    let (la, lb) = (local(7, true).await, local(8, true).await);
+    let offer_sdp = la.offer_sdp_with_video();
+    let parsed = WebRtcOffer::parse(&offer_sdp).unwrap();
+    let answer_sdp = lb.answer_sdp_with(&parsed, true);
+    call(la, lb, &offer_sdp, &answer_sdp).await
+}
+
+/// TASK-0906: a re-offer the other side never answers no longer blocks the
+/// camera and Share for the rest of the call. Its timer drops it as refused
+/// (Teams' mediaAnswerTimeoutSec), only its own timer does, and what goes
+/// next is newer than it (the dropped one may still reach the other side).
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn an_unanswered_reoffer_is_dropped_by_its_timer_and_the_camera_works_again() {
+    let (a, b) = video_pair().await;
+    let first = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let (token, change) = a.pending_reoffer().unwrap();
+    assert_eq!(change, Reoffer::Camera(true));
+    // Unanswered, it holds every other change back (as before).
+    assert!(format!("{}", a.reoffer(Reoffer::Share(true)).unwrap_err()).contains("still waiting"));
+    // Another re-offer's timer drops nothing.
+    assert_eq!(a.expire_reoffer(token + 1), None);
+    assert!(a.reoffer_pending());
+    // Its own drops it as refused: nothing negotiated changes.
+    assert_eq!(a.expire_reoffer(token), Some(Reoffer::Camera(true)));
+    assert!(!a.reoffer_pending() && !a.camera_negotiated());
+    assert_eq!(a.expire_reoffer(token), None);
+    // The camera can be asked for again, newer than the dropped offer, and
+    // is answered as usual.
+    let again = a.reoffer(Reoffer::Camera(true)).unwrap();
+    assert!(sdp_version(&again) > sdp_version(&first));
+    // Its token is its own: the first one's timer can't drop it.
+    assert_ne!(a.pending_reoffer().unwrap().0, token);
+    assert_eq!(a.expire_reoffer(token), None);
+    let answer = b.answer_reoffer(&again).unwrap();
+    assert_eq!(
+        a.take_reoffer_answer(&answer).unwrap(),
+        (Reoffer::Camera(true), true)
+    );
+    assert!(a.camera_negotiated());
+    // A refused one (cancelled) also leaves the next one newer.
+    let off = a.reoffer(Reoffer::Camera(false)).unwrap();
+    assert_eq!(a.cancel_reoffer(), Some(Reoffer::Camera(false)));
+    assert!(sdp_version(&a.reoffer(Reoffer::Camera(false)).unwrap()) > sdp_version(&off));
+}
+
+/// TASK-0906, glare: the other side re-offers while ours waits. As Teams
+/// does, theirs is answered (newer than ours) and ours, dropped, goes again
+/// after it and is answered.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn glare_their_reoffer_is_answered_and_ours_goes_again() {
+    let (a, b) = video_pair().await;
+    let ours = a.reoffer(Reoffer::Camera(true)).unwrap();
+    // B re-offers before ours reaches it (its camera on).
+    let theirs = b.reoffer(Reoffer::Camera(true)).unwrap();
+    // Tokens are never reused, across sessions too (a new media session
+    // starts its versions over): one side's timer can't drop the other's.
+    let (a_token, b_token) = (
+        a.pending_reoffer().unwrap().0,
+        b.pending_reoffer().unwrap().0,
+    );
+    assert_ne!(a_token, b_token);
+    assert_eq!(b.expire_reoffer(a_token), None);
+    let answer = a.answer_reoffer(&theirs).unwrap();
+    assert!(sdp_version(&answer) > sdp_version(&ours));
+    assert!(!a.reoffer_pending());
+    // Ours, dropped, still goes first: another change waits for it.
+    assert!(a.glare_waiting());
+    assert!(format!("{}", a.reoffer(Reoffer::Share(true)).unwrap_err()).contains("still waiting"));
+    assert_eq!(
+        b.take_reoffer_answer(&answer).unwrap(),
+        (Reoffer::Camera(true), true)
+    );
+    // Ours goes again (once), newer than that answer, and B answers it.
+    assert_eq!(a.take_glare_resend(), Some((Reoffer::Camera(true), true)));
+    assert_eq!(a.take_glare_resend(), None);
+    assert!(!a.glare_waiting());
+    let again = a.reoffer(Reoffer::Camera(true)).unwrap();
+    assert!(sdp_version(&again) > sdp_version(&answer));
+    let answered = b.answer_reoffer(&again).unwrap();
+    assert_eq!(
+        a.take_reoffer_answer(&answered).unwrap(),
+        (Reoffer::Camera(true), true)
+    );
+    assert!(a.camera_negotiated());
+    // Nothing of ours waited: their next re-offer leaves nothing to resend.
+    let more = b.reoffer(Reoffer::Camera(false)).unwrap();
+    a.answer_reoffer(&more).unwrap();
+    assert_eq!(a.take_glare_resend(), None);
+}
+
+/// TASK-0906, glare refusals: ours goes again at most GLARE_RETRIES times
+/// in a row (Teams' renegotiationAttempts), then is given up; an answer
+/// starts the count over.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn glare_resends_are_bounded_and_an_answer_starts_them_over() {
+    let (a, b) = video_pair().await;
+    for _ in 0..GLARE_RETRIES {
+        a.note_glare(Reoffer::Share(true));
+        assert_eq!(a.take_glare_resend(), Some((Reoffer::Share(true), true)));
+    }
+    a.note_glare(Reoffer::Share(true));
+    assert_eq!(a.take_glare_resend(), Some((Reoffer::Share(true), false)));
+    // Given up; the next glare counts from the start again.
+    a.note_glare(Reoffer::Camera(true));
+    assert_eq!(a.take_glare_resend(), Some((Reoffer::Camera(true), true)));
+    // An answer starts the count over too.
+    a.note_glare(Reoffer::Camera(true));
+    assert_eq!(a.take_glare_resend(), Some((Reoffer::Camera(true), true)));
+    let offer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let answer = b.answer_reoffer(&offer).unwrap();
+    a.take_reoffer_answer(&answer).unwrap();
+    for _ in 0..GLARE_RETRIES {
+        a.note_glare(Reoffer::Camera(false));
+        assert_eq!(a.take_glare_resend(), Some((Reoffer::Camera(false), true)));
+    }
+}
+
 fn material(seed: u8) -> srtp::SrtpKeyingMaterial {
     srtp::SrtpKeyingMaterial {
         master_key: std::array::from_fn(|i| seed.wrapping_add(i as u8)),
@@ -1526,6 +1656,115 @@ async fn the_camera_line_sends_a_padding_probe_after_the_first_frame() {
         .map(|i| next.wrapping_add(i))
         .collect();
     assert_eq!(seqs, want, "numbered on after the frame");
+    drop(tx);
+    tokio::time::timeout(Duration::from_secs(5), fwd)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+/// The camera's packets are paced (TASK-0921): a large keyframe's first
+/// 20 kB leave at once and the rest spread at 2.5 times the line's
+/// target, not as one burst, while a small frame after it goes out at
+/// once.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_keyframe_leaves_the_forwarder_spread_not_as_one_burst() {
+    let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let (ours, theirs) = (material(9), material(10));
+    let srtp = Arc::new(Mutex::new(Some(
+        srtp::SrtpStreams::new(&ours, &theirs).unwrap(),
+    )));
+    let mut peer_srtp = srtp::SrtpStreams::new(&theirs, &ours).unwrap();
+    let line = super::super::webrtc_video::RtpLine::new(OUR_VIDEO);
+    // 600 kbit/s: paced at 187.5 kB/s.
+    line.set_target_kbps(600);
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let fwd = tokio::spawn(forward_video(
+        rx,
+        Arc::new(MediaSocket::from(socket)),
+        peer.local_addr().unwrap().into(),
+        srtp,
+        super::super::call_health::Kind::VideoSend,
+        OUR_VIDEO,
+        None,
+        Some(line.clone()),
+    ));
+    // A 33 kB keyframe: 30 packets of 1100 bytes, handed over at once.
+    for i in 0..30 {
+        let mut p = rtp::encode(
+            PT_H264_OFFER,
+            line.take_seq(),
+            90_000,
+            OUR_VIDEO,
+            &[0x65; 1088],
+        );
+        if i == 29 {
+            p[1] |= 0x80;
+        }
+        tx.send(p).unwrap();
+    }
+    let handed = std::time::Instant::now();
+    let mut buf = [0u8; 1500];
+    let mut arrivals = Vec::new();
+    // One deadline for them all: sender reports keep coming every second.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while arrivals.len() < 30 {
+        let (n, _) = tokio::time::timeout_at(deadline, peer.recv_from(&mut buf))
+            .await
+            .expect("all 30 arrive")
+            .unwrap();
+        if buf[1] == 200 {
+            continue;
+        }
+        peer_srtp.unprotect(&buf[..n]).unwrap();
+        arrivals.push(handed.elapsed());
+    }
+    // The first 20 kB (19 packets) at once; the last ~64 ms later at the
+    // pacing rate (unpaced, all 30 would take a millisecond or two).
+    assert!(
+        arrivals[0] < Duration::from_millis(50),
+        "first {:?}",
+        arrivals[0]
+    );
+    assert!(
+        arrivals[18] - arrivals[0] < Duration::from_millis(20),
+        "the allowance took {:?}",
+        arrivals[18] - arrivals[0]
+    );
+    let spread = arrivals[29] - arrivals[0];
+    assert!(
+        spread >= Duration::from_millis(40) && spread <= Duration::from_millis(200),
+        "keyframe spread over {spread:?}"
+    );
+    // A small frame, once the keyframe is out: at once.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    tx.send(rtp::encode(
+        PT_H264_OFFER,
+        line.take_seq(),
+        93_000,
+        OUR_VIDEO,
+        &[0x41; 300],
+    ))
+    .unwrap();
+    let handed = std::time::Instant::now();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    loop {
+        let (n, _) = tokio::time::timeout_at(deadline, peer.recv_from(&mut buf))
+            .await
+            .expect("the small frame arrives")
+            .unwrap();
+        if buf[1] != 200 {
+            peer_srtp.unprotect(&buf[..n]).unwrap();
+            break;
+        }
+    }
+    assert!(
+        handed.elapsed() < Duration::from_millis(50),
+        "small frame {:?}",
+        handed.elapsed()
+    );
     drop(tx);
     tokio::time::timeout(Duration::from_secs(5), fwd)
         .await

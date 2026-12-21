@@ -29,6 +29,9 @@ import QtQuick.Controls.Basic
 // and its link in the body.
 Popup {
     id: dlg
+    // (No meeting's people: a folder; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     /// The event page (its calendarCall).

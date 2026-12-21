@@ -883,10 +883,23 @@ client only filters and hoists:
   InSeconds` (30, live) is something else: a channel you created less than
   30 s ago counts as newly created (`newChannelCreated`) when the recent
   channels list is rebuilt.
-- Declined meeting chats (worker, `enableRSVPBasedMeetingChatNotifications`
-  live on): hidden while the `meetingInfo` property's `rsvpStatus` is
-  "Declined", unless `lastMeetingUnhideTime` is after the chat's last
-  activity. OST: `api::chat::declined_meeting_hidden`.
+- Declined meeting chats (Teams 26334's bundles, read 2026-12-18;
+  `enableRSVPBasedMeetingChatNotifications` on): hidden while the RSVP is
+  "Declined" and the chat's history-hidden time isn't before its
+  `lastMeetingUnhideTime`. The last message's time plays no part: a
+  declined meeting's chat stays hidden when someone posts in it. The RSVP
+  comes only from the chat service's sync (`userMeetingInfo`), not from
+  the chat list's properties; sending, unmuting or joining sets
+  `lastMeetingUnhideTime`. (The earlier reading here, "unless unhidden
+  after its last activity", from Teams 26304's worker, was wrong.) OST:
+  `api::chat::declined_meeting_hidden`, with the RSVP from
+  `api::chat_sync`.
+- A chat with no last message isn't listed ("Item does not have a last
+  message defined or is empty"), except the notes chat and a preview
+  chat (a chat deleted with Delete chat goes to Teams' deleted-chat check
+  instead). OST also keeps one the user opened or created this sign-in,
+  so a new chat doesn't vanish before its first message
+  (`ChatInfo::no_last_message`, `api::note_chat_opened`).
 - Meeting chats go to the **Meeting chats** section when it exists,
   else stay in Chats. The **Meeting chats** pill filters to them.
 - Sorting inside a section: the section's `sortType` (Chats: Most

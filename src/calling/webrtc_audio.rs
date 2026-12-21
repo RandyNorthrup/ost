@@ -1089,6 +1089,21 @@ pub enum Reoffer {
     Unmixed(bool),
 }
 
+/// How long a re-offer of ours waits for the other side's answer before it
+/// is dropped as refused (Teams' `mediaAnswerTimeoutSec`, 35 s by default:
+/// its renegotiation manager then fails it with
+/// `MEDIA_FINAL_ANSWER_TIMEOUT` as it would a rejection).
+pub const REOFFER_ANSWER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(35);
+
+/// How many times a re-offer of ours goes again after glare (the other
+/// side renegotiating at the same time) before it is given up: Teams'
+/// `renegotiationAttempts`, 3 by default, with `enableGlareReconciliation`.
+pub const GLARE_RETRIES: u32 = 3;
+
+/// Every re-offer's token, never reused (a new media session starts its
+/// versions over, so a version alone can't tell its re-offers apart).
+static REOFFER_TOKENS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 impl Reoffer {
     /// (camera, screen) sending after this change.
     fn apply(self, (camera, share): (bool, bool)) -> (bool, bool) {
@@ -2039,9 +2054,14 @@ pub struct WebRtcAudioSession {
     /// The description we last sent (answer, re-answer or accepted
     /// re-offer): what our own re-offers start from.
     current_sdp: std::sync::Mutex<String>,
-    /// Our re-offer awaiting the other side's answer, its version, and
-    /// what it changes.
-    pending_offer: std::sync::Mutex<Option<(String, u64, Reoffer)>>,
+    /// Our re-offer awaiting the other side's answer: its SDP, its version,
+    /// what it changes and its token ([`Self::pending_reoffer`]).
+    pending_offer: std::sync::Mutex<Option<(String, u64, Reoffer, u64)>>,
+    /// Our re-offer dropped by glare (the other side re-offered while it
+    /// waited, or refused it while renegotiating itself), to go again once
+    /// theirs is answered ([`Self::take_glare_resend`]), and how many times
+    /// one has gone again since an answer last came.
+    glare_resend: std::sync::Mutex<(Option<Reoffer>, u32)>,
     /// A 1:1 call answered without a screen-sharing line (TASK-0523): ours,
     /// not yet negotiated, which our first share's re-offer adds (as Teams
     /// adds its own when it shares).
@@ -2286,10 +2306,33 @@ impl WebRtcAudioSession {
     }
 
     /// Answer the peer's re-offer, noting whether it holds the call.
+    ///
+    /// Glare: when a re-offer of ours still waits for its answer, it is
+    /// dropped (theirs is answered from what's negotiated, so ours no longer
+    /// fits) and goes again after this answer ([`Self::take_glare_resend`]),
+    /// as Teams does: its media session fails its own offer as glare and
+    /// renegotiates again once the other side's negotiation completes.
     pub fn answer_reoffer(&self, offer: &str) -> Result<String> {
+        let ours = self
+            .pending_offer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
         let mut g = self.local_sdp.lock().unwrap_or_else(|e| e.into_inner());
         if g.0.is_empty() {
             bail!("No earlier SDP to answer with");
+        }
+        if let Some((_, version, change, _)) = ours {
+            tracing::info!(
+                ?change,
+                "glare: the other side re-offered while ours waited; ours goes again after this answer"
+            );
+            // Our dropped offer may still reach them: this answer is newer.
+            g.1 = g.1.max(version);
+            self.glare_resend
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .0 = Some(change);
         }
         g.1 += 1;
         let sdp = reanswer(&g.0, offer, g.1, self.dtls_role);
@@ -2818,7 +2861,9 @@ impl WebRtcAudioSession {
         #[cfg(feature = "video")]
         {
             let mut pending = self.pending_offer.lock().unwrap_or_else(|e| e.into_inner());
-            if pending.is_some() {
+            // One dropped by glare still waits to go again: as one waiting
+            // for its answer, it goes first.
+            if pending.is_some() || self.glare_waiting() {
                 bail!("Another media change is still waiting for an answer");
             }
             match change {
@@ -2875,7 +2920,8 @@ impl WebRtcAudioSession {
             if let Reoffer::Unmixed(on) = change {
                 sdp = with_unmixed(&sdp, on);
             }
-            *pending = Some((sdp.clone(), version, change));
+            let token = REOFFER_TOKENS.fetch_add(1, Ordering::Relaxed);
+            *pending = Some((sdp.clone(), version, change, token));
             Ok(sdp)
         }
         #[cfg(not(feature = "video"))]
@@ -2889,7 +2935,7 @@ impl WebRtcAudioSession {
     /// whether the answer takes it (it receives the camera or screen we
     /// offered to send). Our offer becomes our current description.
     pub fn take_reoffer_answer(&self, answer: &str) -> Result<(Reoffer, bool)> {
-        let (sdp, version, change) = self
+        let (sdp, version, change, _) = self
             .pending_offer
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -2949,15 +2995,94 @@ impl WebRtcAudioSession {
             }
         }
         // Re-answers still mirror the first answer; the version moves on.
-        self.local_sdp.lock().unwrap_or_else(|e| e.into_inner()).1 = version;
+        {
+            let mut g = self.local_sdp.lock().unwrap_or_else(|e| e.into_inner());
+            g.1 = g.1.max(version);
+        }
+        // An answer starts the glare count over.
+        self.glare_resend
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .1 = 0;
         *self.current_sdp.lock().unwrap_or_else(|e| e.into_inner()) =
             sdp.replace("a=setup:actpass", &format!("a=setup:{}", self.dtls_role));
         Ok((change, accepted))
     }
 
-    /// Drop our re-offer (the other side refused it); nothing changes.
-    pub fn cancel_reoffer(&self) {
-        *self.pending_offer.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    /// Drop our re-offer (the other side refused it, or it wasn't sent);
+    /// nothing changes. Returns what it was for. What we offer or answer
+    /// next is newer than it, in case it still reaches the other side.
+    pub fn cancel_reoffer(&self) -> Option<Reoffer> {
+        let dropped = self
+            .pending_offer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        let (_, version, change, _) = dropped?;
+        let mut g = self.local_sdp.lock().unwrap_or_else(|e| e.into_inner());
+        g.1 = g.1.max(version);
+        Some(change)
+    }
+
+    /// Our re-offer waiting for its answer: its token (never reused, in
+    /// this session or any other) and what it changes.
+    pub fn pending_reoffer(&self) -> Option<(u64, Reoffer)> {
+        self.pending_offer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|(_, _, change, token)| (*token, *change))
+    }
+
+    /// No answer came to our re-offer `token` in
+    /// [`REOFFER_ANSWER_TIMEOUT`]: it's dropped as refused, as Teams drops
+    /// its own (what it was for), unless it was answered or replaced
+    /// meanwhile (`None`). An answer that comes after changes nothing.
+    pub fn expire_reoffer(&self, token: u64) -> Option<Reoffer> {
+        {
+            let pending = self.pending_offer.lock().unwrap_or_else(|e| e.into_inner());
+            if pending.as_ref().map(|p| p.3) != Some(token) {
+                return None;
+            }
+        }
+        let change = self.cancel_reoffer()?;
+        self.glare_resend
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .1 = 0;
+        Some(change)
+    }
+
+    /// The other side refused our re-offer for glare (its own renegotiation
+    /// was in progress): `change` goes again once theirs is answered.
+    pub fn note_glare(&self, change: Reoffer) {
+        self.glare_resend
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .0 = Some(change);
+    }
+
+    /// Whether a re-offer of ours dropped by glare waits to go again.
+    pub fn glare_waiting(&self) -> bool {
+        self.glare_resend
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .0
+            .is_some()
+    }
+
+    /// Our re-offer dropped by glare, to send again now: `(change, true)`,
+    /// or `(change, false)` once it went again [`GLARE_RETRIES`] times
+    /// (given up, as refused). `None` when nothing waits.
+    pub fn take_glare_resend(&self) -> Option<(Reoffer, bool)> {
+        let mut g = self.glare_resend.lock().unwrap_or_else(|e| e.into_inner());
+        let change = g.0.take()?;
+        if g.1 >= GLARE_RETRIES {
+            g.1 = 0;
+            return Some((change, false));
+        }
+        g.1 += 1;
+        Some((change, true))
     }
 
     /// Whether the meeting sends each speaker's own audio (x-much2).
@@ -3829,6 +3954,7 @@ impl WebRtcAudioSession {
             #[cfg(feature = "video")]
             share: None,
             pending_offer: std::sync::Mutex::new(None),
+            glare_resend: std::sync::Mutex::new((None, 0)),
             added_share_line: std::sync::Mutex::new(None),
             negotiated: std::sync::Mutex::new((local.camera_on, false)),
             much_pt,
@@ -4539,9 +4665,11 @@ fn tone_packet(tone: &Tone, step: u32) -> Option<(bool, [u8; 4])> {
 /// Seal and send what a camera or screen sender produced, counting it for
 /// Call health, with an RTCP sender report each second (as WebRTC sends
 /// for video: the processor's receiver reports on it then carry the
-/// round-trip time). On a line given as `probe_line` (the camera's and the
-/// shared screen's), bandwidth probes go out between frames whenever the
-/// call's send side asks for one and nothing is waiting to be sent
+/// round-trip time). The packets are paced (TASK-0921): a frame's go out
+/// spread at a multiple of the target bitrate `probe_line`'s sender aims
+/// at, not back to back. On a line given as `probe_line` (the camera's and
+/// the shared screen's), bandwidth probes go out between frames whenever
+/// the call's send side asks for one and nothing is waiting to be sent
 /// (TASK-0845); with both lines sending, whichever asks first sends it.
 #[cfg(feature = "video")]
 #[allow(clippy::too_many_arguments)]
@@ -4555,64 +4683,90 @@ async fn forward_video(
     bwe: Option<super::send_bwe::Shared>,
     probe_line: Option<Arc<super::webrtc_video::RtpLine>>,
 ) {
+    use super::packet_pacer::PacketPacer;
     let health = super::call_health::current().stream(kind, ssrc);
-    let (mut packets, mut octets, mut last_ts) = (0u32, 0u32, 0u32);
-    let mut last_pt: Option<u8> = None;
-    let mut last_seq = 0u16;
-    // Whether the last packet sent ended a frame (the marker bit): probes
-    // go between frames, never inside one.
-    let mut frame_done = false;
+    let mut sent = SentVideo::default();
+    let pacing = super::packet_pacer::enabled();
+    let mut pacer = PacketPacer::new(pacing);
+    // Each keyframe's time in the queue, for the log (TASK-0921).
+    let mut clock = super::packet_pacer::FrameClock::default();
+    let mut open = true;
     let mut last_report = std::time::Instant::now();
+    let mut paced_logged = std::time::Instant::now();
     let mut idle = tokio::time::interval(Duration::from_millis(100));
     idle.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
-        let got = tokio::select! {
-            p = rx.recv() => match p {
-                Some(p) => Some(p),
-                None => break,
+        let now = std::time::Instant::now();
+        // The pacer's next slot (an hour away: nothing is waiting).
+        let slot = pacer
+            .next_at(now)
+            .unwrap_or(now + Duration::from_secs(3600));
+        tokio::select! {
+            p = rx.recv(), if open => match p {
+                Some(p) => {
+                    let now = std::time::Instant::now();
+                    clock.handed(&p, now);
+                    pacer.push(p, now);
+                }
+                None => open = false,
             },
-            _ = idle.tick() => None,
-        };
-        if let Some(mut p) = got {
-            let plain_len = p.len();
-            if let Some(b) = &bwe {
-                b.lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .stamp(&mut p, std::time::Instant::now());
+            _ = tokio::time::sleep_until(tokio::time::Instant::from_std(slot)) => {}
+            _ = idle.tick() => {}
+        }
+        // A frame's packets come together: queue them all.
+        while let Ok(p) = rx.try_recv() {
+            let now = std::time::Instant::now();
+            clock.handed(&p, now);
+            pacer.push(p, now);
+        }
+        if !open && pacer.is_empty() {
+            break;
+        }
+        let target = probe_line.as_ref().map_or(0, |l| l.target_bps());
+        while let Some(p) = pacer.pop(target, std::time::Instant::now()) {
+            let keyframe = clock.sent(&p, std::time::Instant::now());
+            sent.send(p, &socket, peer, &srtp, bwe.as_ref(), &health)
+                .await;
+            if let Some(k) = keyframe {
+                tracing::info!(
+                    ssrc,
+                    packets = k.packets,
+                    kbytes = k.bytes / 1000,
+                    queued_ms = k.queued.as_millis() as u64,
+                    pacing,
+                    target_kbps = target / 1000,
+                    "keyframe sent"
+                );
             }
-            let sealed = srtp.lock().await.as_mut().and_then(|c| c.protect(&p).ok());
-            if let Some(sealed) = sealed
-                && socket.send_to(&sealed, peer).await.is_ok()
-            {
-                let payload = plain_len.saturating_sub(12);
-                health.sent(payload);
-                packets = packets.wrapping_add(1);
-                octets = octets.wrapping_add(payload as u32);
-                if let Some(b) = p.get(4..8) {
-                    last_ts = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
-                }
-                last_pt = p.get(1).map(|b| b & 0x7f);
-                frame_done = p.get(1).is_some_and(|b| b & 0x80 != 0);
-                if let Some(b) = p.get(2..4) {
-                    last_seq = u16::from_be_bytes([b[0], b[1]]);
-                }
+        }
+        if paced_logged.elapsed() >= Duration::from_secs(10) {
+            paced_logged = std::time::Instant::now();
+            let waited = pacer.take_max_wait();
+            if !waited.is_zero() {
+                tracing::debug!(
+                    ssrc,
+                    max_wait_ms = waited.as_millis() as u64,
+                    target_kbps = target / 1000,
+                    "video packets paced"
+                );
             }
         }
         // A probe, between frames: nothing waits behind it.
-        if let (Some(b), Some(line), Some(pt)) = (&bwe, &probe_line, last_pt)
-            && frame_done
+        if let (Some(b), Some(line), Some(pt)) = (&bwe, &probe_line, sent.last_pt)
+            && sent.frame_done
             && rx.is_empty()
+            && pacer.is_empty()
         {
             let due = b
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .probe_due(std::time::Instant::now());
             if let Some(cluster) = due {
-                last_seq = send_probe(
+                sent.last_seq = send_probe(
                     cluster,
                     line,
                     pt,
-                    (last_seq, last_ts),
+                    (sent.last_seq, sent.last_ts),
                     &socket,
                     peer,
                     &srtp,
@@ -4621,14 +4775,14 @@ async fn forward_video(
                 .await;
             }
         }
-        if last_report.elapsed() >= Duration::from_secs(1) && packets > 0 {
+        if last_report.elapsed() >= Duration::from_secs(1) && sent.packets > 0 {
             last_report = std::time::Instant::now();
             let sr = super::rtcp::build_sender_report(
                 &super::rtcp::RtpSendStats {
-                    packets_sent: packets,
-                    bytes_sent: octets,
+                    packets_sent: sent.packets,
+                    bytes_sent: sent.octets,
                     ssrc,
-                    last_rtp_timestamp: last_ts,
+                    last_rtp_timestamp: sent.last_ts,
                 },
                 &super::rtcp::RtpRecvStats::default(),
                 0,
@@ -4642,6 +4796,59 @@ async fn forward_video(
             if let Some(sealed) = sealed {
                 let _ = socket.send_to(&sealed, peer).await;
             }
+        }
+    }
+}
+
+/// What a video line has sent: the sender report's counts, and where its
+/// numbering and frames stand (for probes).
+#[cfg(feature = "video")]
+#[derive(Default)]
+struct SentVideo {
+    packets: u32,
+    octets: u32,
+    last_ts: u32,
+    last_pt: Option<u8>,
+    last_seq: u16,
+    /// Whether the last packet sent ended a frame (the marker bit): probes
+    /// go between frames, never inside one.
+    frame_done: bool,
+}
+
+#[cfg(feature = "video")]
+impl SentVideo {
+    /// Stamp, seal and send one packet, counting it.
+    async fn send(
+        &mut self,
+        mut p: Vec<u8>,
+        socket: &MediaSocket,
+        peer: Route,
+        srtp: &Mutex<Option<srtp::SrtpStreams>>,
+        bwe: Option<&super::send_bwe::Shared>,
+        health: &super::call_health::Stream,
+    ) {
+        let plain_len = p.len();
+        if let Some(b) = bwe {
+            b.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .stamp(&mut p, std::time::Instant::now());
+        }
+        let sealed = srtp.lock().await.as_mut().and_then(|c| c.protect(&p).ok());
+        let Some(sealed) = sealed else { return };
+        if socket.send_to(&sealed, peer).await.is_err() {
+            return;
+        }
+        let payload = plain_len.saturating_sub(12);
+        health.sent(payload);
+        self.packets = self.packets.wrapping_add(1);
+        self.octets = self.octets.wrapping_add(payload as u32);
+        if let Some(b) = p.get(4..8) {
+            self.last_ts = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+        }
+        self.last_pt = p.get(1).map(|b| b & 0x7f);
+        self.frame_done = p.get(1).is_some_and(|b| b & 0x80 != 0);
+        if let Some(b) = p.get(2..4) {
+            self.last_seq = u16::from_be_bytes([b[0], b[1]]);
         }
     }
 }

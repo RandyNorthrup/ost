@@ -6,6 +6,10 @@
 // run it on every package (build-appimage.sh, test-installed-app.sh, the
 // Flatpak's test): a package without Qt WebEngine's helper process, its
 // resources or its locales aborts here, as OST would at its first web page.
+// Its line also says whether the page can play H.264 and AAC (TASK-0795):
+// the AppImage, whose Qt WebEngine is OST's build with proprietary codecs,
+// fails its check unless both do; other packages' Qt WebEngine is their
+// distribution's, so for them it's information.
 import QtQuick
 import QtQuick.Window
 import QtWebEngine
@@ -36,9 +40,12 @@ Window {
             if (req.status === WebEngineView.LoadSucceededStatus) {
                 // (The title back from the renderer: Qt WebEngine's helper
                 // process ran the page and its script.)
-                runJavaScript("document.title + '|' + navigator.userAgent", r => {
+                runJavaScript("var v = document.createElement('video'), a = document.createElement('audio'); "
+                              + "[document.title, navigator.userAgent, v.canPlayType('video/mp4; codecs=\"avc1.42E01E\"'), "
+                              + "a.canPlayType('audio/mp4; codecs=\"mp4a.40.2\"')].join('|')", r => {
                     const parts = String(r).split("|")
-                    if (parts[0] === "ost-check-web") win.done(0, "ok, " + parts[1])
+                    if (parts[0] === "ost-check-web")
+                        win.done(0, "ok, " + parts[1] + "; H.264: " + (parts[2] || "no") + ", AAC: " + (parts[3] || "no"))
                     else win.done(1, "the page's script returned " + r)
                 })
             } else if (req.status === WebEngineView.LoadFailedStatus) {

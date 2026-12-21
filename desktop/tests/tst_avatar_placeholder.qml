@@ -116,6 +116,34 @@ Item {
         // (Codex on #703) A picture its caller gives without an id stays
         // theirs: not cleared as the avatar completes, and it still follows
         // its binding (a newly picked picture shows).
+        // TASK-0887: the cache's sweep removed the picture an avatar shows
+        // (the backend forgets it and says photoReady; asked again, it has
+        // nothing yet and fetches it). The avatar keeps the picture it shows,
+        // never initials, "?" or a broken image, until the new one comes.
+        function test_a_swept_picture_stays_shown_until_fetched_again() {
+            const id = "8:orgid:4287e791-1b98-4963-8b94-281c50472683"
+            backend.mockReturns = ({ photoFor: (i, n) => "file://" + root.picture + "#1" })
+            const a = createTemporaryObject(avatarC, root, { name: "Ann Lee", photoId: id, x: 100, y: 100 })
+            waitForRendering(a)
+            compare(a.shows, "photo")
+            const seen = []
+            a.showsChanged.connect(() => seen.push(a.shows))
+            // swept: forgotten, fetched again (nothing yet, not "has none")
+            backend.mockReturns = ({ photoFor: (i, n) => "", photoAbsent: false })
+            backend.photoReady(id)
+            waitForRendering(a)
+            compare(a.photo, "file://" + root.picture + "#1")
+            compare(a.shows, "photo")
+            verify(texts(a, []).indexOf("?") < 0)
+            // fetched: the new one, with nothing between
+            backend.mockReturns = ({ photoFor: (i, n) => "file://" + root.picture + "#2" })
+            backend.photoReady(id)
+            waitForRendering(a)
+            compare(a.photo, "file://" + root.picture + "#2")
+            compare(a.shows, "photo")
+            verify(seen.every(s => s === "photo" || s === "settling"), JSON.stringify(seen))
+        }
+
         function test_a_callers_own_picture_stays_bound() {
             const a = createTemporaryObject(ownC, root)
             verify(a)

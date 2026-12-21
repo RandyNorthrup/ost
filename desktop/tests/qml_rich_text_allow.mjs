@@ -80,9 +80,9 @@ export const RICH_TEXT_ALLOW = [
   { file: "ComposeBox.qml", id: "897f3099b9", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // root.bannerText ? root.bannerText : qsTr("There's a draft saved from a
   { file: "ComposeBox.qml", id: "1468a8f050", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Uploading a copy because a file with the same name is shared %1"
   { file: "ComposeBox.qml", id: "5299751816", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // root.scheduleText(root.editing ? qsTr("Select <strong>Done</strong> to
-  { file: "ComposeBox.qml", id: "79773493c4", why: "every outside string in it is escaped in QML first" }, // sug.modelData.count > 0 ? "<b>" + theme.esc(sug.modelData.averageText)
+  { file: "ComposeBox.qml", id: "568fcc7f19", why: "every outside string in it is escaped in QML first" }, // sug.modelData.count > 0 ? "<b>" + root.th.esc(sug.modelData.averageText)
   { file: "ComposeBox.qml", id: "11f2c86021", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>; the (You)/(External) postfix is a translation" }, // prow.action ? prow.modelData.name : root.boldMatch(prow.modelData.name
-  { file: "ComposeBox.qml", id: "4233a12bb2", why: "your own roamed draft: edit_html from the engine's sanitizer, else its text escaped" }, // root.conflictDraft ? theme.messageHtml(String(root.conflictDraft.editH
+  { file: "ComposeBox.qml", id: "bc79f805f6", why: "your own roamed draft: edit_html from the engine's sanitizer, else its text escaped" }, // root.conflictDraft ? root.th.messageHtml(String(root.conflictDraft.editH
   { file: "ComposeBox.qml", id: "6d11efc422", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.gotoBold(grow.title, gotoField.text)
   // ComposeSuggest.qml
   { file: "ComposeSuggest.qml", id: "5d1105fa75", why: "every outside string in it is escaped in QML first" }, // at < 0 ? root.th.esc(label) : root.th.esc(label.slice(0, at)) + "<b>" + t
@@ -93,12 +93,12 @@ export const RICH_TEXT_ALLOW = [
   { file: "ContentCameraDialog.qml", id: "ba13beca6c", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("%1 (only you can see this)").arg("<b>" + qsTr("Preview") + "</b>
   // Conversation.qml
   { file: "Conversation.qml", id: "f6e74c723e", why: "rowLabel's rowText: every outside string in it is escaped in QML first (names by html_text.mjs afterNames and personLinks, whose links carry only an index); the retention notice and Show hidden chat history are translated text and fixed links; the meeting pane wraps it in a literal line-height div" }, // root.paneRows && textFormat === Text.RichText ? "<div style=\"line-height: 20px\">" + rowText + "</div>" : rowText
-  { file: "Conversation.qml", id: "81e841bf77", why: "every outside string in it is escaped in QML first" }, // agentTag || externalTag ? root.senderLabel(msg.modelData) : root.compa
-  { file: "Conversation.qml", id: "a744aa1aed", why: "every outside string in it is escaped in QML first" }, // msg.sharedHead === "thread" ? qsTr("Replied in thread: <0>%1</0>").rep
-  { file: "Conversation.qml", id: "885f9f0437", why: "message HTML from the engine's sanitizer; a message with no HTML shows its text escaped" }, // part.isQuote ? bubble.textStyle + theme.messageHtml(part.modelData.flo
-  { file: "Conversation.qml", id: "1f26bb9052", why: "message HTML from the engine's sanitizer; a message with no HTML shows its text escaped" }, // part.isText ? bubble.textStyle + root.marked(msg.modelData.id, theme.m
-  { file: "Conversation.qml", id: "5113f57e58", why: "message HTML from the engine's sanitizer; plain message text and the deletion notice are escaped" }, // msg.modelData.deleted ? theme.esc(qsTr("This message has been deleted."))
-  { file: "Conversation.qml", id: "7d3cbacbfc", why: "every outside string in it is escaped in QML first" }, // theme.linkCss(theme.brandForeground1, true) + theme.esc(externalBanner
+  { file: "Conversation.qml", id: "27e33a634a", why: "every outside string in it is escaped in QML first" }, // agentTag || externalTag ? root.senderLabel(msg.modelData) : root.compa
+  { file: "Conversation.qml", id: "5e733cf600", why: "every outside string in it is escaped in QML first" }, // msg.sharedHead === "thread" ? qsTr("Replied in thread: <0>%1</0>").rep
+  { file: "Conversation.qml", id: "2f481c2ebf", why: "message HTML from the engine's sanitizer; a message with no HTML shows its text escaped" }, // part.isQuote ? bubble.textStyle + root.th.messageHtml(part.modelData.flo
+  { file: "Conversation.qml", id: "ca2c479555", why: "message HTML from the engine's sanitizer; a message with no HTML shows its text escaped" }, // part.isText ? bubble.textStyle + root.marked(msg.modelData.id, root.th.m
+  { file: "Conversation.qml", id: "14811a612b", why: "message HTML from the engine's sanitizer; plain message text and the deletion notice are escaped" }, // msg.modelData.deleted ? root.th.esc(qsTr("This message has been deleted."))
+  { file: "Conversation.qml", id: "5d3a64cbce", why: "every outside string in it is escaped in QML first" }, // root.th.linkCss(root.th.brandForeground1, true) + root.th.esc(externalBanner
   // CopilotPopover.qml
   { file: "CopilotPopover.qml", id: "d7fb88c983", why: "Copilot's answer sanitized by the engine (compose_copilot -> html_safe::sanitize) before it reaches QML" }, // !pop.shown ? "" : pop.shown.error ? qsTr("Something went wrong. Please
   // DetailsPane.qml
@@ -153,8 +153,12 @@ export const RICH_TEXT_ALLOW = [
   { file: "Main.qml", id: "16b5214417", why: "rich only for the fixed threads, work-location and offline banners (escaped); meeting subjects show as plain text" }, // appBanner.kind === "live" ? (window.liveMeetings.length > 1 ? qsTr("Me
   // MeetingFileShareDialog.qml
   { file: "MeetingFileShareDialog.qml", id: "515d4ee295", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // "<style>a { color: " + root.th.brandForeground1 + "; }</style>" + qsTr("
+  // MeetingForm.qml
+  { file: "MeetingForm.qml", id: "52458e1d0c", why: "time-change banner: both times escaped (theme.esc), then its own &nbsp; and <s>" }, // root.timeChanged ? root.th.esc(root.bannerNew()) + "&nbsp;".repeat(Math.max(1, Math.r
   // MeetingInfoPane.qml
   { file: "MeetingInfoPane.qml", id: "aa14c291ac", why: "meeting body from meeting_info::body_for_display (html_safe::sanitize)" }, // root.info ? "<html><head><style>a { color: " + root.th.brandLink + "; te
+  // MeetingOptionsDialog.qml
+  { file: "MeetingOptionsDialog.qml", id: "c986117168", why: "an option's AlertMessage from the meeting options reply, escaped with theme.esc, and its Learn more link: https:// plus the reply's LearnMore host path, escaped" }, // root.th.esc(alert.msg) + (alert.more ? "&nbsp;<a href=\\"https://" + root.th.esc(alert.more) + "\\">" + qsTr("Learn more") + "</a>" : "")
   // MeetingRecapsView.qml
   { file: "MeetingRecapsView.qml", id: "9176ea3263", why: "every outside string in it is escaped in QML first" }, // chipPop.mode === "task" ? root.taskLine(clip.modelData) : root.mention
   // MentionsView.qml
@@ -273,7 +277,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "TeamAppsView.qml", id: "2bba7e6eab", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Outgoing webhooks allow you to send commands to services that re
   // TitleBar.qml
   { file: "TitleBar.qml", id: "250645379e", why: "every outside string in it is escaped in QML first" }, // root.boxStyled
-  { file: "TitleBar.qml", id: "ad8e573957", why: "your own status note: Rust presence::note_html, else escaped" }, // "<style>.mention, .mention-me { color: " + theme.brandForeground1 + ";
+  { file: "TitleBar.qml", id: "24396680b3", why: "your own status note: Rust presence::note_html, else escaped" }, // "<style>.mention, .mention-me { color: " + root.th.brandForeground1 + ";
   // TranscriptPane.qml
   { file: "TranscriptPane.qml", id: "3f7c315e84", why: "every outside string in it is escaped in QML first" }, // row.speech ? "<style>p { line-height: 20px; -qt-line-height-type: fixe
   // VideoClipRecorder.qml

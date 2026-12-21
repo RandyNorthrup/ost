@@ -28,6 +28,8 @@ import "collab_pane.mjs" as CollabPane
 //   and the toolbar narrows as the main window's would.
 Window {
     id: win
+    /// The window's theme, typed: read it as win.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// The app: "chat", "activity", "calls", "events", "onedrive" or
     /// "calendar".
     property string app: "chat"
@@ -67,7 +69,7 @@ Window {
     // 946 x 593, as Teams opens them (measured on winpc 2026-11-20).
     width: 946; height: 593
     minimumWidth: 588; minimumHeight: 400
-    color: theme.surface
+    color: win.th.surface
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
 
     readonly property var chatApi: chatBackend
@@ -161,7 +163,7 @@ Window {
             ActivityView {
                 // Teams' Activity window keeps the feed 280 wide.
                 width: 280
-                items: theme.activityItems(chatBackend)
+                items: win.th.activityItems(chatBackend)
                 onMarkAllRead: {
                     for (const it of items) if (it.unread) chatBackend.markActivityItemRead(it.id)
                     chatBackend.markActivityRead()
@@ -360,7 +362,7 @@ Window {
         target: chat
         function onOpenImageViewer(list, i, m) {
             const d = new Date(m.time)
-            const at = chat.daysAgo(d) === 0 ? qsTr("Today %1").arg(theme.time(d)) : chat.stamp(m.time)
+            const at = chat.daysAgo(d) === 0 ? qsTr("Today %1").arg(win.th.time(d)) : chat.stamp(m.time)
             lightbox.show(list, i, m.sender || "", at, m.id)
         }
     }

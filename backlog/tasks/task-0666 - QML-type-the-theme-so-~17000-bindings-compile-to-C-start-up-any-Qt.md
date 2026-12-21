@@ -1,9 +1,11 @@
 ---
 id: TASK-0666
 title: 'QML: type the theme so ~17,000 bindings compile to C++ (start-up, any Qt)'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@ci-agent'
 created_date: '2026-12-10T14:45:00Z'
+updated_date: '2026-12-21T06:28:00Z'
 labels:
   - performance
   - qml
@@ -44,3 +46,79 @@ Scheduling: the change touches nearly every QML file (327 read theme). Run it as
 - [ ] #4 Light, dark, classic, high-contrast and zoom changes still restyle every surface live, including call windows with their own theme (visual check of the main surfaces)
 - [ ] #5 Landed as one change after the parity wave's open QML PRs have merged, coordinated so no open PR is left conflicting
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Prototype: tools/qml/type_theme.py types the theme per file (a typed root alias `readonly property Theme th: theme`, unqualified `theme.` -> `th.`, `var`/`QtObject` holders of the theme -> `Theme`); apply it to Main.qml, TitleBar.qml (ChatList already typed).
+2. Count qmllint --compiler warning theme findings before/after (on a box or GitHub).
+3. Measure cold start to chat list / interactive with ost_bench on linuxlt (QUIET 14:35-15:50 UTC 2026-12-19), prototype against main, Qt 6.10 (and 6.12 if its build is there); record here.
+4. Gain real: full change via the generator at a quiet-queue moment the coordinator picks, with a lint check (type_theme.py --check) and the "how to resolve" line in the brief first. Gain negligible: report before generating.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- AC #1 prototype measured (2026-12-19 14:35-14:42 UTC, linuxlt QUIET, ost-test1 in profile spatest, release + test-harness builds made on winpc: main 85636c87f (sha256 675077f4a68c) against the prototype d73fe32ca (bcaf464cda1d: Main.qml's and webAppsProfile's theme holders typed Theme, TitleBar.qml's 152 bare theme. reads through a typed th; ChatList was typed already), tools/perf/ost_bench.py --mode cold --suite chats, 8 rounds, order alternating, page cache dropped before each launch, Qt 6.10 (distro)):
+  - startup_cold_chatlist: base median 1942 ms (1929-1953 without round 1's 4544, the first launch after the copy), prototype 1914 ms (1886-1941); paired by round (2-8) the prototype was faster in 6 of 7, by 20.6 ms on average.
+  - startup_cold_interactive: base 1958, prototype 1930 ms (median).
+  - qml_ready (first frame): base 984, prototype 967 ms (median; 941-975 against 972-1001).
+  - Qt 6.12: open (no Qt 6.12 test-harness build exists today; #432's AppImage has no harness).
+- Scope of the full change: 218 of 852 QML files already have the typed th; 118 still read theme. bare, plus untyped holders (TitleBar's and Conversation's property var th, Main's appTheme QtObject).
+
+- 2026-12-19 15:00 UTC, the prototype compiled almost nothing more. Checked with Qt 6.10.2 qmlcachegen --dump-aot-stats as the build compiles the module (aqt Qt 6.9.3/6.10.2 under ~/.cache/ost-agents/ci/0666, logged in installed-tools.md):
+  - TitleBar went from 707 to 717 bindings compiled.
+  - A bare `th.` compiles only on the root object. From a nested object it is still "Cannot access value for name th". So the 20 ms above is not from compiled bindings.
+  - The fix is the convention AppRail.qml and ChatList.qml already follow, `<root id>.th.`: TitleBar compiles 789 (+82).
+- Colours stay uncompiled: Theme's properties can be shadowed, so qmlsc reads them as QVariant (2728 of the ~5400 theme reads are colours).
+  - `final` on them gives TitleBar 870 (+163) on Qt 6.10+.
+  - Qt 6.9.3 cannot parse `final` ("Unexpected token `reserved word'"), and 6.9 is the minimum. A separate task, gated on the minimum moving to 6.10, will be filed once gh is back (coordinator).
+- Step 1 (coordinator 2026-12-19): the generator writes `<root id>.th.` and passes `theme` on as `<root id>.th`. It refuses unsafe files.
+  - Applied to Main, TitleBar, Conversation, ComposeBox, FormatBar, Avatar, PresenceBadge and FilterMarks. FilterMarks got pragma ComponentBehavior: Bound; both of its delegates already had required modelData.
+  - lint.sh qml runs type_theme.py --check against tools/qml/theme-untyped.txt, 105 files, which may only shrink.
+  - Compiled bindings (Qt 6.10.2): TitleBar 707->789, Conversation 1875->2037, ComposeBox 935->1006, FormatBar 101->110, Avatar 79->82, PresenceBadge 15->15, FilterMarks 7->8; Main 1310 either way. That is +328 in all.
+  - qmllint unqualified for these files: 1716->456. The baseline was lowered with qmllint 6.10.2.
+
+- Step 1 measured (2026-12-19 18:00-18:09 UTC, linuxlt QUIET, ost-test1 in profile spatest, 8 rounds alternating which build goes first, cold with the page cache dropped, ost_bench --suite chats):
+  - Release + test-harness builds made on winpc: main 69272b56f (build id ae94e227d7d5) and step 1 (4fb4bb7b49da). Each copy's build id was checked against winpc's, and again on linuxlt.
+  - Start-up to chat list: main median 1950 ms, step 1 1927 ms. Median of the per-round differences -27 ms; step 1 lower in 7 of 8.
+  - Start-up to interactive: 1966 against 1942 ms, -26 ms, 7 of 8.
+  - qml_ready (first frame): 997 against 974 ms, -25 ms, 8 of 8.
+  - Box test: --appearance-test on both builds was the same, with the settings restored. No QML error in the 18 runs.
+  - PR #795.
+- Lesson for step 2: the rich-text lint's allowlist (desktop/tests/qml_rich_text_allow.mjs) identifies each reviewed binding by a hash of its text, so typing a file changes those ids. Step 1 remapped nine, each one to one. The generator should remap them itself: hash each old binding with theme. -> <root id>.th. applied, then match. Also run `node --test desktop/tests/*.test.mjs`, which has source-text tests such as deleted_message.test.mjs.
+
+- Built so far (step 1, PR #795): Main, TitleBar, Conversation, ComposeBox, FormatBar, Avatar, PresenceBadge and FilterMarks read the theme as `<root id>.th.<token>`, which compiles 328 more bindings to C++ (Qt 6.10.2). Its cold start-up figures (-25 to -27 ms) are within build-to-build variance (the A/A and the re-measure below), so step 1 makes no speed claim. tools/qml/type_theme.py types a file and refuses where it isn't safe. `lint.sh qml` runs `type_theme.py --check` against tools/qml/theme-untyped.txt (106 files; the list only shrinks). Left: step 2, the listed files through the generator at a quiet moment the coordinator picks, with the "how to resolve" line in the brief first; then AC #2-#5.
+
+- Built so far (step 2, batch 1): the generator types inline components through their own alias and id. It also reads an inherited alias, narrows the property-named-theme refusal, falls back to `id: self`, and ignores JS object keys named id. With that, all 105 listed files type mechanically.
+  - remap_rich_text_ids.mjs moves the rich-text allowlist ids.
+  - Theme.qml declares `forced` and `mode`, which Main sets. tst_theme_mode.qml and theme_mode.test.mjs test them.
+  - 28 files typed: HarnessTimers, 12 harness modes, 15 windows and components. theme-untyped.txt is now 78 files (on main 824cc8231).
+- Batch 1 measured 2026-12-20 23:51-23:59 UTC, linuxlt QUIET, ost-test1 in spatest, 8 rounds alternating, cold. Release test-harness builds came from GitHub (ghbuild harness --release, #811): main e067289cf (run 50689442230, build id c745375b3579) and batch 1 13e6064a5 (run 50689442367, e2c84bda1280). Both runs concluded success, and the build ids were checked on linuxlt.
+  - Start-up to chat list: 1949 -> 1866 ms (median of pairs -81 ms, lower in 8/8).
+  - Start-up to interactive: 1964 -> 1881 ms (-82 ms, 8/8).
+  - qml_ready: 982 -> 912 ms (-67 ms, 8/8).
+  - These are GitHub-built binaries, so not comparable in absolute terms with step 1's box-built figures.
+  - A benchmark run makes no harness timers (Main.qml perfOnlyRun), so the gain isn't from HarnessTimers.
+- Cause check, 2026-12-21 02:15-02:24 UTC, same method: main f520efb52 (GitHub run 50698222909, build id a30f27ca20a0) against main + only the Theme.qml/Main.qml forced/mode change (run 50698223964, eeb43d354ca4).
+  - Chat list 1961 -> 1976 ms (+13, lower in 1/8). Interactive 1976 -> 1991 ms (+13, 1/8). qml_ready 985 -> 991 ms (+6, 3/8).
+  - So the instance-declared properties are not the cause: making the window theme a plain Theme gains nothing.
+  - Batch 1's -81 ms is measured but unexplained. Next, if the coordinator wants it: an A/A pair of the same commit for GitHub build-to-build variance, then a bisect of batch 1.
+
+- A/A, 2026-12-21 03:13-03:20 UTC, same method: two GitHub release harness builds of one commit, main f520efb52 (build ids a30f27ca20a0 and 756676b24394; the bytes differ).
+  - Chat list 1978 vs 1924 ms (median of pairs -54 ms, one build lower in 8/8). Interactive -54 ms (8/8). qml_ready -38 ms (8/8).
+  - So a rebuild of the same source moves cold start by about 50 ms, consistently. Likely cause: where start-up's code and data land in the 355 MB binary, read cold with the page cache dropped. These builds aren't reproducible.
+  - None of the cold comparisons above can be attributed to the code: step 1's -27 ms (box-built), batch 1's -81 ms, the cause check's +13 ms.
+  - Proposed instead, to the coordinator: warm start as well as cold, 2+ builds per arm with the A/A spread from the same set, and a CPU-side count (perf stat instructions) where allowed.
+
+- Batch 1 re-measured, 2026-12-21 05:02-05:22 UTC, linuxlt QUIET, ost-test1 in spatest, with the comparison method in docs/perf/benchmarks.md (#826): two GitHub release harness builds per arm, 6 rounds rotating the order, each build started warm (ost_bench --mode warm), under perf stat to the first frame, and cold.
+  - Main f520efb52: build ids a30f27ca20a0 and 756676b24394 (the A/A pair above). Batch 1 on f520efb52, 4c09a6469: runs 50720799843 and 50721045156, build ids ff89b297d86b and 0ce26c6eb3bd. All four runs concluded success; the ids were checked on linuxlt.
+  - Medians, main against batch 1 (the A/A within each arm in brackets, main then batch 1):
+    - Warm to chat list 1402 -> 1398 ms, -4 (-12, +8). Warm to interactive 1419 -> 1415 ms, -4 (-12, +8). Warm qml_ready 550 -> 550 ms (-2, -4).
+    - Cold to chat list 1984 -> 1970 ms, -14 (-10, -10). Cold to interactive 2000 -> 1986 ms, -13 (-8, -8). Cold qml_ready 984 -> 982 ms (+3, -18).
+    - User-space instructions to the first frame 7853M -> 7844M, -0.1% (-10M, +7M). Task-clock to the first frame 1450 -> 1451 ms (-10, -11).
+  - So batch 1 is speed-neutral: every difference is within the A/A spread. It is kept for the compiled bindings and the lint, with no speed claim. The earlier -81 ms was variance.
+  - The A/A pair (the same two main binaries) differed by 54 ms cold at 03:13 and by 10 ms here. So that gap belonged to the session, not to the bytes, and the file-layout explanation doesn't hold. The method's answer is the same: take the A/A spread from the same session.
+  - linuxlt: perf_event_paranoid back to 4, /home/randy/ci-0666 removed (checked after the slot).
+- Left: batches 2-4 (78 listed files), each measured this way, then AC #2-#5.
+<!-- SECTION:NOTES:END -->

@@ -567,6 +567,9 @@ Item {
     // contacts. These are only visible to you."
     Popup {
         id: catFlyout
+        // (No meeting's people: your contacts; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         property var contact: null
         property var menu: null
         function done() { close(); if (menu) menu.close() }
@@ -634,6 +637,9 @@ Item {
     // Company to fill in; a number: First name (required) and the rest.
     Popup {
         id: addDialog
+        // (No meeting's people: your contacts; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         parent: Overlay.overlay
         anchors.centerIn: parent
         width: 480; padding: 0; modal: true

@@ -12,6 +12,9 @@ import QtQuick.Controls.Basic
 // workflows in its modal mode), 544 tall.
 Popup {
     id: dlg
+    // (No meeting's people: workflows; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     readonly property string appId: "c3a1996d-db0f-4857-a6ea-7aabf0266b00"
     property string channelId: ""
     property string channelName: ""

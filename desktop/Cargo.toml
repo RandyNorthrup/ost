@@ -32,6 +32,13 @@ ksni = { version = "0.3", default-features = false, features = ["async-io"] }
 png = "0.18"
 # The Teams Rooms home screen's QR code (room mode).
 qrcode = { version = "0.15", default-features = false }
+# Canonical decomposition (NFD) of hidden names and the text they're looked
+# for in (TASK-0642): already in the build through idna/url, the same
+# version and features.
+icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
+# Default_Ignorable_Code_Point (characters drawn as nothing, left out where
+# hidden names are looked for): in the build through icu_normalizer.
+icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"] }
 # Copilot's code-mode plans (OneDrive's knowledge agent): QuickJS, the
 # engine Teams runs them in, in a process of their own that a seccomp
 # filter keeps off files, sockets and exec (src/ka_sandbox.rs).
@@ -63,6 +70,9 @@ cxx-qt-build = "0.10"
 teams-cli = { path = "..", features = ["test-support"] }
 # Paused-clock tests (`#[tokio::test(start_paused = true)]`).
 tokio = { version = "1", features = ["test-util"] }
+# The QML copy audit's scanner (backend_identity_mask_tests.rs, TASK-0898);
+# the engine's own regex, so nothing new is built.
+regex = "1"
 # Peer-to-peer D-Bus connections over a socket pair (hfp_calls_bus_tests.rs):
 # the call objects tested without a bus daemon.
 zbus = { version = "6.2", features = ["tokio", "p2p"] }

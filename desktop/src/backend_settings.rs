@@ -190,8 +190,25 @@ impl cxx_qt::Constructor<()> for qobject::SettingsBackend {
         SettingsRust::default()
     }
 
-    fn initialize(self: Pin<&mut Self>, _: ()) {
+    fn initialize(mut self: Pin<&mut Self>, _: ()) {
+        // Your meeting-chat notification settings go to the chat list's
+        // mute as they load or change (TASK-0924).
+        self.as_mut()
+            .on_settings_json_changed(|s| {
+                hand_over_meeting_chat_settings(&s.settings_json().to_string())
+            })
+            .release();
         SETTINGS_BACKEND.register(self);
+    }
+}
+
+/// Hand your chatSettings (from the settings JSON's
+/// props.userPersonalSettings) to the chat list's meeting-chat mute; the
+/// rows it mutes follow when they change. None loaded: Teams' defaults.
+fn hand_over_meeting_chat_settings(settings_json: &str) {
+    let all: serde_json::Value = serde_json::from_str(settings_json).unwrap_or_default();
+    if api::set_meeting_chat_settings(&all["props"]["userPersonalSettings"]["chatSettings"]) {
+        super::chat::meeting_chat_settings_changed();
     }
 }
 
@@ -388,6 +405,7 @@ impl qobject::SettingsBackend {
                 "silent": silent,
                 "sound": prefs.sound_file,
             });
+            // identity_mask: the test banner names nobody
             with_core(|b| b.banner_requested(QString::from(banner.to_string().as_str())));
             return;
         }
@@ -493,14 +511,20 @@ impl qobject::SettingsBackend {
                 }
                 // Teams' voice settings store: the ringtone and the
                 // voicemail settings (electedSettings).
+                // (The meeting policy kept in the cache: TASK-0642.)
+                let cache = crate::backend::cache_base();
                 if let Ok(admin) = api::preferences::voice_admin_settings(&client).await {
                     mt["voice"]["ringtoneSettings"] = admin["ringtoneSettings"].clone();
                     mt["vm"] = api::preferences::voicemail_settings_of(&admin);
-                    mt["callingPolicy"] = api::preferences::calling_policy(&client, &admin).await;
+                    mt["callingPolicy"] = api::preferences::calling_policy(&client, &admin, &cache).await;
                     // Manage delegates and Intelligent call delegation
                     // read the same store (Teams' voiceAdminSettings).
                     mt["delegation"] = admin["delegationSettings"].clone();
                     mt["attendant"] = admin["personalAttendantSettings"].clone();
+                } else {
+                    // Without them, still the meeting policy's call gates
+                    // (a call reads them from here).
+                    mt["callingPolicy"] = api::preferences::meeting_gates(&client, &cache).await;
                 }
                 // Teams Phone lines (TASK-0631): the Calls app's line and
                 // delegator tabs and the numbers to call from, from your
@@ -572,7 +596,10 @@ impl qobject::SettingsBackend {
                     // Account settings the organization's policy locks show
                     // as it sets them.
                     with_policy_account_settings(&mut v["props"], &teams_cli::policy::current().locked_account_settings());
-                    this.as_mut().set_settings_json(QString::from(v.to_string().as_str()))
+                    this.as_mut().set_settings_json(QString::from(v.to_string().as_str()));
+                    // The meeting policy is known now: a call's camera or
+                    // share it doesn't allow stops (TASK-0642).
+                    calling::enforce_media_policy();
                 }
                 Err(e) => {
                     tracing::warn!("settings unavailable: {}", short_error(&e));

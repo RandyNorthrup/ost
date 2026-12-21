@@ -507,6 +507,9 @@ FluentSurface {
     // Add alt text: the description for the pictures that have none.
     Popup {
         id: altDialog
+        // (No meeting's people: alt text; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         parent: Overlay.overlay
         modal: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2

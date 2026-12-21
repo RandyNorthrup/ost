@@ -9,6 +9,8 @@ import QtQuick
 // icon's glyph, in Fluent's colours.
 Item {
     id: badge
+    /// The window's theme, typed: read it as badge.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property string presence: ""
     /// Out of office (Fluent's PresenceBadge `outOfOffice`): available is
     /// the open green check, busy an open red circle, do not disturb the
@@ -21,8 +23,8 @@ Item {
     // red blocked badge.)
     readonly property string baseKind: Presence.kinds[p] || "unknown"
     readonly property string kind: outOfOffice && (baseKind === "away" || baseKind === "offline") ? "oof" : baseKind
-    readonly property color ink: kind === "available" ? theme.hc("#13A10E", "#FFFFFF") : kind === "away" ? theme.hc("#EAA300", "#FFFFFF")
-        : (kind === "busy" || kind === "dnd" || kind === "blocked") ? theme.hc("#D13438", "#FFFFFF") : kind === "oof" ? theme.hc("#C239B3", "#FFFFFF") : theme.textSecondary
+    readonly property color ink: kind === "available" ? badge.th.hc("#13A10E", "#FFFFFF") : kind === "away" ? badge.th.hc("#EAA300", "#FFFFFF")
+        : (kind === "busy" || kind === "dnd" || kind === "blocked") ? badge.th.hc("#D13438", "#FFFFFF") : kind === "oof" ? badge.th.hc("#C239B3", "#FFFFFF") : badge.th.textSecondary
     readonly property int px: total <= 10 ? 10 : total <= 12 ? 12 : total <= 16 ? 16 : 20
     // Fluent's getIcon: out of office draws the regular (open) glyphs.
     readonly property string glyph: !outOfOffice ? "presence-" + kind + "-" + px
@@ -35,7 +37,7 @@ Item {
     Rectangle {
         anchors.centerIn: parent
         width: badge.total; height: width; radius: width / 2
-        color: theme.surface
+        color: badge.th.surface
     }
     FluentIcon {
         anchors.fill: parent

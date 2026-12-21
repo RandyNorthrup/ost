@@ -153,6 +153,9 @@ pub mod qobject {
         /// (48:threads), saved messages (48:saved) or mentions (48:mentions):
         /// the chat list's Quick views count them again.
         #[qproperty(i32, quick_views_version)]
+        // Bumped whenever a meeting's masking changes (TASK-0642): what
+        // QML kept of earlier answers (who reacted, Read by) is let go.
+        #[qproperty(i32, masking_generation)]
         /// The open chat's members (Teams' roster): [{mri, name, mail, me}].
         #[qproperty(QString, chat_members_json)]
         /// The open meeting chat's meeting: {subject, join_url, ical_uid,
@@ -361,7 +364,7 @@ pub mod qobject {
         /// Quote a message in the next send (Teams' Reply with quote):
         /// `{message_id, sender_mri, sender_name, preview}`, or "" to drop it.
         #[qinvokable]
-        fn set_reply_quote(self: Pin<&mut ChatBackend>, quote_json: &QString);
+        fn set_reply_quote(self: Pin<&mut ChatBackend>, message_id: &QString);
         /// The next message's delivery option: "", "high" or "urgent".
         #[qinvokable]
         fn set_next_importance(self: Pin<&mut ChatBackend>, importance: &QString);
@@ -621,6 +624,17 @@ pub mod qobject {
             editor_html: &QString,
             media_json: &QString,
         );
+        /// A card's or suggested action's item (an imBack button, a
+        /// suggested imBack) as the bot gave it, from the masked view's
+        /// copy (its JSON; `shown_key` the card version the view shows, or
+        /// empty): what an imBack sends as you (TASK-0642, Codex).
+        #[qinvokable]
+        fn item_as_sent(
+            self: Pin<&mut ChatBackend>,
+            target_json: &QString,
+            shown_key: &QString,
+            item_json: &QString,
+        ) -> QString;
         #[qinvokable]
         fn card_invoke(
             self: Pin<&mut ChatBackend>,
@@ -643,10 +657,6 @@ pub mod qobject {
         /// The window gained focus: mark the open chat read.
         #[qinvokable]
         fn mark_current_read(self: Pin<&mut ChatBackend>);
-        /// Re-check how far the other person has read the open chat, and
-        /// update the Seen marks.
-        #[qinvokable]
-        fn refresh_receipts(self: Pin<&mut ChatBackend>);
         /// Open (or start) the 1:1 chat with a person by object id.
         #[qinvokable]
         fn open_chat_with(self: Pin<&mut ChatBackend>, oid: &QString, name: &QString);
@@ -1025,7 +1035,7 @@ pub mod qobject {
         fn set_next_url_preview(self: Pin<&mut ChatBackend>, json: &QString);
         /// Remove the preview from your sent message (Teams' X).
         #[qinvokable]
-        fn remove_url_preview(self: Pin<&mut ChatBackend>, message_json: &QString);
+        fn remove_url_preview(self: Pin<&mut ChatBackend>, message_id: &QString);
         /// A link's preview for compose as Teams makes it: the card of the
         /// app that unfurls the link (app_link_card_fetched), else Teams'
         /// URL preview (url_preview_fetched). `chat_id` is the
@@ -1210,6 +1220,56 @@ use super::*;
 
 domain::domain_slot!(CHAT, qobject::ChatBackend);
 
+/// Suggested-reply sets pushed so far, by chat (TASK-0879): a read's
+/// answer counts only if none came for its chat while it was on its way
+/// (Codex on #740; another chat's push doesn't outdate it).
+static SMART_REPLIES_PUSHED: std::sync::Mutex<Option<HashMap<String, u64>>> =
+    std::sync::Mutex::new(None);
+
+/// How many suggested-reply sets have been pushed for `chat`.
+pub(super) fn smart_replies_pushed(chat: &str) -> u64 {
+    SMART_REPLIES_PUSHED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(chat).copied())
+        .unwrap_or(0)
+}
+
+/// A suggested-reply set was pushed for `chat`.
+pub(super) fn note_smart_replies_pushed(chat: &str) {
+    *SMART_REPLIES_PUSHED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .entry(chat.to_string())
+        .or_insert(0) += 1;
+}
+
+/// Whether a read asked when `asked` sets had been pushed still stands now
+/// that `now` have.
+pub(super) fn read_answer_still_current(asked: u64, now: u64) -> bool {
+    asked == now
+}
+
+/// Whether a chat's pushed suggested replies are shown anywhere: the open
+/// chat, or a chat in a window of its own (its Conversation takes them by
+/// chat id; Codex on #740).
+pub(super) fn pushed_replies_shown(
+    current: &str,
+    windows: &HashMap<String, u32>,
+    chat: &str,
+) -> bool {
+    current == chat || windows.get(&format!("win:{chat}")).is_some_and(|n| *n > 0)
+}
+
+/// Whether selecting `chat` starts its messages' load: not while a load of
+/// that chat is on its way (`opening`), which serves the second select too
+/// (TASK-0916).
+pub(super) fn select_loads(chat: &str, opening: Option<&str>) -> bool {
+    !chat.is_empty() && opening != Some(chat)
+}
+
 /// Your teams' tag cards for the To: line, kept 10 minutes (Teams keeps
 /// them in its people-targeting cache).
 static TAG_CARDS: std::sync::Mutex<Option<(std::time::Instant, Vec<serde_json::Value>)>> =
@@ -1238,8 +1298,21 @@ async fn my_tag_cards_cached(client: &TeamsClient) -> Vec<serde_json::Value> {
 pub(crate) fn chats_json() -> QString {
     CHAT.with(|o| o.chats_json().clone()).unwrap_or_default()
 }
+/// Your meeting-chat notification settings changed (TASK-0924): the
+/// meeting chats muted by them follow, with no list read (publish_chats
+/// mutes them again as the settings now are; also any list read in flight
+/// meanwhile, as it's published).
+pub(crate) fn meeting_chat_settings_changed() {
+    CHAT.queue(|mut o| {
+        let changed =
+            remute_by_settings(&mut o.as_mut().rust_mut().chats, api::meeting_chat_muted_in);
+        if changed {
+            o.as_mut().publish_chats();
+        }
+    });
+}
 pub(crate) fn set_chats_json(v: QString) {
-    CHAT.with(|o| o.set_chats_json(v));
+    CHAT.with(|o| o.show_chats(&v.to_string()));
 }
 /// The list's load failed with nothing to show (Teams' load error and
 /// Retry), or loaded again.
@@ -1247,7 +1320,78 @@ pub(crate) fn set_chats_failed(v: bool) {
     CHAT.with(|o| o.set_chats_failed(v));
 }
 pub(crate) fn set_messages_json(v: QString) {
-    CHAT.with(|o| o.set_messages_json(v));
+    CHAT.with(|o| o.show_messages(&v.to_string()));
+}
+
+/// A chat action's answer as the meetings it touches allow (TASK-0642, the
+/// audit): rows from many chats (Saved, Followed, Mentions) each by its
+/// own chat, an answer about one meeting's chat (its report details) by
+/// that chat.
+fn channel_answer_shown(channel: &str, answer: &str) -> String {
+    let rows = identity_mask::scrub_rows_by_chat(answer, "thread_id");
+    if channel.starts_with("19:") {
+        identity_mask::scrub_chat_json(channel, &rows)
+    } else {
+        rows
+    }
+}
+
+/// The meeting's masking changed (TASK-0642): the views of the open chat
+/// that name people are published again through it.
+pub(crate) fn remask_chat_views() {
+    CHAT.with(|mut o| {
+        let raw = o.rust().messages_raw.clone();
+        o.as_mut().show_messages(&raw);
+        let members = o.rust().members_raw.clone();
+        o.as_mut().show_chat_members(&members);
+        // (From the feed as fetched: someone promoted sees it unmasked.)
+        let activity = o.rust().activity_raw.clone();
+        o.as_mut().show_activity(&activity);
+        // (From the chats as fetched: someone promoted sees them unmasked.)
+        o.as_mut().publish_chats();
+        // Results already loaded (Find in chat, the search page): masked
+        // now too, not only when they're loaded again (Codex).
+        // (From the results as fetched: someone promoted sees them unmasked.)
+        let find = o.rust().find_raw.clone();
+        o.as_mut().show_find(&find);
+        let search = o.rust().search_raw.clone();
+        o.as_mut().show_search_page(&search);
+        // The open chat's pinned-message banner (Codex).
+        let chat = o.current_chat_id().to_string();
+        let pinned = QString::from(pinned_banner_json(&chat).as_str());
+        if *o.pinned_json() != pinned {
+            o.as_mut().set_pinned_json(pinned); // identity_mask: pinned_banner_json masks it
+        }
+        // The last chat action's answer (Saved, Followed, Mentions: rows
+        // from many chats; the audit).
+        let (channel, answer) = o.rust().channel_result_raw.clone();
+        let shown = QString::from(channel_answer_shown(&channel, &answer).as_str());
+        if *o.channel_action_result() != shown {
+            o.as_mut().set_channel_action_result(shown); // identity_mask: masked above
+        }
+        // Chat ▸ Reminders: each as its chat's meeting allows (the audit).
+        let reminders = o.rust().reminders_raw.clone();
+        let shown =
+            QString::from(identity_mask::scrub_rows_by_chat(&reminders, "thread_id").as_str());
+        if *o.reminders_json() != shown {
+            o.as_mut().set_reminders_json(shown); // identity_mask: masked above
+        }
+        // The Read by list already loaded, from it as fetched (Codex).
+        let (readers_chat, readers) = o.rust().readers_raw.clone();
+        if !readers.is_empty() {
+            o.as_mut().show_readers(&readers_chat, &readers);
+        }
+        o.as_mut().refresh_typing();
+        o.as_mut().refresh_thread_windows();
+        // What QML keeps from earlier answers (who reacted, Read by, a
+        // pending quote) is let go or rebuilt (maskingGeneration): last, so
+        // its handlers see every view, the windows' too, already masked
+        // (Codex).
+        o.as_mut().rust_mut().card_shown.clear();
+        o.as_mut().rust_mut().card_shown_seq.clear();
+        let generation = o.masking_generation().wrapping_add(1);
+        o.as_mut().set_masking_generation(generation);
+    });
 }
 pub(crate) fn current_chat_id() -> QString {
     CHAT.with(|o| o.current_chat_id().clone())
@@ -1471,6 +1615,42 @@ pub struct ChatRust {
     reminders_set_at: HashMap<String, i64>,
     chats_json: QString,
     messages_json: QString,
+    /// The open chat's messages as the backend made them; messages_json is
+    /// them as the chat's meeting allows (show_messages).
+    pub(super) messages_raw: String,
+    /// The open chat's members as fetched (show_chat_members).
+    pub(super) members_raw: String,
+    /// Find in chat's and the search page's results as fetched: what they
+    /// are published again from when the masking changes, either way.
+    pub(super) find_raw: String,
+    pub(super) search_raw: String,
+    /// The activity feed as fetched (show_activity): what it is edited
+    /// from and published again from when the masking changes, either way
+    /// (Codex).
+    pub(super) activity_raw: String,
+    /// Read by as fetched, with the chat it is for (show_readers).
+    pub(super) readers_raw: (String, String),
+    /// The last chat action's answer as made, with its chat (Saved,
+    /// Followed, Mentions...), and Chat ▸ Reminders as read: what they are
+    /// published again from when the masking changes, either way (an
+    /// already masked copy can't be unmasked; Codex).
+    pub(super) channel_result_raw: (String, String),
+    pub(super) reminders_raw: String,
+    /// Cards bots sent back for a message (by its id) that the masking
+    /// changed, as sent: their actions go as sent (card_from_store).
+    pub(super) card_replies: HashMap<String, Vec<String>>,
+    /// The card each view shows in place of a message's card, as sent: the
+    /// bot's last card answer for it, by the view's invoke op (its tag and
+    /// the card's key, `refresh:` taken out). A card not here shows as the
+    /// message has it. Its inputs map back from this one version only
+    /// (card_from_store; Codex). Let go when the masking changes, as QML
+    /// lets its replaced cards go then.
+    pub(super) card_shown: HashMap<String, String>,
+    /// The request each kept version came from (its op's sequence number,
+    /// BotCardActions' requestSeq): an older request's answer arriving
+    /// after a newer one's doesn't replace it, as the view keeps the newer
+    /// card (Codex).
+    pub(super) card_shown_seq: HashMap<String, u64>,
     chat_read_to: QString,
     current_chat_id: QString,
     current_chat_name: QString,
@@ -1532,6 +1712,7 @@ pub struct ChatRust {
     folder_limit: QString,
     drafts_json: QString,
     quick_views_version: i32,
+    masking_generation: i32,
     chat_members_json: QString,
     chat_meeting_json: QString,
     chat_notes_json: QString,
@@ -2070,15 +2251,14 @@ impl qobject::ChatBackend {
         let from = from.max(0) as usize;
         // Earlier pages stay while the next one loads.
         let mut shown: serde_json::Value =
-            serde_json::from_str(&self.rust().find_json.to_string()).unwrap_or_default();
+            serde_json::from_str(&self.rust().find_raw).unwrap_or_default();
         if from == 0 || shown["key"] != key.as_str() {
             shown = json!({ "key": key, "hits": [], "terms": [], "total": 0, "more": false });
         }
         shown["loading"] = true.into();
         shown["error"] = "".into();
         self.as_mut().rust_mut().find_key = key.clone();
-        self.as_mut()
-            .set_find_json(QString::from(shown.to_string().as_str()));
+        self.as_mut().show_find(&shown.to_string());
         if thread.is_empty()
             || (keywords.is_empty()
                 && filters.from_mail.is_empty()
@@ -2087,8 +2267,7 @@ impl qobject::ChatBackend {
                 && !filters.mentions)
         {
             shown["loading"] = false.into();
-            self.as_mut()
-                .set_find_json(QString::from(shown.to_string().as_str()));
+            self.as_mut().show_find(&shown.to_string());
             return;
         }
         // (A listed legacy channel's Files search names its folder too.)
@@ -2140,8 +2319,7 @@ impl qobject::ChatBackend {
                         shown["error"] = short_error(&e).into();
                     }
                 }
-                this.as_mut()
-                    .set_find_json(QString::from(shown.to_string().as_str()));
+                this.as_mut().show_find(&shown.to_string());
             });
         });
     }
@@ -2161,15 +2339,14 @@ impl qobject::ChatBackend {
             serde_json::from_str(&filters_json.to_string()).unwrap_or_default();
         let from = from.max(0) as usize;
         let mut shown: serde_json::Value =
-            serde_json::from_str(&self.rust().search_page_json.to_string()).unwrap_or_default();
+            serde_json::from_str(&self.rust().search_raw).unwrap_or_default();
         if from == 0 || shown["key"] != key.as_str() {
             shown = json!({ "key": key, "tab": tab, "page": null });
         }
         shown["loading"] = true.into();
         shown["error"] = "".into();
         self.as_mut().rust_mut().search_page_key = key.clone();
-        self.as_mut()
-            .set_search_page_json(QString::from(shown.to_string().as_str()));
+        self.as_mut().show_search_page(&shown.to_string());
         // Nothing typed but the search box's filters (Press Enter to view
         // all files after a from: or filetype: pill): the filters alone.
         let filtered = !filters.person_mail.is_empty()
@@ -2179,8 +2356,7 @@ impl qobject::ChatBackend {
             || filters.attachment;
         if keywords.is_empty() && !filtered {
             shown["loading"] = false.into();
-            self.as_mut()
-                .set_search_page_json(QString::from(shown.to_string().as_str()));
+            self.as_mut().show_search_page(&shown.to_string());
             return;
         }
         let qt = self.qt_thread();
@@ -2217,8 +2393,7 @@ impl qobject::ChatBackend {
                         shown["error"] = short_error(&e).into();
                     }
                 }
-                this.as_mut()
-                    .set_search_page_json(QString::from(shown.to_string().as_str()));
+                this.as_mut().show_search_page(&shown.to_string());
             });
         };
         let show_filled = move |qt: &cxx_qt::CxxQtThread<qobject::ChatBackend>,
@@ -2229,13 +2404,11 @@ impl qobject::ChatBackend {
                     return;
                 }
                 let mut shown: serde_json::Value =
-                    serde_json::from_str(&this.rust().search_page_json.to_string())
-                        .unwrap_or_default();
+                    serde_json::from_str(&this.rust().search_raw).unwrap_or_default();
                 if !fill_search_rows(&mut shown, &json!(page)) {
                     return;
                 }
-                this.as_mut()
-                    .set_search_page_json(QString::from(shown.to_string().as_str()));
+                this.as_mut().show_search_page(&shown.to_string());
             });
         };
         runtime().spawn(async move {
@@ -2619,6 +2792,25 @@ impl qobject::ChatBackend {
         with_core(|b| b.toast_with(&tr("A reminder has been set."), "", "success", "reminders"));
     }
 
+    /// Read the Activity feed for pushes once their burst is in: a second
+    /// after the first (TASK-0893: a fresh start's feed pushes read it three
+    /// more times within three seconds of its own read). One read waits at
+    /// a time; pushes meanwhile are read by it.
+    pub(super) fn load_activity_soon(self: Pin<&mut Self>) {
+        static PENDING: AtomicBool = AtomicBool::new(false);
+        if PENDING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            tokio::time::sleep(ACTIVITY_PUSH_WAIT).await;
+            let _ = qt.queue(|this| {
+                PENDING.store(false, Ordering::SeqCst);
+                this.load_activity();
+            });
+        });
+    }
+
     pub fn load_activity(self: Pin<&mut Self>) {
         // (One read of the feed at a time: the notifications that come
         // while one waits or runs are read once more after it. Codex on
@@ -2673,8 +2865,7 @@ impl qobject::ChatBackend {
                             let have: HashSet<String> =
                                 items.iter().map(|i| i.id.clone()).collect();
                             let before: Vec<serde_json::Value> =
-                                serde_json::from_str(&this.rust().activity_json.to_string())
-                                    .unwrap_or_default();
+                                serde_json::from_str(&this.rust().activity_raw).unwrap_or_default();
                             // (The new first page reaches the items already
                             // held: keep those and their older pages. If it
                             // doesn't, a gap lies between, which only the
@@ -2696,8 +2887,7 @@ impl qobject::ChatBackend {
                         let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
                         // Count first, so anything reacting to the feed sees it.
                         this.as_mut().set_activity_unread(unread);
-                        this.as_mut()
-                            .set_activity_json(QString::from(json.as_str()));
+                        this.as_mut().show_activity(&json);
                         this.as_mut().set_activity_more(older.is_some());
                         this.as_mut().rust_mut().activity_older = older;
                         this.as_mut().banner_new_activity(&items);
@@ -2705,8 +2895,11 @@ impl qobject::ChatBackend {
                 }
                 Err(e) => tracing::warn!("activity failed: {}", short_error(&e)),
             }
+            // (Notifications that came while it ran: read once their burst
+            // is in, as a push's read is; the cold start read the feed again
+            // at once for one, TASK-0893.)
             if again {
-                let _ = qt.queue(|this| this.load_activity());
+                let _ = qt.queue(|this| this.load_activity_soon());
             }
         });
     }
@@ -2797,13 +2990,28 @@ impl qobject::ChatBackend {
                 continue;
             }
             tracing::info!(kind = %it.activity_type, sub = %it.activity_subtype, "activity banner");
-            let place = if it.channel.is_empty() {
-                it.context.clone()
-            } else {
-                format!("{} > {}", it.context, it.channel)
-            };
+            // Who did it and what it says, as the chat's meeting allows
+            // (TASK-0642).
+            let (actor_mri, actor_name, title_shown) = identity_mask::person_in_chat(
+                &it.thread_id,
+                &it.actor_mri,
+                &it.actor_name,
+                &it.title,
+            );
+            let preview_shown = identity_mask::person_in_chat(
+                &it.thread_id,
+                &it.actor_mri,
+                &it.actor_name,
+                &it.preview,
+            )
+            .2;
+            // (Teams' toast's place, not the feed row's: TASK-0725.)
+            let place = api::activity::toast_place(it, &actor_name);
             let preview = if prefs.previews {
-                it.preview.chars().take(NOTIFICATION_BODY_CHARS).collect()
+                preview_shown
+                    .chars()
+                    .take(NOTIFICATION_BODY_CHARS)
+                    .collect()
             } else {
                 tr("Message preview hidden")
             };
@@ -2814,7 +3022,13 @@ impl qobject::ChatBackend {
                     String::new(),
                 )
             } else {
-                (it.title.clone(), place, preview)
+                // (Teams' toast's headline where it differs from the
+                // feed's: TASK-0725.)
+                (
+                    api::activity::toast_title(it, &actor_name, &title_shown),
+                    place,
+                    preview,
+                )
             };
             if banners_available() {
                 let banner = serde_json::json!({
@@ -2822,11 +3036,17 @@ impl qobject::ChatBackend {
                     "kind": "standard",
                     "title": title, "subtitle": subtitle, "text": text,
                     "view": format!("activity:{}", it.id),
-                    "senderMri": it.actor_mri, "senderName": it.actor_name,
+                    "senderMri": actor_mri, "senderName": actor_name,
+                    // A reaction's emoticon (Teams' badge on the picture);
+                    // none on a redacted banner.
+                    "reaction": if decision == Toast::Redacted || it.kind != "reaction" { "" } else { it.reaction.as_str() },
+                    // Teams' badge on the picture ("team": an @team mention).
+                    "badge": if decision == Toast::Redacted { "" } else { api::activity::toast_badge(it) },
                     "seconds": prefs.seconds,
                     "silent": silent,
                     "sound": prefs.sound_file,
                 });
+                // identity_mask: actor and preview masked above (person_in_chat)
                 with_core(|b| b.banner_requested(QString::from(banner.to_string().as_str())));
             } else {
                 // No banner window: the desktop's notification, whose
@@ -2938,19 +3158,28 @@ impl qobject::ChatBackend {
                         },
                     )
                 };
+                // The reminded message's sender as its chat's meeting
+                // allows (TASK-0642, the audit).
+                let (sender_mri, sender, text) = identity_mask::person_in_chat(
+                    &one.item.thread_id,
+                    &one.item.sender_mri,
+                    &one.item.sender,
+                    &text,
+                );
                 let banner = serde_json::json!({
                     "id": format!("reminder:{}", one.stream_id),
                     "kind": "standard",
                     "title": &title, "subtitle": "", "text": &text,
                     "view": "reminders",
-                    "senderMri": if fresh.len() > 1 { "" } else { one.item.sender_mri.as_str() },
-                    "senderName": if fresh.len() > 1 { "" } else { one.item.sender.as_str() },
+                    "senderMri": if fresh.len() > 1 { "" } else { sender_mri.as_str() },
+                    "senderName": if fresh.len() > 1 { "" } else { sender.as_str() },
                     "badge": "reminder",
                     "seconds": prefs.seconds,
                     "silent": !prefs.sound,
                     "sound": prefs.sound_file,
                 });
                 if banners_available() {
+                    // identity_mask: the sender and text masked above (person_in_chat)
                     with_core(|b| b.banner_requested(QString::from(banner.to_string().as_str())));
                 } else {
                     // No banner window here (GNOME Wayland, or
@@ -2998,8 +3227,11 @@ impl qobject::ChatBackend {
         }
         CHAT.with(|b| b.refresh_lies());
         let json = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
-        self.as_mut()
-            .set_reminders_json(QString::from(json.as_str()));
+        // Each as its chat's meeting allows (TASK-0642, the audit), kept as
+        // read for a masking change.
+        let shown = QString::from(identity_mask::scrub_rows_by_chat(&json, "thread_id").as_str());
+        self.as_mut().rust_mut().reminders_raw = json;
+        self.as_mut().set_reminders_json(shown); // identity_mask: masked above
     }
 
     /// Flip a Reminders row's saved mark (remindersJson) by its message.
@@ -3009,8 +3241,9 @@ impl qobject::ChatBackend {
         id: &str,
         save: bool,
     ) {
+        // (Marked in the list as read, then shown through the masking.)
         let mut v: serde_json::Value =
-            serde_json::from_str(&self.rust().reminders_json.to_string()).unwrap_or_default();
+            serde_json::from_str(&self.rust().reminders_raw).unwrap_or_default();
         let mut changed = false;
         for r in v.as_array_mut().into_iter().flatten() {
             if r["thread_id"].as_str() == Some(thread) && r["message_id"].as_str() == Some(id) {
@@ -3019,8 +3252,11 @@ impl qobject::ChatBackend {
             }
         }
         if changed {
-            self.as_mut()
-                .set_reminders_json(QString::from(v.to_string().as_str()));
+            let raw = v.to_string();
+            let shown =
+                QString::from(identity_mask::scrub_rows_by_chat(&raw, "thread_id").as_str());
+            self.as_mut().rust_mut().reminders_raw = raw;
+            self.as_mut().set_reminders_json(shown); // identity_mask: masked above
         }
     }
 
@@ -3200,7 +3436,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn mark_activity_read(mut self: Pin<&mut Self>) {
-        let json = self.rust().activity_json.to_string();
+        let json = self.rust().activity_raw.clone();
         let Ok(mut items) = serde_json::from_str::<Vec<serde_json::Value>>(&json) else {
             return;
         };
@@ -3229,7 +3465,7 @@ impl qobject::ChatBackend {
 
     pub fn mark_activity_item_read(mut self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
-        let json = self.rust().activity_json.to_string();
+        let json = self.rust().activity_raw.clone();
         let Ok(mut items) = serde_json::from_str::<Vec<serde_json::Value>>(&json) else {
             return;
         };
@@ -3254,8 +3490,7 @@ impl qobject::ChatBackend {
         })
         .filter(|(t, m)| !t.is_empty() && !m.is_empty());
         let text = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
-        self.as_mut()
-            .set_activity_json(QString::from(text.as_str()));
+        self.as_mut().show_activity(&text);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -3306,8 +3541,7 @@ impl qobject::ChatBackend {
                     Ok((page, older)) => {
                         this.as_mut().rust_mut().activity_paged = true;
                         let mut items: Vec<serde_json::Value> =
-                            serde_json::from_str(&this.rust().activity_json.to_string())
-                                .unwrap_or_default();
+                            serde_json::from_str(&this.rust().activity_raw).unwrap_or_default();
                         let have: HashSet<String> = items
                             .iter()
                             .filter_map(|i| i["id"].as_str().map(str::to_string))
@@ -3318,8 +3552,7 @@ impl qobject::ChatBackend {
                                 .filter_map(|i| serde_json::to_value(i).ok()),
                         );
                         let text = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
-                        this.as_mut()
-                            .set_activity_json(QString::from(text.as_str()));
+                        this.as_mut().show_activity(&text);
                         this.as_mut().set_activity_more(older.is_some());
                         this.as_mut().rust_mut().activity_older = older;
                     }
@@ -3335,7 +3568,7 @@ impl qobject::ChatBackend {
             self.mark_activity_item_read(&QString::from(id.as_str()));
             return;
         }
-        let json = self.rust().activity_json.to_string();
+        let json = self.rust().activity_raw.clone();
         let Ok(mut items) = serde_json::from_str::<Vec<serde_json::Value>>(&json) else {
             return;
         };
@@ -3347,8 +3580,7 @@ impl qobject::ChatBackend {
         };
         item["unread"] = json!(true);
         let text = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
-        self.as_mut()
-            .set_activity_json(QString::from(text.as_str()));
+        self.as_mut().show_activity(&text);
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -3363,7 +3595,7 @@ impl qobject::ChatBackend {
 
     pub fn remove_activity_item(mut self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
-        let json = self.rust().activity_json.to_string();
+        let json = self.rust().activity_raw.clone();
         let Ok(mut items) = serde_json::from_str::<Vec<serde_json::Value>>(&json) else {
             return;
         };
@@ -3373,8 +3605,7 @@ impl qobject::ChatBackend {
             return;
         }
         let text = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
-        self.as_mut()
-            .set_activity_json(QString::from(text.as_str()));
+        self.as_mut().show_activity(&text);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -3392,6 +3623,13 @@ impl qobject::ChatBackend {
 
     /// Hand the chat list, with unread flags, to QML.
     pub(super) fn publish_chats(mut self: Pin<&mut Self>) {
+        // The rows your meeting-chat settings mute, as the settings now
+        // are: a list read in flight when they changed made its rows by
+        // the old ones (TASK-0924; Codex on #822).
+        remute_by_settings(
+            &mut self.as_mut().rust_mut().chats,
+            api::meeting_chat_muted_in,
+        );
         let unread = &self.rust().unread;
         let list: Vec<_> = self
             .rust()
@@ -3422,7 +3660,7 @@ impl qobject::ChatBackend {
             super::prefetch_photos(list.iter().take(40).filter_map(chat_picture_id).collect());
         }
         let text = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
-        self.as_mut().set_chats_json(QString::from(text.as_str()));
+        self.as_mut().show_chats(&text);
         // (Kept for the next start: at most every 30 s.)
         static KEPT_AT: AtomicU64 = AtomicU64::new(0);
         let now_s = std::time::SystemTime::now()
@@ -3662,12 +3900,42 @@ impl qobject::ChatBackend {
         core_status(QString::from(msg.as_str()));
     }
 
+    /// Suggested replies a pushed conversation update carried (TASK-0879):
+    /// a shown chat's (the open one, or one in its own window) shown from
+    /// it, as Teams does, with no read.
+    pub(super) fn on_pushed_suggested_replies(self: Pin<&mut Self>, chat_id: String, set: String) {
+        if !pushed_replies_shown(
+            &self.rust().current_chat_id.to_string(),
+            &self.rust().chat_window_refs,
+            &chat_id,
+        ) {
+            return;
+        }
+        // (A read of them on its way began before this set: its answer is
+        // older, and doesn't replace it; Codex on #740.)
+        note_smart_replies_pushed(&chat_id);
+        let json = serde_json::to_string(&api::smart_replies::parse(&set))
+            .unwrap_or_else(|_| "null".into());
+        // (A pushed suggestion can name someone the chat's meeting hides,
+        // as a read one can: TASK-0642's sweep.)
+        let json = identity_mask::scrub_chat_json(&chat_id, &json);
+        let (chat, set) = (
+            QString::from(chat_id.as_str()),
+            QString::from(json.as_str()),
+        );
+        // identity_mask: masked above
+        self.smart_replies_ready(chat, set);
+    }
+
+    /// Read the open chat's suggested replies (on opening it, TASK-0879);
+    /// a set pushed while the read is on its way wins over its answer.
     pub fn load_smart_replies(self: Pin<&mut Self>, chat_id: &QString) {
         let chat = chat_id.to_string();
         if chat.is_empty() {
             return;
         }
         let qt = self.qt_thread();
+        let pushed = smart_replies_pushed(&chat);
         runtime().spawn(async move {
             let set = match TeamsClient::new().await {
                 Ok(client) => api::smart_replies::for_chat(&client, &chat)
@@ -3680,10 +3948,33 @@ impl qobject::ChatBackend {
             };
             let json = serde_json::to_string(&set).unwrap_or_else(|_| "null".into());
             let _ = qt.queue(move |mut this| {
-                this.as_mut()
-                    .smart_replies_ready(QString::from(chat.as_str()), QString::from(json.as_str()))
+                if !read_answer_still_current(pushed, smart_replies_pushed(&chat)) {
+                    return;
+                }
+                // (A suggestion can name someone the chat's meeting hides:
+                // as it allows; the manual sweep, TASK-0642.)
+                let json = identity_mask::scrub_chat_json(&chat, &json);
+                let (chat_id, set) = (QString::from(chat.as_str()), QString::from(json.as_str()));
+                // identity_mask: masked above
+                this.as_mut().smart_replies_ready(chat_id, set);
             });
         });
+    }
+
+    pub fn item_as_sent(
+        self: Pin<&mut Self>,
+        target_json: &QString,
+        shown_key: &QString,
+        item_json: &QString,
+    ) -> QString {
+        let target: api::bot_invoke::Target =
+            serde_json::from_str(&target_json.to_string()).unwrap_or_default();
+        let item: serde_json::Value =
+            serde_json::from_str(&item_json.to_string()).unwrap_or_default();
+        let shown = card_shown_key(&shown_key.to_string());
+        let shown = (!shown.is_empty()).then_some(shown.as_str());
+        let (item, _) = self.card_from_store(&target, shown, item, json!({}));
+        QString::from(item.to_string().as_str())
     }
 
     pub fn card_invoke(
@@ -3703,6 +3994,14 @@ impl qobject::ChatBackend {
             serde_json::from_str(&action_json.to_string()).unwrap_or_default();
         let inputs: serde_json::Value =
             serde_json::from_str(&inputs_json.to_string()).unwrap_or(json!({}));
+        // As the bot sent it, not as the masked view shows it (Codex): from
+        // the card version this view shows.
+        let shown_key = card_shown_key(&op);
+        let request_seq = card_request_seq(&op);
+        // (An answer to a request made before the masking changes isn't
+        // kept: the view lets it go then; Codex.)
+        let generation = *self.masking_generation();
+        let (action, inputs) = self.card_from_store(&target, Some(&shown_key), action, inputs);
         // A messageBack (a plain Action.Submit, msteams messageBack, or a
         // hero card's button): its displayText goes to the chat first, as
         // Teams' BotMessageBack (a Text message not fanned out to bots).
@@ -3733,6 +4032,7 @@ impl qobject::ChatBackend {
             self.as_mut().submit_outgoing(o);
         }
         let qt = self.qt_thread();
+        let (chat, message_id) = (target.thread_id.clone(), target.server_message_id.clone());
         runtime().spawn(async move {
             let mut target = target;
             let result: anyhow::Result<serde_json::Value> = async {
@@ -3795,9 +4095,44 @@ impl qobject::ChatBackend {
                 }
             };
             let _ = qt.queue(move |mut this| {
+                // A card answer takes the card's place in the view that
+                // asked: the version its inputs come back from (Codex).
+                // (Only the answer the view keeps: not one to a request made
+                // before the masking changed, nor an older request's that
+                // comes after a newer one's, as BotCardActions drops them.)
+                let kept_seq = this.rust().card_shown_seq.get(&shown_key).copied();
+                if serde_json::from_str::<serde_json::Value>(&value)
+                    .is_ok_and(|v| v["kind"] == "card")
+                    && *this.masking_generation() == generation
+                    && newer_card_request(request_seq, kept_seq)
+                {
+                    if let Some(seq) = request_seq {
+                        this.as_mut()
+                            .rust_mut()
+                            .card_shown_seq
+                            .insert(shown_key.clone(), seq);
+                    }
+                    this.as_mut()
+                        .rust_mut()
+                        .card_shown
+                        .insert(shown_key, value.clone());
+                }
+                // The bot's answer (a card it sends back) as the chat's
+                // meeting allows; kept as sent, for its actions
+                // (card_from_store; Codex).
+                let shown = identity_mask::scrub_chat_json(&chat, &value);
+                if shown != value {
+                    this.as_mut()
+                        .rust_mut()
+                        .card_replies
+                        .entry(message_id)
+                        .or_default()
+                        .push(value);
+                }
+                // identity_mask: masked above
                 this.as_mut().card_invoke_done(
                     QString::from(op.as_str()),
-                    QString::from(value.as_str()),
+                    QString::from(shown.as_str()),
                     QString::from(error.as_str()),
                 )
             });
@@ -3815,9 +4150,13 @@ impl qobject::ChatBackend {
         let mut target: api::bot_invoke::Target =
             serde_json::from_str(&target_json.to_string()).unwrap_or_default();
         let name = name.to_string();
+        // As the bot sent it, not as the masked view shows it (Codex): the
+        // stored value is its JSON text, so the text is matched first.
+        let (value, _) = self.card_from_store(&target, None, json!(value.to_string()), json!({}));
         // Teams' transport: the value's JSON when it is an object, else {}.
-        let value = serde_json::from_str::<serde_json::Value>(&value.to_string())
-            .ok()
+        let value = value
+            .as_str()
+            .and_then(|v| serde_json::from_str::<serde_json::Value>(v).ok())
             .filter(|v| v.is_object())
             .unwrap_or_else(|| json!({}));
         let qt = self.qt_thread();
@@ -4084,6 +4423,7 @@ impl qobject::ChatBackend {
                 "silent": silent,
                 "sound": prefs.sound_file,
             });
+            // identity_mask: a 1:1 chat's presence banner (no meeting masks it)
             with_core(|b| b.banner_requested(QString::from(banner.to_string().as_str())));
             return;
         }
@@ -4228,9 +4568,13 @@ impl qobject::ChatBackend {
         }
         // Teams previews the first 200 characters.
         let text: String = m.text.chars().take(200).collect();
+        // As the meeting allows (TASK-0642).
+        let (mri, name, text) =
+            identity_mask::person_in_chat(&thread, &m.sender_mri, &m.sender_name, &text);
         self.chat_bubble(
-            QString::from(m.sender_mri.as_str()),
-            QString::from(m.sender_name.as_str()),
+            // identity_mask: person_in_chat above
+            QString::from(mri.as_str()),
+            QString::from(name.as_str()),
             QString::from(text.as_str()),
         );
     }
@@ -4239,7 +4583,7 @@ impl qobject::ChatBackend {
     /// chat is open in the focused window.
     pub(super) fn maybe_notify(
         self: Pin<&mut Self>,
-        m: teams_cli::event_hub::PushedMessage,
+        mut m: teams_cli::event_hub::PushedMessage,
         qt: cxx_qt::CxxQtThread<qobject::ChatBackend>,
     ) {
         let own = core_user_name();
@@ -4247,6 +4591,17 @@ impl qobject::ChatBackend {
             || my_mri()
                 .as_deref()
                 .is_some_and(|me| me.eq_ignore_ascii_case(&m.sender_mri));
+        // Priority access is decided by who really sent it (below), before
+        // the masking (Codex).
+        let raw_sender = m.sender_mri.clone();
+        // The banner and the desktop notification name the sender as the
+        // chat's meeting allows (TASK-0642).
+        (m.sender_mri, m.sender_name, m.text) = identity_mask::person_in_chat(
+            &m.conversation_id,
+            &m.sender_mri,
+            &m.sender_name,
+            &m.text,
+        );
         let open =
             core_window_active() && m.conversation_id == self.rust().current_chat_id.to_string();
         // Teams sends an urgent message's notification again every 2
@@ -4274,7 +4629,7 @@ impl qobject::ChatBackend {
         let priority = from_priority_contact(
             m.conversation_id.ends_with("@unq.gbl.spaces"),
             mentioned,
-            &m.sender_mri,
+            &raw_sender,
             &self.rust().priority_people,
         );
         let banners_on = (!prefs.mute_all
@@ -4401,6 +4756,9 @@ impl qobject::ChatBackend {
                 "messageId": m.message_id,
                 "senderMri": m.sender_mri, "senderName": m.sender_name,
                 "urgent": m.urgent,
+                // Teams' red @ on the picture of an @mention's toast
+                // (TASK-0725).
+                "badge": if mention && decision != Toast::Redacted { "mention" } else { "" },
                 "quickReply": quick_reply,
                 "seconds": prefs.seconds,
                 "silent": silent,
@@ -4412,21 +4770,34 @@ impl qobject::ChatBackend {
             if group && !m.sender_mri.is_empty() {
                 let (mri, display, preview) =
                     (m.sender_mri.clone(), sender.clone(), preview.clone());
+                let (conv, raw_mri) = (m.conversation_id.clone(), raw_sender.clone());
                 let qt = self.qt_thread();
                 runtime().spawn(async move {
                     let short = sender_short_name(&mri, &display).await;
-                    let mut banner = banner;
-                    banner["text"] = serde_json::Value::String(
-                        tr("%1: %2").replace("%1", &short).replace("%2", &preview),
-                    );
                     let _ = qt.queue(move |_| {
+                        // As the chat's meeting allows when it shows, not
+                        // when it came: the masking can begin while the
+                        // profile is looked up (Codex).
+                        let (mri_shown, name_shown, preview) =
+                            identity_mask::person_in_chat(&conv, &raw_mri, &display, &preview);
+                        let (_, short, _) =
+                            identity_mask::person_in_chat(&conv, &raw_mri, &short, "");
+                        let mut banner = banner;
+                        banner["senderMri"] = serde_json::Value::String(mri_shown);
+                        banner["senderName"] = serde_json::Value::String(name_shown);
+                        banner["text"] = serde_json::Value::String(
+                            tr("%1: %2").replace("%1", &short).replace("%2", &preview),
+                        );
+                        let shown = identity_mask::scrub_chat_json(&conv, &banner.to_string());
                         with_core(|b| {
-                            b.banner_requested(QString::from(banner.to_string().as_str()))
+                            // identity_mask: masked above, as it is now
+                            b.banner_requested(QString::from(shown.as_str()))
                         });
                     });
                 });
                 return;
             }
+            // identity_mask: masked at maybe_notify's start (person_in_chat)
             with_core(|b| b.banner_requested(QString::from(banner.to_string().as_str())));
             return;
         }
@@ -4599,6 +4970,13 @@ impl qobject::ChatBackend {
         let mine = my_mri()
             .as_deref()
             .is_some_and(|me| me.eq_ignore_ascii_case(&start.initiator));
+        // Who started it, as the chat's meeting allows (TASK-0642).
+        (start.initiator, start.initiator_name, _) = identity_mask::person_in_chat(
+            &start.thread_id,
+            &start.initiator,
+            &start.initiator_name,
+            "",
+        );
         let in_it = !calling::call_state().is_empty()
             && calling::call_thread_id().to_string() == start.thread_id;
         // Settings ▸ Notifications ▸ Meet now start notifications (off by
@@ -4746,6 +5124,7 @@ impl qobject::ChatBackend {
                 "sound": "teams_meet_up_reminder",
                 "actions": [{ "id": "join", "label": tr("Join") }, { "id": second.0, "label": second.1 }],
             });
+            // identity_mask: the initiator masked above (person_in_chat)
             with_core(|b| b.banner_requested(QString::from(banner.to_string().as_str())));
             return;
         }
@@ -5005,12 +5384,84 @@ impl qobject::ChatBackend {
         }
     }
 
+    /// The open chat's messages (`json`, as the backend made them) shown:
+    /// the only way to messages_json, through the meeting's masking when
+    /// the chat is a meeting's that hides attendees' names (TASK-0642).
+    pub(super) fn show_messages(mut self: Pin<&mut Self>, json: &str) {
+        let chat = self.rust().current_chat_id.to_string();
+        self.as_mut().rust_mut().messages_raw = json.to_string();
+        let shown = QString::from(identity_mask::scrub_chat_json(&chat, json).as_str());
+        if self.rust().messages_json != shown {
+            self.as_mut().set_messages_json(shown); // identity_mask: the chokepoint
+        }
+    }
+
+    /// Find in a chat's results (`json`) shown, each hit as its chat's
+    /// meeting allows (TASK-0642).
+    pub(super) fn show_find(mut self: Pin<&mut Self>, json: &str) {
+        self.as_mut().rust_mut().find_raw = json.to_string();
+        let shown = identity_mask::scrub_hits(json);
+        self.set_find_json(QString::from(shown.as_str())); // identity_mask: the chokepoint
+    }
+
+    /// The search page's results (`json`) shown, each hit as its chat's
+    /// meeting allows (TASK-0642).
+    pub(super) fn show_search_page(mut self: Pin<&mut Self>, json: &str) {
+        self.as_mut().rust_mut().search_raw = json.to_string();
+        let shown = identity_mask::scrub_hits(json);
+        self.set_search_page_json(QString::from(shown.as_str())); // identity_mask: the chokepoint
+    }
+
+    /// The chat list (`json`) shown, a meeting's chat in it as that meeting
+    /// allows: its last sender and preview (TASK-0642).
+    pub(super) fn show_chats(self: Pin<&mut Self>, json: &str) {
+        let shown = identity_mask::scrub_by_chat(json, "id", Some("sender"));
+        self.set_chats_json(QString::from(shown.as_str())); // identity_mask: the chokepoint
+    }
+
+    /// The activity feed (`json`) shown, each item about a meeting's chat
+    /// as that meeting allows (TASK-0642).
+    pub(super) fn show_activity(mut self: Pin<&mut Self>, json: &str) {
+        self.as_mut().rust_mut().activity_raw = json.to_string();
+        let shown = identity_mask::scrub_by_chat(json, "thread_id", None);
+        self.set_activity_json(QString::from(shown.as_str())); // identity_mask: the chokepoint
+    }
+
+    /// Read by (`json`, as fetched for chat `chat`) shown as that chat's
+    /// meeting allows when it is shown, not when it was fetched (Codex;
+    /// TASK-0642).
+    pub(super) fn show_readers(mut self: Pin<&mut Self>, chat: &str, json: &str) {
+        self.as_mut().rust_mut().readers_raw = (chat.to_string(), json.to_string());
+        let shown = identity_mask::scrub_chat_json(chat, json);
+        self.set_message_readers_json(QString::from(shown.as_str())); // identity_mask: the chokepoint
+    }
+
+    /// The open chat's members (`json`, as fetched) shown: in a meeting's
+    /// chat that hides attendees' names, without the people it hides
+    /// (TASK-0642), which the mention picker and the members' names read.
+    pub(super) fn show_chat_members(mut self: Pin<&mut Self>, json: &str) {
+        let chat = self.rust().current_chat_id.to_string();
+        self.as_mut().rust_mut().members_raw = json.to_string();
+        let shown = identity_mask::members_json(identity_mask::for_chat(&chat).as_ref(), json);
+        self.as_mut()
+            .set_chat_members_json(QString::from(shown.as_str())); // identity_mask: the chokepoint
+    }
+
     /// Show who is typing, as Teams words it; when the last typer leaves,
     /// the line stays 3 s more. Expired typers drop off on their own.
     pub(super) fn refresh_typing(mut self: Pin<&mut Self>) {
         let now = std::time::Instant::now();
         self.as_mut().rust_mut().typers.retain(|x| x.until > now);
-        let names: Vec<String> = self.rust().typers.iter().map(|x| x.name.clone()).collect();
+        // Typers as the chat's meeting allows (TASK-0642): masked people by
+        // their shown name, with no avatar of theirs.
+        let mask = identity_mask::for_chat(&self.rust().current_chat_id.to_string());
+        let shown = |t: &Typer| -> (String, bool) {
+            match mask.as_ref().and_then(|m| m.hide(&t.key)) {
+                Some(h) => (h.name, h.identity_shown),
+                None => (t.name.clone(), true),
+            }
+        };
+        let names: Vec<String> = self.rust().typers.iter().map(|x| shown(x).0).collect();
         let generation = self.rust().typing_generation + 1;
         self.as_mut().rust_mut().typing_generation = generation;
         let qt = self.qt_thread();
@@ -5029,12 +5480,16 @@ impl qobject::ChatBackend {
         }
         let text = super::typing_text(&names);
         if let Some(latest) = self.rust().typers.last().cloned() {
-            let id = teams_cli::identity::work_object_id(&latest.key).unwrap_or_default();
-            self.as_mut().set_typing_avatar_id(QString::from(id));
+            let (name, identity) = shown(&latest);
+            let id = identity
+                .then(|| teams_cli::identity::work_object_id(&latest.key))
+                .flatten()
+                .unwrap_or_default();
+            self.as_mut().set_typing_avatar_id(QString::from(id)); // identity_mask: shown()
             self.as_mut()
-                .set_typing_avatar(QString::from(latest.name.as_str()));
+                .set_typing_avatar(QString::from(name.as_str())); // identity_mask: shown()
         }
-        self.as_mut().set_typing_text(QString::from(text.as_str()));
+        self.as_mut().set_typing_text(QString::from(text.as_str())); // identity_mask: shown()
         // Wake when the next typer expires.
         let next = self
             .rust()
@@ -5097,6 +5552,11 @@ impl qobject::ChatBackend {
     }
 
     pub fn open_chat_with(self: Pin<&mut Self>, oid: &QString, name: &QString) {
+        // Not with a person the meeting masks for you: the chat would name
+        // them (TASK-0642).
+        if crate::backend::identity_mask::current().identity_hidden(&oid.to_string()) {
+            return;
+        }
         let Some(me) = teams_cli::config::Config::load()
             .ok()
             .and_then(|c| c.object_id())
@@ -5133,6 +5593,12 @@ impl qobject::ChatBackend {
                 .filter(|o| !o.is_empty())
                 .map(teams_cli::identity::user_mri),
         );
+        // Not with a person the meeting masks for you: the chat would name
+        // them (TASK-0642).
+        let mask = identity_mask::current();
+        if members.iter().any(|m| mask.identity_hidden(m)) {
+            return;
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -5261,8 +5727,8 @@ impl qobject::ChatBackend {
         if html.trim().is_empty() {
             return;
         }
-        let quote: Option<api::messages::Quote> =
-            serde_json::from_str(&quote_json.to_string()).ok();
+        // (In the chat the edited message shows in: a pop-out's too; Codex.)
+        let quote = self.quote_from_view(&self.chat_of(&message_id.to_string()), quote_json);
         let at = id.clone();
         self.message_action(&at, move |client, chat| {
             Box::pin(async move {
@@ -5304,8 +5770,8 @@ impl qobject::ChatBackend {
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
         let (mut html, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
-        let quote: Option<api::messages::Quote> =
-            serde_json::from_str(&quote_json.to_string()).ok();
+        // (In the chat the edited message shows in: a pop-out's too; Codex.)
+        let quote = self.quote_from_view(&self.chat_of(&message_id.to_string()), quote_json);
         let mut extras = api::messages::EditExtras {
             importance: x
                 .get("importance")
@@ -5658,7 +6124,10 @@ impl qobject::ChatBackend {
                         u.key = key.clone();
                     }
                     let text = serde_json::to_string(&users).unwrap_or_else(|_| "[]".into());
+                    // As the chat's meeting allows (TASK-0642).
+                    let text = identity_mask::scrub_chat_json(&chat_id, &text);
                     this.as_mut().reaction_users_loaded(
+                        // identity_mask: scrubbed above
                         QString::from(message_id.as_str()),
                         QString::from(key.as_str()),
                         QString::from(text.as_str()),
@@ -5672,9 +6141,8 @@ impl qobject::ChatBackend {
     pub fn user_typing(mut self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         // (The open chat's members, as load_chat_members fetched them.)
-        let members =
-            serde_json::from_str::<Vec<serde_json::Value>>(&self.chat_members_json().to_string())
-                .map_or(0, |m| m.len());
+        let members = serde_json::from_str::<Vec<serde_json::Value>>(&self.rust().members_raw)
+            .map_or(0, |m| m.len());
         if !super::typing_goes_to(&chat_id, members) {
             return;
         }
@@ -5969,7 +6437,28 @@ impl qobject::ChatBackend {
         let mut list_changed = !applied.is_empty() || settled_rows;
         // New notifications: refresh Activity (and its badge).
         if ids.iter().any(|i| api::activity::is_feed_conversation(i)) {
-            CHAT.with(|b| b.load_activity());
+            self.as_mut().load_activity_soon();
+        }
+        // (A stream a push names exists now: read it again, TASK-0893.)
+        for id in ids.iter().filter(|i| i.starts_with("48:")) {
+            api::quick_views::stream_changed(id);
+        }
+        // (Drafts roamed from another device: the drafts list, kept as
+        // missing, is read again; a save, follow or reminder anywhere: any
+        // chat's rcmetadata may exist now; TASK-0916.)
+        if ids.iter().any(|i| i == "48:drafts") {
+            api::missing::changed(api::missing::What::Drafts);
+        }
+        // (A chat a push names may have changed its members: its read
+        // horizons, refused before, are asked for again.)
+        for id in ids.iter().filter(|i| !i.starts_with("48:")) {
+            api::missing::changed(api::missing::What::ReadHorizons(id));
+        }
+        if ids
+            .iter()
+            .any(|i| i == "48:saved" || i == "48:threads" || i == "48:reminders")
+        {
+            api::missing::rcmetadata_may_exist();
         }
         // Followed threads, Saved or Mentions changed: the list's Quick
         // views recount.
@@ -6241,7 +6730,25 @@ impl qobject::ChatBackend {
 
     pub fn select_chat(mut self: Pin<&mut Self>, chat_id: &QString, chat_name: &QString) {
         use crate::open_timing::{Watch, mark};
+        // (Selected again while it opens: the load on its way serves both,
+        // and what it set up for the open (its read position, its kept
+        // page) stays. TASK-0849's ten opens read three chats twice from a
+        // second select during the load; TASK-0916, Codex on #800.)
+        let opening = self.rust().messages_load.as_ref().map(|(c, _)| c.as_str());
+        if !chat_id.is_empty()
+            && self.rust().current_chat_id == *chat_id
+            && !select_loads(&chat_id.to_string(), opening)
+        {
+            tracing::debug!("chat selected again while it opens: its load serves");
+            return;
+        }
         crate::open_timing::open_started();
+        // (Listed from now on in this sign-in even if nothing's been said in
+        // it, as Teams lists a chat it fetched: TASK-0890.)
+        api::note_chat_opened(&chat_id.to_string());
+        if chat_logic::list_opened_chat(&mut self.as_mut().rust_mut().chats, &chat_id.to_string()) {
+            self.as_mut().publish_chats();
+        }
         // Its messages start loading first: the views' own work for the
         // switch (hundreds of ms) then overlaps the requests (TASK-0457).
         read_at_open().lock().unwrap().remove(&chat_id.to_string());
@@ -6339,7 +6846,7 @@ impl qobject::ChatBackend {
         self.as_mut().clear_messages_error();
         let watch = Watch::start();
         self.as_mut()
-            .set_messages_json(QString::from(shown.as_deref().unwrap_or("[]")));
+            .show_messages(shown.as_deref().unwrap_or("[]"));
         match &shown {
             Some(json) => mark("gui: cached messages shown", watch.ms(), json.len() as i64),
             None => mark("select: messages cleared", watch.ms(), 0),
@@ -6718,8 +7225,7 @@ impl qobject::ChatBackend {
             .unwrap_or_default()
             .to_string();
         // (Its quote, as the edit box still has it.)
-        let quote: Option<api::messages::Quote> =
-            serde_json::from_str(&quote_json.to_string()).ok();
+        let quote = self.quote_from_view(&timeline, quote_json);
         let mut o = self.outgoing(&timeline, conversation, html, mentions, quote, importance);
         // (And a Threads reply sent to the channel too stays so.)
         o.shared_in_main = found
@@ -6833,7 +7339,7 @@ impl qobject::ChatBackend {
 
     pub(super) fn load_chat_members(mut self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
-        self.as_mut().set_chat_members_json(QString::from("[]"));
+        self.as_mut().show_chat_members("[]");
         if chat_id.is_empty() || chat_id.ends_with("@thread.tacv2") || chat_id.starts_with("48:") {
             return;
         }
@@ -6845,9 +7351,7 @@ impl qobject::ChatBackend {
                     return;
                 }
                 match result {
-                    Ok(text) => this
-                        .as_mut()
-                        .set_chat_members_json(QString::from(text.as_str())),
+                    Ok(text) => this.as_mut().show_chat_members(&text),
                     Err(e) => tracing::warn!("chat members unavailable: {}", short_error(&e)),
                 }
             });
@@ -6890,7 +7394,7 @@ impl qobject::ChatBackend {
     /// those of the thread windows in that channel.
     pub(super) fn shown_json_of(&self, chat: &str) -> String {
         if chat == self.rust().current_chat_id.to_string() {
-            return self.rust().messages_json.to_string();
+            return self.rust().messages_raw.clone();
         }
         let channel = chat.split(';').next().unwrap_or_default();
         let all: serde_json::Value =
@@ -7076,8 +7580,7 @@ impl qobject::ChatBackend {
         } else {
             serde_json::to_string(&mentions).unwrap_or_default()
         };
-        let quote: Option<api::messages::Quote> =
-            serde_json::from_str(&quote_json.to_string()).ok();
+        let quote = this.quote_from_view(&chat, quote_json);
         let mut o = this.outgoing(
             &format!("win:{chat}"),
             chat.clone(),
@@ -7178,8 +7681,7 @@ impl qobject::ChatBackend {
         } else {
             serde_json::to_string(&mentions).unwrap_or_default()
         };
-        let quote: Option<api::messages::Quote> =
-            serde_json::from_str(&quote_json.to_string()).ok();
+        let quote = self.quote_from_view(&channel_id.to_string(), quote_json);
         let mut o = self.outgoing(
             &format!("win:{channel}"),
             channel.clone(),
@@ -7254,12 +7756,19 @@ impl qobject::ChatBackend {
                 .cloned()
                 .unwrap_or_default();
             let shown = with_thread_lies(&thread, timeline);
-            all.insert(thread, serde_json::to_value(&shown).unwrap_or_default());
+            let mut v = serde_json::to_value(&shown).unwrap_or_default();
+            // As the thread's meeting allows (TASK-0642): by its chat (a
+            // window's key is "win:<chat>", a channel thread's
+            // "<channel>;messageid=<post>").
+            if let Some(mask) = identity_mask::for_chat(window_channel(&thread)) {
+                mask.scrub(&mut v, false);
+            }
+            all.insert(thread, v);
         }
         let json = serde_json::Value::Object(all).to_string();
         if self.rust().thread_windows_json.to_string() != json {
             self.as_mut()
-                .set_thread_windows_json(QString::from(json.as_str()));
+                .set_thread_windows_json(QString::from(json.as_str())); // identity_mask: scrubbed above
         }
     }
 
@@ -7280,7 +7789,10 @@ impl qobject::ChatBackend {
             channel: channel_id.to_string(),
             root: root_id.to_string(),
             html: editor_html.to_string(),
-            quote: quote_json.to_string(),
+            quote: self
+                .quote_from_view(&channel_id.to_string(), quote_json)
+                .and_then(|q| serde_json::to_string(&q).ok())
+                .unwrap_or_default(),
             also_channel,
             url_preview: self.rust().next_url_preview.clone(),
             url_preview_on_send: self.rust().next_url_preview_on_send,
@@ -7331,7 +7843,10 @@ impl qobject::ChatBackend {
             channel: channel_id.to_string(),
             root: root_id.to_string(),
             html: editor_html.to_string(),
-            quote: quote_json.to_string(),
+            quote: self
+                .quote_from_view(&channel_id.to_string(), quote_json)
+                .and_then(|q| serde_json::to_string(&q).ok())
+                .unwrap_or_default(),
             also_channel,
             url_preview: None,
             url_preview_on_send: false,
@@ -7928,6 +8443,8 @@ impl qobject::ChatBackend {
             .find(|c| c["id"].as_str() == Some(chat_id.as_str()))
         {
             c["muted"] = json!(muted);
+            // (Yours now, not your meeting-chat settings'.)
+            c["settingsMute"] = serde_json::Value::Null;
         }
         self.as_mut().publish_chats();
         let qt = self.qt_thread();
@@ -8208,11 +8725,9 @@ impl qobject::ChatBackend {
             .await;
             match result {
                 Ok(v) => {
-                    let text = v.to_string();
-                    let _ = qt.queue(move |mut this| {
-                        this.as_mut()
-                            .set_message_readers_json(QString::from(text.as_str()))
-                    });
+                    // As the chat's meeting allows when it is shown (Codex).
+                    let raw = v.to_string();
+                    let _ = qt.queue(move |mut this| this.as_mut().show_readers(&chat_id, &raw));
                 }
                 Err(e) => tracing::warn!("read receipts unavailable: {}", short_error(&e)),
             }
@@ -8252,6 +8767,33 @@ impl qobject::ChatBackend {
         note: &QString,
     ) {
         let source = window_channel(&self.chat_of(&ids[0])).to_string();
+        // A message that names a hidden attendee anywhere (its sender, a
+        // quote, a forward, a mention, a reaction) isn't forwarded: the
+        // service forwards the original, names and all (TASK-0642). That's
+        // any message the masking would change; one not found is held back
+        // too.
+        if let Some(mask) = identity_mask::for_chat(&source) {
+            // (The chat's messages wherever they show: a pop-out's too;
+            // Codex.)
+            let kept = self.chat_messages(&source);
+            let hidden = ids.iter().any(|id| {
+                kept.iter().find(|m| &m.id == id).is_none_or(|m| {
+                    let raw = serde_json::to_value(m).unwrap_or_default();
+                    let mut shown = raw.clone();
+                    mask.scrub(&mut shown, false);
+                    shown != raw
+                })
+            });
+            if hidden {
+                core_toast(
+                    &tr(
+                        "This meeting hides attendees' names, so a message that names one can't be forwarded.",
+                    ),
+                    "error",
+                );
+                return;
+            }
+        }
         let note = note.to_string();
         let targets: Vec<serde_json::Value> =
             serde_json::from_str(&targets_json.to_string()).unwrap_or_default();
@@ -8485,8 +9027,204 @@ impl qobject::ChatBackend {
         });
     }
 
-    pub fn set_reply_quote(mut self: Pin<&mut Self>, quote_json: &QString) {
-        self.as_mut().rust_mut().reply_quote = serde_json::from_str(&quote_json.to_string()).ok();
+    /// A message as received from the service, by id: the chats' last
+    /// timelines, else the open chat's as the backend made it. What is
+    /// sent or saved about a message is built from this, never from the
+    /// view, which a meeting that hides names has masked (TASK-0642).
+    /// A card's action (or a suggested action's value) and its inputs as
+    /// the bot sent them (Codex; TASK-0642). In a chat whose meeting hides
+    /// names, QML's card is the masked view, so what it hands back is
+    /// matched to the stored message's own, masked as the view masked it,
+    /// and the stored one goes: the action itself, and each input value
+    /// that is one of the card's choices or defaults. What it can't match
+    /// (a card the bot sent back in an answer, which isn't masked) goes as
+    /// given, as everything does in other chats.
+    fn card_from_store(
+        &self,
+        target: &api::bot_invoke::Target,
+        shown: Option<&str>,
+        action: serde_json::Value,
+        inputs: serde_json::Value,
+    ) -> (serde_json::Value, serde_json::Value) {
+        let chat = target.thread_id.as_str();
+        if identity_mask::for_chat(chat).is_none() {
+            return (action, inputs);
+        }
+        let id = target.server_message_id.as_str();
+        // A card the bot sent back, as sent and as the view masked it.
+        let reply_pairs = |reply: &str| {
+            let (Ok(r), Ok(m)) = (
+                serde_json::from_str::<serde_json::Value>(reply),
+                serde_json::from_str::<serde_json::Value>(&identity_mask::scrub_chat_json(
+                    chat, reply,
+                )),
+            ) else {
+                return Vec::new();
+            };
+            card_pairs(&r, &m)
+        };
+        // The view shows the bot's answer in the card's place: only that
+        // version's values map back (an input an earlier version also had
+        // isn't taken from it; Codex).
+        if let Some(reply) = shown.and_then(|k| self.rust().card_shown.get(k)) {
+            return card_restored(&reply_pairs(reply), action, inputs);
+        }
+        // Else the message's own card, from the messages the view masked
+        // together: the open chat's, else the first of the chat's timelines
+        // (its window's, its channel's...: chat_timeline_keys) holding it.
+        let list: Vec<serde_json::Value> = (self.rust().current_chat_id.to_string() == chat)
+            .then(|| serde_json::from_str::<Vec<serde_json::Value>>(&self.rust().messages_raw).ok())
+            .flatten()
+            .filter(|l| l.iter().any(|m| m["id"].as_str() == Some(id)))
+            .or_else(|| {
+                let timelines = server_timelines().lock().unwrap_or_else(|e| e.into_inner());
+                self.chat_timeline_keys(chat).iter().find_map(|k| {
+                    let t = timelines.get(k.as_str())?;
+                    t.iter().any(|m| m.id == id).then(|| {
+                        t.iter()
+                            .filter_map(|m| serde_json::to_value(m).ok())
+                            .collect()
+                    })
+                })
+            })
+            .unwrap_or_default();
+        let raw = serde_json::Value::Array(list);
+        let masked: serde_json::Value =
+            serde_json::from_str(&identity_mask::scrub_chat_json(chat, &raw.to_string()))
+                .unwrap_or_default();
+        let Some(at) = raw
+            .as_array()
+            .and_then(|l| l.iter().position(|m| m["id"].as_str() == Some(id)))
+        else {
+            return (action, inputs);
+        };
+        // Not from a card's own view (a suggested action's value): the
+        // cards the bot sent back for it, newest first, then its own.
+        let mut pairs = Vec::new();
+        if shown.is_none() {
+            for reply in self.rust().card_replies.get(id).into_iter().flatten().rev() {
+                pairs.extend(reply_pairs(reply));
+            }
+        }
+        // From a card's own view: that card alone (its key ends in the
+        // card's index), so two cards' inputs that show alike map back to
+        // their own (Codex); else the whole message (its suggested actions).
+        let card = shown
+            .and_then(shown_card_index)
+            .and_then(|i| Some((raw[at]["cards"].get(i)?, masked[at]["cards"].get(i)?)));
+        match card {
+            Some((r, m)) => pairs.extend(card_pairs(r, m)),
+            None => pairs.extend(card_pairs(&raw[at], &masked[at])),
+        }
+        card_restored(&pairs, action, inputs)
+    }
+
+    /// Chat `chat`'s messages as the backend holds them: the open chat's
+    /// when it is the open one, then that chat's timelines (a channel
+    /// post's thread is kept as its channel's, as the thread itself, or as
+    /// that channel's thread windows'; a chat in a window of its own as
+    /// "win:" and its id). Only that chat's: ids are arrival times, not
+    /// unique across chats (Codex).
+    fn chat_messages(&self, chat: &str) -> Vec<api::messages::MessageView> {
+        let mut out: Vec<api::messages::MessageView> =
+            if self.rust().current_chat_id.to_string() == chat {
+                serde_json::from_str(&self.rust().messages_raw).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+        let timelines = server_timelines().lock().unwrap_or_else(|e| e.into_inner());
+        for k in &self.chat_timeline_keys(chat) {
+            if let Some(t) = timelines.get(k.as_str()) {
+                out.extend(t.iter().cloned());
+            }
+        }
+        out
+    }
+
+    /// The timelines chat `chat`'s messages are kept under (chat_messages).
+    fn chat_timeline_keys(&self, chat: &str) -> Vec<String> {
+        let channel = chat.split(';').next().unwrap_or(chat);
+        let mut keys = vec![
+            chat.to_string(),
+            channel.to_string(),
+            format!("win:{chat}"),
+            format!("win:{channel}"),
+        ];
+        keys.extend(
+            self.rust()
+                .thread_windows
+                .iter()
+                .filter(|t| window_channel(t) == channel)
+                .cloned(),
+        );
+        keys.dedup();
+        keys
+    }
+
+    /// Message `id` of chat `chat` as the backend holds it (chat_messages).
+    pub(super) fn stored_message(
+        &self,
+        chat: &str,
+        id: &str,
+    ) -> Option<api::messages::MessageView> {
+        self.chat_messages(chat).into_iter().find(|m| m.id == id)
+    }
+
+    /// A quote as a compose box hands it back (`{message_id, sender_mri,
+    /// sender_name, preview}` from the view): rebuilt from the stored
+    /// message by its id, so a masked view's author and text are never
+    /// sent (TASK-0642, Codex). A message the backend doesn't hold is
+    /// quoted as the view has it only when the view isn't masked (no
+    /// session token for its author); else not at all.
+    pub(super) fn quote_from_view(
+        &self,
+        chat: &str,
+        quote_json: &QString,
+    ) -> Option<api::messages::Quote> {
+        let view: api::messages::Quote = serde_json::from_str(&quote_json.to_string()).ok()?;
+        match self.stored_message(chat, &view.message_id) {
+            Some(m) => Some(api::messages::Quote {
+                message_id: m.id.clone(),
+                sender_mri: m.sender_mri.clone(),
+                sender_name: m.sender.clone(),
+                preview: if m.quote_text.is_empty() {
+                    m.text.clone()
+                } else {
+                    m.quote_text.clone()
+                },
+            }),
+            // A source that isn't loaded: as a stored message of that chat
+            // quotes it (editing a reply keeps the quote it has; Codex).
+            None => self
+                .chat_messages(chat)
+                .into_iter()
+                .find_map(|m| m.quote.filter(|q| q.message_id == view.message_id))
+                .or_else(|| {
+                    (!identity_mask::identity_hidden_token(&view.sender_mri)).then_some(view)
+                }),
+        }
+    }
+
+    /// Reply with quote's quote, by the quoted message's id: its author
+    /// and text from the stored message, never from the view, which a
+    /// meeting that hides names has masked (TASK-0642, Codex: what is sent
+    /// is built from what was received).
+    pub fn set_reply_quote(mut self: Pin<&mut Self>, message_id: &QString) {
+        let id = message_id.to_string();
+        let quote = (!id.is_empty())
+            .then(|| self.stored_message(&self.rust().current_chat_id.to_string(), &id))
+            .flatten()
+            .map(|m| api::messages::Quote {
+                message_id: m.id.clone(),
+                sender_mri: m.sender_mri.clone(),
+                sender_name: m.sender.clone(),
+                preview: if m.quote_text.is_empty() {
+                    m.text.clone()
+                } else {
+                    m.quote_text.clone()
+                },
+            });
+        self.as_mut().rust_mut().reply_quote = quote;
     }
 
     /// Redraw the open chat's messages being sent over its last timeline.
@@ -8512,9 +9250,8 @@ impl qobject::ChatBackend {
         let Ok(json) = serde_json::to_string(&with_lies(&chat_id, timeline)) else {
             return;
         };
-        if self.rust().messages_json.to_string() != json {
-            self.as_mut()
-                .set_messages_json(QString::from(json.as_str()));
+        if self.rust().messages_raw != json {
+            self.as_mut().show_messages(&json);
         }
     }
 
@@ -8638,6 +9375,7 @@ impl qobject::ChatBackend {
         self.reload_messages();
     }
 
+    #[track_caller]
     pub(super) fn reload_messages(self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         if chat_id.is_empty() {
@@ -8649,6 +9387,7 @@ impl qobject::ChatBackend {
     /// Read the open chat's newest page again, the rest kept from its last
     /// full read (TASK-0849: a push it couldn't apply in place, or pushes
     /// that may have been missed while the push channel reconnected).
+    #[track_caller]
     pub(super) fn reload_messages_page(self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         if chat_id.is_empty() {
@@ -8659,11 +9398,13 @@ impl qobject::ChatBackend {
 
     /// Load a chat's messages into the open chat's (applied only while it
     /// is the open one).
+    #[track_caller]
     pub(super) fn start_messages_load(self: Pin<&mut Self>, chat_id: String) {
         self.start_messages_load_as(chat_id, false);
     }
 
     /// [`start_messages_load`], `page_only` reading the newest page alone.
+    #[track_caller]
     fn start_messages_load_as(mut self: Pin<&mut Self>, chat_id: String, page_only: bool) {
         if self
             .rust()
@@ -8671,6 +9412,13 @@ impl qobject::ChatBackend {
             .as_ref()
             .is_some_and(|(c, _)| *c == chat_id)
         {
+            // (Who asked: TASK-0849's ten opens ran three chats' open round
+            // twice, from a load asked for while theirs ran; TASK-0916.)
+            tracing::debug!(
+                page_only,
+                at = %std::panic::Location::caller(),
+                "messages load asked again while one runs"
+            );
             self.as_mut().rust_mut().messages_load_again = true;
             if !page_only {
                 self.as_mut().rust_mut().messages_load_again_full = true;
@@ -8723,18 +9471,19 @@ impl qobject::ChatBackend {
                         ) {
                             with_core(|b| b.forget_photos(&format!("chat:{wanted}")));
                         }
-                        let banner = pinned_banner_json(&wanted);
-                        this.as_mut()
-                            .set_pinned_json(QString::from(banner.as_str()));
+                        let banner = QString::from(pinned_banner_json(&wanted).as_str());
+                        this.as_mut().set_pinned_json(banner); // identity_mask: pinned_banner_json masks it
                         this.as_mut().set_messages_has_older(has_older);
                         this.as_mut().set_messages_loading_older(false);
                         let watch = crate::open_timing::Watch::start();
                         let n = json.len() as i64;
-                        this.as_mut()
-                            .set_messages_json(QString::from(json.as_str()));
+                        this.as_mut().show_messages(&json);
                         // The chat's senders' pictures, ahead of the
-                        // avatars made as it scrolls (TASK-0853).
-                        super::prefetch_photos(message_senders(&json));
+                        // avatars made as it scrolls (TASK-0853): those the
+                        // chat's meeting shows (no hidden person's;
+                        // TASK-0642).
+                        let shown = this.messages_json().to_string();
+                        super::prefetch_photos(message_senders(&shown));
                         crate::open_timing::mark("gui: set messages_json", watch.ms(), n);
                         // (A message shown from a push after this load kept
                         // its timeline is in the kept one, not in `json`.)
@@ -9550,6 +10299,8 @@ impl qobject::ChatBackend {
                 match result {
                     Ok(id) => {
                         tracing::info!("group chat created");
+                        // (Listed though nothing's been sent in it yet.)
+                        api::note_chat_opened(&id);
                         let name = if topic.trim().is_empty() {
                             tr("New group chat")
                         } else {
@@ -11090,9 +11841,11 @@ impl qobject::ChatBackend {
                 if let Err(e) = &result {
                     tracing::warn!("channel {op} failed: {e:#}");
                 }
-                let outcome = channel_action_outcome(&op, &channel, &arg, &result);
-                this.as_mut()
-                    .set_channel_action_result(QString::from(outcome.to_string().as_str()));
+                let outcome = channel_action_outcome(&op, &channel, &arg, &result).to_string();
+                let shown = QString::from(channel_answer_shown(&channel, &outcome).as_str());
+                // (Kept as made, for a masking change: Codex.)
+                this.as_mut().rust_mut().channel_result_raw = (channel.clone(), outcome);
+                this.as_mut().set_channel_action_result(shown); // identity_mask: masked above
                 if result.is_ok() && op == "team-picture" {
                     with_core(|b| b.forget_photos(&format!("team:{team}")));
                 }
@@ -11356,21 +12109,19 @@ impl qobject::ChatBackend {
         self.as_mut().rust_mut().next_url_preview = serde_json::from_str(&json).ok();
     }
 
-    pub fn remove_url_preview(self: Pin<&mut Self>, message_json: &QString) {
-        let m: serde_json::Value =
-            serde_json::from_str(&message_json.to_string()).unwrap_or_default();
-        let Some(preview) = m
-            .get("url_preview")
-            .cloned()
-            .and_then(|p| serde_json::from_value::<api::url_preview::UrlPreview>(p).ok())
+    /// Remove a message's link preview, by the message's id: the preview as
+    /// stored, not as the view shows it (TASK-0642).
+    pub fn remove_url_preview(self: Pin<&mut Self>, message_id: &QString) {
+        let id = message_id.to_string();
+        // (In the chat the message shows in: a pop-out's or a thread
+        // pane's too, as message_action finds it; Codex.)
+        let chat = self.chat_of(&id);
+        let Some(preview) = self
+            .stored_message(&chat, &id)
+            .and_then(|m| m.url_preview.clone())
         else {
             return;
         };
-        let id = m
-            .get("id")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_string();
         let message_id = id.clone();
         self.message_action(&message_id, move |client, chat| {
             Box::pin(async move {
@@ -11680,6 +12431,7 @@ impl qobject::ChatBackend {
         self.as_mut().rust_mut().next_ams_refs.clear();
         self.as_mut().rust_mut().next_blur_hash.clear();
         let thread = format!("{channel};messageid={root}");
+        let quote_view = self.quote_from_view(&thread, quote_json);
         self.send_files_in(
             channel,
             thread,
@@ -11688,7 +12440,7 @@ impl qobject::ChatBackend {
             Some(FilesText {
                 html: editor_html.to_string(),
                 media,
-                quote: serde_json::from_str(&quote_json.to_string()).ok(),
+                quote: quote_view,
             }),
         );
     }
@@ -11858,6 +12610,7 @@ impl qobject::ChatBackend {
                     Err(e) if api::personal_files::is_storage_full(&e) => {
                         core_status(QString::default());
                         FILES.with(|f| {
+                            // identity_mask: no people (the chat's id)
                             f.drive_action_done(
                                 QString::from("personal-storage-full"),
                                 QString::from(json!({ "chat": sent_to }).to_string().as_str()),
@@ -11980,55 +12733,6 @@ impl qobject::ChatBackend {
         };
         self.enqueue_with(chat_id, html, mentions);
     }
-
-    pub fn refresh_receipts(self: Pin<&mut Self>) {
-        let chat_id = self.rust().current_chat_id.to_string();
-        if chat_id.is_empty() {
-            return;
-        }
-        let shown = self.rust().messages_json.to_string();
-        let qt = self.qt_thread();
-        runtime().spawn(async move {
-            let horizon = async {
-                let client = TeamsClient::new().await?;
-                api::messages::peer_read_horizon(&client, &chat_id).await
-            }
-            .await;
-            let horizon = match horizon {
-                Ok(h) => h,
-                Err(e) => {
-                    tracing::debug!("read horizons unavailable: {}", short_error(&e));
-                    return;
-                }
-            };
-            let Ok(mut timeline) = serde_json::from_str::<Vec<api::messages::MessageView>>(&shown)
-            else {
-                return;
-            };
-            api::messages::apply_seen(&mut timeline, horizon);
-            let Ok(json) = serde_json::to_string(&timeline) else {
-                return;
-            };
-            if json == shown {
-                return;
-            }
-            tracing::info!("read receipts changed");
-            let _ = qt.queue(move |mut this| {
-                // The kept timeline too: a message shown from a push
-                // redraws from it (TASK-0546).
-                if let Some(t) = server_timelines().lock().unwrap().get_mut(&chat_id) {
-                    api::messages::apply_seen(t, horizon);
-                }
-                // Only if the same chat is still open and unchanged meanwhile.
-                if this.rust().current_chat_id.to_string() == chat_id
-                    && this.rust().messages_json.to_string() == shown
-                {
-                    this.as_mut()
-                        .set_messages_json(QString::from(json.as_str()));
-                }
-            });
-        });
-    }
 }
 
 /// The last meeting-started notification shown by the system (Teams'
@@ -12130,6 +12834,10 @@ pub(super) struct ListReadPlan {
 pub(super) const LIST_READ_QUIET_MS: u64 = 2_000;
 pub(super) const LIST_READ_MAX_WAIT_MS: u64 = 10_000;
 pub(super) const LIST_READ_GAP_SOON_MS: u64 = 10_000;
+
+/// How long the Activity feed's read waits after a push names it, for the
+/// rest of the burst (TASK-0893).
+const ACTIVITY_PUSH_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 pub(super) const LIST_READ_GAP_LATER_MS: u64 = 30_000;
 
 impl ListReadPlan {
@@ -12600,6 +13308,148 @@ mod reach_tests;
 #[cfg(test)]
 #[path = "backend_chat_upload_tests.rs"]
 mod upload_tests;
+
+/// Every card action and value in a stored message (`raw`) with its masked
+/// view (`masked`, the same message as the view masked it): (shown, sent)
+/// pairs, for card_from_store. An action is a whole object whose `type`
+/// starts with "Action."; an input's default is keyed by its input,
+/// `[id, shown]`, so only that input's value maps back (not free text that
+/// happens to read the same; Codex); any other `value` string the masking
+/// changed (a suggested action's) is a pair of its own. (The values a card
+/// sends, never draws, aren't masked: card_operational.)
+pub(super) fn card_pairs(
+    raw: &serde_json::Value,
+    masked: &serde_json::Value,
+) -> Vec<(serde_json::Value, serde_json::Value)> {
+    fn walk(
+        r: &serde_json::Value,
+        m: &serde_json::Value,
+        out: &mut Vec<(serde_json::Value, serde_json::Value)>,
+    ) {
+        match (r, m) {
+            (serde_json::Value::Object(ro), serde_json::Value::Object(mo)) => {
+                // (A suggested action names its kind under "kind".)
+                let kind = ro
+                    .get("type")
+                    .or_else(|| ro.get("kind"))
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                // (A hero or thumbnail card's sending buttons too: Codex.)
+                let button = matches!(
+                    kind.as_str(),
+                    "messageback" | "imback" | "invoke" | "postback"
+                );
+                if (kind.starts_with("action.") || button) && r != m {
+                    out.push((m.clone(), r.clone()));
+                }
+                if let (Some(rv @ serde_json::Value::String(_)), Some(mv)) =
+                    (ro.get("value"), mo.get("value"))
+                    && rv != mv
+                {
+                    match ro.get("id").and_then(serde_json::Value::as_str) {
+                        Some(id) if kind.starts_with("input.") => {
+                            out.push((serde_json::json!([id, mv]), rv.clone()));
+                        }
+                        _ => out.push((mv.clone(), rv.clone())),
+                    }
+                }
+                for (k, rv) in ro {
+                    if let Some(mv) = mo.get(k) {
+                        walk(rv, mv, out);
+                    }
+                }
+            }
+            (serde_json::Value::Array(ra), serde_json::Value::Array(ma)) => {
+                for (rv, mv) in ra.iter().zip(ma) {
+                    walk(rv, mv, out);
+                }
+            }
+            // (A card's content kept as JSON text.)
+            (serde_json::Value::String(rs), serde_json::Value::String(ms))
+                if rs != ms && rs.starts_with('{') =>
+            {
+                if let (Ok(rv), Ok(mv)) = (
+                    serde_json::from_str::<serde_json::Value>(rs),
+                    serde_json::from_str::<serde_json::Value>(ms),
+                ) {
+                    walk(&rv, &mv, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(raw, masked, &mut out);
+    out
+}
+
+/// `action` and `inputs` with what the view showed (`pairs`' first) put
+/// back as it was sent (their second): the action whole, and each input's
+/// value by that input's own pair.
+/// The card version a request's `op` is about, the same for every request
+/// on that card (a refresh's too): the view's tag and the card's key, from
+/// "<tag><key>" or BotCardActions' "<tag><seq>|[refresh:]<key>". What the
+/// bot's answer replaced the card with is kept by it (card_shown), so the
+/// next action on the card maps back to what the bot sent (TASK-0642).
+pub(super) fn card_shown_key(op: &str) -> String {
+    let op = op.replacen("refresh:", "", 1);
+    match op.split_once('|') {
+        Some((head, key)) => {
+            let tag = head.trim_end_matches(|c: char| c.is_ascii_digit());
+            format!("{tag}{key}")
+        }
+        None => op,
+    }
+}
+
+/// A request's sequence number in its op (BotCardActions'
+/// "<tag><seq>|...": the digits before "|"); None for a view that numbers
+/// none.
+pub(super) fn card_request_seq(op: &str) -> Option<u64> {
+    let (head, _) = op.split_once('|')?;
+    let digits: String = head
+        .chars()
+        .rev()
+        .take_while(char::is_ascii_digit)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    digits.parse().ok()
+}
+
+/// Whether an answer to request `seq` replaces the version kept from
+/// request `kept`: not when it is older (the view keeps the newer card).
+pub(super) fn newer_card_request(seq: Option<u64>, kept: Option<u64>) -> bool {
+    match (seq, kept) {
+        (Some(seq), Some(kept)) => seq >= kept,
+        _ => true,
+    }
+}
+
+/// The card a view's key names (its message's card index: "<tag><message
+/// id>:<index>").
+pub(super) fn shown_card_index(key: &str) -> Option<usize> {
+    key.rsplit(':').next()?.parse().ok()
+}
+
+pub(super) fn card_restored(
+    pairs: &[(serde_json::Value, serde_json::Value)],
+    action: serde_json::Value,
+    mut inputs: serde_json::Value,
+) -> (serde_json::Value, serde_json::Value) {
+    let sent = |v: &serde_json::Value| pairs.iter().find(|(m, _)| m == v).map(|(_, r)| r.clone());
+    let action = sent(&action).unwrap_or(action);
+    if let serde_json::Value::Object(map) = &mut inputs {
+        for (id, v) in map.iter_mut() {
+            if let Some(r) = sent(&serde_json::json!([id, v])) {
+                *v = r;
+            }
+        }
+    }
+    (action, inputs)
+}
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
