@@ -202,3 +202,7 @@ pub(super) fn end_shown(
         end_window: was_ringing || was_active,
     }
 }
+
+#[cfg(test)]
+#[path = "call_end_logic_tests.rs"]
+mod tests;
