@@ -2276,6 +2276,11 @@ pub struct TimelinePage {
     pub newest: Option<u64>,
 }
 
+/// An older-page link meaning "the newest page again, then its own link":
+/// a timeline kept on disk cut to its newest messages no longer reaches the
+/// link its read gave (TASK-0917, Codex on #824).
+pub const NEWEST_PAGE_AGAIN: &str = "@newest-page-again";
+
 /// The newest numeric message id in a messages reply, shown or not.
 fn newest_raw_id(v: &serde_json::Value) -> Option<u64> {
     v.get("messages")
@@ -2493,6 +2498,14 @@ pub async fn read_messages_delta(
         .into_iter()
         .flatten()
         .collect();
+    // (A recording or transcript folds into its call's ended row, which
+    // the delta needn't carry: read in full then; Codex on #824.)
+    let recap = raw.iter().any(|m| {
+        matches!(
+            m.get("messagetype").and_then(|t| t.as_str()),
+            Some("RichText/Media_CallRecording" | "RichText/Media_CallTranscript")
+        )
+    });
     // (Its page size, else the one the newest page was read with.)
     let size = url
         .query_pairs()
@@ -2520,7 +2533,7 @@ pub async fn read_messages_delta(
             .and_then(|s| s.as_str())
             .filter(|s| !s.is_empty())
             .map(str::to_string),
-        full: raw.len() >= size.max(1),
+        full: recap || raw.len() >= size.max(1),
         newest: newest_raw_id(&v),
     })
 }

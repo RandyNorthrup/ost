@@ -1344,6 +1344,7 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
         open_extras().lock().unwrap().remove(chat);
         older_pages().lock().unwrap().remove(chat);
         newest_seen().lock().unwrap().remove(chat);
+        forget_run_loads(chat);
     };
     let newest = Some("1797800000101".to_string());
     let row = |last: Option<String>| RowNow { last, thread: None };
@@ -1543,6 +1544,7 @@ async fn a_first_open_after_a_start_reads_what_changed_since_the_kept_copy() {
         open_extras().lock().unwrap().remove(chat);
         older_pages().lock().unwrap().remove(chat);
         newest_seen().lock().unwrap().remove(chat);
+        forget_run_loads(chat);
     };
     let kept_sync = || {
         crate::timeline_cache::load_open(chat, &owner)
@@ -1558,6 +1560,18 @@ async fn a_first_open_after_a_start_reads_what_changed_since_the_kept_copy() {
         }
         false
     };
+    let rewrite = |f: &dyn Fn(&mut serde_json::Value)| {
+        let (timeline, open) = crate::timeline_cache::load_open(chat, &owner).unwrap();
+        let mut open = open.unwrap();
+        f(&mut open);
+        crate::timeline_cache::save_open(
+            crate::timeline_cache::generation(),
+            chat,
+            &owner,
+            &timeline,
+            Some(open),
+        );
+    };
     let row = |last: &str, thread: &str| RowNow {
         last: Some(last.into()),
         thread: Some(thread.into()),
@@ -1571,20 +1585,28 @@ async fn a_first_open_after_a_start_reads_what_changed_since_the_kept_copy() {
     assert_eq!(reads().0, 1);
     assert!(kept_with("syncState=dA").await, "{:?}", kept_sync());
 
-    // The next start: what changed since, and no page or conversation read,
-    // nor the thread (its version the same).
+    // The next start: what changed since, and no page read, nor the thread
+    // (its version the same); the conversation read with the delta (in the
+    // app, one read with the open's own). The copy on disk shown first, as
+    // an open does, doesn't count as loaded in this run (Codex on #824).
     new_start();
+    let preview = crate::timeline_cache::load(chat, &owner).unwrap();
+    server_timelines()
+        .lock()
+        .unwrap()
+        .insert(chat.to_string(), preview);
     let before = reads();
     let (json, last, _) = open(row(m101, "5/7")).await.unwrap();
     let after = reads();
+    assert_eq!((after.0, after.4), (before.0, before.4), "{after:?}");
     assert_eq!(
-        (after.0, after.1, after.4),
-        (before.0, before.1, before.4),
-        "{after:?}"
-    );
-    assert_eq!(
-        (after.2 - before.2, after.3 - before.3, after.5 - before.5),
-        (1, 1, 1)
+        (
+            after.1 - before.1,
+            after.2 - before.2,
+            after.3 - before.3,
+            after.5 - before.5
+        ),
+        (1, 1, 1, 1)
     );
     assert!(json.contains("one-hundred, edited"), "{json}");
     assert!(json.contains("ninety-nine"), "{json}");
@@ -1627,15 +1649,49 @@ async fn a_first_open_after_a_start_reads_what_changed_since_the_kept_copy() {
     assert!((1..=2).contains(&(after.4 - before.4)), "{after:?}");
     assert!(kept_with("syncState=dD").await, "{:?}", kept_sync());
 
+    // A push named the chat since the start (a pin or a member change on
+    // its way to the list): its pins and members read though the list's
+    // version is the kept one (Codex on #824).
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    rewrite(&|o| o["sync"] = json!(delta("dC")));
+    new_start();
+    note_chats_pushed(&[chat.to_string()]);
+    let before = reads();
+    open(row(m101, "6/7")).await.unwrap();
+    let after = reads();
+    assert_eq!((after.0, after.5 - before.5), (before.0, 1));
+    assert!((1..=2).contains(&(after.4 - before.4)), "{after:?}");
+    assert!(kept_with("syncState=dD").await, "{:?}", kept_sync());
+
+    // The history removed on another device while closed (the
+    // conversation's clearHistoryTime; no message says it): what came
+    // before isn't shown (Codex on #824).
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    rewrite(&|o| o["sync"] = json!(delta("dC")));
+    server.json(
+        "GET",
+        &format!("{conv}?"),
+        200,
+        json!({ "id": chat, "properties": { "clearHistoryTime": m99 } }),
+    );
+    new_start();
+    let (json, _, _) = open(row(m101, "6/7")).await.unwrap();
+    assert!(json.contains("one-hundred, edited"), "{json}");
+    assert!(!json.contains("ninety-nine"), "{json}");
+    server.json(
+        "GET",
+        &format!("{conv}?"),
+        200,
+        json!({ "id": chat, "properties": {} }),
+    );
+    assert!(kept_with("syncState=dD").await, "{:?}", kept_sync());
+
     // A syncState the service no longer takes: read in full.
     new_start();
     let before = reads();
     open(row(m101, "6/7")).await.unwrap();
     let after = reads();
-    assert_eq!(
-        (after.0 - before.0, after.1 - before.1, after.5 - before.5),
-        (1, 1, 1)
-    );
+    assert_eq!((after.0 - before.0, after.5 - before.5), (1, 1));
     assert!(kept_with("syncState=dA").await, "{:?}", kept_sync());
 
     // A full answer (more may have changed than it says): read in full.
@@ -1659,18 +1715,6 @@ async fn a_first_open_after_a_start_reads_what_changed_since_the_kept_copy() {
     // than a day ago: read in full, and the other place never asked.
     // (The last read's copy written first: it keeps the same syncState.)
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    let rewrite = |f: &dyn Fn(&mut serde_json::Value)| {
-        let (timeline, open) = crate::timeline_cache::load_open(chat, &owner).unwrap();
-        let mut open = open.unwrap();
-        f(&mut open);
-        crate::timeline_cache::save_open(
-            crate::timeline_cache::generation(),
-            chat,
-            &owner,
-            &timeline,
-            Some(open),
-        );
-    };
     rewrite(&|o| {
         o["sync"] = json!(format!(
             "https://elsewhere.example/v1/users/ME/conversations/{chat}/messages?syncState=dX"
@@ -1688,6 +1732,41 @@ async fn a_first_open_after_a_start_reads_what_changed_since_the_kept_copy() {
     open(row(m101, "6/7")).await.unwrap();
     assert_eq!((reads().0 - before.0, reads().5 - before.5), (1, 0));
 
+    // A recording or transcript (folded into its call's ended row, which
+    // the delta needn't carry): read in full (Codex on #824). (The last
+    // read's copy, a fresh one, written first.)
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let recording = json!({ "id": "1797800000300", "messagetype": "RichText/Media_CallRecording",
+        "content": "<URIObject type=\"Video.2/CallRecording.1\"></URIObject>",
+        "from": "https://x/v1/users/ME/contacts/8:orgid:bbbb", "originalarrivaltime": "2026-12-20T10:05:00.000Z",
+        "version": "1797800000300" });
+    server.json(
+        "GET",
+        &delta("dA"),
+        200,
+        json!({ "messages": [recording], "_metadata": { "syncState": delta("dB") } }),
+    );
+    new_start();
+    let before = reads();
+    open(row(m101, "6/7")).await.unwrap();
+    assert_eq!((reads().0 - before.0, reads().5 - before.5), (1, 1));
+
     *crate::timeline_cache::TEST_DIR.lock().unwrap() = None;
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// TASK-0917 (Codex on #824): a copy kept on disk is its timeline's newest
+/// messages only; cut there, it no longer reaches the older link its read
+/// gave, so older messages come from the newest page again first.
+#[test]
+fn a_copy_cut_by_the_disk_reads_the_newest_page_again_for_older_messages() {
+    let keep = crate::timeline_cache::KEEP_MESSAGES;
+    assert_eq!(kept_older_link(3, Some("t".into())).as_deref(), Some("t"));
+    assert_eq!(kept_older_link(3, None), None);
+    for older in [Some("t".to_string()), None] {
+        assert_eq!(
+            kept_older_link(keep, older).as_deref(),
+            Some(api::messages::NEWEST_PAGE_AGAIN)
+        );
+    }
 }

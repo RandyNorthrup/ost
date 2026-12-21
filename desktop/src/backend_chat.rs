@@ -9274,13 +9274,16 @@ impl qobject::ChatBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
+                // (A copy kept on disk, cut short, reads the newest page
+                // again for its own older link: TASK-0917.)
+                let again = token == api::messages::NEWEST_PAGE_AGAIN;
                 crate::open_timing::timed(
                     "req: older page",
                     api::messages::read_timeline_page(
                         &client,
                         &chat_id,
                         api::messages::PAGE_SIZE,
-                        Some(&token),
+                        (!again).then_some(token.as_str()),
                     ),
                 )
                 .await

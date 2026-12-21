@@ -164,6 +164,11 @@ pub(crate) fn apply_pushed_message(chats: &mut Vec<Value>, id: &str, msg: &Value
         row["activity"] = json!(activity(&row).map_or(n, |a| a.max(n)));
     }
     row["time"] = json!(time);
+    // (Its newest message's id: whether its kept timeline is current,
+    // TASK-0917; Codex on #824.)
+    if let Some(id) = msg["id"].as_str() {
+        row["lastId"] = json!(id);
+    }
     // (It has a last message now: listed, as in Teams; TASK-0890.)
     row["noLastMessage"] = json!(false);
     row["sender"] = json!(msg["imdisplayname"].as_str());
@@ -442,14 +447,14 @@ mod tests {
     #[test]
     fn a_pushed_message_updates_its_row() {
         let mut chats = rows();
-        assert!(apply_pushed_message(
-            &mut chats,
-            "19:b",
-            &message("2026-12-13T17:00:22.123Z", "hello")
-        ));
+        let mut pushed = message("2026-12-13T17:00:22.123Z", "hello");
+        pushed["id"] = json!("1797900000001");
+        assert!(apply_pushed_message(&mut chats, "19:b", &pushed));
         let ids: Vec<_> = chats.iter().map(|c| c["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["48:notes", "19:b", "19:a", "19:h", "19:e"]);
         assert_eq!(chats[1]["time"], "2026-12-13T17:00:22.123Z");
+        // (Its newest message's id too: TASK-0917's kept copy follows it.)
+        assert_eq!(chats[1]["lastId"], "1797900000001");
         assert_eq!(chats[1]["sender"], "OST Test 3");
         assert_eq!(chats[1]["preview"], "hello");
         assert_eq!(chats[1]["previewSystem"], false);
