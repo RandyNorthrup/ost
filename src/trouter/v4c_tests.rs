@@ -283,7 +283,7 @@ fn saved_parameters_are_kept_owner_only() {
         std::process::id(),
         std::thread::current().id()
     ));
-    let path = dir.join(CACHE_FILE);
+    let path = dir.join(cache_file_name("ep-1"));
     let s = saved(json!("1"));
     save(&path, &s);
     assert_eq!(load(&path), Some(s));
@@ -301,4 +301,16 @@ fn saved_parameters_are_kept_owner_only() {
     remove(&path);
     assert!(!path.exists());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Each endpoint id keeps its own file, named from the id's letters,
+/// digits and dashes only.
+#[test]
+fn each_endpoint_keeps_its_own_file() {
+    assert_eq!(
+        cache_file_name("1c9f8d5b-2e3f-4a4c-8b7d-6e5f4a3b2c1d"),
+        "chat-trouter-connection-1c9f8d5b-2e3f-4a4c-8b7d-6e5f4a3b2c1d"
+    );
+    assert_eq!(cache_file_name("../a/b c"), "chat-trouter-connection-abc");
+    assert_ne!(cache_file_name("ep-1"), cache_file_name("ep-2"));
 }

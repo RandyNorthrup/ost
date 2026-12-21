@@ -59,7 +59,9 @@ const ERRORS_BEFORE_DROP: u32 = 3;
 const EXPIRY_MARGIN_MS: i64 = 3_600_000;
 /// Two "dup" disconnects this close drop the saved parameters.
 const DUP_WINDOW: Duration = Duration::from_secs(10);
-/// The profile file the saved parameters are kept in.
+/// The profile files the saved parameters are kept in, one per endpoint
+/// id: `chat-trouter-connection-<endpoint id>` ([`cache_file_name`]), so a
+/// second instance of the profile (`OST_CHAT_ENDPOINT_ID`) keeps its own.
 pub const CACHE_FILE: &str = "chat-trouter-connection";
 
 /// Whether this attempt goes on `v4/c` or the older socket.io path.
@@ -278,6 +280,8 @@ pub struct Attempts {
     pub ccid: String,
     /// Loaded from the profile once; None when there are none.
     saved: Option<Option<Saved>>,
+    /// The endpoint id whose file `saved` is (its own file in the profile).
+    epid: Option<String>,
     /// Failed checks in a row.
     check_failures: u32,
     /// Connection errors in a row (not the check).
@@ -297,6 +301,7 @@ impl Attempts {
             con_num: format!("{now}_0"),
             ccid: String::new(),
             saved: None,
+            epid: None,
             check_failures: 0,
             errors: 0,
             socketio_next: false,
@@ -316,9 +321,14 @@ impl Attempts {
     /// The saved parameters usable for `go_host`'s socket as the endpoint
     /// `epid` now (loaded from the profile the first time).
     pub fn saved(&mut self, go_host: &str, epid: &str) -> Option<Saved> {
+        if self.epid.as_deref() != Some(epid) {
+            // (Another endpoint's file, if any was loaded: read this one's.)
+            self.saved = None;
+            self.epid = Some(epid.to_string());
+        }
         let found = self
             .saved
-            .get_or_insert_with(|| cache_path().and_then(|p| load(&p)))
+            .get_or_insert_with(|| cache_path(epid).and_then(|p| load(&p)))
             .clone();
         match found {
             Some(s) if s.usable(go_host, epid, now_ms()) => Some(s),
@@ -338,7 +348,7 @@ impl Attempts {
     /// Forget the saved parameters, here and in the profile.
     pub fn drop_saved(&mut self) {
         self.saved = Some(None);
-        if let Some(p) = cache_path() {
+        if let Some(p) = self.epid.as_deref().and_then(cache_path) {
             remove(&p);
         }
     }
@@ -381,9 +391,10 @@ impl Attempts {
                 reconnect_url: c.reconnect_url.clone(),
                 connectparams: cp.clone(),
             };
-            if let Some(p) = cache_path() {
+            if let Some(p) = cache_path(epid) {
                 save(&p, &saved);
             }
+            self.epid = Some(epid.to_string());
             self.saved = Some(Some(saved));
         }
     }
@@ -430,11 +441,13 @@ fn v4c_enabled() -> bool {
 /// Tests take the socket.io path unless they ask for `v4/c`
 /// ([`test_wire::set_v4c`]).
 #[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
 fn v4c_enabled() -> bool {
     test_wire::v4c()
 }
 
 #[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub mod test_wire {
     use std::cell::Cell;
     thread_local! {
@@ -452,9 +465,20 @@ pub mod test_wire {
     }
 }
 
-/// Where the saved parameters are kept: the profile's
-/// [`CACHE_FILE`], next to the endpoint ids. None in tests.
-pub fn cache_path() -> Option<PathBuf> {
+/// The file name the endpoint `epid`'s saved parameters are kept under:
+/// [`CACHE_FILE`] and the id, only its letters, digits and `-` (an id from
+/// the environment names no other folder).
+pub fn cache_file_name(epid: &str) -> String {
+    let id: String = epid
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    format!("{CACHE_FILE}-{id}")
+}
+
+/// Where the endpoint `epid`'s saved parameters are kept: the profile's
+/// [`cache_file_name`], next to the endpoint ids. None in tests.
+pub fn cache_path(epid: &str) -> Option<PathBuf> {
     if cfg!(test) {
         return None;
     }
@@ -464,7 +488,7 @@ pub fn cache_path() -> Option<PathBuf> {
     }
     crate::config::Config::config_dir()
         .ok()
-        .map(|d| d.join(CACHE_FILE))
+        .map(|d| d.join(cache_file_name(epid)))
 }
 
 /// The saved parameters at `path`, if readable.

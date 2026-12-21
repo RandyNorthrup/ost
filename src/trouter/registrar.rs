@@ -123,13 +123,10 @@ fn calling_id_from(env: Option<String>, path: Option<std::path::PathBuf>) -> Str
 }
 
 /// The profile files that keep this account's Trouter endpoint: the
-/// calling and chat endpoint ids and the chat socket's saved `v4/c`
-/// connection parameters ([`super::v4c::CACHE_FILE`]).
-pub const KEPT_ENDPOINT_FILES: [&str; 3] = [
-    "calling-endpoint-id",
-    "chat-endpoint-id",
-    super::v4c::CACHE_FILE,
-];
+/// calling and chat endpoint ids, and (each file named from
+/// [`super::v4c::CACHE_FILE`]) the chat socket's saved `v4/c` connection
+/// parameters, one per endpoint id.
+pub const KEPT_ENDPOINT_FILES: [&str; 2] = ["calling-endpoint-id", "chat-endpoint-id"];
 
 /// Signing out: this account's kept Trouter endpoint leaves the profile
 /// (TASK-0823), so a later sign-in here starts with none of it.
@@ -147,6 +144,12 @@ pub fn forget_kept_endpoint() {
 pub fn forget_kept_endpoint_in(dir: &std::path::Path) {
     for name in KEPT_ENDPOINT_FILES {
         super::v4c::remove(&dir.join(name));
+    }
+    let prefix = format!("{}-", super::v4c::CACHE_FILE);
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(&prefix) {
+            super::v4c::remove(&entry.path());
+        }
     }
 }
 
