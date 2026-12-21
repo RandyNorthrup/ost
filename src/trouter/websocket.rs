@@ -312,7 +312,7 @@ impl TrouterSocket {
             }
             match msg {
                 Some(Ok(Message::Text(text))) => {
-                    tracing::debug!("WS recv: {}", text);
+                    tracing::debug!("WS recv: {}", received_for_log(&text));
                     let frame = Frame::new(text.to_string());
 
                     // Auto-respond to Trouter data frame deliveries (3::: HTTP-over-WS)
@@ -394,6 +394,20 @@ impl TrouterSocket {
         self.stream.flush().await?;
         self.unflushed = false;
         Ok(())
+    }
+}
+
+/// A received frame as the debug log shows it: whole, except a frame that
+/// carries Trouter's signed connection parameters (`trouter.connected` on
+/// `v4/c`), a credential kept owner-only and never logged: only its length.
+fn received_for_log(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.contains("connectparams") {
+        std::borrow::Cow::Owned(format!(
+            "a {}-byte frame with connection parameters",
+            text.len()
+        ))
+    } else {
+        std::borrow::Cow::Borrowed(text)
     }
 }
 
@@ -670,6 +684,23 @@ pub(crate) mod tests {
         assert_eq!(extract_socketio_ack_id("5:12::{\"a\":1}"), Some(12));
         assert_eq!(extract_socketio_ack_id("5:::{\"a\":1}"), None);
         assert_eq!(extract_socketio_ack_id("3:::{}"), None);
+    }
+
+    /// The debug log never shows Trouter's signed connection parameters:
+    /// a frame carrying them is logged by its length only.
+    #[test]
+    fn received_connection_parameters_are_not_logged() {
+        let connected = r#"5:::{"name":"trouter.connected","args":[{"surl":"https://s/","ttl":60,"connectparams":{"sig":"synthetic-sig-value"}}]}"#;
+        let logged = received_for_log(connected);
+        assert!(!logged.contains("synthetic-sig-value"), "{logged}");
+        assert_eq!(
+            logged,
+            format!(
+                "a {}-byte frame with connection parameters",
+                connected.len()
+            )
+        );
+        assert_eq!(received_for_log("1::"), "1::");
     }
 
     /// On `v4/c`, as socket.io 0.9 in Teams' client: a message (`3`, `4`)
