@@ -10,9 +10,14 @@
 //! a Wi-Fi link as one burst, and that is what gets lost: on testpc2's
 //! Wi-Fi, Teams desktop asked for a keyframe about 0.4 s after our own
 //! 2 s keyframes at 960x540 30 fps (2026-12-20), and on main's smaller
-//! frames its requests weren't tied to them. Spread at 2.5 times the rate,
-//! a keyframe takes a few frame intervals and an ordinary frame well under
-//! one.
+//! frames its requests weren't tied to them.
+//!
+//! As libwebrtc's pacer does, it may send ahead of its schedule by a burst
+//! allowance: 40 ms at the pacing rate, and never less than 20 kB. So an
+//! ordinary frame, and a 640x360 keyframe, go out whole, as before; only
+//! what a larger keyframe has beyond the allowance is spread. Spreading
+//! every keyframe cost receivers delay on a clean link: Chrome's jitter
+//! buffer went from 8 to 42 ms.
 //!
 //! `OST_VIDEO_PACING=0` sends each packet as it comes, as before (for
 //! live comparisons).
@@ -27,10 +32,16 @@ pub const PACING_FACTOR: f64 = 2.5;
 /// The target below which the pacer still paces as if it were this (a
 /// stream that hasn't said yet, or one cut very low).
 pub const MIN_TARGET_BPS: u64 = 300_000;
-/// How far ahead of its slot a packet may go: the timer wakes at
-/// millisecond steps, so a few packets may leave together (libwebrtc
-/// processes its queue every 5 ms).
-pub const BURST: Duration = Duration::from_millis(5);
+/// How far ahead of its schedule the pacer may send: libwebrtc's burst
+/// interval (`send_burst_interval`), 40 ms at the pacing rate...
+pub const BURST_INTERVAL: Duration = Duration::from_millis(40);
+/// ...and never less than this many bytes. A frame up to this size goes
+/// out whole, as it did unpaced: a 640x360 keyframe at 600 kbit/s is about
+/// 14 kB. Spread at the pacing rate, it reached a Chrome receiver over
+/// ~67 ms, and Chrome kept its jitter buffer 34 ms deeper for every frame
+/// (42 ms against 8 on a clean link, 2026-12-21). Only what a larger frame
+/// has beyond this is spread: the 30 kB-and-up bursts that were lost.
+pub const BURST_BYTES: usize = 20_000;
 /// No packet waits longer than this: a queue that would takes the rate up
 /// to send it within this time (a very large frame on a low target).
 pub const MAX_QUEUE_DELAY: Duration = Duration::from_millis(250);
@@ -56,6 +67,9 @@ pub struct PacketPacer {
     paced: bool,
     /// The longest a packet waited since [`PacketPacer::take_max_wait`].
     max_wait: Duration,
+    /// How far ahead of its schedule a packet may go at the current rate
+    /// (the burst allowance, as time).
+    burst: Duration,
 }
 
 impl PacketPacer {
@@ -66,6 +80,7 @@ impl PacketPacer {
             free_at: None,
             paced,
             max_wait: Duration::ZERO,
+            burst: BURST_INTERVAL,
         }
     }
 
@@ -98,7 +113,7 @@ impl PacketPacer {
     pub fn next_at(&self, now: Instant) -> Option<Instant> {
         self.queue.front()?;
         Some(match self.free_at {
-            Some(free) if self.paced && free > now + BURST => free - BURST,
+            Some(free) if self.paced && free > now + self.burst => free - self.burst,
             _ => now,
         })
     }
@@ -109,6 +124,7 @@ impl PacketPacer {
             return None;
         }
         let rate = self.rate(target_bps, now);
+        self.burst = BURST_INTERVAL.max(Duration::from_secs_f64(BURST_BYTES as f64 / rate));
         let (queued, packet) = self.queue.pop_front()?;
         self.bytes -= packet.len();
         self.max_wait = self.max_wait.max(now.saturating_duration_since(queued));
@@ -247,7 +263,24 @@ mod tests {
     }
 
     #[test]
-    fn a_keyframe_goes_out_spread_at_two_and_a_half_times_the_target() {
+    fn a_typical_640x360_keyframe_goes_out_whole() {
+        let t0 = Instant::now();
+        let mut p = PacketPacer::new(true);
+        // 14 packets, 14.7 kB: what the camera's keyframes are at 600
+        // kbit/s. All at once, as unpaced, so a receiver's jitter buffer
+        // sees no spread.
+        for _ in 0..14 {
+            p.push(vec![0; 1050], t0);
+        }
+        assert_eq!(departures(&mut p, TARGET, t0), vec![Duration::ZERO; 14]);
+        // And the next frame, a frame interval later, at once too.
+        let t1 = t0 + Duration::from_millis(67);
+        p.push(vec![0; 2000], t1);
+        assert_eq!(p.next_at(t1), Some(t1));
+    }
+
+    #[test]
+    fn a_large_keyframe_goes_out_spread_beyond_its_first_20_kb() {
         let t0 = Instant::now();
         let mut p = PacketPacer::new(true);
         // A 33 kB keyframe: 30 packets queued at once.
@@ -256,13 +289,15 @@ mod tests {
         }
         let d = departures(&mut p, TARGET, t0);
         assert_eq!(d.len(), 30);
-        // The first goes at once; the rest at the pacing rate: 30 packets
-        // take 176 ms at 187.5 kB/s, less the burst allowance.
-        assert_eq!(d[0], Duration::ZERO);
+        // The first 20 kB at once (19 packets: the allowance is 106 ms at
+        // 187.5 kB/s); the rest at the pacing rate, a packet every 5.87 ms,
+        // the last ~64 ms in.
+        assert!(d[..19].iter().all(|d| d.is_zero()), "{:?}", &d[..20]);
+        assert!(!d[19].is_zero());
         let last = d[29].as_secs_f64();
-        assert!((0.160..0.180).contains(&last), "last after {last} s");
-        // Never more than two together (the 5 ms burst allowance).
-        for w in d.windows(3) {
+        assert!((0.055..0.075).contains(&last), "last after {last} s");
+        // After the allowance, never more than two together.
+        for w in d[19..].windows(3) {
             assert!(w[2] > w[0], "three at once at {:?}", w[0]);
         }
     }
@@ -286,13 +321,13 @@ mod tests {
         let t0 = Instant::now();
         let mut slow = PacketPacer::new(true);
         let mut fast = PacketPacer::new(true);
-        for _ in 0..20 {
+        for _ in 0..40 {
             slow.push(vec![0; PACKET], t0);
             fast.push(vec![0; PACKET], t0);
         }
         let slow = departures(&mut slow, TARGET, t0);
         let fast = departures(&mut fast, 4 * TARGET, t0);
-        assert!(fast[19] * 3 < slow[19], "{:?} vs {:?}", fast[19], slow[19]);
+        assert!(fast[39] * 3 < slow[39], "{:?} vs {:?}", fast[39], slow[39]);
         // An unknown target (0) paces as the floor does.
         let mut floor = PacketPacer::new(true);
         let mut zero = PacketPacer::new(true);
@@ -322,7 +357,7 @@ mod tests {
             "last after {:?}",
             d[135]
         );
-        assert!(p.take_max_wait() >= Duration::from_millis(200));
+        assert!(p.take_max_wait() >= Duration::from_millis(150));
         assert_eq!(p.take_max_wait(), Duration::ZERO);
 
         // A steady stream at its target never builds a queue: 30 frames a
