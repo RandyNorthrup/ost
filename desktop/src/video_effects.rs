@@ -596,7 +596,8 @@ pub fn filters_policy() -> Option<String> {
 }
 
 /// The settings read the meeting policy: keep its video filters mode and,
-/// when it changed, have the views read the policy again.
+/// when it changed, apply the effects again (Green Screen may no longer be
+/// offered) and have the views read the policy again.
 pub fn set_filters_policy(mode: Option<&str>) {
     let mode = mode.filter(|m| !m.is_empty()).map(str::to_string);
     let changed = {
@@ -606,8 +607,46 @@ pub fn set_filters_policy(mode: Option<&str>) {
         changed
     };
     if changed {
+        reapply_if_enforcement_changed();
         notify_picker();
     }
+}
+
+/// The video filters policy as Teams reads it: the meeting policy's
+/// videoFiltersMode, else ECS' customVideoBackgroundsFilterByPolicy; None
+/// when neither has one (the views then show AllFilters).
+pub fn video_filters_policy() -> Option<String> {
+    filters_policy().or_else(|| {
+        teams_cli::api::ecs::setting("calling", "customVideoBackgroundsFilterByPolicy")
+            .and_then(|v| v.as_str().map(str::to_string))
+            .filter(|p| !p.is_empty())
+    })
+}
+
+/// Teams' green screen preference: ECS Calling
+/// enableGreenScreenVideoEffectPreference (on for the desktop app) or Host's
+/// enableGreenscreenVideoEffectPreference.
+pub fn green_screen_pref() -> bool {
+    let host = teams_cli::api::ecs::setting("host", "enableGreenscreenVideoEffectPreference")
+        .is_some_and(|v| {
+            v.as_bool()
+                .unwrap_or_else(|| v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true")))
+        });
+    host || ecs_flag("enableGreenScreenVideoEffectPreference", true)
+}
+
+/// Green Screen is offered under `policy` (Teams 26334's
+/// useShouldShowGreenScreenSetting): a policy that is neither NoFilters nor
+/// BlurOnly (none at all: not offered), with the preference on.
+pub fn green_screen_allowed(policy: Option<&str>, pref: bool) -> bool {
+    pref && policy.is_some_and(|p| p != "NoFilters" && p != "BlurOnly")
+}
+
+/// Green Screen applies: you turned it on and it's offered (hidden by the
+/// policy, it's off too, as you couldn't turn it off any more).
+fn green_screen_wanted(map: &serde_json::Map<String, serde_json::Value>) -> bool {
+    flag(map, "greenScreen")
+        && green_screen_allowed(video_filters_policy().as_deref(), green_screen_pref())
 }
 
 /// Tell an open picker to read the organization's backgrounds and the
@@ -645,12 +684,17 @@ pub static PICKER_QT: std::sync::OnceLock<
 /// The background last applied, after what the organization enforces.
 static APPLIED: Mutex<Option<Choice>> = Mutex::new(None);
 
+/// Green Screen as last applied ([`green_screen_wanted`]).
+static APPLIED_GREEN: AtomicBool = AtomicBool::new(false);
+
 /// What the organization enforces changed what applies (its backgrounds or
 /// ECS loaded): apply the settings again.
 fn reapply_if_enforcement_changed() {
     let map = crate::backend::load_settings();
     let now = enforce(choice(&map), &Enforcement::current());
-    if APPLIED.lock().unwrap().as_ref() != Some(&now) {
+    if APPLIED.lock().unwrap().as_ref() != Some(&now)
+        || APPLIED_GREEN.load(Ordering::SeqCst) != green_screen_wanted(&map)
+    {
         apply(&map);
     }
 }
@@ -1023,12 +1067,13 @@ pub fn choice(map: &serde_json::Map<String, serde_json::Value>) -> Choice {
 /// Apply the effects chosen in `map`.
 pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    APPLIED_GREEN.store(green_screen_wanted(map), Ordering::SeqCst);
     let mut s = Settings {
         brightness: flag(map, "adjustBrightness"),
         soft_focus: flag(map, "softFocus"),
         // Teams' Denoising is on until you turn it off.
         denoise: map.get("videoDenoising").and_then(|v| v.as_str()) != Some("false"),
-        green_screen: flag(map, "greenScreen").then(|| ost_vfx::GreenScreen {
+        green_screen: green_screen_wanted(map).then(|| ost_vfx::GreenScreen {
             color: map
                 .get("greenScreenColor")
                 .and_then(|v| v.as_str())
@@ -1168,6 +1213,25 @@ fn play(path: &Path, generation: u64) -> anyhow::Result<()> {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// Green Screen is offered only under a policy that allows virtual
+    /// backgrounds, with the preference on (TASK-0721).
+    #[test]
+    fn green_screen_follows_the_video_filters_policy() {
+        for (policy, offered) in [
+            (Some("AllFilters"), true),
+            (Some("BlurAndDefaultBackgrounds"), true),
+            (Some("BlurOnly"), false),
+            (Some("NoFilters"), false),
+            (None, false),
+        ] {
+            assert_eq!(green_screen_allowed(policy, true), offered, "{policy:?}");
+            assert!(
+                !green_screen_allowed(policy, false),
+                "{policy:?} without the preference"
+            );
+        }
+    }
 
     /// Teams' catalog as its CDN sent it gzip-encoded (animated.json?v=7,
     /// 2026-12-10: 1848 bytes for 22005, 76 backgrounds, 6 animated).
