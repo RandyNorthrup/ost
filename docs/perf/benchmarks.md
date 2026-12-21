@@ -45,11 +45,13 @@ A comparison of two builds (a change against main, one version against another) 
   | `startup_cold_interactive` | 1993 ms | 1940 ms | −54 ms | 8/8 |
   | `qml_ready` (cold) | 986 ms | 947 ms | −38 ms | 8/8 |
 
-  A rebuild of identical source moves cold start by about 50 ms, and does so consistently. The likely cause: a cold start reads the 355 MB binary with the page cache dropped (the compiled QML is inside it), and where start-up's code and data land in the file changes with every build. Before this was measured, differences of 25–80 ms between two builds were put down to code changes (TASK-0666).
+  In that session one build was faster in every round, by about 50 ms. That isn't a property of the two binaries, though. The same pair measured again two hours later (2026-12-21 05:02–05:22 UTC, rotated with two more builds, the method below) was 10 ms apart cold to the chat list, 12 ms apart warm, and 0.13% apart in user-space instructions to the first frame. So one session can favour a build in every round for reasons outside the code (not pinned down), and a gap means something only against an A/A spread measured in the same session.
+
+  Before this was measured, differences of 25–80 ms between two builds were put down to code changes (TASK-0666). Measured again with two builds per arm, TASK-0666's batch 1 came out within its A/A spread.
 - **So, for a comparison:**
-  - Measure **warm** as well as cold. A warm start (the binary already in the page cache) mostly drops the file-layout effect and keeps the CPU work. Report both. Attribute to the code only what warm shows, or what cold shows well beyond its A/A spread.
+  - Measure **warm** as well as cold. A warm start (the binary already in the page cache) drops the disk reads and keeps the CPU work. Report both. Attribute to the code only what warm shows, or what cold shows well beyond its A/A spread.
   - Use **at least two builds per arm**, made the same way (all from GitHub, or all on one box). Rotate the order across the rounds, and report each build's median and the spread within each arm next to the difference between the arms. A difference counts when it's larger than both arms' spreads and in the same direction for every build.
-  - Add a **CPU-side count**: `perf stat -e instructions:u,task-clock` around a start to the first frame (`--perf-test --perf-startup --perf-suite=`), warm. User-space instruction counts hardly depend on file layout or IO. On linuxlt, `perf_event_paranoid` is 4 (Ubuntu's default); a run lowers it to 2 for its own duration, and puts it back after.
+  - Add a **CPU-side count**: `perf stat -e instructions:u,task-clock` around a start to the first frame (`--perf-test --perf-startup --perf-suite=`), warm. User-space instruction counts hardly depend on IO or the page cache. On linuxlt, `perf_event_paranoid` is 4 (Ubuntu's default); a run lowers it to 2 for its own duration, and puts it back after.
   - Builds from different places (GitHub against a test PC) aren't compared with each other.
 
 ### Metrics
