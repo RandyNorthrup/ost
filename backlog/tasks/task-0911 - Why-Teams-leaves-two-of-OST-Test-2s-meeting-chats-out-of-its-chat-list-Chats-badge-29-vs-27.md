@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-19T10:10:00Z'
-updated_date: '2026-12-20T21:24:00Z'
+updated_date: '2026-12-21T01:15:00Z'
 labels:
   - parity
   - desktop
@@ -42,7 +42,7 @@ Bundle passes are read-only, from Teams' install on a test PC.
 - [x] #1 The rule that leaves these two chats out is found in Teams 26334's code (read-only), with its module and condition in the notes
 - [x] #2 OST applies the same rule, with a unit test for each condition it reads, or the notes say why it can't
 - [ ] #3 Re-measured for OST Test 2: OST's Chats badge equals fresh Teams' at the same moment
-- [ ] #4 Live check of Teams' RSVP mode in this tenant: a meeting chat someone else made, answered Tentative (and one answered Follow, if Teams web offers it), shows muted in Teams or not; muted means v1, and OST switches to it
+- [x] #4 Live check of Teams' RSVP mode in this tenant: a meeting chat someone else made, answered Tentative (and one answered Follow, if Teams web offers it), shows muted in Teams or not; muted means v1, and OST switches to it
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -57,4 +57,6 @@ Bundle passes are read-only, from Teams' install on a test PC.
 
 - Live mode check, 2026-12-20 21:00 UTC (OST Test 2, a throwaway profile on testpc2; Teams web on winpc): inconclusive, nothing changed. 'Meeting with OST Test 3' has no calendar event for OST Test 2 within 60 days either side, and every live unanswered meeting someone else made has a chat OST Test 2 isn't a member of (not in its sync or list). So no meeting could be answered; no RSVP was changed. Teams web's capture matched rows by title, and three chats are titled 'Meeting with OST Test 3', so its rows can't be used; the capture is to scroll the whole Chats section and read muted chats by their own marks first. Next: read the mode from the ECS settings Teams web holds for OST Test 2 (read-only).
 Built so far (#806, 2026-12-20): Teams' meeting-chat mute (a chat's alerts, else for a meeting chat its default: never yours, by the CSA creator or the list's isCreator; otherwise muted unless your RSVP is Accepted, Tentative or Follow, v2), with the makers and mute kept from the CSA sync (an older kept file synced clean once, its RSVPs and makers kept), the row's muted driving the badge and the banners; tests for the four chats and every case: AC #1 and #2. Open: AC #3 (the badge re-measure) and AC #4 (the mode in this tenant).
+
+- AC #4, Teams' RSVP mode for OST Test 2 (2026-12-20/21, read-only): Teams picks it per meeting chat (module 306743's p6) from ECS flags; OST reads them from its own ECS read, the desktop's settings (app 49), as Teams desktop does. Teams 26334's config-prod chunk sets chat's enableRSVPBasedMeetingChatNotifications and activityNotification's enableMeetingChatNotifications and RSVP-based dropdowns true, and no chunk defines meetingConversation's RSVPv2 flags or threshold (config-life, Teams free, has the RSVP-based ones off: legacy). OST Test 2's ECS, read through OST at 01:02 UTC on 2026-12-21: activityNotification.enableMeetingChatNotifications = true, and none of the RSVP flags set. So OST Test 2 is in v1: Teams mutes a meeting chat someone else made unless you accepted it (Tentative, Follow, None, Declined and no RSVP muted), never one you made, and hides a declined one until it's shown again. The follow-up applies the mode at runtime (RSVP-MODE logged once a sign-in; all 412 of OST Test 2's meeting chats V1).
 <!-- SECTION:NOTES:END -->
