@@ -80,8 +80,9 @@ Rectangle {
         root.setProp("userPersonalSettings", "", { chatSettings: cs })
     }
     /// Teams' Follow fallback (settings-app's rM): while the card shows
-    /// Tentative and Follow as one checkbox, a Follow that differs from
-    /// Tentative is saved as Tentative's, once for each pair of values.
+    /// Tentative and Follow as one checkbox (only under the fallback flag),
+    /// a Follow that differs from Tentative is saved as Tentative's, once
+    /// for each pair of values, and logged.
     property string mcFallbackSynced: ""
     function mcSyncFollow() {
         const v = root.mcCard.values || {}
@@ -91,6 +92,7 @@ Rectangle {
         const pair = t + ":" + f
         if (root.mcFallbackSynced === pair) return
         root.mcFallbackSynced = pair
+        console.info("Settings: meeting chat notifications for Follow saved as Tentative's (" + t + "), as Teams' Follow fallback does")
         root.saveMeetingChat({ meetingChatNotificationRSVPv2Follow: t })
     }
     onMcCardChanged: mcSyncFollow()
