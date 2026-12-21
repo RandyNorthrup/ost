@@ -173,9 +173,20 @@ fn enabled_from(
 struct Store {
     session: u64,
     chats: HashMap<String, ChatState>,
-    /// Meeting chats an @mention of you in your activity feed names.
+    /// Meeting chats an @mention of you in your activity feed named that
+    /// haven't been answered yet (their chat not listed yet).
     mentions: std::collections::HashSet<String>,
+    /// The feed items already taken: each mention is answered once a
+    /// sign-in, as Teams' feed subscription delivers each item once (an
+    /// old mention mustn't undo a decline that came after it: Codex on
+    /// #835).
+    seen_mentions: std::collections::HashSet<String>,
+    /// What was written this sign-in, and when ([`woken_since`]).
+    woken: Vec<(i64, Woken)>,
 }
+
+/// How many writes [`woken_since`] keeps.
+const WOKEN_KEPT: usize = 200;
 
 #[cfg(not(test))]
 static STORE: std::sync::Mutex<Option<Store>> = std::sync::Mutex::new(None);
@@ -218,9 +229,10 @@ pub fn state(session: u64, id: &str) -> Option<ChatState> {
     })
 }
 
-/// Note the meeting chats your activity feed's @mentions of you name
-/// (Teams' mentionInChat items: every one at start, then each new one).
-pub fn mentioned(session: u64, chat_ids: impl IntoIterator<Item = String>) {
+/// Note your activity feed's @mentions of you in meeting chats, as (feed
+/// item id, chat id) (Teams' mentionInChat items: every one at start, then
+/// each new one). An item already noted this sign-in counts no more.
+pub fn mentioned(session: u64, items: impl IntoIterator<Item = (String, String)>) {
     with_store(|s| {
         if s.session != session {
             *s = Store {
@@ -228,18 +240,19 @@ pub fn mentioned(session: u64, chat_ids: impl IntoIterator<Item = String>) {
                 ..Default::default()
             };
         }
-        s.mentions.extend(
-            chat_ids
-                .into_iter()
-                .filter(|id| id.starts_with("19:meeting_")),
-        );
+        for (item, chat) in items {
+            if chat.starts_with("19:meeting_") && s.seen_mentions.insert(item) {
+                s.mentions.insert(chat);
+            }
+        }
     });
 }
 
 /// Teams' answer to the @mentions noted so far ([`mentioned`]): each named
 /// chat hidden as a declined meeting's is listed again. Run when the feed
-/// is read and when the chat list is (a feed read before the list knows no
-/// chat yet; once listed again a chat isn't hidden, so nothing repeats).
+/// is read and when the chat list is: a mention is answered once its chat
+/// is listed (a feed read before the list knows no chat yet), then
+/// forgotten.
 pub async fn wake_mentions(client: &TeamsClient) -> Vec<Woken> {
     if !enabled(Act::Mention) {
         return Vec::new();
@@ -270,6 +283,9 @@ async fn wake_mentions_with(
             .cloned()
             .collect();
         ids.sort();
+        for id in &ids {
+            st.mentions.remove(id);
+        }
         ids
     });
     let mut woken = Vec::new();
@@ -404,13 +420,40 @@ async fn wake_with(
         k.hidden_otherwise
     });
     if done.any() {
-        let _ = woken_sender().send(Woken {
+        let w = Woken {
             chat_id: chat_id.to_string(),
             wake: done,
             still_hidden,
+        };
+        with_store(|st| {
+            if st.session == session {
+                if st.woken.len() >= WOKEN_KEPT {
+                    st.woken.remove(0);
+                }
+                // (When the writes were done: a list read started before
+                // then may hold the old state.)
+                st.woken.push((crate::clock::now_ms(), w.clone()));
+            }
         });
+        let _ = woken_sender().send(w);
     }
     done
+}
+
+/// What was written this sign-in at or after `since_ms`: for a chat list
+/// read that started before, its rows decided from what the service said
+/// then (Codex on #835).
+pub fn woken_since(session: u64, since_ms: i64) -> Vec<Woken> {
+    with_store(|st| {
+        if st.session != session {
+            return Vec::new();
+        }
+        st.woken
+            .iter()
+            .filter(|(at, _)| *at >= since_ms)
+            .map(|(_, w)| w.clone())
+            .collect()
+    })
 }
 
 #[cfg(test)]
