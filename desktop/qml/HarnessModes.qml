@@ -214,6 +214,7 @@ QtObject {
         ["HarnessMode_media_order_test.qml", ["--media-order-test"]],
         ["HarnessMode_meet_now_test.qml", ["--meet-now-test"]],
         ["HarnessMode_meeting_chat_parity_test.qml", ["--meeting-chat-parity-test"]],
+        ["HarnessMode_meeting_chat_settings_test.qml", ["--meeting-chat-settings-test"]],
         ["HarnessMode_meeting_chat_test.qml", ["--meeting-chat-test"]],
         ["HarnessMode_meeting_details_test.qml", ["--meeting-details-test"]],
         ["HarnessMode_meeting_post_test.qml", ["--meeting-post-test"]],
