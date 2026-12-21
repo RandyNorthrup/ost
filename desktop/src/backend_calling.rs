@@ -2570,7 +2570,7 @@ pub struct CallRust {
     /// banner's dismissed calls, and a read in flight.
     pub(super) other_device_calls: Vec<api::active_calls::UserCall>,
     pub(super) other_device_dismissed: HashSet<String>,
-    pub(super) other_device_reading: bool,
+    pub(super) other_device_reading: super::other_device::ReadGate,
     /// Join now (or as an attendee) is looking at the preheated call.
     pub(super) prejoin_picking: bool,
     /// The calls' ids, mirrored from the call slot (the Qt thread never

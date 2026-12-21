@@ -23,14 +23,18 @@ use super::*;
 // it's measured and unit-tested.
 #[path = "other_device_logic.rs"]
 mod logic;
+pub(crate) use logic::ReadGate;
 use logic::*;
 
 impl calling::qobject::CallBackend {
     pub fn refresh_other_device_calls(mut self: Pin<&mut Self>) {
-        if !core_signed_in() || self.rust().other_device_reading {
+        if !core_signed_in() {
             return;
         }
-        self.as_mut().rust_mut().other_device_reading = true;
+        // One read at a time; one asked for meanwhile follows it.
+        if !self.as_mut().rust_mut().other_device_reading.ask() {
+            return;
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let calls = match async {
@@ -46,7 +50,11 @@ impl calling::qobject::CallBackend {
                 }
             };
             let _ = qt.queue(move |mut this| {
-                this.as_mut().rust_mut().other_device_reading = false;
+                // A push came while this read was out: what it read may be
+                // older than that push, so read again (even if this read failed).
+                if this.as_mut().rust_mut().other_device_reading.done() {
+                    this.as_mut().refresh_other_device_calls();
+                }
                 let Some(calls) = calls else { return };
                 tracing::info!(calls = calls.len(), "calls on this account's devices");
                 this.as_mut().rust_mut().other_device_calls = calls;
