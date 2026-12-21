@@ -1940,8 +1940,9 @@ Item {
                     Text { id: infoLabel; x: root.th.highContrast ? 22 : 15; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText
                            text: root.meetingInfoShown ? qsTr("Hide meeting info") : qsTr("Show meeting info")
                            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: infoToggle.ink }
-                    FluentIcon { x: infoLabel.x + infoLabel.implicitWidth + 8; anchors.verticalCenter: parent.verticalCenter
-                                 name: root.meetingInfoShown ? "chevron-up-16" : "chevron-down-16"; size: 12; color: infoToggle.ink }
+                    // (The chevron 9 x 5, 11 after the label, centred on it: cal42.)
+                    FluentIcon { x: infoLabel.x + infoLabel.implicitWidth + 8; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 1
+                                 name: root.meetingInfoShown ? "chevron-up-16" : "chevron-down-16"; size: 14; color: infoToggle.ink }
                     HoverHandler { id: infoHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: infoToggle.toggle() }
                     activeFocusOnTab: true
@@ -1953,12 +1954,13 @@ Item {
                     Accessible.onPressAction: infoToggle.toggle()
                 }
             }
-            // The description: a 20 px glyph in a 32 px box 32 in, 15 under
+            // The description: Teams' indented bullet list glyph (cal42; drawn
+            // for OST, assets/NOTICE.md), 20 px in a 32 px box 32 in, 15 under
             // the button; the body 84 in, 595.5 wide (to the banner's
             // right edge), 14.67/500 #616161 / #ADADAD / white.
             Item {
                 width: parent.width; height: Math.max(32, inviteBody.height + 5) + 15
-                FluentIcon { x: 38; y: 21; name: "text-description-20"; size: 20; color: root.th.textSecondary }
+                FluentIcon { x: 38; y: 21; name: "text-bullet-list-indent-20"; size: 20; color: root.th.textSecondary }
                 Item { id: inviteBody; x: 84; y: 20; width: Math.min(647.5, parent.width - 32 - 16) - 52; height: editor.contentHeight }
             }
         }
