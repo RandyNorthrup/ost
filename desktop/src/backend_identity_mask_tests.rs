@@ -5810,10 +5810,12 @@ fn text_styled_unseen_inside_a_name_is_drawn() {
         v[0]["html"],
         "<p><span><span class=\"mention\">Pat Presenter</span></span> see <a href=\"https://contoso.com/x\"><span>this</span></a> <span class=\"mention\">Attendee</span></p>"
     );
+    // (MessageText reads the window's theme through its root's typed
+    // alias, `root.th`: TASK-0666.)
     let text = include_str!("../qml/MessageText.qml");
-    assert!(text.contains("<style>a { color: \" + theme.link"));
-    assert!(text.contains(".mention { color: \" + theme.brandForeground1"));
-    assert!(text.contains(".mention-me { color: \" + theme.mentionMe"));
+    assert!(text.contains("<style>a { color: \" + root.th.link"));
+    assert!(text.contains(".mention { color: \" + root.th.brandForeground1"));
+    assert!(text.contains(".mention-me { color: \" + root.th.mentionMe"));
     forget();
     // Only tags' attributes change: text that reads like one stays.
     let text = "<p><code>style=\"color:red\"</code></p>";
