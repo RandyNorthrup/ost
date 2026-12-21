@@ -9746,27 +9746,7 @@ impl qobject::ChatBackend {
     /// again (api::meeting_wake, TASK-0894): its row as Teams' store has
     /// it now, so the list and its badge count it at once.
     pub(super) fn show_woken_meeting_chat(mut self: Pin<&mut Self>, w: &api::meeting_wake::Woken) {
-        let found = if let Some(c) = self
-            .as_mut()
-            .rust_mut()
-            .chats
-            .iter_mut()
-            .find(|c| c["id"].as_str() == Some(w.chat_id.as_str()))
-        {
-            if w.wake.unmute {
-                c["muted"] = json!(false);
-                // (Its alerts say something now: your settings no longer
-                // mute it.)
-                c["settingsMute"] = serde_json::Value::Null;
-            }
-            if w.wake.unhide {
-                c["hidden"] = json!(w.still_hidden);
-            }
-            true
-        } else {
-            false
-        };
-        if found {
+        if apply_woken(&mut self.as_mut().rust_mut().chats, w) {
             self.as_mut().publish_chats();
         }
     }

@@ -178,7 +178,7 @@ fn the_menu_and_a_mention_only_list_a_declined_meetings_chat_again() {
 
 #[test]
 fn teams_flags_say_whether_it_answers_at_all() {
-    let none = |_: &str, _: &str| None;
+    let none = |_: &str, _: &str| -> Option<serde_json::Value> { None };
     for act in [Act::Send, Act::Join, Act::MenuUnmute, Act::Mention] {
         assert!(enabled_from(act, &none, false), "{act:?}");
     }
@@ -226,12 +226,14 @@ fn what_a_list_read_noted_is_kept_for_its_sign_in() {
 
 /// The woken notice for `id`, among what other tests' wakes sent.
 fn woken_for(rx: &mut tokio::sync::broadcast::Receiver<Woken>, id: &str) -> Option<Woken> {
-    while let Ok(w) = rx.try_recv() {
-        if w.chat_id == id {
-            return Some(w);
+    use tokio::sync::broadcast::error::TryRecvError;
+    loop {
+        match rx.try_recv() {
+            Ok(w) if w.chat_id == id => return Some(w),
+            Ok(_) | Err(TryRecvError::Lagged(_)) => continue,
+            Err(_) => return None,
         }
     }
-    None
 }
 
 #[tokio::test]

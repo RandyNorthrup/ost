@@ -2251,3 +2251,47 @@ fn meeting_chats_muted_by_your_settings_follow_them() {
     let muted: Vec<bool> = rows.iter().map(|c| c["muted"].as_bool().unwrap()).collect();
     assert_eq!(muted, [false, true, false, false, false, true, true, false]);
 }
+
+// TASK-0894: a meeting chat's row once Teams' answer to a send, a join, a
+// mention or the menu's unmute is written.
+#[test]
+fn a_woken_meeting_chat_is_shown_unmuted_and_listed_again() {
+    use api::meeting_wake::{Wake, Woken};
+    let mut rows = vec![
+        json!({"id": "19:meeting_a@thread.v2", "muted": true, "hidden": true,
+               "settingsMute": {"madeByYou": false, "rsvp": "Declined"}}),
+        json!({"id": "19:meeting_b@thread.v2", "muted": true, "hidden": true,
+               "settingsMute": {"madeByYou": false, "rsvp": "Declined"}}),
+    ];
+    let woken = |id: &str, unmute, unhide, still_hidden| Woken {
+        chat_id: id.into(),
+        wake: Wake { unmute, unhide },
+        still_hidden,
+    };
+    assert!(apply_woken(
+        &mut rows,
+        &woken("19:meeting_a@thread.v2", true, true, false)
+    ));
+    assert_eq!(rows[0]["muted"], json!(false));
+    assert_eq!(rows[0]["hidden"], json!(false));
+    assert_eq!(rows[0]["settingsMute"], serde_json::Value::Null);
+    // Listed again but hidden for another reason (Hide): still hidden;
+    // only the unhide written: its mute as it was.
+    assert!(apply_woken(
+        &mut rows,
+        &woken("19:meeting_b@thread.v2", false, true, true)
+    ));
+    assert_eq!(rows[1]["hidden"], json!(true));
+    assert_eq!(rows[1]["muted"], json!(true));
+    assert_eq!(rows[1]["settingsMute"]["rsvp"], json!("Declined"));
+    // A chat with no row, or nothing written: nothing changes.
+    assert!(!apply_woken(
+        &mut rows,
+        &woken("19:meeting_c@thread.v2", true, true, false)
+    ));
+    assert!(!apply_woken(
+        &mut rows,
+        &woken("19:meeting_b@thread.v2", false, false, false)
+    ));
+    assert_eq!(rows[1]["hidden"], json!(true));
+}

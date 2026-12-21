@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! What Teams 26334 writes to a meeting chat when you act in it
 //! (TASK-0894): its `alerts` "true" (unmuted) and its
 //! `lastMeetingUnhideTime` (now, only when it isn't set yet), which lists a
