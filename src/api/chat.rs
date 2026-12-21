@@ -2829,6 +2829,20 @@ mod group_chat_tests {
         }
     }
 
+    // Codex on #823: a list decided before ECS loaded is read again when
+    // ECS's RSVP flags differ from the ones it used; not before any list,
+    // nor when they're the same.
+    #[test]
+    fn a_list_is_read_again_when_ecs_changes_its_rsvp_flags() {
+        let v2 = RsvpSettings {
+            v2: true,
+            ..RsvpSettings::DEFAULT
+        };
+        assert!(rsvp_settings_changed(Some(RsvpSettings::DEFAULT), v2));
+        assert!(!rsvp_settings_changed(Some(v2), v2));
+        assert!(!rsvp_settings_changed(None, v2));
+    }
+
     // TASK-0911 AC #4: a chat's mode (Teams' p6) from the flags and its last
     // message's time.
     #[test]
@@ -3487,6 +3501,23 @@ pub fn declined_meeting_hidden_in(
         && declined_meeting_hidden(rsvp, unhide_ms, history_hidden_ms)
 }
 
+/// The RSVP flags the last chat list read was decided with.
+static RSVP_USED: std::sync::Mutex<Option<RsvpSettings>> = std::sync::Mutex::new(None);
+
+/// Whether the RSVP flags differ from those the last chat list read used
+/// (ECS loaded after it, on a fresh start: Codex on #823), so its rows'
+/// mute and declined state want reading again.
+pub fn rsvp_settings_changed_since_list() -> bool {
+    let used = *RSVP_USED.lock().unwrap_or_else(|e| e.into_inner());
+    rsvp_settings_changed(used, rsvp_settings())
+}
+
+/// Whether a list decided with `used` (None: no list read yet, nothing to
+/// redo) wants reading again under `now`.
+fn rsvp_settings_changed(used: Option<RsvpSettings>, now: RsvpSettings) -> bool {
+    used.is_some_and(|used| used != now)
+}
+
 /// Logs the RSVP flags and the mode a chat with a message now would have,
 /// once a sign-in, so live checks can see which mode OST chose (TASK-0911).
 fn log_rsvp_mode_once(client: &TeamsClient, s: &RsvpSettings) {
@@ -3874,6 +3905,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     // (Teams' RSVP flags, once for the read; each meeting chat's mode from
     // its last message's time: TASK-0911.)
     let rsvp_flags = rsvp_settings();
+    *RSVP_USED.lock().unwrap_or_else(|e| e.into_inner()) = Some(rsvp_flags);
     log_rsvp_mode_once(client, &rsvp_flags);
     for (i, conv) in conversations.iter().enumerate() {
         let id = conv.id.as_deref().unwrap_or("").to_string();

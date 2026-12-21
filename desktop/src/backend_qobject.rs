@@ -1830,6 +1830,20 @@ impl qobject::Backend {
                                     // What it makes the organization enforce
                                     // on your background (TASK-0641).
                                     crate::video_effects::ecs_loaded();
+                                    // The chat list again when its meeting
+                                    // chats' RSVP flags were decided
+                                    // without these (a first sign-in, or
+                                    // a change since the kept reply: Codex
+                                    // on #823).
+                                    if api::rsvp_settings_changed_since_list()
+                                        && let Some(qt) = QT_THREAD.get()
+                                    {
+                                        tracing::info!(
+                                            "RSVP flags changed with ECS: the chat list again"
+                                        );
+                                        let _ = qt
+                                            .queue(|_| CHAT.with(|mut c| c.as_mut().retry_chats()));
+                                    }
                                 }
                                 Err(e) => tracing::warn!("ECS settings: {}", short_error(&e)),
                             }
