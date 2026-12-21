@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-20T17:06:00Z'
-updated_date: '2026-12-20T20:05:00Z'
+updated_date: '2026-12-21T04:58:00Z'
 labels:
   - calls
   - video
@@ -55,4 +55,6 @@ WebRTC answers both: a pacer spreads each frame's packets at a multiple of the t
 Built so far (#807): pacing. The camera and the shared screen pace their packets at 2.5x the encoder's target bitrate (packet_pacer.rs; 5 ms burst, nothing waits over 250 ms, probes only when nothing is queued), OST_VIDEO_PACING=0 turns it off. AC #5's tests and red drill are in #807. Still to come: NACK and RTX (ACs #1-#3) in the next PR, and the live checks (ACs #4, #6-#8) after it.
 
 AC #5 stays open until the RTX PR: its retransmissions-first lane in the pacer comes with RTX.
+
+Burst allowance (#807, 2026-12-21): spreading every keyframe cost receivers ~34 ms of jitter buffer on a clean link (Chrome 42 ms against main's 8), so the pacer sends up to 40 ms ahead at its rate, never less than 20 kB, as libwebrtc's burst interval does; ordinary frames and 640x360 keyframes go out whole, only what a larger keyframe has beyond 20 kB is spread. Gate added by the coordinator: on a clean link #807's receiver jitter buffer must be within a few ms of main's.
 <!-- SECTION:NOTES:END -->
