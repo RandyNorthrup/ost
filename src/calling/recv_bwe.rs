@@ -78,6 +78,7 @@ pub struct RecvBwe {
     rate: Option<f64>,
     ever_over: bool,
     last_update: Option<i64>,
+    received: u64,
     // REMB timing.
     last_packet: Option<Instant>,
     last_sent: Option<(Instant, f64)>,
@@ -110,6 +111,7 @@ impl RecvBwe {
             rate: None,
             ever_over: false,
             last_update: None,
+            received: 0,
             last_packet: None,
             last_sent: None,
         }
@@ -124,18 +126,30 @@ impl RecvBwe {
     pub fn on_packet(&mut self, abs: u32, size: usize, at: Instant) {
         let epoch = *self.epoch.get_or_insert(at);
         let arrival = at.saturating_duration_since(epoch).as_micros() as i64;
+        // After a silence (a hold, a pause) the sender's clock has moved on
+        // by an unknown amount, the 64 s wrap included: start measuring
+        // afresh, as WebRTC does after its stream timeout.
+        if self
+            .last_packet
+            .is_some_and(|t| at.saturating_duration_since(t) > IDLE)
+        {
+            self.restart();
+        }
         self.last_packet = Some(at);
+        self.received += 1;
         // The sender's clock, unwrapped (it wraps every 64 s).
         let send = match self.last_abs {
             None => 0,
             Some(last) => {
                 let d = super::abs_send_time::delta_seconds(last, abs);
                 // A packet from long ago or far ahead is no ordering of
-                // ours.
+                // ours: measure afresh from it.
                 if d.abs() > 30.0 {
-                    return;
+                    self.restart();
+                    0
+                } else {
+                    self.send_us + (d * 1e6) as i64
                 }
-                self.send_us + (d * 1e6) as i64
             }
         };
         if send < self.send_us && self.last_abs.is_some() {
@@ -173,6 +187,30 @@ impl RecvBwe {
                 });
             }
         }
+    }
+
+    /// Forget what was measured of the sender's clock and the queue (not
+    /// the rate or the threshold).
+    fn restart(&mut self) {
+        self.last_abs = None;
+        self.send_us = 0;
+        self.group = None;
+        self.prev = None;
+        self.accumulated = 0.0;
+        self.smoothed = 0.0;
+        self.first_arrival = None;
+        self.window.clear();
+        self.last_threshold_update = None;
+        self.overuse_since = None;
+        self.prev_trend = 0.0;
+        self.usage = Usage::Normal;
+        self.arrived.clear();
+        self.last_update = None;
+    }
+
+    /// How many packets have been counted.
+    pub fn received(&self) -> u64 {
+        self.received
     }
 
     fn count(&mut self, arrival: i64, size: usize) {
@@ -402,6 +440,39 @@ mod tests {
         assert!(!b.ever_over);
         assert!(r <= 1.5 * 540_000.0 * 1.05 + 10_000.0, "{r}");
         assert!(r >= 500_000.0, "{r}");
+    }
+
+    /// A pause of `gap_ms` (a hold and resume; the sender's 64 s clock
+    /// moves on meanwhile) leaves the estimate going: measured afresh,
+    /// neither frozen nor cut.
+    fn pause_and_resume(gap_ms: u64) {
+        let (mut b, t0) = (RecvBwe::new(), Instant::now());
+        feed(&mut b, t0, 0, 3000, 10, 1000, |_| 20.0);
+        let before = b.estimate_bps().unwrap();
+        let resume = 3000 + gap_ms;
+        feed(&mut b, t0, resume, resume + 3000, 10, 1000, |_| 20.0);
+        let last = timestamp(Duration::from_millis(resume + 2990));
+        assert_eq!(b.last_abs, Some(last), "{gap_ms} ms: still following");
+        assert!(!b.ever_over, "{gap_ms} ms: no overuse from the jump");
+        let after = b.estimate_bps().unwrap();
+        assert!(after >= before * 0.99, "{gap_ms} ms: {after} < {before}");
+        let now = t0 + Duration::from_millis(resume + 3000);
+        assert!(b.take_remb(now).is_some(), "{gap_ms} ms");
+    }
+
+    #[test]
+    fn a_pause_of_forty_seconds_restarts_the_measurement() {
+        pause_and_resume(40_000);
+    }
+
+    #[test]
+    fn a_pause_of_forty_five_seconds_restarts_the_measurement() {
+        pause_and_resume(45_000);
+    }
+
+    #[test]
+    fn a_pause_over_a_wrap_of_the_send_clock_restarts_it_too() {
+        pause_and_resume(64_000 + 1_000);
     }
 
     #[test]

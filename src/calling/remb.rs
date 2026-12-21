@@ -194,8 +194,11 @@ mod tests {
         // A truncated or foreign packet is ignored.
         assert!(parse(&c[..c.len() - 2]).is_empty());
         assert!(parse(&[0x81, 206, 0, 2, 0, 0, 0, 1, 0, 0, 0, 2]).is_empty());
-        // A PLI (FMT 1) is no REMB.
-        assert!(parse(&[0x81, 206, 0, 2, 0, 0, 0, 1, 0, 0, 0, 2]).is_empty());
+        // FMT 15 of PSFB but another identifier is no REMB.
+        let mut other = build(5, 800_000, &[1]);
+        other[15] = b'X';
+        assert_eq!(&other[12..16], b"REMX");
+        assert!(parse(&other).is_empty());
     }
 
     #[test]
