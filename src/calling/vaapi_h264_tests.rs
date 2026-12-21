@@ -92,10 +92,21 @@ fn an_annex_b_stream_splits_into_its_nal_units() {
 
 #[test]
 fn the_level_takes_the_size_and_rate() {
-    assert_eq!(level(40 * 23, 30, 600), 30); // 640x360
-    assert_eq!(level(80 * 45, 30, 2500), 31); // 1280x720
-    assert_eq!(level(120 * 68, 30, 4000), 40); // 1920x1080
-    assert_eq!(level(80 * 45, 60, 2500), 32);
+    assert_eq!(level(40, 23, 30, 600), 30); // 640x360
+    assert_eq!(level(80, 45, 30, 2500), 31); // 1280x720
+    assert_eq!(level(120, 68, 30, 4000), 40); // 1920x1080
+    assert_eq!(level(80, 45, 60, 2500), 32);
+}
+
+/// A.3.1: each side at most sqrt(8 * MaxFS) macroblocks. A 1280x128
+/// window (80x8, 640 in all) fits 2.1's area (792) but not its width (79):
+/// 2.2. Turned on its side, the same.
+#[test]
+fn the_level_takes_each_side_too() {
+    assert_eq!(level(80, 8, 10, 1500), 22);
+    assert_eq!(level(8, 80, 10, 1500), 22);
+    // 79 wide still fits 2.1.
+    assert_eq!(level(79, 8, 10, 1500), 21);
 }
 
 /// A small frame at a high bitrate: the size alone would pick level 1.1
@@ -103,11 +114,10 @@ fn the_level_takes_the_size_and_rate() {
 #[test]
 fn the_level_takes_the_bitrate_too() {
     // 320x240 at 10 fps.
-    let mbs = 20 * 15;
-    assert_eq!(level(mbs, 10, 100), 11);
-    assert_eq!(level(mbs, 10, 1500), 21);
+    assert_eq!(level(20, 15, 10, 100), 11);
+    assert_eq!(level(20, 15, 10, 1500), 21);
     for kbps in [64, 192, 384, 768, 1500, 4000, 14000, 100_000] {
-        assert!(level_kbps(level(mbs, 10, kbps)) >= kbps, "{kbps}");
+        assert!(level_kbps(level(20, 15, 10, kbps)) >= kbps, "{kbps}");
     }
     assert_eq!(level_kbps(99), u32::MAX);
 }

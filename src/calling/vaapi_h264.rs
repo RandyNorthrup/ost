@@ -300,7 +300,8 @@ impl Encoder {
             fps: fps.max(1),
             kbps: kbps.max(1),
             level: level(
-                width.div_ceil(16) * height.div_ceil(16),
+                width.div_ceil(16),
+                height.div_ceil(16),
                 fps.max(1),
                 kbps.max(PLANNED_KBPS),
             ),
@@ -665,13 +666,19 @@ const LEVELS: [(u32, u32, u32, u8); 15] = [
 /// past what the stream's level allows.
 const PLANNED_KBPS: u32 = 4000;
 
-/// The lowest level that takes `mbs` macroblocks a frame at `fps` and
-/// `kbps`.
-fn level(mbs: u32, fps: u32, kbps: u32) -> u8 {
+/// The lowest level that takes a frame `w` x `h` macroblocks at `fps` and
+/// `kbps`: its area, and each side, which A.3.1 holds to sqrt(8 * MaxFS)
+/// (a 1280x128 window is 640 macroblocks, within 2.1's 792, but 80 wide,
+/// past its 79).
+fn level(w: u32, h: u32, fps: u32, kbps: u32) -> u8 {
+    let mbs = w.saturating_mul(h);
     let rate = mbs.saturating_mul(fps);
+    let side = w.max(h).saturating_mul(w.max(h));
     LEVELS
         .iter()
-        .find(|&&(fs, mbps, br, _)| mbs <= fs && rate <= mbps && kbps <= br)
+        .find(|&&(fs, mbps, br, _)| {
+            mbs <= fs && side <= fs.saturating_mul(8) && rate <= mbps && kbps <= br
+        })
         .map_or(52, |l| l.3)
 }
 
