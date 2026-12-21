@@ -130,7 +130,7 @@ fn submit(r: &mut ClipMaskRust, rgb: Vec<u8>) {
                     }
                 };
                 while let Ok(rgb) = rx.recv() {
-                    if let Ok(mask) = seg.segment(&rgb) {
+                    if let Ok(mask) = seg.segment_square(&rgb) {
                         *newest.lock().unwrap() = Some(mask);
                     }
                     busy.store(false, Ordering::SeqCst);

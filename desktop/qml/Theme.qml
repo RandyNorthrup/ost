@@ -10,6 +10,13 @@ import "html_text.mjs" as HtmlText
 // Design tokens, read from the Teams desktop client (its Fluent CSS
 // variables and computed colours, light and dark, at 1x).
 QtObject {
+    /// The app's theme setting, as Main.qml sets it on the window's Theme:
+    /// a test run's --theme=<mode> (`forced`), else Settings > Appearance's
+    /// ("system", "light", "dark", "classic" or "highContrast"). A call
+    /// window's own theme leaves them empty. (Declared here, not on Main's
+    /// instance, so a typed read, `root.th.mode`, finds them; TASK-0666.)
+    property string forced: ""
+    property string mode: ""
     /// Dark theme on: chosen in Settings > Appearance, or the system's.
     property bool dark: false
     /// Teams' Classic theme: Light with its purple title bar (measured).

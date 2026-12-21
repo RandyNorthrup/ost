@@ -125,7 +125,7 @@ fn main() {
         let mut cpu = Vec::new();
         for j in &jpegs {
             let t = Instant::now();
-            std::hint::black_box(pixfmt::mjpg_to_i420_cpu(j));
+            std::hint::black_box(pixfmt::mjpg_to_i420_cpu(j, None));
             cpu.push(t.elapsed().as_secs_f64() * 1000.0);
         }
         summary("  on the CPU", cpu);

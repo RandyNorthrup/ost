@@ -7,7 +7,7 @@
 //! time), waits in your `48:drafts` stream until then, and is cancelled
 //! with `DELETE v1/users/ME/drafts/{id}`.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 
 use super::client::TeamsClient;
 use super::messages::MessageView;
@@ -237,17 +237,9 @@ pub fn scheduled_from(page: &serde_json::Value, me: &str, own_name: &str) -> Vec
 /// Your scheduled messages (all chats): `GET v1/users/ME/drafts`.
 pub async fn list(client: &TeamsClient, me: &str, own_name: &str) -> Result<Vec<Scheduled>> {
     // (The 48:drafts stream can't be read as a conversation; the drafts
-    // list is its own resource.)
-    let url = format!(
-        "{}/v1/users/ME/drafts?pageSize=200",
-        client.chat_service_url()
-    );
-    let resp = match client.chat_get(&url).await {
-        Ok(r) => r,
-        Err(e) if e.to_string().contains("HTTP 404") => return Ok(Vec::new()),
-        Err(e) => return Err(e),
-    };
-    let page: serde_json::Value = resp.json().await.context("Drafts reply")?;
+    // list is its own resource, read as the open chat reads it: a 404 kept,
+    // TASK-0916.)
+    let page = super::drafts::page(client).await?;
     Ok(scheduled_from(&page, me, own_name))
 }
 

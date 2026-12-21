@@ -42,6 +42,13 @@ pub(crate) fn reoffer_step<S>(reoffer: Reoffer, taken: bool, share: Option<S>) -
     }
 }
 
+/// Whether a re-offer of ours that came to nothing (`failed`, when known)
+/// shows sharing off: our screen's, or one not known; not the camera's or
+/// spatial audio's (TASK-0906: a refused camera turned Share off).
+pub(crate) fn refusal_stops_sharing(failed: Option<Reoffer>) -> bool {
+    !matches!(failed, Some(Reoffer::Camera(_) | Reoffer::Unmixed(_)))
+}
+
 /// Spatial audio's placements: each tile QML placed ([{id, x, y}]) as
 /// (its audio source, x, y), for the people whose source `source_of`
 /// knows; tiles without one, or without both coordinates, are left out.
@@ -152,6 +159,18 @@ pub(crate) fn room_accepts(decision: &teams_cli::calling::room_mode::Decision) -
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_camera_leaves_sharing_alone() {
+        // TASK-0906: only our screen's re-offer (or one not known) coming to
+        // nothing shows sharing off.
+        assert!(refusal_stops_sharing(Some(Reoffer::Share(true))));
+        assert!(refusal_stops_sharing(Some(Reoffer::Share(false))));
+        assert!(refusal_stops_sharing(None));
+        assert!(!refusal_stops_sharing(Some(Reoffer::Camera(true))));
+        assert!(!refusal_stops_sharing(Some(Reoffer::Camera(false))));
+        assert!(!refusal_stops_sharing(Some(Reoffer::Unmixed(true))));
+    }
 
     #[test]
     fn a_looked_up_name_fills_in_only_the_same_unnamed_call() {

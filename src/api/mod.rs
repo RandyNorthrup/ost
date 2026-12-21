@@ -74,6 +74,7 @@ pub mod meeting_copilot;
 pub mod meeting_notes;
 pub mod meeting_options;
 pub mod messages;
+pub mod missing;
 pub mod msgactions;
 pub mod office_open;
 pub mod outbox;
@@ -111,6 +112,7 @@ pub mod team_create;
 pub mod teams;
 pub mod teams_strings;
 pub mod tfl_people;
+pub mod thread_read;
 pub mod translation;
 pub mod updates;
 pub mod url_preview;
@@ -124,8 +126,9 @@ use anyhow::Result;
 
 // Re-export data types for TUI integration
 pub use chat::{
-    ChatInfo, ChatRefused, MessageInfo, bot_chat, cfet_threads, is_chat_refused,
-    known_one_on_one_thread, set_messaging_disabled,
+    ChatInfo, ChatRefused, MessageInfo, RsvpMode, RsvpSettings, bot_chat, cfet_threads,
+    is_chat_refused, known_one_on_one_thread, meeting_chat_muted_in, note_chat_opened, rsvp_mode,
+    rsvp_settings, rsvp_settings_changed_since_list, rsvp_settings_json, set_messaging_disabled,
 };
 pub use chat_sync::{
     Community, chat_recovered, community_link, community_link_text, community_unfollow_or_leave,
@@ -142,13 +145,15 @@ pub use teams::ChannelInfo;
 
 // Re-export data-returning functions for TUI integration
 pub use chat::{
-    CallParticipant, CallRecord, CallVoicemail, LiveCall, Member, ThreadMeeting, call_history,
-    call_history_service, call_time_ms, chat_meeting, chat_members, chat_names_left,
-    create_group_chat, ensure_one_on_one_chat, ensure_unique_chat, forget_kept_names,
-    known_member_ids, list_chats_data, listed_chats, notes_name, on_thread_picture_changed,
-    read_messages_data, remove_call, report_call, row_preview, send_html_with_client,
-    send_message_with_client, send_typing, start_external_chat, strip_html, thread_live_call,
-    thread_meeting, thread_member_ids, thread_picture, user_display_name,
+    CallParticipant, CallRecord, CallVoicemail, LiveCall, MeetingChatSettings, Member,
+    ThreadMeeting, call_history, call_history_service, call_time_ms, chat_meeting, chat_members,
+    chat_names_left, create_group_chat, ensure_one_on_one_chat, ensure_unique_chat,
+    forget_kept_names, known_member_ids, list_chats_data, listed_chats,
+    meeting_chat_muted_by_default, meeting_chat_setting, meeting_chat_settings, notes_name,
+    on_thread_picture_changed, read_messages_data, remove_call, report_call, row_preview,
+    send_html_with_client, send_message_with_client, send_typing, set_meeting_chat_settings,
+    start_external_chat, strip_html, thread_live_call, thread_meeting, thread_member_ids,
+    thread_picture, user_display_name,
 };
 pub use me::whoami_data;
 pub use presence::get_presence_data;

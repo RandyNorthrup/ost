@@ -187,10 +187,58 @@ pub async fn user_calls(client: &TeamsClient) -> Result<Vec<UserCall>> {
     Ok(parse_calls(&v))
 }
 
+/// Whether a pushed call event is a user call store entry for one of your
+/// calls: Teams' UserCallInfo, which SlimCore relays to Teams desktop as
+/// ActiveCallStart (115) / ActiveCallEnd (116), and which reaches OST as
+/// a push on its own NextGenCalling registration (`NGCallManagerWin`) when
+/// a call starts and ends on any of the account's devices (checked live
+/// 2026-12-20, TASK-0910). The store is worth reading again then, as Teams
+/// does. Teams' isUserCallInfo: a `correlationId` and a
+/// `conversationController`; a meeting's carries its chat (`groupContext`),
+/// a 1:1 call's its `participants`.
+pub fn is_user_call_push(json: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
+        return false;
+    };
+    let text = |k: &str| {
+        v.get(k)
+            .and_then(|x| x.as_str())
+            .is_some_and(|s| !s.is_empty())
+    };
+    text("correlationId")
+        && text("conversationController")
+        && (v.get("groupContext").is_some_and(|g| g.is_object())
+            || v.get("participants")
+                .is_some_and(|p| p.is_object() || p.is_array()))
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pushed_user_call_entry_is_recognised() {
+        // TASK-0910: as pushed to NGCallManagerWin when test3's other
+        // device joined its own Meet now (2026-12-20, ids shortened).
+        let meeting = r#"{"correlationId":"fd0f8d92-f544-4849-841a-433d79eef8f1","conversationController":"https://api.flightproxy.teams.microsoft.com/api/v2/ep/conv-usce-05-prod-aks.conv.skype.com/conv/Qfa?i=10&e=1","userJoinTime":"2026-12-20T19:11:49Z","groupContext":{"threadId":"19:meeting_abc@thread.v2","messageId":"0"},"meetingInfo":{"organizerId":"01c4860d","tenantId":"2716d134"}}"#;
+        assert!(is_user_call_push(meeting));
+        // A 1:1 call's entry names its participants instead of a chat.
+        let one = r#"{"correlationId":"c1","conversationController":"https://cc/conv/1","participants":["8:orgid:a","8:orgid:b"]}"#;
+        assert!(is_user_call_push(one));
+        // Not one: an incoming call, a re-offer's answer, a conversation
+        // update, an entry without its controller, and noise.
+        for other in [
+            r#"{"callNotification":{"from":{"id":"8:orgid:a"}},"debugContent":{"callId":"c1"}}"#,
+            r#"{"callAgentPath":"call/mediaAnswer/","body":{"mediaAnswer":{}}}"#,
+            r#"{"body":{"activeModalities":{"call":{}}},"correlationId":"c1"}"#,
+            r#"{"correlationId":"c1","groupContext":{"threadId":"19:x"}}"#,
+            r#"{"correlationId":"","conversationController":"https://cc","groupContext":{}}"#,
+            "not json",
+        ] {
+            assert!(!is_user_call_push(other), "{other}");
+        }
+    }
 
     #[test]
     fn the_store_url_is_teams_with_cache_busting() {

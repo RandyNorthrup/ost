@@ -149,6 +149,8 @@ async fn list_reads_the_drafts() {
     // No drafts stream yet (404) reads as none; other errors fail.
     server.on("GET", DRAFTS, |_| Reply::status(404));
     assert!(list(&client, "8:orgid:me", "").await.unwrap().is_empty());
+    // (Kept as missing, TASK-0916, until something says it may exist.)
+    crate::api::missing::changed(crate::api::missing::What::Drafts);
     server.on("GET", DRAFTS, |_| Reply::status(500));
     assert!(list(&client, "8:orgid:me", "").await.is_err());
     server.on("GET", DRAFTS, |_| Reply::text(200, "?"));

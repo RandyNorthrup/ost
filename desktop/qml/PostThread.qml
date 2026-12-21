@@ -6,6 +6,7 @@ import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import "hover_bar.js" as HoverPlace
+import "keyed_rows.js" as KeyedRows
 
 // A channel post's conversation: Teams' post view. It fills the channel's
 // pane ("See details", inPane) or a window of its own (ThreadWindow,
@@ -246,6 +247,15 @@ Item {
         return out.sort((a, b) => a.scheduled_at - b.scheduled_at)
     }
     readonly property var replies: thread.filter(m => m.id !== rootId && !(meetingPost && m.kind === "call" && m.call_state === "started" && !!m.call_id && m.call_id === post.call_id)).concat(chatThread ? [] : scheduledReplies)
+    // The replies' rows, kept by id and changed in place (keyed_rows.js,
+    // as Conversation's rows, TASK-0457): a new reply, a reaction or the
+    // scheduled list read again leaves the other rows' delegates as they
+    // are, so a reply being edited keeps what was typed in it (TASK-0918).
+    ListModel { id: replyModel }
+    readonly property var replyStore: new Map()
+    readonly property var replyRows: ({})
+    function syncReplies() { KeyedRows.sync(replyModel, win.replyStore, win.replyRows, win.replies, win.channelId + ";" + win.rootId) }
+    onRepliesChanged: syncReplies()
     // A channel meeting's post: live while a start has no end.
     readonly property bool meetingPost: !!post && post.kind === "call"
     readonly property bool meetingLive: meetingPost && thread.some(m => m.kind === "call" && m.call_state === "started" && m.call_active)
@@ -335,7 +345,7 @@ Item {
         pendingFiles = []
         cloudAttach.clear()
     }
-    Component.onCompleted: reopen()
+    Component.onCompleted: { syncReplies(); reopen() }
     Component.onDestruction: if (openedKey) { const p = openedKey.split(";messageid="); chatBackend.closeThreadWindow(p[0], p[1]) }
 
     // Test hooks.
@@ -884,14 +894,17 @@ Item {
                 // The replies
                 Repeater {
                     id: replyRepeater
-                    model: win.replies
+                    model: replyModel
                     // A reply, under a day divider where the day changes
                     // (Teams' timestamp-divider: 16 tall, the day 12/16
                     // #424242 in the middle).
                     Column {
                         id: repSlot
-                        required property var modelData
+                        required property string rowKey
+                        required property int rowRev
                         required property int index
+                        // Its reply, read again when it changes (rowRev).
+                        readonly property var modelData: { rowRev; return win.replyStore.get(rowKey) || ({}) }
                         readonly property var prev: index === 0 ? win.post : win.replies[index - 1]
                         // (None over a tombstone, as Teams: winpc 2026-11-30.)
                         // (Nor over a scheduled reply, which shows when it goes.)

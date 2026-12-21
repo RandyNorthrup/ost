@@ -121,7 +121,7 @@ fn the_gpu_decodes_as_the_cpu_does() {
         let gpu = dec
             .decode(jpeg, &h)
             .unwrap_or_else(|| panic!("{name}: the GPU decode failed"));
-        let cpu = super::super::pixfmt::mjpg_to_i420_cpu(jpeg).unwrap();
+        let cpu = super::super::pixfmt::mjpg_to_i420_cpu(jpeg, None).unwrap();
         assert_eq!((gpu.width, gpu.height), (cpu.width, cpu.height), "{name}");
         assert_eq!(gpu.data.len(), cpu.data.len(), "{name}");
         let y = (gpu.width * gpu.height) as usize;

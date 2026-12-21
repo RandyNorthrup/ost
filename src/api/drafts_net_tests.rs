@@ -45,6 +45,9 @@ async fn the_drafts_list_is_read_and_a_missing_one_is_empty() {
 
     server.json("GET", DRAFTS, 404, json!({}));
     assert_eq!(page(&client).await.unwrap(), json!({"drafts": []}));
+    // (A missing list is kept, TASK-0916, until a push or a write says it
+    // may exist: the open's request count test holds that.)
+    crate::api::missing::changed(crate::api::missing::What::Drafts);
 
     server.json("GET", DRAFTS, 500, json!({}));
     assert!(page(&client).await.is_err());

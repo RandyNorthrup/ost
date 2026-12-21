@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import "settings_rows.mjs" as SettingsRows
 
 // The pieces Teams' Settings pages are built from (measured on winpc
 // 2026-11-10, Settings ▸ General / Chats and channels):
@@ -34,6 +35,14 @@ Item {
         property real trailingY: NaN
         /// The control's right margin (57; Teams' Add people box sits 12 in).
         property real trailingRight: 57
+        /// The control under the title instead of beside it, from the
+        /// title's x less 1 to 9 in from the card's edge, 6 under the
+        /// title's line (Teams' Notifications and activity dropdown rows in
+        /// a narrow window, settings_rows.mjs, TASK-0670).
+        property bool stackTrailing: false
+        readonly property var stackedDrop: SettingsRows.cardRowDrop(width, titleX)
+        /// The control's top: under the title when stacked, else trailingY.
+        readonly property real trailingTop: stackTrailing ? pad + textHeight + SettingsRows.DROP_GAP : trailingY
         default property alias body: bodyCol.data
         // Teams' layout (measured on winpc 2026-11-14): 20.7 padding top
         // and bottom; a header row at least 32 tall holding the title (and
@@ -60,7 +69,7 @@ Item {
         property int subtitleFormat: Text.StyledText
         readonly property real textHeight: titleText.height + (subtitle ? subText.height : 0)
         readonly property real controlHeight: trailingLoader.item ? (trailingLoader.item.height <= 20 ? 36 : trailingLoader.item.height) : 0
-        readonly property real headerHeight: Math.max(minHeader, textHeight, isNaN(trailingY) ? controlHeight : 0)
+        readonly property real headerHeight: Math.max(minHeader, textHeight, isNaN(trailingTop) ? controlHeight : 0)
         /// The gap from the header to the body: 16, Teams' usual; 28 over a
         /// row of picture choices, 10.6 over a lone dropdown.
         property real bodyGap: 16
@@ -79,7 +88,7 @@ Item {
         }
         width: parent ? parent.width : 0
         height: Math.max(bodyCol.visibleChildren.length ? bodyTop + bodyHeight : pad + headerHeight,
-                         trailingLoader.item && !isNaN(trailingY) ? trailingY + trailingLoader.height : 0) + bottomPad
+                         trailingLoader.item && !isNaN(trailingTop) ? trailingTop + trailingLoader.height : 0) + bottomPad
         radius: 8
         color: "transparent"
         border.color: theme.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
@@ -94,7 +103,7 @@ Item {
             // (A set wrap width, measured on a 790 card, moves with the
             // card's width and never reaches past the control or the card's
             // edge: Teams' cards fill the page, TASK-0669.)
-            readonly property real room: card.width - card.titleX - (trailingLoader.item ? trailingLoader.width + card.trailingRight + card.trailingGapX : 29)
+            readonly property real room: card.width - card.titleX - (trailingLoader.item && !card.stackTrailing ? trailingLoader.width + card.trailingRight + card.trailingGapX : 29)
             width: !isNaN(card.textWidth) ? Math.min(card.textWidth + card.width - 790, room) : room
             textFormat: Text.PlainText
             text: card.title
@@ -118,13 +127,20 @@ Item {
         signal linkActivated(string link)
         Loader {
             id: trailingLoader
-            anchors.right: parent.right; anchors.rightMargin: card.trailingRight
+            x: card.stackTrailing ? card.stackedDrop.x : card.width - card.trailingRight - width
             // (Centred by the control's own height, which is the Loader's:
             // reading the Loader's height here re-entered this binding as
             // setting y resized the Loader, "Binding loop detected for
             // property y", TASK-0443.)
-            y: isNaN(card.trailingY) ? card.pad + (card.headerHeight - (item ? item.height : 0)) / 2 : card.trailingY
+            y: isNaN(card.trailingTop) ? card.pad + (card.headerHeight - (item ? item.height : 0)) / 2 : card.trailingTop
             sourceComponent: card.trailing
+        }
+        // Stacked, the control stretches to the card's end (its own width
+        // comes back when the window widens again).
+        Binding {
+            target: trailingLoader.item; property: "width"
+            value: card.stackedDrop.width
+            when: card.stackTrailing && trailingLoader.item !== null
         }
         Column {
             id: bodyCol

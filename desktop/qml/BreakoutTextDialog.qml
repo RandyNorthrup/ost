@@ -14,6 +14,9 @@ import QtQuick.Controls
 //   announcement") at 61.33, then Cancel and Send (disabled while empty).
 Popup {
     id: root
+    // (No meeting's people: a room's name or a message to the rooms; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     parent: Overlay.overlay

@@ -15,6 +15,7 @@ OST's live window, and devices a test machine lacks.
 | [pwcam](pwcam/README.md) | a PipeWire virtual camera for WSL, where there's no /dev/video |
 | [notifycap](notifycap/README.md) | a notification server that records OST's desktop notifications on a bus that has none |
 | [ostcast](ostcast/README.md) | a ScreenCast portal backend for WSLg, so OST's screen share runs there |
+| [harness/ost-run-args.sh](harness/ost-run-args.sh) | starts OST with its arguments read from a file, one per line, so a live check's meeting subjects and harness values are never put into a shell command line |
 
 ## Overlap and clipping scan (test-harness builds)
 

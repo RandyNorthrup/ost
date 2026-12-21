@@ -15,6 +15,9 @@ import QtQuick
 // Main.qml's (its context), which the linter can't see from here:
 // qmllint disable unqualified
 QtObject {
+    id: self
+    /// The window's theme, typed: read it as self.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property list<QtObject> timers: [
 
     // --thread-reply-send=<channel id>~<post id>~<text> (test setup for
@@ -29,7 +32,7 @@ QtObject {
         onTriggered: {
             const channel = arg[0], root = arg[1], text = arg.slice(2).join(" ")
             if (step === 0) chatBackend.openThreadWindow(channel, root)
-            else if (step === 1) chatBackend.sendThreadReply(channel, root, "<p>" + theme.esc(text) + "</p>", "[]", "", false)
+            else if (step === 1) chatBackend.sendThreadReply(channel, root, "<p>" + self.th.esc(text) + "</p>", "[]", "", false)
             else {
                 const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
                 const mine = (all[channel + ";messageid=" + root] || []).filter(m => m.mine && (m.text || "").indexOf(text) >= 0)
