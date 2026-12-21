@@ -4913,8 +4913,10 @@ fn notes_claim() -> &'static tokio::sync::Mutex<Option<NotesClaim>> {
 }
 /// Invitations' notes we claimed (Add an agenda on an invitation's page),
 /// by the meeting's calendar id, until committed.
-fn meeting_notes_claims() -> &'static tokio::sync::Mutex<std::collections::HashMap<String, NotesClaim>> {
-    static CLAIMS: OnceLock<tokio::sync::Mutex<std::collections::HashMap<String, NotesClaim>>> = OnceLock::new();
+fn meeting_notes_claims()
+-> &'static tokio::sync::Mutex<std::collections::HashMap<String, NotesClaim>> {
+    static CLAIMS: OnceLock<tokio::sync::Mutex<std::collections::HashMap<String, NotesClaim>>> =
+        OnceLock::new();
     CLAIMS.get_or_init(Default::default)
 }
 

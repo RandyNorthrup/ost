@@ -324,7 +324,13 @@ impl Host {
 /// The commit request: the made page's shared link (with its `nav`), as
 /// Teams' commitCollabResource sends it. Without `state: "Enabled"` the
 /// resource stays pending for everyone else in the meeting.
-pub fn commit_body(m: &Meeting, c: &CollabCaller, secret: &str, resource_uri: &str, host: Host) -> Value {
+pub fn commit_body(
+    m: &Meeting,
+    c: &CollabCaller,
+    secret: &str,
+    resource_uri: &str,
+    host: Host,
+) -> Value {
     json!({
         "type": "Notes",
         "externalEntityKey": m.i_cal_uid,

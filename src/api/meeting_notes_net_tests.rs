@@ -338,14 +338,45 @@ async fn reserve_and_commit_as_teams() {
     );
 
     server.json("PATCH", commit_url, 200, json!({"wasSuccessful": true}));
-    commit("us", &meeting(), &caller(), "s3", "https://t/:fl:/p")
-        .await
-        .unwrap();
+    commit(
+        "us",
+        &meeting(),
+        &caller(),
+        "s3",
+        "https://t/:fl:/p",
+        Host::InMeeting,
+    )
+    .await
+    .unwrap();
     let sent = server.requests_to(commit_url);
     assert_eq!(sent[0].method, "PATCH");
     assert_eq!(
         sent[0].json(),
-        commit_body(&meeting(), &caller(), "s3", "https://t/:fl:/p")
+        commit_body(
+            &meeting(),
+            &caller(),
+            "s3",
+            "https://t/:fl:/p",
+            Host::InMeeting
+        )
+    );
+
+    // (An invitation's notes commit as Teams' calendar details page.)
+    server.json("PATCH", commit_url, 200, json!({"wasSuccessful": true}));
+    commit(
+        "us",
+        &meeting(),
+        &caller(),
+        "s4",
+        "https://t/:fl:/q",
+        Host::CalendarDetails,
+    )
+    .await
+    .unwrap();
+    let sent = server.requests_to(commit_url);
+    assert_eq!(
+        sent.last().unwrap().json()["metadata"]["hostClient"],
+        "TeamsCalendarDetailsPage"
     );
 
     // A commit the service says failed, one it refused, and an empty answer.
@@ -355,7 +386,7 @@ async fn reserve_and_commit_as_teams() {
         200,
         json!({"wasSuccessful": false, "statusCode": 6176}),
     );
-    let e = commit("us", &meeting(), &caller(), "s", "u")
+    let e = commit("us", &meeting(), &caller(), "s", "u", Host::InMeeting)
         .await
         .unwrap_err();
     assert!(
@@ -363,12 +394,14 @@ async fn reserve_and_commit_as_teams() {
         "{e:#}"
     );
     server.on("PATCH", commit_url, |_| Reply::status(409));
-    let e = commit("us", &meeting(), &caller(), "s", "u")
+    let e = commit("us", &meeting(), &caller(), "s", "u", Host::InMeeting)
         .await
         .unwrap_err();
     assert!(format!("{e:#}").contains("answered 409"), "{e:#}");
     server.on("PATCH", commit_url, |_| Reply::status(204));
-    commit("us", &meeting(), &caller(), "s", "u").await.unwrap();
+    commit("us", &meeting(), &caller(), "s", "u", Host::InMeeting)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
