@@ -5,6 +5,8 @@ use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
 #[path = "src/qml_cache_key.rs"]
 mod qml_cache_key;
+#[path = "src/qml_list.rs"]
+mod qml_list;
 
 fn main() {
     let mut qml = vec![
@@ -460,27 +462,24 @@ fn main() {
     harness_modes.sort();
     harness_modes.push("qml/HarnessModes.qml".to_string());
     let singletons = ["qml/IconCache.qml", "qml/Mri.qml", "qml/Presence.qml"];
-    // A .qml or .js file is built in only when it is listed here: say so
-    // when one in qml/ isn't (Main.qml would then fail to load it).
-    for entry in std::fs::read_dir("qml").expect("qml dir").flatten() {
-        let path = entry.path();
-        if matches!(
-            path.extension().and_then(|e| e.to_str()),
-            Some("qml" | "js")
-        ) {
-            let rel = format!("qml/{}", entry.file_name().to_string_lossy());
-            if !qml
-                .iter()
-                .chain(&harness_qml)
-                .chain(&singletons)
-                .any(|q| *q == rel)
-                && !harness_modes.contains(&rel)
-            {
-                println!(
-                    "cargo::warning={rel} is not in desktop/build.rs's QML list, so it is not built in"
-                );
-            }
-        }
+    // A .qml or .js file is built in only when it is listed here. One in
+    // qml/ that no list has stops the build (src/qml_list.rs, TASK-0938):
+    // it would build fine and be missing at run time.
+    let names: Vec<String> = std::fs::read_dir("qml")
+        .expect("qml dir")
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    let missing = qml_list::unlisted(names.iter().map(String::as_str), |rel| {
+        qml.iter()
+            .chain(&harness_qml)
+            .chain(&singletons)
+            .any(|q| *q == rel)
+            || harness_modes.iter().any(|m| m == rel)
+    });
+    if !missing.is_empty() {
+        eprintln!("error: {}", qml_list::error(&missing));
+        std::process::exit(1);
     }
     let harness = std::env::var_os("CARGO_FEATURE_TEST_HARNESS").is_some();
     if harness {
