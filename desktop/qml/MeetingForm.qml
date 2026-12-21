@@ -164,6 +164,9 @@ Item {
     /// The page made here was committed to the meeting's collab object.
     property bool notesCommitted: false
     property int notesSeq: 0
+    /// This event's requests (their ids carry it): a reset for another
+    /// event drops the answers of the earlier one's (Codex on #843).
+    property int notesGen: 0
     /// The backend's notes requests (call_notes_request) and its replies.
     readonly property var notesBackend: backend
     /// The organizer the meeting's collab object files its notes under:
@@ -181,17 +184,21 @@ Item {
                  title: event.subject || "", joinUrl: event.join_url || "", iCalUid: event.ical_uid || "" }
     }
     function notesRequest(kind, extra) {
-        notesBackend.callNotesRequest(kind, "invnotes" + (++notesSeq), JSON.stringify(Object.assign(notesMeeting(), extra || {})))
+        notesBackend.callNotesRequest(kind, "invnotes" + notesGen + "." + (++notesSeq), JSON.stringify(Object.assign(notesMeeting(), extra || {})))
     }
     /// The notes the meeting has (Teams' page shows them instead of the button).
     /// No notes shown (another event opens in this form: Codex on #843).
     function resetNotes() {
+        notesGen++
         notesState = ""; notesUrl = ""; notesCreate = false; notesCommitted = false; notesMade = null; notesCommitFailed = false
         notesPage.source = ""; notesWait.stop()
     }
+    /// Once the event's details are in. (The same event: notes already
+    /// being made, shown or asked for stay; another event's reset came
+    /// first.)
     function readNotes() {
-        resetNotes()
-        if (inviteLayout && notesPossible) { notesState = "reading"; notesRequest("meetingNotes", {}) }
+        if (notesState !== "" || !inviteLayout || !notesPossible) return
+        notesState = "reading"; notesRequest("meetingNotes", {})
     }
     function retryNotesCommit() {
         if (!notesMade) return
@@ -209,7 +216,7 @@ Item {
     Connections {
         target: root.notesBackend
         function onCallNotesReply(id, json) {
-            if (id.indexOf("invnotes") !== 0) return
+            if (id.indexOf("invnotes" + root.notesGen + ".") !== 0) return
             let v = {}
             try { v = JSON.parse(json) } catch (e) {}
             if (v.iCalUid && v.iCalUid !== (root.event.ical_uid || "")) return
