@@ -303,10 +303,28 @@ pub fn parse_reserve(v: &Value) -> Reserve {
     }
 }
 
+/// Where the notes were made: in a meeting (the call window's Notes) or on
+/// an invitation's page in the calendar (Teams' fluid-calendar-meeting-notes
+/// commits with hostClient "TeamsCalendarDetailsPage").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Host {
+    InMeeting,
+    CalendarDetails,
+}
+
+impl Host {
+    fn client(self) -> &'static str {
+        match self {
+            Host::InMeeting => "TeamsInMeeting",
+            Host::CalendarDetails => "TeamsCalendarDetailsPage",
+        }
+    }
+}
+
 /// The commit request: the made page's shared link (with its `nav`), as
 /// Teams' commitCollabResource sends it. Without `state: "Enabled"` the
 /// resource stays pending for everyone else in the meeting.
-pub fn commit_body(m: &Meeting, c: &CollabCaller, secret: &str, resource_uri: &str) -> Value {
+pub fn commit_body(m: &Meeting, c: &CollabCaller, secret: &str, resource_uri: &str, host: Host) -> Value {
     json!({
         "type": "Notes",
         "externalEntityKey": m.i_cal_uid,
@@ -315,7 +333,7 @@ pub fn commit_body(m: &Meeting, c: &CollabCaller, secret: &str, resource_uri: &s
         "user": c.user,
         "secret": secret,
         "resourceUri": resource_uri,
-        "metadata": { "state": "Enabled", "linkScope": "organization", "hostClient": "TeamsInMeeting", "creationSource": "LWSApi" },
+        "metadata": { "state": "Enabled", "linkScope": "organization", "hostClient": host.client(), "creationSource": "LWSApi" },
     })
 }
 
@@ -441,11 +459,12 @@ pub async fn commit(
     c: &CollabCaller,
     secret: &str,
     resource_uri: &str,
+    host: Host,
 ) -> Result<()> {
     let v: Value = collab_send(
         reqwest::Method::PATCH,
         &format!("{}/commitresource", collab_base(region)),
-        &commit_body(m, c, secret, resource_uri),
+        &commit_body(m, c, secret, resource_uri, host),
     )
     .await?
     .json()
@@ -775,12 +794,17 @@ mod tests {
             &json!({"isLeader": false, "collab": {"resources": [{"type": "notes", "location": "https://x/:fl:/p"}]}}),
         );
         assert_eq!(b.location, "https://x/:fl:/p");
-        let k = commit_body(&m, &c, "s", "https://x/:fl:/p?nav=1");
+        let k = commit_body(&m, &c, "s", "https://x/:fl:/p?nav=1", Host::InMeeting);
         assert_eq!(
             k["metadata"],
             json!({ "state": "Enabled", "linkScope": "organization", "hostClient": "TeamsInMeeting", "creationSource": "LWSApi" })
         );
         assert_eq!(k["type"], "Notes");
+        // (Made on an invitation's page: Teams' calendar details page.)
+        let d = commit_body(&m, &c, "s", "https://x/:fl:/p?nav=1", Host::CalendarDetails);
+        assert_eq!(d["metadata"]["hostClient"], "TeamsCalendarDetailsPage");
+        assert_eq!(d["metadata"]["state"], "Enabled");
+        assert_eq!(d["resourceUri"], "https://x/:fl:/p?nav=1");
         assert_eq!(
             collab_base("us"),
             "https://teams.microsoft.com/api/mcps/us/collab"

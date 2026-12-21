@@ -151,6 +151,60 @@ Item {
     /// Hide meeting info folds the place row away and Show meeting info
     /// brings it back; the description stays (Teams 26334, cal40).
     property bool meetingInfoShown: true
+    // ── An invitation's notes (Add an agenda; TASK-0936) ──
+    /// "", "reading" (its collab object asked), "reserving" (Add an agenda
+    /// pressed), "waiting" (someone else is making them), "creating" (the
+    /// Loop page being made), "ready" (shown) or "error".
+    property string notesState: ""
+    property string notesUrl: ""
+    property string notesTitle: ""
+    /// The page shown was made here (it stays the page made, not reloaded,
+    /// once committed).
+    property bool notesCreate: false
+    /// The page made here was committed to the meeting's collab object.
+    property bool notesCommitted: false
+    property int notesSeq: 0
+    /// The backend's notes requests (call_notes_request) and its replies.
+    readonly property var notesBackend: backend
+    function notesMeeting() {
+        return { threadId: meetingThread, organizer: organizerOid ? organizerOid + "@" + (notesBackend.tenantId() || "") : "",
+                 title: event.subject || "", joinUrl: event.join_url || "", iCalUid: event.ical_uid || "" }
+    }
+    function notesRequest(kind, extra) {
+        notesBackend.callNotesRequest(kind, "invnotes" + (++notesSeq), JSON.stringify(Object.assign(notesMeeting(), extra || {})))
+    }
+    /// The notes the meeting has (Teams' page shows them instead of the button).
+    function readNotes() {
+        notesState = ""; notesUrl = ""; notesCreate = false; notesCommitted = false; notesPage.source = ""
+        if (inviteLayout && online && !!meetingThread && !!organizerOid && !!event.ical_uid) { notesState = "reading"; notesRequest("meetingNotes", {}) }
+    }
+    function addNotes() {
+        if (["reserving", "waiting", "creating", "ready"].indexOf(notesState) >= 0 || !meetingThread || !organizerOid || !event.ical_uid) return
+        notesState = "reserving"; notesRequest("meetingNotes", { make: "1" })
+    }
+    /// The notes' Loop page: made here (create) or the one they have.
+    function showNotes() {
+        notesPage.setSource("LoopPage.qml", { kind: "meetingNotes", title: notesTitle, create: notesCreate, componentUrl: notesCreate ? "" : notesUrl })
+    }
+    Connections {
+        target: root.notesBackend
+        function onCallNotesReply(id, json) {
+            if (id.indexOf("invnotes") !== 0) return
+            let v = {}
+            try { v = JSON.parse(json) } catch (e) {}
+            if (v.iCalUid && v.iCalUid !== (root.event.ical_uid || "")) return
+            console.info("INVITENOTES", root.notesState, JSON.stringify({ url: !!v.url, source: v.source || "", create: !!v.create, waiting: !!v.waiting, error: v.error || "" }))
+            if (v.error) { root.notesState = root.notesState === "reading" ? "" : "error"; return }
+            if (v.source === "made") root.notesCommitted = true
+            if (v.url) { root.notesUrl = v.url; if (v.source !== "made") { root.notesCreate = false; root.notesState = "ready"; root.showNotes() } return }
+            if (v.create) { root.notesTitle = v.title || ""; root.notesCreate = true; root.notesState = "creating"; root.showNotes(); return }
+            if (v.waiting) { root.notesState = "waiting"; notesWait.restart(); return }
+            if (root.notesState === "reading") root.notesState = ""
+        }
+    }
+    // Someone else is making them: ask again (Teams asks the collab object
+    // again too).
+    Timer { id: notesWait; interval: 10000; onTriggered: if (root.notesState === "waiting") { root.notesState = ""; root.addNotes() } }
     /// Teams' time-change banner (cal34): the new time, then the old one
     /// struck through, while they differ.
     /// (An all-day event's by its days: the page's first and last, the
@@ -528,6 +582,7 @@ Item {
             }
         }
         meetingInfoShown = true
+        Qt.callLater(readNotes)
         setBody(html); bodyAtLoad = bodyHtml()
         // A series' repeat (an occurrence shows its series').
         if (detail.recurrence && !dirty) { recurrence = scopedRecurrence(fromGraph(detail.recurrence, startAt)); recurrenceAtLoad = recurrenceKey(recurrence) }
@@ -1969,29 +2024,66 @@ Item {
             // (High contrast with a 1 px white edge), its label 14/400
             // #242424 / white / white 13 in; Fluent's notepad (#424242 /
             // #D6D6D6 / white) in a 32 px box 32 in, 3 down. Once the meeting
-            // has started it says Add meeting notes. On an invitation it takes
-            // focus but does nothing: only the organizer adds the agenda and
-            // notes (Teams' fluid-calendar-meeting-notes bundle: the button is
-            // disabledFocusable unless isOrganizer).
+            // has started it says Add meeting notes. Anyone invited may press
+            // it while the meeting has no notes (Teams'
+            // fluid-calendar-meeting-notes: enableParticipantAddNotesFromCalendar):
+            // it makes the meeting's Loop notes and shows them here.
             Item {
                 id: agendaRow
-                visible: root.online
-                width: parent.width; height: visible ? 75 : 0
+                visible: root.online && root.notesState !== "creating" && root.notesState !== "ready"
+                width: parent.width; height: visible ? 75 + (notesNote.visible ? notesNote.height + 8 : 0) : 0
                 FluentIcon { x: 38; y: 40; name: "notepad-20"; size: 20; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
                 Rectangle {
                     id: agendaButton
                     readonly property string label: root.startAt.getTime() <= Date.now() ? qsTr("Add meeting notes", "calendar:kakrraw3h") : qsTr("Add an agenda")
+                    readonly property bool busy: root.notesState === "reserving" || root.notesState === "waiting"
                     x: 74; y: 31; width: Math.min(647.5, parent.width - 32 - 16) - 42; height: 44; radius: 4
                     color: root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF")
                     border.width: root.th.highContrast ? 1 : 0; border.color: "#FFFFFF"
                     Text {
-                        x: 13; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: agendaButton.label
+                        x: 13; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText
+                        // (While they're being made: Teams' own words.)
+                        text: agendaButton.busy ? qsTr("We're still adding an agenda and notes to the invite...", "calendar:kj03cs5o") : agendaButton.label
                         font.family: root.th.font; font.pixelSize: 14; color: root.th.pick("#242424", "#FFFFFF", "#FFFFFF")
                     }
+                    HoverHandler { cursorShape: agendaButton.busy ? Qt.ArrowCursor : Qt.PointingHandCursor }
+                    TapHandler { onTapped: root.addNotes() }
                     activeFocusOnTab: true
+                    Keys.onSpacePressed: root.addNotes()
+                    Keys.onReturnPressed: root.addNotes()
+                    Keys.onEnterPressed: root.addNotes()
                     Accessible.role: Accessible.Button
                     Accessible.name: label
-                    Accessible.description: qsTr("Ask the organizer to add notes to this meeting", "calendar:k6exrtpya")
+                    Accessible.onPressAction: root.addNotes()
+                }
+                Text {
+                    id: notesNote
+                    visible: root.notesState === "error"
+                    x: 74; y: 31 + 44 + 8; width: agendaButton.width; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                    text: qsTr("We couldn't add an agenda and notes.", "calendar:kbvjrlp4m")
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
+                }
+            }
+            // The meeting's notes once made (or made already): its Loop page
+            // (Agenda, Meeting notes, Follow-up tasks) in the button's place.
+            Item {
+                id: notesRow
+                visible: root.notesState === "creating" || root.notesState === "ready"
+                width: parent.width; height: visible ? 31 + notesPage.height : 0
+                FluentIcon { x: 38; y: 40; name: "notepad-20"; size: 20; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                Loader {
+                    id: notesPage
+                    x: 74; y: 31; width: Math.min(647.5, parent.width - 32 - 16) - 42; height: 480
+                }
+                Connections {
+                    target: notesPage.item
+                    ignoreUnknownSignals: true
+                    function onCreated(u) {
+                        const p = notesPage.item as LoopPage
+                        root.notesUrl = u
+                        root.notesRequest("meetingNotesMade", { componentUrl: u, driveId: (p.createdInfo || {}).driveId || "", itemId: (p.createdInfo || {}).itemId || "" })
+                    }
+                    function onFailed(m) { console.info("INVITENOTES page error", m); root.notesState = "error" }
                 }
             }
         }
@@ -5083,6 +5175,12 @@ Item {
     }
     /// The invitation's Add an agenda row's label ("" when it isn't shown).
     readonly property string agendaForTest: inviteLayout && agendaRow.visible ? agendaButton.label : ""
+    /// Add an agenda pressed (--activity-calendar-notes); the notes' state.
+    function addNotesForTest() { addNotes(); return notesForTest() }
+    function notesForTest() {
+        const p = notesPage.item as LoopPage
+        return { state: notesState, url: notesUrl.split("?")[0], create: notesCreate, committed: notesCommitted, page: p ? JSON.parse(p.stateForTest()) : null }
+    }
     function meetingTabDialogForTest() { return meetingTabDialog }
     function removePlaceForTest(name) { const i = places.findIndex(p => p.name === name); if (i >= 0) removePlace(i); return i >= 0 }
     /// An answered invitation's response menu (Accepted ▾), opened.
