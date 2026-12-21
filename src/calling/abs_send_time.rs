@@ -27,15 +27,32 @@ fn is_abs_send_time(uri: &str) -> bool {
 
 /// The id an SDP gives the extension (the first `a=extmap` naming it).
 pub fn offered_extension_id(sdp: &str) -> Option<u8> {
+    offered_extension(sdp).map(|(id, _)| id)
+}
+
+/// The id and the URI as written (Teams writes backslashes, Chrome and
+/// Teams web slashes; an answer echoes it exactly) of the extension an SDP
+/// offers.
+pub fn offered_extension(sdp: &str) -> Option<(u8, String)> {
     sdp.lines().find_map(|l| {
         let rest = l.trim_end().strip_prefix("a=extmap:")?;
         let (id, uri) = rest.split_once(' ')?;
         // (The uri may be followed by extension attributes.)
-        if !is_abs_send_time(uri.split_whitespace().next()?) {
+        let uri = uri.split_whitespace().next()?;
+        if !is_abs_send_time(uri) {
             return None;
         }
-        id.split('/').next()?.parse().ok()
+        Some((id.split('/').next()?.parse().ok()?, uri.to_string()))
     })
+}
+
+/// Whether an SDP line is an `a=extmap` for this extension.
+pub fn is_extmap_line(line: &str) -> bool {
+    line.trim_end()
+        .strip_prefix("a=extmap:")
+        .and_then(|r| r.split_once(' '))
+        .and_then(|(_, uri)| uri.split_whitespace().next())
+        .is_some_and(is_abs_send_time)
 }
 
 /// Whether an SDP has `a=rtcp-fb:… goog-remb` (any payload type).
@@ -259,6 +276,27 @@ mod tests {
             "a=extmap:6/sendrecv http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\n";
         assert_eq!(offered_extension_id(directed), Some(6));
         assert_eq!(offered_extension_id("a=extmap:3 urn:other\r\n"), None);
+    }
+
+    #[test]
+    fn keeps_the_uri_as_written() {
+        let teams = format!("a=extmap:1 {EXTENSION_URI}\r\n");
+        assert_eq!(
+            offered_extension(&teams),
+            Some((1, EXTENSION_URI.to_string()))
+        );
+        let chrome = "a=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\n";
+        assert_eq!(
+            offered_extension(chrome),
+            Some((
+                2,
+                "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time".to_string()
+            ))
+        );
+        assert!(is_extmap_line(chrome.trim_end()));
+        assert!(is_extmap_line(&teams));
+        assert!(!is_extmap_line("a=extmap:3 urn:other"));
+        assert!(!is_extmap_line("a=rtcp-fb:* goog-remb"));
     }
 
     #[test]

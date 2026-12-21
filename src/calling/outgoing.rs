@@ -6493,7 +6493,12 @@ async fn start_tagged(
     }
     // What we keep of our offer for re-answers: without the transport-wide
     // extension when the answer dropped it.
-    let kept_offer = super::webrtc_audio::offer_to_keep(&offer, local.twcc);
+    let kept_offer = super::webrtc_audio::offer_to_keep(
+        &offer,
+        local.twcc,
+        local.abs_id().is_some(),
+        local.remb_on(),
+    );
     // Preheated or joined without audio: held from the first frame (as
     // set_held below).
     local.start_held = preheat || without_audio;

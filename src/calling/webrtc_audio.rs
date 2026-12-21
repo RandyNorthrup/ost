@@ -261,6 +261,9 @@ pub struct WebRtcOffer {
     /// The abs-send-time extension's id, when offered (Teams' 1:1 calls
     /// estimate bandwidth on it).
     pub abs_send_time_id: Option<u8>,
+    /// … and its URI as written (an answer echoes it: Chrome and Teams web
+    /// write slashes, Teams desktop backslashes).
+    pub abs_send_time_uri: Option<String>,
     /// `a=rtcp-fb:* goog-remb`: the peer takes (and sends) REMB.
     pub remb: bool,
 }
@@ -472,18 +475,46 @@ pub fn offer_holds(offer: &str) -> bool {
 /// as sent, but without transport-wide congestion control (its extmap and
 /// `transport-cc` feedback) when the answer didn't keep it (`twcc` false),
 /// so re-answers don't advertise an extension the call doesn't use.
-pub(crate) fn offer_to_keep(offer: &str, twcc: bool) -> String {
-    if twcc {
+///
+/// Likewise abs-send-time (`abs`) and REMB (`remb`).
+pub(crate) fn offer_to_keep(offer: &str, twcc: bool, abs: bool, remb: bool) -> String {
+    if twcc && abs && remb {
         return offer.to_string();
     }
     offer
         .split_inclusive('\n')
         .filter(|l| {
             let l = l.trim_end();
-            let extmap = l.starts_with("a=extmap:") && l.ends_with(super::twcc::EXTENSION_URI);
-            let feedback = l.starts_with("a=rtcp-fb:") && l.ends_with(" transport-cc");
-            !(extmap || feedback)
+            let twcc_line = !twcc
+                && ((l.starts_with("a=extmap:") && l.ends_with(super::twcc::EXTENSION_URI))
+                    || (l.starts_with("a=rtcp-fb:") && l.ends_with(" transport-cc")));
+            let abs_line = !abs && super::abs_send_time::is_extmap_line(l);
+            let remb_line = !remb && l.starts_with("a=rtcp-fb:") && l.ends_with(" goog-remb");
+            !(twcc_line || abs_line || remb_line)
         })
+        .collect()
+}
+
+/// The abs-send-time id an offer or answer gives, when we can write it: in
+/// the one-byte form (1 to 14) and not the transport-wide extension's.
+fn usable_abs_id(sdp: &WebRtcOffer) -> Option<u8> {
+    sdp.abs_send_time_id
+        .filter(|id| (1..=14).contains(id) && Some(*id) != sdp.twcc_id)
+}
+
+/// The abs-send-time id a call estimates its downlink on: only with REMB
+/// to report it by.
+fn receive_estimate_id(abs: Option<u8>, remb: bool) -> Option<u8> {
+    abs.filter(|_| remb)
+}
+
+/// The SSRCs of the video streams seen so far (a REMB names those).
+#[cfg(feature = "video")]
+fn seen_ssrcs(media: &[Arc<std::sync::atomic::AtomicU32>]) -> Vec<u32> {
+    media
+        .iter()
+        .map(|m| m.load(Ordering::Relaxed))
+        .filter(|s| *s != 0)
         .collect()
 }
 
@@ -1182,21 +1213,19 @@ struct VideoLine<'a> {
 
 /// What a 1:1 call's SDP says of abs-send-time (its extension id) and
 /// `goog-remb`.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct Bandwidth {
-    abs: Option<u8>,
+    /// The id and the URI as written.
+    abs: Option<(u8, String)>,
     remb: bool,
 }
 
 impl Bandwidth {
     /// The `a=extmap` and `a=rtcp-fb` lines, after the transport-wide ones.
-    fn lines(self) -> String {
+    fn lines(&self) -> String {
         let mut s = String::new();
-        if let Some(id) = self.abs {
-            s.push_str(&format!(
-                "a=extmap:{id} {}\r\n",
-                super::abs_send_time::EXTENSION_URI
-            ));
+        if let Some((id, uri)) = &self.abs {
+            s.push_str(&format!("a=extmap:{id} {uri}\r\n"));
         }
         if self.remb {
             s.push_str("a=rtcp-fb:* goog-remb\r\n");
@@ -1213,6 +1242,7 @@ impl WebRtcOffer {
                 .find_map(|l| l.trim_end().strip_prefix(prefix).map(str::to_string))
         };
         let fingerprint = line("a=fingerprint:")?;
+        let abs = super::abs_send_time::offered_extension(sdp);
         let mut sections = Vec::new();
         let mut current: Option<(String, String)> = None;
         for l in sdp.lines().map(str::trim_end) {
@@ -1261,7 +1291,8 @@ impl WebRtcOffer {
             setup: in_audio("a=setup:").unwrap_or_else(|| "actpass".into()),
             e2ee: sdp.lines().any(|l| l.trim_end() == E2EE_ATTRIBUTE),
             twcc_id: super::twcc::offered_extension_id(sdp),
-            abs_send_time_id: super::abs_send_time::offered_extension_id(sdp),
+            abs_send_time_id: abs.as_ref().map(|(id, _)| *id),
+            abs_send_time_uri: abs.map(|(_, uri)| uri),
             remb: super::abs_send_time::offers_remb(sdp),
         })
     }
@@ -1441,9 +1472,7 @@ impl LocalAudio {
         self.twcc_id = id.unwrap_or(super::twcc::EXTENSION_ID);
         // An answer adds neither of the others: abs-send-time with the
         // offer's id (when the one-byte form holds it), REMB when offered.
-        self.abs_send_time_id = offer
-            .abs_send_time_id
-            .filter(|id| (1..=14).contains(id) && Some(*id) != offer.twcc_id);
+        self.abs_send_time_id = usable_abs_id(offer);
         self.remb = offer.remb;
     }
 
@@ -1456,7 +1485,7 @@ impl LocalAudio {
             self.twcc = answer.twcc_id.is_some();
             // (Teams' answer to our offer: abs-send-time as it takes it,
             // REMB as it lists it.)
-            self.abs_send_time_id = answer.abs_send_time_id;
+            self.abs_send_time_id = usable_abs_id(answer);
             self.remb = answer.remb;
         }
     }
@@ -1477,9 +1506,16 @@ impl LocalAudio {
     fn bandwidth(&self, answering: Option<&WebRtcOffer>) -> Bandwidth {
         let (abs, remb) = (self.abs_id(), self.remb_on());
         match answering {
-            None => Bandwidth { abs, remb },
+            // (Teams desktop's spelling of the URI: it is the one that
+            // takes it.)
+            None => Bandwidth {
+                abs: abs.map(|id| (id, super::abs_send_time::EXTENSION_URI.to_string())),
+                remb,
+            },
             Some(o) => Bandwidth {
-                abs: abs.filter(|id| o.abs_send_time_id == Some(*id)),
+                abs: abs
+                    .filter(|id| o.abs_send_time_id == Some(*id))
+                    .zip(o.abs_send_time_uri.clone()),
                 remb: remb && o.remb,
             },
         }
@@ -2043,7 +2079,7 @@ impl LocalAudio {
                         label: "main-video",
                         ssrc: self.video_ssrc,
                         twcc,
-                        bandwidth,
+                        bandwidth: bandwidth.clone(),
                     },
                 ));
             } else if let Some(sh) = sharing.filter(|v| v.mid == *mid) {
@@ -2059,7 +2095,7 @@ impl LocalAudio {
                         label: "applicationsharing-video",
                         ssrc: self.share_ssrc,
                         twcc,
-                        bandwidth,
+                        bandwidth: bandwidth.clone(),
                     },
                 ));
             } else {
@@ -3567,10 +3603,18 @@ impl WebRtcAudioSession {
         let abs_id = local.abs_send_time_id.filter(|_| !local.meeting);
         let remb_on = local.remb && !local.meeting;
         let bwe = (local.twcc || abs_id.is_some() || remb_on).then(|| {
-            super::send_bwe::shared_with(local.twcc.then_some(local.twcc_id), abs_id, remb_on)
+            let shared =
+                super::send_bwe::shared_with(local.twcc.then_some(local.twcc_id), abs_id, remb_on);
+            // Receiver reports name streams of both sides: the loss cap
+            // goes by the ones we send.
+            shared
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .set_ssrcs(&[local.ssrc, local.video_ssrc, local.share_ssrc]);
+            shared
         });
         // ... and for what we receive: the estimate we report as REMB.
-        let recv_bwe = abs_id.filter(|_| remb_on).map(|id| {
+        let recv_bwe = receive_estimate_id(abs_id, remb_on).map(|id| {
             (
                 Arc::new(std::sync::Mutex::new(super::recv_bwe::RecvBwe::new())),
                 id,
@@ -3968,11 +4012,7 @@ impl WebRtcAudioSession {
                 loop {
                     tick.tick().await;
                     // Only for the video streams seen so far.
-                    let ssrcs: Vec<u32> = media
-                        .iter()
-                        .map(|m| m.load(Ordering::Relaxed))
-                        .filter(|s| *s != 0)
-                        .collect();
+                    let ssrcs = seen_ssrcs(&media);
                     if ssrcs.is_empty() {
                         continue;
                     }
@@ -5977,6 +6017,113 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         assert_eq!((local.abs_id(), local.remb_on()), (None, false));
         let a = local.answer_sdp_with(&o, true);
         assert_eq!((abs_lines(&a), remb_lines(&a)), (0, 0));
+    }
+
+    /// An offer's own spelling of the abs-send-time URI is echoed in the
+    /// answer (Chrome and Teams web write slashes, and ignore the
+    /// backslashes); our own offers keep Teams desktop's.
+    #[test]
+    fn the_answer_echoes_the_abs_send_time_uri_as_offered() {
+        use super::super::abs_send_time as abs;
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+        let standard = "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time";
+        for (id, uri) in [(1u8, abs::EXTENSION_URI), (4, standard)] {
+            let offer = format!(
+                "v=0\r\na=group:BUNDLE 0 1\r\n\
+            m=audio 9 RTP/SAVP 0\r\na=ice-ufrag:u\r\na=ice-pwd:pppppppppppppppppppppp\r\n\
+            a=fingerprint:sha-256 AA:BB\r\na=setup:actpass\r\na=mid:0\r\na=sendrecv\r\n\
+            a=rtpmap:0 PCMU/8000\r\na=extmap:{id} {uri}\r\na=label:main-audio\r\n\
+            m=video 9 RTP/SAVP 108\r\na=mid:1\r\na=sendrecv\r\na=rtpmap:108 H264/90000\r\n\
+            a=fmtp:108 packetization-mode=1;profile-level-id=42e01f\r\n\
+            a=extmap:{id} {uri}\r\na=label:main-video\r\n"
+            );
+            let o = WebRtcOffer::parse(&offer).unwrap();
+            assert_eq!(o.abs_send_time_uri.as_deref(), Some(uri));
+            local.take_offered_twcc(&o);
+            let a = local.answer_sdp_with(&o, true);
+            let lines: Vec<&str> = a.lines().filter(|l| l.contains("abs-send-time")).collect();
+            let want = format!("a=extmap:{id} {uri}");
+            assert_eq!(lines, [want.as_str(), want.as_str()], "{a}");
+        }
+        // Our offers: Teams desktop's spelling.
+        assert!(local.offer_sdp().contains(abs::EXTENSION_URI));
+    }
+
+    /// A call whose offer was answered without abs-send-time or REMB
+    /// doesn't advertise them when it answers a re-offer.
+    #[test]
+    fn the_kept_offer_drops_what_the_answer_did_not_take() {
+        use super::super::abs_send_time as abs;
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let local = rt.block_on(LocalAudio::prepare()).unwrap();
+        let offer = local.offer_sdp_with_video();
+        let count = |sdp: &str| {
+            (
+                sdp.lines().filter(|l| abs::is_extmap_line(l)).count(),
+                sdp.matches("goog-remb").count(),
+                sdp.matches("transport-cc").count(),
+            )
+        };
+        assert_eq!(count(&offer), (3, 3, 3));
+        assert_eq!(offer_to_keep(&offer, true, true, true), offer);
+        assert_eq!(count(&offer_to_keep(&offer, true, false, true)), (0, 3, 3));
+        assert_eq!(count(&offer_to_keep(&offer, true, true, false)), (3, 0, 3));
+        assert_eq!(
+            count(&offer_to_keep(&offer, false, false, false)),
+            (0, 0, 0)
+        );
+        // What stays is untouched, line for line.
+        assert!(offer_to_keep(&offer, true, false, false).contains("a=rtcp-fb:* transport-cc"));
+    }
+
+    /// An answer's abs-send-time id we can't write (15 and up, or the
+    /// transport-wide one's) is not run, as for an offer's.
+    #[test]
+    fn an_unusable_abs_send_time_id_is_not_taken() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+        let answer = |id: u8, twcc: Option<u8>| {
+            let mut sdp = format!(
+                "v=0\r\na=group:BUNDLE 0\r\n\
+            m=audio 9 RTP/SAVP 0\r\na=ice-ufrag:u\r\na=ice-pwd:pppppppppppppppppppppp\r\n\
+            a=fingerprint:sha-256 AA:BB\r\na=setup:active\r\na=mid:0\r\na=sendrecv\r\n\
+            a=rtpmap:0 PCMU/8000\r\na=extmap:{id} http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\n"
+            );
+            if let Some(t) = twcc {
+                sdp.push_str(&format!(
+                    "a=extmap:{t} {}\r\na=rtcp-fb:* transport-cc\r\n",
+                    super::super::twcc::EXTENSION_URI
+                ));
+            }
+            WebRtcOffer::parse(&sdp).unwrap()
+        };
+        for (id, twcc) in [(15, Some(3)), (3, Some(3)), (200, None)] {
+            local.take_answered_twcc(&answer(id, twcc));
+            assert_eq!(local.abs_id(), None, "id {id}");
+        }
+        local.take_answered_twcc(&answer(1, Some(3)));
+        assert_eq!(local.abs_id(), Some(1));
+    }
+
+    #[test]
+    fn the_receive_estimate_needs_abs_send_time_and_remb() {
+        assert_eq!(receive_estimate_id(Some(1), true), Some(1));
+        assert_eq!(receive_estimate_id(Some(1), false), None);
+        assert_eq!(receive_estimate_id(None, true), None);
+    }
+
+    #[cfg(feature = "video")]
+    #[test]
+    fn a_remb_names_the_video_streams_seen() {
+        let a = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let b = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let media = [a.clone(), b.clone()];
+        assert!(seen_ssrcs(&media).is_empty());
+        b.store(7, Ordering::Relaxed);
+        assert_eq!(seen_ssrcs(&media), vec![7]);
+        a.store(5, Ordering::Relaxed);
+        assert_eq!(seen_ssrcs(&media), vec![5, 7]);
     }
 
     #[test]
