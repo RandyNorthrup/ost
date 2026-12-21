@@ -29,7 +29,8 @@ QtObject {
     // dropdown's change saves all eight values with it; the fallback's
     // checkbox sets Tentative and Follow; a Follow that differs from
     // Tentative under the fallback is saved as Tentative's, once, and never
-    // without the fallback flag. Last, your
+    // without the fallback flag; the checkbox rows stay the same while
+    // values change. Last, your
     // own card ("MCC own <layout> <controls>", mcc-own.png: the live check's
     // read). "MCC-DONE <failures>" and quit.
     Timer {
@@ -40,6 +41,7 @@ QtObject {
         property int step: 0
         property int fails: 0
         property var saved: []
+        property var row0: null
         readonly property string two1: "Meeting chat notifications for meetings I've accepted"
         readonly property string two2: "Meeting chat notifications for meetings marked as tentative or no response"
         // [case, flags, the controls' labels in order ("d:" a dropdown, "c:" a checkbox)]
@@ -115,13 +117,20 @@ QtObject {
                 s.mcFlagsForTest = cases[0][1]
             } else if (step === 2 * n + 8) {
                 check("no-sync-without-fallback", saved.length === 0, JSON.stringify(saved))
+                // The checkbox rows stay the same objects while values change
+                // (a toggled one keeps its focus: Codex on #839).
+                s.mcFlagsForTest = cases[4][1]
+                row0 = s.meetingChatRowForTest(0)
+                s.mcValuesForTest = { meetingChatNotificationRSVPv2Accepted: false }
+            } else if (step === 2 * n + 9) {
+                check("rows-kept", row0 !== null && s.meetingChatRowForTest(0) === row0 && JSON.stringify(labels(s.meetingChatControlsForTest())) === JSON.stringify(cases[4][2]) && s.meetingChatControlsForTest()[0].checked === false, described(s.meetingChatControlsForTest()))
                 // Your own card, as it shows for your flags and settings.
                 s.mcValuesForTest = null
                 s.mcFlagsForTest = null
                 s.meetingChatSaveForTest.disconnect(addSave)
                 s.mcSavesToTest = false
                 s.meetingChatScrollForTest()
-            } else if (step === 2 * n + 9) {
+            } else if (step === 2 * n + 10) {
                 const card = s.meetingChatCardForTest()
                 console.warn("MCC own " + card.layout + " " + described(s.meetingChatControlsForTest()) + " flags " + backend.rsvpSettingsJson())
                 shot("own")
