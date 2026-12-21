@@ -194,7 +194,9 @@ impl cxx_qt::Constructor<()> for qobject::SettingsBackend {
         // Your meeting-chat notification settings go to the chat list's
         // mute as they load or change (TASK-0924).
         self.as_mut()
-            .on_settings_json_changed(|s| hand_over_meeting_chat_settings(&s.settings_json().to_string()))
+            .on_settings_json_changed(|s| {
+                hand_over_meeting_chat_settings(&s.settings_json().to_string())
+            })
             .release();
         SETTINGS_BACKEND.register(self);
     }

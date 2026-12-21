@@ -558,7 +558,10 @@ impl MeetingChatSettings {
             Some(_) => Some(true),
         };
         let for_accepted = v1("meetingChatNotificationForAcceptedMeetings", d.for_accepted);
-        let for_tentative = v1("meetingChatNotificationForTentativeMeetings", d.for_tentative);
+        let for_tentative = v1(
+            "meetingChatNotificationForTentativeMeetings",
+            d.for_tentative,
+        );
         let from_tentative = match for_tentative {
             MEETINGS_USER_IS_INVITED_TO => Some(true),
             MEETINGS_MANUALLY_UNMUTED => Some(false),
@@ -614,7 +617,9 @@ thread_local! {
 /// handed over).
 pub fn meeting_chat_settings() -> MeetingChatSettings {
     #[cfg(not(test))]
-    let s = *MEETING_CHAT_SETTINGS.read().unwrap_or_else(|e| e.into_inner());
+    let s = *MEETING_CHAT_SETTINGS
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
     #[cfg(test)]
     let s = MEETING_CHAT_SETTINGS.get();
     s.unwrap_or_default()
@@ -3213,12 +3218,24 @@ mod group_chat_tests {
         };
         for (key, default) in [
             ("meetingChatNotification", MEETINGS_USER_PARTICIPATES_IN),
-            ("meetingChatNotificationForAcceptedMeetings", MEETINGS_USER_IS_INVITED_TO),
-            ("meetingChatNotificationForTentativeMeetings", MEETINGS_USER_PARTICIPATES_IN),
+            (
+                "meetingChatNotificationForAcceptedMeetings",
+                MEETINGS_USER_IS_INVITED_TO,
+            ),
+            (
+                "meetingChatNotificationForTentativeMeetings",
+                MEETINGS_USER_PARTICIPATES_IN,
+            ),
         ] {
             for (value, want) in [
-                (json!(MEETINGS_USER_IS_INVITED_TO), MEETINGS_USER_IS_INVITED_TO),
-                (json!(MEETINGS_USER_PARTICIPATES_IN), MEETINGS_USER_PARTICIPATES_IN),
+                (
+                    json!(MEETINGS_USER_IS_INVITED_TO),
+                    MEETINGS_USER_IS_INVITED_TO,
+                ),
+                (
+                    json!(MEETINGS_USER_PARTICIPATES_IN),
+                    MEETINGS_USER_PARTICIPATES_IN,
+                ),
                 (json!(MEETINGS_MANUALLY_UNMUTED), MEETINGS_MANUALLY_UNMUTED),
                 (json!("all"), MEETINGS_USER_IS_INVITED_TO),
                 (json!("participated"), MEETINGS_USER_PARTICIPATES_IN),
@@ -3257,7 +3274,8 @@ mod group_chat_tests {
         // Not saved: Accepted from the accepted meetings' value (Unmute or
         // not), Tentative and NoResponse from the tentative meetings' when
         // it's Unmute or Mute.
-        let accepted = |v: &str| read(json!({"meetingChatNotificationForAcceptedMeetings": v})).accepted;
+        let accepted =
+            |v: &str| read(json!({"meetingChatNotificationForAcceptedMeetings": v})).accepted;
         assert!(accepted(MEETINGS_USER_IS_INVITED_TO));
         assert!(accepted("all"));
         assert!(!accepted(MEETINGS_USER_PARTICIPATES_IN));
@@ -3277,7 +3295,10 @@ mod group_chat_tests {
             "meetingChatNotificationForTentativeMeetings": MEETINGS_USER_IS_INVITED_TO,
             "meetingChatNotificationRSVPv2NoResponse": false,
         }));
-        assert_eq!((s.accepted, s.tentative, s.no_response), (true, true, false));
+        assert_eq!(
+            (s.accepted, s.tentative, s.no_response),
+            (true, true, false)
+        );
         // Follow and Declined never follow the v1 values.
         let s = read(json!({
             "meetingChatNotificationForAcceptedMeetings": MEETINGS_MANUALLY_UNMUTED,
@@ -3289,23 +3310,43 @@ mod group_chat_tests {
     #[test]
     fn the_meeting_chat_mute_follows_your_settings() {
         use serde_json::json;
-        let rsvps = [None, Some("None"), Some("Accepted"), Some("Tentative"), Some("Follow"), Some("Declined")];
+        let rsvps = [
+            None,
+            Some("None"),
+            Some("Accepted"),
+            Some("Tentative"),
+            Some("Follow"),
+            Some("Declined"),
+        ];
         let muted = || rsvps.map(|r| meeting_chat_muted_by_default(false, r));
         // Teams' defaults until yours are handed over.
         assert_eq!(muted(), [true, true, false, false, false, true]);
         // Each switch off (on for NoResponse and Declined): only its RSVP's
         // mute changes; a declined meeting's chat stays muted (v2 mode).
         for (key, expect) in [
-            ("meetingChatNotificationRSVPv2Accepted", [true, true, true, false, false, true]),
-            ("meetingChatNotificationRSVPv2Tentative", [true, true, false, true, false, true]),
-            ("meetingChatNotificationRSVPv2Follow", [true, true, false, false, true, true]),
+            (
+                "meetingChatNotificationRSVPv2Accepted",
+                [true, true, true, false, false, true],
+            ),
+            (
+                "meetingChatNotificationRSVPv2Tentative",
+                [true, true, false, true, false, true],
+            ),
+            (
+                "meetingChatNotificationRSVPv2Follow",
+                [true, true, false, false, true, true],
+            ),
         ] {
             assert!(set_meeting_chat_settings(&json!({ key: false })), "{key}");
             assert_eq!(muted(), expect, "{key} off");
         }
-        assert!(set_meeting_chat_settings(&json!({"meetingChatNotificationRSVPv2NoResponse": true})));
+        assert!(set_meeting_chat_settings(
+            &json!({"meetingChatNotificationRSVPv2NoResponse": true})
+        ));
         assert_eq!(muted(), [false, false, false, false, false, true]);
-        assert!(set_meeting_chat_settings(&json!({"meetingChatNotificationRSVPv2Declined": true})));
+        assert!(set_meeting_chat_settings(
+            &json!({"meetingChatNotificationRSVPv2Declined": true})
+        ));
         assert_eq!(muted(), [true, true, false, false, false, true]);
         // Through the v1 values when no switch is saved.
         assert!(set_meeting_chat_settings(&json!({
@@ -3313,13 +3354,27 @@ mod group_chat_tests {
             "meetingChatNotificationForTentativeMeetings": MEETINGS_USER_IS_INVITED_TO,
         })));
         assert_eq!(muted(), [false, false, true, false, false, true]);
-        assert_eq!(meeting_chat_setting("meetingChatNotificationForAcceptedMeetings"), MEETINGS_MANUALLY_UNMUTED);
-        assert_eq!(meeting_chat_setting("meetingChatNotificationForTentativeMeetings"), MEETINGS_USER_IS_INVITED_TO);
-        assert_eq!(meeting_chat_setting("meetingChatNotification"), MEETINGS_USER_PARTICIPATES_IN);
+        assert_eq!(
+            meeting_chat_setting("meetingChatNotificationForAcceptedMeetings"),
+            MEETINGS_MANUALLY_UNMUTED
+        );
+        assert_eq!(
+            meeting_chat_setting("meetingChatNotificationForTentativeMeetings"),
+            MEETINGS_USER_IS_INVITED_TO
+        );
+        assert_eq!(
+            meeting_chat_setting("meetingChatNotification"),
+            MEETINGS_USER_PARTICIPATES_IN
+        );
         assert_eq!(meeting_chat_setting("mruChatHeaderCallOption"), "");
         // A meeting chat you made, or one whose alerts say, isn't by them.
         assert!(!meeting_chat_muted_by_default(true, Some("Accepted")));
-        assert!(!chat_muted(alerts_muted(Some("true")), true, false, Some("Accepted")));
+        assert!(!chat_muted(
+            alerts_muted(Some("true")),
+            true,
+            false,
+            Some("Accepted")
+        ));
         assert!(chat_muted(None, true, false, Some("Accepted")));
         // The same again: no change; none (null): the defaults again.
         assert!(!set_meeting_chat_settings(&json!({
@@ -3328,7 +3383,9 @@ mod group_chat_tests {
         })));
         assert!(set_meeting_chat_settings(&json!(null)));
         assert_eq!(muted(), [true, true, false, false, false, true]);
-        assert!(!set_meeting_chat_settings(&json!({"meetingChatNotificationRSVPv2Accepted": true})));
+        assert!(!set_meeting_chat_settings(
+            &json!({"meetingChatNotificationRSVPv2Accepted": true})
+        ));
     }
 
     #[test]

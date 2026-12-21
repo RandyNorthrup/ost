@@ -2038,7 +2038,10 @@ fn meeting_chats_muted_by_your_settings_follow_them() {
     // The same settings again: nothing changes.
     assert!(!remute_by_settings(&mut rows, rule));
     // Back to Teams' defaults (api's rule, nothing handed over here).
-    assert!(remute_by_settings(&mut rows, api::meeting_chat_muted_by_default));
+    assert!(remute_by_settings(
+        &mut rows,
+        api::meeting_chat_muted_by_default
+    ));
     let muted: Vec<bool> = rows.iter().map(|c| c["muted"].as_bool().unwrap()).collect();
     assert_eq!(muted, [false, true, false, false, false]);
 }

@@ -145,14 +145,15 @@ pub use teams::ChannelInfo;
 
 // Re-export data-returning functions for TUI integration
 pub use chat::{
-    CallParticipant, CallRecord, CallVoicemail, LiveCall, Member, ThreadMeeting, call_history,
-    call_history_service, call_time_ms, chat_meeting, chat_members, chat_names_left,
-    create_group_chat, ensure_one_on_one_chat, ensure_unique_chat, forget_kept_names,
-    known_member_ids, list_chats_data, listed_chats, meeting_chat_muted_by_default,
-    notes_name, on_thread_picture_changed, set_meeting_chat_settings,
-    read_messages_data, remove_call, report_call, row_preview, send_html_with_client,
-    send_message_with_client, send_typing, start_external_chat, strip_html, thread_live_call,
-    thread_meeting, thread_member_ids, thread_picture, user_display_name,
+    CallParticipant, CallRecord, CallVoicemail, LiveCall, MeetingChatSettings, Member,
+    ThreadMeeting, call_history, call_history_service, call_time_ms, chat_meeting, chat_members,
+    chat_names_left, create_group_chat, ensure_one_on_one_chat, ensure_unique_chat,
+    forget_kept_names, known_member_ids, list_chats_data, listed_chats,
+    meeting_chat_muted_by_default, meeting_chat_setting, meeting_chat_settings, notes_name,
+    on_thread_picture_changed, read_messages_data, remove_call, report_call, row_preview,
+    send_html_with_client, send_message_with_client, send_typing, set_meeting_chat_settings,
+    start_external_chat, strip_html, thread_live_call, thread_meeting, thread_member_ids,
+    thread_picture, user_display_name,
 };
 pub use me::whoami_data;
 pub use presence::get_presence_data;

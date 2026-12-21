@@ -1302,8 +1302,10 @@ pub(crate) fn chats_json() -> QString {
 /// meeting chats muted by them follow, with no list read.
 pub(crate) fn meeting_chat_settings_changed() {
     CHAT.queue(|mut o| {
-        let changed =
-            remute_by_settings(&mut o.as_mut().rust_mut().chats, api::meeting_chat_muted_by_default);
+        let changed = remute_by_settings(
+            &mut o.as_mut().rust_mut().chats,
+            api::meeting_chat_muted_by_default,
+        );
         if changed {
             o.as_mut().publish_chats();
         }
