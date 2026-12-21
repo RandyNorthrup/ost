@@ -202,7 +202,16 @@ class Refusals(unittest.TestCase):
             "    color: theme.surface\n"
             "    QtObject {\n        readonly property var theme: x\n        property int r: theme.radius\n    }\n"
         )
-        self.check(bad, "its object reads a `theme.`")
+        self.check(bad, "its object reads `theme`")
+        # its own theme passed on as a value would become the window's too (`return root.th`)
+        passed = qml(
+            "    color: theme.surface\n"
+            "    QtObject {\n        readonly property string theme: \"dark\"\n"
+            "        function currentTheme() { return theme }\n    }\n"
+        )
+        self.check(passed, "its object reads `theme`")
+        declared = qml("    color: theme.surface\n    QtObject {\n        property string theme\n    }\n")
+        self.assertIn("color: root.th.surface", T.transform(declared))
 
     def test_a_property_named_theme(self):
         self.check(qml("    required property var theme\n    color: theme.surface\n"), "property named theme")
