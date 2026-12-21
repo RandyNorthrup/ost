@@ -122,6 +122,34 @@ fn calling_id_from(env: Option<String>, path: Option<std::path::PathBuf>) -> Str
     id
 }
 
+/// The profile files that keep this account's Trouter endpoint: the
+/// calling and chat endpoint ids and the chat socket's saved `v4/c`
+/// connection parameters ([`super::v4c::CACHE_FILE`]).
+pub const KEPT_ENDPOINT_FILES: [&str; 3] = [
+    "calling-endpoint-id",
+    "chat-endpoint-id",
+    super::v4c::CACHE_FILE,
+];
+
+/// Signing out: this account's kept Trouter endpoint leaves the profile
+/// (TASK-0823), so a later sign-in here starts with none of it.
+pub fn forget_kept_endpoint() {
+    super::v4c::forget();
+    if let Some(dir) = calling_id_path()
+        .as_deref()
+        .and_then(std::path::Path::parent)
+    {
+        forget_kept_endpoint_in(dir);
+    }
+}
+
+/// [`forget_kept_endpoint`]'s files in the profile folder `dir`.
+pub fn forget_kept_endpoint_in(dir: &std::path::Path) {
+    for name in KEPT_ENDPOINT_FILES {
+        super::v4c::remove(&dir.join(name));
+    }
+}
+
 /// This process's messaging Trouter endpoint id (`epid`): the chat socket
 /// negotiates with it and its CDL registration is named by it. Kept across
 /// runs (the profile's `chat-endpoint-id`), as Teams keeps its endpoint id
