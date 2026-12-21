@@ -45,7 +45,7 @@ export const RICH_TEXT_ALLOW = [
   // AudioSettingsPane.qml
   { file: "AudioSettingsPane.qml", id: "91480bea6e", why: "the info text is OST's own translation with a fixed link" }, // "<style>a { color: " + root.th.brandLink + "; text-decoration: none; }</
   // AvailabilityBox.qml
-  { file: "AvailabilityBox.qml", id: "7b90cdec40", why: "noteHtml from Rust presence::sanitize_note_html; the plain note is escaped" }, // box.noteHtml || theme.esc(box.note)
+  { file: "AvailabilityBox.qml", id: "28573f190b", why: "noteHtml from Rust presence::sanitize_note_html; the plain note is escaped" }, // box.noteHtml || box.th.esc(box.note)
   // BreakoutCsvDialog.qml
   { file: "BreakoutCsvDialog.qml", id: "78cf9e1069", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Your CSV should include one column for breakout room names and o
   // CalendarView.qml
@@ -164,7 +164,7 @@ export const RICH_TEXT_ALLOW = [
   // MentionsView.qml
   { file: "MentionsView.qml", id: "becd5be9d1", why: "every outside string in it is escaped in QML first" }, // (row.dm ? "" : "<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span
   // MessageText.qml
-  { file: "MessageText.qml", id: "be630c5cc7", why: "message HTML from the engine's sanitizer; a message with no HTML shows its text escaped" }, // !message ? "" : message.deleted ? qsTr("This message has been deleted.
+  { file: "MessageText.qml", id: "bcf3a88d5d", why: "message HTML from the engine's sanitizer; a message with no HTML shows its text escaped" }, // !message ? "" : message.deleted ? qsTr("This message has been deleted.
   // NewChat.qml
   { file: "NewChat.qml", id: "f2bbcfe1ce", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.marked(person.modelData.name)
   { file: "NewChat.qml", id: "8c29470363", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.marked(person.second)

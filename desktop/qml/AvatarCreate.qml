@@ -13,6 +13,8 @@ import QtQuick
 // "Customize Avatar" tab), or the app in the Store when it isn't added.
 Item {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property bool sidePanel: false
     signal create()
     implicitHeight: sidePanel ? 60 + picture.height + 30 + 16 + 30 + 32 : 179
@@ -39,17 +41,17 @@ Item {
         horizontalAlignment: root.sidePanel ? Text.AlignHCenter : Text.AlignLeft
         wrapMode: Text.Wrap
         text: qsTr("Create your avatar in just a few steps.")
-        font.family: theme.font; font.pixelSize: 14
-        color: theme.pick("#252423", "#FFFFFF", "#FFFFFF")
+        font.family: root.th.font; font.pixelSize: 14
+        color: root.th.pick("#252423", "#FFFFFF", "#FFFFFF")
     }
     Rectangle {
         id: button
         x: root.sidePanel ? (root.width - width) / 2 : root.width - 20 - width
         y: root.sidePanel ? line.y + line.height + 30 : 124.6
         width: label.implicitWidth + 40; height: 31.3; radius: 4
-        color: buttonHover.hovered ? theme.rowHover : theme.input
-        border.color: theme.stroke
-        Text { id: label; anchors.centerIn: parent; text: qsTr("Create your avatar"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(button, theme.text) }
+        color: buttonHover.hovered ? root.th.rowHover : root.th.input
+        border.color: root.th.stroke
+        Text { id: label; anchors.centerIn: parent; text: qsTr("Create your avatar"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(button, root.th.text) }
         HoverHandler { id: buttonHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.create() }
         Accessible.role: Accessible.Button
