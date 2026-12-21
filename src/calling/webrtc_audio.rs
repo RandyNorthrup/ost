@@ -2531,6 +2531,9 @@ impl WebRtcAudioSession {
         let sdp = self.take_offered_share_line(offer, sdp);
         // Only the RTX the re-offer still has (TASK-0921).
         let sdp = reconcile_rtx(&sdp, offer);
+        // Both as on the wire, as refresh_rtx finds lines.
+        #[cfg(feature = "video")]
+        self.refresh_rtx(&sdp, offer);
         // Our mids for what the processor's re-offer says of our lines.
         let mapped = self
             .mid_map
@@ -2540,8 +2543,6 @@ impl WebRtcAudioSession {
             .map(|m| m.to_ours(offer));
         let offer = mapped.as_deref().unwrap_or(offer);
         *self.current_sdp.lock().unwrap_or_else(|e| e.into_inner()) = sdp.clone();
-        #[cfg(feature = "video")]
-        self.refresh_rtx(&sdp, offer);
         self.held_by_peer
             .store(offer_holds(offer), Ordering::Relaxed);
         // They stopped presenting: take their last shared frame down.
@@ -3206,9 +3207,11 @@ impl WebRtcAudioSession {
     }
 
     /// What RTX each line we send on has after an offer/answer exchange
-    /// (`ours` and `theirs`, one the offer and the other the answer): the
-    /// RTX payload type both give the line's payload type, or none
-    /// (TASK-0921). A line either leaves out keeps what it had.
+    /// (`ours` and `theirs`, one the offer and the other the answer, as
+    /// sent and received): the RTX payload type both give the line's
+    /// payload type, or none (TASK-0921). A line either leaves out keeps
+    /// what it had. Lines are found by their mids on the wire, a meeting
+    /// processor's own once it has moved the call ([`MidMap`]).
     #[cfg(feature = "video")]
     fn refresh_rtx(&self, ours: &str, theirs: &str) {
         let camera = self.video_mid.clone().zip(self.video_out.as_ref());
@@ -3216,8 +3219,11 @@ impl WebRtcAudioSession {
             .share_mid()
             .zip(self.share_out.as_ref().map(|(v, _)| v));
         for (mid, v) in camera.into_iter().chain(share) {
-            let (Some(a), Some(b)) = (section_with_mid(ours, &mid), section_with_mid(theirs, &mid))
-            else {
+            let wire = self.wire_mid(&mid);
+            let (Some(a), Some(b)) = (
+                section_with_mid(ours, &wire),
+                section_with_mid(theirs, &wire),
+            ) else {
                 continue;
             };
             let pt = v.pt.load(Ordering::Relaxed);

@@ -359,3 +359,33 @@ fn reconciling_a_huge_re_offer_is_one_pass() {
     let last = section_with_mid(&got, "7999").unwrap();
     assert!(!last.contains("rtx/90000"), "{last}");
 }
+
+/// A meeting processor that moved the call numbers our lines its own way
+/// ([`MidMap`]): our answers and its re-offers carry its mids, and a line's
+/// RTX is found under its mid for the line. Ours for the camera is its
+/// audio line's on the wire, which has no RTX.
+#[tokio::test]
+async fn a_processors_re_offer_keeps_the_rtx_of_the_line_it_names_its_own_way() {
+    let (a, b) = answered_call(41).await;
+    let camera = |s: &WebRtcAudioSession| {
+        let v = s.video_out.as_ref().unwrap();
+        v.resend.payload_type(v.pt.load(Ordering::Relaxed))
+    };
+    assert_eq!(camera(&b), Some(PT_RTX_OFFER));
+    // Audio 1, camera 2 on the wire, as a processor numbers them.
+    let map = MidMap {
+        pairs: vec![
+            ("1".into(), "0".into()),
+            ("2".into(), VIDEO_MID.into()),
+            ("3".into(), "3".into()),
+        ],
+    };
+    let ours = b.local_sdp.lock().unwrap().0.clone();
+    b.set_local_sdp(&map.to_wire(&ours));
+    b.set_mid_map(map.clone());
+    let reoffer = map.to_wire(&a.reoffer(Reoffer::Camera(true)).unwrap());
+    let answer = b.answer_reoffer(&reoffer).unwrap();
+    let line = section_with_mid(&answer, "2").unwrap();
+    assert!(lines(line).contains(&"a=fmtp:99 apt=107"), "{line}");
+    assert_eq!(camera(&b), Some(PT_RTX_OFFER));
+}
