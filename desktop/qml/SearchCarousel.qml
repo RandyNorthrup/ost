@@ -9,7 +9,8 @@ import "search_layout.mjs" as SearchLayout
 // All's People, Group chats and Channels on the search results page (Teams
 // 26334, TASK-0671; search_layout.mjs), a row of SearchView's list:
 // - the heading (14/700), with Previous and Next at its right end when the
-//   cards don't all fit (16 px chevrons, brand, disabled at either end;
+//   cards don't all fit (16 px chevrons, brand (white in High contrast),
+//   disabled at either end (#BDBDBD / #5C5C5C / #3FF23F);
 //   their centres 36.5 and 12 in from the column's right);
 // - the cards 35 under the heading, 80 tall: People 246 wide and 10 apart
 //   (the 48 px picture with presence at 16, the name at 72, 14 with the terms
@@ -59,7 +60,7 @@ Item {
             Keys.onReturnPressed: go()
             Keys.onEnterPressed: go()
             Keys.onSpacePressed: go()
-            FluentIcon { anchors.centerIn: parent; size: 16; name: chev.modelData.icon; color: chev.can ? cr.th.brand : cr.th.disabled }
+            FluentIcon { anchors.centerIn: parent; size: 16; name: chev.modelData.icon; color: !chev.can ? cr.th.disabled : cr.th.highContrast ? "#FFFFFF" : cr.th.brand }
             KeyRing { visible: chev.activeFocus; radius: 6; ringColor: cr.ring }
             HoverHandler { id: chh; enabled: chev.can; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: chev.can; onTapped: chev.go() }
