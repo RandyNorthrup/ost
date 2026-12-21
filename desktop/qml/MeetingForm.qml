@@ -1908,15 +1908,16 @@ Item {
             }
             // The place, 17 under the time and folded away by Hide meeting
             // info: the 20 px pin 40 in (cal41: 14 x 16), its name 14/500
-            // #616161 / #ADADAD / white 73 in.
+            // #616161 / #ADADAD / white 73 in. (The page's places: the
+            // location and any booked room it doesn't name, placesOf().)
             Item {
                 id: placeRow
-                visible: !!root.event.location && root.meetingInfoShown
+                visible: !!root.location && root.meetingInfoShown
                 width: parent.width; height: visible ? 41 : 0
                 FluentIcon { x: 40; y: 20; name: "location-20"; size: 20; color: root.th.textSecondary }
                 Text {
                     x: 73; y: 20; height: 20; width: Math.min(647.5, parent.width - 32 - 16) - 41; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
-                    textFormat: Text.PlainText; text: root.event.location || ""
+                    textFormat: Text.PlainText; text: root.location
                     font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Medium; color: root.th.textSecondary
                 }
             }
@@ -1927,7 +1928,7 @@ Item {
             // the edge (High contrast: 22 in, 18 to the edge).
             Item {
                 id: toggleRow
-                visible: !!root.event.location
+                visible: !!root.location
                 width: parent.width; height: visible ? 54 : 0
                 Rectangle {
                     id: infoToggle
