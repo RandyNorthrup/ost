@@ -155,17 +155,36 @@ pub fn generation() -> u64 {
     *GENERATION.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Keep `timeline` as `key`'s last one (off the GUI thread: it writes),
-/// unless the timelines were cleared since `generation`. An empty one
+/// The next snapshot's number: taken where a timeline is read for keeping
+/// (under the lock it changes under), so writes that run out of order on
+/// the blocking pool keep the newest (Codex on #824: an older snapshot
+/// written last took the newer file's syncState, which would hide from the
+/// next delta what it missed).
+pub fn snapshot() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Each kept file's newest snapshot written (by folder and key).
+fn written() -> &'static std::sync::Mutex<std::collections::HashMap<String, u64>> {
+    static MAP: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, u64>>> =
+        std::sync::OnceLock::new();
+    MAP.get_or_init(Default::default)
+}
+
+/// Keep `timeline` (snapshot number `snapshot`) as `key`'s last one (off
+/// the GUI thread: it writes), unless the timelines were cleared since
+/// `generation` or a newer snapshot of it was written already. An empty one
 /// (history removed, its last message deleted) forgets the kept one.
-pub fn save(generation: u64, key: &str, owner: &str, timeline: &[MessageView]) {
-    save_open(generation, key, owner, timeline, None);
+pub fn save(generation: u64, snapshot: u64, key: &str, owner: &str, timeline: &[MessageView]) {
+    save_open(generation, snapshot, key, owner, timeline, None);
 }
 
 /// [`save`], with what an open of it needs besides the messages (`open`;
 /// None keeps what the file had).
 pub fn save_open(
     generation: u64,
+    snapshot: u64,
     key: &str,
     owner: &str,
     timeline: &[MessageView],
@@ -175,12 +194,13 @@ pub fn save_open(
         return;
     }
     let Some(dir) = dir() else { return };
-    save_at(&dir, generation, key, owner, timeline, open);
+    save_at(&dir, generation, snapshot, key, owner, timeline, open);
 }
 
 fn save_at(
     dir: &Path,
     generation: u64,
+    snapshot: u64,
     key: &str,
     owner: &str,
     timeline: &[MessageView],
@@ -189,6 +209,14 @@ fn save_at(
     let g = GENERATION.lock().unwrap_or_else(|e| e.into_inner());
     if *g != generation {
         return;
+    }
+    {
+        let mut w = written().lock().unwrap_or_else(|e| e.into_inner());
+        let last = w.entry(format!("{}|{key}", dir.display())).or_default();
+        if *last > snapshot {
+            return;
+        }
+        *last = snapshot;
     }
     save_in(dir, key, owner, timeline, open);
 }
@@ -337,10 +365,34 @@ mod tests {
         let before = generation();
         // (A clear: the generation moves on.)
         *GENERATION.lock().unwrap() += 1;
-        save_at(&d, before, "k", "me", &[msg("1")], None);
+        save_at(&d, before, snapshot(), "k", "me", &[msg("1")], None);
         assert!(load_in(&d, "k", "me").is_none());
-        save_at(&d, generation(), "k", "me", &[msg("1")], None);
+        save_at(&d, generation(), snapshot(), "k", "me", &[msg("1")], None);
         assert!(load_in(&d, "k", "me").is_some());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// TASK-0917 (Codex on #824): writes run on the blocking pool in any
+    /// order; an older snapshot landing after a newer one is dropped, so it
+    /// can't take the newer file's syncState.
+    #[test]
+    fn an_older_snapshot_written_late_is_dropped() {
+        let d = tmp();
+        let (older, newer) = (snapshot(), snapshot());
+        let open = serde_json::json!({ "sync": "s2" });
+        save_at(
+            &d,
+            generation(),
+            newer,
+            "k",
+            "me",
+            &[msg("1"), msg("2")],
+            Some(open),
+        );
+        save_at(&d, generation(), older, "k", "me", &[msg("1")], None);
+        let (t, o) = load_in(&d, "k", "me").unwrap();
+        assert_eq!(t.len(), 2);
+        assert_eq!(o.unwrap()["sync"], "s2");
         std::fs::remove_dir_all(&d).unwrap();
     }
 

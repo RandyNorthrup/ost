@@ -1424,10 +1424,28 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
         .unwrap();
     assert_eq!(pages(), 5);
     note_pushes_lost();
-    load_messages(chat.into(), false, false, row(newest))
+    load_messages(chat.into(), false, false, row(newest.clone()))
         .await
         .unwrap();
     assert_eq!(pages(), 6);
+    // A write of ours to the chat (a delete here; an edit the same): its
+    // reload reads in full, not the copy from before it (Codex on #824).
+    load_messages(chat.into(), false, false, row(newest.clone()))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 6);
+    server.json("DELETE", &format!("{conv}/messages/"), 200, json!({}));
+    api::messages::delete_message(&_client, chat, "1797800000100")
+        .await
+        .unwrap();
+    load_messages(chat.into(), false, false, row(newest.clone()))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 7);
+    load_messages(chat.into(), false, false, row(newest))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 7);
 
     *crate::timeline_cache::TEST_DIR.lock().unwrap() = None;
     let _ = std::fs::remove_dir_all(&dir);
@@ -1566,6 +1584,7 @@ async fn a_first_open_after_a_start_reads_what_changed_since_the_kept_copy() {
         f(&mut open);
         crate::timeline_cache::save_open(
             crate::timeline_cache::generation(),
+            crate::timeline_cache::snapshot(),
             chat,
             &owner,
             &timeline,

@@ -2274,6 +2274,60 @@ pub struct TimelinePage {
     /// show too (someone else's deleted message): the chat list's row may
     /// still name it (TASK-0917).
     pub newest: Option<u64>,
+    /// The oldest message id the service gave, shown or not: where the
+    /// history read reaches (TASK-0917).
+    pub oldest: Option<u64>,
+}
+
+/// Each conversation's writes from this run that change what its timeline
+/// or thread shows (a message sent, edited, deleted or reacted to; its
+/// thread's properties or members), counted as each goes and as its answer
+/// comes: a copy kept before one isn't current after it (TASK-0917, Codex
+/// on #824: an edit's reload kept showing the old text until its push).
+/// Your read position and other conversation properties don't count.
+fn writes() -> &'static std::sync::Mutex<std::collections::HashMap<String, u64>> {
+    static MAP: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, u64>>> =
+        std::sync::OnceLock::new();
+    MAP.get_or_init(Default::default)
+}
+
+/// How many writes to `chat` ([`writes`]) this run has seen.
+pub fn writes_to(chat: &str) -> u64 {
+    writes()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(chat)
+        .copied()
+        .unwrap_or_default()
+}
+
+/// The client's write hook: `url` (not a read) is on its way or answered.
+pub(crate) fn wrote(_client: &TeamsClient, method: &reqwest::Method, url: &str) {
+    if method == reqwest::Method::GET {
+        return;
+    }
+    let path = url.split('?').next().unwrap_or_default();
+    let id_after = |marker: &str| {
+        path.split(marker)
+            .nth(1)
+            .map(|rest| crate::text::percent_decode(rest.split('/').next().unwrap_or_default()))
+    };
+    let chat = if path.contains("/conversations/") && path.contains("/messages") {
+        id_after("/conversations/")
+    } else if path.contains("/threads/")
+        && (path.contains("/properties") || path.contains("/members"))
+    {
+        id_after("/threads/")
+    } else {
+        None
+    };
+    if let Some(chat) = chat.filter(|c| !c.is_empty()) {
+        *writes()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(chat)
+            .or_default() += 1;
+    }
 }
 
 /// An older-page link meaning "the newest page again, then its own link":
@@ -2281,14 +2335,18 @@ pub struct TimelinePage {
 /// link its read gave (TASK-0917, Codex on #824).
 pub const NEWEST_PAGE_AGAIN: &str = "@newest-page-again";
 
-/// The newest numeric message id in a messages reply, shown or not.
-fn newest_raw_id(v: &serde_json::Value) -> Option<u64> {
+/// The numeric message ids in a messages reply, shown or not.
+fn raw_ids(v: &serde_json::Value) -> impl Iterator<Item = u64> + '_ {
     v.get("messages")
         .and_then(|m| m.as_array())
         .into_iter()
         .flatten()
         .filter_map(|m| m.get("id").and_then(|i| i.as_str())?.parse::<u64>().ok())
-        .max()
+}
+
+/// The newest numeric message id in a messages reply, shown or not.
+fn newest_raw_id(v: &serde_json::Value) -> Option<u64> {
+    raw_ids(v).max()
 }
 
 /// One message by id (for a pinned message that isn't loaded).
@@ -2412,6 +2470,7 @@ pub async fn read_timeline_page(
         messages: out,
         older,
         newest: sync_state.is_none().then(|| newest_raw_id(&v)).flatten(),
+        oldest: sync_state.is_none().then(|| raw_ids(&v).min()).flatten(),
         sync,
     })
 }
@@ -2540,11 +2599,16 @@ pub async fn read_messages_delta(
 
 /// `kept` (a kept timeline, oldest first) with a delta's changes: a message
 /// it has is replaced, or dropped when the timeline shows it no more; a new
-/// one is added unless it is older than everything kept (outside what was
-/// kept). Oldest first again.
-pub fn apply_delta(kept: &mut Vec<MessageView>, changed: Vec<(String, Option<MessageView>)>) {
+/// one is added unless it is older than where the kept history reaches
+/// (`floor`, the read's oldest message, shown or not; else the oldest kept
+/// one): outside what was kept. Oldest first again.
+pub fn apply_delta(
+    kept: &mut Vec<MessageView>,
+    changed: Vec<(String, Option<MessageView>)>,
+    floor: Option<u64>,
+) {
     let num = |id: &str| id.parse::<u64>().ok();
-    let oldest = kept.iter().filter_map(|m| num(&m.id)).min();
+    let oldest = floor.or_else(|| kept.iter().filter_map(|m| num(&m.id)).min());
     for (id, view) in changed {
         match kept.iter().position(|m| m.id == id) {
             Some(i) => match view {
@@ -11445,4 +11509,79 @@ pub fn recovered_push_session(json: &str) -> Option<u64> {
     serde_json::from_str::<serde_json::Value>(json)
         .ok()
         .and_then(|v| v.get(RECOVERED).and_then(|r| r.as_u64()))
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod delta_tests {
+    use super::*;
+
+    fn view(id: &str) -> MessageView {
+        MessageView {
+            id: id.to_string(),
+            text: format!("m{id}"),
+            ..Default::default()
+        }
+    }
+
+    /// TASK-0917 (Codex on #824): a message restored older than the oldest
+    /// one shown (someone else's deleted one, which isn't shown) is taken
+    /// in when the read history reached it; otherwise it's outside the
+    /// copy.
+    #[test]
+    fn a_delta_takes_in_what_the_kept_history_reaches() {
+        let restored = || vec![("99".to_string(), Some(view("99")))];
+        let mut kept = vec![view("100"), view("101")];
+        apply_delta(&mut kept, restored(), Some(98));
+        let ids: Vec<&str> = kept.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["99", "100", "101"]);
+        let mut kept = vec![view("100"), view("101")];
+        apply_delta(&mut kept, restored(), None);
+        assert_eq!(kept.len(), 2);
+        // A deleted one goes; an edited one is replaced.
+        let mut kept = vec![view("100"), view("101")];
+        let mut edited = view("100");
+        edited.text = "edited".into();
+        apply_delta(
+            &mut kept,
+            vec![("101".into(), None), ("100".into(), Some(edited))],
+            None,
+        );
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].text, "edited");
+    }
+
+    /// TASK-0917 (Codex on #824): the writes that change what a
+    /// conversation's timeline or thread shows are counted; your read
+    /// position and reads aren't.
+    #[test]
+    fn writes_to_a_conversations_messages_or_thread_are_counted() {
+        let client = TeamsClient::for_tests(crate::test_support::signed_in_config());
+        let chat = "19:writes-unit0917@thread.v2";
+        let seg = "19%3Awrites-unit0917%40thread.v2";
+        let base = "https://amer.ng.msg.teams.microsoft.com/v1";
+        let before = writes_to(chat);
+        wrote(
+            &client,
+            &reqwest::Method::GET,
+            &format!("{base}/users/ME/conversations/{seg}/messages"),
+        );
+        wrote(
+            &client,
+            &reqwest::Method::PUT,
+            &format!("{base}/users/ME/conversations/{seg}/properties?name=consumptionhorizon"),
+        );
+        assert_eq!(writes_to(chat), before);
+        wrote(
+            &client,
+            &reqwest::Method::PUT,
+            &format!("{base}/users/ME/conversations/{seg}/messages/1"),
+        );
+        wrote(
+            &client,
+            &reqwest::Method::PUT,
+            &format!("{base}/threads/{seg}/properties?name=pinnedItems"),
+        );
+        assert_eq!(writes_to(chat), before + 2);
+    }
 }

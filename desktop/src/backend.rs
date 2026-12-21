@@ -8673,17 +8673,20 @@ fn pushed_view(
 /// shown from a push), off the GUI thread; `owner` is the account's MRI.
 fn keep_shown_on_disk(owner: String, chat_id: &str) {
     let generation = crate::timeline_cache::generation();
-    let Some(newest) = server_timelines()
-        .lock()
-        .unwrap()
-        .get(chat_id)
-        .map(|t| crate::timeline_cache::kept_part(chat_id, t))
-    else {
+    // (Its snapshot number taken under the lock it is read under: writes
+    // keep the newest.)
+    let Some((newest, snapshot)) = server_timelines().lock().unwrap().get(chat_id).map(|t| {
+        (
+            crate::timeline_cache::kept_part(chat_id, t),
+            crate::timeline_cache::snapshot(),
+        )
+    }) else {
         return;
     };
     let key = chat_id.to_string();
-    runtime()
-        .spawn_blocking(move || crate::timeline_cache::save(generation, &key, &owner, &newest));
+    runtime().spawn_blocking(move || {
+        crate::timeline_cache::save(generation, snapshot, &key, &owner, &newest)
+    });
 }
 
 #[cfg(test)]
@@ -10919,7 +10922,8 @@ async fn load_thread(thread: &str, tombstones: bool) -> anyhow::Result<()> {
     futures::stream::iter(timeline.iter_mut())
         .for_each_concurrent(LOCALIZE_AT_ONCE, |m| localize_message(&client, m))
         .await;
-    keep_on_disk(&client, generation, thread, &timeline, None);
+    let snapshot = crate::timeline_cache::snapshot();
+    keep_on_disk(&client, generation, snapshot, thread, &timeline, None);
     server_timelines()
         .lock()
         .unwrap()
@@ -11149,6 +11153,8 @@ struct OpenExtras {
     /// version as the chat list gave it then (TASK-0917: [`KeptOpen`]).
     sync: Option<String>,
     thread: String,
+    /// The read's oldest message id, shown or not ([`KeptOpen::from`]).
+    from: Option<u64>,
 }
 
 /// What an open needs besides the messages, kept on disk with the chat's
@@ -11181,6 +11187,11 @@ struct KeptOpen {
     /// read in full.
     #[serde(default)]
     at: u64,
+    /// Where the read history reaches: its oldest message id, shown or not
+    /// (someone else's deleted one isn't), so a message restored meanwhile
+    /// older than the oldest shown one is taken in (Codex on #824).
+    #[serde(default)]
+    from: Option<u64>,
 }
 
 /// How long a copy kept on disk opens with what changed since (TASK-0917).
@@ -11206,9 +11217,11 @@ struct OpenFreshness {
     losses: u64,
     list_read_at_losses: Option<u64>,
     rc_pushes: u64,
-    /// How many times pushes had been lost when each chat's last load
-    /// began: a loss since leaves its kept copy behind.
-    loaded_at_losses: HashMap<String, u64>,
+    /// How many times pushes had been lost, and how many writes to the
+    /// chat this run had sent ([`api::messages::writes_to`]), when each
+    /// chat's last load began: a loss or a write of ours since leaves its
+    /// kept copy behind.
+    loaded_at_losses: HashMap<String, (u64, u64)>,
 }
 
 fn open_freshness() -> &'static std::sync::Mutex<OpenFreshness> {
@@ -11260,8 +11273,10 @@ pub(crate) fn kept_is_current(chat_id: &str, newest: Option<&str>, row_last: Opt
     // (No push lost since this copy's own load: one lost before it, as
     // Trouter's first connect reports after every start's list read, left
     // nothing behind in it. The live check of 2026-12-21.)
+    // (Nor a write of ours to the chat since: an edit's or a delete's
+    // reload reads it; Codex on #824.)
     matches!((newest, row_last), (Some(n), Some(r)) if !r.is_empty() && n == r)
-        && f.loaded_at_losses.get(chat_id) == Some(&f.losses)
+        && f.loaded_at_losses.get(chat_id) == Some(&(f.losses, api::messages::writes_to(chat_id)))
         && !f.pushed.contains_key(chat_id)
 }
 
@@ -11322,12 +11337,13 @@ fn list_is_current() -> bool {
 /// A full load of `chat_id` began when the pushes' number was `seq` and
 /// they had been lost `losses` times: no push named it since, so its kept
 /// copy is current again, until a push names it or pushes are lost.
-fn note_loaded(chat_id: &str, seq: u64, losses: u64) {
+fn note_loaded(chat_id: &str, seq: u64, losses: u64, writes: u64) {
     let mut f = open_freshness().lock().unwrap();
     if f.pushed.get(chat_id).is_some_and(|s| *s <= seq) {
         f.pushed.remove(chat_id);
     }
-    f.loaded_at_losses.insert(chat_id.to_string(), losses);
+    f.loaded_at_losses
+        .insert(chat_id.to_string(), (losses, writes));
 }
 
 fn push_seq() -> u64 {
@@ -11373,6 +11389,7 @@ fn kept_open(
         sync: x.sync,
         thread: x.thread,
         at: 0,
+        from: x.from,
     };
     Some((timeline, open))
 }
@@ -11491,8 +11508,17 @@ async fn delta_open(
     // (A copy cut to what the disk keeps no longer reaches its older link:
     // older messages come from the newest page again, then its link; Codex
     // on #824.)
+    // (Where the kept history reaches: the whole chat when its read had no
+    // older link; the read's oldest message, shown or not, unless the disk
+    // cut the copy (then its oldest kept one).)
+    let cut = timeline.len() >= crate::timeline_cache::KEEP_MESSAGES;
+    let floor = match (&k.older, cut) {
+        (_, true) => None,
+        (None, false) => Some(0),
+        (Some(_), false) => k.from,
+    };
     let older = kept_older_link(timeline.len(), k.older);
-    api::messages::apply_delta(&mut timeline, delta.changed);
+    api::messages::apply_delta(&mut timeline, delta.changed, floor);
     tracing::info!(chat = %chat_id, changed, thread_same, "opened from what was kept, with what changed since");
     Some((
         Ok(api::messages::TimelinePage {
@@ -11500,6 +11526,7 @@ async fn delta_open(
             older,
             sync: delta.sync.or(Some(sync)),
             newest,
+            oldest: k.from,
         }),
         // (Unread, the kept facts stand.)
         Ok(state.unwrap_or((
@@ -11604,6 +11631,7 @@ async fn load_messages(
     // behind again.)
     let seq = push_seq();
     let losses_at = losses_now();
+    let writes_at = api::messages::writes_to(&chat_id);
     // An open whose kept copy is current reads only the read horizons (and
     // the saved marks if they may have changed), as Teams opens a chat from
     // its own store (TASK-0917).
@@ -11659,6 +11687,7 @@ async fn load_messages(
                         rc_pushes: rc_asked,
                         sync: k.sync.clone(),
                         thread: k.thread.clone(),
+                        from: k.from,
                     },
                 );
             }
@@ -11668,6 +11697,7 @@ async fn load_messages(
                     older: k.older,
                     sync: None,
                     newest: None,
+                    oldest: None,
                 }),
                 Ok((
                     api::messages::ConversationFacts {
@@ -11733,6 +11763,7 @@ async fn load_messages(
                             rc_pushes: rc_asked,
                             sync: page.sync.clone(),
                             thread: row.thread.clone().unwrap_or_default(),
+                            from: page.oldest,
                         },
                     );
                 }
@@ -11892,14 +11923,17 @@ async fn load_messages(
         images as i64,
     );
     let serialize_watch = Watch::start();
-    {
+    // (Its snapshot number taken under the lock pushes change it under:
+    // writes to disk keep the newest.)
+    let snapshot = {
         // And those shown while its pictures loaded, as it is kept: under
         // the lock apply_pushed_to_open takes, so none is left out.
         let mut timelines = server_timelines().lock().unwrap();
         with_pushed(&chat_id, &mut timeline, asked);
         timelines.insert(chat_id.clone(), timeline.clone());
         kept_pages().lock().unwrap().insert(chat_id.clone(), asked);
-    }
+        crate::timeline_cache::snapshot()
+    };
     let last_id = newest_ids(&timeline);
     keep_timeline(&chat_id);
     // (A full read keeps what an open needs with the timeline; one from the
@@ -11922,6 +11956,7 @@ async fn load_messages(
                 members: api::messages::kept_members(&chat_id).unwrap_or_default(),
                 sync: x.sync,
                 thread: x.thread,
+                from: x.from,
                 at: std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_secs())
@@ -11930,8 +11965,8 @@ async fn load_messages(
             .ok()
         })
         .flatten();
-    keep_on_disk(&client, generation, &chat_id, &timeline, open);
-    note_loaded(&chat_id, seq, losses_at);
+    keep_on_disk(&client, generation, snapshot, &chat_id, &timeline, open);
+    note_loaded(&chat_id, seq, losses_at, writes_at);
     let timeline = with_lies(&chat_id, timeline);
     let json = serde_json::to_string(&timeline)?;
     mark("load: serialize", serialize_watch.ms(), json.len() as i64);
@@ -11980,6 +12015,7 @@ const LOCALIZE_AT_ONCE: usize = 8;
 fn keep_on_disk(
     client: &TeamsClient,
     generation: u64,
+    snapshot: u64,
     key: &str,
     timeline: &[api::messages::MessageView],
     open: Option<serde_json::Value>,
@@ -11988,7 +12024,7 @@ fn keep_on_disk(
     let key = key.to_string();
     let newest = crate::timeline_cache::kept_part(&key, timeline);
     tokio::task::spawn_blocking(move || {
-        crate::timeline_cache::save_open(generation, &key, &owner, &newest, open)
+        crate::timeline_cache::save_open(generation, snapshot, &key, &owner, &newest, open)
     });
 }
 

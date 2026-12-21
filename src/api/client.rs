@@ -1045,6 +1045,7 @@ impl TeamsClient {
         super::thread_read::wrote(self, method, url);
         super::quick_views::wrote(self, method, url);
         super::missing::wrote(self, method, url);
+        super::messages::wrote(self, method, url);
     }
 
     /// Any method with `Authentication: skypetoken=...` (native chat API).
