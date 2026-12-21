@@ -6762,13 +6762,13 @@ fn listed_chat_name(
 }
 
 /// The chat rows whose mute is by your meeting-chat notification settings
-/// (their `settingsMute`: who made the meeting chat and your RSVP) muted
-/// again by `muted_by_default` (api::chat's
-/// meeting_chat_muted_by_default, as your settings now say); whether any
-/// changed. TASK-0924.
+/// (their `settingsMute`: who made the meeting chat and your RSVP; and
+/// their `rsvpMode`) muted again by `muted_in` (api's
+/// meeting_chat_muted_in, as your settings now say); whether any changed.
+/// TASK-0924.
 fn remute_by_settings(
     rows: &mut [serde_json::Value],
-    muted_by_default: impl Fn(bool, Option<&str>) -> bool,
+    muted_in: impl Fn(api::RsvpMode, bool, Option<&str>) -> bool,
 ) -> bool {
     let mut changed = false;
     for c in rows.iter_mut() {
@@ -6776,7 +6776,9 @@ fn remute_by_settings(
         if !m.is_object() {
             continue;
         }
-        let muted = muted_by_default(
+        let mode = api::RsvpMode::from_name(c["rsvpMode"].as_str().unwrap_or_default());
+        let muted = muted_in(
+            mode,
             m["madeByYou"].as_bool().unwrap_or(false),
             m["rsvp"].as_str(),
         );

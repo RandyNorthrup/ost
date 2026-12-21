@@ -393,6 +393,17 @@ fn rsvp_settings_from(
 }
 
 impl RsvpMode {
+    /// The mode [`RsvpMode::name`] names; v2 (the default) for anything
+    /// else, as a row made without one (TASK-0924's re-mute).
+    pub fn from_name(name: &str) -> RsvpMode {
+        match name {
+            "legacy" => RsvpMode::Legacy,
+            "v1" => RsvpMode::V1,
+            "v2Declined" => RsvpMode::V2Declined,
+            _ => RsvpMode::V2,
+        }
+    }
+
     /// Teams' name for it ("legacy", "v1", "v2", "v2Declined").
     pub fn name(self) -> &'static str {
         match self {
@@ -439,47 +450,25 @@ pub fn rsvp_mode(s: &RsvpSettings, last_message_ms: Option<i64>) -> RsvpMode {
 }
 
 /// Teams' mute for a meeting chat whose alerts say nothing, in its RSVP
-/// mode (module 141703's tD, with the default meeting-chat notification
-/// settings: TASK-0924 reads the user's):
-/// - v2: never one you made; muted unless your RSVP is Accepted, Tentative
-///   or Follow, and always when Declined;
+/// mode (module 141703's tD), by your meeting-chat notification settings
+/// ([`meeting_chat_settings`], [`MeetingChatSettings::muted`]): never one
+/// you made, except in the legacy mode. With Teams' defaults:
+/// - v2: muted unless your RSVP is Accepted, Tentative or Follow, and
+///   always when Declined;
 /// - v2Declined: the same, a Declined RSVP muted only by its own switch
 ///   (off by default);
-/// - v1: never one you made; Declined and Follow muted, Accepted not,
-///   anything else (Tentative, None, none) muted;
+/// - v1: Declined and Follow muted, Accepted not, anything else (Tentative,
+///   None, none) muted;
 /// - legacy: every meeting chat muted, yours too.
+///
+/// Teams' badge leaves muted chats out (TASK-0911, TASK-0924).
 pub fn meeting_chat_muted_in(mode: RsvpMode, made_by_you: bool, rsvp: Option<&str>) -> bool {
-    match mode {
-        RsvpMode::V2 => {
-            !made_by_you && (rsvp == Some("Declined") || meeting_chat_muted_by_default(false, rsvp))
-        }
-        RsvpMode::V2Declined => meeting_chat_muted_by_default(made_by_you, rsvp),
-        RsvpMode::V1 => {
-            !made_by_you
-                && match rsvp {
-                    Some("Declined" | "Follow") => true,
-                    // (meetingChatNotificationForAcceptedMeetings, by default
-                    // MeetingsUserIsInvitedTo: not muted.)
-                    Some("Accepted") => false,
-                    // (meetingChatNotificationForTentativeMeetings, by default
-                    // MeetingsUserParticipatesIn: muted.)
-                    _ => true,
-                }
-        }
-        // (meetingChatNotification, by default MeetingsUserParticipatesIn:
-        // muted; legacy makes no exception for yours.)
-        RsvpMode::Legacy => true,
-    }
+    (mode == RsvpMode::Legacy || !made_by_you) && meeting_chat_settings().muted(mode, rsvp)
 }
 
-/// Teams' mute for a meeting chat whose alerts say nothing (module 141703's
-/// tD, in its v2 RSVP mode): never one you made; otherwise as your
-/// meeting-chat notification settings say for your RSVP
-/// ([`meeting_chat_settings`]; by default Accepted, Tentative and Follow
-/// notify, None and no RSVP don't), and always muted when you declined.
-/// Teams' badge leaves muted chats out (TASK-0911, TASK-0924).
+/// [`meeting_chat_muted_in`] in the v2 RSVP mode.
 pub fn meeting_chat_muted_by_default(made_by_you: bool, rsvp: Option<&str>) -> bool {
-    !made_by_you && meeting_chat_settings().v2_muted(rsvp)
+    meeting_chat_muted_in(RsvpMode::V2, made_by_you, rsvp)
 }
 
 /// Teams' meeting-chat notification values (module 752862's AP): Settings
@@ -584,17 +573,33 @@ impl MeetingChatSettings {
         }
     }
 
-    /// The v2 mode's mute for a meeting chat you didn't make, by your RSVP
+    /// Teams' mute (module 141703's tD) for a meeting chat whose alerts
+    /// say nothing and that you didn't make, in `mode`, by your RSVP
     /// (Teams' tk: anything but Accepted, Declined, Follow or Tentative is
-    /// None, read as NoResponse): muted unless its switch is on; a declined
-    /// one always (its switch counts only in the v2Declined mode).
-    pub fn v2_muted(&self, rsvp: Option<&str>) -> bool {
-        match rsvp {
-            Some("Declined") => true,
-            Some("Accepted") => !self.accepted,
-            Some("Tentative") => !self.tentative,
-            Some("Follow") => !self.follow,
-            _ => !self.no_response,
+    /// None):
+    /// - v2: muted unless that RSVP's switch is on (None: NoResponse's);
+    ///   Declined always;
+    /// - v2Declined: the same, Declined by its own switch;
+    /// - v1: Declined and Follow muted; Accepted unless accepted meetings'
+    ///   value is Unmute; anything else unless tentative meetings' is;
+    /// - legacy: unless meetingChatNotification is Unmute.
+    pub fn muted(&self, mode: RsvpMode, rsvp: Option<&str>) -> bool {
+        // (Any other RSVP falls to the arms None takes.)
+        let rsvp = rsvp.unwrap_or("None");
+        match mode {
+            RsvpMode::V2 | RsvpMode::V2Declined => match rsvp {
+                "Declined" => mode == RsvpMode::V2 || !self.declined,
+                "Accepted" => !self.accepted,
+                "Tentative" => !self.tentative,
+                "Follow" => !self.follow,
+                _ => !self.no_response,
+            },
+            RsvpMode::V1 => match rsvp {
+                "Declined" | "Follow" => true,
+                "Accepted" => self.for_accepted != MEETINGS_USER_IS_INVITED_TO,
+                _ => self.for_tentative != MEETINGS_USER_IS_INVITED_TO,
+            },
+            RsvpMode::Legacy => self.meeting_chat_notification != MEETINGS_USER_IS_INVITED_TO,
         }
     }
 }
@@ -3307,6 +3312,67 @@ mod group_chat_tests {
         assert_eq!((s.follow, s.declined), (true, false));
     }
 
+    // TASK-0924 with TASK-0911's modes: each mode reads its own settings.
+    // OST Test 2's live check (2026-12-21, v1 mode): Teams saved the
+    // tentative meetings' value Unmute with the v2 switches as its merge
+    // held them (NoResponse off); Teams unmuted the unanswered meeting
+    // chats, as v1 reads the tentative meetings' value.
+    #[test]
+    fn the_meeting_chat_mute_follows_your_settings_in_each_mode() {
+        use RsvpMode::*;
+        use serde_json::json;
+        let rsvps = [
+            None,
+            Some("None"),
+            Some("Accepted"),
+            Some("Tentative"),
+            Some("Follow"),
+            Some("Declined"),
+        ];
+        let muted = |mode: RsvpMode| rsvps.map(|r| meeting_chat_muted_in(mode, false, r));
+        let yours = |mode: RsvpMode| rsvps.map(|r| meeting_chat_muted_in(mode, true, r));
+        // The live check's save.
+        set_meeting_chat_settings(&json!({
+            "meetingChatNotification": MEETINGS_USER_PARTICIPATES_IN,
+            "meetingChatNotificationForAcceptedMeetings": MEETINGS_USER_IS_INVITED_TO,
+            "meetingChatNotificationForTentativeMeetings": MEETINGS_USER_IS_INVITED_TO,
+            "meetingChatNotificationRSVPv2Accepted": true,
+            "meetingChatNotificationRSVPv2Declined": false,
+            "meetingChatNotificationRSVPv2Follow": true,
+            "meetingChatNotificationRSVPv2NoResponse": false,
+            "meetingChatNotificationRSVPv2Tentative": true,
+        }));
+        assert_eq!(muted(V1), [false, false, false, false, true, true]);
+        assert_eq!(muted(V2), [true, true, false, false, false, true]);
+        // v1: accepted meetings by their own value.
+        set_meeting_chat_settings(&json!({
+            "meetingChatNotificationForAcceptedMeetings": MEETINGS_MANUALLY_UNMUTED,
+        }));
+        assert_eq!(muted(V1), [true, true, true, true, true, true]);
+        assert_eq!(yours(V1), [false; 6]);
+        // legacy: by meetingChatNotification, yours too.
+        set_meeting_chat_settings(&json!({}));
+        assert_eq!(yours(Legacy), [true; 6]);
+        set_meeting_chat_settings(&json!({
+            "meetingChatNotification": MEETINGS_USER_IS_INVITED_TO,
+        }));
+        assert_eq!(yours(Legacy), [false; 6]);
+        assert_eq!(muted(Legacy), [false; 6]);
+        // v2Declined: a declined meeting's chat by its own switch; v2 mutes
+        // it whatever the switch says.
+        set_meeting_chat_settings(&json!({"meetingChatNotificationRSVPv2Declined": true}));
+        assert_eq!(muted(V2Declined), [true, true, false, false, false, false]);
+        assert_eq!(muted(V2), [true, true, false, false, false, true]);
+        assert_eq!(yours(V2Declined), [false; 6]);
+        set_meeting_chat_settings(&json!(null));
+        assert_eq!(muted(V2Declined), [true, true, false, false, false, true]);
+        // A row's mode back from its name.
+        for mode in [Legacy, V1, V2, V2Declined] {
+            assert_eq!(RsvpMode::from_name(mode.name()), mode);
+        }
+        assert_eq!(RsvpMode::from_name(""), V2);
+    }
+
     #[test]
     fn the_meeting_chat_mute_follows_your_settings() {
         use serde_json::json;
@@ -3372,10 +3438,17 @@ mod group_chat_tests {
         assert!(!chat_muted(
             alerts_muted(Some("true")),
             true,
+            RsvpMode::V2,
             false,
             Some("Accepted")
         ));
-        assert!(chat_muted(None, true, false, Some("Accepted")));
+        assert!(chat_muted(
+            None,
+            true,
+            RsvpMode::V2,
+            false,
+            Some("Accepted")
+        ));
         // The same again: no change; none (null): the defaults again.
         assert!(!set_meeting_chat_settings(&json!({
             "meetingChatNotificationForAcceptedMeetings": "none",
