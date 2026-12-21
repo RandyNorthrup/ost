@@ -33,6 +33,25 @@ All three use ost-test1 and the same chats, channel, meeting and OneDrive data (
 - **Idle runs are quiet runs** (2026-12-13, TASK-0492.01): the test account must do nothing during an idle run. Hold its account lock for the whole run, and check that no other endpoint is signed in as it. The lock keeps other runs from signing in as the account, but it can't stop other accounts from messaging or calling it. So every idle run also records what the account did from `idle_start` on: a banner, the call state moving (a ring included), a call on another of its devices, and each chat push (one with no new message still reads the chat list back). `ost_bench.py` writes this as `activity` on the `idle_ram_mb` and `idle_cpu_pct` results, with `"valid": false` when there was any. Only valid runs count (`summarize.py` and `release_table.py` skip the others), and an invalid run is run again. One message during a run cost OST about +66 MB PSS 2.5 minutes later (2026-12-13: 276.2 MB against 207.5 for a quiet run in the same window). On Teams' side, use only runs with no notification or call during the 10 minutes.
 - **Displays:** record the output OST's window was on, and that output's scale. Teams' idle figures are at 100% on Windows, so the idle rows compare OST at scale 1. On a machine with a second, scaled output, a KWin script that places OST's main window on the scale-1 output for the run is fine. Changing the display settings isn't.
 
+### Comparing two builds (TASK-0933)
+
+A comparison of two builds (a change against main, one version against another) attributes a difference to the code only when it's bigger than what two builds of the *same* code differ by:
+
+- **The A/A spread.** Two release test-harness builds of one commit, made by separate GitHub runs (`ghbuild.sh harness --release`; their build ids differ, so the bytes do), measured the same way: 8 rounds, alternating which build goes first, on linuxlt in a QUIET window (2026-12-21 03:13–03:20 UTC, main `f520efb52`, build ids `a30f27ca20a0` and `756676b24394`):
+
+  | Metric | Build A | Build B | B − A (median of pairs) | B lower in |
+  |---|---|---|---|---|
+  | `startup_cold_chatlist` | 1978 ms | 1924 ms | −54 ms | 8/8 |
+  | `startup_cold_interactive` | 1993 ms | 1940 ms | −54 ms | 8/8 |
+  | `qml_ready` (cold) | 986 ms | 947 ms | −38 ms | 8/8 |
+
+  A rebuild of identical source moves cold start by about 50 ms, and does so consistently. The likely cause: a cold start reads the 355 MB binary with the page cache dropped (the compiled QML is inside it), and where start-up's code and data land in the file changes with every build. Before this was measured, differences of 25–80 ms between two builds were put down to code changes (TASK-0666).
+- **So, for a comparison:**
+  - Measure **warm** as well as cold. A warm start (the binary already in the page cache) mostly drops the file-layout effect and keeps the CPU work. Report both. Attribute to the code only what warm shows, or what cold shows well beyond its A/A spread.
+  - Use **at least two builds per arm**, made the same way (all from GitHub, or all on one box). Rotate the order across the rounds, and report each build's median and the spread within each arm next to the difference between the arms. A difference counts when it's larger than both arms' spreads and in the same direction for every build.
+  - Add a **CPU-side count**: `perf stat -e instructions:u,task-clock` around a start to the first frame (`--perf-test --perf-startup --perf-suite=`), warm. User-space instruction counts hardly depend on file layout or IO. On linuxlt, `perf_event_paranoid` is 4 (Ubuntu's default); a run lowers it to 2 for its own duration, and puts it back after.
+  - Builds from different places (GitHub against a test PC) aren't compared with each other.
+
 ### Metrics
 
 Each metric starts at a **start** event and ends at a **stop** event. "Shown" means the content is in the UI model or DOM, and one frame has been presented after it: the QML `frameSwapped`, or the browser's `requestAnimationFrame` plus a `setTimeout(0)`.
