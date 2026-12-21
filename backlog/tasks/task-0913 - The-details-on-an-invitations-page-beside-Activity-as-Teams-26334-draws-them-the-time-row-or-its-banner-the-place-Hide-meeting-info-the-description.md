@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-19T12:02:00Z'
-updated_date: '2026-12-21T01:11:00Z'
+updated_date: '2026-12-21T05:47:00Z'
 labels:
   - desktop
   - parity
@@ -26,8 +26,8 @@ cal34's dumps (the calendar agent's audit folder, cal34_<theme>_page.json) hold 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 An invitation's page beside Activity shows its time row (or the time-change banner), its place row and Hide meeting info with Teams 26334's icons, fonts, colours and spacing, then the description
-- [ ] #2 Hide meeting info folds the place row away as Teams 26334 does (the time row's icon turns to info, Show meeting info moves to the row's start), and Show meeting info brings it back
-- [ ] #3 Compared side by side with Teams 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh)
+- [x] #2 Hide meeting info folds the place row away as Teams 26334 does (the time row's icon turns to info, Show meeting info moves to the row's start), and Show meeting info brings it back
+- [x] #3 Compared side by side with Teams 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -36,4 +36,6 @@ cal34's dumps (the calendar agent's audit folder, cal34_<theme>_page.json) hold 
 The time-change banner itself is built (TASK-0863's pull request #772: MeetingForm's timeBanner, its old time from the Activity link's context, notification.data.oldTime) and its colours, edge and struck-through old time match Teams 26334 in all three themes (cal39, 2026-12-20). What stays for this task is where it sits and how wide it is, with the rest of the details area. Teams (cal34, a 1112 px page from x 488): the banner is the first row under the command bar, a box at the page's x+32, 57 under the bar's top (y 166 with the bar at 109), 647.5 wide, 52 tall when its text wraps to two lines (6 above, 7 below the text), radius 3, a 1 px edge; the 16 px calendar 11 in, vertically centred; the new time 14/500 at x+35, the old one struck through after it, wrapping onto the next line at x+45. OST (cal39, a 1153 px page from x 447): the banner comes after two of OST's own filled read-only fields (the subject and the people), about 110 px lower than Teams', and its box ends just after the old time (the details column's width), so the old time doesn't wrap. cal34_<theme>_page.json and cal39_ost_ban<l|d|h>_actcal-rsvp.png (the calendar agent's audit folder) hold the measurements and pictures.
 
 cal40 (Teams 26334.1703.5459.7547 on testpc2, Light, 2026-12-20): Hide meeting info folds only the place row; the description, its join details too, stays. Folded, the time row's calendar icon turns to an info glyph and Show meeting info (170 wide) moves to 32 in, 22 under the time row. From 17 under the command bar: the plain time row 24 tall (its text 3 down, the icon 42 in, the time 73 in), rows 17 apart, the button 22 under the row above, the description 15 under the button. The time-change banner's texts start 45 in (the spans at 35 have 10 px of padding), the old time struck through 20 after the new one on the same line, wrapping inside it. A changed place is a banner too (the new place, the old one struck through after it); OST doesn't know an invitation's old place yet, so its place row stays plain.
+
+cal41 (Teams 26334.1703.5459.7547 and OST's harness build of this branch, side by side on testpc2 in Light, Dark and High contrast, 2026-12-21 05:02-05:22 UTC): the time row, the time banner, the place row, Hide meeting info (folding the place row away, the time row's icon turning to info) and the description line up with Teams' within a pixel. OST's --activity-calendar-test logged rows 24, 41 and 54 tall and the button 64 in and 165 wide (Show meeting info 32 in, 170 wide), as Teams. Measured and fixed after it: the column 16 under the command bar's line in Light and Dark (OST was 1 px low), and 1 px right and down in High contrast, as Teams' page is; the command bar's line rgba(37, 36, 35, 0.14) in every theme; the folded time row's info glyph and the place's pin drawn at 20 px (Teams' 16 x 16 and 14 x 16 glyphs); High contrast's button 22 in to its label and 18 after the chevron (179 wide); the description's links #0000EE / #E49FFF / #FFFF01. Still different: the description's icon. Teams draws a bullet list with its second and third rows indented, which matches none of Fluent 1.1.347's 20 px icons (337 compared); reading its SVG path from Teams' page will name it. Teams also shows an Add an agenda row under the description, which isn't part of this task.
 <!-- SECTION:NOTES:END -->
