@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-20T23:10:00Z'
-updated_date: '2026-12-21T07:57:00Z'
+updated_date: '2026-12-21T10:27:00Z'
 labels:
   - parity
   - desktop
@@ -44,4 +44,10 @@ Teams 26334's Settings > Notifications and activity > Meetings (settings-app, rM
 
 <!-- SECTION:NOTES:BEGIN -->
 ECS defaults (Teams 26334 config chunks, single values per cloud): config-prod enableMeetingChatNotifications, enableRSVPBasedDropdownsForMeetingChatNotificationSettings and enableRSVPBasedMeetingChatNotifications all true; config-life (Teams free / personal) enableMeetingChatNotifications true but the two RSVP-based flags false, so its card is the single meetingChatNotification dropdown. OST's personal branch shows ForTentativeMeetings (also writing ForAcceptedMeetings), from a Teams 26304 observation: check it against 26334 on a personal account. No chunk defines the RSVPv2 flags: v2 only where ECS sets them.
+
+Live check, 2026-12-21 10:22-10:27 UTC (testpc2, OST Test 2, v1 tenant; the build of 2e94ea98, read-only):
+- --meeting-chat-card-test: all 8 layouts as expected (two, two without notifications, one, none, four checkboxes, with Declined, Tentative/Follow under the fallback, v2 without notifications: the dropdowns); save-dropdown (all eight values with the change), save-fallback (Tentative and Follow), fallback-sync (once), no-sync-without-fallback: MCC-DONE 0. Pictures in ~/.cache/ost-agents/shell/t0931/shots.
+- OST Test 2's own card: the two dropdowns, Unmute / Mute until I join or send a message; Teams 26334's Settings > Notifications and activity (read over CDP, clicks only): the same two labels and values. SAME card.
+- Cleanup: OST signed out, profile and audio modules gone, Teams' debugging port off, Teams signed in as OST Test 2, Light.
+- Codex on #839 (after this run): ECS loading after Settings, checkbox rows recreated on a value change, the harness's interception after the page opened: fixed (rsvpFlagsJson, layout-only row models, interception first); the harness now also checks the rows stay (rows-kept), not yet run live.
 <!-- SECTION:NOTES:END -->
