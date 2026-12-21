@@ -11460,7 +11460,7 @@ async fn delta_open(
     mut timeline: Vec<api::messages::MessageView>,
     k: KeptOpen,
     row_thread: Option<&str>,
-) -> Option<OpenReads> {
+) -> Option<(OpenReads, bool)> {
     use crate::open_timing::timed;
     let sync = k.sync.clone()?;
     // (Pins and members change only with the thread's version: the list's,
@@ -11542,25 +11542,30 @@ async fn delta_open(
     let older = kept_older_link(timeline.len(), k.older);
     api::messages::apply_delta(&mut timeline, delta.changed, floor);
     tracing::info!(chat = %chat_id, changed, thread_same, "opened from what was kept, with what changed since");
+    // (Unread, the kept facts stand for this open, but they weren't
+    // refreshed: nothing of it is reused; Codex on #824.)
+    let refreshed = state.is_ok();
     Some((
-        Ok(api::messages::TimelinePage {
-            messages: timeline,
-            older,
-            sync: delta.sync.or(Some(sync)),
-            newest,
-            oldest: k.from,
-        }),
-        // (Unread, the kept facts stand.)
-        Ok(state.unwrap_or((
-            api::messages::ConversationFacts {
-                cleared_ms: k.cleared,
-                modality: k.modality,
-            },
-            None,
-        ))),
-        horizon,
-        rc,
-        pinned,
+        (
+            Ok(api::messages::TimelinePage {
+                messages: timeline,
+                older,
+                sync: delta.sync.or(Some(sync)),
+                newest,
+                oldest: k.from,
+            }),
+            Ok(state.unwrap_or((
+                api::messages::ConversationFacts {
+                    cleared_ms: k.cleared,
+                    modality: k.modality,
+                },
+                None,
+            ))),
+            horizon,
+            rc,
+            pinned,
+        ),
+        refreshed,
     ))
 }
 
@@ -11759,20 +11764,22 @@ async fn load_messages(
                 Ok(x.pinned),
             ),
             None => {
-                let reads = match delta {
-                    Some(reads) => reads,
-                    None => open_reads(&client, &chat_id).await,
+                let (reads, refreshed) = match delta {
+                    Some(d) => d,
+                    None => (open_reads(&client, &chat_id).await, true),
                 };
                 // (What a read couldn't refresh isn't reused: the chat's
                 // next open reads in full; Codex on #824.)
-                if !matches!(
-                    (&reads.0, &reads.1, &reads.2, &reads.3, &reads.4),
-                    (Ok(_), Ok(_), Ok(_), Ok(_), Ok(_))
-                ) {
+                let all = refreshed
+                    && matches!(
+                        (&reads.0, &reads.1, &reads.2, &reads.3, &reads.4),
+                        (Ok(_), Ok(_), Ok(_), Ok(_), Ok(_))
+                    );
+                if !all {
                     forget_open_extras(&chat_id);
                 }
-                if let (Ok(page), Ok((facts, _)), Ok(seen), Ok(rc), Ok(pinned)) =
-                    (&reads.0, &reads.1, &reads.2, &reads.3, &reads.4)
+                if let (true, Ok(page), Ok((facts, _)), Ok(seen), Ok(rc), Ok(pinned)) =
+                    (all, &reads.0, &reads.1, &reads.2, &reads.3, &reads.4)
                 {
                     open_extras().lock().unwrap().insert(
                         chat_id.clone(),
@@ -11953,7 +11960,12 @@ async fn load_messages(
         let mut timelines = server_timelines().lock().unwrap();
         with_pushed(&chat_id, &mut timeline, asked);
         timelines.insert(chat_id.clone(), timeline.clone());
-        kept_pages().lock().unwrap().insert(chat_id.clone(), asked);
+        // (An open from this run's copy read no messages: the page read's
+        // time stays, or a push still being made ready for the chat would
+        // be taken as already on the page; Codex on #824.)
+        if !from_kept {
+            kept_pages().lock().unwrap().insert(chat_id.clone(), asked);
+        }
         crate::timeline_cache::snapshot()
     };
     let last_id = newest_ids(&timeline);
