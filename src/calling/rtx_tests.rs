@@ -159,6 +159,31 @@ fn what_is_too_old_or_never_sent_is_not_resent() {
     assert_eq!(r.counts().missing, 2);
 }
 
+/// A NACK's lookups take a few steps each, not a search of the whole
+/// history: 1,000 NACKs of 512 numbers never sent, against a full history,
+/// take well under a second (searching all 600 kept packets for each took
+/// seconds: a peer could keep a core busy with them).
+#[test]
+fn nacks_for_numbers_never_sent_cost_a_few_steps_each() {
+    let r = resender();
+    let t0 = Instant::now();
+    // Numbered across the wrap, as a long call's are.
+    for i in 0..HISTORY_PACKETS as u16 {
+        r.record(&packet(i.wrapping_add(65_300), 100), t0);
+    }
+    let never: Vec<u16> = (30_000..30_512).collect();
+    let t = Instant::now();
+    for _ in 0..1_000 {
+        r.ask(&never);
+        assert!(r.take(t0, RESEND_GAP).is_empty());
+    }
+    assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
+    assert_eq!(r.counts().missing, 512_000);
+    // Those it has are still found, on both sides of the wrap.
+    r.ask(&[65_300, 65_535, 0, 363]);
+    assert_eq!(osns(&r.take(t0, RESEND_GAP)), vec![65_300, 65_535, 0, 363]);
+}
+
 #[test]
 fn the_history_keeps_at_most_its_packet_cap() {
     let r = resender();

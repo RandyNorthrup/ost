@@ -173,6 +173,19 @@ impl State {
     }
 }
 
+/// The kept packet numbered `seq`. Packets are kept in the order sent, so
+/// their numbers go up from the first one's (wrapping): a binary search
+/// finds one, a few steps for each number a NACK names (searching all of
+/// the history for each of 512 numbers never sent was 300,000 steps a
+/// NACK).
+fn find(kept: &mut VecDeque<Kept>, seq: u16) -> Option<&mut Kept> {
+    let first = kept.front()?.seq;
+    let i = kept
+        .binary_search_by_key(&seq.wrapping_sub(first), |k| k.seq.wrapping_sub(first))
+        .ok()?;
+    kept.get_mut(i)
+}
+
 /// One video line's retransmission: shared by its senders in turn (it
 /// outlives each, as the line's numbering does) and the RTCP reader.
 pub struct Resender {
@@ -266,7 +279,7 @@ impl Resender {
         let mut out = Vec::new();
         for seq in asked {
             s.counts.asked += 1;
-            let Some(k) = s.kept.iter_mut().rev().find(|k| k.seq == seq) else {
+            let Some(k) = find(&mut s.kept, seq) else {
                 s.counts.missing += 1;
                 continue;
             };
