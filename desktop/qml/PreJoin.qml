@@ -392,6 +392,8 @@ Window {
     // avatar is the camera: the panel previews your avatar ("Select an
     // avatar" until you choose one), and you join with it as your video.
     readonly property bool avatarsOffered: !!avatarHost.app.url
+    /// Your video effects (read through this, qualified).
+    readonly property var fx: videoEffects
     property string pickerTab: "effects"
     readonly property bool avatarsShown: visible && effectsOpen && avatarsOffered && pickerTab === "avatars"
     onAvatarsShownChanged: {
@@ -1509,7 +1511,7 @@ Window {
                 // (Backgrounds 71.2 and Filters 80 within; under No filters
                 // the Backgrounds part is left out, TASK-0721.)
                 height: tabsH + (win.pickerTab === "avatars" ? avatarsPart.height
-                    : !win.cameraOn ? 114 : 114 - (videoEffects.backgroundsPart ? 0 : 71.2) + (videoEffects.quickFilters.length > 0 ? 80 : 0))
+                    : !win.cameraOn ? 114 : 114 - (win.fx.backgroundsPart ? 0 : 71.2) + (win.fx.quickFilters.length > 0 ? 80 : 0))
                 color: theme.inputFilledDark; border.color: theme.transparentStroke
                 radius: 3
                 Rectangle { width: parent.width; height: 4; color: parent.color }
@@ -1599,78 +1601,78 @@ Window {
                     // Teams leaves the Backgrounds part out under No filters
                     // unless the organization has images (TASK-0721).
                     Text {
-                        visible: videoEffects.backgroundsPart
+                        visible: win.fx.backgroundsPart
                         x: 12; height: 18; verticalAlignment: Text.AlignVCenter
                         text: qsTr("Backgrounds")
                         font.family: theme.font; font.pixelSize: 12
                         color: theme.text
                     }
                     Row {
-                        visible: videoEffects.backgroundsPart
+                        visible: win.fx.backgroundsPart
                         x: 9; height: 53.2
                         Cell {
-                            visible: videoEffects.showNone
+                            visible: win.fx.showNone
                             EffectTile {
                                 x: 4; y: 4; width: 74; height: 42
                                 kind: "none"; label: qsTr("None"); accessibleName: qsTr("No background effect")
-                                selected: videoEffects.applied === "none"
-                                onPicked: videoEffects.setBackground("none")
+                                selected: win.fx.applied === "none"
+                                onPicked: win.fx.setBackground("none")
                             }
                         }
                         Cell {
-                            visible: videoEffects.showOps
+                            visible: win.fx.showOps
                             EffectTile {
                                 x: 4; y: 4; width: 74; height: 42
-                                kind: "blur"; label: videoEffects.blurLabel
-                                blurKind: videoEffects.blurKind
-                                selected: videoEffects.applied === "blur"
-                                onPicked: videoEffects.setBackground("blur")
-                                onBlurPicked: kind => videoEffects.setBlur(kind)
+                                kind: "blur"; label: win.fx.blurLabel
+                                blurKind: win.fx.blurKind
+                                selected: win.fx.applied === "blur"
+                                onPicked: win.fx.setBackground("blur")
+                                onBlurPicked: kind => win.fx.setBlur(kind)
                             }
                         }
                         Repeater {
-                            model: videoEffects.quickImages(4)
+                            model: win.fx.quickImages(4)
                             Cell {
                                 required property var modelData
                                 EffectTile {
                                     x: 4; y: 4; width: 74; height: 42
                                     thumb: parent.modelData.thumb; animated: parent.modelData.animated
                                     label: parent.modelData.name; accessibleName: qsTr("%1 background effect").arg(parent.modelData.name)
-                                    selected: videoEffects.applied === parent.modelData.id
-                                    onPicked: videoEffects.setBackground(parent.modelData.id)
+                                    selected: win.fx.applied === parent.modelData.id
+                                    onPicked: win.fx.setBackground(parent.modelData.id)
                                 }
                             }
                         }
                     }
                     // Teams' Filters row: None and its quick-picker filters.
                     Text {
-                        visible: videoEffects.quickFilters.length > 0
+                        visible: win.fx.quickFilters.length > 0
                         x: 12; height: visible ? 30 : 0; verticalAlignment: Text.AlignVCenter
                         text: qsTr("Filters")
                         font.family: theme.font; font.pixelSize: 12
                         color: theme.text
                     }
                     Row {
-                        visible: videoEffects.quickFilters.length > 0
+                        visible: win.fx.quickFilters.length > 0
                         x: 9; height: visible ? 50 : 0
                         Cell {
                             EffectTile {
                                 x: 4; y: 4; width: 74; height: 42
                                 kind: "none"; label: qsTr("None"); accessibleName: qsTr("No video effect selected")
-                                selected: videoEffects.filter === ""
-                                onPicked: videoEffects.setFilter("")
+                                selected: win.fx.filter === ""
+                                onPicked: win.fx.setFilter("")
                             }
                         }
                         Repeater {
-                            model: videoEffects.quickFilters
+                            model: win.fx.quickFilters
                             Cell {
                                 required property var modelData
                                 EffectTile {
                                     x: 4; y: 4; width: 74; height: 42
                                     thumb: parent.modelData.thumb
                                     label: parent.modelData.name; accessibleName: parent.modelData.name
-                                    selected: videoEffects.filter === parent.modelData.id
-                                    onPicked: videoEffects.setFilter(parent.modelData.id)
+                                    selected: win.fx.filter === parent.modelData.id
+                                    onPicked: win.fx.setFilter(parent.modelData.id)
                                 }
                             }
                         }
