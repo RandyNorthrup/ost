@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-10T14:45:00Z'
-updated_date: '2026-12-21T03:21:00Z'
+updated_date: '2026-12-21T06:26:00Z'
 labels:
   - performance
   - qml
@@ -93,7 +93,7 @@ Scheduling: the change touches nearly every QML file (327 read theme). Run it as
 - Built so far (step 2, batch 1): the generator types inline components through their own alias and id. It also reads an inherited alias, narrows the property-named-theme refusal, falls back to `id: self`, and ignores JS object keys named id. With that, all 105 listed files type mechanically.
   - remap_rich_text_ids.mjs moves the rich-text allowlist ids.
   - Theme.qml declares `forced` and `mode`, which Main sets. tst_theme_mode.qml and theme_mode.test.mjs test them.
-  - 28 files typed: HarnessTimers, 12 harness modes, 15 windows and components. theme-untyped.txt is now 82 files.
+  - 28 files typed: HarnessTimers, 12 harness modes, 15 windows and components. theme-untyped.txt is now 78 files (on main 824cc8231).
 - Batch 1 measured 2026-12-20 23:51-23:59 UTC, linuxlt QUIET, ost-test1 in spatest, 8 rounds alternating, cold. Release test-harness builds came from GitHub (ghbuild harness --release, #811): main e067289cf (run 50689442230, build id c745375b3579) and batch 1 13e6064a5 (run 50689442367, e2c84bda1280). Both runs concluded success, and the build ids were checked on linuxlt.
   - Start-up to chat list: 1949 -> 1866 ms (median of pairs -81 ms, lower in 8/8).
   - Start-up to interactive: 1964 -> 1881 ms (-82 ms, 8/8).
@@ -104,7 +104,7 @@ Scheduling: the change touches nearly every QML file (327 read theme). Run it as
   - Chat list 1961 -> 1976 ms (+13, lower in 1/8). Interactive 1976 -> 1991 ms (+13, 1/8). qml_ready 985 -> 991 ms (+6, 3/8).
   - So the instance-declared properties are not the cause: making the window theme a plain Theme gains nothing.
   - Batch 1's -81 ms is measured but unexplained. Next, if the coordinator wants it: an A/A pair of the same commit for GitHub build-to-build variance, then a bisect of batch 1.
-- Left: batches 2-4 (82 listed files), then AC #2-#5.
+- Left: batches 2-4 (78 listed files), then AC #2-#5.
 
 - A/A, 2026-12-21 03:13-03:20 UTC, same method: two GitHub release harness builds of one commit, main f520efb52 (build ids a30f27ca20a0 and 756676b24394; the bytes differ).
   - Chat list 1978 vs 1924 ms (median of pairs -54 ms, one build lower in 8/8). Interactive -54 ms (8/8). qml_ready -38 ms (8/8).
