@@ -1321,7 +1321,14 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     let dir = std::env::temp_dir().join(format!("ost-kept-open-{}", uuid::Uuid::new_v4().simple()));
     std::fs::create_dir_all(&dir).unwrap();
     *crate::timeline_cache::TEST_DIR.lock().unwrap() = Some(dir.clone());
-    let count = |p: &str| server.requests_to(p).len();
+    // (Reads only: the delete below goes to the messages' address too.)
+    let count = |p: &str| {
+        server
+            .requests_to(p)
+            .iter()
+            .filter(|r| r.method == "GET")
+            .count()
+    };
     let pages = || count(&format!("{conv}/messages"));
     let horizons = || count(&format!("{thread}/consumptionhorizons"));
     // (The conversation and saved marks once per full read; the thread once
@@ -1486,7 +1493,9 @@ async fn a_first_open_after_a_start_reads_what_changed_since_the_kept_copy() {
         json!({ "messages": [message(m101, "<p>one-oh-one</p>", json!({})),
                              message(m100, "<p>one-hundred</p>", json!({})),
                              message(m99, "<p>ninety-nine</p>", json!({}))],
-                "_metadata": { "syncState": delta("dA") } }),
+                // (The chat goes back further than the page: a long one.)
+                "_metadata": { "syncState": delta("dA"),
+                               "backwardLink": format!("{CHAT_SVC}/v1/users/ME/conversations/{chat}/messages?startTime=1&syncState=older0917") } }),
     );
     server.json(
         "GET",
