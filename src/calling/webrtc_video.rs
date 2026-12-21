@@ -1516,9 +1516,22 @@ impl SendControl {
     }
 
     /// The processor's latest request, held to the negotiated ceiling.
+    #[cfg(test)]
     pub(super) fn get(&self) -> Option<SendLimits> {
+        self.get_at(0)
+    }
+
+    /// The processor's latest request, held to the negotiated ceiling, for
+    /// frames the sender itself holds to `local_fs` macroblocks
+    /// (efficiency mode, the bitrate scaler, CPU overuse; 0: none). The
+    /// level's frame rate is taken at the size sent, not at the largest
+    /// it takes: Baseline 3.0 raised to 720p frames takes 11 fps at 720p,
+    /// but 30 at efficiency mode's size. A peer's max-fps and a
+    /// processor's rate still hold.
+    pub(super) fn get_at(&self, local_fs: u32) -> Option<SendLimits> {
         let asked = *self.limits.lock().unwrap_or_else(|e| e.into_inner());
         let ceiling = *self.ceiling.lock().unwrap_or_else(|e| e.into_inner());
+        let sent = |fs: u32| smallest_fs([fs, local_fs]);
         match (asked, ceiling) {
             (Some(a), Some(c)) => {
                 // The frame rate the level takes at the size asked for,
@@ -1527,12 +1540,16 @@ impl SendControl {
                 Some(SendLimits {
                     max_fs,
                     max_kbps: a.max_kbps.min(c.max_kbps),
-                    max_fps: a.max_fps.min(c.fps_at(max_fs)),
+                    max_fps: a.max_fps.min(c.fps_at(sent(max_fs))),
                     max_mbps: c.max_mbps,
                     fps_cap: c.fps_cap,
                 })
             }
-            (a, c) => a.or(c),
+            (None, Some(c)) => Some(SendLimits {
+                max_fps: c.fps_at(sent(c.max_fs)),
+                ..c
+            }),
+            (a, None) => a,
         }
     }
 }
@@ -2523,8 +2540,18 @@ fn send_loop(
     let mut pacsi = NativePacsi::new(ssrc);
     let mut was_native = false;
     while !stop.load(Ordering::Relaxed) {
+        // Efficiency mode: the camera at a lower resolution and bitrate.
+        let efficient = cfg.effects && efficiency();
+        // What the sender holds frames to itself (efficiency mode, the
+        // bitrate scaler, CPU overuse): the level's frame rate is taken at
+        // that size.
+        let local_fs = smallest_fs([
+            if efficient { EFFICIENT_FS } else { 0 },
+            scaler.max_fs(),
+            overuse.max_fs(),
+        ]);
         // A meeting's processor may ask for less (Teams' vdclc).
-        let limits = control.as_ref().and_then(|c| c.get());
+        let limits = control.as_ref().and_then(|c| c.get_at(local_fs));
         let level_kbps = control.as_ref().map_or(u32::MAX, |c| c.level_kbps());
         let motion = cfg.health == super::call_health::Kind::ShareSend && screen_motion();
         // A 1:1 call goes without its estimate until the estimate has been
@@ -2542,8 +2569,7 @@ fn send_loop(
             scaler_kbps,
             want,
         } = rates(&cfg, motion, estimate, limits, level_kbps, &others_now());
-        // Efficiency mode: the camera at a lower resolution and bitrate.
-        let efficient = cfg.effects && efficiency();
+        // Efficiency mode's lower bitrate.
         let (kbps, want) = if efficient {
             (kbps.min(EFFICIENT_KBPS), want.min(EFFICIENT_KBPS))
         } else {
@@ -3650,6 +3676,34 @@ mod overuse_tests {
         );
         assert_eq!(negotiated_limits("42e033", ""), None);
         assert_eq!(negotiated_limits("", ""), None);
+    }
+
+    /// The level's frame rate is taken at the size the sender holds frames
+    /// to itself (efficiency mode, the bitrate scaler, CPU overuse), not
+    /// at the largest the level takes: Baseline 3.0 raised to 720p frames
+    /// is 11 fps at 720p, but 30 at efficiency mode's size. A peer's
+    /// max-fps and a processor's rate still hold.
+    #[test]
+    fn the_levels_rate_is_taken_at_the_size_sent() {
+        let c = SendControl::for_call(false);
+        c.set_ceiling(negotiated_limits("42c01e", "max-fs=3600"));
+        assert_eq!(c.get().unwrap().max_fps, 11);
+        let efficient = c.get_at(EFFICIENT_FS).unwrap();
+        assert_eq!((efficient.max_fs, efficient.max_fps), (3600, 30));
+        // A scaler step to 960x540 (2040): 40500 / 2040 = 19 fps.
+        assert_eq!(c.get_at(2040).unwrap().max_fps, 19);
+        c.set_ceiling(negotiated_limits("42c01e", "max-fs=3600;max-fps=1500"));
+        assert_eq!(c.get_at(EFFICIENT_FS).unwrap().max_fps, 15);
+        let m = SendControl::for_call(true);
+        m.set_ceiling(negotiated_limits("42c01e", "max-fs=3600"));
+        m.set(SendLimits {
+            max_fs: 920,
+            max_kbps: 1500,
+            max_fps: 15,
+            max_mbps: 0,
+            fps_cap: 0,
+        });
+        assert_eq!(m.get_at(EFFICIENT_FS).unwrap().max_fps, 15);
     }
 
     #[test]
