@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-12T01:51:00Z'
-updated_date: '2026-12-21T04:11:00Z'
+updated_date: '2026-12-21T09:56:00Z'
 labels:
   - parity
   - desktop
@@ -54,4 +54,15 @@ Follow-up to TASK-0641 (#410), from the meeting-extras agent's notes, verified a
 - Found while reading Teams 26334's policy-backed settings (async-entry's setting map): customVideoBackgroundsFilterByPolicy is meetingPolicy.videoFiltersMode, not an ECS key. OST read it only from ECS, so a real meeting policy's VideoFiltersMode never reached OST (it showed AllFilters).
   - Now meeting_gates_of returns videoFiltersMode, and the settings load hands it to video_effects::set_filters_policy, which tells the views to re-read the policy. ECS' key is used only where the policy has none.
   - In the same map, enableMandatoryBackgroundPolicy is teamsMeetingBrandingPolicy.requireBackgroundEffect. OST still reads it from ECS. That's outside this task's criteria; it's left for a follow-up.
+
+- 2026-12-21 live checks under the test-only meeting policy "OST-TEST VideoFiltersMode" (test-infra granted it to ost-test2 only at 07:37:59 UTC: a copy of Global with only VideoFiltersMode changed, Global untouched, systemd revert at 13:35). Teams 26334.1703.5459.7547; OST #827's harness at bde2de6db.
+  - s49 (08:05, OST only): the policy reached OST at the first read. mt.callingPolicy.videoFiltersMode was NoFilters (the cached meeting policy too), while ECS' customVideoBackgroundsFilterByPolicy was empty, so reading only ECS would have missed it. The effects state followed: Green Screen and Add new hidden. The organization has 2 meeting backgrounds (tenantCount 2).
+  - s52 (09:45-10:20, side by side; a test-only Meet now made by OST test2 and joined by Teams test2 and OST test2; testpc2's camera on its test pattern). OST and Teams matched:
+    - pre-join picker: Backgrounds with None and the 2 organization images, no Blur; Filters and More video effects. OST's state matched; its picker said "turn on camera" because WSL has no camera.
+    - Camera ▾: None and the 2 images, no Blur.
+    - the pane: "Video effects and settings", the "Some settings are managed by your organization." banner, None and the 2 images, no Blur, no Add new, no Green screen settings.
+    - the call's button: "Video effects and settings", because the organization images and filters count.
+    - Green Screen: in neither Teams' Settings ▸ Devices nor its pane's Settings tab; hidden in OST.
+    - Cleanup: chat hidden, OST stopped, CDP off, Teams Light and signed in, testpc2 restored and muted.
+  - Differences outside this task, each filed as its own backlog task: the banner's dismiss button and border; the pane's empty Frames thumbnails.
 <!-- SECTION:NOTES:END -->
