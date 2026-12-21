@@ -7608,6 +7608,27 @@ fn profile_card_shown(card: &str) -> Option<String> {
 /// go on in (Teams' chatsWithUsers searches its whole local store).
 static UNNAMED_GROUP_CHATS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
+/// A meeting chat's row once Teams' answer to what you did in it has been
+/// written (api::meeting_wake, TASK-0894): unmuted (its alerts say
+/// something now, so your settings no longer mute it), and listed again
+/// unless it's hidden for another reason. Whether a row changed.
+fn apply_woken(rows: &mut [serde_json::Value], w: &api::meeting_wake::Woken) -> bool {
+    let Some(c) = rows
+        .iter_mut()
+        .find(|c| c["id"].as_str() == Some(w.chat_id.as_str()))
+    else {
+        return false;
+    };
+    if w.wake.unmute {
+        c["muted"] = json!(false);
+        c["settingsMute"] = serde_json::Value::Null;
+    }
+    if w.wake.unhide {
+        c["hidden"] = json!(w.still_hidden);
+    }
+    w.wake.any()
+}
+
 async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
     let client = TeamsClient::new().await?;
     // (This account's kept ECS settings before the list is decided: its
