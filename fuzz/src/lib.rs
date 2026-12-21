@@ -97,6 +97,8 @@ pub fn sdp_parse(data: &[u8]) {
     }
     let _ = webrtc_audio::WebRtcOffer::parse(&s);
     let _ = twcc::offered_extension_id(&s);
+    let _ = calling::abs_send_time::offered_extension_id(&s);
+    let _ = calling::abs_send_time::offers_remb(&s);
     let _ = much::payload_type(&s);
     for line in s.lines().take(64) {
         let _ = ice::parse_candidate(line.strip_prefix("a=candidate:").unwrap_or(line));
@@ -276,6 +278,74 @@ pub fn rtcp(data: &[u8]) {
     let at = start + Duration::from_millis(u64::from(sent) * 5 + 50);
     for (i, p) in packets(rest).into_iter().enumerate() {
         let _ = side.on_rtcp(p, at + Duration::from_millis(i as u64 * 20));
+    }
+}
+
+/// REMB and receiver reports from the peer (RTCP), and the send-side
+/// estimator they bound. The first byte is the call's shape: bit 0 with
+/// transport-wide feedback, bit 1 with REMB negotiated. Whatever arrives,
+/// a REMB round-trips within its precision and the estimate is 0 or
+/// within the estimator's bounds.
+pub fn remb(data: &[u8]) {
+    use calling::{remb, rtp, send_bwe};
+    let Some((&shape, rest)) = data.split_first() else {
+        return;
+    };
+    let mut side = send_bwe::SendSide::with((shape & 1 != 0).then_some(3), Some(1), shape & 2 != 0);
+    let start = Instant::now();
+    for seq in 0..20u16 {
+        let mut p = rtp::encode(96, seq, u32::from(seq) * 3000, 1, &[0; 100]);
+        side.stamp(&mut p, start + Duration::from_millis(u64::from(seq) * 5));
+    }
+    for (i, p) in packets(rest).into_iter().enumerate() {
+        for r in remb::parse(p) {
+            let again = remb::parse(&remb::build(r.sender_ssrc, r.bitrate_bps, &r.ssrcs));
+            assert_eq!(again.len(), 1);
+            assert!(again[0].bitrate_bps <= r.bitrate_bps);
+            assert!(r.bitrate_bps - again[0].bitrate_bps <= r.bitrate_bps >> 17);
+        }
+        for (_, loss) in remb::report_losses(p) {
+            assert!((0.0..=1.0).contains(&loss));
+        }
+        let at = start + Duration::from_millis(200 + i as u64 * 300);
+        let _ = side.on_rtcp(p, at);
+        let bps = side.bps();
+        assert!(bps == 0 || (1..=4_000_000).contains(&bps), "{bps}");
+    }
+}
+
+/// The absolute send time extension: read from RTP of the peer (the first
+/// byte is the extension id asked for), the SDP lines that offer it, a
+/// stamp written and read back, and the receive-side estimator fed with
+/// packets (seven bytes each: the 24-bit send time, the size, and the
+/// arrival in 0.1 ms after the one before).
+pub fn abs_send_time(data: &[u8]) {
+    use calling::{abs_send_time as abs, recv_bwe, rtp};
+    let Some((&id, rest)) = data.split_first() else {
+        return;
+    };
+    let _ = abs::read(rest, id);
+    let s = text(rest);
+    let _ = abs::offered_extension_id(&s);
+    let _ = abs::offers_remb(&s);
+    // A stamp reads back, next to a transport-wide number.
+    let mut p = rtp::encode(96, 1, 3000, 1, rest.get(..64).unwrap_or(rest));
+    let ts = u32::from_be_bytes([0, rest.first().copied().unwrap_or(0), 1, 2]);
+    if abs::add_extensions(&mut p, Some((3, 7)), Some((id, ts))) {
+        assert_eq!(abs::read(&p, id), Some(ts));
+        assert_eq!(calling::twcc::sequence_number(&p, 3), Some(7));
+    }
+    let _ = abs::delta_seconds(ts, u32::from(id) << 8);
+    let mut est = recv_bwe::RecvBwe::new();
+    let mut at = Instant::now();
+    for c in rest.chunks_exact(7).take(4096) {
+        at += Duration::from_micros(u64::from(u16::from_be_bytes([c[5], c[6]])) * 100);
+        let size = usize::from(u16::from_be_bytes([c[3], c[4]]));
+        est.on_packet(u32::from_be_bytes([0, c[0], c[1], c[2]]), size, at);
+        if let Some(bps) = est.estimate_bps() {
+            assert!(bps.is_finite() && bps <= 4_000_000.0, "{bps}");
+        }
+        let _ = est.take_remb(at);
     }
 }
 
@@ -701,6 +771,8 @@ const TARGETS: &[Target] = &[
     ("rtp", rtp),
     ("rtcp", rtcp),
     ("twcc_recorder", twcc_recorder),
+    ("remb", remb),
+    ("abs_send_time", abs_send_time),
     ("h264_fua", h264_fua),
     ("call_signaling", call_signaling),
     ("trouter_frame", trouter_frame),

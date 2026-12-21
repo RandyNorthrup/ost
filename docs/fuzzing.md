@@ -26,6 +26,8 @@ crate turns on.
 | `rtp` | RTP headers and extensions, Teams' H.264 metadata, TWCC sequence numbers, x-much2 audio | `calling/rtp.rs`, `twcc.rs`, `much.rs` |
 | `rtcp` | RTCP compound packets and TWCC feedback, read by the send-side estimator | `calling/rtcp.rs`, `send_bwe.rs` |
 | `twcc_recorder` | Transport-wide sequence numbers recorded and reported | `calling/twcc.rs` |
+| `remb` | REMB and receiver reports from the peer (RTCP), a REMB's round trip, and the send-side estimator they bound | `calling/remb.rs`, `send_bwe.rs` |
+| `abs_send_time` | The absolute send time header extension read from RTP and SDP, a stamp written and read back, and the receive-side estimator fed with packets | `calling/abs_send_time.rs`, `recv_bwe.rs` |
 | `h264_fua` | H.264 RTP payloads (single NAL, FU-A) reassembled | `calling/video.rs` |
 | `h264_depacketizer` | H.264 RTP payloads (single NAL, STAP-A, FU-A) put back in order, then into access units (needs `--features video`) | `calling/webrtc_video.rs` |
 | `call_signaling` | Call invitations and callbacks (re-offers, transfers, parks) | `calling/incoming.rs`, `calling/mod.rs` |

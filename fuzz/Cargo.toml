@@ -105,6 +105,20 @@ doc = false
 bench = false
 
 [[bin]]
+name = "remb"
+path = "fuzz_targets/remb.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "abs_send_time"
+path = "fuzz_targets/abs_send_time.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "h264_fua"
 path = "fuzz_targets/h264_fua.rs"
 test = false
