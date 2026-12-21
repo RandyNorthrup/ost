@@ -50,7 +50,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "BreakoutCsvDialog.qml", id: "78cf9e1069", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Your CSV should include one column for breakout room names and o
   // CalendarView.qml
   // CallAlert.qml
-  { file: "CallAlert.qml", id: "7856bbdbfa", why: "rich only for CallWindow's fixed sign-language alert; every other alert is plain" }, // root.richText ? "<style>a { color: " + theme.brandLink + "; text-decor
+  { file: "CallAlert.qml", id: "d4b7f32a9b", why: "rich only for CallWindow's fixed sign-language alert; every other alert is plain" }, // root.richText ? "<style>a { color: " + root.th.brandLink + "; text-dec
   // CallQualitySurvey.qml
   { file: "CallQualitySurvey.qml", id: "3becf19899", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("By pressing \"Send feedback\", Report a problem opens with your 
   // CallWindow.qml
