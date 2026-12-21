@@ -57,6 +57,7 @@ fn main() {
         "qml/keyed_rows.js",
         "qml/MeetView.qml",
         "qml/MeetingForm.qml",
+        "qml/InviteNotes.qml",
         "qml/PopupCloseButton.qml",
         "qml/OutlookFormPane.qml",
         "qml/OutlookUploadTo.qml",
