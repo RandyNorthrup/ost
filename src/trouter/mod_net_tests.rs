@@ -1342,3 +1342,38 @@ async fn a_refused_check_falls_back_to_socketio_with_pushes_working() {
     assert_eq!(chats, [EventKind::Chat]);
     v4c::test_wire::set_v4c(false);
 }
+
+/// A sign-out while the socket waits for `trouter.connected` keeps nothing
+/// of that connect (Codex on TASK-0823): sign-out removed the saved
+/// connection parameters, and the connect begun before it neither writes
+/// them back nor keeps its `ccid`.
+#[tokio::test]
+async fn a_sign_out_while_connecting_keeps_no_connection_parameters() {
+    let _endpoints = ENDPOINTS.lock().await;
+    v4c::test_wire::set_v4c(true);
+    let server = MockServer::start();
+    server.sign_in();
+    server.on("GET", CHECK, |_| Reply::text(200, "Trouter"));
+    ws_server(&server, move |_path, mut ws| async move {
+        ws.send(Message::text("1::")).await.unwrap();
+        // (user.authenticate)
+        let _ = next_text(&mut ws).await;
+        // The user signs out while the socket waits.
+        crate::auth::oauth::sign_out_on_this_thread();
+        ws.send(Message::text(trouter_connected("cc-9")))
+            .await
+            .unwrap();
+        let _ = ws.next().await;
+    })
+    .await;
+    let http = crate::auth::token_hosts::http_client();
+    let opened = v4c::open(&http, "test-skype", session::WORK_HOST, "ep-signout").await;
+    assert!(opened.is_ok(), "the socket itself connects");
+    assert!(
+        v4c::attempts()
+            .saved(session::WORK_HOST, "ep-signout")
+            .is_none()
+    );
+    assert_eq!(v4c::attempts().ccid, "");
+    v4c::test_wire::set_v4c(false);
+}
