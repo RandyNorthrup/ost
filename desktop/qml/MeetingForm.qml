@@ -1963,6 +1963,37 @@ Item {
                 FluentIcon { x: 38; y: 21; name: "text-bullet-list-indent-20"; size: 20; color: root.th.textSecondary }
                 Item { id: inviteBody; x: 84; y: 20; width: Math.min(647.5, parent.width - 32 - 16) - 52; height: editor.contentHeight }
             }
+            // Add an agenda (Teams 26334, cal41; TASK-0936), a Teams meeting's:
+            // 31 under the description's text a button 44 tall from 74 in to
+            // the banner's right edge, radius 4, #F5F5F5 / #3D3D3D / #1AEBFF
+            // (High contrast with a 1 px white edge), its label 14/400
+            // #242424 / white / white 13 in; Fluent's notepad (#424242 /
+            // #D6D6D6 / white) in a 32 px box 32 in, 3 down. Once the meeting
+            // has started it says Add meeting notes. On an invitation it takes
+            // focus but does nothing: only the organizer adds the agenda and
+            // notes (Teams' fluid-calendar-meeting-notes bundle: the button is
+            // disabledFocusable unless isOrganizer).
+            Item {
+                id: agendaRow
+                visible: root.online
+                width: parent.width; height: visible ? 75 : 0
+                FluentIcon { x: 38; y: 40; name: "notepad-20"; size: 20; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                Rectangle {
+                    id: agendaButton
+                    readonly property string label: root.startAt.getTime() <= Date.now() ? qsTr("Add meeting notes", "calendar:kakrraw3h") : qsTr("Add an agenda")
+                    x: 74; y: 31; width: Math.min(647.5, parent.width - 32 - 16) - 42; height: 44; radius: 4
+                    color: root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF")
+                    border.width: root.th.highContrast ? 1 : 0; border.color: "#FFFFFF"
+                    Text {
+                        x: 13; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: agendaButton.label
+                        font.family: root.th.font; font.pixelSize: 14; color: root.th.pick("#242424", "#FFFFFF", "#FFFFFF")
+                    }
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: label
+                    Accessible.description: qsTr("Ask the organizer to add notes to this meeting", "calendar:k6exrtpya")
+                }
+            }
         }
 
         Column {
@@ -5047,7 +5078,8 @@ Item {
         if (infoToggle.visible && meetingInfoShown !== shown) infoToggle.toggle()
         return { invite: inviteLayout, shown: meetingInfoShown, banner: timeChanged, timeIcon: timeIcon.visible ? timeIcon.name : "",
                  rows: [timeRow.height, placeRow.height, toggleRow.height], place: placeRow.visible,
-                 button: infoToggle.visible ? [infoToggle.x, infoToggle.width, infoLabel.text] : null }
+                 button: infoToggle.visible ? [infoToggle.x, infoToggle.width, infoLabel.text] : null,
+                 agenda: agendaRow.visible ? [agendaButton.x, agendaButton.y, agendaButton.width, agendaButton.label] : null }
     }
     function meetingTabDialogForTest() { return meetingTabDialog }
     function removePlaceForTest(name) { const i = places.findIndex(p => p.name === name); if (i >= 0) removePlace(i); return i >= 0 }
