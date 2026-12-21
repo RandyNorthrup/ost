@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-10T14:45:00Z'
-updated_date: '2026-12-21T06:28:00Z'
+updated_date: '2026-12-21T11:23:00Z'
 labels:
   - performance
   - qml
@@ -120,5 +120,9 @@ Scheduling: the change touches nearly every QML file (327 read theme). Run it as
   - So batch 1 is speed-neutral: every difference is within the A/A spread. It is kept for the compiled bindings and the lint, with no speed claim. The earlier -81 ms was variance.
   - The A/A pair (the same two main binaries) differed by 54 ms cold at 03:13 and by 10 ms here. So that gap belonged to the session, not to the bytes, and the file-layout explanation doesn't hold. The method's answer is the same: take the A/A spread from the same session.
   - linuxlt: perf_event_paranoid back to 4, /home/randy/ci-0666 removed (checked after the slot).
-- Left: batches 2-4 (78 listed files), each measured this way, then AC #2-#5.
+- Built so far (step 2, batch 2, on main fda24ed00): the 30 smallest listed files typed by the generator, none by hand: ExternalBadge, StoreButton, UnverifiedBadge, MessageText, AttendanceCard, AboutBotDialog, ArrowTip, UndoDeleteButton, BarButton, QuantityBox, RoomNotice, SelectCheck, CallHandoffScreen, MessageStatusIcons, SharedDisplayWindow, AvatarCreate, CardResponseBar, TimerSpin, AvatarNotice, ClipDrawer, MobileAppDialog, MutedNotice, RadioMenu, CodeBoxes, Dropdown, AvailabilityBox, WorkflowsDialog, LoopAccessPopover, CopilotHistoryPane, ChatBubble.
+  - remap_rich_text_ids.mjs moved 2 allowlist ids (AvailabilityBox, MessageText).
+  - qmllint 6.10.2 on the 30 files: 0 above the baseline; the baseline lowered for 29 of them (196 fewer findings, all unqualified).
+  - theme-untyped.txt is now 48 files.
+- Left: batch 2's measurement (two builds per arm, warm, cold and instructions), batches 3-4 (48 listed files), then AC #2-#5.
 <!-- SECTION:NOTES:END -->
