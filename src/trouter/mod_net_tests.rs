@@ -1114,9 +1114,16 @@ async fn a_v4c_session_connects_as_teams_and_the_next_one_comes_back() {
                "headers": {"MS-CV": "cv-test.1", "trouter-request": "{\"id\":\"r-1\",\"mstore\":true,\"flow\":\"messaging\"}"},
                "body": chat})
     );
+    // A push before trouter.connected: unanswered and not kept (Trouter
+    // delivers it again), as Teams' client handles requests only once
+    // connected.
+    let m0 = marker();
+    let early_chat = json!({"resourceType": "NewMessage", "resource": {"content": m0}}).to_string();
+    let early = data(3, "/v4/f/abc/messaging", &early_chat);
     let (tx, mut seen) = tokio::sync::mpsc::unbounded_channel::<String>();
     let sessions = Arc::new(AtomicUsize::new(0));
     ws_server(&server, move |path, mut ws| {
+        let early = early.clone();
         let (tx, stored, n) = (
             tx.clone(),
             stored.clone(),
@@ -1130,7 +1137,9 @@ async fn a_v4c_session_connects_as_teams_and_the_next_one_comes_back() {
                 ws.close(None).await.unwrap();
                 return;
             }
-            // (the server's heartbeat, echoed)
+            ws.send(Message::text(early)).await.unwrap();
+            // (the server's heartbeat, echoed; no reply to the early push
+            // comes before it)
             ws.send(Message::text("2::")).await.unwrap();
             ws.send(Message::text(trouter_connected("cc-1")))
                 .await
@@ -1222,13 +1231,19 @@ async fn a_v4c_session_connects_as_teams_and_the_next_one_comes_back() {
         "{\"id\":\"r-1\",\"mstore\":true,\"flow\":\"messaging\"}"
     );
     assert_eq!(reply["headers"]["trouter-client"], "{\"cd\":0}");
-    let mut chats = Vec::new();
+    let (mut chats, mut early_seen) = (Vec::new(), 0);
     while let Ok(e) = events.try_recv() {
         if e.json.contains(&m) {
             chats.push(e.kind);
         }
+        if e.json.contains(&m0) {
+            early_seen += 1;
+        }
     }
     assert_eq!(chats, [EventKind::Chat]);
+    // The push before trouter.connected was neither answered (the client's
+    // next frame after user.authenticate was the 2:: echo) nor published.
+    assert_eq!(early_seen, 0);
     assert!(current_endpoint().is_none());
 
     // The next session: at the saved reconnectUrl, with the ccid and the

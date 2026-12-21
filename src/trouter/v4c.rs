@@ -648,7 +648,16 @@ async fn handshake(
             anyhow::bail!("Trouter closed the socket while connecting ({reason})");
         }
         if let Some(c) = connected(&frame.text) {
+            ws.start_replying();
             return Ok((ws, c, early));
+        }
+        // A request before trouter.connected went unanswered (the socket
+        // answers none yet): it isn't kept, Trouter delivers it again.
+        if frame.data.is_some() {
+            tracing::debug!(
+                "a request before trouter.connected: left for Trouter to deliver again"
+            );
+            continue;
         }
         if frame.text != "2::" {
             early.push(frame);
