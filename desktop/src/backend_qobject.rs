@@ -4824,12 +4824,18 @@ impl qobject::Backend {
                         let client = TeamsClient::new().await?;
                         let link = api::meeting_notes::edit_link(&client, &s("driveId"), &s("itemId")).await?;
                         let uri = api::meeting_notes::shared_link(&link, &s("componentUrl"));
+                        // (The claim stays until the commit goes through, so
+                        // a failed one is asked again with the same page:
+                        // Codex on #843.)
+                        let key = s("iCalUid");
                         let (m, caller, secret, region) = meeting_notes_claims()
                             .lock()
                             .await
-                            .remove(&s("iCalUid"))
+                            .get(&key)
+                            .cloned()
                             .context("The meeting's notes weren't reserved")?;
                         api::meeting_notes::commit(&region, &m, &caller, &secret, &uri, api::meeting_notes::Host::CalendarDetails).await?;
+                        meeting_notes_claims().lock().await.remove(&key);
                         tracing::info!("invitation notes: committed to the collab object");
                         Ok(json!({ "url": uri, "source": "made", "iCalUid": m.i_cal_uid }))
                     }
