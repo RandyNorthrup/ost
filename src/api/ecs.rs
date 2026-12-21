@@ -308,6 +308,25 @@ async fn keep_license(started: u64, details: &serde_json::Value) -> bool {
 
 /// Load the settings: the cached reply at once, then ECS (If-None-Match).
 /// `cache_dir` keeps the reply between runs ([`cache_name`]).
+/// The kept reply, installed from disk when no settings have loaded yet (no
+/// request), so what's read before [`load`] answers (the start's chat list:
+/// Codex on #823) has this account's settings, not the features' defaults.
+pub fn install_cached(client: &TeamsClient, cache_dir: &Path) {
+    if loaded() {
+        return;
+    }
+    let file = cache_dir.join(cache_name(
+        crate::config::profile().as_deref(),
+        client.is_personal(),
+    ));
+    if let Some(v) = std::fs::read(&file)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+    {
+        install(v);
+    }
+}
+
 pub async fn load(client: &TeamsClient, cache_dir: &Path) -> Result<()> {
     let file = cache_dir.join(cache_name(
         crate::config::profile().as_deref(),

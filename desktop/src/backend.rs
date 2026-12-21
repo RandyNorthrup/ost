@@ -7536,6 +7536,9 @@ static UNNAMED_GROUP_CHATS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::ne
 
 async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
     let client = TeamsClient::new().await?;
+    // (This account's kept ECS settings before the list is decided: its
+    // meeting chats' RSVP mode reads them. Codex on #823.)
+    api::ecs::install_cached(&client, &cache_base());
     let my_oid = client.object_id().unwrap_or_default();
     let me = api::whoami_data(&client).await?;
     // A personal account's window opens with its shell while its chats
