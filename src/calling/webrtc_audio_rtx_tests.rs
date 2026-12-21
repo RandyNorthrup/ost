@@ -231,6 +231,90 @@ async fn an_answer_without_rtx_leaves_the_line_without_retransmission() {
     assert_eq!(share_rtx(&b), None);
 }
 
+/// `sdp` with the RTX of its line `mid` taken out, as a peer's re-offer
+/// without RTX would have it.
+fn without_rtx(sdp: &str, mid: &str, rtx: u8) -> String {
+    let line = section_with_mid(sdp, mid).unwrap();
+    let plain: String = line
+        .lines()
+        .filter(|l| {
+            !l.starts_with(&format!("a=rtpmap:{rtx} ")) && !l.starts_with(&format!("a=fmtp:{rtx} "))
+        })
+        .map(|l| {
+            if l.starts_with("m=video ") {
+                l.replace(&format!(" {rtx}"), "")
+            } else {
+                l.to_string()
+            }
+        })
+        .map(|l| format!("{l}\r\n"))
+        .collect();
+    sdp.replace(line, &plain)
+}
+
+#[tokio::test]
+async fn a_re_offer_without_rtx_is_answered_without_it() {
+    let (a, b) = answered_call(39).await;
+    let camera = |s: &WebRtcAudioSession| {
+        let v = s.video_out.as_ref().unwrap();
+        v.resend.payload_type(v.pt.load(Ordering::Relaxed))
+    };
+    assert_eq!(camera(&b), Some(PT_RTX_OFFER));
+    // The other side re-offers the camera without RTX: the answer has none
+    // (not the RTX of our first answer), and nothing is resent.
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let plain = without_rtx(&reoffer, VIDEO_MID, PT_RTX_OFFER);
+    assert!(
+        !section_with_mid(&plain, VIDEO_MID)
+            .unwrap()
+            .contains("rtx/90000")
+    );
+    let answer = b.answer_reoffer(&plain).unwrap();
+    let line = section_with_mid(&answer, VIDEO_MID).unwrap();
+    assert!(lines(line)[0].ends_with(" RTP/SAVP 107"), "{line}");
+    assert!(
+        !line.contains("rtx/90000") && !line.contains("FID"),
+        "{line}"
+    );
+    assert!(!lines(line).contains(&"a=rtcp-fb:107 nack"), "{line}");
+    assert_eq!(camera(&b), None);
+    a.take_reoffer_answer(&answer).unwrap();
+    // Offered again: answered again, and resent again.
+    let reoffer = a.reoffer(Reoffer::Camera(false)).unwrap();
+    let answer = b.answer_reoffer(&reoffer).unwrap();
+    let line = section_with_mid(&answer, VIDEO_MID).unwrap();
+    assert!(lines(line).contains(&"a=fmtp:99 apt=107"), "{line}");
+    assert_eq!(camera(&b), Some(PT_RTX_OFFER));
+}
+
+#[test]
+fn set_rtx_renumbers_or_drops_and_leaves_a_line_without_rtx_alone() {
+    let ours = "m=video 9 RTP/SAVP 107 99\r\na=mid:1\r\na=rtpmap:107 H264/90000\r\n\
+        a=fmtp:107 packetization-mode=1\r\na=rtpmap:99 rtx/90000\r\na=fmtp:99 apt=107\r\n\
+        a=rtcp-fb:107 nack\r\na=rtcp-fb:107 nack pli\r\na=x-ssrc-range:5-6\r\na=ssrc-group:FID 5 6\r\n";
+    assert_eq!(set_rtx(ours, 107, Some(99)), ours);
+    let moved = set_rtx(ours, 107, Some(97));
+    assert!(
+        moved.starts_with("m=video 9 RTP/SAVP 107 97\r\n"),
+        "{moved}"
+    );
+    assert!(
+        moved.contains("a=rtpmap:97 rtx/90000\r\na=fmtp:97 apt=107\r\n"),
+        "{moved}"
+    );
+    assert!(
+        moved.contains("a=ssrc-group:FID 5 6") && !moved.contains(":99 "),
+        "{moved}"
+    );
+    let gone = set_rtx(ours, 107, None);
+    assert_eq!(
+        gone,
+        "m=video 9 RTP/SAVP 107\r\na=mid:1\r\na=rtpmap:107 H264/90000\r\n\
+         a=fmtp:107 packetization-mode=1\r\na=rtcp-fb:107 nack pli\r\na=x-ssrc-range:5-5\r\n"
+    );
+    assert_eq!(set_rtx(&gone, 107, Some(99)), gone);
+}
+
 /// The RTX lookup reads a section once, however many attributes it has: a
 /// section of 8,000 fmtp lines that name nothing is read in well under a
 /// second (scanning the section again for each of them takes seconds).

@@ -676,8 +676,7 @@ pub fn with_added_line(sdp: &str, mid: &str, section: &str) -> String {
 /// A video section of ours moved to another line: payload type `from` to
 /// `pt` (with the profile `profile`), mid, direction and DTLS role. Its
 /// RTX (TASK-0921) moves to the line's RTX payload type `rtx`, or goes
-/// when the line has none: the RTX payload type, generic NACKs, and the
-/// RTX stream's SSRC from the range and FID group.
+/// when the line has none ([`set_rtx`]).
 #[allow(clippy::too_many_arguments)]
 pub fn retarget_video_section(
     section: &str,
@@ -689,62 +688,15 @@ pub fn retarget_video_section(
     setup: &str,
     rtx: Option<u8>,
 ) -> String {
-    // Our RTX payload type for `from`, whatever RTX is set to now.
-    let ours: Option<u8> = section.lines().find_map(|l| {
-        let (p, params) = l.trim_end().strip_prefix("a=fmtp:")?.split_once(' ')?;
-        (params.trim() == format!("apt={from}"))
-            .then(|| p.parse().ok())
-            .flatten()
-    });
-    let media = section
-        .lines()
-        .find_map(|l| l.trim_end().strip_prefix("a=ssrc-group:FID "))
-        .and_then(|g| g.split_whitespace().next()?.parse::<u32>().ok());
     let mut out = String::new();
     for l in section.split_inclusive('\n') {
         let t = l.trim_end();
-        if let Some(o) = ours {
-            if t == format!("a=rtpmap:{o} rtx/90000") {
-                if let Some(r) = rtx {
-                    out.push_str(&format!("a=rtpmap:{r} rtx/90000\r\n"));
-                }
-                continue;
-            }
-            if t == format!("a=fmtp:{o} apt={from}") {
-                if let Some(r) = rtx {
-                    out.push_str(&format!("a=fmtp:{r} apt={pt}\r\n"));
-                }
-                continue;
-            }
-            if rtx.is_none()
-                && (t == format!("a=rtcp-fb:{from} nack") || t.starts_with("a=ssrc-group:FID "))
-            {
-                continue;
-            }
-            if rtx.is_none()
-                && t.starts_with("a=x-ssrc-range:")
-                && let Some(m) = media
-            {
-                out.push_str(&format!("a=x-ssrc-range:{m}-{m}\r\n"));
-                continue;
-            }
-        }
         let line = if let Some(m) = t.strip_prefix("m=video ") {
-            let (p, o, r) = (
-                pt.to_string(),
-                ours.map(|o| o.to_string()),
-                rtx.map(|r| r.to_string()),
-            );
-            let mut f: Vec<&str> = Vec::new();
-            for (i, x) in m.split(' ').enumerate() {
-                if i >= 2 && *x == from.to_string() {
-                    f.push(&p);
-                } else if i >= 2 && Some(x) == o.as_deref() {
-                    if let Some(r) = &r {
-                        f.push(r);
-                    }
-                } else {
-                    f.push(x);
+            let mut f: Vec<&str> = m.split(' ').collect();
+            let p = pt.to_string();
+            for x in f.iter_mut().skip(2) {
+                if *x == from.to_string() {
+                    *x = &p;
                 }
             }
             format!("m=video {}", f.join(" "))
@@ -767,6 +719,9 @@ pub fn retarget_video_section(
                 .collect::<Vec<_>>()
                 .join(";");
             format!("a=fmtp:{pt} {rest}")
+        } else if t.starts_with("a=fmtp:") && t.ends_with(&format!(" apt={from}")) {
+            // Our RTX payload type now repeats `pt`.
+            format!("{}{pt}", &t[..t.len() - from.to_string().len()])
         } else {
             t.replace(&format!("a=rtpmap:{from} "), &format!("a=rtpmap:{pt} "))
                 .replace(&format!("a=rtcp-fb:{from} "), &format!("a=rtcp-fb:{pt} "))
@@ -774,7 +729,86 @@ pub fn retarget_video_section(
         out.push_str(&line);
         out.push_str("\r\n");
     }
+    set_rtx(&out, pt, rtx)
+}
+
+/// A video section of ours whose H.264 payload type is `pt`, with its RTX
+/// payload type for `pt` set to `rtx` (TASK-0921): renumbered, or gone
+/// with what goes with it (generic NACK, the RTX SSRC in the range and the
+/// FID group) when `rtx` is None. A section without RTX stays as it is.
+pub fn set_rtx(section: &str, pt: u8, rtx: Option<u8>) -> String {
+    let apt = format!("apt={pt}");
+    let ours: Option<u8> = section.lines().find_map(|l| {
+        let (p, params) = l.trim_end().strip_prefix("a=fmtp:")?.split_once(' ')?;
+        (params.trim() == apt).then(|| p.parse().ok()).flatten()
+    });
+    let Some(o) = ours.filter(|o| Some(*o) != rtx) else {
+        return section.to_string();
+    };
+    let media = section
+        .lines()
+        .find_map(|l| l.trim_end().strip_prefix("a=ssrc-group:FID "))
+        .and_then(|g| g.split_whitespace().next()?.parse::<u32>().ok());
+    let mut out = String::with_capacity(section.len());
+    for l in section.split_inclusive('\n') {
+        let t = l.trim_end();
+        if t == format!("a=rtpmap:{o} rtx/90000") {
+            if let Some(r) = rtx {
+                out.push_str(&format!("a=rtpmap:{r} rtx/90000\r\n"));
+            }
+        } else if t == format!("a=fmtp:{o} {apt}") {
+            if let Some(r) = rtx {
+                out.push_str(&format!("a=fmtp:{r} {apt}\r\n"));
+            }
+        } else if rtx.is_none()
+            && (t == format!("a=rtcp-fb:{pt} nack") || t.starts_with("a=ssrc-group:FID "))
+        {
+        } else if let (None, Some(m), true) = (rtx, media, t.starts_with("a=x-ssrc-range:")) {
+            out.push_str(&format!("a=x-ssrc-range:{m}-{m}\r\n"));
+        } else if let Some(m) = t.strip_prefix("m=video ") {
+            let o = o.to_string();
+            let f: Vec<String> = m
+                .split(' ')
+                .enumerate()
+                .filter_map(|(i, x)| match rtx {
+                    Some(r) if i >= 2 && x == o => Some(r.to_string()),
+                    None if i >= 2 && x == o => None,
+                    _ => Some(x.to_string()),
+                })
+                .collect();
+            out.push_str(&format!("m=video {}\r\n", f.join(" ")));
+        } else {
+            out.push_str(l);
+        }
+    }
     out
+}
+
+/// `answer` with each video line's RTX as `offer` has it for the line's
+/// payload type: a re-answer copies our earlier section, which may still
+/// carry an RTX payload type the re-offer no longer offers (or offers under
+/// another number). Answering a format that wasn't offered could get the
+/// renegotiation refused.
+pub fn reconcile_rtx(answer: &str, offer: &str) -> String {
+    let mut body = String::new();
+    for (m, text) in sections(answer) {
+        let pt = text
+            .strip_prefix("m=video ")
+            .and_then(|l| l.lines().next())
+            .and_then(|l| {
+                let mut f = l.split_whitespace();
+                (f.next()? != "0").then(|| f.nth(1)?.parse::<u8>().ok())?
+            });
+        let theirs = m.as_deref().and_then(|mid| section_with_mid(offer, mid));
+        match (pt, theirs) {
+            (Some(pt), Some(theirs)) => {
+                body.push_str(&set_rtx(&text, pt, rtx_payload_type(theirs, pt)));
+            }
+            _ => body.push_str(&text),
+        }
+    }
+    let head_end = answer.find("\nm=").map(|i| i + 1).unwrap_or(answer.len());
+    answer[..head_end].to_string() + &body
 }
 
 /// `answer` with its turned-down line `mid` replaced by `section`, listed
@@ -2486,6 +2520,8 @@ impl WebRtcAudioSession {
         let sdp = self.take_data_line(&ours, offer, sdp);
         #[cfg(feature = "video")]
         let sdp = self.take_offered_share_line(offer, sdp);
+        // Only the RTX the re-offer still has (TASK-0921).
+        let sdp = reconcile_rtx(&sdp, offer);
         // Our mids for what the processor's re-offer says of our lines.
         let mapped = self
             .mid_map
