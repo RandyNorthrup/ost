@@ -17,7 +17,7 @@ import QtQuick
 QtObject {
     property list<QtObject> timers: [
 
-    // --meeting-chat-card-test [--shots=<dir>] (TASK-0931): Settings ▸
+    // --meeting-chat-card-test[=layouts] [--shots=<dir>] (TASK-0931): Settings ▸
     // Notifications and activity ▸ Meetings' meeting-chat controls for each
     // set of RSVP flags (MeetingChatCard's flagsForTest) as Teams 26334's
     // Settings shows them: the two dropdowns (with or without meeting-chat
@@ -35,7 +35,10 @@ QtObject {
     // read). "MCC-DONE <failures>" and quit.
     Timer {
         readonly property var args: Qt.application.arguments
-        running: args.indexOf("--meeting-chat-card-test") >= 0 && backend.signedIn && settingsBackend.settingsJson.indexOf("\"loaded\":true") >= 0
+        // (=layouts: the eight flag sets' cards only, with no account: that
+        // the card loads from the app's module and shows each layout.)
+        readonly property bool layoutsOnly: args.indexOf("--meeting-chat-card-test=layouts") >= 0
+        running: layoutsOnly || (args.indexOf("--meeting-chat-card-test") >= 0 && backend.signedIn && settingsBackend.settingsJson.indexOf("\"loaded\":true") >= 0)
         interval: 1500; repeat: true
         readonly property string dir: (args.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
         property int step: 0
@@ -86,6 +89,11 @@ QtObject {
                     check(c[0], JSON.stringify(labels(cs)) === JSON.stringify(c[2]), described(cs))
                     shot(c[0])
                 }
+            } else if (step === 2 * n + 1 && layoutsOnly) {
+                // (The saves stay the harness's until it quits.)
+                console.warn("MCC layouts-only: no saves, no own card")
+                step = 1000
+                return
             } else if (step === 2 * n + 1) {
                 // A dropdown's change: tentative or no response to Unmute.
                 m.flagsForTest = cases[0][1]
