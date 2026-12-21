@@ -626,6 +626,41 @@ fn streams_go_through_the_picture_buffer_without_losing_a_surface() {
     }
 }
 
+/// A stream at the buffer's limits (16 references, 16 pictures waiting for
+/// output): 16 reference pictures, then non-reference ones, each after the
+/// last in output order. With all 32 held, the next picture still gets a
+/// surface (a pool capped at 32 in all had none for the 33rd).
+#[test]
+fn a_stream_at_the_buffers_limits_still_finds_a_surface() {
+    let (mut sps, pics) = headers(&fixture("baseline_cavlc.h264"));
+    sps.num_ref_frames = 16;
+    sps.vui = true;
+    sps.num_reorder_frames = Some(16);
+    sps.max_dec_frame_buffering = Some(16);
+    sps.poc_type = 0;
+    sps.log2_max_poc_lsb = 16;
+    sps.log2_max_frame_num = 16;
+    let (mut dpb, count) = Dpb::for_stream(&sps);
+    let mut idr = pics[0].clone();
+    idr.frame_num = 0;
+    idr.poc_lsb = 0;
+    let p = |n: u32, poc: u32, reference: bool| {
+        let mut p = pics[1].clone();
+        p.nal_ref_idc = u8::from(reference);
+        p.frame_num = n;
+        p.poc_lsb = poc;
+        p.mmco = None;
+        p
+    };
+    let refs = (1..16).map(|n| p(n, 2 * n, true));
+    let others = (16..64).map(|n| p(16, 2 * n, false));
+    for (i, h) in std::iter::once(idr).chain(refs).chain(others).enumerate() {
+        dpb.simulate(&h, &sps)
+            .unwrap_or_else(|e| panic!("picture {i}: {e:?}"));
+        assert!(dpb.surfaces_accounted(count), "picture {i}");
+    }
+}
+
 /// Decoding received streams on the GPU is opt-in: only
 /// `OST_VAAPI_DECODE=1` turns it on.
 #[test]

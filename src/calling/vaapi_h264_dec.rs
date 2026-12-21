@@ -1704,13 +1704,16 @@ impl Dpb {
 
 /// What a stream's pictures need: how many may wait for output (what it
 /// asks for, at most what its buffer holds, and 16), and how many surfaces
-/// that takes with its references and the picture being decoded.
+/// that takes: its references and the pictures waiting (at most 32, 16 of
+/// each), and on top of them the picture being decoded. The cap goes on
+/// the held pictures, not the total: with 16 of each held, a total capped
+/// at 32 left none for the next picture.
 fn buffer_size(sps: &Sps) -> (usize, usize) {
     let reorder = match sps.num_reorder_frames {
         Some(n) => n.min(sps.max_dec_frame_buffering.unwrap_or(16)).min(16) as usize,
         None => 0,
     };
-    (reorder, (sps.num_ref_frames as usize + reorder + 3).min(32))
+    (reorder, (sps.num_ref_frames as usize + reorder).min(32) + 3)
 }
 
 /// A decode's work on the picture buffer without the GPU, for the tests
