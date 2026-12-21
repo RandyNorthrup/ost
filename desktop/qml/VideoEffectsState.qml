@@ -64,7 +64,8 @@ QtObject {
     /// your choice): the tiles show it selected.
     readonly property string applied: VideoBackgrounds.applied(background, {
         requiredId: tenantOffer.required && tenant.length ? tenant[0].id : "",
-        mandatoryBlur: policy.mandatoryBlur, tenantLoaded: tenantLoaded, tenantIds: tenantAll.map(t => t.id) })
+        mandatoryBlur: policy.mandatoryBlur, tenantLoaded: tenantLoaded, tenantIds: tenantAll.map(t => t.id),
+        policy: policy.policySet ? policy.policy : "" })
     /// The quick pickers' images (pre-join 4, the video flyout 2).
     function quickImages(n) { return VideoBackgrounds.quickImages(tenantShown, catalog, showCatalog, n) }
     /// The pane's policy banner (Teams' managed-background message).

@@ -5,7 +5,7 @@
 // (TASK-0641). `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tiles, banner, offeredTenant, NO_FILTERS, BLUR_ONLY, BLUR_AND_DEFAULT, ALL_FILTERS, applied, quickImages, backgroundsPart, effectsOn, greenScreen, addNew } from "../qml/video_backgrounds.mjs";
+import { tiles, banner, offeredTenant, NO_FILTERS, BLUR_ONLY, BLUR_AND_DEFAULT, ALL_FILTERS, applied, quickImages, backgroundsPart, effectsOn, greenScreen, addNew, policyAllows } from "../qml/video_backgrounds.mjs";
 
 const img = id => ({ id });
 const kinds = list => list.map(x => x.type + (x.data ? ":" + x.data.id : ""));
@@ -116,4 +116,22 @@ test("Animated backgrounds are Microsoft's: offered under All filters and Blur a
         const shown = kinds(tiles({ ...base, ms, policy })).includes("ms:a");
         assert.equal(shown, policy === ALL_FILTERS || policy === BLUR_AND_DEFAULT, policy);
     }
+});
+
+test("What applies under the policy: a background it doesn't allow isn't sent (Blur where allowed, else None)", () => {
+    const up = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
+    const at = (c, policy, extra) => applied(c, { policy, ...(extra || {}) });
+    assert.equal(at("Microsoft_x", ALL_FILTERS), "Microsoft_x");
+    assert.equal(at(up, ""), up);
+    assert.equal(at(up, BLUR_AND_DEFAULT), "blur");
+    assert.equal(at("Microsoft_x", BLUR_AND_DEFAULT), "Microsoft_x");
+    assert.equal(at("Microsoft_x", BLUR_ONLY), "blur");
+    assert.equal(at("tenant:a", BLUR_ONLY), "tenant:a");
+    assert.equal(at("blur", NO_FILTERS), "none");
+    assert.equal(at("Microsoft_x", NO_FILTERS), "none");
+    assert.equal(at("tenant:a", NO_FILTERS), "tenant:a");
+    assert.equal(at("tenant:gone", NO_FILTERS, { tenantLoaded: true, tenantIds: ["tenant:a"] }), "none");
+    assert.equal(at("Microsoft_x", NO_FILTERS, { mandatoryBlur: true }), "blur");
+    assert.equal(at("Microsoft_x", NO_FILTERS, { requiredId: "tenant:b" }), "tenant:b");
+    assert.ok(policyAllows("none", NO_FILTERS));
 });

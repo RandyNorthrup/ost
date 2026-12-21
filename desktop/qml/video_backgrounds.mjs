@@ -77,16 +77,29 @@ export function offeredTenant(images, requiredOn) {
     return { images: required ? list.filter(x => x && x.isRequired) : list, required };
 }
 
+/// Whether the video filters policy lets `c` ("none", "blur", "tenant:…",
+/// a catalog id or an upload's uuid) apply, as its tiles offer them
+/// (TASK-0721; video_effects::policy_allows is the same rule).
+export function policyAllows(c, policy) {
+    if (!policy || policy === ALL_FILTERS || c === "none" || c.indexOf("tenant:") === 0) return true;
+    if (policy === NO_FILTERS) return false;
+    if (policy === BLUR_ONLY) return c === "blur";
+    if (policy === BLUR_AND_DEFAULT) return !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(c);
+    return true;
+}
+
 /// The background that applies, as Teams' useGetBackgroundEffect works it
-/// out: the required organization image whatever was chosen; Blur for
-/// None while blur is mandatory; Blur for an organization image the
-/// organization no longer offers (once its images have loaded). `o`:
-/// {requiredId, mandatoryBlur, tenantLoaded, tenantIds}.
+/// out: the required organization image whatever was chosen; Blur for an
+/// organization image the organization no longer offers (once its images
+/// have loaded); then what the policy allows (else Blur where it allows
+/// Blur, else None); then Blur for None while blur is mandatory. `o`:
+/// {requiredId, mandatoryBlur, tenantLoaded, tenantIds, policy}.
 export function applied(current, o) {
-    const c = current || "none";
+    let c = current || "none";
     if (o.requiredId) return o.requiredId;
+    if (c.indexOf("tenant:") === 0 && o.tenantLoaded && (o.tenantIds || []).indexOf(c) < 0) c = "blur";
+    if (!policyAllows(c, o.policy)) c = policyAllows("blur", o.policy) ? "blur" : "none";
     if (o.mandatoryBlur && c === "none") return "blur";
-    if (c.indexOf("tenant:") === 0 && o.tenantLoaded && (o.tenantIds || []).indexOf(c) < 0) return "blur";
     return c;
 }
 

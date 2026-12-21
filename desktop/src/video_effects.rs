@@ -365,13 +365,34 @@ pub fn ecs_flag(key: &str, default: bool) -> bool {
 /// image (ECS enableRequiredTenantBackground) whatever was chosen; Blur for
 /// None while blur is mandatory (ECS enableMandatoryBackground and
 /// enableMandatoryBackgroundPolicy); Blur for an organization image the
-/// organization no longer offers.
+/// organization no longer offers. And what the video filters policy allows
+/// ([`policy_allows`]; TASK-0721): a background it doesn't allow isn't sent,
+/// even one chosen before the policy changed (its controls are hidden then).
 #[derive(Debug, Default, PartialEq)]
 pub struct Enforcement {
     pub required: Option<String>,
     pub mandatory_blur: bool,
     /// The organization's backgrounds' ids, once loaded.
     pub offered: Option<Vec<String>>,
+    /// The video filters policy ([`video_filters_policy`]), None without one.
+    pub filters: Option<String>,
+}
+
+/// Whether the video filters policy lets `c` apply, as its tiles offer them
+/// (Teams 26334's _getGridContentMetaDataBasedOnPolicy): everything under
+/// AllFilters (or no policy, or a mode it doesn't know); None and the
+/// organization's images under every policy; Blur under BlurOnly and
+/// BlurAndDefaultBackgrounds; Microsoft's backgrounds under
+/// BlurAndDefaultBackgrounds; your own uploads only under AllFilters.
+pub fn policy_allows(c: &Choice, policy: Option<&str>) -> bool {
+    match (policy, c) {
+        (None | Some("AllFilters"), _) | (_, Choice::None) => true,
+        (_, Choice::Catalog(id)) if id.starts_with(TENANT_PREFIX) => true,
+        (Some("NoFilters"), _) => false,
+        (Some("BlurOnly"), c) => matches!(c, Choice::Blur(_)),
+        (Some("BlurAndDefaultBackgrounds"), Choice::Catalog(id)) => !is_upload_id(id),
+        (Some(_), _) => true,
+    }
 }
 
 impl Enforcement {
@@ -388,6 +409,7 @@ impl Enforcement {
             mandatory_blur: ecs_flag("enableMandatoryBackground", true)
                 && ecs_flag("enableMandatoryBackgroundPolicy", false),
             offered: list.map(|l| l.into_iter().map(|e| e.id).collect()),
+            filters: video_filters_policy(),
         }
     }
 }
@@ -398,14 +420,27 @@ pub fn enforce(c: Choice, e: &Enforcement) -> Choice {
     if let Some(id) = &e.required {
         return Choice::Catalog(id.clone());
     }
-    match c {
-        Choice::None if e.mandatory_blur => Choice::Blur(Blur::Standard),
+    let c = match c {
         Choice::Catalog(id)
             if id.starts_with(TENANT_PREFIX)
                 && e.offered.as_ref().is_some_and(|o| !o.contains(&id)) =>
         {
             Choice::Blur(Blur::Standard)
         }
+        c => c,
+    };
+    // What the policy doesn't allow: Blur where it allows Blur (the
+    // background stays hidden), else None.
+    let policy = e.filters.as_deref();
+    let c = if policy_allows(&c, policy) {
+        c
+    } else if policy_allows(&Choice::Blur(Blur::Standard), policy) {
+        Choice::Blur(Blur::Standard)
+    } else {
+        Choice::None
+    };
+    match c {
+        Choice::None if e.mandatory_blur => Choice::Blur(Blur::Standard),
         c => c,
     }
 }
@@ -1575,6 +1610,64 @@ mod tests {
             cat("tenant:gone")
         );
         assert_eq!(enforce(Choice::None, &Enforcement::default()), Choice::None);
+    }
+
+    /// A background the video filters policy doesn't allow isn't sent,
+    /// even one chosen before the policy changed (TASK-0721).
+    #[test]
+    fn the_video_filters_policy_limits_what_applies() {
+        let cat = |id: &str| Choice::Catalog(id.into());
+        let blur = Choice::Blur(Blur::Standard);
+        let upload = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
+        let under = |p: &str| Enforcement {
+            filters: Some(p.into()),
+            ..Default::default()
+        };
+        // AllFilters and no policy: as chosen.
+        for e in [under("AllFilters"), Enforcement::default()] {
+            assert_eq!(enforce(cat(upload), &e), cat(upload));
+            assert_eq!(enforce(cat("Microsoft_x"), &e), cat("Microsoft_x"));
+        }
+        // BlurAndDefaultBackgrounds: Microsoft's and Blur, not your uploads.
+        let bd = under("BlurAndDefaultBackgrounds");
+        assert_eq!(enforce(cat("Microsoft_x"), &bd), cat("Microsoft_x"));
+        assert_eq!(enforce(cat(upload), &bd), blur);
+        // BlurOnly: Blur, the organization's and None; anything else Blur.
+        let bo = under("BlurOnly");
+        assert_eq!(enforce(cat("Microsoft_x"), &bo), blur);
+        assert_eq!(enforce(cat(upload), &bo), blur);
+        assert_eq!(
+            enforce(Choice::Blur(Blur::Portrait), &bo),
+            Choice::Blur(Blur::Portrait)
+        );
+        assert_eq!(enforce(cat("tenant:a"), &bo), cat("tenant:a"));
+        // NoFilters: None and the organization's only; no Blur either.
+        let nf = under("NoFilters");
+        assert_eq!(enforce(cat("Microsoft_x"), &nf), Choice::None);
+        assert_eq!(enforce(blur.clone(), &nf), Choice::None);
+        assert_eq!(enforce(cat("tenant:a"), &nf), cat("tenant:a"));
+        // An organization image no longer offered under NoFilters: None,
+        // not the Blur it would otherwise fall back to.
+        let nf_offered = Enforcement {
+            filters: Some("NoFilters".into()),
+            offered: Some(vec!["tenant:a".into()]),
+            ..Default::default()
+        };
+        assert_eq!(enforce(cat("tenant:gone"), &nf_offered), Choice::None);
+        // Mandatory blur still turns None into Blur.
+        let nf_mb = Enforcement {
+            filters: Some("NoFilters".into()),
+            mandatory_blur: true,
+            ..Default::default()
+        };
+        assert_eq!(enforce(cat("Microsoft_x"), &nf_mb), blur);
+        // A required organization image, whatever the policy.
+        let req = Enforcement {
+            filters: Some("NoFilters".into()),
+            required: Some("tenant:b".into()),
+            ..Default::default()
+        };
+        assert_eq!(enforce(cat("Microsoft_x"), &req), cat("tenant:b"));
     }
 }
 
