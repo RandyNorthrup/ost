@@ -268,6 +268,22 @@ impl Reader<'_> {
     }
 }
 
+/// A peer at level 1b (42d00b, 128 kbit/s) gets a 1b stream, which
+/// Baseline writes as level_idc 11 with constraint_set3, not 1.1 (192
+/// kbit/s), which a 1b decoder may refuse.
+#[test]
+fn level_1b_stays_1b() {
+    assert_eq!(stream_level(200, 112, 15, 128, 128), LEVEL_1B);
+    assert_eq!(level_kbps(LEVEL_1B), 128);
+    // Over 128 kbit/s, or 1.0's 64 kbit/s and under: 1.1 and 1.0.
+    assert_eq!(stream_level(200, 112, 15, 150, 192), 11);
+    assert_eq!(stream_level(128, 96, 15, 64, 64), 10);
+    let b = sps(200, 112, LEVEL_1B);
+    assert_eq!(&b[..3], &[66, 0b1101_0000, 11]);
+    let b = sps(200, 112, 11);
+    assert_eq!(&b[..3], &[66, 0b1100_0000, 11]);
+}
+
 /// The SPS read back: 640x360 is 40x23 macroblocks, cropped by 8 rows
 /// (4 in 4:2:0's units), constrained baseline at its level, and the VUI
 /// says a decoder may show each frame as soon as it is decoded.
