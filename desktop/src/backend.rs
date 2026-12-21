@@ -11280,9 +11280,22 @@ pub(crate) fn kept_is_current(chat_id: &str, newest: Option<&str>, row_last: Opt
     // nothing behind in it. The live check of 2026-12-21.)
     // (Nor a write of ours to the chat since: an edit's or a delete's
     // reload reads it; Codex on #824.)
-    matches!((newest, row_last), (Some(n), Some(r)) if !r.is_empty() && n == r)
-        && f.loaded_at_losses.get(chat_id) == Some(&(f.losses, api::messages::writes_to(chat_id)))
-        && !f.pushed.contains_key(chat_id)
+    let row = matches!((newest, row_last), (Some(n), Some(r)) if !r.is_empty() && n == r);
+    let loaded = f.loaded_at_losses.get(chat_id).copied();
+    let unchanged = loaded == Some((f.losses, api::messages::writes_to(chat_id)));
+    let pushed = f.pushed.contains_key(chat_id);
+    // (Why a copy of this run isn't used, counts and flags only: the live
+    // re-check of 2026-12-21 read every warm open in full, with no way to
+    // tell which condition held.)
+    if loaded.is_some() && !(row && unchanged && !pushed) {
+        tracing::info!(
+            row_agrees = row,
+            lost_or_written_since = !unchanged,
+            pushed,
+            "the kept copy isn't current: read in full"
+        );
+    }
+    row && unchanged && !pushed
 }
 
 /// Each chat's newest message id as its last load saw it, one deleted since
@@ -11377,7 +11390,10 @@ fn kept_open(
         return None;
     }
     // (Its extras and older link, as this run's last full read left them.)
-    let x = open_extras().lock().unwrap().get(chat_id).cloned()?;
+    let Some(x) = open_extras().lock().unwrap().get(chat_id).cloned() else {
+        tracing::info!("the kept copy has no extras kept: read in full");
+        return None;
+    };
     let older = older_pages()
         .lock()
         .unwrap()
