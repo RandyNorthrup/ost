@@ -65,12 +65,19 @@ Rectangle {
     signal meetingChatSaveForTest(var chatSettings)
     readonly property var mcCard: {
         void settingsBackend.settingsJson
+        void settingsBackend.rsvpFlagsJson
         let c = null
         try { c = JSON.parse(settingsBackend.meetingChatCardJson(root.mcFlagsForTest ? JSON.stringify(root.mcFlagsForTest) : "")) }
         catch (e) { c = ({ layout: "two", values: {} }) }
         if (root.mcValuesForTest) c.values = Object.assign({}, c.values, root.mcValuesForTest)
         return c
     }
+    /// The card's layout apart from its values, so its rows stay as they
+    /// are while your values change (a toggled checkbox keeps its focus:
+    /// Codex on #839).
+    readonly property string mcLayout: root.mcCard.layout || "two"
+    readonly property bool mcDeclined: root.mcCard.declined === true
+    readonly property bool mcFollowFallback: root.mcCard.followFallback === true
     /// Save a meeting-chat change as Teams does: all eight of your
     /// meeting-chat settings as Teams holds them, with the change
     /// (TASK-0924's live check saw a dropdown's save write all eight).
@@ -2155,10 +2162,10 @@ Rectangle {
                 // saves all eight as Teams does.
                 Repeater {
                     id: mcDrops
-                    model: root.mcCard.layout === "two"
+                    model: root.mcLayout === "two"
                         ? [{ key: "meetingChatNotificationForAcceptedMeetings", label: qsTr("Meeting chat notifications for meetings I've accepted") },
                             { key: "meetingChatNotificationForTentativeMeetings", label: qsTr("Meeting chat notifications for meetings marked as tentative or no response") }]
-                        : root.mcCard.layout === "one"
+                        : root.mcLayout === "one"
                         ? [{ key: "meetingChatNotification", label: qsTr("Meeting chat notifications", "settings:k8jcga9gc") }]
                         : []
                     Item {
@@ -2195,16 +2202,16 @@ Rectangle {
                 // sets both).
                 Column {
                     id: mcChecks
-                    visible: root.mcCard.layout === "checkboxes"
+                    visible: root.mcLayout === "checkboxes"
                     width: parent.width
                     readonly property var rows: {
-                        const fb = root.mcCard.followFallback === true
+                        const fb = root.mcFollowFallback
                         const r = [{ keys: ["meetingChatNotificationRSVPv2Accepted"], label: qsTr("Accepted", "settings:k81f01e54") },
                                    { keys: fb ? ["meetingChatNotificationRSVPv2Tentative", "meetingChatNotificationRSVPv2Follow"] : ["meetingChatNotificationRSVPv2Tentative"],
                                      label: fb ? qsTr("Tentative/Follow", "settings:k5jfzb7pz") : qsTr("Tentative", "settings:kdqmx7jxd") }]
                         if (!fb) r.push({ keys: ["meetingChatNotificationRSVPv2Follow"], label: qsTr("Follow", "settings:kddn5h82i") })
                         r.push({ keys: ["meetingChatNotificationRSVPv2NoResponse"], label: qsTr("No response", "settings:k94fe2pom") })
-                        if (root.mcCard.declined === true) r.push({ keys: ["meetingChatNotificationRSVPv2Declined"], label: qsTr("Declined", "settings:k2qlegwvj") })
+                        if (root.mcDeclined) r.push({ keys: ["meetingChatNotificationRSVPv2Declined"], label: qsTr("Declined", "settings:k2qlegwvj") })
                         return r
                     }
                     Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: qsTr("Show meeting chat notifications for", "settings:k9apygxw8"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }

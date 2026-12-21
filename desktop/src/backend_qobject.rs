@@ -1851,6 +1851,9 @@ impl qobject::Backend {
                                     // What it makes the organization enforce
                                     // on your background (TASK-0641).
                                     crate::video_effects::ecs_loaded();
+                                    // Settings' Meetings card follows the
+                                    // RSVP flags (TASK-0931).
+                                    super::settings::rsvp_flags_loaded();
                                     // The chat list again when its meeting
                                     // chats' RSVP flags were decided
                                     // without these (a first sign-in, or

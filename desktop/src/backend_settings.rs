@@ -21,6 +21,10 @@ pub mod qobject {
         #[qproperty(QString, settings_json)]
         /// The last setting that failed to save, or "".
         #[qproperty(QString, settings_error)]
+        /// Your RSVP flags as ECS last gave them (api::rsvp_settings_json),
+        /// set again as ECS loads: what the Meetings card's layout follows
+        /// (TASK-0931; Codex on #839).
+        #[qproperty(QString, rsvp_flags_json)]
         /// Your messaging policy turns link previews off (Teams'
         /// allowUrlPreviews false).
         #[qproperty(bool, url_previews_blocked)]
@@ -172,6 +176,7 @@ pub(crate) fn set_setting(name: &QString, value: &QString) {
 pub struct SettingsRust {
     settings_json: QString,
     settings_error: QString,
+    rsvp_flags_json: QString,
     url_previews_blocked: bool,
     update_json: QString,
     theme_mode: QString,
@@ -194,7 +199,10 @@ impl cxx_qt::Constructor<()> for qobject::SettingsBackend {
     }
 
     fn new(_: ()) -> SettingsRust {
-        SettingsRust::default()
+        SettingsRust {
+            rsvp_flags_json: QString::from(api::rsvp_settings_json().to_string().as_str()),
+            ..SettingsRust::default()
+        }
     }
 
     fn initialize(mut self: Pin<&mut Self>, _: ()) {
@@ -227,6 +235,16 @@ fn rsvp_flags(overrides: &str) -> api::RsvpSettings {
         }
     }
     s
+}
+
+/// ECS loaded (or loaded again): Settings' RSVP flags as they now are, for
+/// the Meetings card (TASK-0931; Codex on #839).
+pub(crate) fn rsvp_flags_loaded() {
+    SETTINGS_BACKEND.queue(|s| {
+        s.set_rsvp_flags_json(QString::from(
+            api::rsvp_settings_json().to_string().as_str(),
+        ))
+    });
 }
 
 /// Hand your chatSettings (from the settings JSON's

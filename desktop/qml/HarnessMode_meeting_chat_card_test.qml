@@ -66,10 +66,13 @@ QtObject {
             const s = sv()
             const n = cases.length
             if (step === 0) {
-                rail.current = "settings"
-                s.pageForTest("notifications")
+                // (Saves handed to the harness before the page opens: the
+                // page's Follow-fallback sync must not reach Teams either,
+                // Codex on #839.)
                 s.mcSavesToTest = true
                 s.meetingChatSaveForTest.connect(addSave)
+                rail.current = "settings"
+                s.pageForTest("notifications")
             } else if (step >= 1 && step <= 2 * n) {
                 // Odd steps set a case's flags, even ones read it.
                 const c = cases[Math.floor((step - 1) / 2)]
