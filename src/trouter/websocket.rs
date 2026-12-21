@@ -161,6 +161,13 @@ pub struct TrouterSocket {
     /// Frames already read and replied to, handed out again first
     /// ([`Self::requeue`]).
     requeued: std::collections::VecDeque<Frame>,
+    /// Whether a request (`3:::`) gets its delivery reply. A `v4/c` socket
+    /// answers none before `trouter.connected` ([`Self::start_replying`]),
+    /// as Teams' client handles requests only once connected: Trouter
+    /// delivers an unanswered one again, where an answered one that the
+    /// session then lost (a failed handshake or registration) would be
+    /// gone (TASK-0823).
+    replying: bool,
 }
 
 impl TrouterSocket {
@@ -213,7 +220,14 @@ impl TrouterSocket {
             failed: None,
             wire,
             requeued: std::collections::VecDeque::new(),
+            replying: wire == super::v4c::Wire::SocketIo,
         })
+    }
+
+    /// From now on, requests get their delivery replies (a `v4/c`
+    /// socket's `trouter.connected` came).
+    pub fn start_replying(&mut self) {
+        self.replying = true;
     }
 
     /// Hand `frames` (read and replied to already: a `v4/c` socket's
@@ -318,6 +332,7 @@ impl TrouterSocket {
                     // Auto-respond to Trouter data frame deliveries (3::: HTTP-over-WS)
                     if let Some(data) = &frame.data
                         && let Some(req_id) = data.id
+                        && self.replying
                     {
                         let resp = match self.wire {
                             super::v4c::Wire::SocketIo => socketio_reply(data, req_id),
