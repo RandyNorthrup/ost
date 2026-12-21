@@ -1663,9 +1663,10 @@ async fn the_camera_line_sends_a_padding_probe_after_the_first_frame() {
         .unwrap();
 }
 
-/// The camera's packets are paced (TASK-0921): a keyframe-sized frame
-/// leaves spread at 2.5 times the line's target, not as one burst, while
-/// a small frame after it goes out at once.
+/// The camera's packets are paced (TASK-0921): a large keyframe's first
+/// 20 kB leave at once and the rest spread at 2.5 times the line's
+/// target, not as one burst, while a small frame after it goes out at
+/// once.
 #[cfg(feature = "video")]
 #[tokio::test]
 async fn a_keyframe_leaves_the_forwarder_spread_not_as_one_burst() {
@@ -1720,16 +1721,21 @@ async fn a_keyframe_leaves_the_forwarder_spread_not_as_one_burst() {
         peer_srtp.unprotect(&buf[..n]).unwrap();
         arrivals.push(handed.elapsed());
     }
-    // The first at once; the last ~176 ms later at the pacing rate (a
-    // burst would take a millisecond or two).
+    // The first 20 kB (19 packets) at once; the last ~64 ms later at the
+    // pacing rate (unpaced, all 30 would take a millisecond or two).
     assert!(
         arrivals[0] < Duration::from_millis(50),
         "first {:?}",
         arrivals[0]
     );
+    assert!(
+        arrivals[18] - arrivals[0] < Duration::from_millis(20),
+        "the allowance took {:?}",
+        arrivals[18] - arrivals[0]
+    );
     let spread = arrivals[29] - arrivals[0];
     assert!(
-        spread >= Duration::from_millis(120) && spread <= Duration::from_millis(400),
+        spread >= Duration::from_millis(40) && spread <= Duration::from_millis(200),
         "keyframe spread over {spread:?}"
     );
     // A small frame, once the keyframe is out: at once.
