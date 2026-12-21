@@ -329,3 +329,33 @@ fn the_rtx_lookup_is_one_pass_over_a_huge_section() {
     assert_eq!(rtx_payload_type(&s, 107), Some(99));
     assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
 }
+
+/// A re-offer of thousands of lines is reconciled in one pass: its
+/// sections are indexed by mid once (looking each of 8,000 answered lines
+/// up in the whole offer again took seconds).
+#[test]
+fn reconciling_a_huge_re_offer_is_one_pass() {
+    let section = |mid: usize, rtx: bool| {
+        let mut s = format!(
+            "m=video 9 RTP/SAVP 107{}\r\na=mid:{mid}\r\n",
+            if rtx { " 99" } else { "" }
+        );
+        s.push_str("a=rtpmap:107 H264/90000\r\n");
+        if rtx {
+            s.push_str("a=rtpmap:99 rtx/90000\r\na=fmtp:99 apt=107\r\n");
+        }
+        s
+    };
+    let (mut answer, mut offer) = (String::from("v=0\r\n"), String::from("v=0\r\n"));
+    for mid in 0..8_000 {
+        answer.push_str(&section(mid, true));
+        // The last line's RTX is no longer offered.
+        offer.push_str(&section(mid, mid != 7_999));
+    }
+    let t = std::time::Instant::now();
+    let got = reconcile_rtx(&answer, &offer);
+    assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
+    assert!(section_with_mid(&got, "0").unwrap().contains("apt=107"));
+    let last = section_with_mid(&got, "7999").unwrap();
+    assert!(!last.contains("rtx/90000"), "{last}");
+}

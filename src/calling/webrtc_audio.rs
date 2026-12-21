@@ -788,8 +788,17 @@ pub fn set_rtx(section: &str, pt: u8, rtx: Option<u8>) -> String {
 /// payload type: a re-answer copies our earlier section, which may still
 /// carry an RTX payload type the re-offer no longer offers (or offers under
 /// another number). Answering a format that wasn't offered could get the
-/// renegotiation refused.
+/// renegotiation refused. The offer's sections are indexed by mid once, so
+/// an offer of thousands of lines costs one pass, not one per line.
 pub fn reconcile_rtx(answer: &str, offer: &str) -> String {
+    let offered = sections(offer);
+    let mut by_mid = std::collections::HashMap::new();
+    for (m, t) in &offered {
+        if let Some(m) = m {
+            // The first of a mid, as section_with_mid finds it.
+            by_mid.entry(m.as_str()).or_insert(t.as_str());
+        }
+    }
     let mut body = String::new();
     for (m, text) in sections(answer) {
         let pt = text
@@ -799,7 +808,7 @@ pub fn reconcile_rtx(answer: &str, offer: &str) -> String {
                 let mut f = l.split_whitespace();
                 (f.next()? != "0").then(|| f.nth(1)?.parse::<u8>().ok())?
             });
-        let theirs = m.as_deref().and_then(|mid| section_with_mid(offer, mid));
+        let theirs = m.as_deref().and_then(|mid| by_mid.get(mid).copied());
         match (pt, theirs) {
             (Some(pt), Some(theirs)) => {
                 body.push_str(&set_rtx(&text, pt, rtx_payload_type(theirs, pt)));
