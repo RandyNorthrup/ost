@@ -264,7 +264,7 @@ fn encoded(mut enc: H264Encoder, w: usize, h: usize, n: usize) -> Vec<Vec<u8>> {
 fn our_gpu_encoders_stream_is_bit_exact() {
     let Some(mut dec) = gpu() else { return };
     // 360 rows: cropped from 23 macroblock rows.
-    let enc = H264Encoder::new_realtime(640, 360, 30.0, 1500, 20).unwrap();
+    let enc = H264Encoder::new_realtime(640, 360, 30.0, 1500, 20, u32::MAX).unwrap();
     if !enc.is_hardware() {
         eprintln!("no VA-API H.264 encoder here: skipped");
         return;

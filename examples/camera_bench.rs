@@ -133,7 +133,7 @@ fn main() {
     }
 
     // H.264 as a call sends it.
-    let mut enc = H264Encoder::new_realtime(w, h, 30.0, kbps, 60).expect("encoder");
+    let mut enc = H264Encoder::new_realtime(w, h, 30.0, kbps, 60, u32::MAX).expect("encoder");
     let (mut times, mut bytes) = (Vec::new(), 0usize);
     // --dump: the stream (Annex B), to check with ffprobe or a player.
     let mut dump = Vec::new();
@@ -311,7 +311,7 @@ mod live {
             if new_encoder {
                 enc = Some((
                     (w, h),
-                    H264Encoder::new_realtime(w, h, 30.0, kbps, 60).unwrap(),
+                    H264Encoder::new_realtime(w, h, 30.0, kbps, 60, u32::MAX).unwrap(),
                 ));
             }
             let e = &mut enc.as_mut().unwrap().1;

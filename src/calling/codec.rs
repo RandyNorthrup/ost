@@ -103,13 +103,16 @@ impl H264Encoder {
     /// An encoder for live calls: on the GPU where it has an H.264 encoder
     /// and `OST_VAAPI_ENCODE=1` asks for it (OpenH264 otherwise; see
     /// `vaapi_h264::enabled`), constrained baseline, a keyframe every
-    /// `keyframe_every` frames, every frame sent.
+    /// `keyframe_every` frames, every frame sent. `max_kbps` is the most
+    /// the peer takes (its level's bitrate; u32::MAX: no ceiling), which
+    /// the GPU encoder's level stays within.
     pub fn new_realtime(
         width: u32,
         height: u32,
         fps: f32,
         bitrate_kbps: u32,
         keyframe_every: u32,
+        max_kbps: u32,
     ) -> Result<Self> {
         #[cfg(target_os = "linux")]
         if super::vaapi_h264::enabled()
@@ -119,6 +122,7 @@ impl H264Encoder {
                 fps.round() as u32,
                 bitrate_kbps,
                 keyframe_every,
+                max_kbps,
             )
         {
             return Ok(Self {

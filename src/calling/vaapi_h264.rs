@@ -266,9 +266,18 @@ pub struct Encoder {
 
 impl Encoder {
     /// An encoder for `width` x `height` I420 frames (both even) at `fps`,
-    /// `kbps`, an IDR every `keyframe_every` frames (0: only the first).
-    /// None when there's no GPU encoder (or VA-API is turned off).
-    pub fn new(width: u32, height: u32, fps: u32, kbps: u32, keyframe_every: u32) -> Option<Self> {
+    /// `kbps`, an IDR every `keyframe_every` frames (0: only the first),
+    /// for a peer that takes at most `max_kbps` (its level's bitrate, or
+    /// u32::MAX). None when there's no GPU encoder (or VA-API is turned
+    /// off).
+    pub fn new(
+        width: u32,
+        height: u32,
+        fps: u32,
+        kbps: u32,
+        keyframe_every: u32,
+        max_kbps: u32,
+    ) -> Option<Self> {
         if width == 0
             || height == 0
             || width % 2 == 1
@@ -299,11 +308,7 @@ impl Encoder {
             height,
             fps: fps.max(1),
             kbps: kbps.max(1),
-            level: level(
-                width.div_ceil(16) * height.div_ceil(16),
-                fps.max(1),
-                kbps.max(PLANNED_KBPS),
-            ),
+            level: stream_level(width, height, fps.max(1), kbps, max_kbps),
             keyframe_every: if keyframe_every == 0 {
                 u32::MAX
             } else {
@@ -642,11 +647,12 @@ fn write_nv12(image: &Image, data: &mut [u8], i420: &[u8], w: usize, h: usize) -
 
 /// The levels (A.3.1, table A-1): MaxFS, MaxMBPS, MaxBR (kbit/s, for the
 /// baseline profiles) and level_idc.
-const LEVELS: [(u32, u32, u32, u8); 15] = [
+const LEVELS: [(u32, u32, u32, u8); 16] = [
     (99, 1485, 64, 10),
     (396, 3000, 192, 11),
     (396, 6000, 384, 12),
     (396, 11880, 768, 13),
+    (396, 11880, 2000, 20),
     (792, 19800, 4000, 21),
     (1620, 20250, 4000, 22),
     (1620, 40500, 10000, 30),
@@ -665,14 +671,29 @@ const LEVELS: [(u32, u32, u32, u8); 15] = [
 /// past what the stream's level allows.
 const PLANNED_KBPS: u32 = 4000;
 
-/// The lowest level that takes `mbs` macroblocks a frame at `fps` and
-/// `kbps`.
-fn level(mbs: u32, fps: u32, kbps: u32) -> u8 {
+/// The lowest level that takes a frame `w` x `h` macroblocks at `fps` and
+/// `kbps`: its area, and each side, which A.3.1 holds to sqrt(8 * MaxFS)
+/// (a 1280x128 window is 640 macroblocks, within 2.1's 792, but 80 wide,
+/// past its 79).
+fn level(w: u32, h: u32, fps: u32, kbps: u32) -> u8 {
+    let mbs = w.saturating_mul(h);
     let rate = mbs.saturating_mul(fps);
+    let side = w.max(h).saturating_mul(w.max(h));
     LEVELS
         .iter()
-        .find(|&&(fs, mbps, br, _)| mbs <= fs && rate <= mbps && kbps <= br)
+        .find(|&&(fs, mbps, br, _)| {
+            mbs <= fs && side <= fs.saturating_mul(8) && rate <= mbps && kbps <= br
+        })
         .map_or(52, |l| l.3)
+}
+
+/// The level a stream starts at: one that takes the frame at `fps`, and
+/// the bitrate the sender may go up to (PLANNED_KBPS), but no more than
+/// the peer takes (`max_kbps`): a peer at level 1.3 isn't sent a level 2.1
+/// stream for a rate it would never be sent.
+fn stream_level(width: u32, height: u32, fps: u32, kbps: u32, max_kbps: u32) -> u8 {
+    let planned = PLANNED_KBPS.min(max_kbps).max(kbps);
+    level(width.div_ceil(16), height.div_ceil(16), fps, planned)
 }
 
 /// The bitrate (kbit/s) `level_idc` takes.

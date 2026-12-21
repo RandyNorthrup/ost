@@ -222,7 +222,8 @@ mod bench {
                 .find(|a| a.ends_with(".y4m"))
                 .expect("usage: receive_bench clip.y4m [--streams N] [--secs S] [--size 720|360]");
             let (w, h, frames) = read_y4m(clip, small);
-            let mut enc = H264Encoder::new_realtime(w, h, 30.0, kbps, 60).expect("encoder");
+            let mut enc =
+                H264Encoder::new_realtime(w, h, 30.0, kbps, 60, u32::MAX).expect("encoder");
             eprintln!(
                 "encoding {} frames at {w}x{h}, {kbps} kbps ({})",
                 frames.len(),
