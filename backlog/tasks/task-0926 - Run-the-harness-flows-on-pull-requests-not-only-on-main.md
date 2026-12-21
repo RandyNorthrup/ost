@@ -1,10 +1,10 @@
 ---
 id: TASK-0926
 title: Run the harness flows on pull requests, not only on main
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-20T19:03:00Z'
-updated_date: '2026-12-21T01:29:00Z'
+updated_date: '2026-12-21T01:31:00Z'
 labels:
   - ci
   - testing
@@ -33,7 +33,7 @@ Recommended: (b). Coverage keeps its instrumented flows for the coverage figures
 - [x] #1 The harness flows run on every pull request that changes desktop/**, src/**, tools/coverage/flows/** or tools/mock-services/**, and a failing flow fails the pull request's checks
 - [x] #2 They run against a build the pull request's CI already makes, without coverage instrumentation, and the time they add is measured and recorded here
 - [x] #3 A red drill: a pull request that breaks a flow fails the new check
-- [ ] #4 The CI agent, who owns ci.yml, has agreed the change
+- [x] #4 The CI agent, who owns ci.yml, has agreed the change
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -44,4 +44,6 @@ Recommended: (b). Coverage keeps its instrumented flows for the coverage figures
 - Red drill (#816, closed): the settings flow's check broken on purpose; the step failed with 'Harness flows: first failure: settings: steps.txt:8: expect 30 settingsBackend.readReceipts == "red drill": settingsBackend.readReceipts was true, not "red drill", after 30.0s' (run 50704229502).
 - Found on the way: the job's shell is dash (no PIPESTATUS, and -e kept inside a pipeline's group); the step is POSIX sh.
 - Open: AC #4, the CI agent's agreement (its review of #815).
+
+- AC #4: the CI agent reviewed #815 and approved it at 622efc3d8 (2026-12-21), after its one required change (agent-build.yml's TEST_FEATURES as CI's, so ghbuild's harness-tests builds make ost-mock-services too) and its optional one (no python3 fallback).
 <!-- SECTION:NOTES:END -->
