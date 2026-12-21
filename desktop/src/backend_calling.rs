@@ -422,8 +422,9 @@ pub mod qobject {
         fn video_tenant_backgrounds(self: Pin<&mut CallBackend>) -> QString;
         /// What Teams' effects pane reads from ECS Calling for the
         /// backgrounds: {policy (customVideoBackgroundsFilterByPolicy:
-        /// NoFilters, BlurOnly, BlurAndDefaultBackgrounds, AllFilters;
-        /// AllFilters when ECS has none, and then policySet is false),
+        /// NoFilters, BlurOnly, BlurAndDefaultBackgrounds, AllFilters: the
+        /// meeting policy's videoFiltersMode, else ECS'; AllFilters when
+        /// neither has one, and then policySet is false),
         /// tenantOn, mandatoryTenant, requiredOn, bannerOn, mandatoryBlur,
         /// videoBackground, userUpload, greenScreenPref, extensibility,
         /// tenantCount}
@@ -2745,9 +2746,14 @@ impl qobject::CallBackend {
         let _ = crate::video_effects::PICKER_QT.set(self.qt_thread());
         let raw = |k: &str| teams_cli::api::ecs::setting("calling", k);
         let flag = crate::video_effects::ecs_flag;
-        let set = raw("customVideoBackgroundsFilterByPolicy")
-            .and_then(|v| v.as_str().map(str::to_string))
-            .filter(|p| !p.is_empty());
+        // The meeting policy's video filters mode (Teams' setting is
+        // policy-backed, meetingPolicy.videoFiltersMode); ECS' key only
+        // where the policy has none.
+        let set = crate::video_effects::filters_policy().or_else(|| {
+            raw("customVideoBackgroundsFilterByPolicy")
+                .and_then(|v| v.as_str().map(str::to_string))
+                .filter(|p| !p.is_empty())
+        });
         let policy_set = set.is_some();
         let policy = set.unwrap_or_else(|| "AllFilters".into());
         // Teams 26334's own defaults where ECS says nothing (its prod

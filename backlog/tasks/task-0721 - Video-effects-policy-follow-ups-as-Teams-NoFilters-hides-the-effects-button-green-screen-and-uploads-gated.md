@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-12T01:51:00Z'
-updated_date: '2026-12-21T04:04:00Z'
+updated_date: '2026-12-21T04:11:00Z'
 labels:
   - parity
   - desktop
@@ -50,4 +50,8 @@ Follow-up to TASK-0641 (#410), from the meeting-extras agent's notes, verified a
   - video_backgrounds.mjs: backgroundsPart, effectsOn, greenScreen, addNew, with unit tests (12/12; red-drilled).
   - CallBackend::video_background_policy: also returns policySet, videoBackground, userUpload, greenScreenPref, extensibility and tenantCount. It registers for the ECS-loaded refresh, so the call bar and Settings have the policy before any picker opens. That refresh only re-reads the policy until a picker has loaded backgrounds, so nothing more loads at start.
   - Wired in PreJoin's picker, VideoFlyout, VideoEffectsPane (title, tabs, Green screen settings), CallWindow (the button's name) and SettingsView (the Green Screen row and its colour preview).
+
+- Found while reading Teams 26334's policy-backed settings (async-entry's setting map): customVideoBackgroundsFilterByPolicy is meetingPolicy.videoFiltersMode, not an ECS key. OST read it only from ECS, so a real meeting policy's VideoFiltersMode never reached OST (it showed AllFilters).
+  - Now meeting_gates_of returns videoFiltersMode, and the settings load hands it to video_effects::set_filters_policy, which tells the views to re-read the policy. ECS' key is used only where the policy has none.
+  - In the same map, enableMandatoryBackgroundPolicy is teamsMeetingBrandingPolicy.requireBackgroundEffect. OST still reads it from ECS. That's outside this task's criteria; it's left for a follow-up.
 <!-- SECTION:NOTES:END -->

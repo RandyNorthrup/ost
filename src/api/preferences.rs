@@ -709,6 +709,12 @@ pub fn meeting_gates_of(policies: &serde_json::Value) -> serde_json::Value {
         // Teams' meetingPolicy.allowMeetingReactions: React in a call
         // without meeting details (an ad hoc group call).
         "allowMeetingReactions": flag("allowMeetingReactions"),
+        // Teams' customVideoBackgroundsFilterByPolicy is the setting
+        // meetingPolicy.videoFiltersMode (Teams 26334's policy-backed
+        // settings; TASK-0721): NoFilters, BlurOnly,
+        // BlurAndDefaultBackgrounds or AllFilters; null when the policy
+        // has none.
+        "videoFiltersMode": mode("videoFiltersMode"),
     })
 }
 
@@ -1011,11 +1017,19 @@ mod tests {
         assert_eq!(
             meeting_gates_of(&serde_json::json!({})),
             serde_json::json!({ "avOverIpBlocked": false, "ipVideoBlocked": false,
-                "videoAllowedByPolicy": false, "screenSharingMode": "Disabled", "allowMeetingReactions": false })
+                "videoAllowedByPolicy": false, "screenSharingMode": "Disabled", "allowMeetingReactions": false,
+                "videoFiltersMode": null })
         );
         assert_eq!(
             meeting_gates_of(&serde_json::json!({ "teamsMeetingPolicy": { "value": {} } }))["screenSharingMode"],
             "EntireScreen"
+        );
+        // The video filters mode, as the policy has it (TASK-0721).
+        assert_eq!(
+            meeting_gates_of(
+                &serde_json::json!({ "teamsMeetingPolicy": { "value": { "videoFiltersMode": "BlurOnly" } } })
+            )["videoFiltersMode"],
+            "BlurOnly"
         );
     }
 
