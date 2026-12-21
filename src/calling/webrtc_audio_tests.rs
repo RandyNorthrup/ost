@@ -73,6 +73,8 @@ pub(in crate::calling) async fn local(n: u32, receive_video: bool) -> LocalAudio
         meeting: false,
         twcc_id: super::super::twcc::EXTENSION_ID,
         twcc: true,
+        abs_send_time_id: None,
+        remb: false,
         answered_pts: None,
         start_muted: false,
         start_held: false,
@@ -968,6 +970,7 @@ async fn start_rx_with(twcc_id: u8) -> Rx {
         held: held.clone(),
         twcc: Some(twcc.clone()),
         twcc_id,
+        recv_bwe: None,
         bwe: Some(super::super::send_bwe::shared(twcc_id)),
         speakers: Some(speakers.clone()),
         #[cfg(feature = "video")]
