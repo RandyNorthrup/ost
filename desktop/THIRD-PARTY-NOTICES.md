@@ -10833,10 +10833,10 @@ Copyright (c) 2010 passive.ly LLC
 
 ## Machine-learning model
 
-OST desktop has PP-HumanSeg (`human_segmentation_pphumanseg_2023mar.onnx`,
-the person segmentation for video background effects) compiled in:
-by the PaddlePaddle Authors (PaddleSeg), as packaged in OpenCV Zoo
-(https://github.com/opencv/opencv_zoo/tree/main/models/human_segmentation_pphumanseg),
+OST desktop has MediaPipe Selfie Segmentation, landscape
+(`selfie_segmentation_landscape.onnx`, the person segmentation for video
+background effects) compiled in: by Google (MediaPipe), as exported to
+ONNX in https://huggingface.co/onnx-community/mediapipe_selfie_segmentation_landscape,
 under the Apache License 2.0 (its text is with the crates above, under
 Apache-2.0). The voice isolation and sign language detection models are
 not shipped: OST downloads them on first use (vfx/NOTICE.md).
@@ -10910,6 +10910,7 @@ Paths are relative to desktop/assets.
 | `icons/loop-page-20.svg`, `icons/lists-new-20.svg` | The glyphs of a channel's Add a tab menu (New page, New list), copied from the Teams client so they look the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/meeting-notes-*-standard.svg`, `illustrations/tag-*-standard.svg`, `illustrations/warning-*-standard.svg`, `illustrations/workspace-*-standard.svg` | The pictures of a chat's Notes and Recap tabs (empty recap, no AI notes, mentions, notes loading and error; light and dark), copied from the Teams client so those tabs look the same. Not covered by an open-source licence; review before redistributing. |
 | `icons/loop-commanding.json` | The glyphs of Loop's formatting toolbar (the commanding surface) by Loop's icon names (FFXCBold, FFXCMore, …), copied from the Teams client's icon map (Fabric MDL2 and Fluent System glyphs) so the toolbar looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
+| `icons/text-bullet-list-indent-20.svg` | The description glyph of Teams' invitation page beside Activity (a bullet list whose second and third rows are indented), drawn for OST from its measured geometry (cal42, Teams 26334): three dots and three rounded bars, not Teams' own paths. No Fluent UI System Icons file draws it (none in release 1.1.347 matches) | MIT (OST's own) |
 | `tray/*` | The tray icons: the OST logo with a presence badge, and the coloured presence glyphs of the tray menu, made by `tray/make.py` from the OST logo and the Fluent UI System Icons presence glyphs in `icons/` | MIT (OST's own, and Fluent UI System Icons' MIT licence) |
 | `help/hero-*.png` | Help's three home cards: screenshots of OST itself | MIT, as the rest of OST |
 | `illustrations/attendance-no-data.png`, `illustrations/channel-layout-*.svg`, `illustrations/content-camera-*.svg`, `illustrations/copilot-history-empty.svg`, `illustrations/discover-caught-up.svg`, `illustrations/drafts-empty.png`, `illustrations/events-insights-empty.svg`, `illustrations/personal-attendant-avatar.svg`, `illustrations/reminders.svg`, `illustrations/share-window.svg` | Teams' pictures for the attendance report without data, the channel layout choices, Content from camera's modes, the empty Copilot history, Discover's "caught up", the empty Drafts, the empty event insights, the personal attendant, Remind me and the share tray's window choice. Their source wasn't recorded when they were added; by their use, copied from the Teams client so those views look the same. Not covered by an open-source licence; review before redistributing | Microsoft |
@@ -11258,6 +11259,7 @@ icons/comment-16.svg: 1.1.347 assets/Comment/SVG/ic_fluent_comment_16_regular.sv
 icons/compass-northwest-20-filled.svg: 1.1.347 assets/Compass Northwest/SVG/ic_fluent_compass_northwest_20_filled.svg
 icons/compass-northwest-20.svg: 1.1.347 assets/Compass Northwest/SVG/ic_fluent_compass_northwest_20_regular.svg
 icons/compose-20.svg: 1.1.272 assets/Compose/SVG/ic_fluent_compose_20_regular.svg
+icons/conference-room-20-filled.svg: 1.1.347 assets/Conference Room/SVG/ic_fluent_conference_room_20_filled.svg
 icons/conference-room-20.svg: 1.1.347 assets/Conference Room/SVG/ic_fluent_conference_room_20_regular.svg
 icons/conference-room-24.svg: 1.1.347 assets/Conference Room/SVG/ic_fluent_conference_room_24_regular.svg
 icons/consult.svg: 1.1.347 assets/People Call/SVG/ic_fluent_people_call_24_regular.svg

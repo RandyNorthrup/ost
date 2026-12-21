@@ -9,6 +9,9 @@ import QtQuick
 // hour); Tomorrow at 9:00 AM; Next week, that week's Monday at 9:00 AM;
 // Custom. With a reminder set, a divider and Remove reminder follow.
 QtObject {
+    id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     function times(now) {
         const later = new Date(now.getTime() + 3600000)
         const mins = later.getMinutes()
@@ -21,11 +24,11 @@ QtObject {
         return { now: now, later: later, tomorrow: tomorrow, week: week }
     }
     // Teams' weekday and time ("Sat, 9:00 AM").
-    function dayAndTime(d) { return Qt.locale().toString(d, "ddd") + ", " + theme.time(d) }
+    function dayAndTime(d) { return Qt.locale().toString(d, "ddd") + ", " + root.th.time(d) }
     function submenu(t, withRemove) {
         const sub = [
             { key: "now", label: qsTr("Now") },
-            { key: "later", label: qsTr("Later today"), secondary: theme.time(t.later) },
+            { key: "later", label: qsTr("Later today"), secondary: root.th.time(t.later) },
             { key: "tomorrow", label: qsTr("Tomorrow"), secondary: dayAndTime(t.tomorrow) },
             { key: "week", label: qsTr("Next week"), secondary: dayAndTime(t.week) },
             { key: "custom", label: qsTr("Custom") }]

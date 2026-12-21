@@ -65,11 +65,11 @@ env:
   # engine's test harness, the desktop's call-slot lint (a test), and the
   # QML cache key (build.rs's, compiled into the desktop for its tests only),
   # the test harness's own checks (net_guard_test, video_item_test,
-  # websso_redirect_test: test-harness builds only, a feature no release
-  # enables), and the integration flows' mock services (tools/mock-services:
-  # a program built only with test-support; tools/lint/coverage_off.py checks
-  # that).
-  COVERAGE_TEST_CODE: '(_tests|/src/test_support|/tools/mock-services/[^/]+|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test|desktop/src/websso_redirect_test)\.rs$'
+  # websso_redirect_test, backend_identity_mask_walk: test-harness builds
+  # only, a feature no release enables), and the integration flows' mock
+  # services (tools/mock-services: a program built only with test-support;
+  # tools/lint/coverage_off.py checks that).
+  COVERAGE_TEST_CODE: '(_tests|/src/test_support|/tools/mock-services/[^/]+|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test|desktop/src/websso_redirect_test|desktop/src/backend_identity_mask_walk)\.rs$'
   COVERAGE_PACKAGES: -p teams-cli -p ost-desktop -p ost-vfx
   # The unit tests and the integration flows' app share one build: the
   # same features for both (the test harness and teams-cli's test-support,
@@ -177,7 +177,7 @@ jobs:
           fi
           built=$(date +%s)
           python3 tools/coverage/flows/run.py --app "$app" --mock target/llvm-cov-target/debug/ost-mock-services \
-            --work "$RUNNER_TEMP/flows" --budget 600 tools/coverage/flows/settings tools/coverage/flows/calendar tools/coverage/flows/files tools/coverage/flows/chat tools/coverage/flows/chat_load tools/coverage/flows/chat-cold
+            --work "$RUNNER_TEMP/flows" --budget 600 tools/coverage/flows/settings tools/coverage/flows/calendar tools/coverage/flows/files tools/coverage/flows/chat tools/coverage/flows/chat_load tools/coverage/flows/chat-cold tools/coverage/flows/chat_push_apply tools/coverage/flows/chat-empty
           end=$(date +%s)
           echo "Integration flows: $((end - start)) s in all, $((built - start)) s of it building, $((end - built)) s running the flows" | tee -a "$GITHUB_STEP_SUMMARY"
       # A failed flow's logs and what the mock services got (synthetic data

@@ -15,6 +15,9 @@ import QtQuick
 // Main.qml's (its context), which the linter can't see from here:
 // qmllint disable unqualified
 QtObject {
+    id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property list<QtObject> timers: [
 
     // --onedrive-fold-test (TASK-0414): OneDrive's window (Open in new
@@ -95,7 +98,7 @@ QtObject {
             // (more: Home's More menu open, captured as fold-more-<theme>.png.)
             if (hold === "more") return [[() => openOneDrive(), null], [() => wv().open("recent"), null],
                                          [() => { wv().openPillMenuForTest(); log("more", wv().pillMenuForTest()) }, () => ready(wv())],
-                                         [() => cap("more-" + (theme.forced || "default"), w), () => wv().pillMenuForTest().agentPicture !== ""]]
+                                         [() => cap("more-" + (root.th.forced || "default"), w), () => wv().pillMenuForTest().agentPicture !== ""]]
             if (hold) {
                 const v = hold.split(":")[0], width = parseInt(hold.split(":")[1] || "946")
                 return [[() => openOneDrive(), null], [() => { w.width = width; wv().open(v) }, null], [() => log("held", wv().foldForTest(6)), () => ready(wv())]]

@@ -15,6 +15,9 @@ import QtQuick
 // Main.qml's (its context), which the linter can't see from here:
 // qmllint disable unqualified
 QtObject {
+    id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property list<QtObject> timers: [
 
     // --settings-test: switch the theme and back, read the receipts
@@ -28,7 +31,7 @@ QtObject {
         onTriggered: {
             if (step === 0) { before = settingsBackend.themeMode; settingsBackend.setSetting("theme", "dark") }
             else if (step === 1) {
-                console.warn("SETTINGS theme", settingsBackend.themeMode, "dark", theme.dark, "saved", settingsBackend.setting("theme"))
+                console.warn("SETTINGS theme", settingsBackend.themeMode, "dark", root.th.dark, "saved", settingsBackend.setting("theme"))
                 settingsBackend.setSetting("theme", before)
                 settingsBackend.loadReadReceipts()
             } else if (step === 2) {

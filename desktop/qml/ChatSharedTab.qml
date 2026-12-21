@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
+import com.ost.desktop
 
 // A chat's Shared tab, as Teams 26304 shows it (TASK-0639; measured on
 // winpc's Teams, OST group test, 2026-12-09):
@@ -91,6 +92,15 @@ Item {
             root.error = error || ""
             if (!error) { try { root.items = JSON.parse(result) || [] } catch (e) { root.items = [] } }
         }
+    }
+    // A meeting's masking changed (TASK-0642): who shared each item was
+    // shown as it was then, so the tab is read again through the masking as
+    // it is now (the name fields' audit).
+    Connections {
+        target: Backends.chat
+        // (An answer still coming was masked as it was: its request is let
+        // go, shown or not; Codex.)
+        function onMaskingGenerationChanged() { root.req++; root.loading = false; root.items = []; if (root.shown) root.reload(); else root.loadedFor = "" }
     }
     // Shared items take a moment to reach the service: look again after
     // something was sent from here.

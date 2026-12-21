@@ -7,6 +7,8 @@ import QtQuick.Shapes
 import QtQuick.Dialogs
 import QtMultimedia
 import com.ost.desktop
+import "settings_rows.mjs" as SettingsRows
+import "settings_tabs.mjs" as SettingsTabs
 
 // Settings (Ctrl+,), laid out as Teams desktop's (measured on winpc
 // 2026-11-10; the pane's width on testpc1 2026-12-11, TASK-0669):
@@ -35,6 +37,10 @@ Rectangle {
     /// This device's other accounts (Accounts and orgs).
     property var otherAccounts: []
     readonly property bool attendantSub: subPage === "attendantGreeting" || subPage === "attendantInstructions" || subPage === "attendantHours"
+    /// Notifications and activity's dropdowns go under their labels (Teams'
+    /// rows wrap in a page area narrower than 768, settings_rows.mjs,
+    /// TASK-0670).
+    readonly property bool notifStacked: SettingsRows.rowsStacked(content.width)
     onSubPageChanged: if (subPage === "attendantHours") settingsBackend.changeSetting("mt", "bookings", JSON.stringify({ op: "load" }))
     color: theme.surface
 
@@ -307,16 +313,20 @@ Rectangle {
         property string dflt
         property var keys: []
         property string accessibleName
+        /// The Sound card's columns (SettingsRows.soundColumns): the
+        /// dropdown's x and width in the card.
+        property var cols: ({ dropX: 500.3, dropWidth: 248.7 })
         readonly property string value: root.prop("userPersonalSettings", ["toastSettings", setting], dflt)
-        x: 443.3; width: 281.3; height: 31.3
+        // (In the card's body, 57 in.)
+        x: cols.dropX - 57; width: cols.dropWidth + 32.6; height: 31.3
         OutlineDropdown {
-            width: 248.7; height: 30
+            width: sp.cols.dropWidth; height: 30
             options: sp.keys.map(k => ({ label: root.soundLabels[k] || k }))
             current: Math.max(0, sp.keys.indexOf(sp.value))
             accessibleName: sp.accessibleName
             onPicked: i => root.setProp("userPersonalSettings", "toastSettings." + sp.setting, sp.keys[i])
         }
-        PreviewButton { x: 249.3; y: -0.6; file: root.soundFiles[sp.value] || root.soundFiles.Default }
+        PreviewButton { x: sp.cols.dropWidth + 0.6; y: -0.6; file: root.soundFiles[sp.value] || root.soundFiles.Default }
     }
 
     // Recognition's consent line: the text with its <a>Learn More</a>, and
@@ -605,31 +615,87 @@ Rectangle {
         // Teams runs the search 300 ms after the last keystroke
         // (junoSearchInputDebounceInterval).
         Timer { id: searchDebounce; interval: 300; onTriggered: root.runSearch() }
+        // A page (Teams' Fluent Tab in its vertical TabList, Teams desktop
+        // 26334.1703.5459.7547 on testpc2, 2026-12-19, TASK-0681): open or
+        // under the pointer it's the same white (#242424 Dark, #1AEBFF High
+        // contrast) with a 1 px rgba(0,0,0,0.05) border (rgba(255,255,255,
+        // 0.1) Dark, none High contrast), its label NeutralForeground1 and
+        // never bold; otherwise transparent with a NeutralForeground2 label.
+        // Keyboard: Tab reaches the open page, Up / Down move the focus
+        // between pages and wrap, Home / End go to the first and last
+        // (settings_tabs.mjs), Enter or Space opens the focused page and
+        // takes the focus to its first control (Teams 26334: Enter on Chats
+        // and channels focused its first setting), and Tab from any page
+        // goes to the open page's first control; the focus ring is 2 px
+        // just outside the page (black, white in Dark and High contrast).
         component NavItem: Rectangle {
             id: ni
             property var def
             readonly property bool sel: root.page === def.key
+            readonly property bool lit: sel || nh.hovered
+            /// The view's theme (one lookup).
+            readonly property Theme th: root.th
             // (The pane less 34.)
             width: parent ? parent.width : 246; height: 32; radius: 4
-            color: sel ? theme.hc(theme.surface, theme.hcHighlight) : nh.hovered ? theme.rowHover : "transparent"
-            border.color: sel ? Qt.rgba(0, 0, 0, 0.05) : "transparent"; border.width: 0.67
-            FluentIcon { x: 16.7; anchors.verticalCenter: parent.verticalCenter; size: 20; name: ni.sel ? ni.def.icon + "-filled" : ni.def.icon; color: theme.onFill(ni, ni.sel ? theme.brand : theme.textStrong) }
+            color: lit ? ni.th.pick("#FFFFFF", "#242424", ni.th.hcHighlight) : "transparent"
+            border.color: lit ? ni.th.pick(Qt.rgba(0, 0, 0, 0.05), Qt.rgba(1, 1, 1, 0.1), "transparent") : "transparent"; border.width: 0.67
+            FluentIcon { x: 16.7; anchors.verticalCenter: parent.verticalCenter; size: 20; name: ni.sel ? ni.def.icon + "-filled" : ni.def.icon; color: ni.th.onFill(ni, ni.sel ? ni.th.brand : ni.lit ? ni.th.text : ni.th.textStrong) }
             Text {
                 x: 49.7; anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: ni.def.label
-                font.family: theme.font; font.pixelSize: 14
-                font.weight: nh.hovered && !ni.sel ? Font.DemiBold : Font.Normal
-                color: theme.onFill(ni, ni.sel ? theme.text : theme.textStrong)
+                font.family: ni.th.font; font.pixelSize: 14
+                color: ni.th.onFill(ni, ni.lit ? ni.th.text : ni.th.textStrong)
+            }
+            readonly property bool ringShown: ring.visible
+            Rectangle {
+                id: ring
+                visible: ni.activeFocus
+                x: -2; y: -2; width: parent.width + 4; height: parent.height + 4; radius: 6
+                color: "transparent"
+                border.width: 2; border.color: ni.th.dark || ni.th.highContrast ? "#FFFFFF" : "#000000"
             }
             HoverHandler { id: nh; cursorShape: Qt.PointingHandCursor }
             // (A click and an assistive technology's press: TASK-0662.)
             function select() { root.page = ni.def.key; root.subPage = "" }
             TapHandler { onTapped: ni.select() }
+            activeFocusOnTab: sel
+            Keys.onPressed: e => {
+                const k = e.key === Qt.Key_Down ? "down" : e.key === Qt.Key_Up ? "up" : e.key === Qt.Key_Home ? "home" : e.key === Qt.Key_End ? "end" : ""
+                if (k) { nav.moveFocus(ni, k); e.accepted = true }
+                // Tab leaves the list for the open page whichever page has
+                // the focus (Qt's own order would stop at the open page's tab,
+                // the list's one tab stop, again: Codex on #794); Shift+Tab
+                // goes back to Find in Settings.
+                else if (e.key === Qt.Key_Tab && !(e.modifiers & Qt.ShiftModifier)) e.accepted = nav.focusPageNow()
+                else if (e.key === Qt.Key_Backtab || (e.key === Qt.Key_Tab && (e.modifiers & Qt.ShiftModifier))) { find.forceActiveFocus(Qt.BacktabFocusReason); e.accepted = true }
+                else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) { if (!e.isAutoRepeat) { ni.select(); nav.focusPage() } e.accepted = true }
+            }
             Accessible.role: Accessible.PageTab
             Accessible.name: def.label
             Accessible.selected: sel
             Accessible.onPressAction: ni.select()
+        }
+        /// The shown pages in order (About last) and the keyboard's move
+        /// between them.
+        function navItems() {
+            const out = []
+            for (let i = 0; i < navPages.count; i++) { const it = navPages.itemAt(i); if (it && it.visible) out.push(it) }
+            if (aboutNav.visible) out.push(aboutNav)
+            return out
+        }
+        /// The opened page's first control takes the focus (once the page
+        /// has been laid out).
+        function focusPage() { Qt.callLater(nav.focusPageNow) }
+        function focusPageNow() {
+            const f = root.firstFocusable(pageCol)
+            if (f) f.forceActiveFocus(Qt.TabFocusReason)
+            return !!f
+        }
+        function moveFocus(from, key) {
+            const items = navItems()
+            const i = SettingsTabs.tabKeyTarget(key, items.indexOf(from), items.length)
+            if (i >= 0) items[i].forceActiveFocus(Qt.TabFocusReason)
         }
         // While the box has a query its results take the pages' place
         // (About too).
@@ -639,11 +705,14 @@ Rectangle {
             x: 17; y: 120; width: nav.width - 34
             spacing: 1
             Repeater {
+                id: navPages
                 model: root.pages
                 NavItem { required property var modelData; def: modelData }
             }
+            Accessible.role: Accessible.PageTabList
+            Accessible.name: qsTr("Settings")
         }
-        NavItem { visible: !nav.searching; x: 17; y: parent.height - 49; width: nav.width - 34; def: ({ key: "about", label: qsTr("About OST"), icon: "info-20" }) }
+        NavItem { id: aboutNav; visible: !nav.searching; x: 17; y: parent.height - 49; width: nav.width - 34; def: ({ key: "about", label: qsTr("About OST"), icon: "info-20" }) }
         // The results (Teams' search-results list, measured on winpc
         // 2026-11-29): from 117 down, rows 246 x 40 (the pane less 34,
         // radius 4) at 17, 46
@@ -737,6 +806,18 @@ Rectangle {
         anchors { left: nav.right; right: parent.right; top: parent.top }
         height: 61
         color: theme.surface
+        // Teams' page title (entity-header) ends in a 1 px border, the
+        // header's last pixel row, at rest and scrolled alike, with no
+        // shadow: #E0E0E0 in Light, #0A0A0A in Dark, white in High contrast
+        // (Teams 26334.1703.5459.7547 on testpc2, 2026-12-19, TASK-0865).
+        // The page starts under it, so its cards scroll up to the line and
+        // are cut there.
+        Rectangle {
+            id: titleDivider
+            anchors.bottom: parent.bottom
+            width: parent.width; height: 1
+            color: root.th.pick("#E0E0E0", "#0A0A0A", "#FFFFFF")
+        }
         Row {
             x: 20; y: 17.6; spacing: 8
             Text {
@@ -1703,27 +1784,36 @@ Rectangle {
                 }
             }
             SettingsParts.Card {
+                id: soundCard
                 visible: root.page === "notifications" && !root.subPage
                 icon: "speaker-2-20"; title: qsTr("Sound")
                 // Teams' last row keeps its 36 px label box.
                 bottomPad: 23.6
-                // Teams' rows (measured on winpc 2026-11-15): labels wrap at
-                // 332.3, 44 apart (64 for two lines); the notification and
-                // urgent sounds' dropdowns (248.7 x 30) and Preview sound
-                // beside them.
+                // Teams' rows (measured on winpc 2026-11-15, the columns on
+                // testpc2 2026-12-19 at 594 and 1070 wide cards): labels wrap
+                // in a column half the row less the checkbox and Preview
+                // (332.3 in a 790 card), 44 apart (64 for two lines); the
+                // notification and urgent sounds' dropdowns (up to 248.7 x
+                // 30, as wide as that column when it's narrower) and Preview
+                // sound beside them, 45 in from the card's edge
+                // (settings_rows.mjs soundColumns, TASK-0670).
+                readonly property var soundCols: SettingsRows.soundColumns(width, 248.7)
+                // (A CheckRow's label is 28 into the body, 57 in: it wraps
+                // where Teams' label column ends.)
+                readonly property real soundLabelWidth: soundCols.labelEnd - 57 - 28
                 Item {
                     width: parent.width; height: soundRow.height
-                    SettingsParts.CheckRow { id: soundRow; rowHeight: 44; labelWidth: 332.3; label: qsTr("Play sounds with notifications"); checked: root.prop("userPersonalSettings", ["soundsSettings", "alertSound"], "All") !== "Off"; onToggled: v => root.setProp("userPersonalSettings", "soundsSettings.alertSound", v ? "All" : "Off") }
-                    SoundPicker { y: 2.6; setting: "alertSoundType"; dflt: "Default"; keys: ["Default", "Vibe", "Nudge", "Tap", "Flick", "Pluck", "Summon", "Ping"]; accessibleName: soundRow.label }
+                    SettingsParts.CheckRow { id: soundRow; rowHeight: 44; labelWidth: soundCard.soundLabelWidth; label: qsTr("Play sounds with notifications"); checked: root.prop("userPersonalSettings", ["soundsSettings", "alertSound"], "All") !== "Off"; onToggled: v => root.setProp("userPersonalSettings", "soundsSettings.alertSound", v ? "All" : "Off") }
+                    SoundPicker { y: 2.6; cols: soundCard.soundCols; setting: "alertSoundType"; dflt: "Default"; keys: ["Default", "Vibe", "Nudge", "Tap", "Flick", "Pluck", "Summon", "Ping"]; accessibleName: soundRow.label }
                 }
                 Item {
                     visible: !root.personal
                     width: parent.width; height: urgentRow.height
-                    SettingsParts.CheckRow { id: urgentRow; rowHeight: 44; labelWidth: 332.3; label: qsTr("Play sounds with urgent and priority contact notifications"); checked: notif.ts("PlayNotificationSoundsForUrgentAndPriority", "On") !== "Off"; onToggled: v => notif.setTs("PlayNotificationSoundsForUrgentAndPriority", v ? "On" : "Off") }
-                    SoundPicker { y: 2.6; setting: "alertUrgentSoundType"; dflt: "DefaultUrgent"; keys: ["DefaultUrgent", "Prioritize", "Escalate", "Alarm"]; accessibleName: urgentRow.label }
+                    SettingsParts.CheckRow { id: urgentRow; rowHeight: 44; labelWidth: soundCard.soundLabelWidth; label: qsTr("Play sounds with urgent and priority contact notifications"); checked: notif.ts("PlayNotificationSoundsForUrgentAndPriority", "On") !== "Off"; onToggled: v => notif.setTs("PlayNotificationSoundsForUrgentAndPriority", v ? "On" : "Off") }
+                    SoundPicker { y: 2.6; cols: soundCard.soundCols; setting: "alertUrgentSoundType"; dflt: "DefaultUrgent"; keys: ["DefaultUrgent", "Prioritize", "Escalate", "Alarm"]; accessibleName: urgentRow.label }
                 }
-                SettingsParts.CheckRow { rowHeight: 44; labelWidth: 332.3; label: qsTr("Play sounds with incoming calls, requests to join, and meeting start notifications"); checked: root.prop("userPersonalSettings", ["soundsSettings", "incomingCallsAndMeetingStartSound"], "On") !== "Off"; onToggled: v => root.setProp("userPersonalSettings", "soundsSettings.incomingCallsAndMeetingStartSound", v ? "On" : "Off") }
-                SettingsParts.CheckRow { rowHeight: 44; labelWidth: 332.3; label: qsTr("Play sounds when I'm busy or in a meeting"); checked: notif.ts("PlayNotificationSoundsWhenBusyOrInMeetings", "On") !== "Off"; onToggled: v => notif.setTs("PlayNotificationSoundsWhenBusyOrInMeetings", v ? "On" : "Off") }
+                SettingsParts.CheckRow { rowHeight: 44; labelWidth: soundCard.soundLabelWidth; label: qsTr("Play sounds with incoming calls, requests to join, and meeting start notifications"); checked: root.prop("userPersonalSettings", ["soundsSettings", "incomingCallsAndMeetingStartSound"], "On") !== "Off"; onToggled: v => root.setProp("userPersonalSettings", "soundsSettings.incomingCallsAndMeetingStartSound", v ? "On" : "Off") }
+                SettingsParts.CheckRow { rowHeight: 44; labelWidth: soundCard.soundLabelWidth; label: qsTr("Play sounds when I'm busy or in a meeting"); checked: notif.ts("PlayNotificationSoundsWhenBusyOrInMeetings", "On") !== "Off"; onToggled: v => notif.setTs("PlayNotificationSoundsWhenBusyOrInMeetings", v ? "On" : "Off") }
             }
             SettingsParts.Card {
                 visible: root.page === "notifications" && !root.subPage
@@ -1732,16 +1822,30 @@ Rectangle {
                 SettingsParts.CheckRow { rowHeight: 44; label: qsTr("Show message and content previews in notifications"); checked: notif.ts("ShowPreviewInToasts", "On") !== "Off"; onToggled: v => notif.setTs("ShowPreviewInToasts", v ? "On" : "Off") }
                 SettingsParts.CheckRow { rowHeight: 44; label: qsTr("Show notifications during calls and meetings"); checked: notif.ts("MuteNotificationsDuringMeetings", "Off") !== "On"; onToggled: v => notif.setTs("MuteNotificationsDuringMeetings", v ? "Off" : "On") }
                 SettingsParts.CheckRow { rowHeight: 44; label: qsTr("Flash taskbar when notifications are received"); checked: root.local("flashTaskbar", "true") !== "false"; onToggled: v => { settingsBackend.setSetting("flashTaskbar", v ? "true" : "false"); checked = v } }
-                SettingsParts.SubHeading { text: qsTr("Dismiss notifications after this amount of time"); gapAbove: 4 }
-                SettingsParts.Gap { size: 10.6 }
-                OutlineDropdown {
-                    width: 293.3; height: 30
-                    readonly property var secs: [5, 7, 15, 30, 60, 300]
-                    // Teams' one plural message per unit (its "=5" form is "5 seconds (Default)").
-                    options: [{ label: qsTr("%n seconds", "settings:k1z6j877l_mf", 5) }, { label: qsTr("%n seconds", "settings:k1z6j877l_mf", 7) }, { label: qsTr("%n seconds", "settings:k1z6j877l_mf", 15) }, { label: qsTr("%n seconds", "settings:k1z6j877l_mf", 30) }, { label: qsTr("%n minutes", "settings:kdf2mzr5x_mf", 1) },{ label: qsTr("%n minutes", "settings:kdf2mzr5x_mf", 5) }]
-                    current: Math.max(0, secs.indexOf(parseInt(root.local("toastSeconds", "5"))))
-                    accessibleName: qsTr("Dismiss notifications after this amount of time")
-                    onPicked: i => settingsBackend.setSetting("toastSeconds", String(secs[i]))
+                // Dismiss notifications after: Teams puts its 293.3 dropdown
+                // at the row's end (67 in from the card's edge) in a page
+                // area 834 wide or more, and 10.6 under the label in a
+                // narrower one (TASK-0670).
+                Item {
+                    id: dismissRow
+                    readonly property bool stacked: !SettingsRows.timeBeside(content.width)
+                    width: parent.width; height: 4 + (stacked ? 20 + 10.6 + 30 : 30)
+                    SettingsParts.SubHeading {
+                        gapAbove: 4 + (dismissRow.stacked ? 0 : 5)
+                        width: dismissRow.stacked ? parent.width : parent.width - 38 - 293.3 - 24
+                        textFormat: Text.PlainText
+                        text: qsTr("Dismiss notifications after this amount of time")
+                    }
+                    OutlineDropdown {
+                        x: dismissRow.stacked ? 0 : parent.width - 38 - width; y: dismissRow.stacked ? 4 + 20 + 10.6 : 4
+                        width: 293.3; height: 30
+                        readonly property var secs: [5, 7, 15, 30, 60, 300]
+                        // Teams' one plural message per unit (its "=5" form is "5 seconds (Default)").
+                        options: [{ label: qsTr("%n seconds", "settings:k1z6j877l_mf", 5) }, { label: qsTr("%n seconds", "settings:k1z6j877l_mf", 7) }, { label: qsTr("%n seconds", "settings:k1z6j877l_mf", 15) }, { label: qsTr("%n seconds", "settings:k1z6j877l_mf", 30) }, { label: qsTr("%n minutes", "settings:kdf2mzr5x_mf", 1) },{ label: qsTr("%n minutes", "settings:kdf2mzr5x_mf", 5) }]
+                        current: Math.max(0, secs.indexOf(parseInt(root.local("toastSeconds", "5"))))
+                        accessibleName: qsTr("Dismiss notifications after this amount of time")
+                        onPicked: i => settingsBackend.setSetting("toastSeconds", String(secs[i]))
+                    }
                 }
                 // Where OST's banners go and how big they are (Teams' own
                 // pictures; only where OST draws its banners itself, see
@@ -1817,6 +1921,7 @@ Rectangle {
                 visible: root.page === "notifications" && !root.subPage
                 icon: "mail-20"; title: qsTr("Missed activity emails")
                 pad: 16.3; bottomPad: 16.4; minHeader: 0; iconX: 16.7; titleX: 61.7
+                stackTrailing: root.notifStacked
                 trailing: Component {
                     OutlineDropdown {
                         width: 249.3; height: 30
@@ -1833,6 +1938,7 @@ Rectangle {
                 visible: root.page === "notifications" && !root.subPage
                 icon: "chat-20"; title: qsTr("Chat message notifications")
                 pad: 16.3; bottomPad: 16.4; minHeader: 0; iconX: 16.7; titleX: 61.7
+                stackTrailing: root.notifStacked
                 trailing: Component {
                     OutlineDropdown {
                         width: 249.3; height: 30
@@ -1849,6 +1955,7 @@ Rectangle {
                 visible: root.page === "notifications" && !root.subPage && root.personal
                 icon: "mention-20"; title: qsTr("@Mentions")
                 pad: 16.3; bottomPad: 16.4; minHeader: 0; iconX: 16.7; titleX: 61.7
+                stackTrailing: root.notifStacked
                 trailing: Component {
                     OutlineDropdown {
                         width: 249.3; height: 30
@@ -1884,20 +1991,29 @@ Rectangle {
                 Repeater {
                     model: mentionsCard.rows
                     Item {
+                        id: mentionRow
                         required property var modelData
                         // Teams: rows 68.7 apart, the label 5 under the
-                        // dropdown's top and 6.6 in.
+                        // dropdown's top and 6.6 in; stacked, the label on
+                        // the dropdown's line and the dropdown 6 under it,
+                        // from 6.6 to 10 in from the card's edge.
                         readonly property real trailingGap: 38.7
-                        width: parent.width; height: 68.7
-                        Text { x: 6.6; y: 5; textFormat: Text.PlainText; text: modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: mentionsCard.on ? theme.text : theme.disabled }
+                        readonly property bool stacked: root.notifStacked
+                        // (The body is the card less 86.)
+                        readonly property real stackedWidth: SettingsRows.bodyRowDropWidth(parent.width + 86, 57, 6.6)
+                        // (Stacked, the dropdown goes 6 under the label however
+                        // many lines it takes.)
+                        readonly property real labelBlock: mentionLabel.height + SettingsRows.DROP_GAP
+                        width: parent.width; height: 68.7 + (stacked ? labelBlock : 0)
+                        Text { id: mentionLabel; x: 6.6; y: mentionRow.stacked ? 0 : 5; width: mentionRow.stacked ? mentionRow.stackedWidth : parent.width - 6.6 - 249.3 - 28 - 24; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: mentionRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: mentionsCard.on ? theme.text : theme.disabled }
                         OutlineDropdown {
-                            anchors.right: parent.right; anchors.rightMargin: 28; y: 0
-                            width: 249.3; height: 30
+                            x: mentionRow.stacked ? 6.6 : parent.width - 28 - width; y: mentionRow.stacked ? mentionRow.labelBlock : 0
+                            width: mentionRow.stacked ? mentionRow.stackedWidth : 249.3; height: 30
                             enabled: mentionsCard.on
-                            options: modelData.off ? notif.levels : notif.levels.slice(0, 2)
-                            current: notif.level(modelData.keys, modelData.dflt)
-                            accessibleName: modelData.label
-                            onPicked: i => notif.setLevel(modelData.keys, i)
+                            options: mentionRow.modelData.off ? notif.levels : notif.levels.slice(0, 2)
+                            current: notif.level(mentionRow.modelData.keys, mentionRow.modelData.dflt)
+                            accessibleName: mentionRow.modelData.label
+                            onPicked: i => notif.setLevel(mentionRow.modelData.keys, i)
                         }
                     }
                 }
@@ -1917,6 +2033,7 @@ Rectangle {
                     visible: root.page === "notifications" && !root.subPage && (!root.personal || modelData.keys[0] === "Like")
                     icon: modelData.icon; title: modelData.title
                     pad: 16.3; bottomPad: 16.4; minHeader: 0; iconX: 16.7; titleX: 61.7
+                    stackTrailing: root.notifStacked
                     trailing: Component {
                         OutlineDropdown {
                             width: 249.3; height: 30
@@ -1963,12 +2080,19 @@ Rectangle {
                         required property var modelData
                         readonly property var values: ["MeetingsManuallyUnmuted", "MeetingsUserIsInvitedTo", "MeetingsUserParticipatesIn"]
                         // Teams: the label 5 under the dropdown's top; rows 68.7
-                        // apart, the two-line one 80.3.
-                        width: parent.width; height: mcRow.modelData.key.indexOf("Tentative") > 0 && !mcRow.modelData.also ? 80.3 : 68.7
-                        Text { id: mcLabel; y: 5; width: parent.width - 249.3 - 40; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: mcRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                        // apart, the two-line one 80.3 (its value wraps in
+                        // the 249.3 dropdown). Stacked: the label on the
+                        // dropdown's line, the dropdown (one line) 6 under it
+                        // and 10 in from the card's edge.
+                        readonly property bool stacked: root.notifStacked
+                        readonly property bool twoLine: !stacked && modelData.key.indexOf("Tentative") > 0 && !modelData.also
+                        readonly property real stackedWidth: SettingsRows.bodyRowDropWidth(parent.width + 86, 57, 0)
+                        readonly property real labelBlock: mcLabel.height + SettingsRows.DROP_GAP
+                        width: parent.width; height: stacked ? 68.7 + labelBlock : twoLine ? 80.3 : 68.7
+                        Text { id: mcLabel; y: mcRow.stacked ? 0 : 5; width: mcRow.stacked ? mcRow.stackedWidth : parent.width - 249.3 - 40; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: mcRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                         OutlineDropdown {
-                            anchors.right: parent.right; anchors.rightMargin: 28; y: 0
-                            width: 249.3; height: mcRow.modelData.key.indexOf("Tentative") > 0 && !mcRow.modelData.also ? 50 : 30
+                            x: mcRow.stacked ? 0 : parent.width - 28 - width; y: mcRow.stacked ? mcRow.labelBlock : 0
+                            width: mcRow.stacked ? mcRow.stackedWidth : 249.3; height: mcRow.twoLine ? 50 : 30
                             options: [{ label: qsTr("Mute") }, { label: qsTr("Unmute") }, { label: qsTr("Mute until I join or send a message") }]
                             current: Math.max(0, mcRow.values.indexOf(root.prop("userPersonalSettings", ["chatSettings", mcRow.modelData.key], mcRow.modelData.dflt)))
                             accessibleName: mcRow.modelData.label
@@ -2201,11 +2325,16 @@ Rectangle {
                         id: calRow
                         required property var modelData
                         readonly property real trailingGap: 38.7
-                        width: parent.width; height: 68.7
-                        Text { y: 5; width: parent.width - 249.3 - 40; elide: Text.ElideRight; textFormat: Text.PlainText; text: calRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                        // (As the meeting chat rows: stacked, the dropdown
+                        // under the label, 10 in from the card's edge.)
+                        readonly property bool stacked: root.notifStacked
+                        readonly property real stackedWidth: SettingsRows.bodyRowDropWidth(parent.width + 86, 57, 0)
+                        readonly property real labelBlock: calLabel.height + SettingsRows.DROP_GAP
+                        width: parent.width; height: 68.7 + (stacked ? labelBlock : 0)
+                        Text { id: calLabel; y: calRow.stacked ? 0 : 5; width: calRow.stacked ? calRow.stackedWidth : parent.width - 249.3 - 40; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: calRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                         OutlineDropdown {
-                            anchors.right: parent.right; anchors.rightMargin: 28; y: 0
-                            width: 249.3; height: 30
+                            x: calRow.stacked ? 0 : parent.width - 28 - width; y: calRow.stacked ? calRow.labelBlock : 0
+                            width: calRow.stacked ? calRow.stackedWidth : 249.3; height: 30
                             options: notif.levels
                             current: calNotif.lvl(calRow.modelData.key)
                             accessibleName: calRow.modelData.label
@@ -5219,6 +5348,9 @@ Rectangle {
                         }
                         Popup {
                             id: ciPicker
+                            // (No meeting's people: a setting; what is typed in it stays when a
+                            // meeting's masking tightens. TASK-0642.)
+                            property bool keepOnMasking: true
                             x: 12; y: ciMention.y
                             width: 320; padding: 8
                             background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
@@ -6354,6 +6486,24 @@ Rectangle {
         }
     }
     NumberAnimation { id: scrollAnim; target: content; property: "contentY"; duration: 300; easing.type: Easing.InOutQuad }
+    // A control in the page that takes the keyboard's focus is scrolled into
+    // view (Codex on #794: the open page's first control, focused from the
+    // pages list by Tab, Enter or Space, could sit above the viewport, and
+    // Space then change a setting out of sight).
+    function revealInPage(it) {
+        let up = it
+        while (up && up !== pageCol) up = up.parent
+        if (!it || up !== pageCol) return
+        pageCol.forceLayout()
+        const y = it.mapToItem(content.contentItem, 0, 0).y, m = 12
+        if (y < content.contentY) content.contentY = Math.max(0, y - m)
+        else if (y + it.height > content.contentY + content.height)
+            content.contentY = Math.max(0, Math.min(content.contentHeight - content.height, y + it.height - content.height + m))
+    }
+    Connections {
+        target: root.Window.window
+        function onActiveFocusItemChanged() { if (root.visible) root.revealInPage(root.Window.window.activeFocusItem) }
+    }
     /// Customize app bar: Appearance at the App bar card.
     function showSetting(category, settingId) {
         launchSection(category, { settingCategory: category, settingId: settingId, settingSectionId: settingId })
@@ -6389,6 +6539,83 @@ Rectangle {
     function oofForTest() { return oofPage }
     function scrollForTest() { content.contentY = Math.max(0, content.contentHeight - content.height) }
     function scrollByForTest(dy) { content.contentY = Math.max(0, Math.min(content.contentHeight - content.height, content.contentY + dy)) }
+    /// The page title's divider (TASK-0865's --settings-divider-test): its
+    /// place and colour in the window, where the page starts and whether it
+    /// clips there, and how far the page is scrolled.
+    function titleDividerForTest() {
+        const d = titleDivider.mapToItem(null, 0, 0), c = content.mapToItem(null, 0, 0)
+        return { x: d.x, y: d.y, width: titleDivider.width, height: titleDivider.height, color: String(titleDivider.color),
+            headerBottom: header.mapToItem(null, 0, header.height).y, pageTop: c.y, clips: content.clip, scrolled: content.contentY }
+    }
+    /// Where the page is scrolled to, and how far it goes.
+    function scrollStateForTest() { return { y: content.contentY, max: Math.max(0, content.contentHeight - content.height) } }
+    /// The shown dropdowns on the page (Notifications and activity's rows,
+    /// TASK-0670's --notif-rows-test): each one's box and its label's (the
+    /// text naming it) in its card, the card's width, the label's lines and
+    /// whether it's cut short; whether the rows are stacked, and the page
+    /// area's width. (Only shown items: hidden ones aren't walked.)
+    function notifRowsForTest() {
+        const all = []
+        const walk = it => {
+            for (var i = 0; i < it.children.length; i++) {
+                var c = it.children[i]
+                if (!c.visible) continue
+                all.push(c)
+                walk(c)
+            }
+        }
+        walk(pageCol)
+        const cardOf = it => {
+            var c = it
+            while (c && c !== pageCol && !(c.radius === 8 && c.title !== undefined)) c = c.parent
+            return c === pageCol ? null : c
+        }
+        const r = v => Math.round(v * 10) / 10
+        const box = (it, card) => {
+            var p = it.mapToItem(card || pageCol, 0, 0)
+            return [r(p.x), r(p.y), r(it.width), r(it.height)]
+        }
+        const rows = []
+        for (var k = 0; k < all.length; k++) {
+            var d = all[k]
+            if (typeof d.openList !== "function" || d.accessibleName === undefined) continue
+            var card = cardOf(d)
+            var label = all.find(t => typeof t.text === "string" && t.lineCount !== undefined && t.text === d.accessibleName && cardOf(t) === card)
+            rows.push({ name: d.accessibleName, card: card ? r(card.width) : null, drop: box(d, card), label: label ? box(label, card) : null,
+                lines: label ? label.lineCount : 0, cut: label ? label.truncated : false })
+        }
+        return JSON.stringify({ stacked: notifStacked, area: r(content.width), page: r(pageCol.width), rows: rows })
+    }
+    /// The pages list (TASK-0681's --settings-tabs-test): the open page
+    /// takes the focus as Tab would bring it there.
+    function focusOpenTabForTest() {
+        const it = nav.navItems().find(n => n.sel)
+        if (it) it.forceActiveFocus(Qt.TabFocusReason)
+        return !!it
+    }
+    /// The open page's first control (what the pages list's Tab, Enter and
+    /// Space focus) and the page's scroll: whether that control is in view.
+    function firstControlForTest() {
+        const f = root.firstFocusable(pageCol)
+        const y = f ? f.mapToItem(content.contentItem, 0, 0).y : 0
+        return { name: f ? String(f.Accessible.name || f.accessibleName || f.label || f.text || f) : "", y: Math.round(y), height: f ? Math.round(f.height) : 0,
+            contentY: Math.round(content.contentY), view: Math.round(content.height), max: Math.round(Math.max(0, content.contentHeight - content.height)),
+            inView: !!f && y >= content.contentY && y + f.height <= content.contentY + content.height }
+    }
+    /// The focused page's label ("" when the focus isn't on a page), the
+    /// open page, and whether the focused page shows its ring.
+    function tabsStateForTest() {
+        const tabs = nav.navItems(), i = Window.window ? tabs.indexOf(Window.window.activeFocusItem) : -1
+        const tab = i >= 0 ? tabs[i] : null
+        const f = Window.window ? Window.window.activeFocusItem : null
+        let up = f
+        while (up && up !== pageCol) up = up.parent
+        const inPage = up === pageCol
+        // (in the page: whether the focused control is within the viewport)
+        const y = inPage ? f.mapToItem(content.contentItem, 0, 0).y : 0
+        const inView = inPage && y >= content.contentY && y + f.height <= content.contentY + content.height
+        return { focused: tab ? tab.def.label : "", page: page, ring: tab ? tab.ringShown : false, inPage: inPage, inView: inView }
+    }
     function greetingDialogForTest() { return greetingDialog }
     /// Each visible card on the page: [y in the window, height, first text].
     function cardsForTest() {

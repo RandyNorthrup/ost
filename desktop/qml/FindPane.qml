@@ -559,6 +559,9 @@ Rectangle {
     // 12, the name 14 and address 12, the match bold).
     Popup {
         id: fromPop
+        // (No meeting's people: a filter from the directory; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         function anchorTo(item) { const p = item.mapToItem(pane, 0, 0); x = p.x + item.width - width; y = p.y + item.height }
         width: 254; padding: 0
         height: 66.7 + (people.length ? people.length * 50 + 8 : 0)

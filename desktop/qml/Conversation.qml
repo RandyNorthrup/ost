@@ -181,7 +181,7 @@ Rectangle {
         compose.focusEditor()
         if (action.quote) root.replyWithQuote(action.quote)
         for (const m of (action.mentions || [])) compose.insertMentionOf({ mri: m.mri, name: m.name, whole: true, appId: m.appId || "" })
-        if (action.text) compose.insertText(theme.esc(action.text))
+        if (action.text) compose.insertText(root.th.esc(action.text))
     }
     // Threads layout (measured on winpc 2026-11-10): the conversation shows
     // each thread's first message as a chat bubble; under one with replies
@@ -289,7 +289,7 @@ Rectangle {
     readonly property Item headerItem: header
     function focusHeader() { (root.isChannel ? channelAvatar : headerAvatar).forceActiveFocus(Qt.TabFocusReason) }
     // (Theme through one property: qmllint's baseline counts each bare use.)
-    readonly property var th: theme
+    readonly property Theme th: theme
     // The window and its backends (Main.qml's), each read once here.
     readonly property var app: backend
     readonly property var chats: chatBackend
@@ -764,9 +764,9 @@ Rectangle {
     // palette (entity-header, measured on winpc): #2F2F4A, white title,
     // icons and tab line, 75 % white for the other tabs, no hover fill.
     readonly property bool liveBand: isMeetingChat && callGoing && !pane
-    readonly property color hdrText: liveBand ? "#FFFFFF" : theme.text
-    readonly property color hdrStrong: liveBand ? "#FFFFFF" : theme.textStrong
-    readonly property color hdrSoft: liveBand ? Qt.rgba(1, 1, 1, 0.75) : theme.textSecondary
+    readonly property color hdrText: liveBand ? "#FFFFFF" : root.th.text
+    readonly property color hdrStrong: liveBand ? "#FFFFFF" : root.th.textStrong
+    readonly property color hdrSoft: liveBand ? Qt.rgba(1, 1, 1, 0.75) : root.th.textSecondary
     /// When the live meeting started (its newest "started" call event).
     readonly property var liveSince: {
         if (!liveBand) return null
@@ -1178,7 +1178,7 @@ Rectangle {
         parentItem: root
         component: Component {
             ChatNotifyFlyout {
-                th: theme
+                th: root.th
                 backend: chatBackend
                 chatId: root.chatId
                 muted: root.chatMuted
@@ -1413,7 +1413,7 @@ Rectangle {
         // Its toasts (Share's "Prompt copied", Manage's expiration) show as the app's.
         w.toast.connect(d => root.toastRequested(d))
         w.show(); w.raise(); w.requestActivate()
-        root.lastRecapWindow = w
+        root.keepRecapWindow(w)
         console.info("RECAPCARD open", part || "recap")
     }
     // A recap opened from elsewhere (Events' Highlights ▸ View recap): the
@@ -1426,10 +1426,19 @@ Rectangle {
         w.toast.connect(d => root.toastRequested(d))
         w.openAttendance.connect(() => root.attendanceOf(w.recap.thread_id || "", w.recap.subject || ""))
         w.show(); w.raise(); w.requestActivate()
-        root.lastRecapWindow = w
+        root.keepRecapWindow(w)
         console.info("RECAPCARD open", tab || "highlights")
     }
     property var lastRecapWindow: null
+    /// Every recap window open from here: a masking change reloads each,
+    /// not only the last one opened (Codex). A window leaves the list as it
+    /// closes (it destroys itself then).
+    property var recapWindows: []
+    function keepRecapWindow(w) {
+        root.lastRecapWindow = w
+        root.recapWindows = root.recapWindows.filter(x => !!x).concat([w])
+        w.closing.connect(() => { root.recapWindows = root.recapWindows.filter(x => !!x && x !== w) })
+    }
     // The recap window's component (RecapWindow.qml), made by its address
     // when first needed: Qt WebEngine is loaded once a web page is first
     // shown (TASK-0492).
@@ -1500,6 +1509,12 @@ Rectangle {
     readonly property bool callGoing: !!root.liveCall || root.messages.some(m => m.kind === "call" && m.call_state === "started" && m.call_active)
     readonly property bool inThisCall: callBackend.callState !== "" && callBackend.callThreadId === root.chatId
     readonly property bool callsDisabled: root.chatMembers.length > 20 || root.externalChat
+    /// Your meeting policy turned video off (Teams' isVideoAllowedByPolicy,
+    /// Settings' mt.callingPolicy; TASK-0642): as Teams' chat call button
+    /// (944031: _isVideoDisabled is true without it), no video call from
+    /// the header: its sticky button is the audio call and the menu's Video
+    /// call is off.
+    readonly property bool videoPolicyOff: { const s = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}; return ((s.mt || {}).callingPolicy || {}).videoAllowedByPolicy === false }
     /// The title area's width (text and badges) when it shares `avail` with
     /// tabs `tabsW` wide, as CSS flex-shrink shares the shortfall.
     // (`tabsW` is the tabs' minimum, which doesn't shrink: the title gives
@@ -1568,7 +1583,7 @@ Rectangle {
     function forceChannelBarForTest(id) { msgHost.forceChannelBarId = id }
     function channelMenuForTest(m, context) { openMessageMenu(m, channelPosts, false, channelPosts.width - 300, 120, context) }
     function composeForTest() { return compose }
-    function hoverTitleForTest(on) { if (on) theme.hoverCard.hoverEnter(root.chatPhotoId, title, root.chatName, root.chatPresence); else theme.hoverCard.hoverLeave() }
+    function hoverTitleForTest(on) { if (on) root.th.hoverCard.hoverEnter(root.chatPhotoId, title, root.chatName, root.chatPresence); else root.th.hoverCard.hoverLeave() }
     function channelPostsForTest() { return channelPosts }
     /// The control and call rows on show, oldest first (TASK-0400).
     function listForTest() { return list }
@@ -1601,7 +1616,7 @@ Rectangle {
     }
     function forwardDialogForTest() { return msgHost.forwardDialogNow() }
     function reportDialogForTest() { return msgHost.reportDialogNow() }
-    function escapeHtml(t) { return theme.esc(t).replace(/\n/g, "<br>") }
+    function escapeHtml(t) { return root.th.esc(t).replace(/\n/g, "<br>") }
     function plainText() { return input.getText(0, input.length) }
     function setPlain(t) { input.clear(); if (t) input.insert(0, root.escapeHtml(t)) }
     function attachForTest(paths) { root.pendingFiles = paths; root.checkFileConflicts(paths) }
@@ -1690,6 +1705,25 @@ Rectangle {
     // takes it if you haven't typed since it loaded.
     Connections {
         target: chatBackend
+        // A meeting's masking changed (TASK-0642): a window of its own asks
+        // for its members again, through the masking (Codex).
+        // (Cards bots sent back and the answers under them: BotCardActions
+        // lets them go.)
+        function onMaskingGenerationChanged() {
+            // Suggested replies were shown as the masking was: they go (the
+            // next message asks again).
+            root.smartReplies = null
+            // A quote waiting in the compose box: as the message shows now,
+            // or gone (Codex).
+            if (root.quoting) {
+                const q = root.quoting.message_id
+                const m = root.messages.find(x => x.id === q)
+                root.quoting = m ? { message_id: m.id, sender_mri: m.sender_mri || "", sender_name: m.sender || "", preview: m.quote_text || m.text || "" } : null
+            }
+            // Every open recap loads again through the masking (Codex).
+            for (const w of root.recapWindows) if (w && w.reloadForMasking) w.reloadForMasking()
+            if (root.popout) root.loadWindowChat()
+        }
         function onDraftArrived(chat) {
             if (!root.draftChat || chat !== root.draftChat) return
             if (root.draftKey(compose.draftState()) !== root.draftShown) {
@@ -1930,7 +1964,7 @@ Rectangle {
         }
         return out.reverse()
     }
-    color: theme.surface
+    color: root.th.surface
 
     TeamAppsView {
         id: chatApps
@@ -1939,13 +1973,13 @@ Rectangle {
         anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
         chatId: visible ? root.chatId : ""
         onGetMoreApps: root.getMoreApps()
-        Rectangle { anchors.fill: parent; z: -1; color: theme.surface }
+        Rectangle { anchors.fill: parent; z: -1; color: root.th.surface }
     }
 
     // Header
     Item {
         id: header
-        width: parent.width; height: root.hideHeader ? 0 : theme.headerHeight + (root.pane && root.paneTabs.length ? 47.2 : 0)
+        width: parent.width; height: root.hideHeader ? 0 : root.th.headerHeight + (root.pane && root.paneTabs.length ? 47.2 : 0)
         visible: root.chatName.length > 0 && !root.tabExpanded && !root.hideHeader
         // A channel's header sits on the channel's page colour (Teams'
         // NeutralBackground2, #FAFAFA; measured on the web 2026-12-09,
@@ -1953,14 +1987,14 @@ Rectangle {
         Rectangle {
             visible: root.isChannel && !root.liveBand
             anchors.fill: parent
-            color: theme.channelPage
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: theme.divider }
+            color: root.th.channelPage
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: root.th.divider }
         }
         Rectangle {
             visible: root.liveBand
             anchors.fill: parent
-            color: theme.hc("#2F2F4A", "#000000")
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+            color: root.th.hc("#2F2F4A", "#000000")
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
         }
         // Where the toolbar starts (its leftmost shown item, less Teams'
         // 4 px toolbar padding): the tabs fit before it.
@@ -1972,13 +2006,13 @@ Rectangle {
         }
         Item {
             visible: root.pane
-            width: parent.width; height: theme.headerHeight
+            width: parent.width; height: root.th.headerHeight
             Text {
                 x: root.paneTitleX; anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: root.paneTitle
-                font.family: theme.font; font.pixelSize: root.paneTitleSize; font.weight: root.paneTitleSemibold ? Font.DemiBold : Font.Bold
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: root.paneTitleSize; font.weight: root.paneTitleSemibold ? Font.DemiBold : Font.Bold
+                color: root.th.text
             }
             Repeater {
                 id: paneActRepeater
@@ -1989,7 +2023,7 @@ Rectangle {
                     required property int index
                     x: parent.width - root.paneCloseRight - 32 * (root.paneActions.length - index)
                     icon: modelData.icon
-                    iconColor: root.paneActionsOn.indexOf(modelData.key) >= 0 ? theme.brand : root.hdrStrong
+                    iconColor: root.paneActionsOn.indexOf(modelData.key) >= 0 ? root.th.brand : root.hdrStrong
                     onClicked: root.paneAction(modelData.key, paneAct)
                     ToolTip.visible: paneActHover.hovered && !!modelData.tip; ToolTip.delay: 500; ToolTip.text: modelData.tip || ""
                     HoverHandler { id: paneActHover }
@@ -2010,9 +2044,9 @@ Rectangle {
         // on #F0F0F0 at 0).
         Item {
             visible: root.pane && root.paneTabs.length > 0
-            y: theme.headerHeight
+            y: root.th.headerHeight
             width: parent.width; height: 47.2
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: theme.divider }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: root.th.divider }
             // More tabs than fit (several private chats): the row scrolls
             // sideways (wheel or drag) and keeps the chosen tab in view.
             Flickable {
@@ -2064,29 +2098,29 @@ Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 textFormat: Text.PlainText
                                 text: ptab.modelData.label
-                                font.family: theme.font; font.pixelSize: 14; font.weight: ptab.chosen ? Font.DemiBold : Font.Normal
-                                color: ptab.chosen ? theme.text : theme.textStrong
+                                font.family: root.th.font; font.pixelSize: 14; font.weight: ptab.chosen ? Font.DemiBold : Font.Normal
+                                color: ptab.chosen ? root.th.text : root.th.textStrong
                             }
                             Rectangle {
                                 id: hcFill1
                                 visible: ptab.modelData.badge !== undefined
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: badgeText.implicitWidth + 12; height: 20; radius: 10
-                                color: (ptab.modelData.count || 0) > 0 ? theme.pick("#E8EBFA", "#2F2F4A", "#000000") : theme.pick("#F0F0F0", "#2E2E2E", "#000000")
+                                color: (ptab.modelData.count || 0) > 0 ? root.th.pick("#E8EBFA", "#2F2F4A", "#000000") : root.th.pick("#F0F0F0", "#2E2E2E", "#000000")
                                 Text {
                                     id: badgeText
                                     anchors.centerIn: parent
                                     textFormat: Text.PlainText
                                     text: ptab.modelData.badge || ""
-                                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                                    color: theme.onFill(hcFill1, (ptab.modelData.count || 0) > 0 ? theme.brandForeground1 : theme.textSecondary)
+                                    font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                                    color: root.th.onFill(hcFill1, (ptab.modelData.count || 0) > 0 ? root.th.brandForeground1 : root.th.textSecondary)
                                 }
                             }
                         }
                         Rectangle {
                             visible: ptab.chosen
                             anchors.bottom: parent.bottom; x: 12; width: parent.width - 24; height: 3; radius: 1.5
-                            color: theme.brand
+                            color: root.th.brand
                         }
                         HoverHandler { id: ptH; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.paneTabPicked(ptab.modelData.key) }
@@ -2187,7 +2221,7 @@ Rectangle {
             // picture does (Teams).
             HoverHandler {
                 enabled: !root.isGroup && !root.isChannel && (root.chatPhotoId || "").indexOf("8:orgid:") === 0
-                onHoveredChanged: if (theme.hoverCard) { if (hovered) theme.hoverCard.hoverEnter(root.chatPhotoId, title, root.chatName, root.chatPresence); else theme.hoverCard.hoverLeave() }
+                onHoveredChanged: if (root.th.hoverCard) { if (hovered) root.th.hoverCard.hoverEnter(root.chatPhotoId, title, root.chatName, root.chatPresence); else root.th.hoverCard.hoverLeave() }
             }
             // A channel's title opens Teams' channel card (TASK-0613).
             HoverHandler {
@@ -2205,8 +2239,8 @@ Rectangle {
             width: title.width + 120; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.titleMail
-            font.family: theme.font; font.pixelSize: theme.small
-            color: theme.textSecondary
+            font.family: root.th.font; font.pixelSize: root.th.small
+            color: root.th.textSecondary
         }
         // Teams free's chat request: only the picture and the name in the
         // header (testpc2, 2026-11-28); its tabs and actions wait for an
@@ -2215,7 +2249,7 @@ Rectangle {
             visible: root.personal && root.chatRequest
             z: 50
             x: title.x + title.width + 2; width: parent.width - x; height: parent.height - 1
-            color: theme.surface
+            color: root.th.surface
             MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons }
         }
         // A recurring meeting's chat: Teams' ArrowRepeatAll after the title
@@ -2226,7 +2260,7 @@ Rectangle {
             visible: root.isMeetingChat && !!root.meeting && root.meeting.meeting_type === "Recurring" && !root.narrowTitle && !root.pane
             x: title.x + title.width + 4; anchors.verticalCenter: title.verticalCenter
             name: "arrow-repeat-all-20"; size: 20
-            color: root.liveBand ? "#FFFFFF" : theme.textSecondary
+            color: root.liveBand ? "#FFFFFF" : root.th.textSecondary
             Accessible.ignored: true
         }
         ExternalBadge {
@@ -2241,15 +2275,15 @@ Rectangle {
             visible: root.isGroup && !root.isChannel && !root.pane && !root.isMeetingChat
             x: title.x + title.width + 4; anchors.verticalCenter: parent.verticalCenter
             width: 21.3; height: 21.3; radius: 4
-            color: renameHover.hovered ? theme.hover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: renamePopup.opened || renameHover.hovered ? "edit-16-filled" : "edit-16"; size: 16; color: theme.onFill(renameButton, theme.textStrong) }
+            color: renameHover.hovered ? root.th.hover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: renamePopup.opened || renameHover.hovered ? "edit-16-filled" : "edit-16"; size: 16; color: root.th.onFill(renameButton, root.th.textStrong) }
             HoverHandler { id: renameHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: renamePopup.open() }
             ToolTip {
                 visible: renameHover.hovered; delay: 500
                 y: parent.height + 4; padding: 8
                 background: FluentSurface { depth: 16; radius: 4 }
-                contentItem: Text { text: qsTr("Name group chat"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                contentItem: Text { text: qsTr("Name group chat"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
             }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Name group chat")
@@ -2257,31 +2291,34 @@ Rectangle {
             // name", Cancel / Save, Teams' two validation messages).
             Popup {
                 id: renamePopup
+                // (No meeting's people: a group chat's name; what is typed in it stays when a
+                // meeting's masking tightens. TASK-0642.)
+                property bool keepOnMasking: true
                 x: -title.width - 4; y: parent.height + 9
                 width: 400; padding: 0
                 height: 16 + 20 + 4 + 32 + (renameError.visible ? 4 + 16 : 0) + 16 + 32 + 16
                 focus: true
-                background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+                background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
                 onOpened: { nameField.text = root.chatName; nameField.selectAll(); nameField.forceActiveFocus() }
                 readonly property string error: nameField.text.length > 250 ? qsTr("Your group name can't be longer than %1 characters.").arg(250)
                     : nameField.text.indexOf(":") >= 0 ? qsTr("'%1' is not a valid character in group names.").arg(":") : ""
-                Text { x: 16; y: 16; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Group name"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { x: 16; y: 16; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Group name"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                 Rectangle {
                     x: 16; y: 40; width: parent.width - 32; height: 32; radius: 4
-                    color: theme.surface
-                    border.color: nameField.activeFocus ? theme.brand : theme.stroke; border.width: 0.67
-                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: nameField.activeFocus ? 2 : 0.67; color: nameField.activeFocus ? theme.brand : theme.textSecondary }
+                    color: root.th.surface
+                    border.color: nameField.activeFocus ? root.th.brand : root.th.stroke; border.width: 0.67
+                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: nameField.activeFocus ? 2 : 0.67; color: nameField.activeFocus ? root.th.brand : root.th.textSecondary }
                     TextInput {
                         id: nameField
                         x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
-                        font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
-                        Text { visible: !nameField.text; text: qsTr("Type a group name"); font: nameField.font; color: theme.textSecondary }
+                        font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
+                        Text { visible: !nameField.text; text: qsTr("Type a group name"); font: nameField.font; color: root.th.textSecondary }
                         Keys.onReturnPressed: if (!renamePopup.error && nameField.text.trim()) { chatBackend.renameChat(nameField.text); renamePopup.close() }
                         Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("Group name")
                     }
                 }
-                Text { id: renameError; visible: !!renamePopup.error; x: 16; y: 76; textFormat: Text.PlainText; text: renamePopup.error; font.family: theme.font; font.pixelSize: 12; color: theme.redForeground1 }
+                Text { id: renameError; visible: !!renamePopup.error; x: 16; y: 76; textFormat: Text.PlainText; text: renamePopup.error; font.family: root.th.font; font.pixelSize: 12; color: root.th.redForeground1 }
                 Row {
                     anchors.right: parent.right; anchors.rightMargin: 16
                     y: parent.height - 16 - 32
@@ -2289,8 +2326,8 @@ Rectangle {
                     Rectangle {
                         id: hcFill2
                         width: 96; height: 32; radius: 4
-                        color: rcHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke
-                        Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
+                        color: rcHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke
+                        Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.th.text) }
                         HoverHandler { id: rcHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: renamePopup.close() }
                         Accessible.role: Accessible.Button
@@ -2300,8 +2337,8 @@ Rectangle {
                         id: hcFill3
                         readonly property bool can: !renamePopup.error && nameField.text.trim().length > 0
                         width: 96; height: 32; radius: 4
-                        color: !can ? theme.bgDisabled : rsHover.hovered ? theme.brandHover : theme.brandFill
-                        Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, parent.can ? "white" : theme.disabledStrong) }
+                        color: !can ? root.th.bgDisabled : rsHover.hovered ? root.th.brandHover : root.th.brandFill
+                        Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, parent.can ? "white" : root.th.disabledStrong) }
                         HoverHandler { id: rsHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { enabled: parent.can; onTapped: { chatBackend.renameChat(nameField.text); renamePopup.close() } }
                         Accessible.role: Accessible.Button
@@ -2313,8 +2350,8 @@ Rectangle {
         // Which tabs fit before the toolbar (Teams' Fluent overflow): all of
         // them, or as many as fit from the left with the selected one kept
         // and "+N" after them (10 px kept free, as Fluent's overflow does).
-        FontMetrics { id: tabFont; font.family: theme.font; font.pixelSize: theme.base }
-        FontMetrics { id: tabFontSel; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
+        FontMetrics { id: tabFont; font.family: root.th.font; font.pixelSize: root.th.base }
+        FontMetrics { id: tabFontSel; font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold }
         QtObject {
           id: tabsFit
           /// The least the tabs take: the open tab, "+N" and Add a tab.
@@ -2403,9 +2440,9 @@ Rectangle {
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: root.tabLabel(tabItem.index)
-                        font.family: theme.font; font.pixelSize: theme.base
+                        font.family: root.th.font; font.pixelSize: root.th.base
                         font.weight: tabItem.sel ? Font.DemiBold : Font.Normal
-                        color: tabItem.sel ? root.hdrText : root.liveBand ? root.hdrSoft : theme.textStrong
+                        color: tabItem.sel ? root.hdrText : root.liveBand ? root.hdrSoft : root.th.textStrong
                     }
                     FluentIcon {
                         visible: tabItem.menuable
@@ -2420,7 +2457,7 @@ Rectangle {
                         anchors.bottom: parent.bottom
                         // CompoundBrandStroke: #5B5FC7, Dark #7579EB (Teams
                         // desktop 26334), High contrast #1AEBFF.
-                        color: root.liveBand ? theme.hc("#FFFFFF", "#000000") : theme.pick("#5B5FC7", "#7579EB", "#1AEBFF")
+                        color: root.liveBand ? root.th.hc("#FFFFFF", "#000000") : root.th.pick("#5B5FC7", "#7579EB", "#1AEBFF")
                     }
                     // qmllint disable unqualified
                     HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered && tabItem.channelTab) root.warmWeb() }
@@ -2448,8 +2485,8 @@ Rectangle {
                         background: FluentSurface { depth: 16; radius: 4 }
                         contentItem: Row {
                             spacing: 4
-                            Text { textFormat: Text.PlainText; text: tabItem.channelTab ? tabItem.channelTab.website_url : ""; font.family: theme.font; font.pixelSize: theme.small; color: theme.text; anchors.verticalCenter: parent.verticalCenter }
-                            FluentIcon { name: "window-new-20"; size: 16; color: theme.textStrong; anchors.verticalCenter: parent.verticalCenter }
+                            Text { textFormat: Text.PlainText; text: tabItem.channelTab ? tabItem.channelTab.website_url : ""; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text; anchors.verticalCenter: parent.verticalCenter }
+                            FluentIcon { name: "window-new-20"; size: 16; color: root.th.textStrong; anchors.verticalCenter: parent.verticalCenter }
                         }
                     }
                     TapHandler {
@@ -2470,20 +2507,20 @@ Rectangle {
                 z: 1000
                 x: tabs.x + root.tabDragX; y: tabs.y + root.tabDragY
                 width: Math.min(150, tabDragText.implicitWidth + 20); height: 48
-                depth: 8; radius: 4; color: theme.surface
+                depth: 8; radius: 4; color: root.th.surface
                 Text {
                     id: tabDragText
                     x: 10; width: parent.width - 20; anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: root.tabDragFrom >= 0 ? root.tabLabel(root.tabDragFrom) : ""
                     elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                    color: root.th.text
                 }
                 FluentIcon {
                     visible: !root.tabDragCanDrop
                     x: root.tabDragPress.x + 10; y: root.tabDragPress.y + 22
-                    name: "prohibited-12"; size: 12; color: theme.text
+                    name: "prohibited-12"; size: 12; color: root.th.text
                 }
             }
             // "+N" (tab-overflow-button, measured): 14 px #616161, padding
@@ -2492,7 +2529,7 @@ Rectangle {
                 id: tabOverflow
                 visible: tabsFit.hidden.length > 0
                 y: -2; width: plusText.implicitWidth + 4; height: 60.3
-                Text { id: plusText; x: 2; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: "+" + tabsFit.hidden.length; font.family: theme.font; font.pixelSize: theme.base; color: plusHover.hovered ? root.hdrText : root.hdrSoft }
+                Text { id: plusText; x: 2; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: "+" + tabsFit.hidden.length; font.family: root.th.font; font.pixelSize: root.th.base; color: plusHover.hovered ? root.hdrText : root.hdrSoft }
                 HoverHandler { id: plusHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: tabOverflowMenu.open() }
                 Accessible.role: Accessible.Button
@@ -2525,7 +2562,7 @@ Rectangle {
                 FluentIcon {
                     anchors.centerIn: parent
                     name: addTabButton.lit ? "add-square-20-filled" : "add-square-20"; size: 20
-                    color: addTabButton.lit && !root.liveBand ? theme.brand : root.hdrStrong
+                    color: addTabButton.lit && !root.liveBand ? root.th.brand : root.hdrStrong
                 }
                 HoverHandler { id: addTabHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.addTab() }
@@ -2567,8 +2604,8 @@ Rectangle {
             Row {
                 id: ddRow
                 anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.tab === "" ? root.tabLabel(0) : root.tabLabelOf(root.tab); font.family: theme.font; font.pixelSize: 12; color: tabDropdownMenu.opened ? theme.brand : theme.textStrong }
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: tabDropdownMenu.opened ? theme.brand : theme.textStrong }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.tab === "" ? root.tabLabel(0) : root.tabLabelOf(root.tab); font.family: root.th.font; font.pixelSize: 12; color: tabDropdownMenu.opened ? root.th.brand : root.th.textStrong }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: tabDropdownMenu.opened ? root.th.brand : root.th.textStrong }
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: tabDropdownMenu.open() }
@@ -2636,18 +2673,18 @@ Rectangle {
             property bool off: false
             property string offTip: ""
             signal clicked()
-            width: 32; height: 32; radius: theme.radius
+            width: 32; height: 32; radius: root.th.radius
             anchors.verticalCenter: parent.verticalCenter
-            color: haHover.hovered && !root.liveBand && !ha.off ? theme.hover : "transparent"
+            color: haHover.hovered && !root.liveBand && !ha.off ? root.th.hover : "transparent"
             HoverHandler { id: haHover; cursorShape: ha.off ? Qt.ArrowCursor : Qt.PointingHandCursor }
             TapHandler { enabled: !ha.off; onTapped: ha.clicked() }
             property color iconColor: root.hdrStrong
-            FluentIcon { id: haIcon; anchors.centerIn: parent; size: ha.iconSize; color: theme.onFill(ha, ha.off ? theme.disabled : ha.iconColor) }
+            FluentIcon { id: haIcon; anchors.centerIn: parent; size: ha.iconSize; color: root.th.onFill(ha, ha.off ? root.th.disabled : ha.iconColor) }
             ToolTip {
                 visible: haHover.hovered && ha.off && !!ha.offTip; delay: 500
                 y: parent.height + 4; padding: 8
                 background: FluentSurface { depth: 16; radius: 4 }
-                contentItem: Text { textFormat: Text.PlainText; text: ha.offTip; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                contentItem: Text { textFormat: Text.PlainText; text: ha.offTip; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
             }
             Accessible.role: Accessible.Button
             Accessible.description: ha.off ? ha.offTip : ""
@@ -2661,10 +2698,11 @@ Rectangle {
             id: callPrimary
             visible: !root.isSelf && !root.isChannel && !root.isGroup && !root.callHidden
             x: oneToOnePeople.x - 48; width: 24; height: 31.3
-            icon: callBackend.headerCallVideo ? "video-20" : "call-20"
+            readonly property bool video: callBackend.headerCallVideo && !root.videoPolicyOff
+            icon: callPrimary.video ? "video-20" : "call-20"
             off: root.callsDisabled; offTip: root.callsOffTip
-            onClicked: callBackend.headerCallVideo ? root.videoCall() : root.call()
-            Accessible.name: off ? offTip : callBackend.headerCallVideo ? qsTr("Video call") : qsTr("Audio call")
+            onClicked: callPrimary.video ? root.videoCall() : root.call()
+            Accessible.name: off ? offTip : callPrimary.video ? qsTr("Video call") : qsTr("Audio call")
         }
         HeaderAction {
             visible: callPrimary.visible
@@ -2676,7 +2714,7 @@ Rectangle {
             MenuPopup {
                 id: callMenu
                 x: parent.width - 4.6 - width; y: parent.height + 4.9
-                items: [{ label: qsTr("Video call"), icon: "video-20", keys: "Alt+Shift+V" }, { label: qsTr("Audio call"), icon: "call-20", keys: "Alt+Shift+A" }]
+                items: [{ label: qsTr("Video call"), icon: "video-20", keys: "Alt+Shift+V", enabled: !root.videoPolicyOff }, { label: qsTr("Audio call"), icon: "call-20", keys: "Alt+Shift+A" }]
                 onPicked: i => i === 0 ? root.videoCall() : root.call()
             }
         }
@@ -2734,10 +2772,10 @@ Rectangle {
             width: pillRow.width + 2; height: 34; radius: 6
             gradient: Gradient {
                 orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: theme.hc("#AD00FF", "#FFFFFF") }
-                GradientStop { position: 0.3225; color: theme.hc("#2200FF", "#FFFFFF") }
-                GradientStop { position: 0.5689; color: theme.hc("#AB9EFF", "#FFFFFF") }
-                GradientStop { position: 0.8007; color: theme.hc("#3EB0F0", "#FFFFFF") }
+                GradientStop { position: 0; color: root.th.hc("#AD00FF", "#FFFFFF") }
+                GradientStop { position: 0.3225; color: root.th.hc("#2200FF", "#FFFFFF") }
+                GradientStop { position: 0.5689; color: root.th.hc("#AB9EFF", "#FFFFFF") }
+                GradientStop { position: 0.8007; color: root.th.hc("#3EB0F0", "#FFFFFF") }
             }
             Row {
                 id: pillRow
@@ -2747,8 +2785,8 @@ Rectangle {
                     width: 6 + 20 + 6 + (avatars.visible ? avatars.width + 6 : 0); height: 32
                     topLeftRadius: 4; bottomLeftRadius: 4
                     topRightRadius: root.inThisCall ? 4 : 0; bottomRightRadius: root.inThisCall ? 4 : 0
-                    color: rosterPillHover.hovered ? theme.hover : theme.surface
-                    FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "live-roster-20-filled"; size: 20; color: theme.onFill(liveRoster, theme.brand) }
+                    color: rosterPillHover.hovered ? root.th.hover : root.th.surface
+                    FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "live-roster-20-filled"; size: 20; color: root.th.onFill(liveRoster, root.th.brand) }
                     Row {
                         id: avatars
                         // Teams shows the avatars only from 834 wide.
@@ -2767,8 +2805,8 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             textFormat: Text.PlainText
                             text: "+" + joinButton.hidden
-                            font.family: theme.font; font.pixelSize: 14
-                            color: theme.textSecondary
+                            font.family: root.th.font; font.pixelSize: 14
+                            color: root.th.textSecondary
                         }
                     }
                     HoverHandler { id: rosterPillHover; cursorShape: Qt.PointingHandCursor }
@@ -2778,7 +2816,7 @@ Rectangle {
                         visible: rosterPillHover.hovered && !liveRosterPopover.opened; delay: 500
                         y: parent.height + 4; padding: 8
                         background: FluentSurface { depth: 16; radius: 4 }
-                        contentItem: Text { text: qsTr("View participants", "messaging:k1yttbndw"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                        contentItem: Text { text: qsTr("View participants", "messaging:k1yttbndw"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
                     }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("View participants", "messaging:k1yttbndw")
@@ -2803,14 +2841,14 @@ Rectangle {
                         onRing: people => { if (!root.inThisCall) return; for (var i = 0; i < people.length; i++) root.callApi.inviteToCall(people[i].id, people[i].name) }
                     }
                 }
-                Rectangle { visible: !root.inThisCall; width: 0.67; height: 32; color: theme.stroke }
+                Rectangle { visible: !root.inThisCall; width: 0.67; height: 32; color: root.th.stroke }
                 Rectangle {
                     id: hcFill4
                     visible: !root.inThisCall
                     width: joinText.implicitWidth + 20; height: 32
                     topRightRadius: 4; bottomRightRadius: 4
-                    color: joinHover.hovered ? theme.hover : theme.surface
-                    Text { id: joinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, joinHover.hovered ? theme.brand : theme.textStrong) }
+                    color: joinHover.hovered ? root.th.hover : root.th.surface
+                    Text { id: joinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill4, joinHover.hovered ? root.th.brand : root.th.textStrong) }
                     HoverHandler { id: joinHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { enabled: callBackend.callState === ""; onTapped: root.callApi.joinGroupCall() }
                     Accessible.role: Accessible.Button
@@ -2824,11 +2862,11 @@ Rectangle {
             readonly property bool wide: root.width >= 834
             x: rosterCount.leftEdge - 28 - width; anchors.verticalCenter: parent.verticalCenter
             width: wide ? 101.8 : 32; height: 32; radius: 4
-            color: meetHover.hovered && !root.callsDisabled ? theme.hover : "transparent"
+            color: meetHover.hovered && !root.callsDisabled ? root.th.hover : "transparent"
             Row {
                 anchors.centerIn: parent; spacing: 6
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: meetHover.hovered && !root.callsDisabled ? "video-20-filled" : "video-20"; size: 20; color: theme.onFill(meetNow, root.callsDisabled ? theme.disabled : meetHover.hovered ? theme.brand : theme.textStrong) }
-                Text { visible: meetNow.wide; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Meet now"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(meetNow, root.callsDisabled ? theme.disabled : meetHover.hovered ? theme.brand : theme.textStrong) }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: meetHover.hovered && !root.callsDisabled ? "video-20-filled" : "video-20"; size: 20; color: root.th.onFill(meetNow, root.callsDisabled ? root.th.disabled : meetHover.hovered ? root.th.brand : root.th.textStrong) }
+                Text { visible: meetNow.wide; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Meet now"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(meetNow, root.callsDisabled ? root.th.disabled : meetHover.hovered ? root.th.brand : root.th.textStrong) }
             }
             HoverHandler { id: meetHover; cursorShape: root.callsDisabled ? Qt.ArrowCursor : Qt.PointingHandCursor }
             TapHandler { enabled: !root.callsDisabled && callBackend.callState === ""; onTapped: callBackend.meetNow() }
@@ -2836,7 +2874,7 @@ Rectangle {
                 visible: meetHover.hovered && (!meetNow.wide || root.callsDisabled); delay: 500
                 y: parent.height + 4; padding: 8
                 background: FluentSurface { depth: 16; radius: 4 }
-                contentItem: Text { textFormat: Text.PlainText; text: root.callsDisabled ? root.callsOffTip : qsTr("Meet now"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                contentItem: Text { textFormat: Text.PlainText; text: root.callsDisabled ? root.callsOffTip : qsTr("Meet now"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
             }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Meet now")
@@ -2846,15 +2884,15 @@ Rectangle {
             visible: meetNow.visible
             x: rosterCount.leftEdge - 28; anchors.verticalCenter: parent.verticalCenter
             width: 28; height: 36; radius: 4
-            color: chevHover.hovered ? theme.hover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "chevron-down-16"; size: 16; color: theme.onFill(hcFill5, root.callsDisabled ? theme.disabled : theme.textStrong) }
+            color: chevHover.hovered ? root.th.hover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "chevron-down-16"; size: 16; color: root.th.onFill(hcFill5, root.callsDisabled ? root.th.disabled : root.th.textStrong) }
             HoverHandler { id: chevHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: groupCallMenu.open() }
             ToolTip {
                 visible: chevHover.hovered; delay: 500
                 y: parent.height + 4; padding: 8
                 background: FluentSurface { depth: 16; radius: 4 }
-                contentItem: Text { text: qsTr("More call options"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                contentItem: Text { text: qsTr("More call options"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
             }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("More call options")
@@ -2884,7 +2922,7 @@ Rectangle {
                 const two = n => (n < 10 ? "0" : "") + n
                 return two(Math.floor(t / 3600)) + ":" + two(Math.floor(t / 60) % 60) + ":" + two(t % 60)
             }
-            font.family: theme.font; font.pixelSize: 12
+            font.family: root.th.font; font.pixelSize: 12
             color: "#FFFFFF"
             Accessible.name: qsTr("Meeting duration %1").arg(text)
         }
@@ -2910,8 +2948,8 @@ Rectangle {
                 visible: bandRoster.hidden > 0
                 width: 32; height: 32; radius: 16
                 // Fluent's neutral avatar (NeutralBackground6 / Foreground3).
-                color: theme.pick("#EBEBEB", "#333333", "#000000")
-                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + bandRoster.hidden; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.pick("#616161", "#ADADAD", "#FFFFFF") }
+                color: root.th.pick("#EBEBEB", "#333333", "#000000")
+                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + bandRoster.hidden; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.pick("#616161", "#ADADAD", "#FFFFFF") }
             }
         }
         Rectangle {
@@ -2920,8 +2958,8 @@ Rectangle {
             readonly property bool can: !root.inThisCall && callBackend.callState === ""
             x: rosterCount.leftEdge - 8 - width; anchors.verticalCenter: parent.verticalCenter
             width: meetingJoinText.implicitWidth + 16; height: 31.3; radius: 4
-            color: !can ? theme.bgDisabled : meetingJoinHover.hovered ? theme.brandHover : theme.brandFill
-            Text { id: meetingJoinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(meetingJoin, meetingJoin.can ? "white" : theme.disabledStrong) }
+            color: !can ? root.th.bgDisabled : meetingJoinHover.hovered ? root.th.brandHover : root.th.brandFill
+            Text { id: meetingJoinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(meetingJoin, meetingJoin.can ? "white" : root.th.disabledStrong) }
             HoverHandler { id: meetingJoinHover; cursorShape: meetingJoin.can ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: meetingJoin.can; onTapped: callBackend.joinMeeting(root.meeting.join_url, root.meeting.subject || root.chatName) }
             Accessible.role: Accessible.Button
@@ -2940,11 +2978,11 @@ Rectangle {
             // Teams desktop 26304 (TASK-0702): 2 + the 20 px icon + 2 + the
             // count + 2 (32.9 wide for "3").
             width: Math.max(28, 2 + 20 + 2 + countLabel.implicitWidth + 2); height: 32; radius: 4
-            color: rosterHover.hovered && !root.liveBand ? theme.hover : "transparent"
+            color: rosterHover.hovered && !root.liveBand ? root.th.hover : "transparent"
             Row {
                 anchors.centerIn: parent; spacing: 2
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "people-add-20"; size: 20; color: theme.onFill(rosterCount, root.hdrStrong) }
-                Text { id: countLabel; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.count; font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold; color: theme.onFill(rosterCount, root.hdrStrong) }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "people-add-20"; size: 20; color: root.th.onFill(rosterCount, root.hdrStrong) }
+                Text { id: countLabel; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.count; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.Bold; color: root.th.onFill(rosterCount, root.hdrStrong) }
             }
             HoverHandler { id: rosterHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: participants.visible = !participants.visible }
@@ -2952,7 +2990,7 @@ Rectangle {
                 visible: rosterHover.hovered; delay: 500
                 y: parent.height + 4; padding: 8
                 background: FluentSurface { depth: 16; radius: 4 }
-                contentItem: Text { text: qsTr("View and add participants"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                contentItem: Text { text: qsTr("View and add participants"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
             }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("View and add participants") + ", " + qsTr("%1 participants").arg(count)
@@ -2967,7 +3005,7 @@ Rectangle {
             visible: root.channelPeopleShown
             x: root.channelPeopleLeft; width: 34
             icon: audiencePop.opened ? "people-add-20-filled" : "people-add-20"
-            iconColor: audiencePop.opened ? theme.brand : root.hdrStrong
+            iconColor: audiencePop.opened ? root.th.brand : root.hdrStrong
             onClicked: audiencePop.opened ? audiencePop.close() : audiencePop.open()
             ToolTip.visible: channelPeopleHover.hovered && !audiencePop.opened; ToolTip.delay: 500
             ToolTip.text: qsTr("View people, agents and bots")
@@ -2997,7 +3035,7 @@ Rectangle {
             readonly property bool blocked: callBackend.callState !== ""
             x: root.channelMeetLeft
             icon: channelMeetMenu.opened ? "calendar-video-20-filled" : "calendar-video-20"
-            iconColor: channelMeetMenu.opened ? theme.brand : root.hdrStrong
+            iconColor: channelMeetMenu.opened ? root.th.brand : root.hdrStrong
             onClicked: channelMeetMenu.open()
             ToolTip.visible: channelMeetHover.hovered && !channelMeetMenu.opened; ToolTip.delay: 500
             ToolTip.text: qsTr("View meetings related options")
@@ -3028,7 +3066,7 @@ Rectangle {
             readonly property bool open: !!root.tabConversationTab && root.tabConversationTab.id === (root.currentTab ? root.currentTab.id : "")
             x: root.channelPeopleLeft - 32; height: 31.3
             icon: open ? "chat-20-filled" : "chat-20"
-            iconColor: open ? theme.brand : root.hdrStrong
+            iconColor: open ? root.th.brand : root.hdrStrong
             onClicked: root.tabConversationTab = open ? null : root.currentTab
             ToolTip.visible: tabConvHover.hovered; ToolTip.delay: 500
             ToolTip.text: open ? qsTr("Hide tab conversation") : qsTr("Show tab conversation")
@@ -3048,7 +3086,7 @@ Rectangle {
             // just before ···.)
             x: root.isChannel && root.tab !== "" ? root.width - 43 - 8 : root.contextLeft - 8; width: 1; height: 20
             anchors.verticalCenter: parent.verticalCenter
-            color: theme.divider
+            color: root.th.divider
         }
         // Open / Close threads (thread-list-pane-toggle-button): ChatMultiple,
         // filled brand while the pane shows.
@@ -3056,7 +3094,7 @@ Rectangle {
             visible: root.threadsButton > 0
             x: root.contextLeft
             icon: root.threadsOpen ? "chat-multiple-20-filled" : "chat-multiple-20"
-            iconColor: root.threadsOpen ? theme.brand : root.hdrStrong
+            iconColor: root.threadsOpen ? root.th.brand : root.hdrStrong
             onClicked: root.toggleThreads()
             ToolTip.visible: threadsHover.hovered; ToolTip.delay: 500
             ToolTip.text: root.threadsOpen ? qsTr("Close threads") : qsTr("Open threads")
@@ -3069,7 +3107,7 @@ Rectangle {
             visible: root.copilotButton > 0
             x: root.contextLeft
             icon: root.copilotOpen ? "copilot-filled-48" : "ai-copilot"
-            iconColor: root.copilotOpen ? theme.brand : root.hdrStrong
+            iconColor: root.copilotOpen ? root.th.brand : root.hdrStrong
             onClicked: root.toggleCopilot()
             ToolTip.visible: copilotHover.hovered; ToolTip.delay: 500
             ToolTip.text: (root.copilotOpen ? qsTr("Close Copilot") : qsTr("Open Copilot")) + " (Alt+C)"
@@ -3080,7 +3118,7 @@ Rectangle {
         HeaderAction {
             visible: root.contextInline >= 1 && !(root.isChannel && root.tab !== "")
             x: root.contextLeft + 32 * (root.threadsButton + root.copilotButton); icon: "search-20"; Accessible.name: root.isChannel ? qsTr("Find in channel") : qsTr("Find in chat")
-            iconColor: root.finding ? theme.brand : root.hdrStrong
+            iconColor: root.finding ? root.th.brand : root.hdrStrong
             onClicked: root.toggleFind()
         }
         HeaderAction {
@@ -3109,7 +3147,7 @@ Rectangle {
             visible: root.isChannel && !root.pane
             x: parent.width - 43; height: 31.3
             icon: "more-horizontal-20"
-            iconColor: channelMenu.menu.opened ? theme.brand : root.hdrStrong
+            iconColor: channelMenu.menu.opened ? root.th.brand : root.hdrStrong
             Accessible.name: qsTr("More channel options")
             onClicked: channelMenu.show(channelMore, channelMore.width + 6.3 - channelMenu.menu.implicitWidth, channelMore.height + 4.9)
         }
@@ -3196,15 +3234,15 @@ Rectangle {
             }
         }
         }
-        Rectangle { width: parent.width; height: 1; anchors.bottom: parent.bottom; color: theme.dividerSoft }
+        Rectangle { width: parent.width; height: 1; anchors.bottom: parent.bottom; color: root.th.dividerSoft }
     }
 
     Text {
         anchors.centerIn: parent
         visible: !root.chatOpen
         text: qsTr("Select a chat to start messaging")
-        font.family: theme.font; font.pixelSize: theme.base
-        color: theme.textSecondary
+        font.family: root.th.font; font.pixelSize: root.th.base
+        color: root.th.textSecondary
     }
 
     ChannelPosts {
@@ -3301,7 +3339,7 @@ Rectangle {
     Rectangle {
         visible: channelPosts.visible && root.posting && !channelPosts.newestAtTop
         anchors { top: channelPosts.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
-        color: theme.channelPage
+        color: root.th.channelPage
     }
 
     // Settings ▸ Chats ▸ When I open a chat, take me to: the last read
@@ -3356,7 +3394,7 @@ Rectangle {
         const what = String(shown || "").split("&nbsp;<b>")[0].replace(/<[^>]*>/g, "")
         return qsTr("%1 at %2 after %3", "messaging:k8wz1fjxn").arg(what).arg(time).arg(full)
     }
-    function editedTip(m) { return m && m.edit_time > 0 ? qsTr("Edited %1").arg(theme.messageStampLong(m.edit_time)) : qsTr("Edited") }
+    function editedTip(m) { return m && m.edit_time > 0 ? qsTr("Edited %1").arg(root.th.messageStampLong(m.edit_time)) : qsTr("Edited") }
     /// Messages whose delete failed (Teams' "Delete failed", 436560 `Q`).
     property var deleteFailedIds: ({})
     // (A new attempt, or a chat change, takes the mark off: agy on #359.)
@@ -3474,7 +3512,7 @@ Rectangle {
     function rowsNow() { if (rowsDirty) syncRows() }
     ListModel { id: rowModel }
     // Undo's width after a deleted message of yours: one for every row.
-    TextMetrics { id: undoMetrics; text: qsTr("Undo"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
+    TextMetrics { id: undoMetrics; text: qsTr("Undo"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold }
     // Each row's message by its key, changed in place (never reassigned)
     // so delegates read it without depending on it.
     // (A Map, not an object: every chat switch deleted all of an object's
@@ -3604,18 +3642,18 @@ Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
                     textFormat: Text.PlainText
                     text: qsTr("Now chatting with %1").arg(root.chatName.split(/\s+/)[0])
-                    font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold
+                    font.family: root.th.font; font.pixelSize: 20; font.weight: Font.Bold
                     lineHeight: 28; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    color: root.th.text
                 }
                 Item { width: 1; height: 8 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     textFormat: Text.PlainText
                     text: qsTr("%1 is in your contacts").arg(root.chatName)
-                    font.family: theme.font; font.pixelSize: 14
+                    font.family: root.th.font; font.pixelSize: 14
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    color: root.th.text
                 }
             }
         }
@@ -3783,8 +3821,8 @@ Rectangle {
                 sourceComponent: Text {
                 textFormat: Text.PlainText
                 text: msg.modelData.dayDivider || ""
-                font.family: theme.font; font.pixelSize: theme.small
-                color: theme.textSecondary
+                font.family: root.th.font; font.pixelSize: root.th.small
+                color: root.th.textSecondary
                 Accessible.role: Accessible.Separator
                 }
             }
@@ -3803,7 +3841,7 @@ Rectangle {
                 // is 28 tall: the text 12 down (its margin-top), the rules
                 // through the text's middle (measured on the web
                 // 2026-12-09: 20 under the bubble above, the next bubble 58).
-                readonly property color ink: theme.pick("#5B5FC7", "#7F85F5", "#FFFFFF")
+                readonly property color ink: root.th.pick("#5B5FC7", "#7F85F5", "#FFFFFF")
                 Rectangle {
                     y: 20
                     x: 0; width: lastReadText.x - 20.5; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: parent.ink
@@ -3812,7 +3850,7 @@ Rectangle {
                     id: lastReadText
                     anchors.horizontalCenter: parent.horizontalCenter; y: 12
                     text: qsTr("Last read")
-                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold
+                    font.family: root.th.font; font.pixelSize: 12; font.weight: Font.Bold
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
                     color: parent.ink
                 }
@@ -3853,7 +3891,7 @@ Rectangle {
                          Transcript: "slide-text-20", NotesCreated: "document-edit-20", RetentionDeleted: "chat-20",
                          ShowChatHistory: "eye-20" })[msg.modelData.event ? msg.modelData.event.kind : ""] || "person-add-20"
                 // Recording started is brand (Teams).
-                color: msg.recordingRow && msg.modelData.event.kind === "RecordingStarted" ? theme.brand : theme.textSecondary
+                color: msg.recordingRow && msg.modelData.event.kind === "RecordingStarted" ? root.th.brand : root.th.textSecondary
             }
             Row {
                 id: callRow
@@ -3874,9 +3912,9 @@ Rectangle {
                     visible: msg.isCall || msg.recordingRow
                     textFormat: Text.PlainText
                     text: root.stamp(msg.modelData.time)
-                    font.family: theme.font; font.pixelSize: theme.small
+                    font.family: root.th.font; font.pixelSize: root.th.small
                     lineHeight: root.paneRows ? 20 : 1; lineHeightMode: root.paneRows ? Text.FixedHeight : Text.ProportionalHeight
-                    color: theme.textSecondary
+                    color: root.th.textSecondary
                 }
                 Text {
                     id: rowLabel
@@ -3899,27 +3937,27 @@ Rectangle {
                     readonly property bool retentionRow: msg.isEvent && !!msg.modelData.event && msg.modelData.event.kind === "RetentionDeleted"
                     readonly property bool hiddenHistoryRow: msg.isEvent && !!msg.modelData.event && msg.modelData.event.kind === "ShowChatHistory"
                     textFormat: msg.recordingRow || unverified.length > 0 || people.length > 0 || notesRow || retentionRow || hiddenHistoryRow ? Text.RichText : msg.isCall || msg.appAdded ? Text.StyledText : Text.PlainText
-                    linkColor: theme.brandForeground1
+                    linkColor: root.th.brandForeground1
                     // A saved recording's "Remove expiration" opens it (Teams
                     // opens its player's About panel, which is web content).
                     onLinkActivated: link => {
                         const who = link.startsWith("ost:person:") ? rowLabel.people[Number(link.slice(11))] : null
-                        if (who) { if (theme.hoverCard) theme.hoverCard.close(); backend.requestProfile(who.mri, who.name || "", "") }
+                        if (who) { if (root.th.hoverCard) root.th.hoverCard.close(); backend.requestProfile(who.mri, who.name || "", "") }
                         else if (link === "ost:notes-tab") root.tab = "Notes"
                         else if (link === "ost:show-history") root.showHiddenHistory()
                         else backend.openExternal(link)
                     }
                     onLinkHovered: link => {
                         const who = link.startsWith("ost:person:") ? rowLabel.people[Number(link.slice(11))] : null
-                        if (!theme.hoverCard) return
-                        if (who) theme.hoverCard.hoverEnter(who.mri, rowLabel, who.name); else theme.hoverCard.hoverLeave()
+                        if (!root.th.hoverCard) return
+                        if (who) root.th.hoverCard.hoverEnter(who.mri, rowLabel, who.name); else root.th.hoverCard.hoverLeave()
                     }
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     readonly property string rowText: {
                         if (msg.recordingRow) {
                             const e = msg.modelData.event
                             const t = root.escapeHtml(msg.modelData.text)
-                            return e.kind === "RecordingSaved" && e.value && e.link ? t + " <a href=\"" + theme.esc(e.link) + "\" style=\"text-decoration: none; color: " + theme.brandForeground1 + "\">" + qsTr("Remove expiration", "messaging:kads6v9uz") + "</a>" : t
+                            return e.kind === "RecordingSaved" && e.value && e.link ? t + " <a href=\"" + root.th.esc(e.link) + "\" style=\"text-decoration: none; color: " + root.th.brandForeground1 + "\">" + qsTr("Remove expiration", "messaging:kads6v9uz") + "</a>" : t
                         }
                         // "{name} added <b>{app}</b> here." (Teams bolds the app).
                         if (msg.appAdded) {
@@ -3927,19 +3965,19 @@ Rectangle {
                             return root.escapeHtml(t.slice(0, i)) + "<b>" + root.escapeHtml(v) + "</b>" + root.escapeHtml(t.slice(i + v.length))
                         }
                         if (msg.isEvent && (unverified.length > 0 || people.length > 0)) {
-                            const badge = "&nbsp;<img src=\"../assets/icons/person-unverified-16-" + (theme.dark ? "dark" : "light") + ".svg\" width=\"16\" height=\"16\" style=\"vertical-align: middle\">"
+                            const badge = "&nbsp;<img src=\"../assets/icons/person-unverified-16-" + (root.th.dark ? "dark" : "light") + ".svg\" width=\"16\" height=\"16\" style=\"vertical-align: middle\">"
                             if (people.length > 0)
-                                return HtmlText.personLinks(msg.modelData.text, people, root.escapeHtml, "text-decoration: none; color: " + theme.textSecondary, n => unverified.indexOf(n) >= 0 ? badge : "")
+                                return HtmlText.personLinks(msg.modelData.text, people, root.escapeHtml, "text-decoration: none; color: " + root.th.textSecondary, n => unverified.indexOf(n) >= 0 ? badge : "")
                             // (Each name is found in the text before it is
                             // escaped: never inside a badge put in already.)
                             return HtmlText.afterNames(msg.modelData.text, unverified, root.escapeHtml, badge)
                         }
                         if (retentionRow) {
-                            const learn = "<a href=\"https://go.microsoft.com/fwlink/?linkid=2099839\" style=\"text-decoration: none; color: " + theme.brandForeground1 + "\">" + qsTr("Learn more") + "</a>"
+                            const learn = "<a href=\"https://go.microsoft.com/fwlink/?linkid=2099839\" style=\"text-decoration: none; color: " + root.th.brandForeground1 + "\">" + qsTr("Learn more") + "</a>"
                             return (root.externalChat ? qsTr("Older messages were deleted due to an org's retention policy. %1") : qsTr("We've deleted older messages due to your org's retention policy. %1")).arg(learn)
                         }
-                        if (hiddenHistoryRow) return "<a href=\"ost:show-history\" style=\"text-decoration: none; font-size: 14px; font-weight: 600; color: " + theme.textStrong + "\">" + qsTr("Show hidden chat history", "messaging:k8496m4tq") + "</a>"
-                        if (notesRow) return qsTr("%1 have been created in this chat.", "messaging:kctkghgyc").arg("<a href=\"ost:notes-tab\" style=\"text-decoration: none; color: " + theme.textSecondary + "\">" + qsTr("Notes", "messaging:k9lem59qr") + "</a>")
+                        if (hiddenHistoryRow) return "<a href=\"ost:show-history\" style=\"text-decoration: none; font-size: 14px; font-weight: 600; color: " + root.th.textStrong + "\">" + qsTr("Show hidden chat history", "messaging:k8496m4tq") + "</a>"
+                        if (notesRow) return qsTr("%1 have been created in this chat.", "messaging:kctkghgyc").arg("<a href=\"ost:notes-tab\" style=\"text-decoration: none; color: " + root.th.textSecondary + "\">" + qsTr("Notes", "messaging:k9lem59qr") + "</a>")
                         if (msg.isEvent) return msg.modelData.text
                         // Meet now (Teams: "You started a meeting." /
                         // "{{initiator}} started a meeting.", then
@@ -3971,8 +4009,8 @@ Rectangle {
                     // takes it as a block's CSS line-height).
                     text: root.paneRows && textFormat === Text.RichText ? "<div style=\"line-height: 20px\">" + rowText + "</div>" : rowText
                     lineHeight: root.paneRows ? 20 : 1; lineHeightMode: root.paneRows ? Text.FixedHeight : Text.ProportionalHeight
-                    font.family: theme.font; font.pixelSize: theme.small
-                    color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: root.th.small
+                    color: root.th.textSecondary
                 }
             }
                 }
@@ -4003,7 +4041,7 @@ Rectangle {
             Rectangle {
                 visible: root.compact && msg.mine && !msg.grouped && !msg.isRow
                 x: 4; y: msg.topPad + 10; width: 2; height: 32; radius: 1
-                color: theme.brand
+                color: root.th.brand
             }
             Loader {
                 // (None on a message deleted by an admin or for data
@@ -4021,7 +4059,7 @@ Rectangle {
                 // measured on winpc 2026-11-21).
                 square: String(msg.modelData.sender_mri || "").startsWith("28:") && !msg.modelData.ai_agent
                 squareRadius: 4
-                photoBackground: msg.modelData.ai_agent ? theme.pick("#FAFAFA", "#1F1F1F", "#000000") : "transparent"
+                photoBackground: msg.modelData.ai_agent ? root.th.pick("#FAFAFA", "#1F1F1F", "#000000") : "transparent"
                 opensProfile: !square && !msg.modelData.ai_agent
                 // Teams shows the sender's presence on message avatars too,
                 // in group and meeting chats as in a one-on-one.
@@ -4038,8 +4076,8 @@ Rectangle {
                     visible: msg.groupedEdited
                     height: 16
                     text: qsTr("Edited")
-                    font.family: theme.font; font.pixelSize: theme.small
-                    color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: root.th.small
+                    color: root.th.textSecondary
                     HoverHandler { id: groupedEditedHover }
                     ToolTip.visible: groupedEditedHover.hovered
                     ToolTip.delay: 500
@@ -4073,8 +4111,8 @@ Rectangle {
                     sourceComponent: Text {
                     textFormat: Text.PlainText
                     text: msg.modelData.send_note || ""
-                    font.family: theme.font; font.pixelSize: theme.small
-                    color: theme.redForeground1
+                    font.family: root.th.font; font.pixelSize: root.th.small
+                    color: root.th.redForeground1
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text
                     }
@@ -4086,9 +4124,9 @@ Rectangle {
                     active: msg.sendFailed && msg.modelData.send_note === qsTr("Message didn't send. Check your connection or try again later.", "messaging:k15klm2m")
                     sourceComponent: Text {
                     text: qsTr("Report a problem")
-                    font.family: theme.font; font.pixelSize: theme.small
+                    font.family: root.th.font; font.pixelSize: root.th.small
                     font.underline: reportHover.hovered
-                    color: theme.brandLink
+                    color: root.th.brandLink
                     HoverHandler { id: reportHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: backend.requestFeedback("problem", "Chat", "Message didn't send (CONVERSATION_DELETED)") }
                     Accessible.role: Accessible.Link
@@ -4107,12 +4145,12 @@ Rectangle {
                     readonly property bool externalTag: !msg.modelData.ai_agent && !root.compact && !msg.mine && !root.personal && Mri.isConsumer(msg.modelData.sender_mri)
                     text: agentTag || externalTag ? root.senderLabel(msg.modelData)
                         : root.compact
-                        ? "<b><font color=\"" + theme.text + "\">" + theme.esc(root.senderLabel(msg.modelData)) + "</font></b>&nbsp;&nbsp;" + root.stamp(msg.modelData.time) + (msg.modelData.edited && !msg.sendFailed ? "&nbsp;&nbsp;&nbsp;" + qsTr("Edited") : "") + (root.cardUpdated(msg.modelData.id) ? "&nbsp;&nbsp;&nbsp;" + qsTr("Updated") : "")
+                        ? "<b><font color=\"" + root.th.text + "\">" + root.th.esc(root.senderLabel(msg.modelData)) + "</font></b>&nbsp;&nbsp;" + root.stamp(msg.modelData.time) + (msg.modelData.edited && !msg.sendFailed ? "&nbsp;&nbsp;&nbsp;" + qsTr("Edited") : "") + (root.cardUpdated(msg.modelData.id) ? "&nbsp;&nbsp;&nbsp;" + qsTr("Updated") : "")
                         : (msg.mine ? "" : root.senderLabel(msg.modelData) + "  ") + root.stamp(msg.modelData.time)
                         + (msg.modelData.edited && !msg.sendFailed ? "   " + qsTr("Edited") : "")
                         + (root.cardUpdated(msg.modelData.id) ? "   " + qsTr("Updated") : "")
-                    font.family: theme.font; font.pixelSize: theme.small
-                    color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: root.th.small
+                    color: root.th.textSecondary
                     // The sender's name opens their profile card, as in Teams.
                     readonly property bool person: (!msg.mine || root.compact) && (msg.modelData.sender_mri || "").indexOf("8:orgid:") === 0
                     // (Made only for a person's name, over the whole line.)
@@ -4122,13 +4160,13 @@ Rectangle {
                         sourceComponent: Item {
                     TextMetrics { id: senderMetrics; font: metaText.font; text: msg.modelData.sender || "" }
                     HoverHandler { id: senderHover; cursorShape: senderHover.point.position.x <= senderMetrics.advanceWidth ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    TapHandler { onTapped: ev => { if (ev.position.x <= senderMetrics.advanceWidth) { if (theme.hoverCard) theme.hoverCard.close(); backend.requestProfile(msg.modelData.sender_mri, msg.modelData.sender || "", "") } } }
+                    TapHandler { onTapped: ev => { if (ev.position.x <= senderMetrics.advanceWidth) { if (root.th.hoverCard) root.th.hoverCard.close(); backend.requestProfile(msg.modelData.sender_mri, msg.modelData.sender || "", "") } } }
                     // Hovering the name opens the compact card, as in Teams.
                     Item {
                         id: senderSpot
                         width: senderMetrics.advanceWidth; height: parent.height
                         HoverHandler {
-                            onHoveredChanged: if (theme.hoverCard) { if (hovered) theme.hoverCard.hoverEnter(msg.modelData.sender_mri, senderSpot, msg.modelData.sender); else theme.hoverCard.hoverLeave() }
+                            onHoveredChanged: if (root.th.hoverCard) { if (hovered) root.th.hoverCard.hoverEnter(msg.modelData.sender_mri, senderSpot, msg.modelData.sender); else root.th.hoverCard.hoverLeave() }
                         }
                     }
                         }
@@ -4137,7 +4175,7 @@ Rectangle {
                     // "Today at 3:04 PM", "Yesterday at …", "Friday,
                     // December 4, 2026 11:25 PM"; screen readers get the
                     // same with a full stop (its aria-label).
-                    readonly property string longStamp: theme.messageStampLong(msg.modelData.time)
+                    readonly property string longStamp: root.th.messageStampLong(msg.modelData.time)
                     Accessible.role: Accessible.StaticText
                     Accessible.name: agentTag || externalTag ? root.senderLabel(msg.modelData)
                         : (msg.mine && !root.compact ? "" : root.senderLabel(msg.modelData) + " ") + longStamp + "."
@@ -4184,8 +4222,8 @@ Rectangle {
                         x: -4; y: -0.65
                         width: agentTagText.implicitWidth + 4 + 1.34; height: 17.3; radius: 4
                         color: "transparent"
-                        border.width: 0.67; border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
-                        Text { id: agentTagText; anchors.centerIn: parent; text: qsTr("AI agent", "messaging:k6gdrts20"); font.family: theme.font; font.pixelSize: 10; color: theme.textSecondary }
+                        border.width: 0.67; border.color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+                        Text { id: agentTagText; anchors.centerIn: parent; text: qsTr("AI agent", "messaging:k6gdrts20"); font.family: root.th.font; font.pixelSize: 10; color: root.th.textSecondary }
                         HoverHandler { id: agentTagHover }
                         ToolTip.visible: agentTagHover.hovered; ToolTip.delay: 500
                         ToolTip.text: qsTr("AI-generated content may be incorrect", "messaging:kd2tqw453")
@@ -4201,7 +4239,7 @@ Rectangle {
                     anchors.verticalCenter: metaText.verticalCenter
                     sourceComponent: FluentIcon {
                     name: "people-error-16-filled"; size: 16
-                    color: theme.textSecondary
+                    color: root.th.textSecondary
                     Accessible.role: Accessible.StaticText
                     Accessible.name: qsTr("External")
                     }
@@ -4211,8 +4249,8 @@ Rectangle {
                     sourceComponent: Text {
                     textFormat: Text.PlainText
                     text: root.stamp(msg.modelData.time) + (msg.modelData.edited ? "   " + qsTr("Edited") : "") + (root.cardUpdated(msg.modelData.id) ? "   " + qsTr("Updated") : "")
-                    font.family: theme.font; font.pixelSize: theme.small
-                    color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: root.th.small
+                    color: root.th.textSecondary
                     Accessible.role: Accessible.StaticText
                     Accessible.name: metaText.longStamp + "."
                     TextMetrics { id: agentTimeMetrics; font: parent.font; text: root.stamp(msg.modelData.time) }
@@ -4245,13 +4283,13 @@ Rectangle {
                     anchors.verticalCenter: metaText.verticalCenter
                     sourceComponent: Row {
                     spacing: 4
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "error-circle-12"; size: 12; color: theme.redForeground1 }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "error-circle-12"; size: 12; color: root.th.redForeground1 }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: qsTr("Delete failed")
-                        font.family: theme.font; font.pixelSize: theme.small
-                        color: theme.redForeground1
+                        font.family: root.th.font; font.pixelSize: root.th.small
+                        color: root.th.redForeground1
                     }
                     HoverHandler { id: delFailHover }
                     ToolTip.visible: delFailHover.hovered
@@ -4268,8 +4306,8 @@ Rectangle {
                     sourceComponent: Text {
                     textFormat: Text.PlainText
                     text: msg.modelData.importance === "urgent" ? qsTr("Urgent").toUpperCase() : qsTr("IMPORTANT")
-                    font.family: theme.font; font.pixelSize: theme.small; font.weight: Font.DemiBold
-                    color: theme.redForeground3
+                    font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.DemiBold
+                    color: root.th.redForeground3
                     Accessible.role: Accessible.StaticText
                     Accessible.name: msg.modelData.importance === "urgent" ? qsTr("Urgent message.") : qsTr("Important message.")
                     }
@@ -4285,22 +4323,22 @@ Rectangle {
                     Text {
                         id: suggestTranslate
                         text: qsTr("Translate")
-                        font.family: theme.font; font.pixelSize: theme.small
+                        font.family: root.th.font; font.pixelSize: root.th.small
                         font.underline: suggestTrHover.hovered
-                        color: theme.brand
+                        color: root.th.brand
                         HoverHandler { id: suggestTrHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: chatBackend.translateMessage(msg.modelData.id, true) }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Translate")
                         Accessible.onPressAction: chatBackend.translateMessage(msg.modelData.id, true)
                     }
-                    Rectangle { width: 1; height: 20; y: suggestTranslate.y + 3.3; color: theme.quoteBorder }
+                    Rectangle { width: 1; height: 20; y: suggestTranslate.y + 3.3; color: root.th.quoteBorder }
                     Text {
                         textFormat: Text.PlainText
                         text: qsTr("Never translate %1").arg(msg.modelData.suggest_translation_name || "")
-                        font.family: theme.font; font.pixelSize: theme.small
+                        font.family: root.th.font; font.pixelSize: root.th.small
                         font.underline: neverTrHover.hovered
-                        color: theme.brand
+                        color: root.th.brand
                         HoverHandler { id: neverTrHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.neverTranslate(msg.modelData.suggest_translation) }
                         Accessible.role: Accessible.Button
@@ -4315,7 +4353,7 @@ Rectangle {
                     active: msg.modelData.translated === true
                     anchors.verticalCenter: parent.verticalCenter
                     sourceComponent: FluentIcon {
-                    name: "translate-16"; size: 16; color: theme.textSecondary
+                    name: "translate-16"; size: 16; color: root.th.textSecondary
                     HoverHandler { id: trHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: chatBackend.translateMessage(msg.modelData.id, false) }
                     Loader {
@@ -4324,7 +4362,7 @@ Rectangle {
                             visible: true; delay: 500
                             y: -height - 4; padding: 8
                             background: FluentSurface { depth: 16; radius: 4 }
-                            contentItem: Text { textFormat: Text.PlainText; text: msg.modelData.translated_from ? qsTr("Translated from %1").arg(msg.modelData.translated_from) : qsTr("Translated"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                            contentItem: Text { textFormat: Text.PlainText; text: msg.modelData.translated_from ? qsTr("Translated from %1").arg(msg.modelData.translated_from) : qsTr("Translated"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
                         }
                     }
                     Accessible.role: Accessible.Button
@@ -4336,8 +4374,8 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     sourceComponent: Row {
                     spacing: 4
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "error-circle-20-filled"; size: 16; color: theme.redForeground1 }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Failed to translate"); font.family: theme.font; font.pixelSize: theme.small; color: theme.redForeground1 }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "error-circle-20-filled"; size: 16; color: root.th.redForeground1 }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Failed to translate"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.redForeground1 }
                     }
                 }
                 // Saved by you and your reminder: Teams' magenta bookmark and
@@ -4450,9 +4488,9 @@ Rectangle {
                 readonly property bool inFlow: flow.length > 0
                 readonly property bool endsInText: inFlow && flow[flow.length - 1].html !== undefined
                 readonly property real picsEnd: picsTop + picsH
-                readonly property string textStyle: "<style>a { color: " + theme.link + "; text-decoration: none; } "
-                    + ".mention { color: " + theme.brandForeground1 + "; } "
-                    + ".mention-me { color: " + theme.mentionMe + "; font-weight: 700; } "
+                readonly property string textStyle: "<style>a { color: " + root.th.link + "; text-decoration: none; } "
+                    + ".mention { color: " + root.th.brandForeground1 + "; } "
+                    + ".mention-me { color: " + root.th.mentionMe + "; font-weight: 700; } "
                     + "p, div, li, body { line-height: " + (bigEmoticons ? 50 : 20) + "px; -qt-line-height-type: fixed; } "
                     // Teams sets paragraphs with no space between them (a Channel
                     // Agent's welcome, measured 2026-11-21: <p>s 20 apart).
@@ -4461,7 +4499,7 @@ Rectangle {
                     // / 12 bold on 25.7 / 20 / 17.1 lines, 3 above and below;
                     // inline code Cascadia Mono in a box (CodeBoxes draws it,
                     // behind the text).
-                    + "code { font-family: '" + theme.mono + "'; } "
+                    + "code { font-family: '" + root.th.mono + "'; } "
                     + "p.h1 { font-size: 18px; font-weight: 300; line-height: 26px; -qt-line-height-type: fixed; margin-top: 3px; margin-bottom: 3px; } "
                     + "p.h2 { font-size: 14px; font-weight: 700; line-height: 20px; -qt-line-height-type: fixed; margin-top: 3px; margin-bottom: 3px; } "
                     + "p.h3 { font-size: 12px; font-weight: 700; line-height: 17px; -qt-line-height-type: fixed; margin-top: 3px; margin-bottom: 3px; }</style>"
@@ -4549,7 +4587,7 @@ Rectangle {
                     : textEnd + 9 + actionsH + odslH
                 // Teams: 6 px corners, squared on the inner side where a
                 // group's bubbles meet (bottom of the first, top of the rest).
-                readonly property real r: root.postsLayout ? theme.radius : 6
+                readonly property real r: root.postsLayout ? root.th.radius : 6
                 readonly property bool joinUp: !root.postsLayout && msg.grouped
                 readonly property bool joinDown: !root.postsLayout && msg.modelData.groupNext === true
                 radius: r
@@ -4558,9 +4596,9 @@ Rectangle {
                 topRightRadius: msg.mine && joinUp ? 0 : r
                 bottomRightRadius: msg.mine && joinDown ? 0 : r
                 // A scheduled message: #FAFAFA with a #D1D1D1 hairline (Teams).
-                color: msg.scheduledMsg ? theme.pick("#FAFAFA", "#1F1F1F", "#000000") : bare || (root.compact && !msg.sendFailed) ? "transparent" : msg.sendFailed ? theme.redBackground1 : root.postsLayout ? theme.surface : (msg.mine ? theme.brandTint : theme.bubble)
-                border.color: msg.scheduledMsg ? theme.pick("#D1D1D1", "#666666", "#FFFFFF") : msg.sendFailed ? theme.redBorder1 : root.postsLayout ? theme.dividerSoft
-                    : root.threadsLayout && root.openThreadRoot === msg.modelData.id ? theme.brand : bare || root.compact ? "transparent" : theme.transparentStroke
+                color: msg.scheduledMsg ? root.th.pick("#FAFAFA", "#1F1F1F", "#000000") : bare || (root.compact && !msg.sendFailed) ? "transparent" : msg.sendFailed ? root.th.redBackground1 : root.postsLayout ? root.th.surface : (msg.mine ? root.th.brandTint : root.th.bubble)
+                border.color: msg.scheduledMsg ? root.th.pick("#D1D1D1", "#666666", "#FFFFFF") : msg.sendFailed ? root.th.redBorder1 : root.postsLayout ? root.th.dividerSoft
+                    : root.threadsLayout && root.openThreadRoot === msg.modelData.id ? root.th.brand : bare || root.compact ? "transparent" : root.th.transparentStroke
                 x: root.compact ? 64 : msg.mine ? parent.width - root.gutR - width : root.msgLeft
                 // A message you were taken to (TASK-0614): Teams' deep-link
                 // highlight, `box-shadow: inset 0 0 0 1px
@@ -4576,7 +4614,7 @@ Rectangle {
                         topLeftRadius: Math.max(0, bubble.topLeftRadius - 1); topRightRadius: Math.max(0, bubble.topRightRadius - 1)
                         bottomLeftRadius: Math.max(0, bubble.bottomLeftRadius - 1); bottomRightRadius: Math.max(0, bubble.bottomRightRadius - 1)
                         border.width: 1
-                        border.color: theme.pick("#DA3B01", "#E9835E", "#1AEBFF")
+                        border.color: root.th.pick("#DA3B01", "#E9835E", "#1AEBFF")
                         readonly property int serial: root.flashSerial
                         onSerialChanged: fade.restart()
                         NumberAnimation on opacity { id: fade; from: 1; to: 0; duration: 4000; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.25, 0.1, 0.25, 1, 1, 1] }
@@ -4590,8 +4628,8 @@ Rectangle {
                     height: 17.1
                     verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
-                    text: msg.scheduledMsg ? qsTr("Sending on %1 at %2").arg(theme.fmtDate(new Date(msg.modelData.scheduled_at), "dddd, MMM d")).arg(theme.time(new Date(msg.modelData.scheduled_at))) : ""
-                    font.family: theme.font; font.pixelSize: 12; color: theme.onFill(bubble, theme.textSecondary)
+                    text: msg.scheduledMsg ? qsTr("Sending on %1 at %2").arg(root.th.fmtDate(new Date(msg.modelData.scheduled_at), "dddd, MMM d")).arg(root.th.time(new Date(msg.modelData.scheduled_at))) : ""
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(bubble, root.th.textSecondary)
                     }
                 }
                 Loader {
@@ -4604,8 +4642,8 @@ Rectangle {
                     text: msg.modelData.subject || ""
                     textFormat: Text.PlainText
                     wrapMode: Text.NoWrap; elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
-                    color: theme.onFill(bubble, theme.text)
+                    font.family: root.th.font; font.pixelSize: 18; font.weight: Font.DemiBold
+                    color: root.th.onFill(bubble, root.th.text)
                     Accessible.role: Accessible.Heading
                     }
                 }
@@ -4615,14 +4653,14 @@ Rectangle {
                     x: bubble.pad; y: 10 + bubble.subjectH
                     sourceComponent: Row {
                     spacing: 4
-                    FluentIcon { name: msg.sharedHead === "thread" ? "chat-multiple-20" : "channel-arrow-left-20"; size: 16; color: theme.onFill(bubble, theme.textSecondary) }
+                    FluentIcon { name: msg.sharedHead === "thread" ? "chat-multiple-20" : "channel-arrow-left-20"; size: 16; color: root.th.onFill(bubble, root.th.textSecondary) }
                     Text {
                         height: 16; verticalAlignment: Text.AlignVCenter
                         textFormat: Text.RichText
                         text: msg.sharedHead === "thread"
-                            ? qsTr("Replied in thread: <0>%1</0>").replace("<0>", "<a href=\"thread\" style=\"text-decoration: none; color: " + theme.brandForeground1 + "\">").replace("</0>", "</a>").arg(root.escapeHtml(msg.modelData.thread_title || ""))
+                            ? qsTr("Replied in thread: <0>%1</0>").replace("<0>", "<a href=\"thread\" style=\"text-decoration: none; color: " + root.th.brandForeground1 + "\">").replace("</0>", "</a>").arg(root.escapeHtml(msg.modelData.thread_title || ""))
                             : qsTr("Also sent to channel")
-                        font.family: theme.font; font.pixelSize: 12; color: theme.onFill(bubble, theme.textSecondary)
+                        font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(bubble, root.th.textSecondary)
                         onLinkActivated: root.openThread(msg.modelData.root_id)
                         HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     }
@@ -4732,7 +4770,7 @@ Rectangle {
                                 ListCard {
                                     content: modelData.content
                                     cardWidth: list.width >= 720 ? 452 : 360
-                                    onImBack: t => root.send(t)
+                                    onImBack: b => botCards.imBackButton(b, msg.modelData, cardLoader.index, "")
                                 }
                             }
                             Component {
@@ -4752,7 +4790,7 @@ Rectangle {
                                     thumbnail: modelData.content_type === "application/vnd.microsoft.card.thumbnail"
                                     cardWidth: list.width >= 720 ? 452 : 360
                                     bottomExtra: footerState ? 28.67 : 0
-                                    onImBack: t => root.send(t)
+                                    onImBack: b => botCards.imBackButton(b, msg.modelData, cardLoader.index, "")
                                     // A messageBack button goes to the bot (Teams).
                                     onMessageBack: b => botCards.cardAction(msg.modelData, cardLoader.index, b, {})
                                     CardResponseBar {
@@ -4849,18 +4887,18 @@ Rectangle {
                                 width: part.isQuote ? Math.min(msg.maxBubble - bubble.padH, quoteText.implicitWidth + 30 + 1.3) : 0
                                 height: part.isQuote ? quoteText.contentHeight + 14 + 1.3 : 0
                                 radius: 4
-                                color: theme.surface
-                                border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                                Rectangle { x: 3; y: 3; width: 2.67; height: parent.height - 6; radius: 1.5; color: theme.pick("#D1D1D1", "#666666", "#000000") }
+                                color: root.th.surface
+                                border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+                                Rectangle { x: 3; y: 3; width: 2.67; height: parent.height - 6; radius: 1.5; color: root.th.pick("#D1D1D1", "#666666", "#000000") }
                                 TextEdit {
                                     id: quoteText
                                     x: 15.7; y: 7.7
                                     width: Math.min(msg.maxBubble - bubble.padH - 31.3, implicitWidth)
                                     readOnly: true; selectByMouse: true
-                                    selectionColor: theme.selectionFill; selectedTextColor: theme.text
-                                    text: part.isQuote ? bubble.textStyle + theme.messageHtml(part.modelData.flowQuote) : ""
+                                    selectionColor: root.th.selectionFill; selectedTextColor: root.th.text
+                                    text: part.isQuote ? bubble.textStyle + root.th.messageHtml(part.modelData.flowQuote) : ""
                                     textFormat: TextEdit.RichText; wrapMode: TextEdit.Wrap
-                                    font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+                                    font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
                                     onLinkActivated: link => root.openLink(link)
                                     Loader {
                                         z: -1
@@ -4886,13 +4924,13 @@ Rectangle {
                                 readOnly: true
                                 selectByMouse: true
                                 persistentSelection: false
-                                selectionColor: theme.selectionFill
-                                selectedTextColor: theme.text
-                                text: part.isText ? bubble.textStyle + root.marked(msg.modelData.id, theme.messageHtml(part.modelData.flowText)) : ""
+                                selectionColor: root.th.selectionFill
+                                selectedTextColor: root.th.text
+                                text: part.isText ? bubble.textStyle + root.marked(msg.modelData.id, root.th.messageHtml(part.modelData.flowText)) : ""
                                 textFormat: TextEdit.RichText
                                 wrapMode: TextEdit.Wrap
-                                font.family: theme.font; font.pixelSize: theme.base
-                                color: theme.onFill(bubble, theme.text)
+                                font.family: root.th.font; font.pixelSize: root.th.base
+                                color: root.th.onFill(bubble, root.th.text)
                                 onLinkActivated: link => root.openLink(link)
                                 HoverHandler { cursorShape: flowText.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor }
                                 Loader {
@@ -4962,17 +5000,17 @@ Rectangle {
                             }
                             RoundedCorners {
                                 anchors.fill: parent
-                                radius: pic.fun ? 6 : theme.radius
+                                radius: pic.fun ? 6 : root.th.radius
                                 background: bubble.bare ? root.color : bubble.color
                             }
-                            Rectangle { visible: !pic.fun || pic.modelData.kind === "sticker"; anchors.fill: parent; color: "transparent"; border.color: theme.dividerSoft; radius: pic.fun ? 6 : theme.radius }
+                            Rectangle { visible: !pic.fun || pic.modelData.kind === "sticker"; anchors.fill: parent; color: "transparent"; border.color: root.th.dividerSoft; radius: pic.fun ? 6 : root.th.radius }
                             // Teams' play button over a still GIF or sticker: a
                             // 48 px circle, black at 80 %, white play icon.
                             Rectangle {
                                 visible: pic.fun && !pic.playing && funImage.status === AnimatedImage.Ready
                                 anchors.centerIn: parent
                                 width: 48; height: 48; radius: 24
-                                color: theme.hc("#CC000000", "#000000")
+                                color: root.th.hc("#CC000000", "#000000")
                                 FluentIcon { anchors.centerIn: parent; anchors.horizontalCenterOffset: 2; name: "play-20-filled"; size: 24; color: "white" }
                             }
                             TapHandler { enabled: pic.fun; onTapped: pic.playing = !pic.playing }
@@ -5092,25 +5130,25 @@ Rectangle {
                     readOnly: true
                     selectByMouse: true
                     persistentSelection: false
-                    selectionColor: theme.selectionFill
-                    selectedTextColor: theme.text
+                    selectionColor: root.th.selectionFill
+                    selectedTextColor: root.th.text
                     // Teams' 14/20 text (a fixed 20 px line).
                     // Keep the format fixed: switching to PlainText exposes Qt's serialized HTML.
-                    text: msg.modelData.deleted ? theme.esc(qsTr("This message has been deleted."))
-                        : bubble.textStyle + root.marked(msg.modelData.id, msg.modelData.html ? theme.messageHtml(msg.modelData.html) : theme.esc(msg.modelData.text))
+                    text: msg.modelData.deleted ? root.th.esc(qsTr("This message has been deleted."))
+                        : bubble.textStyle + root.marked(msg.modelData.id, msg.modelData.html ? root.th.messageHtml(msg.modelData.html) : root.th.esc(msg.modelData.text))
                     textFormat: TextEdit.RichText
                     wrapMode: TextEdit.Wrap
-                    font.family: theme.font; font.pixelSize: theme.base
+                    font.family: root.th.font; font.pixelSize: root.th.base
                     // Teams' tombstone: italic, in the normal text colour.
                     font.italic: msg.modelData.deleted === true
-                    color: theme.onFill(bubble, theme.text)
+                    color: root.th.onFill(bubble, root.th.text)
                     onLinkActivated: link => root.openLink(link)
                     HoverHandler { cursorShape: body.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor }
                     Accessible.name: msg.modelData.deleted ? qsTr("This message has been deleted.") : msg.modelData.text
                     // A grouped message's time, for screen readers only
                     // (Teams' persistent timestamp, aria-label "Today at
                     // 3:04 PM.", TASK-0614).
-                    Accessible.description: msg.showMeta ? "" : theme.messageStampLong(msg.modelData.time) + "."
+                    Accessible.description: msg.showMeta ? "" : root.th.messageStampLong(msg.modelData.time) + "."
                     // Inline code's box, behind the text.
                     Loader {
                         z: -1
@@ -5157,8 +5195,8 @@ Rectangle {
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: bubble.seeOpen ? qsTr("See less", "meetingCollaboration:ka3s29all") : qsTr("See more", "meetingCollaboration:k6i9a4r05")
-                                font.family: theme.font; font.pixelSize: 14
-                                color: theme.onFill(bubble, theme.brand)
+                                font.family: root.th.font; font.pixelSize: 14
+                                color: root.th.onFill(bubble, root.th.brand)
                             }
                             Item {
                                 width: 20; height: 20
@@ -5166,7 +5204,7 @@ Rectangle {
                                 FluentIcon {
                                     anchors.verticalCenter: parent.verticalCenter; size: 14
                                     name: bubble.seeOpen ? "chevron-up-20" : "chevron-down-20"
-                                    color: theme.onFill(bubble, theme.brand)
+                                    color: root.th.onFill(bubble, root.th.brand)
                                     opacity: seeHover.hovered || seeButton.activeFocus ? 1 : 0
                                     Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1] } }
                                 }
@@ -5191,8 +5229,8 @@ Rectangle {
                     x: body.x + body.contentWidth + 12; y: body.y
                     sourceComponent: Text {
                     text: qsTr("Undo")
-                    font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
-                    color: theme.onFill(bubble, theme.brandLink)
+                    font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold
+                    color: root.th.onFill(bubble, root.th.brandLink)
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: chatBackend.undoDeleteMessage(msg.modelData.id) }
                     Accessible.role: Accessible.Button
@@ -5211,7 +5249,7 @@ Rectangle {
                     // (Not before it's sent: the service's copy is what
                     // Remove changes.)
                     removable: msg.mine && !msg.sendPending && !msg.sendFailed
-                    onRemoveRequested: chatBackend.removeUrlPreview(JSON.stringify(msg.modelData))
+                    onRemoveRequested: chatBackend.removeUrlPreview(msg.modelData.id)
                     }
                 }
                 // File cards (FileCard: Teams' card with its location, Share
@@ -5297,7 +5335,7 @@ Rectangle {
                                 readonly property real fit: Math.min(1, 180 / ph, cell / pw)
                                 width: Math.min(cell, Math.max(180, pw * fit)); height: 180
                                 radius: 4
-                                color: theme.pick("#F0F0F0", "#292929", "#000000")
+                                color: root.th.pick("#F0F0F0", "#292929", "#000000")
                                 clip: true
                                 Image {
                                     id: photoPic
@@ -5351,15 +5389,15 @@ Rectangle {
                                 width: Math.min(318, msg.maxBubble - bubble.padH)
                                 height: 52.3
                                 radius: 4
-                                color: theme.surface
-                                border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
+                                color: root.th.surface
+                                border.color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
                                 border.width: 0.67
                                 FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 4 }
                                 Image {
                                     x: 11.2; y: 7.1; width: 38; height: 38
                                     source: { backend.emoticonsVersion; return backend.appPicture(fc.linked ? fc.linked.icon : "") }
                                     asynchronous: true; sourceSize: Qt.size(76, 76)
-                                    RoundedCorners { anchors.fill: parent; radius: 4; background: theme.surface }
+                                    RoundedCorners { anchors.fill: parent; radius: 4; background: root.th.surface }
                                 }
                                 // A website tab's card ends with the Open glyph (it
                                 // opens in the browser; seen on winpc 2026-11-16).
@@ -5367,7 +5405,7 @@ Rectangle {
                                     id: tabCardOpen
                                     visible: !!fc.linked && !!fc.linked.opens_in_browser
                                     anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
-                                    name: "open-20"; size: 20; color: theme.textStrong
+                                    name: "open-20"; size: 20; color: root.th.textStrong
                                 }
                                 Text {
                                     x: 60.7; anchors.verticalCenter: parent.verticalCenter
@@ -5375,9 +5413,9 @@ Rectangle {
                                     elide: Text.ElideRight
                                     textFormat: Text.PlainText
                                     text: fc.modelData.name
-                                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
                                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                    color: theme.text
+                                    color: root.th.text
                                 }
                                 HoverHandler { id: tabLinkHover; enabled: fc.tabLink; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { enabled: fc.tabLink; onTapped: { const i = fc.linked && !root.pane ? root.tabNames.indexOf(fc.linked.name) : -1; if (i > 0) root.openTabAt(i); else root.openLinkedTab(fc.modelData.item_id) } }
@@ -5400,8 +5438,8 @@ Rectangle {
                 y: bubble.y + (Math.min(bubble.height, 40) - height) / 2
                 sourceComponent: Text {
                 text: "@"
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
-                color: theme.mentionMe
+                font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
+                color: root.th.mentionMe
                 Accessible.name: qsTr("You were mentioned.")
                 }
             }
@@ -5432,7 +5470,7 @@ Rectangle {
                 width: onBubble ? bubble.width + 4 : list.width - root.gutL - root.gutR + 4
                 height: onBubble ? bubble.height + 4 : msg.height - msg.topPad + 4
                 radius: 4; color: "transparent"
-                border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+                border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
             }
             // Teams' hidden "More message options" button (for screen
             // readers): it shows or hides the message's bar.
@@ -5456,8 +5494,8 @@ Rectangle {
                 Rectangle {
                     x: root.gutL + 4; y: (parent.height - 2 - height) / 2
                     width: 16; height: 16; radius: 2
-                    color: selectLayer.checked ? theme.brand : "transparent"
-                    border.width: 1; border.color: selectLayer.checked ? theme.brand : (selectLayer.reason !== "" ? theme.disabled : theme.textSecondary)
+                    color: selectLayer.checked ? root.th.brand : "transparent"
+                    border.width: 1; border.color: selectLayer.checked ? root.th.brand : (selectLayer.reason !== "" ? root.th.disabled : root.th.textSecondary)
                     FluentIcon { visible: selectLayer.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: "white" }
                 }
                 HoverHandler { id: selectHover; cursorShape: selectLayer.reason === "" || selectLayer.checked ? Qt.PointingHandCursor : Qt.ArrowCursor }
@@ -5468,7 +5506,7 @@ Rectangle {
                         visible: true; delay: 300
                         x: selectHover.point.position.x + 15; y: selectHover.point.position.y + 15; padding: 8
                         background: FluentSurface { depth: 16; radius: 4 }
-                        contentItem: Text { textFormat: Text.PlainText; text: selectLayer.reason; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                        contentItem: Text { textFormat: Text.PlainText; text: selectLayer.reason; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
                     }
                 }
                 Accessible.role: Accessible.CheckBox
@@ -5486,15 +5524,15 @@ Rectangle {
                 x: 14; width: parent.width - 28
                 sourceComponent: Item {
                 // Fluent's Divider: 0.67 NeutralStroke2 lines 20 from the label.
-                Rectangle { anchors.verticalCenter: parent.verticalCenter; x: 0; width: Math.max(8, (parent.width - divLabel.implicitWidth) / 2 - 20); height: 1; color: theme.divider }
-                Rectangle { anchors.verticalCenter: parent.verticalCenter; anchors.right: parent.right; width: Math.max(8, (parent.width - divLabel.implicitWidth) / 2 - 20); height: 1; color: theme.divider }
+                Rectangle { anchors.verticalCenter: parent.verticalCenter; x: 0; width: Math.max(8, (parent.width - divLabel.implicitWidth) / 2 - 20); height: 1; color: root.th.divider }
+                Rectangle { anchors.verticalCenter: parent.verticalCenter; anchors.right: parent.right; width: Math.max(8, (parent.width - divLabel.implicitWidth) / 2 - 20); height: 1; color: root.th.divider }
                 Text {
                     id: divLabel
                     anchors.centerIn: parent
                     // Teams' reply summary divider (messages_replySummary*).
                     textFormat: Text.PlainText
                     text: msg.repliesCount === 1 ? qsTr("%1 reply", "messaging:kdmfi556l").arg(msg.repliesCount) : qsTr("%1 replies", "messaging:k7ju1u9nn").arg(msg.repliesCount)
-                    font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
                     Accessible.role: Accessible.Separator
                 }
                 }
@@ -5513,14 +5551,14 @@ Rectangle {
                     textFormat: Text.PlainText
                     text: qsTr("%n replies", "messaging:k5c0r4z0x_mf", msg.modelData.thread_replies || 0)
                     // Bold while the thread has unread replies (Teams).
-                    font.family: theme.font; font.pixelSize: 12; color: theme.brandForeground1
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.brandForeground1
                     font.weight: (msg.modelData.thread_unread || 0) > 0 ? Font.Bold : Font.Normal
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.openThread(msg.modelData.id) }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("%1, open thread").arg(text)
                 }
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Last reply %1").arg(root.stamp(msg.modelData.thread_last)); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Last reply %1").arg(root.stamp(msg.modelData.thread_last)); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                 }
             }
             // (Made the first time it's wanted, then kept: most messages
@@ -5563,7 +5601,7 @@ Rectangle {
                 y: bubble.y + 12
                 sourceComponent: FluentIcon {
                 name: msg.modelData.importance === "urgent" ? "alert-urgent-20-filled" : "important-20-filled"
-                size: 16; color: theme.redForeground3
+                size: 16; color: root.th.redForeground3
                 Accessible.name: msg.modelData.importance === "urgent" ? qsTr("Urgent message.", "messaging:kdf8pu9nr") : qsTr("Important badge")
                 }
             }
@@ -5590,7 +5628,7 @@ Rectangle {
                 name: (msg.scheduledMsg ? "clock-" : msg.sendPending ? "circle-" : msg.sendFailed ? "warning-" : seen ? "seen-" : "sent-") + px + (msg.sendFailed ? "-filled" : "")
                 // White in High contrast (Teams desktop 26304/26334's
                 // receipts there, TASK-0705), else brand.
-                size: px; color: msg.sendFailed ? theme.redForeground1 : root.th.hc(root.th.brand, "#FFFFFF")
+                size: px; color: msg.sendFailed ? root.th.redForeground1 : root.th.hc(root.th.brand, "#FFFFFF")
                 HoverHandler { id: statusHover }
                 Loader {
                     active: statusHover.hovered
@@ -5599,7 +5637,7 @@ Rectangle {
                         y: statusIcon.height + 4
                         padding: 8
                         background: FluentSurface { depth: 16; radius: 4 }
-                        contentItem: Text { textFormat: Text.PlainText; text: statusIcon.tip; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                        contentItem: Text { textFormat: Text.PlainText; text: statusIcon.tip; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
                     }
                 }
                 Accessible.name: tip
@@ -5622,10 +5660,10 @@ Rectangle {
                         id: failBtn
                         required property var modelData
                         width: 24; height: 24; radius: 4
-                        color: failHover.hovered ? theme.menuHover : "transparent"
+                        color: failHover.hovered ? root.th.menuHover : "transparent"
                         FluentIcon {
                             anchors.centerIn: parent; size: 16; name: failBtn.modelData.icon
-                            color: theme.onFill(failBtn, failBtn.modelData.key === "delete" ? theme.redForeground1 : theme.textStrong)
+                            color: root.th.onFill(failBtn, failBtn.modelData.key === "delete" ? root.th.redForeground1 : root.th.textStrong)
                         }
                         HoverHandler { id: failHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
@@ -5640,7 +5678,7 @@ Rectangle {
                                 y: failBtn.height + 4
                                 padding: 8
                                 background: FluentSurface { depth: 16; radius: 4 }
-                                contentItem: Text { textFormat: Text.PlainText; text: failBtn.modelData.tip; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                                contentItem: Text { textFormat: Text.PlainText; text: failBtn.modelData.tip; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
                             }
                         }
                         Accessible.role: Accessible.Button
@@ -5672,7 +5710,7 @@ Rectangle {
         x: list.width - root.navRight - width
         y: (pinBanner.visible ? pinBanner.y + pinBanner.height : externalBanner.visible ? externalBanner.y + externalBanner.height : header.y + header.height) + 16
         sourceComponent: JumpButton {
-            th: theme
+            th: root.th
             up: true
             text: qsTr("Jump to last read")
             shortcut: "Ctrl+J"
@@ -5689,7 +5727,7 @@ Rectangle {
         x: list.width - root.navRight - width
         y: root.navBottom - height
         sourceComponent: JumpButton {
-            th: theme
+            th: root.th
             text: jumpBottom.newest ? qsTr("Jump to newest") : qsTr("New messages")
             shortcut: jumpBottom.newest ? "Ctrl+J" : ""
             onClicked: root.jumpToNewest()
@@ -5754,15 +5792,14 @@ Rectangle {
         target: chatBackend
         function onSmartRepliesReady(chatId, json) { if (chatId === root.chatId) root.smartReplies = JSON.parse(json) }
     }
-    // The service writes suggestions a moment after a message lands: ask on
-    // opening the chat and again shortly after someone else's message.
-    onNewestMessageChanged: if (newestMessage && !newestMessage.mine && !isChannel) { smartReplyRetry.count = 0; smartReplyRetry.restart() }
-    Timer {
-        id: smartReplyRetry
-        property int count: 0
-        interval: count === 0 ? 2500 : 5000
-        onTriggered: { chatBackend.loadSmartReplies(root.chatId); if (++count < 3 && !(root.smartReplies && root.newestMessage && root.smartReplies.target === root.newestMessage.id)) restart() }
-    }
+    // Suggested replies are read when the chat opens; after that they come
+    // only from the push (the conversation update Cortana's set brings,
+    // onSmartRepliesReady from on_pushed_suggested_replies). Teams 26304
+    // reads none during a burst of messages, edits and reactions
+    // (TASK-0879: in TASK-0849's 2026-12-17 21:38 UTC re-measure OST still
+    // read 21 times, 3 per new message from someone else, where Teams read
+    // none).
+
     // A suggestion chip (Teams' small Fluent button with the cardButton and
     // smartAction styles): 24 tall, radius 4, a 1 px BrandForeground1 edge,
     // 12/600 brand text, padding 0 14, 4 either side; a 20 px icon 4 before
@@ -5778,9 +5815,9 @@ Rectangle {
         Rectangle {
             id: hcFill7
             x: 4; width: parent.width - 8; height: 24; radius: 4
-            color: chipTap.pressed ? theme.pick("#E8EBFA", "#2B2B40", "#1AEBFF") : chipHover.hovered ? theme.pick("#EBEBEB", "#383838", "#1AEBFF") : theme.surface
+            color: chipTap.pressed ? root.th.pick("#E8EBFA", "#2B2B40", "#1AEBFF") : chipHover.hovered ? root.th.pick("#EBEBEB", "#383838", "#1AEBFF") : root.th.surface
             border.width: 1
-            border.color: chipHover.hovered || chipTap.pressed ? theme.brandHover : theme.brand
+            border.color: chipHover.hovered || chipTap.pressed ? root.th.brandHover : root.th.brand
             Row {
                 id: chipRow
                 anchors.centerIn: parent
@@ -5789,7 +5826,7 @@ Rectangle {
                     visible: chipItem.icon.length > 0
                     anchors.verticalCenter: parent.verticalCenter
                     name: chipItem.icon; size: 20
-                    color: theme.onFill(hcFill7, chipHover.hovered || chipTap.pressed ? theme.brandHover : theme.brand)
+                    color: root.th.onFill(hcFill7, chipHover.hovered || chipTap.pressed ? root.th.brandHover : root.th.brand)
                 }
                 Image {
                     visible: chipItem.iconSource.length > 0
@@ -5802,8 +5839,8 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: chipItem.label
-                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                    color: theme.onFill(hcFill7, chipHover.hovered || chipTap.pressed ? theme.brandHover : theme.brand)
+                    font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                    color: root.th.onFill(hcFill7, chipHover.hovered || chipTap.pressed ? root.th.brandHover : root.th.brand)
                 }
             }
             HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
@@ -5818,7 +5855,7 @@ Rectangle {
             contentItem: Text {
                 leftPadding: 12; rightPadding: 12; topPadding: 6; bottomPadding: 6
                 textFormat: Text.PlainText
-                text: chipItem.tip; font.family: theme.font; font.pixelSize: 12; color: theme.text
+                text: chipItem.tip; font.family: root.th.font; font.pixelSize: 12; color: root.th.text
             }
         }
     }
@@ -5863,11 +5900,11 @@ Rectangle {
             width: 24; height: 24
             Rectangle {
                 anchors.fill: parent; radius: 4
-                color: fbHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "transparent") : "transparent"
+                color: fbHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "transparent") : "transparent"
                 FluentIcon {
                     anchors.centerIn: parent
                     name: fbHover.hovered || srFeedbackForm.opened ? "lightbulb-filament-20-filled" : "lightbulb-filament-20"; size: 20
-                    color: fbHover.hovered || srFeedbackForm.opened ? theme.brandHover : theme.textStrong
+                    color: fbHover.hovered || srFeedbackForm.opened ? root.th.brandHover : root.th.textStrong
                 }
             }
             HoverHandler { id: fbHover; cursorShape: Qt.PointingHandCursor }
@@ -5878,7 +5915,7 @@ Rectangle {
                 background: FluentSurface { depth: 16; radius: 4 }
                 contentItem: Text {
                     leftPadding: 12; rightPadding: 12; topPadding: 6; bottomPadding: 6
-                    text: qsTr("Suggested reply feedback"); font.family: theme.font; font.pixelSize: 12; color: theme.text
+                    text: qsTr("Suggested reply feedback"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text
                 }
             }
             Accessible.role: Accessible.Button
@@ -6121,7 +6158,7 @@ Rectangle {
             elide: Text.ElideRight
             maximumLineCount: 1
             font.pixelSize: 12
-            color: theme.text
+            color: root.th.text
         }
         Item {
             width: 6 + 3 * 6 + 2 * 3; height: parent.height
@@ -6133,12 +6170,12 @@ Rectangle {
                     Rectangle {
                         required property int index
                         width: 6; height: 6; radius: 3
-                        color: theme.hc("#C8C6C4", "#000000")
+                        color: root.th.hc("#C8C6C4", "#000000")
                         SequentialAnimation on color {
                             running: typingRow.visible
                             loops: Animation.Infinite
                             PauseAnimation { duration: index * 200 }
-                            ColorAnimation { to: theme.brand; duration: 200 }
+                            ColorAnimation { to: root.th.brand; duration: 200 }
                             ColorAnimation { to: "#C8C6C4"; duration: 200 }
                             PauseAnimation { duration: (2 - index) * 200 + 200 }
                         }
@@ -6254,7 +6291,7 @@ Rectangle {
         root.presenceAsked = asked
         chatBackend.loadPresences(JSON.stringify(ask.map(k => want[k])))
     }
-    function marked(id, html) { return id && id === findMark.id ? theme.markTerms(html, findMark.terms) : html }
+    function marked(id, html) { return id && id === findMark.id ? root.th.markTerms(html, findMark.terms) : html }
 
     // An expanded tab (Teams' Expand tab, measured on winpc 2026-11-09):
     // the chat list goes and the channel's header gives way to the tab's
@@ -6310,7 +6347,7 @@ Rectangle {
         parentItem: root
         component: Component {
             ChannelCard {
-                th: theme
+                th: root.th
                 channel: root.channelInfo
                 team: { const t = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => t.id === root.teamId); return t || ({ id: root.teamId, name: root.teamName }) }
                 onOpenTeam: root.manageTeamChannels(root.teamId)
@@ -6373,8 +6410,8 @@ Rectangle {
     Rectangle {
         id: expandedHeader
         visible: root.tabExpanded
-        width: parent.width; height: theme.headerHeight
-        color: theme.surface
+        width: parent.width; height: root.th.headerHeight
+        color: root.th.surface
         AppIcon {
             x: 20; anchors.verticalCenter: parent.verticalCenter
             width: 32; height: 32
@@ -6386,17 +6423,17 @@ Rectangle {
             elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.expandedTab ? root.expandedTab.name : ""
-            font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
+            font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold
             lineHeight: 25.7; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
         }
         Rectangle {
             id: collapseButton
             anchors.right: parent.right; anchors.rightMargin: 7
             anchors.verticalCenter: parent.verticalCenter
             width: 30; height: 44; radius: 4
-            color: collapseHover.hovered ? theme.hover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "arrow-minimize-20-filled"; size: 20; color: theme.onFill(collapseButton, theme.text) }
+            color: collapseHover.hovered ? root.th.hover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "arrow-minimize-20-filled"; size: 20; color: root.th.onFill(collapseButton, root.th.text) }
             HoverHandler { id: collapseHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.tabExpanded = false }
             ToolTip.visible: collapseHover.hovered
@@ -6405,7 +6442,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Collapse tab")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
     }
     // Open tab in new window: the tab in a window of its own.
     Component { id: tabWindowComponent; TabWindow {} }
@@ -6455,7 +6492,7 @@ Rectangle {
         visible: wanted
         anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
         sourceComponent: ChatSharedTab {
-            ui: theme; mainApi: backend; filesApi: filesBackend; chatApi: chatBackend
+            ui: root.th; mainApi: backend; filesApi: filesBackend; chatApi: chatBackend
             chatId: root.chatId
             canUpload: compose.filesAllowed && !root.readOnly && !root.composeDisabled
             shown: sharedPane.wanted
@@ -6718,15 +6755,15 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: td.title
-                    font.family: theme.font; font.pointSize: 12.285; font.weight: Font.DemiBold; color: theme.text // 16.38 px
+                    font.family: root.th.font; font.pointSize: 12.285; font.weight: Font.DemiBold; color: root.th.text // 16.38 px
                 }
                 Row {
                     anchors.right: parent.right
                     Rectangle {
                         id: hcFill11
                         width: 96; height: 31.3; radius: 4
-                        color: aboutHover.hovered ? theme.menuHover : "transparent"
-                        Text { anchors.centerIn: parent; text: qsTr("About"); font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hcFill11, theme.brandLink) }
+                        color: aboutHover.hovered ? root.th.menuHover : "transparent"
+                        Text { anchors.centerIn: parent; text: qsTr("About"); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.onFill(hcFill11, root.th.brandLink) }
                         HoverHandler { id: aboutHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.tabAction("aboutTab", renameDialog.visible ? renameDialog.tab : removeDialog.tab) }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("About")
@@ -6734,8 +6771,8 @@ Rectangle {
                     Rectangle {
                         id: hcFill12
                         width: 32; height: 31.3; radius: 4
-                        color: closeHover.hovered ? theme.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill12, theme.textStrong) }
+                        color: closeHover.hovered ? root.th.menuHover : "transparent"
+                        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill12, root.th.textStrong) }
                         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: td.close() }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Close %1").arg(td.title)
@@ -6750,8 +6787,8 @@ Rectangle {
         property string label
         signal clicked()
         width: 96; height: 31.3; radius: 4
-        color: !enabled ? theme.disabled : pbh.hovered ? theme.brandHover : theme.brandFill
-        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: pb.label; color: theme.onFill(pb, "white"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
+        color: !enabled ? root.th.disabled : pbh.hovered ? root.th.brandHover : root.th.brandFill
+        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: pb.label; color: root.th.onFill(pb, "white"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold }
         HoverHandler { id: pbh; cursorShape: pb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: pb.enabled; onTapped: pb.clicked() }
         Accessible.role: Accessible.Button
@@ -6783,16 +6820,16 @@ Rectangle {
         Item { width: 1; height: 20 }
         Item {
             width: parent.width; height: 20
-            Text { text: qsTr("Tab name"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
-            Text { anchors.right: parent.right; textFormat: Text.PlainText; text: renameDialog.error; font.family: theme.font; font.pixelSize: theme.base; color: theme.danger; Accessible.role: Accessible.AlertMessage }
+            Text { text: qsTr("Tab name"); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text }
+            Text { anchors.right: parent.right; textFormat: Text.PlainText; text: renameDialog.error; font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.danger; Accessible.role: Accessible.AlertMessage }
         }
         Item { width: 1; height: 10 }
         Rectangle {
-            width: parent.width; height: 32; radius: 4; color: theme.inputFilled; border.color: theme.transparentStroke
+            width: parent.width; height: 32; radius: 4; color: root.th.inputFilled; border.color: root.th.transparentStroke
             TextInput {
                 id: renameField
                 x: 12; width: parent.width - 12 - 40; anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: theme.base; color: theme.text; clip: true
+                font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text; clip: true
                 selectByMouse: true
                 Keys.onReturnPressed: renameDialog.save()
                 Keys.onEnterPressed: renameDialog.save()
@@ -6802,12 +6839,12 @@ Rectangle {
             Rectangle {
                 visible: renameField.activeFocus
                 anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1
-                color: theme.brand
+                color: root.th.brand
             }
             FluentIcon {
                 anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
                 name: renameDialog.error ? "error-circle-20-filled" : "presence-available-20-regular"; size: 20
-                color: renameDialog.error ? theme.danger : theme.brandLink
+                color: renameDialog.error ? root.th.danger : root.th.brandLink
             }
         }
         Text {
@@ -6815,7 +6852,7 @@ Rectangle {
             visible: !!renameDialog.failure
             textFormat: Text.PlainText
             text: renameDialog.failure
-            font.family: theme.font; font.pixelSize: theme.base; color: theme.danger
+            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.danger
         }
         Item { width: 1; height: 20 }
         Item {
@@ -6839,14 +6876,14 @@ Rectangle {
             textFormat: Text.PlainText
             text: removeDialog.page ? qsTr("The page will be removed, not deleted. You can still access it from Microsoft Loop.")
                 : qsTr("The %1 tab will be permanently removed.").arg(removeDialog.tab ? removeDialog.tab.name : "")
-            font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
         }
         Text {
             width: parent.width; wrapMode: Text.Wrap
             visible: !!removeDialog.failure
             textFormat: Text.PlainText
             text: removeDialog.failure
-            font.family: theme.font; font.pixelSize: theme.base; color: theme.danger
+            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.danger
         }
         Item { width: 1; height: 20 }
         Item {
@@ -6887,11 +6924,11 @@ Rectangle {
         property string label
         property bool primary: false
         signal clicked()
-        width: dbText.implicitWidth + 32; height: 32; radius: theme.radius
+        width: dbText.implicitWidth + 32; height: 32; radius: root.th.radius
         opacity: enabled ? 1 : 0.5
-        color: primary ? (dbh.hovered ? theme.brandHover : theme.brandFill) : (dbh.hovered ? theme.rowHover : theme.input)
-        border.color: primary ? "transparent" : theme.stroke
-        Text { id: dbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; color: theme.onFill(db, db.primary ? "white" : theme.text); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
+        color: primary ? (dbh.hovered ? root.th.brandHover : root.th.brandFill) : (dbh.hovered ? root.th.rowHover : root.th.input)
+        border.color: primary ? "transparent" : root.th.stroke
+        Text { id: dbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; color: root.th.onFill(db, db.primary ? "white" : root.th.text); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold }
         HoverHandler { id: dbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: if (db.enabled) db.clicked() }
         Accessible.role: Accessible.Button
@@ -6938,7 +6975,7 @@ Rectangle {
         readonly property bool canLeave: canAdd && members.length > 2
         // Teams offers Add people in group chats.
         readonly property bool canAdd: root.isGroup && !root.isChannel
-        FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: theme.surface }
+        FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: root.th.surface }
         // The chat's roster (thread members), you first; channels fall back
         // to the people seen in the posts.
         // (Listed only while it shows: its rows were made again for every
@@ -6963,7 +7000,7 @@ Rectangle {
             x: 15.7; y: 17.7; height: 16; verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             text: root.isChannel ? qsTr("People in the channel") : qsTr("People (%1)").arg(participants.members.length)
-            font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary
+            font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.textSecondary
         }
         Column {
             id: rows
@@ -6974,7 +7011,7 @@ Rectangle {
                     id: prow
                     required property var modelData
                     width: 242; height: 48; radius: 4
-                    color: prowHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+                    color: prowHover.hovered ? root.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
                     Avatar {
                         x: 12; y: 7; size: 32
                         name: prow.modelData.name
@@ -6987,13 +7024,13 @@ Rectangle {
                         width: 176; elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: prow.modelData.name
-                        font.family: theme.font; font.pixelSize: 14; color: theme.onFill(prow, theme.text)
+                        font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(prow, root.th.text)
                     }
                     Text {
                         visible: !!prow.modelData.me
                         x: 54; y: 25; height: 16; verticalAlignment: Text.AlignVCenter
                         text: qsTr("You")
-                        font.family: theme.font; font.pixelSize: 12; color: theme.onFill(prow, theme.text)
+                        font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(prow, root.th.text)
                     }
                     HoverHandler { id: prowHover }
                     // Remove (chat-header-remove-user-button): an X on hover,
@@ -7004,7 +7041,7 @@ Rectangle {
                         x: 198.2; anchors.verticalCenter: parent.verticalCenter
                         width: 32; height: 32; radius: 4
                         color: "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: removeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: removeHover.hovered ? theme.brand : theme.textStrong }
+                        FluentIcon { anchors.centerIn: parent; name: removeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: removeHover.hovered ? root.th.brand : root.th.textStrong }
                         HoverHandler { id: removeHover; cursorShape: Qt.PointingHandCursor }
                         // (Teams keeps the People list open behind the
                         // confirmation, Teams web 2026-12-09.)
@@ -7025,7 +7062,7 @@ Rectangle {
         Rectangle {
             visible: participants.canAdd
             x: 16.7; y: rows.y + rows.height + 7; width: 218; height: 0.67
-            color: theme.pick("#E0E0E0", "#3D3D3D", "#000000")
+            color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000")
         }
         // Add people (chat-add-members): person-add at 24.3, the label at 60.3.
         Rectangle {
@@ -7033,9 +7070,9 @@ Rectangle {
             visible: participants.canAdd
             x: 2.7; y: rows.y + rows.height + 12.6
             width: 246; height: 31.3; radius: 4
-            color: addHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
-            FluentIcon { x: 21.6; anchors.verticalCenter: parent.verticalCenter; name: "people-add-20"; size: 20; color: theme.onFill(addRow, theme.textStrong) }
-            Text { x: 57.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add people"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(addRow, theme.text) }
+            color: addHover.hovered ? root.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+            FluentIcon { x: 21.6; anchors.verticalCenter: parent.verticalCenter; name: "people-add-20"; size: 20; color: root.th.onFill(addRow, root.th.textStrong) }
+            Text { x: 57.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add people"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(addRow, root.th.text) }
             HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { participants.visible = false; root.openAddPeople() } }
             Accessible.role: Accessible.Button
@@ -7049,9 +7086,9 @@ Rectangle {
         visible: participants.canLeave
         x: 2.7; y: addRow.y + addRow.height
         width: 246; height: 32; radius: 4
-        color: leaveHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
-        FluentIcon { x: 21.6; anchors.verticalCenter: parent.verticalCenter; name: "person-arrow-left-20"; size: 20; color: theme.onFill(leaveRow, theme.textStrong) }
-        Text { x: 57.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Leave"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(leaveRow, theme.text) }
+        color: leaveHover.hovered ? root.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+        FluentIcon { x: 21.6; anchors.verticalCenter: parent.verticalCenter; name: "person-arrow-left-20"; size: 20; color: root.th.onFill(leaveRow, root.th.textStrong) }
+        Text { x: 57.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Leave"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(leaveRow, root.th.text) }
         HoverHandler { id: leaveHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: { const me = participants.rosterMembers().find(m => m.me); participants.visible = false; memberRemoveDialog.startLeave(me) } }
         Accessible.role: Accessible.Button
@@ -7080,26 +7117,26 @@ Rectangle {
         property bool leaving: false
         function start(m) { member = m; leaving = false; open() }
         function startLeave(m) { member = m; leaving = true; open() }
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-        Overlay.modal: Rectangle { color: theme.hc("#66000000", "#80000000") }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
+        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
         Text {
             x: 24.7; y: 24.7; width: 550; height: 28; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: memberRemoveDialog.leaving ? qsTr("Leave the conversation?") : qsTr("Remove %1 from the conversation?").arg(memberRemoveDialog.member ? memberRemoveDialog.member.name : "")
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
+            font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text
         }
         Text {
             x: 24.7; y: 59.3; height: 20; verticalAlignment: Text.AlignVCenter
             text: memberRemoveDialog.leaving ? qsTr("You'll still have access to the chat history.") : qsTr("They'll still have access to the chat history.")
-            font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
         }
         Row {
             x: 375.3; y: 88.7; spacing: 8
             Rectangle {
                 id: hcFill13
                 width: 96; height: 31.3; radius: 4
-                color: rCancelHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke
-                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill13, theme.text) }
+                color: rCancelHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke
+                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill13, root.th.text) }
                 HoverHandler { id: rCancelHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: memberRemoveDialog.close() }
                 Accessible.role: Accessible.Button
@@ -7108,8 +7145,8 @@ Rectangle {
             Rectangle {
                 id: hcFill14
                 width: 96; height: 31.3; radius: 4
-                color: rOkHover.hovered ? theme.brandHover : theme.brandFill
-                Text { anchors.centerIn: parent; text: memberRemoveDialog.leaving ? qsTr("Leave") : qsTr("Remove"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill14, "white") }
+                color: rOkHover.hovered ? root.th.brandHover : root.th.brandFill
+                Text { anchors.centerIn: parent; text: memberRemoveDialog.leaving ? qsTr("Leave") : qsTr("Remove"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill14, "white") }
                 HoverHandler { id: rOkHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: memberRemoveDialog.confirm() }
                 Accessible.role: Accessible.Button
@@ -7496,7 +7533,8 @@ Rectangle {
         // Teams' tracked action: a message sent in a threads channel's main
         // view (it ends the threads-layout banner).
         if (root.threadsLayout && !root.pane) backend.recordEngagementAction("ThreadedChannelInteraction")
-        chatBackend.setReplyQuote(root.quoting ? JSON.stringify(root.quoting) : "")
+        // (By the message's id: the backend quotes it as stored, TASK-0642.)
+        chatBackend.setReplyQuote(root.quoting ? root.quoting.message_id : "")
         chatBackend.setNextImportance(compose.importance)
         // A scheduled message goes to Teams' drafts instead (not with files).
         chatBackend.setNextSchedule(compose.scheduleAt > 0 && !root.hasFiles ? String(Math.round(compose.scheduleAt)) : "")
@@ -7553,33 +7591,33 @@ Rectangle {
     readonly property var pinnedBanner: chatBackend.pinnedJson ? JSON.parse(chatBackend.pinnedJson) : null
     function pinnedStamp(iso) {
         const d = new Date(iso), now = new Date()
-        if (d.toDateString() === now.toDateString()) return theme.time(d)
-        return d.getFullYear() === now.getFullYear() ? theme.dateNoYear(d) : theme.date(d)
+        if (d.toDateString() === now.toDateString()) return root.th.time(d)
+        return d.getFullYear() === now.getFullYear() ? root.th.dateNoYear(d) : root.th.date(d)
     }
     Item {
         id: pinBanner
         visible: !!root.pinnedBanner && list.visible
         z: 6
         x: 0; y: list.y; width: list.width; height: 40
-        FluentSurface { anchors.fill: parent; depth: 8; radius: 0; color: theme.quoteFill }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.quoteBorder }
+        FluentSurface { anchors.fill: parent; depth: 8; radius: 0; color: root.th.quoteFill }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.quoteBorder }
         Item {
             x: 12; y: 4; width: parent.width - 12 - 2 - 32; height: 31.3
-            FluentIcon { x: 8.7; y: 5.7; name: "pin-20"; size: 20; color: theme.textStrong }
-            Text { id: pinWho; x: 41.7; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.pinnedBanner ? root.pinnedBanner.sender : ""; font.family: theme.font; font.pixelSize: theme.small; color: theme.textStrong }
+            FluentIcon { x: 8.7; y: 5.7; name: "pin-20"; size: 20; color: root.th.textStrong }
+            Text { id: pinWho; x: 41.7; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.pinnedBanner ? root.pinnedBanner.sender : ""; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textStrong }
             Text {
                 x: pinWho.x + pinWho.implicitWidth + 15; anchors.verticalCenter: parent.verticalCenter
                 width: Math.max(0, pinWhen.x - x - 12); elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: root.pinnedBanner ? root.pinnedBanner.text : ""
-                font.family: theme.font; font.pixelSize: theme.small; font.weight: Font.DemiBold; color: theme.textStrong
+                font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.DemiBold; color: root.th.textStrong
             }
             Text {
                 id: pinWhen
                 anchors.right: parent.right; anchors.rightMargin: 8.6; anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: root.pinnedBanner ? root.pinnedStamp(root.pinnedBanner.time) : ""
-                font.family: theme.font; font.pixelSize: theme.small; font.weight: Font.DemiBold; color: theme.textStrong
+                font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.DemiBold; color: root.th.textStrong
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.showMessage(root.pinnedBanner.id) }
@@ -7647,9 +7685,9 @@ Rectangle {
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: root.emptyTitle
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
             lineHeight: 22; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
             Accessible.role: Accessible.StaticText
             Accessible.name: text
         }
@@ -7672,19 +7710,19 @@ Rectangle {
         anchors { top: header.bottom; left: parent.left; right: parent.right }
         // (Teams free's longer text wraps onto a second line.)
         height: visible ? Math.max(40, extText.implicitHeight + 16) : 0
-        color: theme.pick("#F0F0F0", "#2E2E2E", "#000000")
-        Rectangle { width: parent.width; height: 0.67; color: theme.divider }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        color: root.th.pick("#F0F0F0", "#2E2E2E", "#000000")
+        Rectangle { width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
         Text {
             id: extText
             x: 16; width: parent.width - 16 - 44; anchors.verticalCenter: parent.verticalCenter
             wrapMode: root.personal ? Text.Wrap : Text.NoWrap
             elide: root.personal ? Text.ElideNone : Text.ElideRight
             textFormat: Text.RichText
-            text: theme.linkCss(theme.brandForeground1, true) + theme.esc(externalBanner.text)
+            text: root.th.linkCss(root.th.brandForeground1, true) + root.th.esc(externalBanner.text)
                 + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2167727\">" + qsTr("Learn more") + "</a>"
-            font.family: theme.font; font.pixelSize: 12
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 12
+            color: root.th.text
             onLinkActivated: link => backend.openExternal(link)
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             Accessible.role: Accessible.StaticText
@@ -7693,8 +7731,8 @@ Rectangle {
         Rectangle {
             id: hcFillExt
             x: parent.width - 30.5; anchors.verticalCenter: parent.verticalCenter; width: 28; height: 28; radius: 4
-            color: closeExtHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(hcFillExt, theme.textStrong) }
+            color: closeExtHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(hcFillExt, root.th.textStrong) }
             HoverHandler { id: closeExtHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { const d = Object.assign({}, root.dismissedExternalNotes); d["banner|" + root.chatId] = true; root.dismissedExternalNotes = d } }
             Accessible.role: Accessible.Button
@@ -7745,23 +7783,23 @@ Rectangle {
         x: compose.x; width: compose.width; height: 29.33
         y: compose.y - height
         radius: 4
-        color: theme.peerNoteFill
-        border.color: theme.divider; border.width: 0.67
+        color: root.th.peerNoteFill
+        border.color: root.th.divider; border.width: 0.67
         Text {
             x: 16.67; width: parent.width - 16.67 - 36; anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.peerNoteText
-            font.family: theme.font; font.pixelSize: 12
-            color: theme.textStrong
+            font.family: root.th.font; font.pixelSize: 12
+            color: root.th.textStrong
             Accessible.role: Accessible.StaticText
             Accessible.name: text
         }
         Rectangle {
             id: hcFill15
             x: parent.width - 28.67; y: 0.67; width: 28; height: 28; radius: 4
-            color: closeNoteHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(hcFill15, theme.textStrong) }
+            color: closeNoteHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(hcFill15, root.th.textStrong) }
             HoverHandler { id: closeNoteHover; cursorShape: Qt.PointingHandCursor }
             TapHandler {
                 onTapped: {
@@ -7950,7 +7988,9 @@ Rectangle {
             return teamMention ? (all[teamMention.id] || []) : []
         }
         readonly property var roster: root.chatMembers
-        memberCount: roster.length
+        // (Everyone counts the chat's members, the ones a meeting hides
+        // from you too: Codex.)
+        memberCount: Math.max(roster.length, roster.length ? (roster[0].chat_size || 0) : 0)
         meetingChat: root.isMeetingChat
         // (A channel's thread suggests the channel's people, mentionChannel: never
         // the members of whatever chat is selected.)
@@ -7976,7 +8016,7 @@ Rectangle {
         z: 51
         active: !!root.channelAttendance && root.isChannel && !root.pane
         sourceComponent: Rectangle {
-            color: theme.surface
+            color: root.th.surface
             AttendanceView {
                 y: header.height; width: parent.width; height: parent.height - y
                 thread: root.chatId; organizer: root.channelAttendance.organizer

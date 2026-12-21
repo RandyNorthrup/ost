@@ -1751,6 +1751,9 @@ pub struct RtpLine {
     ssrc: u32,
     next_seq: AtomicU16,
     epoch: std::time::Instant,
+    /// The bitrate its sender encodes at (kbit/s; 0 until one starts): what
+    /// the line's packets are paced to.
+    target_kbps: std::sync::atomic::AtomicU32,
 }
 
 impl RtpLine {
@@ -1759,11 +1762,22 @@ impl RtpLine {
             ssrc,
             next_seq: AtomicU16::new((ssrc >> 7) as u16),
             epoch: std::time::Instant::now(),
+            target_kbps: std::sync::atomic::AtomicU32::new(0),
         })
     }
 
     pub fn ssrc(&self) -> u32 {
         self.ssrc
+    }
+
+    /// The sender's encoder now aims at `kbps`.
+    pub(crate) fn set_target_kbps(&self, kbps: u32) {
+        self.target_kbps.store(kbps, Ordering::Relaxed);
+    }
+
+    /// What the line's sender aims at, in bit/s (0: none yet).
+    pub(crate) fn target_bps(&self) -> u64 {
+        u64::from(self.target_kbps.load(Ordering::Relaxed)) * 1000
     }
 
     /// The next packet's sequence number (unique even while an old sender
@@ -2634,6 +2648,7 @@ fn send_loop(
             && *k != kbps
         {
             enc.set_bitrate(kbps);
+            line.set_target_kbps(kbps);
             tracing::info!(from = *k, kbps, "video bitrate");
             *k = kbps;
         }
@@ -2648,6 +2663,7 @@ fn send_loop(
             ) {
                 Ok(e) => {
                     let fps = send_fps;
+                    line.set_target_kbps(kbps);
                     tracing::info!(w = f.width, h = f.height, kbps, fps, "video encoder");
                     encoder = Some((made_for, e));
                     // A new encoder starts with a keyframe anyway.

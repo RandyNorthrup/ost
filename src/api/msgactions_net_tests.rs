@@ -274,6 +274,8 @@ async fn rc_metadata_of_a_conversation_without_any_is_empty_but_errors_stay_erro
     let (saved, follow, horizons, reminders) =
         rc_metadata(&client, "19:none@thread.v2").await.unwrap();
     assert!(saved.is_empty() && follow.is_empty() && horizons.is_empty() && reminders.is_empty());
+    // (Kept as missing, TASK-0916, until something says it may exist.)
+    crate::api::missing::changed(crate::api::missing::What::RcMetadata("19:none@thread.v2"));
 
     server.json("GET", CHAT, 503, json!({}));
     let e = saved_ids(&client, "19:none@thread.v2").await.unwrap_err();

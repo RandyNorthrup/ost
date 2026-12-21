@@ -33,6 +33,9 @@ Popup {
     readonly property bool audio: captcha.kind === "Audio"
     readonly property bool ready: !captcha.loading && !captcha.error && !!captcha.dataUrl
     property bool submitted: false
+    // (No meeting's people, and closing it cancels the join: it stays when
+    // a meeting's masking tightens; TASK-0642.)
+    property bool keepOnMasking: true
     signal submit(string solution)
     signal cancelled()
     onClosed: if (!submitted) cancelled()

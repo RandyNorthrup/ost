@@ -25,7 +25,9 @@ Rectangle {
     property var content: ({})
     property bool thumbnail: false
     property real cardWidth: 452
-    signal imBack(string text)
+    /// An imBack button (as the view shows it: Conversation sends it as the
+    /// bot gave it, chatBackend.itemAsSent).
+    signal imBack(var button)
     /// A messageBack button ({type, title, text, displayText, value}).
     signal messageBack(var button)
     /// Room for Teams' response bar under the card.
@@ -42,7 +44,7 @@ Rectangle {
     function act(b) {
         const t = String(b.type || "").toLowerCase()
         if (t === "openurl" || t === "signin") backend.openExternal(b.value)
-        else if (t === "imback") card.imBack(String(b.value || b.title || ""))
+        else if (t === "imback") card.imBack(b)
         else if (t === "messageback") card.messageBack(b)
     }
 

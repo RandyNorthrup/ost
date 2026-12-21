@@ -24,6 +24,9 @@ import QtQuick.Controls.Basic
 // My lists, Create / Cancel); Create makes it and adds the video.
 Popup {
     id: pk
+    // (No meeting's people: playlists; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     /// FileActions (its tag, notices and Quick access).

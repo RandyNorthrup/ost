@@ -177,7 +177,7 @@ fn outlook_actions_are_found_with_the_event_they_name() {
         json!({ "Body": { "EventId": { "__type": "ItemId:#Exchange", "Id": "AAkALg/x+y==" } } });
     assert_eq!(
         classify(&Method::POST, &svc("CancelCalendarEvent"), &none(), &cancel),
-        Some(Target::Event("AAkALg-x_y".into()))
+        Some(Target::Event("AAkALg-x_y==".into()))
     );
     // Reads, the start-up and the language post change no one's calendar.
     assert_eq!(

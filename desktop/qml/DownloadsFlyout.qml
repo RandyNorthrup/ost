@@ -21,6 +21,9 @@ import QtQuick.Controls
 // history?" first. The list is OST's own downloads (api::downloads).
 Popup {
     id: root
+    // (No meeting's people: downloads; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     onAboutToShow: inside.active = true

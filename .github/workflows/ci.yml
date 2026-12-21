@@ -342,6 +342,8 @@ jobs:
       # Coverage workflow leaves out by name (docs/testing/coverage.md).
       - name: The release check finds test-support code (tools/ci/no-test-support.sh)
         run: sh tools/ci/test_no_test_support.sh
+      - name: The release check finds processes left after the Flatpak's quit (tools/ci/flatpak-quit-check.sh)
+        run: sh tools/ci/test_flatpak_quit_check.sh
       - name: Rust test code is left out of coverage
         if: ${{ !cancelled() }}
         run: sh tools/lint/lint.sh cov
@@ -417,7 +419,9 @@ jobs:
     # ost-desktop with the test harness, as development builds, and teams-cli
     # with the features ost-desktop turns on anyway.
     env:
-      TEST_FEATURES: ost-desktop/test-harness,teams-cli/audio,teams-cli/video,teams-cli/screencast
+      # (teams-cli's test-support: the harness flows' mock-services route;
+      # inert unless a flow starts the mock services, TASK-0926.)
+      TEST_FEATURES: ost-desktop/test-harness,teams-cli/audio,teams-cli/video,teams-cli/screencast,teams-cli/test-support
       OST_SAVE_COMPILER_CACHE: ${{ github.ref == 'refs/heads/main' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -530,6 +534,19 @@ jobs:
       # (TASK-0864; tools/ci/quit-signal-test.sh).
       - name: SIGTERM quits through the teardown (offscreen)
         run: timeout 180 sh tools/ci/quit-signal-test.sh target/debug/ost-desktop
+      # A meeting that hides attendees' names (TASK-0642): a stand-in one,
+      # its people fed through the backend's masking, every view walked;
+      # any hidden person's name, address, id or photo on screen fails it
+      # (qml/HarnessTimers.qml --masked-meeting-test). Its own profile. As
+      # above, the window runs without Chromium's sandbox on the runner.
+      - name: A meeting that hides attendees' names shows none of them (offscreen)
+        run: |
+          home=$(mktemp -d)
+          mkdir -m 700 "$home/run"
+          out=$(HOME="$home" XDG_CONFIG_HOME="$home/c" XDG_CACHE_HOME="$home/k" XDG_DATA_HOME="$home/d" XDG_STATE_HOME="$home/s" XDG_RUNTIME_DIR="$home/run" \
+            QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 timeout 150 target/debug/ost-desktop --masked-meeting-test 2>&1) || true
+          echo "$out" | grep -a MASKWALK || true
+          echo "$out" | grep -aq "MASKWALK PASS" || { echo "::error::the masked meeting walk didn't pass; the end of its output:"; echo "$out" | tail -n 40; exit 1; }
       - name: teams-cli --version names Cargo.toml's version
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
@@ -537,6 +554,44 @@ jobs:
           [ "$out" = "teams-cli $v" ] || { echo "::error::teams-cli --version printed '$out', expected 'teams-cli $v'"; exit 1; }
       - name: Engine, desktop and video effects tests
         run: cargo test --locked -p teams-cli -p ost-desktop -p ost-vfx --features "$TEST_FEATURES" --lib --bins
+      # The harness flows (tools/coverage/flows; docs/testing/coverage.md,
+      # "Integration coverage") on this build, before a change merges: the
+      # app offscreen against ost-mock-services only (the flows' fake
+      # account, ids and tokens; no secret, so a fork's pull request runs
+      # them too). The Coverage workflow runs them again instrumented on
+      # main. No re-run: a flow that fails now and then is a flaky flow or a
+      # race in the app, and either wants fixing (TASK-0926).
+      - name: Harness flows (mock services only)
+        id: flows
+        timeout-minutes: 15
+        run: |
+          # (The build above made ost-mock-services: teams-cli's test-support
+          # is in TEST_FEATURES, and its own build here would rebuild the
+          # dependencies with other features, about 5 minutes.)
+          test -x target/debug/ost-mock-services || { echo "::error title=Harness flows::the build made no ost-mock-services"; exit 1; }
+          start=$(date +%s)
+          # (POSIX sh: run.py's own status through a file, as the pipe's is tee's;
+          # set +e there, as dash keeps -e inside a pipeline's group.)
+          { set +e; python3 tools/coverage/flows/run.py --app target/debug/ost-desktop --mock target/debug/ost-mock-services \
+              --work "$RUNNER_TEMP/flows" --budget 600 tools/coverage/flows/*/ 2>&1; echo $? > "$RUNNER_TEMP/flows.rc"; } | tee "$RUNNER_TEMP/flows.out"
+          rc=$(cat "$RUNNER_TEMP/flows.rc")
+          end=$(date +%s)
+          echo "Harness flows: $((end - start)) s" | tee -a "$GITHUB_STEP_SUMMARY"
+          # (On a failure the last line names the flow and its first failed
+          # check, as an error the pull request's checks show.)
+          if [ "$rc" != 0 ]; then echo "::error title=Harness flows::$(tail -1 "$RUNNER_TEMP/flows.out")"; exit "$rc"; fi
+      # A failed flow's logs and what the mock services got (synthetic data
+      # only).
+      - if: ${{ failure() && steps.flows.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: harness-flow-logs
+          path: |
+            ${{ runner.temp }}/flows/*/app.log
+            ${{ runner.temp }}/flows/*/mock.log
+            ${{ runner.temp }}/flows/*/mock/requests.json
+            ${{ runner.temp }}/flows/*/mock/trouter.jsonl
+          retention-days: 7
       - name: Compiler cache statistics
         if: ${{ !cancelled() }}
         run: sh tools/ci/ccache.sh finish
