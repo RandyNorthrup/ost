@@ -61,7 +61,8 @@ Rectangle {
     /// (The harness: values shown over yours, and saves handed to it
     /// instead of Teams.)
     property var mcValuesForTest: null
-    property var mcSaveForTest: null
+    property bool mcSavesToTest: false
+    signal meetingChatSaveForTest(var chatSettings)
     readonly property var mcCard: {
         void settingsBackend.settingsJson
         let c = null
@@ -75,7 +76,7 @@ Rectangle {
     /// (TASK-0924's live check saw a dropdown's save write all eight).
     function saveMeetingChat(change) {
         const cs = Object.assign({}, root.mcCard.values || {}, change)
-        if (root.mcSaveForTest) { root.mcSaveForTest(cs); return }
+        if (root.mcSavesToTest) { root.meetingChatSaveForTest(cs); return }
         root.setProp("userPersonalSettings", "", { chatSettings: cs })
     }
     /// Teams' Follow fallback (settings-app's rM): while the card shows
@@ -95,24 +96,36 @@ Rectangle {
     onMcCardChanged: mcSyncFollow()
     /// The harness's view of the meeting-chat controls (TASK-0931).
     function meetingChatCardForTest() { return root.mcCard }
-    /// The controls the card shows: [{kind: "dropdown", label, value} |
-    /// {kind: "checkbox", label, checked}].
+    /// The controls the card shows (its rows' model, and as many rows as
+    /// that): [{kind: "dropdown", label, value} | {kind: "checkbox", label,
+    /// checked}].
     function meetingChatControlsForTest() {
+        const v = root.mcCard.values || {}
+        const drops = mcDrops.model || []
         const out = []
-        for (let i = 0; i < mcDrops.count; i++) {
-            const r = mcDrops.itemAt(i)
-            if (r) out.push({ kind: "dropdown", label: r.modelData.label, value: r.shownValue })
-        }
+        if (mcDrops.count !== drops.length) out.push({ kind: "error", label: "dropdown rows " + mcDrops.count + " of " + drops.length })
+        for (const d of drops) out.push({ kind: "dropdown", label: d.label, value: v[d.key] || "" })
         if (mcChecks.visible) {
-            for (let i = 0; i < mcCheckRep.count; i++) {
-                const c = mcCheckRep.itemAt(i)
-                if (c) out.push({ kind: "checkbox", label: c.label, checked: c.checked })
-            }
+            if (mcCheckRep.count !== mcChecks.rows.length) out.push({ kind: "error", label: "checkbox rows " + mcCheckRep.count + " of " + mcChecks.rows.length })
+            for (const c of mcChecks.rows) out.push({ kind: "checkbox", label: c.label, checked: root.mcChecked(c.keys) })
         }
         return out
     }
-    function meetingChatPickForTest(i, j) { const r = mcDrops.itemAt(i); if (r) r.pick(j) }
-    function meetingChatToggleForTest(i, on) { const c = mcCheckRep.itemAt(i); if (c) c.toggled(on) }
+    /// A dropdown's pick and a checkbox's toggle, as their rows do.
+    readonly property var mcDropValues: ["MeetingsManuallyUnmuted", "MeetingsUserIsInvitedTo", "MeetingsUserParticipatesIn"]
+    function mcPick(key, i) {
+        const change = {}
+        change[key] = root.mcDropValues[i]
+        root.saveMeetingChat(change)
+    }
+    function mcToggle(keys, on) {
+        const change = {}
+        for (const k of keys) change[k] = on
+        root.saveMeetingChat(change)
+    }
+    function mcChecked(keys) { return keys.every(k => (root.mcCard.values || {})[k] === true) }
+    function meetingChatPickForTest(i, j) { root.mcPick(mcDrops.model[i].key, j) }
+    function meetingChatToggleForTest(i, on) { root.mcToggle(mcChecks.rows[i].keys, on) }
     function meetingChatScrollForTest() {
         const it = mcDrops.count > 0 ? mcDrops.itemAt(0) : mcChecks
         root.scrollToForTest(it.mapToItem(content.contentItem, 0, 0).y - 160)
@@ -2149,13 +2162,7 @@ Rectangle {
                     Item {
                         id: mcRow
                         required property var modelData
-                        readonly property var values: ["MeetingsManuallyUnmuted", "MeetingsUserIsInvitedTo", "MeetingsUserParticipatesIn"]
-                        readonly property string shownValue: values[mcDrop.current] || ""
-                        function pick(i) {
-                            const change = {}
-                            change[mcRow.modelData.key] = mcRow.values[i]
-                            root.saveMeetingChat(change)
-                        }
+                        readonly property var values: root.mcDropValues
                         // Teams: the label 5 under the dropdown's top; rows 68.7
                         // apart, the two-line one 80.3 (its value wraps in
                         // the 249.3 dropdown). Stacked: the label on the
@@ -2168,13 +2175,12 @@ Rectangle {
                         width: parent.width; height: stacked ? 68.7 + labelBlock : twoLine ? 80.3 : 68.7
                         Text { id: mcLabel; y: mcRow.stacked ? 0 : 5; width: mcRow.stacked ? mcRow.stackedWidth : parent.width - 249.3 - 40; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: mcRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                         OutlineDropdown {
-                            id: mcDrop
                             x: mcRow.stacked ? 0 : parent.width - 28 - width; y: mcRow.stacked ? mcRow.labelBlock : 0
                             width: mcRow.stacked ? mcRow.stackedWidth : 249.3; height: mcRow.twoLine ? 50 : 30
                             options: [{ label: qsTr("Mute") }, { label: qsTr("Unmute") }, { label: qsTr("Mute until I join or send a message") }]
                             current: Math.max(0, mcRow.values.indexOf((root.mcCard.values || {})[mcRow.modelData.key]))
                             accessibleName: mcRow.modelData.label
-                            onPicked: i => mcRow.pick(i)
+                            onPicked: i => root.mcPick(mcRow.modelData.key, i)
                         }
                     }
                 }
@@ -2207,12 +2213,8 @@ Rectangle {
                         SettingsParts.CheckRow {
                             required property var modelData
                             label: modelData.label
-                            checked: modelData.keys.every(k => (root.mcCard.values || {})[k] === true)
-                            onToggled: on => {
-                                const change = {}
-                                for (const k of modelData.keys) change[k] = on
-                                root.saveMeetingChat(change)
-                            }
+                            checked: root.mcChecked(modelData.keys)
+                            onToggled: on => root.mcToggle(modelData.keys, on)
                         }
                     }
                 }
