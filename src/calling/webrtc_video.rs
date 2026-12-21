@@ -1535,24 +1535,31 @@ impl SendControl {
 /// `None` when the level is unknown or takes all we send.
 pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
     let level = u32::from_str_radix(profile.get(4..6)?, 16).ok()?;
-    let (mbps, fs) = match level {
-        10 => (1485, 99),
-        11 => (3000, 396),
-        12 => (6000, 396),
-        13 | 20 => (11880, 396),
-        21 => (19800, 792),
-        22 => (20250, 1620),
-        30 => (40500, 1620),
-        31 => (108000, 3600),
-        32 => (216000, 5120),
-        40 | 41 => (245760, 8192),
-        42 => (522240, 8704),
-        50 => (589824, 22080),
-        51 => (983040, 36864),
-        52 => (2073600, 36864),
+    // Level 1b is 1.1's number with constraint_set3 (A.3.1).
+    let level_1b = u8::from_str_radix(profile.get(2..4)?, 16).ok()? & 0x10 != 0;
+    // Table A-1: macroblocks a second, a frame, and the bitrate (MaxBR, in
+    // kbit/s for Baseline and Main, cpbBrVclFactor 1000).
+    let (mbps, fs, br) = match level {
+        10 => (1485, 99, 64),
+        11 if level_1b => (1485, 99, 128),
+        11 => (3000, 396, 192),
+        12 => (6000, 396, 384),
+        13 => (11880, 396, 768),
+        20 => (11880, 396, 2000),
+        21 => (19800, 792, 4000),
+        22 => (20250, 1620, 4000),
+        30 => (40500, 1620, 10000),
+        31 => (108000, 3600, 14000),
+        32 => (216000, 5120, 20000),
+        40 => (245760, 8192, 20000),
+        41 => (245760, 8192, 50000),
+        42 => (522240, 8704, 50000),
+        50 => (589824, 22080, 135000),
+        51 => (983040, 36864, 240000),
+        52 => (2073600, 36864, 240000),
         // A level we don't know takes at least what we send: only explicit
         // limits (max-fps) hold.
-        _ => (u32::MAX, u32::MAX),
+        _ => (u32::MAX, u32::MAX, u32::MAX),
     };
     let param = |k: &str| {
         fmtp.split(';').find_map(|kv| {
@@ -1564,6 +1571,9 @@ pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
     };
     let fs = fs.max(param("max-fs").unwrap_or(0));
     let mbps = mbps.max(param("max-mbps").unwrap_or(0));
+    // max-br raises the level's bitrate too, never lowers it (RFC 6184
+    // 8.1); raising the frame size or rate leaves it as it is.
+    let br = br.max(param("max-br").unwrap_or(0));
     let largest_sent = (SEND_W / 16) * (SEND_H / 16);
     // An explicit `max-fps` (hundredths of a frame a second, as Teams
     // writes it: 1500 is 15 fps) holds the rate too.
@@ -1578,9 +1588,9 @@ pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
     let fps = (mbps / fs.min(largest_sent))
         .min(max_fps.unwrap_or(u32::MAX))
         .clamp(1, SEND_FPS);
-    (fs < largest_sent || fps < SEND_FPS).then_some(SendLimits {
+    (fs < largest_sent || fps < SEND_FPS || br < SEND_KBPS_ESTIMATED).then_some(SendLimits {
         max_fs: fs,
-        max_kbps: u32::MAX,
+        max_kbps: br,
         max_fps: fps,
         max_mbps: mbps,
         fps_cap: max_fps.unwrap_or(0),
@@ -3547,6 +3557,30 @@ mod overuse_tests {
         assert_eq!((low.max_fs, low.max_fps), (99, 15));
         // Unknown levels and junk limit nothing.
         assert_eq!(negotiated_limits("42e0ff", ""), None);
+        // Baseline 2.0 with its frame size and rate raised to 3.0's still
+        // takes 2 Mbit/s (Table A-1's MaxBR): the camera's 2.5 Mbit/s with
+        // a settled 4 Mbit/s estimate is held to it. max-br raises it.
+        let l20 = negotiated_limits("42e014", "max-fs=1620;max-mbps=40500").expect("2 Mbit/s");
+        assert_eq!((l20.max_fs, l20.max_fps, l20.max_kbps), (1620, 25, 2000));
+        let settled = Some((4_000_000, true));
+        assert_eq!(rates(&CAMERA, false, settled, Some(l20), &[]).kbps, 2000);
+        assert_eq!(rates(&CAMERA, false, settled, None, &[]).kbps, 2500);
+        let raised = negotiated_limits("42e014", "max-fs=3600;max-mbps=108000;max-br=14000");
+        assert_eq!(raised, None);
+        // Level 1b (1.1's number with constraint_set3): 128 kbit/s.
+        assert_eq!(
+            negotiated_limits("42f00b", "").map(|l| l.max_kbps),
+            Some(128)
+        );
+        assert_eq!(
+            negotiated_limits("42e00b", "").map(|l| l.max_kbps),
+            Some(192)
+        );
+        // 3.0 and up take more than the camera sends: only the size holds.
+        assert_eq!(
+            negotiated_limits("42c01e", "").map(|l| l.max_kbps),
+            Some(10000)
+        );
         // Level 5.0 (or one we don't know) with an explicit max-fps: held
         // to it all the same.
         let l50 = negotiated_limits("42e032", "packetization-mode=1;max-fps=1500").expect("15 fps");
