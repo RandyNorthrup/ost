@@ -8,6 +8,7 @@
 
 pub mod registrar;
 pub mod session;
+pub mod v4c;
 pub mod websocket;
 
 use anyhow::{Context, Result};
@@ -548,6 +549,31 @@ where
     Ok(reason)
 }
 
+/// The chat socket on the socket.io path: negotiate as the endpoint
+/// `epid` at `host`, the socket.io session, the socket, and its `1::`.
+async fn open_socketio(
+    http: &reqwest::Client,
+    skype_token: &str,
+    host: &str,
+    epid: &str,
+) -> Result<(session::SessionResponse, websocket::TrouterSocket)> {
+    let (session, epid) = session::negotiate_with(http, skype_token, host, epid).await?;
+    // The socket.io session id (authenticated via X-Skypetoken header).
+    let session_id = session::get_session_id(&session, skype_token, &epid).await?;
+    // The WebSocket (auth is via the session id in its URL).
+    let mut ws = websocket::TrouterSocket::connect(&session, &session_id, &epid).await?;
+    let frame = ws
+        .recv_live(READ_IDLE)
+        .await?
+        .context("Connection closed before handshake")?;
+    if !frame.text.starts_with("1::") {
+        tracing::warn!("Expected 1:: handshake, got: {}", frame.text);
+    } else {
+        tracing::info!("Received handshake frame");
+    }
+    Ok((session, ws))
+}
+
 /// Run one full Trouter session: negotiate, connect, event loop.
 ///
 /// Returns `DisconnectReason::Shutdown` on clean Ctrl+C, or
@@ -596,39 +622,50 @@ where
         ..opts
     };
 
-    // 1. Negotiate session (returns session info + epid)
+    // 1. Open the chat socket as the kept endpoint
+    //    (registrar::messaging_endpoint_id), so what Trouter stored while OST
+    //    was away is delivered now: on v4/c as Teams does (TASK-0823), else
+    //    (asked for, or v4/c failing, as Teams' client falls back) on the
+    //    socket.io path.
     let host = if personal {
         session::PERSONAL_HOST
     } else {
         session::WORK_HOST
     };
-    // (As the kept endpoint, so what Trouter stored while OST was away is
-    // delivered now; registrar::messaging_endpoint_id.)
-    let (session, epid) = session::negotiate_with(
-        &http,
-        skype_token_str,
-        host,
-        registrar::messaging_endpoint_id(),
-    )
-    .await?;
-
-    // 2. Get socket.io session ID (authenticated via X-Skypetoken header)
-    let session_id = session::get_session_id(&session, skype_token_str, &epid).await?;
-
-    // 3. Connect WebSocket (auth is via session ID in URL, no headers needed)
-    let mut ws = websocket::TrouterSocket::connect(&session, &session_id, &epid).await?;
-
-    // 4. Wait for handshake frame (1::)
-    let frame = ws
-        .recv_live(READ_IDLE)
-        .await?
-        .context("Connection closed before handshake")?;
-
-    if !frame.text.starts_with("1::") {
-        tracing::warn!("Expected 1:: handshake, got: {}", frame.text);
-    } else {
-        tracing::info!("Received handshake frame");
-    }
+    let epid = registrar::messaging_endpoint_id().to_string();
+    let wire = v4c::attempts().wire();
+    let opened = match wire {
+        v4c::Wire::V4c => match v4c::open(&http, skype_token_str, host, &epid).await {
+            Ok(o) => Some(o),
+            Err(v4c::OpenError::Check {
+                fall_back: true,
+                error,
+            }) => {
+                tracing::warn!("Trouter check failed again; connecting on socket.io: {error:#}");
+                None
+            }
+            Err(e) => return Err(e.into_inner()),
+        },
+        v4c::Wire::SocketIo => None,
+    };
+    let (mut ws, surl, registrar_url, connected_ttl) = match opened {
+        Some(o) => {
+            let mut ws = o.ws;
+            // (Read before trouter.connected: handled once registered.)
+            ws.requeue(o.early);
+            (
+                ws,
+                o.connected.surl,
+                o.connected.registrar_url,
+                Some(o.connected.ttl),
+            )
+        }
+        None => {
+            let (s, ws) = open_socketio(&http, skype_token_str, host, &epid).await?;
+            (ws, s.surl, s.registrar_url, None)
+        }
+    };
+    let v4c_wire = ws.wire() == v4c::Wire::V4c;
 
     // 5. Register with registrar. Nothing is pushed to an unregistered
     //    socket, so a failure ends the session and the caller reconnects
@@ -638,12 +675,15 @@ where
     } else {
         86400
     };
+    // (A v4/c socket's own ttl bounds its registrations, as in Teams.)
+    let registrar_ttl_secs =
+        connected_ttl.map_or(registrar_ttl_secs, |t| registrar_ttl_secs.min(t.max(60)));
     register_endpoint(
         &http,
         skype_token_str,
         personal,
-        session.registrar_url.as_deref(),
-        &session.surl,
+        registrar_url.as_deref(),
+        &surl,
         &epid,
         opts.better_together,
     )
@@ -653,13 +693,9 @@ where
     // session ends). A personal account's calls come to its calling socket
     // ([`calling_session`]), whose endpoint call signalling names instead.
     let _published = PublishedEndpoints::publish(
-        (!personal).then(|| (session.surl.clone(), epid.clone())),
-        opts.better_together.then(|| {
-            (
-                session.surl.clone(),
-                session.registrar_url.clone().unwrap_or_default(),
-            )
-        }),
+        (!personal).then(|| (surl.clone(), epid.clone())),
+        opts.better_together
+            .then(|| (surl.clone(), registrar_url.clone().unwrap_or_default())),
     );
     // Publish the endpoint to the presence service: users with no active
     // endpoint show as Offline and are never rung.
@@ -673,9 +709,9 @@ where
         .and_then(|c| c.self_mri());
     // (Beside the session: its retries never hold up the socket's own
     // start.)
-    crate::api::presence::pushes_started(&session.surl, &epid);
+    crate::api::presence::pushes_started(&surl, &epid);
     let _pushes = {
-        let (http, surl, epid) = (http.clone(), session.surl.clone(), epid.clone());
+        let (http, surl, epid) = (http.clone(), surl.clone(), epid.clone());
         PresencePushes(tokio::spawn(async move {
             crate::api::presence::subscribe_pushes(&http, &surl, &epid, me.as_deref()).await;
         }))
@@ -701,7 +737,15 @@ where
     // 6. Event loop: recv frames, send heartbeat, re-register before TTL,
     //    force reconnect after session max age.
     let connected_at = Instant::now();
-    let mut heartbeat = time::interval(Duration::from_secs(30));
+    // socket.io: our `2::` every 30 s. v4/c: Teams' ping every 40 s, which
+    // must be acknowledged in 5 s.
+    let mut heartbeat = time::interval(if v4c_wire {
+        v4c::PING_INTERVAL
+    } else {
+        Duration::from_secs(30)
+    });
+    let read_idle = if v4c_wire { v4c::READ_IDLE } else { READ_IDLE };
+    let mut ping_awaiting: Option<(u32, Instant)> = None;
     // Teams' presence heartbeat (reportmyactivity) is hourly.
     let mut presence_heartbeat = time::interval(Duration::from_secs(3600));
     presence_heartbeat.tick().await; // the first tick is immediate
@@ -739,7 +783,7 @@ where
     let mut losses_seen = std::collections::HashSet::<String>::new();
     let disconnect_reason = loop {
         tokio::select! {
-            frame = ws.recv_live(READ_IDLE) => {
+            frame = ws.recv_live(read_idle) => {
                 match frame {
                     Ok(Some(frame)) => {
                         // On the first message_loss after connect, re-register
@@ -747,12 +791,12 @@ where
                         // Teams clients do. (eisbaw/ost#88)
                         if !personal && !cdl_reregistered && frame.text.contains("trouter.message_loss") {
                             cdl_reregistered = true;
-                            if let Some(ref reg_url) = session.registrar_url {
+                            if let Some(ref reg_url) = registrar_url {
                                 let (h, tok, reg, surl, ep) = (
                                     http.clone(),
                                     skype_token_str.to_string(),
                                     reg_url.clone(),
-                                    session.surl.clone(),
+                                    surl.clone(),
                                     epid.clone(),
                                 );
                                 tokio::spawn(async move {
@@ -796,6 +840,27 @@ where
                             && is_ack_of(&frame.text, id)
                         {
                             awaiting_ack = None;
+                        }
+                        if let Some((id, _)) = ping_awaiting
+                            && is_ack_of(&frame.text, id)
+                        {
+                            ping_awaiting = None;
+                        }
+                        if v4c_wire {
+                            // The server's disconnect, and its ask to connect
+                            // again (elsewhere: the saved parameters go).
+                            if let Some(reason) = v4c::disconnect_reason(&frame.text) {
+                                v4c::attempts().disconnected(&reason);
+                                break DisconnectReason::Error(anyhow::anyhow!("Trouter closed the socket ({reason})"));
+                            }
+                            if let Some((name, arg)) = v4c::event(&frame.text)
+                                && name == "trouter.reconnect"
+                            {
+                                if arg.get("target").and_then(|t| t.as_str()) != Some("self") {
+                                    v4c::attempts().drop_saved();
+                                }
+                                break DisconnectReason::Error(anyhow::anyhow!("Trouter asked for a reconnect"));
+                            }
                         }
                         handle_frame(&frame, &http, skype_token_str, opts).await
                     }
@@ -854,17 +919,31 @@ where
                 break DisconnectReason::Error(anyhow::anyhow!("user.activity not acknowledged in 10 s"));
             }
             _ = heartbeat.tick() => {
-                if let Err(e) = ws.send_text("2::").await {
-                    break DisconnectReason::Error(e.context("Heartbeat send failed"));
+                if !v4c_wire {
+                    if let Err(e) = ws.send_text("2::").await {
+                        break DisconnectReason::Error(e.context("Heartbeat send failed"));
+                    }
+                } else if ping_awaiting.is_none() {
+                    msg_id += 1;
+                    if let Err(e) = ws.send_text(&v4c::ping_frame(msg_id)).await {
+                        break DisconnectReason::Error(e.context("Ping send failed"));
+                    }
+                    ping_awaiting = Some((msg_id, Instant::now()));
                 }
+            }
+            _ = async {
+                let (_, at) = ping_awaiting.expect("guarded");
+                time::sleep_until((at + v4c::PONG_TIMEOUT).into()).await
+            }, if ping_awaiting.is_some() => {
+                break DisconnectReason::Error(anyhow::anyhow!("ping not acknowledged in {} s", v4c::PONG_TIMEOUT.as_secs()));
             }
             _ = &mut re_register_deadline => {
                 tracing::info!("Re-registering with registrar (TTL refresh)");
                 let (h, tok, reg, surl, ep, btt) = (
                     http.clone(),
                     skype_token_str.to_string(),
-                    session.registrar_url.clone(),
-                    session.surl.clone(),
+                    registrar_url.clone(),
+                    surl.clone(),
                     epid.clone(),
                     opts.better_together,
                 );
@@ -1179,6 +1258,10 @@ pub(crate) struct DataFrame {
     pub(crate) body: Option<String>,
     /// `body` parsed, when it is JSON.
     pub(crate) json: Option<serde_json::Value>,
+    /// The headers a `v4/c` reply carries back, as Teams' Trouter client
+    /// writes them: `MS-CV` extended with `.0`, `trouter-request` and
+    /// `trouter-is-broadcast` echoed (TASK-0823).
+    pub(crate) reply_headers: Vec<(String, String)>,
 }
 
 impl DataFrame {
@@ -1207,17 +1290,18 @@ impl DataFrame {
                 _ => None,
             })
             .unwrap_or_default();
-        let gzip_header = obj
+        let headers = obj
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case("headers"))
-            .and_then(|(_, h)| h.as_object())
-            .is_some_and(|h| {
-                h.iter().any(|(k, v)| {
-                    k.eq_ignore_ascii_case("X-Microsoft-Skype-Content-Encoding")
-                        && v.as_str()
-                            .is_some_and(|s| s.to_ascii_lowercase().contains("gzip"))
-                })
-            });
+            .and_then(|(_, h)| h.as_object());
+        let reply_headers = headers.map(reply_headers).unwrap_or_default();
+        let gzip_header = headers.is_some_and(|h| {
+            h.iter().any(|(k, v)| {
+                k.eq_ignore_ascii_case("X-Microsoft-Skype-Content-Encoding")
+                    && v.as_str()
+                        .is_some_and(|s| s.to_ascii_lowercase().contains("gzip"))
+            })
+        });
         let (body, json) = match body_val {
             Some(Value::Object(o)) => {
                 let v = Value::Object(o);
@@ -1231,8 +1315,25 @@ impl DataFrame {
             url,
             body,
             json,
+            reply_headers,
         })
     }
+}
+
+/// A request's headers a `v4/c` reply carries back ([`DataFrame::reply_headers`]).
+fn reply_headers(h: &serde_json::Map<String, serde_json::Value>) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (k, v) in h {
+        let Some(v) = v.as_str() else { continue };
+        if k.eq_ignore_ascii_case("MS-CV") {
+            out.push(("MS-CV".to_string(), format!("{v}.0")));
+        } else if k.eq_ignore_ascii_case("trouter-request")
+            || k.eq_ignore_ascii_case("trouter-is-broadcast")
+        {
+            out.push((k.to_ascii_lowercase(), v.to_string()));
+        }
+    }
+    out
 }
 
 /// A data frame's string body as text and JSON: plain JSON as it is,
