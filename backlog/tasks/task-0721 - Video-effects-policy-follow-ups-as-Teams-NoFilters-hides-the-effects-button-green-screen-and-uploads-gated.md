@@ -3,11 +3,11 @@ id: TASK-0721
 title: >-
   Video effects policy follow-ups as Teams: NoFilters hides the effects button,
   green screen and uploads gated
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-12T01:51:00Z'
-updated_date: '2026-12-21T09:56:00Z'
+updated_date: '2026-12-21T12:43:00Z'
 labels:
   - parity
   - desktop
@@ -29,10 +29,10 @@ Follow-up to TASK-0641 (#410), from the meeting-extras agent's notes, verified a
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The Background effects buttons (pre-join, call bar, video flyout) and the quick pickers' backgrounds part follow Teams' NoFilters rule (shown with organization images)
-- [ ] #2 Green screen settings show only when Teams shows them (policy neither NoFilters nor BlurOnly)
-- [ ] #3 Add new needs ECS enableVideoBackgroundUserUpload as Teams; animated backgrounds follow the policy
-- [ ] #4 Unit tests for the rules; checked against Teams desktop
+- [x] #1 The Background effects buttons (pre-join, call bar, video flyout) and the quick pickers' backgrounds part follow Teams' NoFilters rule (shown with organization images)
+- [x] #2 Green screen settings show only when Teams shows them (policy neither NoFilters nor BlurOnly)
+- [x] #3 Add new needs ECS enableVideoBackgroundUserUpload as Teams; animated backgrounds follow the policy
+- [x] #4 Unit tests for the rules; checked against Teams desktop
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -65,4 +65,38 @@ Follow-up to TASK-0641 (#410), from the meeting-extras agent's notes, verified a
     - Green Screen: in neither Teams' Settings ▸ Devices nor its pane's Settings tab; hidden in OST.
     - Cleanup: chat hidden, OST stopped, CDP off, Teams Light and signed in, testpc2 restored and muted.
   - Differences outside this task, each filed as its own backlog task: the banner's dismiss button and border; the pane's empty Frames thumbnails.
+
+- 2026-12-21, BlurOnly (test-infra switched the test policy to BlurOnly at 09:56:13 UTC):
+  - s53 (10:50, OST only): BlurOnly reached OST at the first read; ECS' key was still empty.
+  - s56 (12:30-13:05, side by side, the same set-up as s52):
+    - Teams desktop first served its cached policies: its IndexedDB policies store still read AllFilters (refresh every 2-4 h), while OST read BlurOnly fresh from the service. So Teams' first pane showed AllFilters' tiles (Add new, Microsoft's backgrounds) and Decorate.
+    - That store was cleared (Teams fetches it again), and Teams restarted with CDP. It then read BlurOnly, and the comparison was redone with Teams rejoined as an added device.
+  - With BlurOnly in both apps, OST and Teams matched:
+    - pre-join picker and Camera ▾: None, Standard blur and the organization's 2 images, with no Decorate and no Add new;
+    - the pane: "Video effects and settings", the "Some settings are managed by your organization." banner, None, Standard blur and the 2 images, with no Add new, no Microsoft backgrounds and no Green screen settings;
+    - Green Screen: in neither Teams' Settings ▸ Devices nor its pane's Settings tab, and hidden in OST;
+    - the call's button: "Video effects and settings".
+  - Under Teams' stale AllFilters, test2 had a Decorate tile (style-my-room-entry-button). That bears on the Decorate task (noted there).
+- What was checked only by unit tests, not live: the "Video settings" name for a call without any effects, and Add new's ECS enableVideoBackgroundUserUpload gate. With Custom Filters on (this tenant) Teams keeps "Video effects and settings", and ECS can't be changed for the test accounts.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OST's video effects follow the organization's video filters policy where Teams 26334.1703.5459.7547 does. The policy now comes from where Teams reads it.
+
+- The policy: Teams' customVideoBackgroundsFilterByPolicy is the policy-backed setting meetingPolicy.videoFiltersMode, not ECS. OST read only ECS, so a real NoFilters or BlurOnly policy never reached it. Now the settings load passes the meeting policy's videoFiltersMode to the effects (video_effects::set_filters_policy), and ECS' key is used only where the policy has none.
+- The quick pickers' Backgrounds part (pre-join, Camera ▾) is left out under NoFilters unless the organization has images.
+- Green Screen (Settings ▸ Devices, the pane's link) shows only under a policy that is neither NoFilters nor BlurOnly. The backend also stops applying a Green Screen turned on earlier while it's hidden.
+- Add new needs ECS enableVideoBackgroundUserUpload as well as AllFilters. Animated backgrounds are Microsoft's, so they follow the tiles.
+- A call without any effects names the button and pane "Video settings", with no Video effects tab.
+
+Checked live with a test-only meeting policy on ost-test2 (test-infra; Global untouched; reverted after):
+- NoFilters and BlurOnly each reached OST at the first read.
+- In each, OST matched Teams desktop side by side: pre-join picker, Camera ▾, the pane and its banner, Green Screen, and the call's button.
+- Teams had served a stale cached AllFilters until its policies cache was refreshed, while OST read the service fresh.
+
+Unit tests only, not live: the "Video settings" name (needs no effects app; this tenant has Custom Filters) and the ECS upload gate (ECS can't be changed for test accounts).
+
+Tests: video_backgrounds.test.mjs (5 new cases, red-drilled), the green screen rule in video_effects (Rust), meeting_gates_of's videoFiltersMode.
+<!-- SECTION:FINAL_SUMMARY:END -->
