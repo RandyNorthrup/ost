@@ -52,93 +52,11 @@ Rectangle {
     /// permissions or Recognition, and its own Privacy options.
     readonly property bool personal: backend.personalAccount
     /// Settings ▸ Notifications and activity ▸ Meetings' meeting-chat
-    /// controls (TASK-0931): {layout: "none" | "one" | "two" |
-    /// "checkboxes", declined, followFallback, values: your eight
-    /// meeting-chat settings as Teams reads them}, for your RSVP flags
-    /// (settingsBackend.meetingChatCardJson), read again as your settings
-    /// change; mcFlagsForTest overrides flags (the harness).
-    property var mcFlagsForTest: null
-    /// (The harness: values shown over yours, and saves handed to it
-    /// instead of Teams.)
-    property var mcValuesForTest: null
-    property bool mcSavesToTest: false
-    signal meetingChatSaveForTest(var chatSettings)
-    readonly property var mcCard: {
-        void settingsBackend.settingsJson
-        void settingsBackend.rsvpFlagsJson
-        let c = null
-        try { c = JSON.parse(settingsBackend.meetingChatCardJson(root.mcFlagsForTest ? JSON.stringify(root.mcFlagsForTest) : "")) }
-        catch (e) { c = ({ layout: "two", values: {} }) }
-        if (root.mcValuesForTest) c.values = Object.assign({}, c.values, root.mcValuesForTest)
-        return c
-    }
-    /// The card's layout apart from its values, so its rows stay as they
-    /// are while your values change (a toggled checkbox keeps its focus:
-    /// Codex on #839).
-    readonly property string mcLayout: root.mcCard.layout || "two"
-    readonly property bool mcDeclined: root.mcCard.declined === true
-    readonly property bool mcFollowFallback: root.mcCard.followFallback === true
-    /// Save a meeting-chat change as Teams does: all eight of your
-    /// meeting-chat settings as Teams holds them, with the change
-    /// (TASK-0924's live check saw a dropdown's save write all eight).
-    function saveMeetingChat(change) {
-        const cs = Object.assign({}, root.mcCard.values || {}, change)
-        if (root.mcSavesToTest) { root.meetingChatSaveForTest(cs); return }
-        root.setProp("userPersonalSettings", "", { chatSettings: cs })
-    }
-    /// Teams' Follow fallback (settings-app's rM): while the card shows
-    /// Tentative and Follow as one checkbox (only under the fallback flag),
-    /// a Follow that differs from Tentative is saved as Tentative's, once
-    /// for each pair of values, and logged.
-    property string mcFallbackSynced: ""
-    function mcSyncFollow() {
-        const v = root.mcCard.values || {}
-        if (root.page !== "notifications" || root.mcCard.layout !== "checkboxes" || root.mcCard.followFallback !== true) return
-        const t = v.meetingChatNotificationRSVPv2Tentative, f = v.meetingChatNotificationRSVPv2Follow
-        if (typeof t !== "boolean" || t === f) { root.mcFallbackSynced = ""; return }
-        const pair = t + ":" + f
-        if (root.mcFallbackSynced === pair) return
-        root.mcFallbackSynced = pair
-        console.info("Settings: meeting chat notifications for Follow saved as Tentative's (" + t + "), as Teams' Follow fallback does")
-        root.saveMeetingChat({ meetingChatNotificationRSVPv2Follow: t })
-    }
-    onMcCardChanged: mcSyncFollow()
-    /// The harness's view of the meeting-chat controls (TASK-0931).
-    function meetingChatCardForTest() { return root.mcCard }
-    /// The controls the card shows (its rows' model, and as many rows as
-    /// that): [{kind: "dropdown", label, value} | {kind: "checkbox", label,
-    /// checked}].
-    function meetingChatControlsForTest() {
-        const v = root.mcCard.values || {}
-        const drops = mcDrops.model || []
-        const out = []
-        if (mcDrops.count !== drops.length) out.push({ kind: "error", label: "dropdown rows " + mcDrops.count + " of " + drops.length })
-        for (const d of drops) out.push({ kind: "dropdown", label: d.label, value: v[d.key] || "" })
-        if (mcChecks.visible) {
-            if (mcCheckRep.count !== mcChecks.rows.length) out.push({ kind: "error", label: "checkbox rows " + mcCheckRep.count + " of " + mcChecks.rows.length })
-            for (const c of mcChecks.rows) out.push({ kind: "checkbox", label: c.label, checked: root.mcChecked(c.keys) })
-        }
-        return out
-    }
-    /// A dropdown's pick and a checkbox's toggle, as their rows do.
-    readonly property var mcDropValues: ["MeetingsManuallyUnmuted", "MeetingsUserIsInvitedTo", "MeetingsUserParticipatesIn"]
-    function mcPick(key, i) {
-        const change = {}
-        change[key] = root.mcDropValues[i]
-        root.saveMeetingChat(change)
-    }
-    function mcToggle(keys, on) {
-        const change = {}
-        for (const k of keys) change[k] = on
-        root.saveMeetingChat(change)
-    }
-    function mcChecked(keys) { return keys.every(k => (root.mcCard.values || {})[k] === true) }
-    function meetingChatRowForTest(i) { return mcCheckRep.itemAt(i) }
-    function meetingChatPickForTest(i, j) { root.mcPick(mcDrops.model[i].key, j) }
-    function meetingChatToggleForTest(i, on) { root.mcToggle(mcChecks.rows[i].keys, on) }
+    /// controls (MeetingChatCard, TASK-0931), for the harness; and scrolled
+    /// into view.
+    function meetingChatCardItemForTest() { return mcCardItem }
     function meetingChatScrollForTest() {
-        const it = mcDrops.count > 0 ? mcDrops.itemAt(0) : mcChecks
-        root.scrollToForTest(it.mapToItem(content.contentItem, 0, 0).y - 160)
+        root.scrollToForTest(mcCardItem.firstRowForTest().mapToItem(content.contentItem, 0, 0).y - 160)
     }
     /// Its pages' data (api::personal_settings via Backend.loadSettings).
     readonly property var pers: synced.personal || ({})
@@ -288,7 +206,6 @@ Rectangle {
     function appPermsForTest() { return { n: (appPerms.data_.apps || []).length, names: (appPerms.data_.apps || []).map(a => a.name), loading: !!appPerms.data_.loading } }
     function openAppPermForTest(name) { const a = (appPerms.data_.apps || []).find(x => x.name === name); appPerms.open = a ? a.id : "" }
     onPageChanged: {
-        mcSyncFollow()
         subPage = ""
         if (page === "accounts") otherAccounts = JSON.parse(backend.otherAccountsJson())
         if (page === "apppermissions") appHostBackend.loadPermissionApps(JSON.stringify((chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).map(t => t.thread_id).filter(t => !!t)))
@@ -2153,80 +2070,16 @@ Rectangle {
                 SettingsParts.SwitchRow { rowHeight: 61; label: qsTr("Meeting start notifications"); on: notif.ts("MeetingWentLiveNotification", true) !== false
                     onToggled: v => notif.setMany(v ? { toastSettings: { MeetingWentLiveNotification: true }, activityGenerationSettings: { MeetingWentLiveNotification: true }, emailSettings: { MeetingWentLiveNotification: true } } : { toastSettings: { MeetingWentLiveNotification: false } }) }
                 SettingsParts.SwitchRow { rowHeight: 59.3; label: qsTr("Show meeting join bar"); on: notif.ts("liveMeetingStatusBanner", true) !== false; onToggled: v => notif.setTs("liveMeetingStatusBanner", v) }
-                // Teams' meeting chat notifications (chatSettings; TASK-0931):
-                // as Teams 26334's Settings shows them for your RSVP flags
-                // (root.mcCard, api::meeting_chat_card): the two RSVP
-                // dropdowns (accepted, tentative or no response), the one
-                // (meetingChatNotification: Teams free, and an org without
-                // RSVP dropdowns), or the RSVP v2 checkboxes below. Each
-                // shows your value as Teams reads it (its merge) and a change
-                // saves all eight as Teams does.
-                Repeater {
-                    id: mcDrops
-                    model: root.mcLayout === "two"
-                        ? [{ key: "meetingChatNotificationForAcceptedMeetings", label: qsTr("Meeting chat notifications for meetings I've accepted") },
-                            { key: "meetingChatNotificationForTentativeMeetings", label: qsTr("Meeting chat notifications for meetings marked as tentative or no response") }]
-                        : root.mcLayout === "one"
-                        ? [{ key: "meetingChatNotification", label: qsTr("Meeting chat notifications", "settings:k8jcga9gc") }]
-                        : []
-                    Item {
-                        id: mcRow
-                        required property var modelData
-                        readonly property var values: root.mcDropValues
-                        // Teams: the label 5 under the dropdown's top; rows 68.7
-                        // apart, the two-line one 80.3 (its value wraps in
-                        // the 249.3 dropdown). Stacked: the label on the
-                        // dropdown's line, the dropdown (one line) 6 under it
-                        // and 10 in from the card's edge.
-                        readonly property bool stacked: root.notifStacked
-                        readonly property bool twoLine: !stacked && modelData.key.indexOf("Tentative") > 0
-                        readonly property real stackedWidth: SettingsRows.bodyRowDropWidth(parent.width + 86, 57, 0)
-                        readonly property real labelBlock: mcLabel.height + SettingsRows.DROP_GAP
-                        width: parent.width; height: stacked ? 68.7 + labelBlock : twoLine ? 80.3 : 68.7
-                        Text { id: mcLabel; y: mcRow.stacked ? 0 : 5; width: mcRow.stacked ? mcRow.stackedWidth : parent.width - 249.3 - 40; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: mcRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                        OutlineDropdown {
-                            x: mcRow.stacked ? 0 : parent.width - 28 - width; y: mcRow.stacked ? mcRow.labelBlock : 0
-                            width: mcRow.stacked ? mcRow.stackedWidth : 249.3; height: mcRow.twoLine ? 50 : 30
-                            options: [{ label: qsTr("Mute") }, { label: qsTr("Unmute") }, { label: qsTr("Mute until I join or send a message") }]
-                            current: Math.max(0, mcRow.values.indexOf((root.mcCard.values || {})[mcRow.modelData.key]))
-                            accessibleName: mcRow.modelData.label
-                            onPicked: i => root.mcPick(mcRow.modelData.key, i)
-                        }
-                    }
-                }
-                // Teams 26334's RSVP v2 card (settings-app's rM): a title, a
-                // line under it, and a checkbox per RSVP in Teams' order
-                // (Accepted, Tentative, Follow, No response; Declined with
-                // its flag), each on when that RSVP's meeting chats notify.
-                // With the Follow fallback, Tentative and Follow are one
-                // checkbox ("Tentative/Follow", on when both are; a change
-                // sets both).
-                Column {
-                    id: mcChecks
-                    visible: root.mcLayout === "checkboxes"
+                // Teams' meeting chat notifications, as Teams 26334's Settings
+                // shows them for your RSVP flags (TASK-0931).
+                MeetingChatCard {
+                    id: mcCardItem
                     width: parent.width
-                    readonly property var rows: {
-                        const fb = root.mcFollowFallback
-                        const r = [{ keys: ["meetingChatNotificationRSVPv2Accepted"], label: qsTr("Accepted", "settings:k81f01e54") },
-                                   { keys: fb ? ["meetingChatNotificationRSVPv2Tentative", "meetingChatNotificationRSVPv2Follow"] : ["meetingChatNotificationRSVPv2Tentative"],
-                                     label: fb ? qsTr("Tentative/Follow", "settings:k5jfzb7pz") : qsTr("Tentative", "settings:kdqmx7jxd") }]
-                        if (!fb) r.push({ keys: ["meetingChatNotificationRSVPv2Follow"], label: qsTr("Follow", "settings:kddn5h82i") })
-                        r.push({ keys: ["meetingChatNotificationRSVPv2NoResponse"], label: qsTr("No response", "settings:k94fe2pom") })
-                        if (root.mcDeclined) r.push({ keys: ["meetingChatNotificationRSVPv2Declined"], label: qsTr("Declined", "settings:k2qlegwvj") })
-                        return r
-                    }
-                    Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: qsTr("Show meeting chat notifications for", "settings:k9apygxw8"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                    Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: qsTr("Choose which meetings you want notifications for. All other meetings stay muted. Joining a meeting or sending a message will automatically unmute it.", "settings:kdumma0zk"); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary; bottomPadding: 8 }
-                    Repeater {
-                        id: mcCheckRep
-                        model: mcChecks.rows
-                        SettingsParts.CheckRow {
-                            required property var modelData
-                            label: modelData.label
-                            checked: root.mcChecked(modelData.keys)
-                            onToggled: on => root.mcToggle(modelData.keys, on)
-                        }
-                    }
+                    th: root.th
+                    settings: settingsBackend
+                    stacked: root.notifStacked
+                    pageShown: root.page === "notifications" && !root.subPage
+                    onSave: cs => root.setProp("userPersonalSettings", "", { chatSettings: cs })
                 }
                 SettingsParts.SwitchRow { label: qsTr("Meet now start notifications"); on: notif.ts("HuddleStartedNotification", false) === true; onToggled: v => notif.setTs("HuddleStartedNotification", v) }
             }
