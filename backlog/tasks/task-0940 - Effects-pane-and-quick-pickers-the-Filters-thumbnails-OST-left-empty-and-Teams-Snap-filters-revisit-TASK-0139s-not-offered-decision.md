@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-21T09:54:00Z'
-updated_date: '2026-12-21T09:55:00Z'
+updated_date: '2026-12-21T12:40:00Z'
 labels:
   - calls
   - video-effects
@@ -31,3 +31,9 @@ The Snapchat and Maybelline filters are third-party content that Teams loads und
 - [ ] #2 Document, read-only, exactly how Teams 26334 gets the Snap and Maybelline filters: the endpoint, the SDK, and any terms it shows. Record it as a finding in the task and the spec
 - [ ] #3 Add no Snap or Maybelline loading code without Randy's written OK, recorded in this task
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-21 12:39 UTC (TASK-0721's BlurOnly side by side, Teams 26334.1703.5459.7547, ost-test2, testpc2): Teams' own pane showed the Filters accordion with None and the chips Frames, Styles, Snapchat and Maybelline, and an empty Frames grid. That is what OST showed at 09:51, when Teams' grid was full. Teams had just restarted, rejoined as an added device, and had its camera off ("Waiting for others to join..."). So the empty grid may be a loading or camera-off state in both apps, not an OST bug. Re-check AC #1's premise before building: compare both apps' Frames grid with the camera on, after the filters app has loaded, at the same moment.
+<!-- SECTION:NOTES:END -->
