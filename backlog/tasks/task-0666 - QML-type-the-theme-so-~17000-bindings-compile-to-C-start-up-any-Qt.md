@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-10T14:45:00Z'
-updated_date: '2026-12-21T00:01:00Z'
+updated_date: '2026-12-21T02:25:00Z'
 labels:
   - performance
   - qml
@@ -99,6 +99,10 @@ Scheduling: the change touches nearly every QML file (327 read theme). Run it as
   - Start-up to interactive: 1964 -> 1881 ms (-82 ms, 8/8).
   - qml_ready: 982 -> 912 ms (-67 ms, 8/8).
   - These are GitHub-built binaries, so not comparable in absolute terms with step 1's box-built figures.
-  - A benchmark run makes no harness timers (Main.qml perfOnlyRun), so the gain isn't from HarnessTimers. Likely cause, not verified: Main's window theme declared `forced`/`mode` on the instance, which makes it a type derived from Theme, and the typed reads (`root.th.x`) may take a slower path on such an object. With batch 1 it is a plain Theme.
+  - A benchmark run makes no harness timers (Main.qml perfOnlyRun), so the gain isn't from HarnessTimers.
+- Cause check, 2026-12-21 02:15-02:24 UTC, same method: main f520efb52 (GitHub run 50698222909, build id a30f27ca20a0) against main + only the Theme.qml/Main.qml forced/mode change (run 50698223964, eeb43d354ca4).
+  - Chat list 1961 -> 1976 ms (+13, lower in 1/8). Interactive 1976 -> 1991 ms (+13, 1/8). qml_ready 985 -> 991 ms (+6, 3/8).
+  - So the instance-declared properties are not the cause: making the window theme a plain Theme gains nothing.
+  - Batch 1's -81 ms is measured but unexplained. Next, if the coordinator wants it: an A/A pair of the same commit for GitHub build-to-build variance, then a bisect of batch 1.
 - Left: batches 2-4 (82 listed files), then AC #2-#5.
 <!-- SECTION:NOTES:END -->
