@@ -636,8 +636,12 @@ mod qml_list_tests {
             ".#Main.qml",
             "HarnessMode_x.qml",
         ];
-        let listed = ["qml/Main.qml", "qml/chat_nav.js", "qml/HarnessMode_x.qml"];
-        let found = unlisted(names, |rel| listed.iter().any(|l| *l == rel));
+        let found = unlisted(names, |rel| {
+            matches!(
+                rel,
+                "qml/Main.qml" | "qml/chat_nav.js" | "qml/HarnessMode_x.qml"
+            )
+        });
         assert_eq!(found, ["qml/SearchCarousel.qml", "qml/helper.js"]);
         assert!(unlisted(["Main.qml", "chat_nav.js"], |_| true).is_empty());
     }
