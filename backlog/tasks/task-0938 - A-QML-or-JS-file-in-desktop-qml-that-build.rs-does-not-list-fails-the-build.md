@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-21T08:10:00Z'
-updated_date: '2026-12-21T08:13:00Z'
+updated_date: '2026-12-21T08:43:00Z'
 labels:
   - ci
   - desktop
@@ -21,8 +21,8 @@ desktop/build.rs builds in only the .qml and .js files its lists name. For one i
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A .qml or .js file in desktop/qml that none of build.rs's lists has (the main list, the harness list, the singletons, the harness modes) stops the build with an error naming the file and the list to add it to
-- [ ] #2 Unit tests cover the check (what counts as unlisted, and the message), and a red drill shows a build with an unlisted file fails
+- [x] #1 A .qml or .js file in desktop/qml that none of build.rs's lists has (the main list, the harness list, the singletons, the harness modes) stops the build with an error naming the file and the list to add it to
+- [x] #2 Unit tests cover the check (what counts as unlisted, and the message), and a red drill shows a build with an unlisted file fails
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -33,3 +33,15 @@ desktop/build.rs builds in only the .qml and .js files its lists name. For one i
 3. Unit tests in main.rs (qml_list_tests).
 4. ghbuild: harness-tests filtered to qml_list (the build plus the tests), and a red drill: clippy on a snapshot with an unlisted qml/RedDrillUnlisted.qml, which must fail with the error.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Box test, ghbuild harness-tests filtered to qml_list (run 50757991642, 2026-12-21 08:3x UTC): the test-harness build with the check passes, and both qml_list tests pass (2 run).
+- Red drill, ghbuild clippy on this branch plus an unlisted desktop/qml/RedDrillUnlisted.qml (run 50761493353): the build stops at the build script ("failed to run custom build command for ost-desktop", exit status 1) with:
+  error: desktop/qml has files that desktop/build.rs doesn't list, so they wouldn't be built in (a Loader or a type that names one would find nothing at run time):
+    desktop/qml/RedDrillUnlisted.qml: add "qml/RedDrillUnlisted.qml" to `qml` in desktop/build.rs (to `harness_qml` if only test-harness builds use it)
+  Before this change the same file was a cargo warning and the build went on.
+- main at 4f28ab243 has no unlisted file (863 .qml/.js files), so nothing on main breaks.
+- coverage.yml leaves qml_list.rs out as test code, as it does qml_cache_key.rs (lint.sh cov).
+<!-- SECTION:NOTES:END -->
