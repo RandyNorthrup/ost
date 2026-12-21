@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! An answered call's requests to the conversation and call controller
 //! (outgoing.rs), driven through the local HTTPS test server
 //! (src/test_support.rs): what each action sends where, with which
@@ -60,6 +63,9 @@ fn call() -> OutgoingCall {
         call_tag: "1234".into(),
         tags: MediaTags::default(),
         joined_roster: Vec::new(),
+        joined_compliance: Vec::new(),
+        reduced_bots: Vec::new(),
+        departed_bots: Vec::new(),
         skype_token: "test-skype".into(),
         end_url: Some(leg("end")),
         call_leg: Some(leg("callLeg")),
@@ -2286,6 +2292,7 @@ async fn the_call_tells_who_and_where_it_is() {
     assert!(!c.shows_ai_indicator());
     assert!(!c.is_group_call());
     assert!(c.joined_roster().is_empty());
+    assert!(c.joined_compliance().is_empty());
     assert!(c.joined_details().is_none());
     assert!(c.meeting_info().is_none());
     assert!(c.dial_in().is_none());
@@ -2336,6 +2343,7 @@ fn late_answer(tag: &str, links: Value) -> event_hub::Event {
             "body": { "callAcceptance": { "mediaContent": { "blob": "v=0" }, "links": links } },
         })
         .to_string(),
+        session: crate::auth::session(),
     }
 }
 
@@ -2365,6 +2373,7 @@ async fn a_late_answer_to_a_failed_join_is_hung_up() {
     tx.send(event_hub::Event {
         kind: EventKind::Chat,
         json: "{}".into(),
+        session: crate::auth::session(),
     })
     .unwrap();
     tx.send(late_answer("t1", json!({ "callLeg": leg("lateLeg") })))
@@ -2503,16 +2512,28 @@ fn with_conversation_service(server: &MockServer) {
     server.sign_in_with(c);
 }
 
+/// A Leave that never comes (its sender kept: a dropped one is a Leave).
 fn never() -> tokio::sync::oneshot::Receiver<()> {
-    tokio::sync::oneshot::channel().1
+    let (leave, cancel) = tokio::sync::oneshot::channel();
+    std::mem::forget(leave);
+    cancel
 }
 
+/// How long calls on this thread wait for the push channel here (not
+/// `ENDPOINT_WAIT`'s 30 s).
+const SHORT_WAIT: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Every call waits for the push channel when it hasn't connected, and
+/// fails only once the wait is over (not at once, TASK-0803), with nothing
+/// sent to the conversation service.
 #[tokio::test]
-async fn calls_need_the_push_channel_before_anything_is_sent() {
+async fn without_the_push_channel_calls_wait_then_fail_with_nothing_sent() {
     let server = MockServer::start();
     with_conversation_service(&server);
+    crate::trouter::test_endpoint::set_wait(Some(SHORT_WAIT));
     let link = MeetingLink::parse_short("https://teams.microsoft.com/meet/123456?p=abc").unwrap();
-    let push = "Push channel is not connected";
+    let push = "Push channel didn't connect in time";
+    let started = std::time::Instant::now();
     let errors = [
         err_text(place_call("19:a_b@unq.gbl.spaces", "8:orgid:b", true, never()).await),
         err_text(place_call_tagged("19:a_b@unq.gbl.spaces", "8:orgid:b", "tag", never()).await),
@@ -2540,7 +2561,50 @@ async fn calls_need_the_push_channel_before_anything_is_sent() {
     for e in &errors {
         assert!(e.contains(push), "{e}");
     }
+    // Each waited its time out first.
+    let calls = u32::try_from(errors.len()).unwrap();
+    assert!(started.elapsed() >= SHORT_WAIT * calls);
     // Nothing was sent to the conversation service.
+    assert!(server.requests_to("https://api.flightproxy").is_empty());
+    crate::trouter::test_endpoint::set_wait(None);
+}
+
+/// A call placed before the push channel has connected (OST just started)
+/// waits for it and goes on with its endpoint once it's there (TASK-0803).
+#[tokio::test]
+async fn a_call_placed_before_the_push_channel_connects_goes_on_once_it_does() {
+    let connects = tokio::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        crate::trouter::test_endpoint::set(Some((SURL.into(), EP.into())));
+    });
+    let started = std::time::Instant::now();
+    let endpoint = push_channel(&mut never()).await.unwrap();
+    assert_eq!(endpoint, (SURL.to_string(), EP.to_string()));
+    assert!(started.elapsed() >= std::time::Duration::from_millis(100));
+    connects.await.unwrap();
+    // Connected already: at once, even as Leave comes.
+    let (leave, mut cancel) = tokio::sync::oneshot::channel();
+    leave.send(()).unwrap();
+    assert_eq!(push_channel(&mut cancel).await.unwrap().1, EP);
+    crate::trouter::test_endpoint::set(None);
+}
+
+/// Leave while the call waits for the push channel withdraws it then, as
+/// a cancelled call (no error shown), with nothing sent.
+#[tokio::test]
+async fn leaving_a_call_waiting_for_the_push_channel_stops_it() {
+    let server = MockServer::start();
+    with_conversation_service(&server);
+    let (leave, cancel) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let _ = leave.send(());
+    });
+    let started = std::time::Instant::now();
+    let e = err_text(place_call("19:a_b@unq.gbl.spaces", "8:orgid:b", false, cancel).await);
+    assert_eq!(e, "Call cancelled");
+    assert!(started.elapsed() >= std::time::Duration::from_millis(100));
+    assert!(started.elapsed() < crate::trouter::ENDPOINT_WAIT);
     assert!(server.requests_to("https://api.flightproxy").is_empty());
 }
 
@@ -2554,8 +2618,10 @@ async fn the_test_call_makes_sure_the_echo_chat_exists_first() {
         200,
         json!({}),
     );
+    crate::trouter::test_endpoint::set_wait(Some(SHORT_WAIT));
     let e = err_text(start_test_call(never()).await);
-    assert!(e.contains("Push channel is not connected"), "{e}");
+    crate::trouter::test_endpoint::set_wait(None);
+    assert!(e.contains("Push channel didn't connect in time"), "{e}");
     // (Looked up alongside the call's own preparation, TASK-0497.)
     for _ in 0..200 {
         if !server
@@ -2787,4 +2853,102 @@ fn an_ongoing_call_is_joined_only_at_a_teams_address() {
     let plain = live(CONV, None);
     assert_eq!(ongoing_join(&plain), Some((CONV, None)));
     assert_eq!(ongoing_join(&live(NOT_TEAMS, Some(data))), None);
+}
+
+/// A compliance recorder that starts before a preheated call is joined is
+/// kept with the call (note_compliance), so the joined call shows it
+/// (TASK-0642, Codex).
+#[tokio::test]
+async fn a_preheated_call_keeps_recorder_updates_for_its_join() {
+    let _server = server();
+    let mut c = call();
+    assert!(c.joined_compliance().is_empty());
+    let bot = "28:11111111-2222-3333-4444-555555555555";
+    let ev = json!({ "callAgentPath": "conversation/rosterUpdate/", "body": { "participants": {
+        bot: { "state": "active", "endpoints": { "e1": { "endpointMetadata": { "__platform": { "recording": { "compliance": {
+            "state": "Active", "targets": { "8:orgid:ann": {} } } } } } } } }
+    } } });
+    c.note_compliance(&ev);
+    let kept = c.joined_compliance();
+    assert_eq!(kept.len(), 1);
+    assert!(kept[0].active());
+    // And an event with no recorder changes nothing.
+    c.note_compliance(&json!({ "body": { "participants": {} } }));
+    assert_eq!(c.joined_compliance().len(), 1);
+}
+
+/// A recorder named only in reduced form while the call is preheated is
+/// kept with the call, to be asked about once it is joined (Codex).
+#[test]
+fn a_reduced_recorder_seen_while_preheated_is_kept() {
+    let mut c = call();
+    let ev = serde_json::json!({ "body": { "participants": {
+        "28:rec": { "details": { "displayName": "Recorder" }, "state": "active" } } } });
+    c.note_compliance(&ev);
+    c.note_compliance(&ev);
+    assert_eq!(c.reduced_bots(), ["28:rec"]);
+    assert!(c.joined_compliance().is_empty());
+}
+
+/// A recorder that leaves and comes back in reduced form while the call is
+/// preheated (or waits in the lobby on the way back from a breakout room)
+/// loses its departure state, so the participant list's answer once the
+/// call is ours counts (Codex).
+#[test]
+fn a_recorder_back_while_preheated_loses_its_departure() {
+    use super::super::compliance::{ComplianceRecording, combined, filled};
+    let mut c = call();
+    let full = serde_json::json!({ "body": { "participants": { "28:rec": { "state": "active", "version": 3,
+        "endpoints": { "e1": { "endpointMetadata": { "__platform": { "recording": { "compliance": {
+            "state": "Active", "targets": { "x": "8:orgid:ann" } } } } } } } } } } });
+    c.note_compliance(&full);
+    c.note_compliance(&serde_json::json!({ "body": { "participants": {
+        "28:rec": { "state": "inactive", "version": 4 } } } }));
+    assert_eq!(c.joined_compliance()[0].state, "Inactive");
+    // Back, reduced: the departure goes, and the answer is taken.
+    c.note_compliance(&serde_json::json!({ "body": { "participants": {
+        "28:rec": { "details": { "displayName": "" }, "state": "active" } } } }));
+    assert!(c.joined_compliance().is_empty());
+    assert_eq!(c.reduced_bots(), ["28:rec"]);
+    let answer = ComplianceRecording {
+        bot: "28:rec".into(),
+        state: "Active".into(),
+        targets: vec!["8:orgid:ann".into()],
+        version: 0,
+    };
+    assert!(
+        combined(&filled(&c.joined_compliance(), &[answer]))
+            .unwrap()
+            .active()
+    );
+    // A recorder named reduced that never left keeps its state.
+    let mut d = call();
+    d.note_compliance(&full);
+    d.note_compliance(&serde_json::json!({ "body": { "participants": {
+        "28:rec": { "details": { "displayName": "" }, "state": "active" } } } }));
+    assert!(d.joined_compliance()[0].active());
+}
+
+/// A meeting held for a breakout room takes its capability updates (Allow
+/// reactions turned off there) and comes back with them (TASK-0897).
+#[test]
+fn a_held_meeting_takes_its_capability_updates_and_comes_back_with_them() {
+    let mut c = call();
+    let update = |allowed: bool| {
+        serde_json::json!({ "callAgentPath": "conversation/conversationUpdate/",
+            "body": { "conversationUpdate": { "meetingDetails": { "meetingCapability": {
+                "allowTeamsMeetingReactions": allowed, "attendeeRestrictions": 4 } } } } })
+    };
+    assert!(c.apply_capability(&update(true)));
+    c.set_held(true);
+    assert!(c.apply_capability(&update(false)));
+    c.set_held(false);
+    assert!(!c.is_held());
+    assert_eq!(c.capability().reactions, Some(false));
+    assert_eq!(c.capability().attendee_restrictions, 4);
+    // An update that leaves Allow reactions out keeps it.
+    c.apply_capability(&serde_json::json!({ "body": { "conversationUpdate": {
+        "meetingDetails": { "meetingCapability": { "lockMeeting": true } } } } }));
+    assert!(c.capability().locked);
+    assert_eq!(c.capability().reactions, Some(false));
 }

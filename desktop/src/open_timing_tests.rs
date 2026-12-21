@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! open_timing: the open's clock and number, and the `ost_perf` lines it
 //! logs (only when they're wanted).
 

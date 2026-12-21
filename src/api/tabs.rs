@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A channel's tabs as Teams desktop has them (docs/spec/channel-tabs.md):
 //! the middle tier's pinned tabs (as Teams reads them, which includes the
 //! channel Page), each tab's kind, its menu (order, visibility and
@@ -1414,6 +1417,7 @@ pub async fn start_conversation(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1908,3 +1912,7 @@ mod tests {
 #[cfg(test)]
 #[path = "tabs_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "tabs_description_tests.rs"]
+mod description_tests;

@@ -883,10 +883,23 @@ client only filters and hoists:
   InSeconds` (30, live) is something else: a channel you created less than
   30 s ago counts as newly created (`newChannelCreated`) when the recent
   channels list is rebuilt.
-- Declined meeting chats (worker, `enableRSVPBasedMeetingChatNotifications`
-  live on): hidden while the `meetingInfo` property's `rsvpStatus` is
-  "Declined", unless `lastMeetingUnhideTime` is after the chat's last
-  activity. OST: `api::chat::declined_meeting_hidden`.
+- Declined meeting chats (Teams 26334's bundles, read 2026-12-18;
+  `enableRSVPBasedMeetingChatNotifications` on): hidden while the RSVP is
+  "Declined" and the chat's history-hidden time isn't before its
+  `lastMeetingUnhideTime`. The last message's time plays no part: a
+  declined meeting's chat stays hidden when someone posts in it. The RSVP
+  comes only from the chat service's sync (`userMeetingInfo`), not from
+  the chat list's properties; sending, unmuting or joining sets
+  `lastMeetingUnhideTime`. (The earlier reading here, "unless unhidden
+  after its last activity", from Teams 26304's worker, was wrong.) OST:
+  `api::chat::declined_meeting_hidden`, with the RSVP from
+  `api::chat_sync`.
+- A chat with no last message isn't listed ("Item does not have a last
+  message defined or is empty"), except the notes chat and a preview
+  chat (a chat deleted with Delete chat goes to Teams' deleted-chat check
+  instead). OST also keeps one the user opened or created this sign-in,
+  so a new chat doesn't vanish before its first message
+  (`ChatInfo::no_last_message`, `api::note_chat_opened`).
 - Meeting chats go to the **Meeting chats** section when it exists,
   else stay in Chats. The **Meeting chats** pill filters to them.
 - Sorting inside a section: the section's `sortType` (Chats: Most
@@ -1524,9 +1537,13 @@ checkboxes are 16 px in 32 boxes (8 down), labels 14/20 at 71 (6 down), rows
   teams/find?keywords=…&accessType=All&enableKeywordSearch=false&top=100`
   on Enter (none: "We didn't find any matches", Create a new team); join
   `POST {mt}/beta/teams/joinRequest/{group}`; join with a code `POST {mt}/
-  beta/teams/joinByCode?restrictJoinToPublicTeam=false` with the code as a
+  beta/teams/joinByCode?restrictJoinToPublicTeam=true` with the code as a
   JSON string (error: "Couldn't join this team with that code. Double-check
-  the code or try another one."). Team cards (picture, name, Private /
+  the code or try another one."). The service refuses `=false` since late
+  2026 (400 InvalidArgument; Teams web sends `true`, 2026-12-13): a public
+  team's code joins it and Teams opens its first channel; a private team's
+  code shows the team (picture, name, members, privacy, description) with
+  Join, which sends a request. Team cards (picture, name, Private /
   Public, people, description, Join team on hover) are from Teams' code; no
   joinable team exists here.
 - Teams' template icons clip shapes with `<clipPath><use/></clipPath>`;
@@ -2161,6 +2178,21 @@ Live: header 892 px wide (bucket 834) in a 1280 px window.
   5. Report a concern (`enableChatRAC`, off live); **Delete** →
      `deleteChat`; in simple-collab mode labelled **"Remove chat
      history"**.
+
+### 7.4a Chat details pane, "In this chat" (Teams web 26110100726 as OST Test 3, 2026-12-09; TASK-0612)
+- The header's chat-info-pane-button ("Open chat details", PanelRightExpand) opens it on the right, where Find in chat goes; it then reads "Close chat details" with PanelRightContract in brand. Find in chat (the pane's search button) replaces it there.
+  - Teams desktop 26304 (2026-12-11, 1:1 at 1384 px): while the pane is open the header keeps its button, pressed, however narrow (Find, Close chat details, More chat options 32 apart), and drops Add people, the call buttons closing up to 64 before Find; while Find is open, only Find (pressed) and More, with no Add people either.
+- As wide as Teams' end slot (360; 420 from a 1440 px window, 480 from 1680, 600 from 1920; narrower when the conversation would get under 320; Teams desktop at 1386 px showed 360) with a 1 px #E0E0E0 line on its left. Header: "In this chat" (14/600, NeutralForeground1 #242424) at (21, 20); Find in chat and Close (32 px, #424242) 84 and 52 from the end (336 and 368 at 420), 14 down.
+- When it (or Find) opens and the conversation narrows, Teams' header folds its tabs into a "Chat ⌄" menu under the title (Teams desktop 2026-12-09); OST's header doesn't yet (it's the header's, shared with Find).
+- Sections from 75, each a 20 px header that folds it (a 12 px chevron at 7, the label 12 px #424242 at 21):
+  - **People (N)** (group chats): their 32 px pictures with presence, 40 apart from (21, 103), at most 7; "See all" (14, brand) at (11, 139.3) opens the people list.
+  - **Pinned**: the pinned messages, newest first (10 at most); a row is 48 tall: the sender's picture (32) at 21, the text (14) at 61 over "{sender}, {time}" (12), More options (32) 42 from the end: Unpin for everyone, Copy Link, View in chat.
+  - **Shared**: the chat's files, newest first; the file's type icon (32), its name, "{who}, {time}"; More options: Open (its label is empty in Teams), Copy link, Download, View in chat.
+- With nothing pinned or shared, three cards: a 64 px picture at 17 and its title (14/600, #242424) and text (14, #616161) at 93, centred beside the picture, 84 apart: "Find in chat" / "Search for messages and content shared in the group.", "Pin messages" / "Highlight messages for the group.", "Create and share content" / "Create and share content without leaving this workspace." (pictures `evergreen-assets/messaging/chat-info-pane-{search-keywords,pin,document-add}.svg`). In a 1:1 they start at 93 (Teams desktop 26304, 2026-12-11; 102 on Teams web), under People at 193.3.
+
+### 7.4b Group chat picture (TASK-0611)
+- A group chat's header picture shows a camera on a dimmed picture on hover ("Change profile picture"); clicking opens the dialog: 600 x 600; the picked picture (120) at (240, 29), Close at (543, 29), a line, then 66 px choices 82 apart from (60, 200), six a row, scrolling: an uploaded picture (once one is), the current picture, the members' merged picture (when the chat has a picture of its own), then 35 presets (`evergreen-assets/illustrations/tfw/groupchatavatar/120/{Name}.png`). Upload (a picture from this device, 4 MB at most; "Image uploaded successfully" in a green bar), Emoji (Teams' emoticons by category, "Emoji" title, Back) and Save (64 x 32, off until another picture is picked).
+- Saving: `PUT {mt}/beta/threads/{thread}/properties/picture?size=HR120X120&imageBgColor=0xF0F0F0` with a preset's PNG or an emoticon's 100 px PNG; an uploaded picture goes as it is, with its own type (image/jpeg…) and without `imageBgColor`; "Reset to default" (the members' merged picture): `DELETE` the same (captured 2026-12-09). Every member then sees "{name} changed the group profile picture." and the picture from `{mt}/beta/users/{me}/threads/{thread}/properties/pictureV2?usersInfo=…&documentUrl={the thread's picture address}&size=HR64x64`.
 
 ### 7.5 Group chat
 

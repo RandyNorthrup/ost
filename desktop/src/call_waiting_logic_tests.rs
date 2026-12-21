@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Call waiting's decisions (call_waiting_logic.rs).
 
 use super::*;

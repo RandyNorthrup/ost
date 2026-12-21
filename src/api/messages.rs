@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Messages as the Teams clients show them: formatted text, reactions,
 //! edits and deletions, and call events in the timeline.
 
@@ -91,6 +94,17 @@ pub struct Card {
 /// The person a bot message was sent for (`properties.onbehalfof`, an
 /// array or its JSON text): the first entry's displayName.
 pub fn on_behalf_of_name(v: Option<&serde_json::Value>) -> String {
+    on_behalf_of_field(v, "displayName")
+}
+
+/// The person a bot message was sent for: the first entry's MRI, which the
+/// views mask their name by (a meeting that hides attendees' names;
+/// TASK-0642, Codex).
+pub fn on_behalf_of_mri(v: Option<&serde_json::Value>) -> String {
+    on_behalf_of_field(v, "mri")
+}
+
+fn on_behalf_of_field(v: Option<&serde_json::Value>, key: &str) -> String {
     let list = match v {
         Some(serde_json::Value::String(t)) => {
             serde_json::from_str::<serde_json::Value>(t).unwrap_or_default()
@@ -100,7 +114,7 @@ pub fn on_behalf_of_name(v: Option<&serde_json::Value>) -> String {
     };
     list.as_array()
         .and_then(|a| a.first())
-        .and_then(|e| e.get("displayName"))
+        .and_then(|e| e.get(key))
         .and_then(|d| d.as_str())
         .unwrap_or_default()
         .to_string()
@@ -611,6 +625,11 @@ pub struct FlowPart {
 pub struct CodeBlock {
     /// The language id (`plaintext`, `javascript`, …).
     pub lang: String,
+    /// Teams' code block header (language, Copy) shows: the <pre> came
+    /// right after Teams' code block editor marker. A bare <pre> is Teams'
+    /// plain box (TASK-0711).
+    #[serde(default)]
+    pub header: bool,
     /// Its name as Teams shows it ("Plain Text", "JavaScript", …).
     #[serde(default)]
     pub name: String,
@@ -679,6 +698,15 @@ pub fn code_language_name(lang: &str) -> &'static str {
 /// A timeline item.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct MessageView {
+    /// The message's version as the chat service gave it (`version`), to
+    /// tell a delayed push of an older copy from the one shown (Codex on
+    /// #726). Not shown, not kept on disk.
+    #[serde(skip)]
+    pub version: Option<u64>,
+    /// Its link preview was removed (`previewenabled: false`): a pushed
+    /// copy doesn't take the preview shown before (Codex on #726).
+    #[serde(skip)]
+    pub preview_removed: bool,
     pub id: String,
     /// The sender's own id for the message (read receipts refer to it).
     pub client_message_id: String,
@@ -819,6 +847,11 @@ pub struct MessageView {
     /// Whether the message @mentions you (Teams marks it with an "@").
     #[serde(default)]
     pub mentions_me: bool,
+    /// The people it mentions (`{mri, name}`, from properties.mentions):
+    /// what the meeting masking reads, so a hidden person's name is known
+    /// and taken out of the text where the mention draws it (TASK-0642).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mentioned_people: Vec<serde_json::Value>,
     /// In a channel, the post this message belongs to: its own id for a
     /// post, the post's id for a reply. Empty in chats.
     #[serde(default)]
@@ -838,6 +871,10 @@ pub struct MessageView {
     /// which Teams shows as "{name} via {bot}".
     #[serde(default)]
     pub on_behalf_of: String,
+    /// Their MRI ("" when the service gave none): the masking's handle on
+    /// `on_behalf_of` (its name key).
+    #[serde(default)]
+    pub on_behalf_of_mri: String,
     /// For system events (kind "event"): what happened, as Teams' control
     /// message renderer reads it; `text` then holds Teams' sentence.
     #[serde(default)]
@@ -1051,6 +1088,20 @@ pub struct Recap {
     pub transcript: bool,
     /// A recording still being saved ("Saving...").
     pub saving: bool,
+    /// The meeting's organizer (object id) and tenant, as its cards name
+    /// them (`MeetingOrganizerId`, `MeetingOrganizerTenantId`): who the
+    /// call's Copilot is asked about. Empty on a 1:1 call's cards.
+    #[serde(default)]
+    pub organizer_id: String,
+    #[serde(default)]
+    pub organizer_tenant_id: String,
+    /// A transcript card's file (its drive item, as Teams' copilotDataInput
+    /// takes it: transcriptDriveId / transcriptDriveItemId, else driveId /
+    /// driveItemId): a transcript-only call's recap is that file.
+    #[serde(default)]
+    pub transcript_drive_id: String,
+    #[serde(default)]
+    pub transcript_item_id: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1070,6 +1121,13 @@ pub struct RecapRecording {
     doc_id: String,
     #[serde(skip)]
     timestamp: String,
+    /// The recording's title ("Call with OST Test 3"): a 1:1 call's card.
+    #[serde(skip)]
+    title: String,
+    /// Who recorded it (`RecordingInitiatorId`, an MRI): the older
+    /// recording tile's subtitle names them.
+    #[serde(default)]
+    pub initiator_id: String,
 }
 
 fn xml_attr(content: &str, tag: &str, name: &str) -> Option<String> {
@@ -1113,9 +1171,141 @@ fn call_id_of(content: &str) -> String {
         .to_string()
 }
 
+/// A call's recap (its recordings and transcript) for the Calls app's
+/// History details (TASK-0630), from its chat's raw messages: the cards
+/// that carry its call id. A meeting's or group call's end gives its
+/// subject and times, as on its ended row. A 1:1 call's chat has no end
+/// of the call, so its card is the recording's (Teams' Details on testpc1,
+/// 2026-12-12: "Call with OST Test 3" over the recording's span).
+pub fn recap_of_call(
+    raw: &[serde_json::Value],
+    call_id: &str,
+    now: jiff::Timestamp,
+) -> Option<Recap> {
+    if call_id.is_empty() {
+        return None;
+    }
+    let mut chat = chat_recaps(raw, now);
+    let end = chat.ends.remove(call_id);
+    let mut r = finish_recap(chat.recaps.remove(call_id)?, end.as_ref())?;
+    if end.is_none() {
+        let span = |rec: &RecapRecording| {
+            crate::clock::parse_instant(&rec.timestamp).map(|t| {
+                let secs = i64::try_from(rec.duration_seconds).unwrap_or(i64::MAX);
+                (t, t + jiff::SignedDuration::from_secs(secs))
+            })
+        };
+        let subject = r.recordings.first().map(|x| x.title.clone());
+        let start = r.recordings.first().and_then(span).map(|(t, _)| t);
+        let stop = r.recordings.last().and_then(span).map(|(_, e)| e);
+        if let Some(subject) = subject {
+            r.subject = subject;
+        }
+        r.start = start.map(crate::clock::iso_secs).unwrap_or_default();
+        r.end = stop.map(crate::clock::iso_secs).unwrap_or_default();
+    }
+    Some(r)
+}
+
+/// How many pages (200 messages each) of a chat History details read back
+/// through for an older call's recording.
+pub const CALL_RECAP_PAGES: usize = 10;
+
+/// A call's recap, read from its chat: the newest page, then older ones
+/// while they still hold the call's cards (a transcript can be a page
+/// newer than its recording, a recording's chunks span pages), until the
+/// page after its oldest card, the history's end or the page cap.
+pub async fn call_recap(
+    client: &TeamsClient,
+    chat_id: &str,
+    call_id: &str,
+) -> Result<Option<Recap>> {
+    let base = client.chat_service_url();
+    let mut raw: Vec<serde_json::Value> = Vec::new();
+    let mut older: Option<String> = None;
+    let mut seen = false;
+    for _ in 0..CALL_RECAP_PAGES {
+        let url = messages_url(&base, chat_id, 200, older.as_deref());
+        let v: serde_json::Value = client
+            .chat_get(&url)
+            .await?
+            .json()
+            .await
+            .context("Messages reply")?;
+        let page = v
+            .get("messages")
+            .and_then(|m| m.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let has = page.iter().any(|m| is_call_card(m, call_id));
+        raw.extend(page);
+        // (The page past its oldest card is read too: a meeting's end,
+        // which names its card, comes before its cards.)
+        if seen && !has {
+            break;
+        }
+        seen |= has;
+        older = v.get("_metadata").and_then(backward_token);
+        if older.is_none() {
+            break;
+        }
+    }
+    Ok(recap_of_call(&raw, call_id, jiff::Timestamp::now()))
+}
+
+/// Whether a chat message is one of a call's recording or transcript cards.
+fn is_call_card(m: &serde_json::Value, call_id: &str) -> bool {
+    let kind = m
+        .get("messagetype")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    (kind == "RichText/Media_CallRecording" || kind == "RichText/Media_CallTranscript")
+        && m.get("content").and_then(|v| v.as_str()).is_some_and(|c| {
+            !call_id.is_empty()
+                && (call_id_of(c) == call_id
+                    || transcript_card(kind, c)
+                        .is_some_and(|t| t["callId"].as_str() == Some(call_id)))
+        })
+}
+
+/// A transcript card's JSON (`RichText/Media_CallTranscript`), read as Teams
+/// does (963821 `Gb`): as is, else with its escaped quotes undone.
+fn transcript_card(kind: &str, content: &str) -> Option<serde_json::Value> {
+    if kind != "RichText/Media_CallTranscript" {
+        return None;
+    }
+    let text = content.replace('\u{200b}', "");
+    serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .or_else(|| serde_json::from_str(&text.replace("&quot;", "\"")).ok())
+        .filter(|v| v.is_object())
+}
+
+/// A chat's recordings and transcript cards by call id, and each call's
+/// end (subject, start, end, iCalUid) where the chat has it.
+struct ChatRecaps {
+    recaps: std::collections::HashMap<String, Recap>,
+    ends: std::collections::HashMap<String, (String, String, String, String)>,
+}
+
 /// Fold each call's recordings and transcript into its ended row as
 /// Teams' recap card (only calls that have either get one).
 pub fn attach_recaps(raw: &[serde_json::Value], out: &mut [MessageView], now: jiff::Timestamp) {
+    let chat = chat_recaps(raw, now);
+    for m in out
+        .iter_mut()
+        .filter(|m| m.kind == "call" && m.call_state == "ended")
+    {
+        let Some(r) = chat.recaps.get(&m.call_id).cloned() else {
+            continue;
+        };
+        if let Some(r) = finish_recap(r, chat.ends.get(&m.call_id)) {
+            m.recap = Some(r);
+        }
+    }
+}
+
+fn chat_recaps(raw: &[serde_json::Value], now: jiff::Timestamp) -> ChatRecaps {
     use std::collections::HashMap;
     let mut recaps: HashMap<String, Recap> = HashMap::new();
     let mut ends: HashMap<String, (String, String, String, String)> = HashMap::new();
@@ -1154,11 +1344,48 @@ pub fn attach_recaps(raw: &[serde_json::Value], out: &mut [MessageView], now: ji
         if kind != "RichText/Media_CallRecording" && kind != "RichText/Media_CallTranscript" {
             continue;
         }
+        // A transcript card in JSON (Teams' 963821 `Gb`): the call's
+        // transcript, its file and organizer.
+        if let Some(t) = transcript_card(kind, content) {
+            let id = t["callId"].as_str().unwrap_or_default().to_string();
+            if id.is_empty() {
+                continue;
+            }
+            let field = |a: &str, b: &str| {
+                [a, b]
+                    .iter()
+                    .find_map(|k| t[*k].as_str().filter(|v| !v.is_empty()))
+                    .unwrap_or_default()
+                    .to_string()
+            };
+            let r = recaps.entry(id).or_default();
+            r.transcript = true;
+            if r.transcript_item_id.is_empty() {
+                r.transcript_drive_id = field("transcriptDriveId", "driveId");
+                r.transcript_item_id = field("transcriptDriveItemId", "driveItemId");
+            }
+            let organizer = field("organizerId", "organizerId");
+            if r.organizer_id.is_empty() && !organizer.is_empty() {
+                r.organizer_id = organizer.rsplit(':').next().unwrap_or_default().to_string();
+                r.organizer_tenant_id = field("organizerTenantId", "organizerTenantId");
+            }
+            continue;
+        }
         let id = call_id_of(content);
         if id.is_empty() {
             continue;
         }
         let r = recaps.entry(id).or_default();
+        if r.organizer_id.is_empty() {
+            // ("8:orgid:{oid}" or the bare id; Teams keeps the last part)
+            let organizer = xml_attr(content, "MeetingOrganizerId", "value").unwrap_or_default();
+            let organizer = organizer.rsplit(':').next().unwrap_or_default().to_string();
+            if !organizer.is_empty() {
+                r.organizer_tenant_id =
+                    xml_attr(content, "MeetingOrganizerTenantId", "value").unwrap_or_default();
+            }
+            r.organizer_id = organizer;
+        }
         let status = xml_attr(content, "RecordingStatus", "status").unwrap_or_default();
         let types = xml_attr(content, "RecordingContent", "contentTypes").unwrap_or_default();
         if status != "Success" {
@@ -1218,41 +1445,42 @@ pub fn attach_recaps(raw: &[serde_json::Value], out: &mut [MessageView], now: ji
             item_id: item_attr("driveItemId"),
             doc_id: doc,
             timestamp,
+            title: crate::api::url_preview::unescape(&xml_text(content, "Title")),
+            initiator_id: xml_attr(content, "RecordingInitiatorId", "value").unwrap_or_default(),
         });
     }
-    for m in out
-        .iter_mut()
-        .filter(|m| m.kind == "call" && m.call_state == "ended")
-    {
-        let Some(mut r) = recaps.get(&m.call_id).cloned() else {
-            continue;
-        };
-        if r.recordings.is_empty() && !r.transcript {
-            continue;
-        }
-        r.recordings.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
-        if let Some((subject, start, end, ical)) = ends.get(&m.call_id) {
-            r.subject = subject.clone();
-            // Teams reads these times as UTC (it appends " +00:00").
-            // On the wire: "11/19/2026 04:40:00" (or ISO without a zone).
-            let utc = |t: &str| {
-                if let Some(d) = crate::clock::parse_naive(t.trim(), "%m/%d/%Y %H:%M:%S")
-                    .and_then(crate::clock::as_utc)
-                {
-                    return crate::clock::iso_secs(d);
-                }
-                if t.is_empty() || t.ends_with('Z') || t.contains('+') {
-                    t.to_string()
-                } else {
-                    format!("{t}Z")
-                }
-            };
-            r.start = utc(start);
-            r.end = utc(end);
-            r.ical_uid = ical.clone();
-        }
-        m.recap = Some(r);
+    ChatRecaps { recaps, ends }
+}
+
+/// A call's gathered recap as its card shows it: its recordings in order,
+/// its meeting's subject and times from its end. None without a recording
+/// or a transcript.
+fn finish_recap(mut r: Recap, end: Option<&(String, String, String, String)>) -> Option<Recap> {
+    if r.recordings.is_empty() && !r.transcript {
+        return None;
     }
+    r.recordings.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
+    if let Some((subject, start, end, ical)) = end {
+        r.subject = subject.clone();
+        // Teams reads these times as UTC (it appends " +00:00").
+        // On the wire: "11/19/2026 04:40:00" (or ISO without a zone).
+        let utc = |t: &str| {
+            if let Some(d) = crate::clock::parse_naive(t.trim(), "%m/%d/%Y %H:%M:%S")
+                .and_then(crate::clock::as_utc)
+            {
+                return crate::clock::iso_secs(d);
+            }
+            if t.is_empty() || t.ends_with('Z') || t.contains('+') {
+                t.to_string()
+            } else {
+                format!("{t}Z")
+            }
+        };
+        r.start = utc(start);
+        r.end = utc(end);
+        r.ical_uid = ical.clone();
+    }
+    Some(r)
 }
 
 /// A chat's system event (ThreadActivity/*), as Teams parses it (module
@@ -2292,8 +2520,9 @@ pub fn cached_name(mri: &str) -> Option<String> {
     names().lock().unwrap().get(mri).cloned()
 }
 
-/// Remember a person's display name (learnt from a lookup).
-pub(crate) fn remember_name(mri: &str, name: &str) {
+/// Remember a person's display name (learnt from a lookup, or from where
+/// the app shows it: TASK-0853).
+pub fn remember_name(mri: &str, name: &str) {
     names()
         .lock()
         .unwrap()
@@ -3160,6 +3389,10 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         if t.is_empty() { s("/composetime") } else { t }
     };
     let base = MessageView {
+        version: m.get("version").and_then(|v| {
+            v.as_u64()
+                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+        }),
         no_edit: edit_excluded(m),
         importance: s("/properties/importance"),
         subject: s("/properties/subject"),
@@ -3206,6 +3439,7 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         files: Vec::new(),
         root_id: s("/rootMessageId"),
         on_behalf_of: on_behalf_of_name(m.pointer("/properties/onbehalfof")),
+        on_behalf_of_mri: on_behalf_of_mri(m.pointer("/properties/onbehalfof")),
         shared_in_main: matches!(
             m.pointer("/properties/isSharedInMain"),
             Some(serde_json::Value::Bool(true))
@@ -3484,6 +3718,7 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         carousel,
         reader_html,
         mentions_me: !my_mentions.is_empty() && !deleted,
+        mentioned_people: mentioned_people(&mentions),
         mention_kind: if deleted {
             String::new()
         } else {
@@ -3516,6 +3751,7 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         } else {
             super::url_preview::from_message(props, &content)
         },
+        preview_removed: super::url_preview::preview_removed(props),
         ..base
     })
 }
@@ -3789,6 +4025,26 @@ fn mentions_of(props: Option<&serde_json::Value>) -> serde_json::Value {
     }
 }
 
+/// The people a message's mentions (`mentions_of`) name, each with its MRI
+/// (a tag or a channel isn't one): `[{mri, name}]`.
+fn mentioned_people(list: &serde_json::Value) -> Vec<serde_json::Value> {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            let mri = m
+                .get("mri")
+                .and_then(|x| x.as_str())
+                .filter(|x| x.starts_with("8:"))?;
+            let name = m
+                .get("displayName")
+                .and_then(|x| x.as_str())
+                .unwrap_or_default();
+            Some(serde_json::json!({ "mri": mri, "name": name }))
+        })
+        .collect()
+}
+
 /// The `itemid`s of a message's mentions that name `me`, from
 /// its mentions (`mentions_of`).
 fn my_mention_ids(list: &serde_json::Value, me: &str) -> Vec<String> {
@@ -3919,6 +4175,10 @@ fn sanitize_core(
     let mut open: Vec<String> = Vec::new();
     let mut tables = 0usize;
     let mut too_deep: std::collections::HashMap<String, usize> = Default::default();
+    // Teams' code block editor's marker (`<p itemtype=…CodeBlockEditor>`)
+    // was just seen: the <pre> right after it gets Teams' code block header
+    // (CodeBlockEditorDeserializer, TASK-0711); a bare <pre> doesn't.
+    let mut code_header = false;
     while let Some(start) = rest.find('<') {
         out.push_str(&linkify(&rest[..start], !link_bare || in_link > 0));
         let Some(end) = rest[start..].find('>') else {
@@ -3934,6 +4194,12 @@ fn sanitize_core(
             .take_while(|c| c.is_ascii_alphanumeric())
             .collect::<String>()
             .to_ascii_lowercase();
+        // Any element opened between Teams' code block editor marker and a
+        // <pre> means the <pre> isn't the marker's next sibling: no header
+        // (the marker sets it again below; Codex review on #466).
+        if !closing && name != "pre" {
+            code_header = false;
+        }
         // Script and style elements are dropped with their content.
         if !closing && (name == "script" || name == "style") {
             let close = format!("</{name}");
@@ -4071,12 +4337,14 @@ fn sanitize_core(
             continue;
         }
         // Teams' code block editor leaves an empty paragraph before the
-        // block; Teams doesn't show it.
+        // block; Teams doesn't show it, but it gives the <pre> after it the
+        // code block header.
         if name == "p"
             && !closing
             && attr(tag, "itemtype")
                 .is_some_and(|t| t.ends_with("schema.skype.com/CodeBlockEditor"))
         {
+            code_header = true;
             match rest.find("</p>") {
                 Some(e) => rest = &rest[e + 4..],
                 None => rest = "",
@@ -4091,6 +4359,11 @@ fn sanitize_core(
                 continue;
             }
             open.push(name.clone());
+            let header = if std::mem::take(&mut code_header) {
+                " data-ost-header=\"1\""
+            } else {
+                ""
+            };
             match attr(tag, "class")
                 .and_then(|c| c.strip_prefix("language-").map(str::to_string))
                 .filter(|l| {
@@ -4099,8 +4372,8 @@ fn sanitize_core(
                         && l.chars()
                             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '+' || c == '#')
                 }) {
-                Some(lang) => out.push_str(&format!("<pre class=\"language-{lang}\">")),
-                None => out.push_str("<pre>"),
+                Some(lang) => out.push_str(&format!("<pre class=\"language-{lang}\"{header}>")),
+                None => out.push_str(&format!("<pre{header}>")),
             }
             continue;
         }
@@ -4457,6 +4730,7 @@ fn split_flow(
             let lang = attr(&at[..open_end], "class")
                 .and_then(|c| c.strip_prefix("language-").map(str::to_string))
                 .unwrap_or_default();
+            let header = attr(&at[..open_end], "data-ost-header").is_some();
             let close = at.find("</pre>").unwrap_or(at.len());
             let text = super::strip_html(
                 &at[open_end..close]
@@ -4467,6 +4741,7 @@ fn split_flow(
                 code: Some(CodeBlock {
                     name: code_language_name(&lang).to_string(),
                     lang,
+                    header,
                     text: text.trim_end_matches('\n').to_string(),
                 }),
                 ..Default::default()
@@ -4833,6 +5108,9 @@ pub fn quote_preview(content: &str) -> String {
             push(&mut out, &super::strip_html(&rest[..lt]));
         }
         let Some(gt) = rest[lt..].find('>') else {
+            // The text before it is in already: only the rest is read
+            // below (a `<` that opens no tag, as in "a < b", stays text).
+            rest = &rest[lt..];
             break;
         };
         let tag = &rest[lt + 1..lt + gt];
@@ -6019,6 +6297,9 @@ pub async fn mark_read(
     client
         .chat_request(reqwest::Method::PUT, &url, &body)
         .await?;
+    if let Ok(id) = last_message_id.parse::<u64>() {
+        remember_read_position(chat_id, id);
+    }
     Ok(())
 }
 
@@ -6027,24 +6308,128 @@ pub async fn mark_read(
 /// publishes horizons for members who have read receipts on, so a member
 /// without one means "not shared": `None`, as Teams has it.
 pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Option<SeenRule>> {
+    use super::missing::{What, asked, found_missing, known_missing};
+    // (Refused once, "You don't have access to this": no read receipts in
+    // this chat, and not asked again until a push names it; TASK-0916.)
+    if known_missing(client, What::ReadHorizons(chat_id)) {
+        return Ok(None);
+    }
+    let at = asked(What::ReadHorizons(chat_id));
     let url = format!(
         "{}/v1/threads/{}/consumptionhorizons",
         client.chat_service_url(),
         super::path_segment(chat_id)
     );
-    let text = client
-        .chat_get(&url)
-        .await?
-        .text()
-        .await
-        .context("Consumption horizons reply")?;
+    let resp = match client.chat_get(&url).await {
+        Ok(r) => r,
+        Err(e) if format!("{e:#}").contains("HTTP 403") => {
+            tracing::debug!(chat = chat_id, "read horizons refused: none in this chat");
+            found_missing(client, What::ReadHorizons(chat_id), at);
+            return Ok(None);
+        }
+        Err(e) => return Err(e),
+    };
+    let text = resp.text().await.context("Consumption horizons reply")?;
     let me = client.self_mri().unwrap_or_default();
     let members = chat_member_ids(client, chat_id).await?;
     rosters()
         .lock()
         .unwrap()
         .insert(chat_id.to_string(), members.len());
-    Ok(peer_horizon(&text, &me, &members))
+    let rule = peer_horizon(&text, &me, &members);
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+        kept_horizons()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(chat_id.to_string(), (v, me, members));
+    }
+    Ok(rule)
+}
+
+/// Each chat's members' read horizons as last read (the reply, you, its
+/// members): a read receipt pushed later moves one of them (TASK-0849).
+type KeptHorizons = std::collections::HashMap<String, (serde_json::Value, String, Vec<String>)>;
+fn kept_horizons() -> &'static std::sync::Mutex<KeptHorizons> {
+    static KEPT: std::sync::OnceLock<std::sync::Mutex<KeptHorizons>> = std::sync::OnceLock::new();
+    KEPT.get_or_init(Default::default)
+}
+
+/// Keep `chat_id`'s horizons as a read of them would (tests only).
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub fn keep_horizons_for_tests(
+    chat_id: &str,
+    horizons: serde_json::Value,
+    me: &str,
+    members: Vec<String>,
+) {
+    kept_horizons()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(chat_id.to_string(), (horizons, me.to_string(), members));
+}
+
+/// The chat's Seen rule from its horizons as last read, with any read
+/// receipt pushed since (None when they weren't read): what a load applies,
+/// so a receipt that came while it ran isn't lost (Codex on #726).
+pub fn kept_seen_rule(chat_id: &str) -> Option<Option<SeenRule>> {
+    let kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
+    let (v, me, members) = kept.get(chat_id)?;
+    Some(peer_horizon(&v.to_string(), me, members))
+}
+
+/// The chat's Seen rule after a member's pushed read receipt (`user`'s
+/// horizon and visibility time), from its horizons as last read with that
+/// one moved, as Teams applies the push without reading them again
+/// (TASK-0849). None when they weren't read yet (read them then);
+/// Some(None) when receipts don't apply to the chat.
+///
+/// A receipt without a visibility time (Teams free's) keeps the one kept
+/// for the member; a receipt older than the member's kept horizon (its read
+/// time, the horizon's second part, is earlier: an older batch applied
+/// after a newer one) changes nothing (Codex on #726).
+pub fn seen_after_receipt(
+    chat_id: &str,
+    user: &str,
+    horizon: &str,
+    visibility_time: Option<u64>,
+) -> Option<Option<SeenRule>> {
+    let mut kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
+    let (v, me, members) = kept.get_mut(chat_id)?;
+    let list = v
+        .as_object_mut()?
+        .entry("consumptionhorizons")
+        .or_insert_with(|| serde_json::json!([]))
+        .as_array_mut()?;
+    let read_at = |h: &str| h.split(';').nth(1).and_then(|t| t.parse::<u64>().ok());
+    let found = list.iter_mut().find(|h| {
+        h.get("id")
+            .and_then(|i| i.as_str())
+            .is_some_and(|i| i.eq_ignore_ascii_case(user))
+    });
+    let stale = found.as_ref().is_some_and(|h| {
+        let was = h
+            .get("consumptionhorizon")
+            .and_then(|c| c.as_str())
+            .and_then(read_at);
+        matches!((read_at(horizon), was), (Some(new), Some(was)) if new < was)
+    });
+    if !stale {
+        let mut entry = serde_json::json!({ "id": user, "consumptionhorizon": horizon });
+        let visibility = visibility_time.map(serde_json::Value::from).or_else(|| {
+            found
+                .as_ref()
+                .and_then(|h| h.get("messageVisibilityTime").cloned())
+        });
+        if let Some(t) = visibility {
+            entry["messageVisibilityTime"] = t;
+        }
+        match found {
+            Some(h) => *h = entry,
+            None => list.push(entry),
+        }
+    }
+    Some(peer_horizon(&v.to_string(), me, members))
 }
 
 /// A chat's members' MRIs: a 1:1 chat's two from its id, else the ones read
@@ -6220,17 +6605,7 @@ impl ConversationFacts {
 /// `properties.chatModalityType`), which members can read before they've
 /// opened the channel (their own conversation of it doesn't exist yet).
 pub async fn thread_modality(client: &TeamsClient, thread_id: &str) -> Result<Option<String>> {
-    let url = format!(
-        "{}/v1/threads/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        super::path_segment(thread_id)
-    );
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("Thread reply")?;
+    let v = super::thread_read::thread_view(client, thread_id).await?;
     Ok(v.pointer("/properties/chatModalityType")
         .and_then(|m| m.as_str())
         .filter(|m| !m.is_empty())
@@ -6238,17 +6613,7 @@ pub async fn thread_modality(client: &TeamsClient, thread_id: &str) -> Result<Op
 }
 
 pub async fn conversation_facts(client: &TeamsClient, chat_id: &str) -> Result<ConversationFacts> {
-    let url = format!(
-        "{}/v1/users/ME/conversations/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        super::path_segment(chat_id)
-    );
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("Conversation reply")?;
+    let v = super::thread_read::conversation_view(client, chat_id).await?;
     Ok(ConversationFacts::from_reply(&v))
 }
 
@@ -6257,22 +6622,13 @@ pub async fn my_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Opti
 }
 
 /// A conversation's facts and your read position, from one read of it
-/// (the same reply carries both: a chat's open asks once, TASK-0457).
+/// (the same reply carries both: a chat's open asks once, TASK-0457; and
+/// its suggested replies share it, TASK-0916).
 pub async fn conversation_state(
     client: &TeamsClient,
     chat_id: &str,
 ) -> Result<(ConversationFacts, Option<u64>)> {
-    let url = format!(
-        "{}/v1/users/ME/conversations/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        super::path_segment(chat_id)
-    );
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("Conversation reply")?;
+    let v = super::thread_read::conversation_view(client, chat_id).await?;
     let position = read_position(
         v.pointer("/properties/consumptionhorizon")
             .and_then(|h| h.as_str()),
@@ -6280,6 +6636,54 @@ pub async fn conversation_state(
             .and_then(|h| h.as_str()),
     );
     Ok((ConversationFacts::from_reply(&v), position))
+}
+
+/// The read position this run last knew for each chat: the chat list's
+/// (its loads) and our own (mark_read), whichever is later. Teams keeps its
+/// own horizon until it opens a chat, so another device reading the chat
+/// meanwhile doesn't take its "Last read" line away (Teams desktop 26334,
+/// 278429 `y` / 982756 `_`; TASK-0770).
+static KNOWN_READ: std::sync::Mutex<Option<std::collections::HashMap<String, u64>>> =
+    std::sync::Mutex::new(None);
+
+/// Note a read position for `chat_id` (kept only if it's later than the
+/// one known).
+pub fn remember_read_position(chat_id: &str, position: u64) {
+    let mut known = KNOWN_READ.lock().unwrap_or_else(|e| e.into_inner());
+    let entry = known
+        .get_or_insert_with(Default::default)
+        .entry(chat_id.to_string())
+        .or_insert(position);
+    *entry = (*entry).max(position);
+}
+
+/// Note your own Mark as unread (its bookmark): the read position known
+/// for `chat_id` becomes `position`, even if an earlier one was later, so
+/// the chat opens with the line where you put it.
+pub fn bookmark_read_position(chat_id: &str, position: u64) {
+    KNOWN_READ
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .insert(chat_id.to_string(), position);
+}
+
+/// The read position this run knew for `chat_id`, if any.
+pub fn known_read_position(chat_id: &str) -> Option<u64> {
+    KNOWN_READ
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(chat_id).copied())
+}
+
+/// The read position a chat opens with (its "Last read" line goes after
+/// it): the server's, or the one this run knew if that is earlier.
+pub fn opening_read_position(server: Option<u64>, known: Option<u64>) -> Option<u64> {
+    match (server, known) {
+        (Some(s), Some(k)) => Some(s.min(k)),
+        (s, k) => s.or(k),
+    }
 }
 
 /// Your read position: the consumption horizon, unless Mark as unread
@@ -6359,11 +6763,14 @@ async fn latest_message(client: &TeamsClient, chat_id: &str) -> Result<(String, 
         .json()
         .await
         .context("Conversation reply")?;
-    let last = v.get("lastMessage").context("Chat has no messages")?;
-    let id = last
-        .get("id")
-        .and_then(|i| i.as_str())
-        .context("No message id")?;
+    let listed = v
+        .get("lastMessage")
+        .and_then(|l| Some((l, l.get("id")?.as_str().filter(|i| !i.is_empty())?)));
+    let Some((last, id)) = listed else {
+        // A chat listed without its last message (only the AddMember that
+        // made it, TASK-0707): the one OST keeps from a push or a sync.
+        return super::quiet_chats::newest_of(client, chat_id).context("Chat has no messages");
+    };
     let client_id = last
         .get("clientmessageid")
         .and_then(|i| i.as_str())
@@ -6388,13 +6795,7 @@ pub async fn mark_chat_unread_from_latest(client: &TeamsClient, chat_id: &str) -
 /// Whether read receipts are on (the `readReceiptsEnabled` user property;
 /// Teams treats a missing value as on).
 pub async fn read_receipts_enabled(client: &TeamsClient) -> Result<bool> {
-    let url = format!("{}/v1/users/ME/properties", client.chat_service_url());
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("User properties reply")?;
+    let v = super::user_props::user_properties(client).await?;
     Ok(v.get("readReceiptsEnabled")
         .and_then(|r| r.as_str())
         .is_none_or(|r| !r.eq_ignore_ascii_case("false")))
@@ -6699,6 +7100,8 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
             t.push_str(text);
         }
         let Some(gt) = rest[lt..].find('>') else {
+            // The text before it is out already: only the rest follows.
+            rest = &rest[lt..];
             break;
         };
         let tag = &rest[lt + 1..lt + gt];
@@ -6998,6 +7401,55 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod pushed_receipt_tests {
+    use super::*;
+
+    /// Codex on #726: a pushed receipt without a visibility time (Teams
+    /// free's) keeps the member's, and an older receipt applied after a
+    /// newer one doesn't move the horizon back.
+    #[test]
+    fn a_pushed_receipt_keeps_visibility_and_never_goes_back() {
+        let chat = "19:receipt-keep@thread.v2";
+        let (me, other) = ("8:orgid:me".to_string(), "8:orgid:other".to_string());
+        kept_horizons().lock().unwrap().insert(
+            chat.into(),
+            (
+                serde_json::json!({"consumptionhorizons": [
+                    {"id": me, "consumptionhorizon": "300;3000;c3", "messageVisibilityTime": 100},
+                    {"id": other, "consumptionhorizon": "100;1000;c1", "messageVisibilityTime": 50}
+                ]}),
+                me.clone(),
+                vec![me.clone(), other.clone()],
+            ),
+        );
+        // No visibility time: the member's 50 stays, the horizon moves.
+        let rule = seen_after_receipt(chat, &other, "200;2000;c2", None);
+        assert_eq!(
+            rule,
+            Some(Some(SeenRule {
+                read_to: 200,
+                visible_from: 50
+            }))
+        );
+        // An older receipt (read at 1500, before 2000): nothing moves back.
+        let rule = seen_after_receipt(chat, &other, "150;1500;c15", Some(60));
+        assert_eq!(rule.unwrap().unwrap().read_to, 200);
+        // A newer one with its own visibility time: taken.
+        let rule = seen_after_receipt(chat, &other, "250;2500;c25", Some(70));
+        assert_eq!(
+            rule,
+            Some(Some(SeenRule {
+                read_to: 250,
+                visible_from: 70
+            }))
+        );
+        kept_horizons().lock().unwrap().remove(chat);
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod compose_media_tests {
     use super::*;
 
@@ -7090,14 +7542,8 @@ pub fn editor_has_formatting(qt: &str) -> bool {
 /// Your favourite chats, in Teams' order: the `favorites` user property
 /// (`{"48:notes":1, "19:…":2}`), sorted by its values.
 pub async fn favorites(client: &TeamsClient) -> Result<Vec<String>> {
-    let url = format!("{}/v1/users/ME/properties", client.chat_service_url());
-    let text = client
-        .chat_get(&url)
-        .await?
-        .text()
-        .await
-        .context("User properties reply")?;
-    Ok(favorites_from_properties(&text))
+    let v = super::user_props::user_properties(client).await?;
+    Ok(favorites_from_value(&v))
 }
 
 /// The favourites list from a `/users/ME/properties` reply; its
@@ -7106,6 +7552,11 @@ pub fn favorites_from_properties(json: &str) -> Vec<String> {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
         return Vec::new();
     };
+    favorites_from_value(&v)
+}
+
+/// [`favorites_from_properties`] of the properties already parsed.
+pub fn favorites_from_value(v: &serde_json::Value) -> Vec<String> {
     let Some(map) = v
         .get("favorites")
         .and_then(|f| f.as_str())
@@ -7126,7 +7577,7 @@ pub fn favorites_from_properties(json: &str) -> Vec<String> {
 /// past the service's latest hundred, OST TEST 348 invite or "Event
 /// group: Quarterly all-hands", was read in OST and unread in Teams).
 pub async fn unread_chat_ids(client: &TeamsClient) -> Result<Vec<String>> {
-    Ok(chat_unread_pages(client, ALL_CONVERSATION_PAGES)
+    Ok(chat_unread_pages(client, ALL_CONVERSATION_PAGES, None)
         .await?
         .into_iter()
         .filter_map(|(id, unread)| unread.then_some(id))
@@ -7141,20 +7592,39 @@ const ALL_CONVERSATION_PAGES: usize = 20;
 /// whether each is unread by Teams' rule (`is_unread`): what a change
 /// pushed for some chats needs (they're among the latest).
 pub async fn chat_unread_states(client: &TeamsClient) -> Result<Vec<(String, bool)>> {
-    chat_unread_pages(client, 1).await
+    chat_unread_pages(client, 1, None).await
+}
+
+/// [`chat_unread_states`] read on through older slices until every chat in
+/// `wanted` has come (at most [`ALL_CONVERSATION_PAGES`]): for chats that
+/// needn't be among the latest hundred, as one a message loss's resync read
+/// back after more than a hundred others changed while OST was closed
+/// (Codex on #486).
+pub async fn chat_unread_states_covering(
+    client: &TeamsClient,
+    wanted: &std::collections::HashSet<String>,
+) -> Result<Vec<(String, bool)>> {
+    chat_unread_pages(client, ALL_CONVERSATION_PAGES, Some(wanted)).await
 }
 
 /// [`chat_unread_states`] over up to `pages` slices: the service hands the
 /// conversations out latest-changed first, its `_metadata.backwardLink`
-/// the older ones. The first slice failing is an error; a later one ends
-/// the read with what came.
-async fn chat_unread_pages(client: &TeamsClient, pages: usize) -> Result<Vec<(String, bool)>> {
+/// the older ones; with `wanted`, no further than the slice that brings
+/// the last of those chats. The first slice failing is an error; a later
+/// one ends the read with what came.
+async fn chat_unread_pages(
+    client: &TeamsClient,
+    pages: usize,
+    wanted: Option<&std::collections::HashSet<String>>,
+) -> Result<Vec<(String, bool)>> {
     let mut url = format!(
         "{}/v1/users/ME/conversations?view=msnp24Equivalent&pageSize=100",
         client.chat_service_url()
     );
     let me = client.self_mri().unwrap_or_default();
-    let mut out = Vec::new();
+    // (The sign-in this read is for: a sign-out meanwhile keeps nothing.)
+    let session = client.session();
+    let mut convs: Vec<serde_json::Value> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for page in 0..pages.max(1) {
         let v: serde_json::Value = match async {
@@ -7180,35 +7650,14 @@ async fn chat_unread_pages(client: &TeamsClient, pages: usize) -> Result<Vec<(St
             .into_iter()
             .flatten()
         {
-            let Some(id) = c.get("id").and_then(|i| i.as_str()) else {
-                continue;
-            };
-            if !seen.insert(id.to_string()) {
-                continue;
+            if let Some(id) = c.get("id").and_then(|i| i.as_str())
+                && seen.insert(id.to_string())
+            {
+                convs.push(c.clone());
             }
-            let unread = is_unread(c, &me);
-            // OST_DEBUG_UNREAD=1: what decided each chat (TASK-0707).
-            if std::env::var_os("OST_DEBUG_UNREAD").is_some() {
-                let s = |p: &str| {
-                    c.pointer(p)
-                        .and_then(|v| v.as_str())
-                        .unwrap_or_default()
-                        .to_string()
-                };
-                tracing::info!(
-                    "UNREAD-SERVICE {id} unread={unread} topic={:?} last.id={} type={} from={} horizon={:?} bookmark={:?}",
-                    s("/threadProperties/topic"),
-                    s("/lastMessage/id"),
-                    s("/lastMessage/messagetype"),
-                    s("/lastMessage/from")
-                        .rsplit('/')
-                        .next()
-                        .unwrap_or_default(),
-                    s("/properties/consumptionhorizon"),
-                    s("/properties/consumptionHorizonBookmark"),
-                );
-            }
-            out.push((id.to_string(), unread));
+        }
+        if wanted.is_some_and(|w| w.iter().all(|id| seen.contains(id))) {
+            break;
         }
         let back = v
             .pointer("/_metadata/backwardLink")
@@ -7222,6 +7671,36 @@ async fn chat_unread_pages(client: &TeamsClient, pages: usize) -> Result<Vec<(St
         } else {
             format!("{back}&pageSize=100")
         };
+    }
+    // A chat listed without its last message (a group chat made for you
+    // that only holds its AddMember): the one OST knows (TASK-0707).
+    super::quiet_chats::fill(&mut convs, &me, session);
+    let mut out = Vec::new();
+    for c in &convs {
+        let id = c.get("id").and_then(|i| i.as_str()).unwrap_or_default();
+        let unread = is_unread(c, &me);
+        // OST_DEBUG_UNREAD=1: what decided each chat (TASK-0707).
+        if std::env::var_os("OST_DEBUG_UNREAD").is_some() {
+            let s = |p: &str| {
+                c.pointer(p)
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string()
+            };
+            tracing::info!(
+                "UNREAD-SERVICE {id} unread={unread} topic={:?} last.id={} type={} from={} horizon={:?} bookmark={:?}",
+                s("/threadProperties/topic"),
+                s("/lastMessage/id"),
+                s("/lastMessage/messagetype"),
+                s("/lastMessage/from")
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default(),
+                s("/properties/consumptionhorizon"),
+                s("/properties/consumptionHorizonBookmark"),
+            );
+        }
+        out.push((id.to_string(), unread));
     }
     Ok(out)
 }
@@ -7362,6 +7841,7 @@ pub fn is_unread(conv: &serde_json::Value, me: &str) -> bool {
 const MIN_BACK_COMPAT_MESSAGE_MS: u64 = 1_748_895_600_000;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod quote_tests {
     use super::*;
 
@@ -8071,11 +8551,36 @@ mod quote_tests {
                 code: Some(CodeBlock {
                     lang: "plaintext".into(),
                     name: "Plain Text".into(),
+                    header: true,
                     text: "let x = 1;\nlet y = x < 2;".into()
                 }),
                 ..Default::default()
             }]
         );
+        // A <pre> without Teams' code block editor marker is Teams' plain
+        // box: no header (CodeBlockEditorDeserializer, TASK-0711).
+        let bare =
+            "<p>OST audit r2: code block</p><pre class=\"language-rust\">fn main() {\n}</pre>";
+        let v = view_of(&m(bare), "8:orgid:me", "Me").unwrap();
+        assert_eq!(v.flow.len(), 1);
+        let block = v.flow[0].code.as_ref().unwrap();
+        assert!(!block.header);
+        assert_eq!(block.lang, "rust");
+        // The marker gives only the <pre> right after it a header.
+        let two = "<p itemtype=\"http://schema.skype.com/CodeBlockEditor\">&nbsp;</p><pre class=\"language-c\">a</pre><pre class=\"language-c\">b</pre>";
+        let v = view_of(&m(two), "8:orgid:me", "Me").unwrap();
+        let headers: Vec<bool> = v
+            .flow
+            .iter()
+            .filter_map(|f| f.code.as_ref().map(|c| c.header))
+            .collect();
+        assert_eq!(headers, [true, false]);
+        // Any element between the marker and the <pre> (a span, a picture)
+        // means it isn't the marker's next sibling.
+        let between = "<p itemtype=\"http://schema.skype.com/CodeBlockEditor\">&nbsp;</p><span>x</span><pre class=\"language-c\">a</pre>";
+        let v = view_of(&m(between), "8:orgid:me", "Me").unwrap();
+        let block = v.flow.iter().find_map(|f| f.code.as_ref()).unwrap();
+        assert!(!block.header);
         // Unsafe styles go.
         assert_eq!(
             text_style("color:red; background-color:url(x); font-size:x-large"),
@@ -8616,6 +9121,7 @@ mod quote_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     /// A card nests no deeper than MAX_CARD_JSON_DEPTH: what is deeper is
     /// emptied, what is shallower kept (Q25 preview #29).
@@ -8818,6 +9324,7 @@ mod tests {
         // OST TEST 126: the Polls bot's card, sent for OST Test 1.
         let v = serde_json::json!([{ "displayName": "OST Test 1", "itemid": 0, "mentionType": "person", "mri": "8:orgid:4287e791" }]);
         assert_eq!(super::on_behalf_of_name(Some(&v)), "OST Test 1");
+        assert_eq!(super::on_behalf_of_mri(Some(&v)), "8:orgid:4287e791");
         assert_eq!(
             super::on_behalf_of_name(Some(&serde_json::json!(v.to_string()))),
             "OST Test 1"
@@ -8877,6 +9384,45 @@ mod tests {
         assert_eq!(
             read_position(Some("300;3000;x"), Some("149;2000;y")),
             Some(300)
+        );
+    }
+
+    #[test]
+    fn a_chat_opens_with_the_read_position_this_run_knew_if_earlier() {
+        // (TASK-0770: Teams keeps its own horizon, so another device reading
+        // the chat after this run last knew it doesn't take the line away.)
+        assert_eq!(
+            super::opening_read_position(Some(300), Some(200)),
+            Some(200)
+        );
+        assert_eq!(
+            super::opening_read_position(Some(200), Some(300)),
+            Some(200)
+        );
+        assert_eq!(super::opening_read_position(Some(200), None), Some(200));
+        assert_eq!(super::opening_read_position(None, Some(200)), Some(200));
+        assert_eq!(super::opening_read_position(None, None), None);
+        // What this run knows only moves forward (the list's loads, our reads).
+        super::remember_read_position("19:known-read-test@thread.v2", 500);
+        super::remember_read_position("19:known-read-test@thread.v2", 400);
+        assert_eq!(
+            super::known_read_position("19:known-read-test@thread.v2"),
+            Some(500)
+        );
+        super::remember_read_position("19:known-read-test@thread.v2", 600);
+        assert_eq!(
+            super::known_read_position("19:known-read-test@thread.v2"),
+            Some(600)
+        );
+        assert_eq!(
+            super::known_read_position("19:never-listed@thread.v2"),
+            None
+        );
+        // Your own Mark as unread moves it back (its bookmark).
+        super::bookmark_read_position("19:known-read-test@thread.v2", 450);
+        assert_eq!(
+            super::known_read_position("19:known-read-test@thread.v2"),
+            Some(450)
         );
     }
 
@@ -9133,6 +9679,131 @@ mod tests {
     }
 
     use super::*;
+
+    /// A 1:1 call's recording as Teams posted it (testpc1, 2026-12-12; ids
+    /// and links replaced): its card is the recording's, found by the
+    /// call id in its Identifiers.
+    const ONE_TO_ONE_RECORDING: &str = r#"<URIObject format_version="1.1" type="Video.2/CallRecording.1" url_thumbnail="https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-ams-doc/views/thumbnail_small" uri="" version="1.0"><RecordingStatus status="Success" code="200" shortChunk="False" isOrgRecording="False"><amsErrorResult /></RecordingStatus><SessionEndReason value="RecordingStopCommand" /><ChunkEndReason value="SessionEnded" /><Title>Call with OST Test 3</Title><a href="https://contoso-my.sharepoint.com/:v:/p/user/rec">Play</a><OriginalName v="Call with OST Test 3-20261212_012218-Meeting Recording.mp4" /><MeetingOrganizerId value="" /><MeetingOrganizerTenantId value="" /><RecordingInitiatorId value="8:orgid:aaaaaaaa-0000-0000-0000-000000000001" isAutoRecording="False" /><CallProcessingId value="eeeeeeee-0000-0000-0000-000000000001" /><ICalUid value="" /><RecordingStorage type="RecordingInitiatorOneDrive" userId="aaaaaaaa-0000-0000-0000-000000000001" /><Identifiers><Id type="callId" value="cccccccc-0000-0000-0000-000000000001" /><Id type="callLegId" value="dddddddd-0000-0000-0000-000000000001" /><Id type="chunkIndex" value="0" /><Id type="AMSDocumentID" value="0-ams-doc" /><Id type="StreamVideoId" value="" /><Id type="OriginatorParticipantId" value="ffffffff-0000-0000-0000-000000000001" /><Id type="destinationListContainsOnlyMTR" value="False" /></Identifiers><RecordingContent contentTypes="Recording+Transcript" timestamp="2026-12-12T09:22:20.8227421Z" duration="0:00:57.6" canVideoExpire="True"><item type="video" uri="" /><item type="amsVideo" uri="https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-ams-doc/views/video" /><item type="amsTranscript" uri="https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-ams-doc/views/transcript" /><item type="rosterevents" uri="https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-ams-doc/views/rosterevents" /><item type="onedriveForBusinessVideo" uri="https://contoso-my.sharepoint.com/:v:/p/user/rec" driveId="b!drive" driveItemId="01ITEM" /></RecordingContent><RequestedExports><ExportResult type="ExportToOnedriveForBusiness" /></RequestedExports></URIObject>"#;
+
+    /// History details' recap (TASK-0630): a 1:1 call's chat has no end of
+    /// the call, so the recording names the card and gives its span.
+    #[test]
+    fn a_one_to_one_calls_recap_is_its_recordings() {
+        let raw = vec![
+            serde_json::json!({"messagetype": "Text", "content": "hi"}),
+            serde_json::json!({"messagetype": "RichText/Media_CallRecording", "content": ONE_TO_ONE_RECORDING}),
+        ];
+        let now = crate::clock::parse_instant("2026-12-12T09:30:00Z").unwrap();
+        let r = recap_of_call(&raw, "cccccccc-0000-0000-0000-000000000001", now).unwrap();
+        assert_eq!(r.subject, "Call with OST Test 3");
+        // (a 1:1 call's cards name no organizer: Copilot asks as you)
+        assert_eq!(
+            (r.organizer_id.as_str(), r.organizer_tenant_id.as_str()),
+            ("", "")
+        );
+        assert_eq!(r.start, "2026-12-12T09:22:20Z");
+        assert_eq!(r.end, "2026-12-12T09:23:17Z");
+        assert!(r.transcript);
+        assert_eq!(r.recordings.len(), 1);
+        let rec = &r.recordings[0];
+        assert_eq!(
+            rec.initiator_id,
+            "8:orgid:aaaaaaaa-0000-0000-0000-000000000001"
+        );
+        assert_eq!(rec.duration_seconds, 57);
+        assert_eq!(rec.expires_days, Some(120));
+        assert_eq!(rec.drive_id, "b!drive");
+        assert_eq!(rec.item_id, "01ITEM");
+        assert_eq!(
+            rec.odb_url,
+            "https://contoso-my.sharepoint.com/:v:/p/user/rec"
+        );
+        assert!(
+            rec.thumbnail_url
+                .ends_with("/0-ams-doc/views/thumbnail_small")
+        );
+        // Another call, or none, has no recap here.
+        assert!(recap_of_call(&raw, "other", now).is_none());
+        assert!(recap_of_call(&raw, "", now).is_none());
+    }
+
+    /// A transcript-only call (transcribed, not recorded): its JSON
+    /// transcript card (fields as Teams' 963821 reads them; this card is
+    /// made up) gives the call its transcript, the transcript's file (the
+    /// recap, Copilot's vroom) and its organizer, as is or HTML-quoted.
+    #[test]
+    fn a_transcript_only_calls_recap_is_its_transcripts_file() {
+        let card = r#"{"callId":"cccccccc-0000-0000-0000-000000000009","organizerId":"8:orgid:aaaaaaaa-0000-0000-0000-000000000001","organizerTenantId":"tttttttt-0000-0000-0000-000000000001","driveId":"b!rec","driveItemId":"01REC","transcriptDriveId":"b!t","transcriptDriveItemId":"01T","contentTypes":"Transcript"}"#;
+        let now = crate::clock::parse_instant("2026-12-13T09:30:00Z").unwrap();
+        for content in [card.to_string(), card.replace('"', "&quot;")] {
+            let raw = vec![
+                serde_json::json!({"messagetype": "RichText/Media_CallTranscript", "content": content}),
+            ];
+            let r = recap_of_call(&raw, "cccccccc-0000-0000-0000-000000000009", now).unwrap();
+            assert!(r.transcript && r.recordings.is_empty());
+            assert_eq!(
+                (
+                    r.transcript_drive_id.as_str(),
+                    r.transcript_item_id.as_str()
+                ),
+                ("b!t", "01T")
+            );
+            assert_eq!(r.organizer_id, "aaaaaaaa-0000-0000-0000-000000000001");
+            assert_eq!(
+                r.organizer_tenant_id,
+                "tttttttt-0000-0000-0000-000000000001"
+            );
+            assert!(is_call_card(
+                &raw[0],
+                "cccccccc-0000-0000-0000-000000000009"
+            ));
+            assert!(recap_of_call(&raw, "other", now).is_none());
+        }
+        // Without the transcript's own ids: the card's drive item.
+        let plain = r#"{"callId":"c8","driveId":"b!d","driveItemId":"01D"}"#;
+        let raw = vec![
+            serde_json::json!({"messagetype": "RichText/Media_CallTranscript", "content": plain}),
+        ];
+        let r = recap_of_call(&raw, "c8", now).unwrap();
+        assert_eq!(
+            (
+                r.transcript_drive_id.as_str(),
+                r.transcript_item_id.as_str()
+            ),
+            ("b!d", "01D")
+        );
+    }
+
+    /// A meeting's (or group call's) recap takes its subject and times
+    /// from the call's end in the chat, as its ended row's card does.
+    #[test]
+    fn a_meetings_recap_takes_its_end() {
+        let end = "<ended/><callId>cccccccc-0000-0000-0000-000000000001</callId><meetingDetails><subject>OST TEST</subject><startTime>12/12/2026 09:00:00</startTime><endTime>12/12/2026 10:00:00</endTime></meetingDetails>";
+        // (a meeting's cards name its organizer)
+        let rec = ONE_TO_ONE_RECORDING
+            .replace(
+                r#"<MeetingOrganizerId value="" />"#,
+                r#"<MeetingOrganizerId value="8:orgid:bbbbbbbb-0000-0000-0000-000000000002" />"#,
+            )
+            .replace(
+                r#"<MeetingOrganizerTenantId value="" />"#,
+                r#"<MeetingOrganizerTenantId value="tttttttt-0000-0000-0000-000000000001" />"#,
+            );
+        let raw = vec![
+            serde_json::json!({"messagetype": "RichText/Media_CallRecording", "content": rec}),
+            serde_json::json!({"messagetype": "Event/Call", "content": end}),
+        ];
+        let now = crate::clock::parse_instant("2026-12-12T09:30:00Z").unwrap();
+        let r = recap_of_call(&raw, "cccccccc-0000-0000-0000-000000000001", now).unwrap();
+        assert_eq!(r.subject, "OST TEST");
+        assert_eq!(r.start, "2026-12-12T09:00:00Z");
+        assert_eq!(r.end, "2026-12-12T10:00:00Z");
+        assert_eq!(r.organizer_id, "bbbbbbbb-0000-0000-0000-000000000002");
+        assert_eq!(
+            r.organizer_tenant_id,
+            "tttttttt-0000-0000-0000-000000000001"
+        );
+    }
 
     #[test]
     fn sanitizer_keeps_formatting_and_drops_the_rest() {
@@ -9753,6 +10424,7 @@ mod tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod paging_and_event_tests {
     use super::*;
 
@@ -10277,6 +10949,7 @@ mod paging_and_event_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod channel_meeting_tests {
     use super::channel_meeting;
 
@@ -10395,6 +11068,7 @@ mod channel_meeting_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod time_tests {
     use super::*;
     use serde_json::json;
@@ -10438,6 +11112,7 @@ mod time_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod review_m9_tests {
     use super::*;
 
@@ -10512,3 +11187,80 @@ mod names_net_tests;
 #[cfg(test)]
 #[path = "messages_more_text_tests.rs"]
 mod more_text_tests;
+
+#[cfg(test)]
+#[path = "messages_compose_media_tests.rs"]
+mod compose_media_kinds_tests;
+
+#[cfg(test)]
+#[path = "messages_edit_form_tests.rs"]
+mod edit_form_tests;
+
+/// A chat's newest messages as the chat service gives them (its first
+/// page, newest first): what Teams reads for a chat it was told of while
+/// pushes were lost (TASK-0707), so they can be handled as the pushes
+/// would have been.
+pub async fn first_page(client: &TeamsClient, chat_id: &str) -> Result<Vec<serde_json::Value>> {
+    let url = messages_url(&client.chat_service_url(), chat_id, 20, None);
+    let page: serde_json::Value = client
+        .chat_get(&url)
+        .await?
+        .json()
+        .await
+        .context("Failed to parse messages response")?;
+    Ok(page["messages"].as_array().cloned().unwrap_or_default())
+}
+
+/// A message from a chat's page as the chat service's `NewMessage` push
+/// for it (the event Trouter would have brought), marked as read back
+/// rather than pushed, in sign-in `session` ([`recovered_push_session`]).
+pub fn as_new_message_push(chat_id: &str, message: &serde_json::Value, session: u64) -> String {
+    let id = message["id"].as_str().unwrap_or_default();
+    serde_json::json!({
+        "type": "EventMessage",
+        "resourceType": "NewMessage",
+        "resourceLink": format!("https://notifications.skype.net/v1/users/ME/conversations/{chat_id}/messages/{id}"),
+        "time": message["originalarrivaltime"].clone(),
+        "resource": message,
+        RECOVERED: session,
+    })
+    .to_string()
+}
+
+/// A chat's first page, read back after a message loss in sign-in
+/// `session`, as the pushes the push handling takes (oldest first,
+/// [`as_new_message_push`]). Their quiet messages (the AddMember the
+/// chat service's lists leave out) are kept at once
+/// ([`super::quiet_chats::note_pushed_in`]): the push handling keeps them
+/// too, but later, and OST may close before then, once the chat no longer
+/// counts as pending (Codex on #486).
+pub fn recovered_pushes(
+    chat_id: &str,
+    messages: &[serde_json::Value],
+    me: &str,
+    session: u64,
+) -> Vec<String> {
+    let pushes: Vec<String> = messages
+        .iter()
+        .rev()
+        .map(|m| as_new_message_push(chat_id, m, session))
+        .collect();
+    for push in &pushes {
+        for (chat, m) in crate::event_hub::ChatPush::parse(push).quiet_messages() {
+            super::quiet_chats::note_pushed_in(&chat, &m, me, session);
+        }
+    }
+    pushes
+}
+
+/// The field [`as_new_message_push`] marks its pushes with (no push from
+/// the service has it).
+const RECOVERED: &str = "ostRecovered";
+
+/// The sign-in session a push was read back in after a message loss
+/// ([`as_new_message_push`]); None for a push from the service.
+pub fn recovered_push_session(json: &str) -> Option<u64> {
+    serde_json::from_str::<serde_json::Value>(json)
+        .ok()
+        .and_then(|v| v.get(RECOVERED).and_then(|r| r.as_u64()))
+}

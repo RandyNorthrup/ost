@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 """Where each string literal of a QML file sits: the binding or object key
 it belongs to, the call it is an argument of, and its neighbours.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The profile card's requests against the local test server: Graph's
 //! user, manager, reports and schedule, and Loki's org chart and schedule.
 

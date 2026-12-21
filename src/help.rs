@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OST's Help (F1): the articles in docs/help, as Teams' Help shows
 //! Microsoft's (docs/spec/feedback-and-help.md §4). Each category folder
 //! has an `index.md` (its name and description); each article starts with
@@ -137,6 +140,7 @@ pub fn search(cats: &[Category], query: &str) -> Vec<Article> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

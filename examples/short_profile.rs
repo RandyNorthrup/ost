@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! People's names by MRI, as Teams resolves them (debugging aid):
 //! `cargo run --example short_profile -- [--raw] 8:orgid:<oid> [...]`.
 use teams_cli::api::{client::TeamsClient, directory};

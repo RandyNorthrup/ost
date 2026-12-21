@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Quick views against the local test server: the `48:` streams they read,
 //! mention read states and the paged reminders stream.
 
@@ -239,4 +242,67 @@ async fn reminders_say_which_messages_you_saved() {
 
     server.json("GET", &stream("48:reminders"), 500, json!({}));
     assert!(reminders(&client, 0).await.is_err());
+}
+
+/// TASK-0893: a stream that answered 404 (none yet) is empty for the rest
+/// of the session with no further request; a push naming it, or saving,
+/// following or a reminder here, reads it again.
+#[tokio::test]
+async fn a_missing_stream_is_asked_once_until_it_may_exist() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json("GET", &stream("48:saved"), 404, json!({}));
+    server.json("GET", &stream("48:threads"), 404, json!({}));
+    let reads = |conv: &str| server.requests_to(&stream(conv)).len();
+    assert!(saved(&client).await.unwrap().is_empty());
+    assert!(saved(&client).await.unwrap().is_empty());
+    assert!(followed(&client).await.unwrap().is_empty());
+    assert!(followed(&client).await.unwrap().is_empty());
+    assert_eq!((reads("48:saved"), reads("48:threads")), (1, 1));
+    // A push names 48:saved: it alone is read again.
+    stream_changed("48:saved");
+    saved(&client).await.unwrap();
+    followed(&client).await.unwrap();
+    assert_eq!((reads("48:saved"), reads("48:threads")), (2, 1));
+    // Something saved, followed or reminded here: every stream again, and
+    // a 404 just after isn't kept (the service writes the stream a moment
+    // later: Codex on #764, a first reminder's retry).
+    streams_may_exist(&client);
+    saved(&client).await.unwrap();
+    followed(&client).await.unwrap();
+    assert_eq!((reads("48:saved"), reads("48:threads")), (3, 2));
+    saved(&client).await.unwrap();
+    assert_eq!(reads("48:saved"), 4);
+    // A follow's metadata written (Codex on #764: set_following writes its
+    // own): the followed threads are asked again.
+    let conv = format!("{CONVS}19%3Afollow-net0893%40thread.v2");
+    server.json("PUT", &format!("{conv}/rcmetadata/100"), 200, json!({}));
+    server.json(
+        "PUT",
+        &format!("{conv}/messages/100/properties"),
+        200,
+        json!({}),
+    );
+    crate::api::msgactions::set_following(&client, "19:follow-net0893@thread.v2", "100", true)
+        .await
+        .unwrap();
+    followed(&client).await.unwrap();
+    assert_eq!(reads("48:threads"), 3);
+}
+
+/// Codex on #764: a push naming a stream while its first read is on its
+/// way (made by another client meanwhile) outdates that read's 404, which
+/// isn't kept: the next read asks the service.
+#[tokio::test]
+async fn a_404_older_than_a_push_naming_the_stream_isnt_kept() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.on("GET", &stream("48:mentions"), |_| {
+        // The push arrives before the answer does.
+        stream_changed("48:mentions");
+        Reply::json(404, json!({}))
+    });
+    assert!(mentions(&client).await.unwrap().is_empty());
+    assert!(mentions(&client).await.unwrap().is_empty());
+    assert_eq!(server.requests_to(&stream("48:mentions")).len(), 2);
 }

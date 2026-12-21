@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The QML-facing backend: one QObject that drives the OST engine.
 //!
 //! Engine calls are async and run on a shared Tokio runtime; results are
@@ -13,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use anyhow::Context;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
-use serde_json::json;
+use serde_json::{Value, json};
 use teams_cli::api::{
     self,
     client::{TeamsClient, retry_throttled},
@@ -123,6 +126,7 @@ fn instance_socket_in(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod instance_socket_tests {
     use super::instance_socket_in;
     use std::os::unix::fs::PermissionsExt;
@@ -167,6 +171,9 @@ fn profile_socket(profile: &str) -> Option<std::os::unix::net::UnixStream> {
 }
 
 unsafe extern "C" {
+    /// Close every open popup in every window but those with
+    /// `keepOnMasking` set; how many (src/native.cpp; the Qt thread).
+    fn ost_close_popups_for_masking() -> core::ffi::c_int;
     /// Put text (and its HTML form) on the clipboard (src/native.cpp).
     fn ost_set_clipboard(text: *const core::ffi::c_char, html: *const core::ffi::c_char);
     /// Route http(s) links through Backend::open_web_link, and the
@@ -196,18 +203,33 @@ unsafe extern "C" {
     /// Teams' taskbar badge on the window icon (src/native.cpp): the
     /// unread count, or with none, the presence glyph of `kind`.
     fn ost_set_taskbar_badge(count: i32, kind: *const core::ffi::c_char);
+    /// A cached picture as a round avatar PNG (src/native.cpp).
+    fn ost_round_picture(
+        src: *const core::ffi::c_char,
+        dst: *const core::ffi::c_char,
+        size: i32,
+    ) -> bool;
     /// How the banner window can be placed (src/native.cpp).
     fn ost_banner_support() -> i32;
+    /// A window's committed surface alpha bits (src/native.cpp).
+    fn ost_window_alpha_bits(title: *const core::ffi::c_char) -> i32;
     /// Make the banner window a layer-shell surface (src/native.cpp).
     fn ost_banner_prepare(title: *const core::ffi::c_char) -> bool;
     /// Let the banner window take the keyboard, or refuse it (src/native.cpp).
     fn ost_banner_keys(title: *const core::ffi::c_char, on: bool);
-    /// Put the banner window in a corner (src/native.cpp).
+    /// Put the banner window in a corner, on the output Settings pins
+    /// where the desktop has no primary one (src/native.cpp).
     fn ost_banner_place(
         title: *const core::ffi::c_char,
         corner: *const core::ffi::c_char,
         margin: i32,
+        output: *const core::ffi::c_char,
     );
+    /// The banner's last placement: its output (or the compositor's
+    /// choice) and the rule (src/native.cpp).
+    fn ost_banner_output() -> *const core::ffi::c_char;
+    /// Whether the desktop names a primary output (src/native.cpp).
+    fn ost_banner_has_primary() -> bool;
     /// The Sharing control bar's window as a layer-shell surface (Wayland).
     fn ost_toolbar_prepare(title: *const core::ffi::c_char) -> bool;
     fn ost_toolbar_place(title: *const core::ffi::c_char, x: i32, y: i32);
@@ -246,6 +268,10 @@ pub mod qobject {
         #[qproperty(bool, signed_in)]
         /// The machine is offline (NetworkManager): Teams' offline banner.
         #[qproperty(bool, network_offline)]
+        /// No tray icon could be shown (no StatusNotifierItem host): closing
+        /// the window then quits, as there'd be no way back or to Quit
+        /// (TASK-0839).
+        #[qproperty(bool, tray_missing)]
         #[qproperty(QString, user_name)]
         #[qproperty(QString, user_mail)]
         #[qproperty(QString, org_name)]
@@ -254,6 +280,12 @@ pub mod qobject {
         /// Microsoft's sign-in page for the browser sign-in (Teams on the
         /// web's), shown in the sign-in screen's web view.
         #[qproperty(QString, sign_in_page)]
+        /// A sign-in finished in the user's own browser with a code (OST's
+        /// "Use a passkey from your browser or password manager", issue
+        /// #402), as JSON: {state: "starting" | "waiting" | "failed", code,
+        /// url, failure: "declined" | "expired" | "blocked" | "failed",
+        /// detail}; "" when none.
+        #[qproperty(QString, device_sign_in_json)]
         /// A silent renewal of the browser sign-in, loaded in a hidden web
         /// view on the same web profile; empty when none is running.
         #[qproperty(QString, renew_page)]
@@ -373,9 +405,24 @@ pub mod qobject {
         #[qinvokable]
         fn begin_sign_in(self: Pin<&mut Backend>);
 
+        /// Finish the sign-in in the user's own browser instead, where a
+        /// passkey in the browser or a password manager can be used (issue
+        /// #402): a device code, shown in `deviceSignInJson`, entered at
+        /// Microsoft's page; the app loads once it's done.
+        #[qinvokable]
+        fn begin_device_sign_in(self: Pin<&mut Backend>);
+
+        /// Stop the browser sign-in and go back to Microsoft's page in OST.
+        #[qinvokable]
+        fn cancel_device_sign_in(self: Pin<&mut Backend>);
+
         /// Forget the stored credentials and return to the sign-in screen.
         #[qinvokable]
         fn sign_out(self: Pin<&mut Backend>);
+
+        /// The app-wide error line's dismiss (×): it goes (issue #671).
+        #[qinvokable]
+        fn dismiss_status(self: Pin<&mut Backend>);
 
         /// The refused second personal account's dialog was answered:
         /// "Open Teams on the web" (`open_web`) or Cancel. Either way the
@@ -420,6 +467,11 @@ pub mod qobject {
         /// constants (nobody is using the app; TASK-0492).
         #[qinvokable]
         fn trim_working_set(self: &Backend, why: &QString);
+        /// The same again, once the process holds `grown_mb` more than the
+        /// last such trim left (work done while nobody uses the app;
+        /// TASK-0492.01). Whether it trimmed.
+        #[qinvokable]
+        fn trim_working_set_if_grown(self: &Backend, why: &QString, grown_mb: f64) -> bool;
         /// Milliseconds since the user last used the app (a key, a click,
         /// the pointer moving over a window), or -1 when not known.
         #[qinvokable]
@@ -429,6 +481,19 @@ pub mod qobject {
         /// (TASK-0575); -1 otherwise.
         #[qinvokable]
         fn heap_in_use_mb(self: &Backend) -> f64;
+        /// Test-harness builds: microseconds on a monotonic clock (from
+        /// its first read), for timings finer than Date.now's 1 ms
+        /// (PerfTest's callwin step, TASK-0492); -1 otherwise.
+        #[qinvokable]
+        fn clock_us(self: &Backend) -> f64;
+        /// Test-harness builds (`--masked-meeting-test`, TASK-0642): a
+        /// stand-in meeting that hides attendees' names, its people, chat,
+        /// captions and transcript fed through the backend's own masking,
+        /// for the walk that fails on any real name or photo (JSON: the
+        /// names, ids and photo that must never show, and those that must).
+        /// Nothing in other builds ("").
+        #[qinvokable]
+        fn harness_masked_meeting(self: Pin<&mut Backend>) -> QString;
         /// Test-harness builds: the accounts harness's command file
         /// (`OST_ACCOUNTS_CMD`), so a plain launch (one instance per
         /// account, as the switcher needs) can be driven; "" otherwise.
@@ -662,6 +727,11 @@ pub mod qobject {
         /// A Teams ECS setting as JSON ("" when ECS doesn't set it).
         #[qinvokable]
         fn ecs_setting(self: &Backend, area: &QString, key: &QString) -> QString;
+        /// Teams' RSVP flags for meeting chats and the mode a chat with a
+        /// message now would have, as JSON (api::rsvp_settings_json; for the
+        /// Settings page, TASK-0911).
+        #[qinvokable]
+        fn rsvp_settings_json(self: &Backend) -> QString;
         /// Teams' Refresh license and restart (Accounts and orgs): start OST
         /// again, which reads your licence and organisations afresh.
         #[qinvokable]
@@ -808,6 +878,10 @@ pub mod qobject {
         #[qsignal]
         fn photo_ready(self: Pin<&mut Backend>, id: QString);
 
+        /// A name person_name looked up has come (`id` as it was asked).
+        #[qsignal]
+        fn person_name_ready(self: Pin<&mut Backend>, id: QString, name: QString);
+
         /// A file's preview picture asked for with file_thumbnail is ready.
         #[qsignal]
         fn thumbnail_ready(self: Pin<&mut Backend>, url: QString);
@@ -862,6 +936,23 @@ pub mod qobject {
         /// a download when needed and signals photo_ready when it lands.
         #[qinvokable]
         fn photo_for(self: Pin<&mut Backend>, id: &QString, name: &QString) -> QString;
+
+        /// A person's display name ("8:orgid:<oid>" or "<oid>") if the
+        /// session knows it; else "" and a lookup (their short profile),
+        /// signalled with person_name_ready. An avatar whose name isn't
+        /// known yet draws initials from it (TASK-0853).
+        #[qinvokable]
+        fn person_name(self: Pin<&mut Backend>, id: &QString) -> QString;
+
+        /// A person's display name if the session knows it, else "": no
+        /// lookup (an avatar's first frame; person_name looks up).
+        #[qinvokable]
+        fn known_person_name(self: &Backend, id: &QString) -> QString;
+
+        /// Remember a person's name where the app shows it (the picture a
+        /// profile card opens from), so the card names them at once.
+        #[qinvokable]
+        fn remember_person_name(self: &Backend, id: &QString, name: &QString);
 
         /// Whether `id` is known to have no picture (asked for already):
         /// SharePoint's dialogs then draw their grey figure, not initials.
@@ -972,6 +1063,23 @@ pub mod qobject {
         /// description).
         #[qinvokable]
         fn emoticon_name(self: &Backend, key: &QString) -> QString;
+
+        /// The compose box's `:` emoji suggestions for `query` (without its
+        /// colons) in Teams' order, as JSON [{id, label, match_at,
+        /// match_len, description, diverse}]; `exact` (a closing colon)
+        /// finds only the emoticon named exactly that; `recent` (a JSON
+        /// list of ids) ranks a tenth higher. "[]" until the catalogue is
+        /// loaded.
+        #[qinvokable]
+        fn emoji_shortcodes(
+            self: &Backend,
+            query: &QString,
+            exact: bool,
+            recent: &QString,
+        ) -> QString;
+        /// The emoticon id a typed text emoticon (`:)`, `<3`) becomes, or "".
+        #[qinvokable]
+        fn text_emoticon(self: &Backend, typed: &QString) -> QString;
 
         /// An emoticon id in the preferred skin tone when it has tones
         /// (`{id}-tone{n}`), else the id.
@@ -1181,11 +1289,24 @@ pub mod qobject {
             custom: &QString,
         );
 
-        /// Ask for someone's profile card to open (a picture was clicked).
+        /// Ask for someone's profile card to open (a picture or name was
+        /// clicked), with what the opener knows of them (`name`, `presence`;
+        /// either may be empty): the card's first frame shows it while the
+        /// card loads (TASK-0853).
         #[qinvokable]
-        fn request_profile(self: Pin<&mut Backend>, mri: &QString);
+        fn request_profile(
+            self: Pin<&mut Backend>,
+            mri: &QString,
+            name: &QString,
+            presence: &QString,
+        );
         #[qsignal]
-        fn profile_requested(self: Pin<&mut Backend>, mri: QString);
+        fn profile_requested(
+            self: Pin<&mut Backend>,
+            mri: QString,
+            name: QString,
+            presence: QString,
+        );
         /// Load someone's profile card (an MRI "8:orgid:…" or object id)
         /// into profile_card_json.
         #[qinvokable]
@@ -1203,6 +1324,11 @@ pub mod qobject {
         /// with a layer shell, 0 (the desktop's notifications instead).
         #[qinvokable]
         fn banner_support(self: &Backend) -> i32;
+        /// The surface alpha bits the window titled `title` committed (-2:
+        /// no such window): 0 for OST's opaque windows, 8 for its
+        /// see-through overlays (TASK-0860; the harness checks it).
+        #[qinvokable]
+        fn window_alpha_bits(self: &Backend, title: &QString) -> i32;
         /// Make the (not yet shown) banner window a layer-shell surface.
         #[qinvokable]
         fn prepare_banner_window(self: &Backend) -> bool;
@@ -1213,6 +1339,16 @@ pub mod qobject {
         /// TL).
         #[qinvokable]
         fn place_banner_window(self: &Backend, corner: &QString);
+        /// Where the banner went last and why ("DP-2 (KDE's primary
+        /// output; ...)", "the compositor's choice (no primary output;
+        /// ...)"); empty before the first.
+        #[qinvokable]
+        fn banner_output(self: &Backend) -> QString;
+        /// Whether the desktop names a primary output (X11, KDE Plasma):
+        /// where it doesn't (Hyprland, sway), Settings offers to pin the
+        /// banner to one (desktop.json `bannerOutput`).
+        #[qinvokable]
+        fn banner_has_primary(self: &Backend) -> bool;
         /// Annotate's window (titled `title`): an overlay above everything.
         #[qinvokable]
         fn prepare_annotation_overlay(self: &Backend, title: &QString) -> bool;
@@ -1332,6 +1468,12 @@ mod calendar_logic;
 pub(crate) mod calling;
 #[path = "backend_calling_logic.rs"]
 mod calling_logic;
+#[path = "backend_identity_mask.rs"]
+pub(crate) mod identity_mask;
+#[cfg(feature = "test-harness")]
+#[path = "backend_identity_mask_walk.rs"]
+mod identity_mask_walk;
+use calling_logic::ReofferStep;
 #[path = "backend_chat.rs"]
 mod chat;
 #[path = "backend_chat_logic.rs"]
@@ -1349,6 +1491,8 @@ use files::FILES;
 use settings::SETTINGS_BACKEND;
 #[path = "backend_domain.rs"]
 pub(crate) mod domain;
+#[path = "backends_registry.rs"]
+mod registry;
 use calendar::CALENDAR;
 use calling::{CALL, CallRust};
 
@@ -1369,6 +1513,12 @@ impl cxx_qt::Constructor<()> for qobject::Backend {
 
     fn initialize(self: Pin<&mut Self>, _: ()) {
         BACKEND.register(self);
+        // A group chat's own picture seen for the first time, or changed
+        // (by anyone): its picture is read again (TASK-0611).
+        api::on_thread_picture_changed(|thread| {
+            let chat = thread.to_string();
+            BACKEND.queue(move |b| b.check_chat_picture(&chat));
+        });
     }
 }
 
@@ -1416,6 +1566,25 @@ pub(crate) fn my_mri() -> Option<String> {
 // thread; empty before the core exists).
 pub(crate) fn core_user_mri() -> String {
     core_get(|b| b.user_mri().to_string())
+}
+
+/// The account's MRI as the core last set it, for code off the Qt thread
+/// (a held call's events run on the runtime, where core_user_mri is empty;
+/// TASK-0642, Codex).
+pub(crate) static USER_MRI_ANY_THREAD: std::sync::Mutex<String> =
+    std::sync::Mutex::new(String::new());
+
+/// The account's MRI from any thread: the core's on the Qt thread, else
+/// the copy it keeps (USER_MRI_ANY_THREAD).
+pub(crate) fn user_mri_any_thread() -> String {
+    let core = core_user_mri();
+    if !core.is_empty() {
+        return core;
+    }
+    USER_MRI_ANY_THREAD
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }
 pub(crate) fn core_user_name() -> String {
     core_get(|b| b.user_name().to_string())
@@ -1505,12 +1674,14 @@ pub struct BackendRust {
     busy: bool,
     signed_in: bool,
     network_offline: bool,
+    tray_missing: bool,
     user_name: QString,
     user_mail: QString,
     org_name: QString,
     status_text: QString,
     has_credentials: bool,
     sign_in_page: QString,
+    device_sign_in_json: QString,
     renew_page: QString,
     personal_account: bool,
     meeting_minutes_limit: i32,
@@ -1518,6 +1689,9 @@ pub struct BackendRust {
     personal_refused: QString,
     /// The visible browser sign-in waiting for its return address.
     browser_sign_in: Option<teams_cli::auth::spa::BrowserSignIn>,
+    /// The sign-in in the user's own browser (a device code) under way:
+    /// stopped by Cancel, or by another one starting.
+    device_sign_in: Option<tokio::task::AbortHandle>,
     /// The silent renewal waiting for its return address.
     renew_sign_in_pending: Option<teams_cli::auth::spa::BrowserSignIn>,
     /// A silent renewal of the browser sign-in is under way (from
@@ -1573,6 +1747,10 @@ pub struct BackendRust {
     photos: HashMap<String, Option<String>>,
     /// Picture downloads in flight.
     photo_fetching: HashSet<String>,
+    /// person_name lookups in flight (or done without a name), by MRI, with
+    /// every id the avatars asked by ("8:orgid:…", a bare object id, any
+    /// casing): each is told when the name comes (see name_lookup_asked).
+    name_lookups: HashMap<String, Vec<String>>,
     /// Files' preview pictures by link (file URL, or None for "has none"),
     /// and those downloading.
     thumbnails: HashMap<String, Option<String>>,
@@ -1589,14 +1767,15 @@ mod other_device;
 #[path = "presenting.rs"]
 mod presenting;
 
-/// The meeting a move between meetings left (its link, title and breakout
-/// state), to go back to when the move fails.
+/// The meeting a move between meetings left (its link, title, breakout
+/// state and compliance recorders), to go back to when the move fails.
 #[derive(Clone, Default)]
 struct MoveUndo {
     url: QString,
     title: QString,
     breakout_json: QString,
     breakout_room_json: QString,
+    compliance_json: QString,
 }
 
 /// The call this app is ringing for or in. Lives on the engine side so the
@@ -1605,6 +1784,15 @@ struct MoveUndo {
 struct CallSlot {
     ringing: Option<IncomingCall>,
     active: Option<ActiveCall>,
+    /// The call accepted here while its answer is out (its id, "" when it
+    /// has none). Teams' window is up from the accept (connecting), so
+    /// another device taking the call first ends it on "Call was answered
+    /// by <name>" (raced on testpc2 2026-12-12: Teams desktop's accept
+    /// lost to OST's, and OST's answer got a 412 when Teams' won).
+    answering: Option<String>,
+    /// That loss's end came: the answer's failure (its 412) is the loss's,
+    /// not an error to show.
+    answer_lost: bool,
     outgoing: Option<OutgoingCall>,
     /// The meeting we're moving out of (to a breakout room or back): its
     /// media is off, and it is left once the next meeting answers.
@@ -1623,6 +1811,10 @@ struct CallSlot {
     /// The callback tags of the calls we moved out of: their events
     /// (their conversation ending as we leave) are theirs.
     left_tags: Vec<String>,
+    /// The call shown is being transferred blind (not to voicemail, no
+    /// ring back): its acceptance ends it for us, as Teams' BlindTransfer
+    /// resolves on transferAcceptance; others wait for the completion.
+    blind_transfer_out: bool,
     /// rosterUpdates that came while a meeting was still joining (no call
     /// here yet), with when and their call's callback tag: our own mute in
     /// those of the joined call is applied once the join shows
@@ -1708,6 +1900,24 @@ impl CallSlot {
             || self.lobby_return.is_some()
     }
 
+    /// A rosterUpdate that came while we were still joining (no placed call
+    /// in the slot yet): kept for the join to replay (`replay_early_rosters`).
+    /// Only a placed call's (tagged) updates, which the replay matches to
+    /// the call that joined; the newest EARLY_ROSTERS_KEPT, none older than
+    /// EARLY_ROSTER_MAX_AGE.
+    fn keep_early_roster(&mut self, now: std::time::Instant, json: &str) {
+        if json.contains("\"conversation/rosterUpdate")
+            && let Some(tag) = event_call_tag(json)
+        {
+            self.early_rosters
+                .retain(|(at, _, _)| now.duration_since(*at) < EARLY_ROSTER_MAX_AGE);
+            if self.early_rosters.len() >= EARLY_ROSTERS_KEPT {
+                self.early_rosters.remove(0);
+            }
+            self.early_rosters.push((now, tag, json.to_string()));
+        }
+    }
+
     /// Whether `id` is the call ringing or answered now (an invitation can
     /// come again while it rings, and its end is its own).
     fn is_current_call(&self, id: &str) -> bool {
@@ -1728,21 +1938,68 @@ impl CallSlot {
         self.left_tags.extend(tag.map(str::to_string));
     }
 
+    /// The mute the window shows for the call shown (answered, else
+    /// placed), which a call that takes over from it carries on.
+    fn shown_mute(&self) -> bool {
+        carried_mute(
+            self.active.as_ref().map(|c| c.is_muted()),
+            self.outgoing.as_ref().map(|c| c.is_muted()),
+        )
+    }
+
+    /// The call a transfer to us placed takes over (`take_transfer`): the
+    /// answered call we leave is superseded (it ends on its own, and its
+    /// late events aren't the new call's), the placed one's events are left
+    /// behind; the mute to carry over, as the window showed it.
+    fn transfer_hand_over(&mut self) -> bool {
+        let muted = self.shown_mute();
+        if let Some(c) = self.active.take() {
+            self.supersede_answered(c.call_tag());
+        }
+        if let Some(old) = self.outgoing.take() {
+            self.left_tags.push(old.call_tag().to_string());
+        }
+        muted
+    }
+
     /// The call shown is over for us (parked, transferred away): gone, its
     /// late events (its callback tag, placed or answered: TASK-0661) not
-    /// those of a held call that comes back.
-    fn drop_shown(&mut self) {
-        if let Some(c) = self.active.take() {
+    /// those of a held call that comes back. Returns it, to be left
+    /// ([`leave_dropped`]): the service doesn't end it for us.
+    fn drop_shown(&mut self) -> Dropped {
+        self.blind_transfer_out = false;
+        // A held call comes back in its place (call waiting): the leaving
+        // call's media, ended later off the lock, mustn't take the shared
+        // echo canceller and send estimate with it.
+        let restoring = self.waiting_held.is_some();
+        let active = self.active.take();
+        if let Some(c) = &active {
             self.left_tags.extend(c.call_tag().map(str::to_string));
+            if restoring {
+                c.supersede_media();
+            }
         }
-        if let Some(c) = self.outgoing.take() {
+        let outgoing = self.outgoing.take();
+        if let Some(c) = &outgoing {
             self.left_tags.push(c.call_tag().to_string());
+            if restoring {
+                c.supersede_media();
+            }
         }
+        Dropped { active, outgoing }
     }
 
     /// Whether an event (by its callback tag) is a call's we left.
     fn is_left_call_event(&self, tag: Option<&str>) -> bool {
         tag.is_some_and(|t| self.left_tags.iter().any(|l| l == t))
+    }
+
+    /// Whether an end is the call's whose answer is out (by its id, when
+    /// both have one).
+    fn ends_answering(&self, call_id: Option<&str>) -> bool {
+        self.answering
+            .as_deref()
+            .is_some_and(|a| a.is_empty() || call_id.is_none_or(|id| id == a))
     }
 
     fn ends_unanswered_call(&self, call_id: Option<&str>, tagged: bool) -> bool {
@@ -1799,7 +2056,17 @@ struct Preheat {
     /// Join now is waiting for it to be placed: closing the pre-join
     /// window mustn't withdraw it.
     joining: bool,
+    /// Its events that came while it was still being placed (no call to
+    /// note them on yet): noted on it once it is (PREHEAT_EARLY_KEPT, the
+    /// newest). Measured live 2026-12-17 (TASK-0642 AC #6): the recorder the
+    /// preheat brings in is answered and recording within about a second,
+    /// and its full roster entry (its recording state) came then and went
+    /// unnoted.
+    early: Vec<serde_json::Value>,
 }
+
+/// The most events a preheat keeps while it is being placed.
+const PREHEAT_EARLY_KEPT: usize = 32;
 
 /// How long Teams keeps a preheated call (ECS `preheatedCallTimeoutInMs`).
 const PREHEAT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
@@ -1831,13 +2098,17 @@ impl MediaCall<'_> {
         auth: &Option<anyhow::Result<CallAuth>>,
         change: Reoffer,
     ) -> MediaOp<()> {
-        match self {
+        let op = match self {
             MediaCall::Answered(c) => MediaOp::Answered(match loaded_auth(auth) {
                 Ok(auth) => c.offer_media_op(auth, change),
                 Err(e) => Op::fail(e),
             }),
             MediaCall::Placed(c) => MediaOp::Placed(c.offer_media_op(change)),
+        };
+        if !op.is_failed() {
+            watch_reoffer(self);
         }
+        op
     }
 
     fn acknowledge_answer_request(
@@ -1880,11 +2151,34 @@ impl MediaCall<'_> {
         either!(self, c => c.take_reoffer_answer(answer))
     }
 
-    fn cancel_reoffer(&self) {
+    fn cancel_reoffer(&self) -> Option<Reoffer> {
         either!(self, c => c.cancel_reoffer())
     }
 
+    fn pending_reoffer(&self) -> Option<(u64, Reoffer)> {
+        either!(self, c => c.pending_reoffer())
+    }
+
+    fn expire_reoffer(&self, token: u64) -> Option<Reoffer> {
+        either!(self, c => c.expire_reoffer(token))
+    }
+
+    fn note_glare(&self, change: Reoffer) {
+        either!(self, c => c.note_glare(change))
+    }
+
+    fn glare_waiting(&self) -> bool {
+        either!(self, c => c.glare_waiting())
+    }
+
+    fn take_glare_resend(&self) -> Option<(Reoffer, bool)> {
+        either!(self, c => c.take_glare_resend())
+    }
+
     fn set_camera(&mut self, on: bool) -> anyhow::Result<()> {
+        if on {
+            calling::video_allowed_now()?;
+        }
         either!(self, c => c.set_camera(on, camera_device()))
     }
 
@@ -2326,6 +2620,7 @@ async fn offer_screen(
     kind: teams_cli::calling::screencast::Source,
     expected: Option<String>,
 ) -> anyhow::Result<bool> {
+    calling::set_share_in_flight(Some(kind));
     // Only open the desktop's picker when the call can take a screen.
     {
         let mut slot = call_slot().lock().await;
@@ -2336,6 +2631,14 @@ async fn offer_screen(
         }
     }
     let (capture, frames) = teams_cli::calling::screencast::ScreenCapture::start_kind(kind).await?;
+    // The meeting policy as it is now, not as it was when the picker
+    // opened (the settings may have loaded or changed meanwhile): what it
+    // doesn't allow isn't offered to the call (TASK-0642, Codex).
+    if calling::share_source_allowed(kind, &calling::screen_sharing_mode_now()) != Some(kind) {
+        drop((capture, frames));
+        tracing::info!("share: your meeting policy doesn't allow it");
+        anyhow::bail!("Your meeting policy doesn't allow sharing this");
+    }
     offer_capture(capture, frames, expected.as_deref()).await
 }
 
@@ -2350,6 +2653,7 @@ async fn offer_camera_content(
         let call = MediaCall::of(&mut slot).context("The call has ended")?;
         anyhow::ensure!(call.can_share(), "This call can't take shared content");
     }
+    calling::set_share_in_flight(None);
     let (capture, frames) =
         teams_cli::calling::screencast::ScreenCapture::from_content_camera(&camera);
     offer_capture(capture, frames, expected.as_deref()).await
@@ -2418,6 +2722,12 @@ async fn offer_capture(
             .filter(|c| is_expected(c, expected) && c.queue().same(&queue))
             .context("The call has ended")?;
         if call.describes_media() {
+            // The policy as it is now: it may have changed while the token
+            // and the call's turn were awaited (TASK-0642).
+            if !calling::share_still_allowed() {
+                tracing::info!("share: your meeting policy doesn't allow it");
+                anyhow::bail!("Your meeting policy doesn't allow sharing this");
+            }
             let (capture, frames) = share.take().context("Nothing to share")?;
             call.start_share(capture, frames)?;
             let queue = call.queue().clone();
@@ -2525,7 +2835,11 @@ async fn sync_unmixed_audio() {
                 return None;
             }
             tracing::info!(?change, "spatial audio: renegotiating the meeting's audio");
-            Some(call.offer_media_op(change))
+            let op = call.offer_media_op(change);
+            if !op.is_failed() {
+                watch_reoffer(&MediaCall::Placed(call));
+            }
+            Some(op)
         },
     )
     .await;
@@ -2558,124 +2872,6 @@ async fn stop_screen() -> anyhow::Result<()> {
     })
     .await
     .context("The call has ended")?
-}
-
-/// Teams' reply to a re-offer of ours (camera or screen). Returns false
-/// when it isn't one (some other mediaAnswer), so the event is handled as
-/// before.
-async fn reoffer_reply(
-    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
-    reply: anyhow::Result<teams_cli::calling::incoming::ReofferAnswer>,
-) -> bool {
-    let generation = call_generation();
-    // The answer is taken by the call whose re-offer waits, at once (a
-    // token refresh for its acknowledgement is awaited only after, and the
-    // acknowledgement goes to that call only).
-    let mut guard = call_slot().lock().await;
-    let slot = &mut *guard;
-    let pending = slot.share_pending.take();
-    let Some(mut call) = MediaCall::of(slot).filter(|c| c.reoffer_pending()) else {
-        slot.share_pending = pending;
-        return false;
-    };
-    let answered = media_call_id(&call);
-    // The answer's acknowledgement link: acknowledged once the slot is let go.
-    let mut ack = None;
-    let outcome = match reply {
-        Ok(answer) => {
-            ack = answer.ack.clone();
-            call.take_reoffer_answer(&answer.sdp)
-        }
-        Err(e) => {
-            call.cancel_reoffer();
-            Err(e)
-        }
-    };
-    // What the UI shows afterwards: (camera, sharing), when they change.
-    // A camera that didn't start counts as Teams counts a busy camera.
-    let mut camera_start = false;
-    let result: anyhow::Result<(Option<bool>, Option<bool>)> = match (outcome, pending) {
-        (Ok((Reoffer::Share(true), true)), Some((capture, frames))) => call
-            .start_share(capture, frames)
-            .map(|()| (None, Some(true))),
-        (Ok((Reoffer::Share(true), _)), _) => {
-            Err(anyhow::anyhow!("The call didn't take your screen"))
-        }
-        (Ok((Reoffer::Share(false), _)), _) => Ok((None, Some(false))),
-        (Ok((Reoffer::Camera(true), true)), _) => {
-            camera_start = true;
-            call.set_camera(true).map(|()| (Some(true), None))
-        }
-        (Ok((Reoffer::Camera(true), false)), _) => {
-            Err(anyhow::anyhow!("The call didn't take your camera"))
-        }
-        (Ok((Reoffer::Camera(false), _)), _) => Ok((Some(false), None)),
-        (Ok((Reoffer::Unmixed(on), taken)), _) => {
-            tracing::info!(
-                asked = on,
-                taken,
-                "spatial audio: meeting audio renegotiated"
-            );
-            Ok((None, None))
-        }
-        (Err(e), _) => Err(e),
-    };
-    // A meeting is told what our camera and sharing lines now do, as Teams
-    // does, so its roster shows them and others can ask for them.
-    drop(guard);
-    // The window shows it at once, for this call only (the call shown may
-    // change while the acknowledgement is out).
-    match result {
-        Ok((camera, sharing)) => {
-            tracing::info!(?camera, ?sharing, "media changed");
-            let _ = qt.queue(move |mut this| {
-                if call_generation() != generation {
-                    return;
-                }
-                if let Some(c) = camera {
-                    this.as_mut().show_call_camera(c);
-                }
-                if let Some(s) = sharing {
-                    calling::set_call_sharing(s);
-                }
-            });
-            if sharing == Some(true) {
-                spawn_share_watch(qt.clone());
-            }
-        }
-        Err(e) if camera_start => {
-            let _ = qt.queue(move |mut this| {
-                if call_generation() == generation {
-                    this.as_mut().camera_start_failed(&e);
-                }
-            });
-        }
-        Err(e) => {
-            tracing::warn!("re-offer: {}", short_error(&e));
-            let _ = qt.queue(move |_| {
-                if call_generation() != generation {
-                    return;
-                }
-                calling::set_call_sharing(false);
-                core_status(QString::from(short_error(&e).as_str()));
-            });
-        }
-    }
-    if let Some(link) = ack {
-        let auth = answered_call_auth().await;
-        let ack = MediaCall::of(&mut *call_slot().lock().await)
-            .filter(|c| answered.is_some() && media_call_id(c) == answered)
-            .map(|c| c.acknowledge_answer_request(&auth, &link));
-        match ack {
-            Some(ack) => {
-                if let Err(e) = ack.await {
-                    tracing::warn!("re-offer: {}", short_error(&e));
-                }
-            }
-            None => tracing::info!("re-offer: the call changed before its answer was acknowledged"),
-        }
-    }
-    true
 }
 
 /// Share turns (Share, Stop sharing, a share that stopped by itself): they
@@ -2830,20 +3026,79 @@ fn watched_meetings()
     W.get_or_init(Default::default)
 }
 
-/// {threadId: [{id, name}]} for the Live meetings dialog's avatar rows.
+/// Every view that can name a meeting's people, published again through
+/// the meeting's masking (TASK-0642): the one list, run whenever the
+/// masking changes (remask_call_views, after identity_mask::set says so).
+/// identity_mask_tests checks that the publisher of every property it
+/// classes as naming people is reached from here.
+pub(crate) fn republish_people_views() {
+    calling::republish_call_views();
+    chat::remask_chat_views();
+    // A masking that hides more than before: every open popup in every
+    // window closes (a dialog, menu or card shows what it copied from the
+    // views as they were: Report a concern, who reacted, a hover card, a
+    // participant's menu...), but one that says it keeps
+    // (`keepOnMasking`). The one path for them all (TASK-0642, Codex).
+    if identity_mask::take_tightened() {
+        // SAFETY: on the Qt thread (republish_people_views runs there);
+        // the function only reads the windows' objects and calls close.
+        let closed = unsafe { ost_close_popups_for_masking() };
+        tracing::info!("masking tightened: {closed} popups closed");
+    }
+    // The profile card open or loading (ProfileCard, HoverCard): a card
+    // for someone now hidden goes, and its answer still out is dropped
+    // (Codex).
+    if let Some(qt) = QT_THREAD.get() {
+        let _ = qt.queue(|mut b| {
+            if let Some(card) = profile_card_shown(&b.profile_card_json().to_string()) {
+                PROFILE_CARD_GENERATION.fetch_add(1, Ordering::SeqCst);
+                b.as_mut()
+                    .set_profile_card_json(QString::from(card.as_str())); // identity_mask: profile_card_shown
+            }
+        });
+    }
+    // The Live meetings dialog's people (its map's lock is async).
+    runtime().spawn(async {
+        let out = meeting_rosters_json(&*watched_meetings().lock().await);
+        CALENDAR.queue(move |c| {
+            // identity_mask: meeting_rosters_shown masks them
+            c.set_live_meeting_rosters_json(QString::from(meeting_rosters_shown(&out).as_str()))
+        });
+    });
+}
+
+/// {threadId: [{id, name}]} for the Live meetings dialog's avatar rows, as
+/// the rosters have them: published only through meeting_rosters_shown,
+/// in the Qt thread, so the masking in force as it is published applies
+/// (a masking change while it's queued included; Codex).
 fn meeting_rosters_json(
     map: &HashMap<String, teams_cli::calling::live_roster::LiveRoster>,
 ) -> String {
     let mut out = serde_json::Map::new();
     for (thread, sub) in map {
-        out.insert(
-            thread.clone(),
-            serde_json::Value::Array(
-                sub.others()
-                    .map(|p| serde_json::json!({"id": p.id, "name": p.name}))
-                    .collect(),
-            ),
+        let people = serde_json::Value::Array(
+            sub.others()
+                .map(|p| serde_json::json!({"id": p.id, "name": p.name}))
+                .collect(),
         );
+        out.insert(thread.clone(), people);
+    }
+    serde_json::Value::Object(out).to_string()
+}
+
+/// meeting_rosters_json's people as each meeting allows now: a meeting
+/// that hides attendees' names, without them (TASK-0642).
+fn meeting_rosters_shown(raw: &str) -> String {
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return "{}".into();
+    };
+    let mut out = serde_json::Map::new();
+    for (thread, people) in map {
+        let people = identity_mask::people_json(
+            identity_mask::for_chat(&thread).as_ref(),
+            &people.to_string(),
+        );
+        out.insert(thread, serde_json::from_str(&people).unwrap_or_default());
     }
     serde_json::Value::Object(out).to_string()
 }
@@ -3526,6 +3781,77 @@ fn dispose_preheat(mut p: Preheat) {
     });
 }
 
+/// The pre-join's details `now` with a meeting theme's fetched pictures
+/// (`pictured`), while they still show the meeting the pictures were
+/// fetched for (`first`, the details that went out with its theme): the
+/// same title, times and theme. Whatever changed meanwhile (the meeting's
+/// checks) stays (TASK-0780).
+fn with_theme_pictures(
+    now: &str,
+    first: &serde_json::Value,
+    pictured: serde_json::Value,
+) -> Option<String> {
+    let mut now: serde_json::Value = serde_json::from_str(now).ok()?;
+    if !["title", "start", "end", "theme"]
+        .iter()
+        .all(|k| now[*k] == first[*k])
+    {
+        return None;
+    }
+    now["theme"] = pictured;
+    Some(now.to_string())
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod theme_pictures_tests {
+    use super::with_theme_pictures;
+    use serde_json::json;
+
+    fn first() -> serde_json::Value {
+        json!({
+            "title": "Review", "start": "1", "end": "2",
+            "theme": { "name": "OST", "accent": "#167878", "logoLight": "", "logoDark": "" },
+            "checks": {},
+        })
+    }
+
+    #[test]
+    fn the_pictures_join_the_details_with_checks_that_changed_meanwhile() {
+        let mut now = first();
+        now["checks"] = json!({ "captcha": true });
+        let mut pictured = first()["theme"].clone();
+        pictured["logoLight"] = json!("file:///cache/meeting-themes/a.img");
+        let out: serde_json::Value = serde_json::from_str(
+            &with_theme_pictures(&now.to_string(), &first(), pictured).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            out["theme"]["logoLight"],
+            "file:///cache/meeting-themes/a.img"
+        );
+        assert_eq!(out["checks"]["captcha"], true);
+    }
+
+    #[test]
+    fn no_pictures_for_a_closed_or_another_meetings_pre_join() {
+        let pictured = first()["theme"].clone();
+        assert_eq!(with_theme_pictures("", &first(), pictured.clone()), None);
+        let mut other = first();
+        other["title"] = json!("Standup");
+        assert_eq!(
+            with_theme_pictures(&other.to_string(), &first(), pictured.clone()),
+            None
+        );
+        let mut unthemed = first();
+        unthemed["theme"] = serde_json::Value::Null;
+        assert_eq!(
+            with_theme_pictures(&unthemed.to_string(), &first(), pictured),
+            None
+        );
+    }
+}
+
 /// The pre-join window opened for a meeting: join it hidden as Teams'
 /// preheat does, and tell the window whether it offers Phone audio as
 /// Teams' pre-join decides it (teams_cli::calling::phone_audio::
@@ -3559,6 +3885,7 @@ async fn preheat_for_prejoin(
             stop: stop.clone(),
             breakout: None,
             joining: false,
+            early: Vec::new(),
         });
     }
     let ours = |slot: &CallSlot| slot.preheat.as_ref().is_some_and(|p| p.tag == tag);
@@ -3625,7 +3952,23 @@ async fn preheat_for_prejoin(
                                 tracing::info!(present = %people["present"], organizers = %people["organizers"], "pre-join: people in the meeting");
                                 checks.merge(&call.join_checks());
                                 info_out = true;
+                                // The meeting's theme (Teams Premium's meeting
+                                // customization policy, TASK-0780): its colour
+                                // now, its pictures once fetched (below).
+                                let theme = api::meeting_branding::branding_info(d)
+                                    .and_then(api::meeting_branding::meeting_theme);
                                 let info = serde_json::json!({
+                                    "theme": theme.as_ref().map(|t| serde_json::json!({
+                                        "name": t.name,
+                                        "accent": t.accent,
+                                        // Teams' shades of the accent on its
+                                        // light and dark reference colours
+                                        // (null: Teams' own colours there).
+                                        "light": crate::meeting_palette::theme_shades(&t.accent, false),
+                                        "dark": crate::meeting_palette::theme_shades(&t.accent, true),
+                                        "logoLight": "", "logoDark": "",
+                                        "backgroundLight": "", "backgroundDark": "",
+                                    })),
                                     "title": i.title,
                                     "start": i.start.map(|t| t.to_string()).unwrap_or_default(),
                                     "end": i.end.map(|t| t.to_string()).unwrap_or_default(),
@@ -3645,7 +3988,37 @@ async fn preheat_for_prejoin(
                                         .unwrap_or_default(),
                                 })
                                 .to_string();
+                                // (Queued first: the pictures' update below
+                                // can't arrive before the details it merges
+                                // into, even when they're cached.)
+                                let first = info.clone();
                                 let _ = qt.queue(move |_| calling::set_prejoin_info_json(QString::from(info.as_str())));
+                                if let Some(t) = theme {
+                                    // Its pictures, then merged into the
+                                    // details the pre-join shows by then, if
+                                    // they're still this meeting's.
+                                    let qt = qt.clone();
+                                    runtime().spawn(async move {
+                                        let first: serde_json::Value = serde_json::from_str(&first).unwrap_or_default();
+                                        let mut pictured = first["theme"].clone();
+                                        for (k, uri) in [
+                                            ("logoLight", t.logo_light),
+                                            ("logoDark", t.logo_dark),
+                                            ("backgroundLight", t.background_light),
+                                            ("backgroundDark", t.background_dark),
+                                        ] {
+                                            if !uri.is_empty() {
+                                                pictured[k] = crate::video_effects::theme_image(&uri).await.into();
+                                            }
+                                        }
+                                        let _ = qt.queue(move |_| {
+                                            let now = calling::prejoin_info_json().to_string();
+                                            if let Some(updated) = with_theme_pictures(&now, &first, pictured) {
+                                                calling::set_prejoin_info_json(QString::from(updated.as_str()));
+                                            }
+                                        });
+                                    });
+                                }
                             }
                         }
                         // No meeting details to go with them: the checks go
@@ -3668,6 +4041,16 @@ async fn preheat_for_prejoin(
                         let _ = qt.queue(move |_| calling::set_prejoin_event_json(QString::from(ev.as_str())));
                         if let Some(p) = slot.preheat.as_mut() {
                             p.cancel = None;
+                            // What came while it was being placed (the
+                            // recorder it brought in, measured live).
+                            let mut call = call;
+                            let early = std::mem::take(&mut p.early);
+                            if !early.is_empty() {
+                                tracing::info!(events = early.len(), "pre-join: events from while it was placed, noted");
+                            }
+                            for v in &early {
+                                call.note_compliance(v);
+                            }
                             p.call = Some(call);
                         }
                         expires = Some(tokio::time::Instant::now() + PREHEAT_TIMEOUT);
@@ -3972,6 +4355,37 @@ async fn answered_call_auth() -> Option<anyhow::Result<CallAuth>> {
     }
 }
 
+/// A call taken out of the slot that's over for us ([`CallSlot::drop_shown`]).
+#[must_use]
+struct Dropped {
+    active: Option<ActiveCall>,
+    outgoing: Option<OutgoingCall>,
+}
+
+/// Leave the calls `dropped` holds (their hangup), off the call lock: a
+/// parked or transferred-away call that we don't leave stays live on the
+/// service (Teams leaves it once its park or transfer resolves).
+fn leave_dropped(dropped: Dropped) {
+    let Dropped { active, outgoing } = dropped;
+    if active.is_none() && outgoing.is_none() {
+        return;
+    }
+    runtime().spawn(async move {
+        if let Some(call) = outgoing
+            && let Err(e) = call.hang_up().await
+        {
+            tracing::warn!("leaving the call handed over: {}", short_error(&e));
+        }
+        if let Some(call) = active
+            && let Ok(auth) = CallAuth::load().await
+            && let Err(e) = auth.hang_up(call).await
+        {
+            tracing::warn!("leaving the call handed over: {}", short_error(&e));
+        }
+        tracing::info!("left the call handed over");
+    });
+}
+
 fn call_slot() -> &'static CallSlotLock {
     static SLOT: OnceLock<CallSlotLock> = OnceLock::new();
     SLOT.get_or_init(Default::default)
@@ -4158,6 +4572,32 @@ fn media_call_id(call: &MediaCall<'_>) -> Option<String> {
         MediaCall::Answered(c) => c.call_id(),
         MediaCall::Placed(c) => Some(c.call_id().to_string()),
     }
+}
+
+/// The call backend's Qt thread, kept from its call events, for what
+/// happens later on a timer (a re-offer left unanswered).
+static CALL_QT: std::sync::Mutex<Option<cxx_qt::CxxQtThread<calling::qobject::CallBackend>>> =
+    std::sync::Mutex::new(None);
+
+fn call_qt() -> Option<cxx_qt::CxxQtThread<calling::qobject::CallBackend>> {
+    CALL_QT.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The re-offer `call` just made waits for its answer
+/// ([`teams_cli::calling::webrtc_audio::REOFFER_ANSWER_TIMEOUT`], as Teams
+/// waits for its own): unanswered by then, it's dropped as refused and the
+/// window says so ([`calling::reoffer_timed_out`]), so the camera and Share
+/// work again (TASK-0906).
+fn watch_reoffer(call: &MediaCall<'_>) {
+    let (Some((token, _)), id) = (call.pending_reoffer(), media_call_id(call)) else {
+        return;
+    };
+    runtime().spawn(async move {
+        tokio::time::sleep(teams_cli::calling::webrtc_audio::REOFFER_ANSWER_TIMEOUT).await;
+        if let Some(qt) = call_qt() {
+            calling::reoffer_timed_out(&qt, id, token).await;
+        }
+    });
 }
 
 /// The call the window shows (as [`MediaCall::of`] picks it: answered,
@@ -4503,162 +4943,6 @@ fn rtt_outbox() -> &'static tokio::sync::mpsc::UnboundedSender<String> {
     })
 }
 
-/// Log media health every 5 s while a call lasts.
-/// Our side of someone's transfer or park (Teams' onTransferRequested):
-/// place the call they asked for, carrying their transferor and context;
-/// once it is answered tell them (transferAcceptance, then
-/// transferCompletion code 0) and carry on in the new call; else report
-/// the failure (code 500).
-/// Teams Rooms' handling of an incoming call (RigelCallHandler's
-/// onCallStateNotified, then byomAutoAcceptService.acceptCall): fetch the
-/// full invitation (its invitationData), decide within Teams' 4 seconds,
-/// then accept by itself (the microphone on, the camera when video is
-/// allowed; a meeting's invitation joins as a meeting) or ring on the
-/// room's console for someone in the room to answer.
-async fn room_incoming(
-    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
-    call_id: Option<String>,
-    peer: String,
-    peer_id: String,
-    video: bool,
-) {
-    use teams_cli::calling::room_mode::Decision;
-    let (conference, thread) = {
-        let slot = call_slot().lock().await;
-        match slot.ringing.as_ref().filter(|c| c.call_id() == call_id) {
-            Some(c) => (c.is_conference(), c.thread_id()),
-            None => return,
-        }
-    };
-    let auto_exit = teams_cli::calling::room_mode::auto_exits_when_alone(thread.as_deref());
-    let checked = tokio::time::timeout(std::time::Duration::from_secs(4), async {
-        let auth = CallAuth::load().await.ok();
-        // The early attach goes out without the slot; its reply is kept
-        // on the call if it's still ringing.
-        let probe = {
-            let slot = call_slot().lock().await;
-            let call = slot.ringing.as_ref().filter(|c| c.call_id() == call_id)?;
-            auth.as_ref().and_then(|a| a.probe_video_request(call))
-        };
-        let probed = match probe {
-            Some(request) => Some(request.await),
-            None => None,
-        };
-        let mut slot = call_slot().lock().await;
-        let call = slot.ringing.as_mut().filter(|c| c.call_id() == call_id)?;
-        if let Some(probed) = probed {
-            call.probed(probed);
-        }
-        let tenant = teams_cli::config::Config::load()
-            .ok()
-            .and_then(|c| c.tenant_id());
-        Some((
-            crate::room_host::decide(call, tenant.as_deref()),
-            call.has_video(),
-            call.meeting_details().cloned(),
-        ))
-    })
-    .await;
-    let (decision, offered, details) = match checked {
-        Ok(Some(d)) => d,
-        // Taken or gone meanwhile.
-        Ok(None) => return,
-        Err(_) => {
-            tracing::info!("room mode: auto-accept timed out");
-            (Decision::Ring("Timed_out"), video, None)
-        }
-    };
-    // Teams Rooms' auto exit goes by the meeting's details (its type and
-    // schedule; a channel's Meet now is ad hoc too); without them, by its
-    // chat.
-    let kind = details
-        .as_ref()
-        .map(teams_cli::calling::room_mode::meeting_kind);
-    if let Some(d) = &details {
-        let keys: Vec<&String> = d
-            .as_object()
-            .map(|o| o.keys().collect())
-            .unwrap_or_default();
-        let (meeting_type, end_time) = (d.get("meetingType").cloned(), d.get("endTime").cloned());
-        tracing::info!(
-            ?kind,
-            ?meeting_type,
-            ?end_time,
-            ?keys,
-            "room mode: meeting details"
-        );
-    }
-    let auto_exit = match &kind {
-        Some(k) => k.adhoc,
-        None => auto_exit,
-    };
-    // Teams Rooms' title for the call: from its conversation (the chat's
-    // topic and kind, else who else is in it).
-    let (title, thread_meeting) = match tokio::time::timeout(
-        std::time::Duration::from_secs(4),
-        room_call_title(thread.as_deref(), &peer, &peer_id),
-    )
-    .await
-    {
-        Ok(t) => t,
-        Err(_) => (
-            teams_cli::calling::room_mode::call_title(
-                &teams_cli::calling::room_mode::CallConversation {
-                    others: vec![peer.clone()],
-                    ..Default::default()
-                },
-            ),
-            None,
-        ),
-    };
-    // Without the invitation's meeting details, the chat's meeting.
-    let auto_exit = match (&kind, &thread_meeting) {
-        (None, Some(m)) if !m.meeting_type.is_empty() => m.meeting_type == "Adhoc",
-        _ => auto_exit,
-    };
-    let meeting_end = kind
-        .and_then(|k| k.end)
-        .or_else(|| {
-            thread_meeting
-                .as_ref()
-                .map(|m| m.end.clone())
-                .filter(|e| !e.is_empty() && !e.starts_with("0001-"))
-        })
-        .unwrap_or_default();
-    tracing::info!(%title, %meeting_end, auto_exit, "room mode: call title");
-    let accept = match decision {
-        Decision::Accept { video } => Some(video),
-        Decision::Ring(reason) => {
-            tracing::info!(reason, "room mode: ringing on the console");
-            None
-        }
-    };
-    let _ = qt.queue(move |mut this| {
-        calling::set_call_peer(QString::from(peer.as_str()));
-        calling::set_call_peer_id(QString::from(peer_id.as_str()));
-        calling::set_call_video_offered(offered);
-        calling::set_call_meeting(conference);
-        calling::set_call_scheduled(false);
-        calling::set_call_meet_now(false);
-        calling::set_call_adhoc_meeting(false);
-        calling::set_call_group(false);
-        this.as_mut().rust_mut().roster.clear();
-        this.as_mut().rust_mut().room_auto_exit = auto_exit;
-        with_core(|b| b.set_room_meeting_end(QString::from(meeting_end.as_str())));
-        // The meeting's chat: its calendar entry (end time) for Teams Rooms'
-        // end-of-meeting auto exit.
-        calling::set_call_thread_id(QString::from(thread.as_deref().unwrap_or_default()));
-        this.as_mut().rust_mut().room_saw_others = false;
-        this.as_mut().rust_mut().room_escalated = false;
-        this.as_mut().rust_mut().room_call_title = title;
-        calling::set_call_state(QString::from("ringing"));
-        if let Some(video) = accept {
-            tracing::info!(video, conference, "room mode: auto-accepting");
-            this.as_mut().accept_call(video);
-        }
-    });
-}
-
 /// Teams Rooms' title for a call in `thread` from `caller`: the thread's
 /// topic and kind (chat service thread properties), else its other
 /// members' names ([`teams_cli::calling::room_mode::call_title`]).
@@ -4760,121 +5044,6 @@ async fn room_call_title(
 /// answered one or else the placed one; unmuted when there was none.
 fn carried_mute(active: Option<bool>, outgoing: Option<bool>) -> bool {
     active.or(outgoing).unwrap_or(false)
-}
-
-async fn take_transfer(
-    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
-    request: teams_cli::calling::incoming::TransferRequest,
-) {
-    let auth = match CallAuth::load().await {
-        Ok(a) => a,
-        Err(e) => {
-            tracing::warn!("transfer: {}", short_error(&e));
-            return;
-        }
-    };
-    let my_oid = teams_cli::config::Config::load()
-        .ok()
-        .and_then(|c| c.object_id())
-        .unwrap_or_default();
-    let target_oid = teams_cli::identity::work_object_id(&request.target_mri)
-        .unwrap_or_default()
-        .to_string();
-    let chat = outgoing::one_to_one_chat_id(&my_oid, &target_oid).unwrap_or_default();
-    let extras = teams_cli::calling::signaling::CallExtras {
-        transferor: Some(request.transferor.clone()),
-        transfer_context: request.transfer_context.clone(),
-        unpark_code: None,
-        voicemail: None,
-        personal_attendant: false,
-    };
-    let tag = outgoing::new_call_tag();
-    let (_cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
-    let result =
-        outgoing::place_transfer_call(&chat, &request.target_mri, &extras, &tag, cancel_rx).await;
-    match result {
-        Ok(call) => {
-            // The call we're transferred from: its mute goes with us (Teams
-            // keeps it; the window keeps showing it). First, before
-            // anything else waits, as it is now; again at the hand-over
-            // below, where a change made meanwhile counts.
-            let muted = {
-                let slot = call_slot().lock().await;
-                carried_mute(
-                    slot.active.as_ref().map(|c| c.is_muted()),
-                    slot.outgoing.as_ref().map(|c| c.is_muted()),
-                )
-            };
-            call.set_muted(muted);
-            tracing::info!(muted, "transferred call connected");
-            if let Some(link) = &request.acceptance_link
-                && let Err(e) =
-                    teams_cli::calling::incoming::answer_transfer_request(&auth, link, None).await
-            {
-                tracing::warn!("transfer acceptance: {}", short_error(&e));
-            }
-            if let Some(link) = &request.completion_link
-                && let Err(e) =
-                    teams_cli::calling::incoming::answer_transfer_request(&auth, link, Some(0))
-                        .await
-            {
-                tracing::warn!("transfer completion: {}", short_error(&e));
-            }
-            let e2ee = call.is_e2ee();
-            let e2ee_numbers = call.e2ee_numbers().join(" ");
-            let answered_by = call.answered_by().map(str::to_string);
-            let mut slot = call_slot().lock().await;
-            // The mute at the hand-over (the old call's, which the window
-            // controlled until now), and the conversation told when muted.
-            let muted = carried_mute(
-                slot.active.as_ref().map(|c| c.is_muted()),
-                slot.outgoing.as_ref().map(|c| c.is_muted()),
-            );
-            let tell = call.take_over_mute(muted);
-            // The call we leave ends on its own; its events aren't ours.
-            if let Some(c) = slot.active.take() {
-                slot.supersede_answered(c.call_tag());
-            }
-            // Nothing of a share in it carries over to the new call.
-            shared_call_gone(&qt);
-            if let Some(old) = slot.outgoing.take() {
-                slot.left_tags.push(old.call_tag().to_string());
-            }
-            slot.outgoing = Some(call);
-            // The window shows it, queued while the slot is still ours: a
-            // mute change made from here on (toggle_mute works on the slot,
-            // then queues its own update) comes after this one, never
-            // under it.
-            let _ = qt.queue(move |_| calling::set_call_muted(muted));
-            drop(slot);
-            if let Err(e) = tell.await {
-                tracing::warn!("transferred call's mute state: {}", short_error(&e));
-            }
-            // Teams' request may not name the target: then who answered.
-            let name = Some(request.target_name.clone())
-                .filter(|n| !n.trim().is_empty())
-                .or_else(|| answered_by.clone())
-                .unwrap_or_default();
-            let mri = request.target_mri.clone();
-            let _ = qt.queue(move |_| {
-                calling::set_call_continues(true);
-                calling::set_call_held(false);
-                calling::set_call_held_by_peer(false);
-                calling::set_call_e2ee(e2ee);
-                calling::set_call_e2ee_numbers(QString::from(e2ee_numbers.as_str()));
-                calling::set_call_peer(QString::from(name.as_str()));
-                calling::set_call_peer_id(QString::from(mri.as_str()));
-            });
-        }
-        Err(e) => {
-            tracing::warn!("transferred call failed: {}", short_error(&e));
-            if let Some(link) = &request.completion_link {
-                let _ =
-                    teams_cli::calling::incoming::answer_transfer_request(&auth, link, Some(500))
-                        .await;
-            }
-        }
-    }
 }
 
 /// What [`qobject::Backend::place_and_show`] places.
@@ -5064,6 +5233,20 @@ fn media_gate_key() -> &'static str {
 }
 
 /// The media gate with `key` baked in.
+/// The script every embedded page gets in a harness run only: no page
+/// can change a calendar there (src/harness_web_guard.js, TASK-0841); ""
+/// in a normal run.
+fn harness_guard_source(harness_run: bool, extra: &[String]) -> String {
+    if !harness_run {
+        return String::new();
+    }
+    include_str!("harness_web_guard.js").replacen(
+        "\"__OST_HARNESS_ACCOUNTS__\"",
+        &serde_json::to_string(extra).unwrap_or_else(|_| "[]".to_string()),
+        1,
+    )
+}
+
 fn media_gate_source(key: &str) -> String {
     include_str!("media_gate.js").replacen(
         "\"__OST_MEDIA_KEY__\"",
@@ -5104,6 +5287,11 @@ pub(crate) enum FactsLookup {
 }
 
 #[cfg(test)]
+#[path = "backend_early_roster_tests.rs"]
+mod early_roster_tests;
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod superseded_call_tests {
     use super::*;
 
@@ -5133,27 +5321,69 @@ mod superseded_call_tests {
         slot.supersede_answered(None);
         assert!(slot.superseded_untagged && slot.left_tags.is_empty());
     }
+
+    /// A transfer's hand-over with nothing shown (the call we were in ended
+    /// meanwhile): unmuted, nothing superseded or left behind.
+    #[test]
+    fn a_transfer_with_no_call_left_hands_over_nothing() {
+        let mut slot = CallSlot::default();
+        assert!(!slot.transfer_hand_over());
+        assert!(!slot.superseded_untagged && slot.left_tags.is_empty());
+        assert!(slot.active.is_none() && slot.outgoing.is_none());
+    }
+
+    /// A park or transfer that took the call shown hands it back to be
+    /// left (Teams leaves it once the park or transfer resolves); with no
+    /// call shown there's nothing to leave, and nothing is spawned.
+    #[test]
+    fn a_handed_over_call_comes_back_to_be_left() {
+        let mut slot = CallSlot::default();
+        let dropped = slot.drop_shown();
+        assert!(dropped.active.is_none() && dropped.outgoing.is_none());
+        assert!(slot.left_tags.is_empty());
+        leave_dropped(dropped);
+    }
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod answering_tests {
+    use super::*;
+
+    #[test]
+    fn an_end_while_our_answer_is_out_is_that_calls() {
+        let mut slot = CallSlot::default();
+        assert!(!slot.ends_answering(Some("c1")));
+        assert!(!slot.ends_answering(None));
+        slot.answering = Some("c1".into());
+        assert!(slot.ends_answering(Some("c1")));
+        assert!(slot.ends_answering(None));
+        assert!(!slot.ends_answering(Some("c2")));
+        // An answer to an invitation with no call id takes any end.
+        slot.answering = Some(String::new());
+        assert!(slot.ends_answering(Some("c2")));
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod unanswered_while_busy_tests {
     use super::*;
 
     #[test]
     fn a_call_ringing_while_busy_ends_without_ending_ours() {
+        // (The placing call's cancel is process-wide, and busy() reads it:
+        // one test at a time, from the first look.)
+        let _serial = CANCEL_PLACING_TESTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let mut slot = CallSlot::default();
         assert!(!slot.busy());
         // Placing a call, or in a meeting (a placed call): busy.
         let (cancel, _rx) = tokio::sync::oneshot::channel();
-        {
-            // (The placing call's cancel is process-wide: one test at a time.)
-            let _serial = CANCEL_PLACING_TESTS
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            let placing = set_cancel_placing(cancel);
-            assert!(slot.busy());
-            clear_cancel_placing(placing);
-        }
+        let placing = set_cancel_placing(cancel);
+        assert!(slot.busy());
+        clear_cancel_placing(placing);
         slot.note_unanswered(Some("second".into()));
         slot.note_unanswered(Some("second".into()));
         assert_eq!(slot.unanswered_while_busy.len(), 1);
@@ -5200,6 +5430,7 @@ mod unanswered_while_busy_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod media_gate_key_tests {
     use super::*;
 
@@ -5241,6 +5472,7 @@ async fn ka_plan_slot(wait: std::time::Duration) -> Option<tokio::sync::Semaphor
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod ka_plan_slot_tests {
     use super::*;
 
@@ -5331,8 +5563,9 @@ async fn odsp_ka_run(
     let emit = move |qt: &cxx_qt::CxxQtThread<qobject::Backend>, v: serde_json::Value| {
         let (pid, text) = (progress_id.clone(), v.to_string());
         let _ = qt.queue(move |mut this| {
-            this.as_mut()
-                .events_reply(QString::from(pid.as_str()), QString::from(text.as_str()))
+            let (pid, text) = (QString::from(pid.as_str()), QString::from(text.as_str()));
+            // identity_mask: Copilot's plan progress (OneDrive's knowledge agent), not a meeting's views
+            this.as_mut().events_reply(pid, text)
         });
     };
     let run = crate::ka_sandbox::run(
@@ -6505,6 +6738,54 @@ fn notify_prefs(
     }
 }
 
+/// The chat list's name for a chat, or the teams list's for a channel, for
+/// one opened without its name (from a notification, a call or a link):
+/// without it the conversation shows no header or compose box (TASK-0785).
+/// None when neither list has it.
+fn listed_chat_name(chats: &[Value], teams: &Value, id: &str) -> Option<String> {
+    let channels = teams
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|t| t["channels"].as_array().into_iter().flatten());
+    chats
+        .iter()
+        .chain(channels)
+        .find(|c| c["id"].as_str() == Some(id))
+        .and_then(|c| c["name"].as_str())
+        .filter(|n| !n.is_empty())
+        .map(str::to_string)
+}
+
+/// The chat rows whose mute is by your meeting-chat notification settings
+/// (their `settingsMute`: who made the meeting chat and your RSVP; and
+/// their `rsvpMode`) muted again by `muted_in` (api's
+/// meeting_chat_muted_in, as your settings now say); whether any changed.
+/// TASK-0924.
+fn remute_by_settings(
+    rows: &mut [serde_json::Value],
+    muted_in: impl Fn(api::RsvpMode, bool, Option<&str>) -> bool,
+) -> bool {
+    let mut changed = false;
+    for c in rows.iter_mut() {
+        let m = &c["settingsMute"];
+        if !m.is_object() {
+            continue;
+        }
+        let mode = api::RsvpMode::from_name(c["rsvpMode"].as_str().unwrap_or_default());
+        let muted = muted_in(
+            mode,
+            m["madeByYou"].as_bool().unwrap_or(false),
+            m["rsvp"].as_str(),
+        );
+        if c["muted"].as_bool() != Some(muted) {
+            c["muted"] = json!(muted);
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// Whether you muted the chat (the chat list's `muted`).
 fn chat_muted(chats: &[serde_json::Value], id: &str) -> bool {
     chats
@@ -6694,6 +6975,7 @@ pub(crate) fn typing_goes_to(chat_id: &str, members: usize) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod typing_gate_tests {
     use super::typing_goes_to;
 
@@ -6721,11 +7003,9 @@ const MERGE_LEAVE_DELAY: std::time::Duration = std::time::Duration::from_secs(15
 
 /// How many chats to load per request.
 const CHAT_LIMIT: usize = 50;
-/// How long the chat list waits for pushes to stop before reloading
-/// (`reload_chats_soon`), and the longest it waits in a steady stream.
-const CHAT_RELOAD_QUIET: std::time::Duration = std::time::Duration::from_millis(400);
-const CHAT_RELOAD_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
-
+/// A read of the chat list (`reload_chats`) is under way. (When pushes
+/// read it: chat::ListReadPlan.)
+static CHAT_RELOAD_RUNNING: AtomicBool = AtomicBool::new(false);
 /// The engine runtime's worker threads: one per CPU, at least 4 (so a few
 /// slow tasks, a keyring read or a busy JSON parse, don't hold up the
 /// requests behind them) and at most 8 (TASK-0458; it was 2).
@@ -7190,9 +7470,25 @@ pub(crate) fn status_request_dropped(
 /// A short, single-line error for the status bar. Never includes tokens:
 /// engine errors are built from endpoint error codes, not response bodies.
 fn short_error(e: &anyhow::Error) -> String {
-    let text = format!("{e:#}");
-    let line = text.lines().next().unwrap_or_default();
-    line.chars().take(200).collect()
+    // (Its cause in words, never a request's URL or an id: a chat GET's URL
+    // used to fill the 200 characters before the cause, issue #671. Where it
+    // happened goes to the log.)
+    tracing::debug!(detail = %api::client::error_detail(e, 400), "error");
+    api::client::display_error(e, 200)
+}
+
+/// After something worked (a chat's messages loaded, the chat list read):
+/// the app-wide error line goes when it told of a failure that passes with
+/// time, a throttle, the network, the service's own trouble, now over
+/// (issue #671: Randy's stayed up for hours after the throttle that raised
+/// it ended). Another (an action refused) stays until dismissed.
+pub(crate) fn clear_status_after_success() {
+    with_core(|mut b| {
+        let text = b.rust().status_text.to_string();
+        if !text.is_empty() && api::client::is_passing_error(&text) {
+            b.as_mut().set_status_text(QString::default());
+        }
+    });
 }
 
 /// Channel id → its last activity (ms), from the chat service's list.
@@ -7229,6 +7525,10 @@ fn profile_card_answer(
     if PROFILE_CARD_GENERATION.load(Ordering::SeqCst) != generation {
         return None;
     }
+    // Someone a meeting began hiding while their card loaded (Codex).
+    if identity_mask::current().identity_hidden(who) {
+        return Some(masked_profile_card(who));
+    }
     let mut v = match result {
         Ok(c) if c.is_object() => c,
         Ok(_) => json!({ "id": oid }),
@@ -7238,6 +7538,22 @@ fn profile_card_answer(
     Some(v)
 }
 
+/// The card for someone the meeting hides from you: only that their
+/// identity is hidden (TASK-0642).
+fn masked_profile_card(who: &str) -> serde_json::Value {
+    json!({ "id": "", "for": who, "masked": true })
+}
+
+/// The profile card to show once the masking changed: a card (or one
+/// loading) for someone the meeting now hides becomes the hidden one
+/// (Codex). None when the card stays as it is.
+fn profile_card_shown(card: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(card).ok()?;
+    let who = v["for"].as_str()?;
+    (v["masked"] != true && identity_mask::current().identity_hidden(who))
+        .then(|| masked_profile_card(who).to_string())
+}
+
 /// Your group chats without a name of their own, hidden ones too, from
 /// the chat service's list: the chats a call someone is invited into can
 /// go on in (Teams' chatsWithUsers searches its whole local store).
@@ -7245,9 +7561,13 @@ static UNNAMED_GROUP_CHATS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::ne
 
 async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
     let client = TeamsClient::new().await?;
+    // (This account's kept ECS settings before the list is decided: its
+    // meeting chats' RSVP mode reads them. Codex on #823.)
+    api::ecs::install_cached(&client, &cache_base());
     let my_oid = client.object_id().unwrap_or_default();
     let me = api::whoami_data(&client).await?;
-    // A personal account can open its shell before its chats are available.
+    // A personal account's window opens with its shell while its chats
+    // aren't read yet (Teams free's chat list comes in TASK-0293).
     let personal = client.identity().is_some_and(|i| i.is_personal());
     let chats = match api::list_chats_data(&client, CHAT_LIMIT).await {
         Ok(c) => chat_logic::recover_cached_titles(c, client.self_mri()).await?,
@@ -7269,7 +7589,8 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
             .map(|c| c.id.clone())
             .collect();
     }
-    // The new chat form orders local channel search by last activity.
+    // Channels' last activity (the new chat form's local channel search
+    // orders by it).
     if let Ok(mut m) = CHANNEL_ACTIVITY.lock() {
         for c in chats.iter().filter(|c| c.id.ends_with("@thread.tacv2")) {
             m.insert(c.id.clone(), c.activity_ms);
@@ -7306,12 +7627,15 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
         // team, not with the chats.
         .filter(|c| !c.id.ends_with("@thread.tacv2") && !c.id.ends_with("@thread.skype"))
         .map(|c| {
-            json!({
+            let mut row = json!({
                 "id": c.id,
                 "name": c.name,
-                "nameUnresolved": c.name_unresolved,
                 "isGroup": c.is_group,
                 "time": c.last_message_time,
+                // What the list is ordered by (the last message or your
+                // joining, whichever is later): a pushed message's row
+                // goes in by it (TASK-0492.01).
+                "activity": c.activity_ms,
                 "sender": c.last_message_sender,
                 "preview": c.last_message_preview,
                 "previewSystem": c.last_message_system,
@@ -7326,6 +7650,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "bot": c.bot,
                 "empty": c.empty,
                 "unlisted": c.unlisted,
+                "noLastMessage": c.no_last_message,
                 "hidden": c.hidden,
                 "isCreator": c.is_creator,
                 // The org's retention horizon (ms, 0 for none): Teams'
@@ -7342,6 +7667,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "created": c.created_ms,
                 "memberTitle": c.member_title,
                 "memberNames": c.member_names,
+                "memberCount": c.member_count,
                 "alone": c.alone,
                 "left": c.left,
                 "peerMri": c.peer.clone().or_else(|| outgoing::callee_mri_for_chat(&c.id, &my_oid)),
@@ -7354,7 +7680,21 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "external": c.external,
                 "favorite": fav_rank(&c.id).is_some(),
                 "favoriteRank": fav_rank(&c.id),
-            })
+            });
+            row["nameUnresolved"] = Value::Bool(c.name_unresolved);
+            // A meeting chat muted (or not) by your meeting-chat
+            // notification settings: its mute follows them
+            // (remute_by_settings, TASK-0924). (Set apart: one more key
+            // above passes json!'s recursion limit.)
+            row["settingsMute"] = json!(c.settings_mute.as_ref().map(|m| json!({
+                "madeByYou": m.made_by_you,
+                "rsvp": m.rsvp,
+            })));
+            // A meeting chat's RSVP mode, for what decides its mute again
+            // later (TASK-0911). (Apart: one more field in the macro passes
+            // its recursion limit.)
+            row["rsvpMode"] = json!(c.rsvp_mode.name());
+            row
         })
         .collect();
     list.extend(rest);
@@ -7388,6 +7728,7 @@ impl ReadMarks {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod read_marks_tests {
     use super::ReadMarks;
 
@@ -7423,6 +7764,15 @@ impl UnreadChats {
     /// The chat changed (a push named it).
     fn touch(&mut self, id: &str) {
         *self.changes.entry(id.to_string()).or_default() += 1;
+    }
+
+    /// A push named the chat: it changed, unless the push was a quiet one
+    /// for it (`quiet`: a read receipt or your own read's echo, which leave
+    /// its unread state as it was; chat::quiet_pushes).
+    fn pushed(&mut self, id: &str, quiet: &HashSet<String>) {
+        if !quiet.contains(id) {
+            self.touch(id);
+        }
     }
 
     fn insert(&mut self, id: String) -> bool {
@@ -7487,6 +7837,7 @@ impl UnreadChats {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod stale_answer_tests {
     use super::*;
 
@@ -7539,6 +7890,7 @@ mod stale_answer_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod unread_chats_tests {
     use super::*;
 
@@ -7596,6 +7948,52 @@ mod unread_chats_tests {
 fn unread_to_check() -> &'static std::sync::Mutex<HashSet<String>> {
     static SET: OnceLock<std::sync::Mutex<HashSet<String>>> = OnceLock::new();
     SET.get_or_init(Default::default)
+}
+
+/// Chats a message loss's resync read back (TASK-0707): their unread
+/// check reads past the service's latest hundred until they come, as they
+/// may have changed before more than a hundred others did while OST was
+/// closed (Codex on #486). Taken by the check that covers them.
+fn unread_check_beyond_latest() -> &'static std::sync::Mutex<HashSet<String>> {
+    static SET: OnceLock<std::sync::Mutex<HashSet<String>>> = OnceLock::new();
+    SET.get_or_init(Default::default)
+}
+
+/// Of the chats a check reads (`ids`), those whose state may lie past the
+/// latest hundred ([`unread_check_beyond_latest`]), taken from that set.
+fn take_beyond_latest(ids: &[String]) -> HashSet<String> {
+    let Ok(mut set) = unread_check_beyond_latest().lock() else {
+        return HashSet::new();
+    };
+    ids.iter().filter(|id| set.remove(*id)).cloned().collect()
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod beyond_latest_tests {
+    use super::*;
+
+    // Codex on #486: a check takes the chats it covers from the set of
+    // those read back after a message loss; the others wait for theirs.
+    #[test]
+    fn a_check_takes_only_the_read_back_chats_it_reads() {
+        unread_check_beyond_latest().lock().unwrap().extend([
+            "19:beyond-a@thread.v2".to_string(),
+            "19:beyond-b@thread.v2".to_string(),
+        ]);
+        let ids = vec![
+            "19:beyond-a@thread.v2".to_string(),
+            "19:pushed@thread.v2".to_string(),
+        ];
+        assert_eq!(
+            take_beyond_latest(&ids),
+            HashSet::from(["19:beyond-a@thread.v2".to_string()])
+        );
+        // Taken once.
+        assert!(take_beyond_latest(&ids).is_empty());
+        let rest = vec!["19:beyond-b@thread.v2".to_string()];
+        assert_eq!(take_beyond_latest(&rest).len(), 1);
+    }
 }
 
 /// Messages deleted from this app since it started. Teams shows its
@@ -7802,6 +8200,7 @@ fn picture_source(url: &str) -> PictureSource {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod picture_source_tests {
     use super::{PictureSource, picture_source};
 
@@ -7986,13 +8385,200 @@ fn merge_pushed(
     pushed: &mut Vec<(std::time::Instant, api::messages::MessageView)>,
     asked: std::time::Instant,
     now: std::time::Instant,
+    keep_deleted: &dyn Fn(&str) -> bool,
 ) {
-    let have: HashSet<String> = timeline.iter().map(|m| m.id.clone()).collect();
-    pushed.retain(|(at, m)| {
-        now.duration_since(*at) < PUSHED_KEPT_FOR && *at > asked && !have.contains(&m.id)
-    });
+    pushed.retain(|(at, _)| now.duration_since(*at) < PUSHED_KEPT_FOR && *at > asked);
+    // (A change pushed after the page was asked for is newer than the
+    // page's copy: an edit, a delete, a reaction; TASK-0849. A new message
+    // the page has anyway is the same message. As the open chat applies
+    // them: what the page's other reads added kept, a deleted one taken
+    // away; a load merges again after its own filters; Codex on #726.)
     let late: Vec<api::messages::MessageView> = pushed.iter().map(|(_, m)| m.clone()).collect();
-    add_pushed(timeline, &late);
+    apply_pushed(timeline, &late, keep_deleted);
+}
+
+/// What a page's other reads add to a message (saved, pinned, followed,
+/// reminded, Seen, the "Last read" line, thread read states, its sending
+/// state) carried from the copy shown to a pushed copy of it; for a copy
+/// whose text didn't change (a reaction), its translation and preview too.
+fn carry_shown_state(shown: &api::messages::MessageView, new: &mut api::messages::MessageView) {
+    new.seen = shown.seen;
+    new.first_unread = shown.first_unread;
+    new.thread_read_to = shown.thread_read_to;
+    new.thread_bookmark = shown.thread_bookmark;
+    new.saved = shown.saved;
+    new.reminder_due = shown.reminder_due;
+    new.pinned = shown.pinned;
+    new.following = shown.following;
+    new.follow_explicit = shown.follow_explicit;
+    new.undoable = shown.undoable;
+    if new.send_state.is_empty() {
+        new.send_state = shown.send_state.clone();
+        new.send_note = shown.send_note.clone();
+        new.can_retry = shown.can_retry;
+    }
+    if new.html == shown.html && new.text == shown.text {
+        new.translated = shown.translated;
+        new.translated_from = shown.translated_from.clone();
+        new.translation_failed = shown.translation_failed;
+        new.suggest_translation = shown.suggest_translation.clone();
+        new.suggest_translation_name = shown.suggest_translation_name.clone();
+        new.foreign_language = shown.foreign_language.clone();
+        new.foreign_language_name = shown.foreign_language_name.clone();
+        // (Not one its sender removed: Codex on #726.)
+        if new.url_preview.is_none() && !new.preview_removed {
+            new.url_preview = shown.url_preview.clone();
+        }
+    }
+}
+
+/// The pushed messages (each with the version the push gave it) newer
+/// than any version of them taken already (pushes out of order: an older
+/// one changes nothing, TASK-0849); `versions` holds the chat's taken
+/// versions and gets theirs.
+fn newer_versions(
+    views: &[(api::messages::MessageView, Option<u64>)],
+    versions: &mut HashMap<String, u64>,
+) -> Vec<api::messages::MessageView> {
+    let mut out = Vec::with_capacity(views.len());
+    for (view, version) in views {
+        if let Some(v) = version {
+            if versions.get(&view.id).is_some_and(|taken| v <= taken) {
+                continue;
+            }
+            versions.insert(view.id.clone(), *v);
+        }
+        out.push(view.clone());
+    }
+    out
+}
+
+/// Apply pushed messages to a shown timeline in place, as Teams does
+/// (TASK-0849): a message not shown is added in arrival order (each came
+/// whole, as a page lists it); a shown one is replaced by its pushed copy
+/// (an edit, a reaction), keeping what a page's other reads added; a
+/// deleted one leaves, unless `keep_deleted` (deleted here: its Undo).
+/// Whether anything changed.
+fn apply_pushed(
+    timeline: &mut Vec<api::messages::MessageView>,
+    views: &[api::messages::MessageView],
+    keep_deleted: &dyn Fn(&str) -> bool,
+) -> bool {
+    let mut changed = false;
+    for view in views {
+        match timeline.iter().position(|m| m.id == view.id) {
+            Some(i) if view.deleted && !keep_deleted(&view.id) => {
+                timeline.remove(i);
+                changed = true;
+            }
+            // (An older copy than the one shown, from a page read after
+            // it was sent: Codex on #726.)
+            Some(i)
+                if view
+                    .version
+                    .zip(timeline[i].version)
+                    .is_some_and(|(new, shown)| new < shown) => {}
+            Some(i) => {
+                let mut new = view.clone();
+                carry_shown_state(&timeline[i], &mut new);
+                timeline[i] = new;
+                changed = true;
+            }
+            None if view.deleted => {}
+            None => changed |= add_pushed(timeline, std::slice::from_ref(view)),
+        }
+    }
+    changed
+}
+
+/// Each chat's cleared-history cutoff as its last read had it (Remove
+/// chat history: messages up to it aren't shown), for what a push applies
+/// in place (Codex on #726: an edit or a reaction to a removed message
+/// would show it again).
+fn cleared_history() -> &'static std::sync::Mutex<HashMap<String, u64>> {
+    static MAP: OnceLock<std::sync::Mutex<HashMap<String, u64>>> = OnceLock::new();
+    MAP.get_or_init(Default::default)
+}
+
+/// Whether message `id` comes after the cleared-history cutoff (Teams'
+/// MessageIdLessThanClearHistoryTime): shown.
+fn after_cleared(id: &str, cleared: Option<u64>) -> bool {
+    cleared.is_none_or(|t| id.parse::<u64>().map_or(true, |id| id > t))
+}
+
+/// Each open chat's message versions applied from pushes (TASK-0849).
+fn pushed_versions() -> &'static std::sync::Mutex<HashMap<String, HashMap<String, u64>>> {
+    static MAP: OnceLock<std::sync::Mutex<HashMap<String, HashMap<String, u64>>>> = OnceLock::new();
+    MAP.get_or_init(Default::default)
+}
+
+/// What a push says of the open chat's messages, shown in place: new
+/// and changed messages ([`apply_pushed`]) and the Seen rule a read receipt
+/// moved. Kept until a page asked for before the push is in ([`with_pushed`]).
+/// None when the chat's timeline isn't loaded this visit (its load adds
+/// them); else whether it changed and its newest ids.
+fn apply_pushed_to_open(
+    chat_id: &str,
+    views: &[(api::messages::MessageView, Option<u64>)],
+    seen: Option<Option<api::messages::SeenRule>>,
+    arrived: std::time::Instant,
+) -> Option<(bool, Option<(String, String)>)> {
+    // (Under the timelines' lock, as a load keeps its timeline: a load
+    // never keeps one without a message shown meanwhile.)
+    let mut timelines = server_timelines().lock().unwrap();
+    let kept = kept_pages().lock().unwrap().get(chat_id).copied();
+    // (A page asked for after the push has what it said, or what came
+    // after it: a later push read the chat while this one was prepared.)
+    if kept.is_some_and(|asked| asked > arrived) {
+        return timelines.get(chat_id).map(|t| (false, newest_ids(t)));
+    }
+    // (Not what history removed: a push of an edit or a reaction to it
+    // would show it again; Codex on #726.)
+    let cleared = cleared_history().lock().unwrap().get(chat_id).copied();
+    let views: Vec<(api::messages::MessageView, Option<u64>)> = views
+        .iter()
+        .filter(|(v, _)| after_cleared(&v.id, cleared))
+        .cloned()
+        .collect();
+    // (Only versions newer than any taken: an older one kept for a page
+    // would win over the newer when the page comes; Codex on #726.)
+    let views = newer_versions(
+        &views,
+        pushed_versions()
+            .lock()
+            .unwrap()
+            .entry(chat_id.to_string())
+            .or_default(),
+    );
+    if !views.is_empty() {
+        let now = std::time::Instant::now();
+        let mut map = pushed_messages().lock().unwrap();
+        let list = map.entry(chat_id.to_string()).or_default();
+        list.retain(|(at, _)| now.duration_since(*at) < PUSHED_KEPT_FOR);
+        list.extend(views.iter().map(|v| (arrived, v.clone())));
+    }
+    kept?;
+    let timeline = timelines.get_mut(chat_id)?;
+    let here = deleted_here().lock().unwrap();
+    let mut changed = apply_pushed(timeline, &views, &|id| here.contains_key(id));
+    drop(here);
+    // (Without a receipt in this push, the rule the last one left: a
+    // message inserted after a receipt-only push gets its Seen too; Codex
+    // on #726.)
+    let seen = seen.or_else(|| api::messages::kept_seen_rule(chat_id));
+    if let Some(rule) = seen {
+        let before: Vec<bool> = timeline.iter().map(|m| m.seen).collect();
+        api::messages::apply_seen(timeline, rule);
+        changed |= timeline.iter().map(|m| m.seen).ne(before);
+    }
+    let opened_at = read_at_open()
+        .lock()
+        .unwrap()
+        .get(chat_id)
+        .copied()
+        .flatten();
+    api::messages::mark_first_unread(timeline, opened_at);
+    Some((changed, newest_ids(timeline)))
 }
 
 /// `chat_id`'s timeline from a page asked for at `asked`, with the
@@ -8004,7 +8590,10 @@ fn with_pushed(
 ) {
     let mut map = pushed_messages().lock().unwrap();
     if let Some(list) = map.get_mut(chat_id) {
-        merge_pushed(timeline, list, asked, std::time::Instant::now());
+        let here = deleted_here().lock().unwrap();
+        merge_pushed(timeline, list, asked, std::time::Instant::now(), &|id| {
+            here.contains_key(id)
+        });
         if list.is_empty() {
             map.remove(chat_id);
         }
@@ -8060,7 +8649,7 @@ async fn pushed_views(
     let own_name = client.display_name().unwrap_or_default();
     let mut views = Vec::with_capacity(messages.len());
     for m in &messages {
-        views.push(api::messages::message_view(m, &me, &own_name)?);
+        views.push(pushed_view(m, &me, &own_name)?);
     }
     api::messages::name_events(&client, chat_id, &mut views).await;
     futures::stream::iter(views.iter_mut())
@@ -8069,50 +8658,36 @@ async fn pushed_views(
     Some(views)
 }
 
-/// Show pushed messages (`views`, whose push arrived at `arrived`) in
-/// `chat_id`'s timeline when it is in memory: added to it, and kept until a
-/// page has them ([`with_pushed`]). Only in a timeline this visit of the
-/// chat has loaded (`kept_pages`), and not when it came from a page asked
-/// for after the push: that page has them, or they were deleted or hidden
-/// since (a later push fetched it while these were prepared).
-/// The timeline's newest message ids (to mark it read) when it is shown;
-/// None when there is no timeline yet (its first load hasn't come back:
-/// that load adds them).
-fn show_pushed(
-    chat_id: &str,
-    views: &[api::messages::MessageView],
-    arrived: std::time::Instant,
-) -> Option<Option<(String, String)>> {
-    // (Under the timelines' lock, as a load keeps its timeline: a load
-    // never keeps one without a message shown meanwhile.)
-    let mut timelines = server_timelines().lock().unwrap();
-    let kept = kept_pages().lock().unwrap().get(chat_id).copied();
-    if kept.is_some_and(|asked| asked > arrived) {
-        return timelines.get(chat_id).map(|t| newest_ids(t));
+/// A pushed message as a page shows it ([`api::messages::message_view`]);
+/// someone else's message deleted (which a page leaves out) as a deleted
+/// stand-in that takes the shown copy away (TASK-0849).
+fn pushed_view(
+    m: &serde_json::Value,
+    me: &str,
+    own_name: &str,
+) -> Option<api::messages::MessageView> {
+    if let Some(v) = api::messages::message_view(m, me, own_name) {
+        return Some(v);
     }
-    {
-        let now = std::time::Instant::now();
-        let mut map = pushed_messages().lock().unwrap();
-        let list = map.entry(chat_id.to_string()).or_default();
-        list.retain(|(at, _)| now.duration_since(*at) < PUSHED_KEPT_FOR);
-        list.extend(views.iter().cloned().map(|v| (arrived, v)));
-    }
-    // A timeline this visit hasn't loaded yet (one kept from an earlier
-    // visit or on disk, maybe missing what came since) isn't added to:
-    // the chat's load adds them (and is asked for again if it failed).
-    kept?;
-    let timeline = timelines.get_mut(chat_id)?;
-    add_pushed(timeline, views);
-    // The "Last read" line, as a load puts it: after your read position
-    // when the chat was opened.
-    let opened_at = read_at_open()
-        .lock()
-        .unwrap()
-        .get(chat_id)
-        .copied()
-        .flatten();
-    api::messages::mark_first_unread(timeline, opened_at);
-    Some(newest_ids(timeline))
+    let deleted = m.get("deletetime").is_some() || m.pointer("/properties/deletetime").is_some();
+    let id = m
+        .get("id")
+        .and_then(|i| i.as_str())
+        .filter(|i| !i.is_empty())?;
+    deleted.then(|| api::messages::MessageView {
+        id: id.to_string(),
+        client_message_id: m["clientmessageid"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
+        kind: "message".into(),
+        deleted: true,
+        version: m.get("version").and_then(|v| {
+            v.as_u64()
+                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+        }),
+        ..Default::default()
+    })
 }
 
 /// Keep `chat_id`'s timeline on disk as it is in memory now (messages
@@ -8133,6 +8708,7 @@ fn keep_shown_on_disk(owner: String, chat_id: &str) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod pushed_messages_tests {
     use super::*;
     use api::messages::MessageView;
@@ -8176,13 +8752,13 @@ mod pushed_messages_tests {
         let now = pushed_at + Duration::from_millis(400);
         let mut pushed = vec![(pushed_at, m("40", "pushed"))];
         let mut page = vec![m("10", "a"), m("30", "c")];
-        merge_pushed(&mut page, &mut pushed, asked, now);
+        merge_pushed(&mut page, &mut pushed, asked, now, &|_| false);
         assert_eq!(texts(&page), ["a", "c", "pushed"]);
         assert_eq!(pushed.len(), 1, "kept until a page has it");
         // A page asked for later has it (edited meanwhile): its copy wins,
         // and the pushed one is forgotten.
         let mut page = vec![m("10", "a"), m("30", "c"), m("40", "edited")];
-        merge_pushed(&mut page, &mut pushed, now, now);
+        merge_pushed(&mut page, &mut pushed, now, now, &|_| false);
         assert_eq!(texts(&page), ["a", "c", "edited"]);
         assert!(pushed.is_empty());
     }
@@ -8195,7 +8771,7 @@ mod pushed_messages_tests {
         let asked = pushed_at + Duration::from_millis(500);
         let mut pushed = vec![(pushed_at, m("40", "deleted since"))];
         let mut page = vec![m("10", "a"), m("30", "c")];
-        merge_pushed(&mut page, &mut pushed, asked, asked);
+        merge_pushed(&mut page, &mut pushed, asked, asked, &|_| false);
         assert_eq!(texts(&page), ["a", "c"]);
         assert!(pushed.is_empty());
         // Old pushes are forgotten.
@@ -8207,9 +8783,168 @@ mod pushed_messages_tests {
             &mut pushed,
             asked,
             asked + PUSHED_KEPT_FOR + Duration::from_secs(1),
+            &|_| false,
         );
         assert_eq!(texts(&page), ["a"]);
         assert!(pushed.is_empty());
+    }
+
+    /// A chat message as the chat service lists it on a page and in a push
+    /// (TASK-0849).
+    fn listed(id: &str, html: &str, version: u64, props: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "id": id, "clientmessageid": format!("c{id}"), "version": version.to_string(),
+            "messagetype": if props.get("files").is_some() { "RichText/Media_GenericFile" } else { "RichText/Html" },
+            "from": "https://x/v1/users/ME/contacts/8:orgid:them", "imdisplayname": "Them",
+            "content": html, "originalarrivaltime": format!("2026-12-17T15:00:{:02}.000Z", id.len() % 60),
+            "conversationLink": "https://x/v1/users/ME/conversations/19:apply-test@thread.v2",
+            "properties": props,
+        })
+    }
+
+    /// What a chat shows of messages: a page read in full (a chat keeps no
+    /// tombstone of someone else's deleted message).
+    fn as_page_shows(messages: &[serde_json::Value]) -> Vec<MessageView> {
+        let mut t: Vec<MessageView> = messages
+            .iter()
+            .filter_map(|m| api::messages::message_view(m, "8:orgid:me", "Me"))
+            .collect();
+        t.retain(|m| !m.deleted);
+        t
+    }
+
+    /// What's shown of each message (the parts a push changes).
+    fn shows(t: &[MessageView]) -> Vec<String> {
+        t.iter()
+            .map(|m| {
+                format!(
+                    "{} {:?} edited={} reactions={} files={}",
+                    m.id,
+                    m.text,
+                    m.edited,
+                    serde_json::to_string(&m.reactions).unwrap(),
+                    m.files.len()
+                )
+            })
+            .collect()
+    }
+
+    /// TASK-0849: each kind of push applied in place shows what a full
+    /// read of the chat's page shows after it: an edit of an edited message,
+    /// deleting a reacted message, a reaction removed, a file arriving, and
+    /// pushes out of order (an older version after a newer one).
+    #[test]
+    fn a_push_applied_in_place_shows_what_a_page_read_would() {
+        use serde_json::json;
+        let like = |who: &str| json!({"emotions": [{"key": "like", "users": [{"mri": who, "time": 1797520000000u64, "value": "1797520000000"}]}]});
+        let files = json!({"files": json!([{"fileName": "cmp.txt", "fileType": "txt",
+            "objectUrl": "https://x.sharepoint.com/personal/a/Documents/Microsoft%20Teams%20Chat%20Files/cmp.txt",
+            "fileInfo": {"shareUrl": "https://x.sharepoint.com/:t:/p/a/abc"}}]).to_string()});
+        let before = [
+            listed(
+                "1797520000001",
+                "<p>edited once</p>",
+                2,
+                json!({"edittime": "1797520000100"}),
+            ),
+            listed("1797520000002", "<p>liked</p>", 2, like("8:orgid:them")),
+            listed("1797520000003", "<p>liked by me</p>", 2, like("8:orgid:me")),
+        ];
+        let after = [
+            listed(
+                "1797520000001",
+                "<p>edited twice</p>",
+                3,
+                json!({"edittime": "1797520000200"}),
+            ),
+            listed(
+                "1797520000002",
+                "",
+                3,
+                json!({"deletetime": "1797520000300"}),
+            ),
+            listed(
+                "1797520000003",
+                "<p>liked by me</p>",
+                3,
+                json!({"emotions": [{"key": "like", "users": []}]}),
+            ),
+            listed("1797520000004", "<p>cmp.txt</p>", 1, files.clone()),
+        ];
+        let mut timeline = as_page_shows(&before);
+        // (What a page's other reads added: kept across the pushes.)
+        timeline[2].saved = true;
+        timeline[2].seen = true;
+        let views: Vec<(MessageView, Option<u64>)> = after
+            .iter()
+            .map(|m| {
+                (
+                    pushed_view(m, "8:orgid:me", "Me").unwrap(),
+                    m["version"].as_str().and_then(|v| v.parse().ok()),
+                )
+            })
+            .collect();
+        let mut versions = HashMap::new();
+        let taken = newer_versions(&views, &mut versions);
+        assert!(apply_pushed(&mut timeline, &taken, &|_| false));
+        assert_eq!(shows(&timeline), shows(&as_page_shows(&after)));
+        assert!(
+            timeline
+                .iter()
+                .any(|m| m.id == "1797520000003" && m.saved && m.seen)
+        );
+        // Out of order: an older version of the edit after the newer one
+        // changes nothing.
+        let older = listed(
+            "1797520000001",
+            "<p>edited once</p>",
+            2,
+            json!({"edittime": "1797520000100"}),
+        );
+        let older = (pushed_view(&older, "8:orgid:me", "Me").unwrap(), Some(2));
+        assert!(newer_versions(std::slice::from_ref(&older), &mut versions).is_empty());
+        assert_eq!(shows(&timeline), shows(&as_page_shows(&after)));
+        // A page read after the push showed version 3; the delayed version
+        // 2 isn't applied over it (Codex on #726: pages don't seed the
+        // pushed versions).
+        let mut paged = as_page_shows(&after);
+        assert!(!apply_pushed(&mut paged, &[older.0], &|_| false));
+        assert_eq!(shows(&paged), shows(&as_page_shows(&after)));
+        // Your own message deleted here keeps its tombstone (its Undo).
+        let mut mine = as_page_shows(&before);
+        apply_pushed(&mut mine, &[views[1].0.clone()], &|id| {
+            id == "1797520000002"
+        });
+        assert!(mine.iter().any(|m| m.id == "1797520000002" && m.deleted));
+        // A load merging a pushed copy keeps what its other reads added
+        // (it merges again after adding them; Codex on #726).
+        let asked = Instant::now();
+        let mut page = as_page_shows(&before);
+        page[2].saved = true;
+        let mut pushed = vec![(asked + Duration::from_millis(5), views[2].0.clone())];
+        merge_pushed(
+            &mut page,
+            &mut pushed,
+            asked,
+            asked + Duration::from_millis(10),
+            &|_| false,
+        );
+        assert!(
+            page.iter()
+                .any(|m| m.id == "1797520000003" && m.saved && m.reactions.is_empty())
+        );
+        // A pushed delete merged after a load's own filters still takes the
+        // message away (Codex on #726).
+        let mut page = as_page_shows(&before);
+        let mut pushed = vec![(asked + Duration::from_millis(5), views[1].0.clone())];
+        merge_pushed(
+            &mut page,
+            &mut pushed,
+            asked,
+            asked + Duration::from_millis(10),
+            &|_| false,
+        );
+        assert!(!page.iter().any(|m| m.id == "1797520000002"));
     }
 
     #[test]
@@ -8225,7 +8960,7 @@ mod pushed_messages_tests {
             .lock()
             .unwrap()
             .insert(chat.into(), arrived - Duration::from_millis(100));
-        show_pushed(chat, &[m("30", "new")], arrived);
+        apply_pushed_to_open(chat, &[(m("30", "new"), None)], None, arrived);
         let t = server_timelines().lock().unwrap().remove(chat).unwrap();
         let marked: Vec<&str> = t
             .iter()
@@ -8235,6 +8970,100 @@ mod pushed_messages_tests {
         assert_eq!(marked, ["new"]);
         read_at_open().lock().unwrap().remove(chat);
         pushed_messages().lock().unwrap().remove(chat);
+        kept_pages().lock().unwrap().remove(chat);
+    }
+
+    /// Codex on #726: a pushed copy of a message whose preview its sender
+    /// removed doesn't take the preview shown before.
+    #[test]
+    fn a_removed_preview_stays_removed() {
+        let mut shown = m("70", "see https://x.example/");
+        shown.url_preview = Some(api::url_preview::UrlPreview::default());
+        let mut pushed = shown.clone();
+        pushed.url_preview = None;
+        pushed.preview_removed = true;
+        carry_shown_state(&shown, &mut pushed);
+        assert!(pushed.url_preview.is_none());
+        // (A copy that just lacks the preview keeps the one shown.)
+        let mut lacking = shown.clone();
+        lacking.url_preview = None;
+        carry_shown_state(&shown, &mut lacking);
+        assert!(lacking.url_preview.is_some());
+    }
+
+    /// Codex on #726: a message inserted by a push after a receipt-only
+    /// push gets the Seen rule that receipt left, though its own push has
+    /// no receipt.
+    #[test]
+    fn a_pushed_message_after_a_receipt_gets_its_seen() {
+        let chat = "19:pushed-seen-test@thread.v2";
+        let (me, other) = ("8:orgid:me", "8:orgid:other");
+        api::messages::keep_horizons_for_tests(
+            chat,
+            serde_json::json!({"consumptionhorizons": [
+                {"id": me, "consumptionhorizon": "300;3;c300", "messageVisibilityTime": 1},
+                {"id": other, "consumptionhorizon": "200;2;c200", "messageVisibilityTime": 1}
+            ]}),
+            me,
+            vec![me.to_string(), other.to_string()],
+        );
+        let arrived = Instant::now();
+        server_timelines()
+            .lock()
+            .unwrap()
+            .insert(chat.into(), vec![m("100", "a")]);
+        kept_pages()
+            .lock()
+            .unwrap()
+            .insert(chat.into(), arrived - Duration::from_millis(100));
+        let mut mine = m("180", "mine, from another device");
+        mine.mine = true;
+        apply_pushed_to_open(chat, &[(mine, None)], None, arrived);
+        let t = server_timelines().lock().unwrap().remove(chat).unwrap();
+        assert!(
+            t.iter().any(|m| m.id == "180" && m.seen),
+            "{:?}",
+            t.iter().map(|m| (&m.id, m.seen)).collect::<Vec<_>>()
+        );
+        pushed_messages().lock().unwrap().remove(chat);
+        pushed_versions().lock().unwrap().remove(chat);
+        kept_pages().lock().unwrap().remove(chat);
+    }
+
+    #[test]
+    fn a_push_doesnt_bring_back_removed_history() {
+        // History removed up to 20: an edit or a reaction pushed for an
+        // older message isn't shown (nor kept for the next page); a newer
+        // one is.
+        let chat = "19:pushed-test-cleared@thread.v2";
+        let arrived = Instant::now();
+        server_timelines()
+            .lock()
+            .unwrap()
+            .insert(chat.into(), vec![m("30", "kept")]);
+        kept_pages()
+            .lock()
+            .unwrap()
+            .insert(chat.into(), arrived - Duration::from_millis(100));
+        cleared_history().lock().unwrap().insert(chat.into(), 20);
+        assert_eq!(
+            apply_pushed_to_open(
+                chat,
+                &[(m("10", "removed, edited"), Some(2))],
+                None,
+                arrived
+            ),
+            Some((false, Some(("30".to_string(), "c30".to_string()))))
+        );
+        assert!(!has_pushed(chat));
+        apply_pushed_to_open(chat, &[(m("40", "new"), None)], None, arrived);
+        let t = server_timelines().lock().unwrap().remove(chat).unwrap();
+        assert_eq!(texts(&t), ["kept", "new"]);
+        assert!(!after_cleared("20", Some(20)) && after_cleared("21", Some(20)));
+        assert!(after_cleared("5", None));
+        cleared_history().lock().unwrap().remove(chat);
+        pushed_messages().lock().unwrap().remove(chat);
+        pushed_versions().lock().unwrap().remove(chat);
         kept_pages().lock().unwrap().remove(chat);
     }
 
@@ -8253,8 +9082,8 @@ mod pushed_messages_tests {
             .unwrap()
             .insert(chat.into(), arrived + Duration::from_millis(200));
         assert_eq!(
-            show_pushed(chat, &[m("40", "deleted since")], arrived),
-            Some(Some(("10".to_string(), "c10".to_string())))
+            apply_pushed_to_open(chat, &[(m("40", "deleted since"), None)], None, arrived),
+            Some((false, Some(("10".to_string(), "c10".to_string()))))
         );
         let t = server_timelines().lock().unwrap().remove(chat).unwrap();
         assert_eq!(texts(&t), ["a"]);
@@ -8269,7 +9098,10 @@ mod pushed_messages_tests {
         let arrived = asked + Duration::from_millis(100);
         // Not loaded yet: not shown, but its first page (asked for before
         // the push) adds it.
-        assert_eq!(show_pushed(chat, &[m("40", "pushed")], arrived), None);
+        assert_eq!(
+            apply_pushed_to_open(chat, &[(m("40", "pushed"), None)], None, arrived),
+            None
+        );
         assert!(has_pushed(chat));
         let mut page = vec![m("10", "a")];
         with_pushed(chat, &mut page, asked);
@@ -8280,23 +9112,38 @@ mod pushed_messages_tests {
             .lock()
             .unwrap()
             .insert(chat.into(), vec![m("10", "a")]);
-        assert_eq!(show_pushed(chat, &[m("45", "later")], arrived), None);
+        assert_eq!(
+            apply_pushed_to_open(chat, &[(m("45", "later"), None)], None, arrived),
+            None
+        );
         // Loaded in this visit: shown, with its newest ids for the read mark.
         kept_pages().lock().unwrap().insert(chat.into(), asked);
         assert_eq!(
-            show_pushed(chat, &[m("50", "next")], arrived),
-            Some(Some(("50".to_string(), "c50".to_string())))
+            apply_pushed_to_open(chat, &[(m("50", "next"), None)], None, arrived),
+            Some((true, Some(("50".to_string(), "c50".to_string()))))
         );
         let t = server_timelines().lock().unwrap().remove(chat).unwrap();
         assert_eq!(texts(&t), ["a", "next"]);
-        // A page with them all forgets them.
+        // A page asked for before them that has them too: kept (a change
+        // pushed after a page was asked for is newer than its copy,
+        // TASK-0849), their copies shown.
+        let mut page = vec![
+            m("10", "a"),
+            m("40", "pushed, page copy"),
+            m("45", "later"),
+            m("50", "next"),
+        ];
+        with_pushed(chat, &mut page, asked);
+        assert_eq!(texts(&page), ["a", "pushed", "later", "next"]);
+        assert!(has_pushed(chat));
+        // A page asked for after them forgets them.
         let mut page = vec![
             m("10", "a"),
             m("40", "pushed"),
             m("45", "later"),
             m("50", "next"),
         ];
-        with_pushed(chat, &mut page, asked);
+        with_pushed(chat, &mut page, arrived + Duration::from_millis(1));
         assert!(!has_pushed(chat));
         kept_pages().lock().unwrap().remove(chat);
     }
@@ -8325,10 +9172,14 @@ fn set_pinned_banner(chat: &str, banner: serde_json::Value) {
 /// `chat`'s pinned banner as `pinned_json` ("" for none).
 fn pinned_banner_json(chat: &str) -> String {
     match pinned_banner().lock().unwrap().get(chat) {
-        Some(b) if !b.is_null() => b.to_string(),
+        // As the chat's meeting allows (TASK-0642).
+        Some(b) if !b.is_null() => identity_mask::scrub_chat_json(chat, &b.to_string()),
         _ => String::new(),
     }
 }
+
+/// How many pins In this chat's Pinned shows (Teams: the newest 10).
+const PINNED_SHOWN: usize = 10;
 
 /// The open chat's pinned message ids, newest first.
 fn pinned_order() -> &'static std::sync::Mutex<(String, Vec<String>)> {
@@ -8880,35 +9731,143 @@ impl AppLoadBackoff {
 const TEAMS_PERSONAL_WEB: &str = "https://teams.live.com/v2/";
 /// The desktop's own settings page for Teams' "Manage Windows settings"
 /// links: date and time ("timezone"), region and language ("region") or
-/// notifications ("notifications", its Do not disturb),
+/// notifications ("notifications", its Do not disturb), and for Teams'
+/// "Open privacy settings" the apps' camera access ("camera"),
 /// in KDE Plasma or GNOME; None elsewhere (the link is then not shown).
 fn os_settings_command(kind: &str) -> Option<(&'static str, Vec<&'static str>)> {
-    let desktop = std::env::var("XDG_CURRENT_DESKTOP")
-        .unwrap_or_default()
-        .to_uppercase();
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let on_path = |p: &str| {
         std::env::var_os("PATH")
             .is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(p).is_file()))
     };
+    os_settings_command_in(kind, &desktop, on_path, plasma_module_installed)
+}
+
+/// Whether a System Settings module that isn't part of every Plasma is
+/// installed: its .desktop file.
+fn plasma_module_installed(m: &str) -> bool {
+    let dirs = std::env::var("XDG_DATA_DIRS")
+        .ok()
+        .filter(|d| !d.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    std::env::split_paths(&dirs).any(|d| {
+        d.join("applications")
+            .join(format!("{m}.desktop"))
+            .is_file()
+    })
+}
+
+/// [`os_settings_command`] for `desktop` (XDG_CURRENT_DESKTOP), with the
+/// programs `on_path` and the Plasma modules `has_module` says are there.
+fn os_settings_command_in(
+    kind: &str,
+    desktop: &str,
+    on_path: impl Fn(&str) -> bool,
+    has_module: impl Fn(&str) -> bool,
+) -> Option<(&'static str, Vec<&'static str>)> {
+    let desktop = desktop.to_uppercase();
     if desktop.contains("KDE") && on_path("systemsettings") {
         let module = match kind {
             "timezone" => "kcm_clock",
             "region" => "kcm_regionandlang",
             "notifications" => "kcm_notifications",
+            // Application Permissions (Plasma's flatpak-kcm, not always
+            // installed).
+            "camera" if has_module("kcm_app-permissions") => "kcm_app-permissions",
             _ => return None,
         };
         return Some(("systemsettings", vec![module]));
     }
     if desktop.contains("GNOME") && on_path("gnome-control-center") {
         let panel = match kind {
-            "timezone" => "datetime",
-            "region" => "region",
-            "notifications" => "notifications",
+            "timezone" => vec!["datetime"],
+            "region" => vec!["region"],
+            "notifications" => vec!["notifications"],
+            // Privacy & Security ▸ Cameras (GNOME 46 on).
+            "camera" => vec!["privacy", "camera"],
             _ => return None,
         };
-        return Some(("gnome-control-center", vec![panel]));
+        return Some(("gnome-control-center", panel));
     }
     None
+}
+
+/// Where the desktop's settings let OST use the camera again once its
+/// privacy settings block it, as the desktop names it: KDE Plasma's and
+/// GNOME's (by XDG_CURRENT_DESKTOP); None on a desktop OST doesn't know,
+/// and on a Plasma without Application Permissions (`kde_page`: flatpak-kcm
+/// isn't always installed; seen on linuxlt's Kubuntu 26.04).
+fn camera_privacy_place(desktop: &str, kde_page: bool) -> Option<&'static str> {
+    let desktop = desktop.to_uppercase();
+    if desktop.contains("KDE") {
+        kde_page.then_some("System Settings ▸ Application Permissions")
+    } else if desktop.contains("GNOME") {
+        Some("Settings ▸ Privacy & Security ▸ Cameras")
+    } else {
+        None
+    }
+}
+
+/// Teams' "Allow Teams to access your camera. Go to your privacy settings
+/// to allow it." while the desktop's privacy settings block the camera
+/// (the Camera portal refused OST), naming where on KDE Plasma and GNOME;
+/// "" while they don't.
+pub(crate) fn camera_blocked_text() -> String {
+    if !teams_cli::calling::camera_pw::blocked() {
+        return String::new();
+    }
+    camera_blocked_message()
+}
+
+/// [`camera_blocked_text`]'s text on this desktop, blocked or not.
+pub(crate) fn camera_blocked_message() -> String {
+    camera_blocked_text_for(&this_desktop(), camera_page_here(), false)
+}
+
+/// The text of Teams' permission coachmark under its title ("Allow Teams
+/// to access your camera"), as [`camera_blocked_text`] names the page;
+/// "" while the camera isn't blocked.
+pub(crate) fn camera_blocked_detail() -> String {
+    if !teams_cli::calling::camera_pw::blocked() {
+        return String::new();
+    }
+    camera_blocked_text_for(&this_desktop(), camera_page_here(), true)
+}
+
+fn this_desktop() -> String {
+    std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default()
+}
+
+/// Whether Plasma's Application Permissions page is there. (In the Flatpak
+/// the host's modules can't be seen: it is named, as KDE's Flatpak support
+/// brings it.)
+fn camera_page_here() -> bool {
+    std::path::Path::new("/.flatpak-info").exists()
+        || plasma_module_installed("kcm_app-permissions")
+}
+
+/// The blocked camera's text: Teams' camera toggle tooltip ("Allow Teams
+/// to access your camera. Go to your privacy settings to allow it."), or
+/// with `detail` its coachmark's text ("Teams needs permission to access
+/// your device. Go to your privacy settings to allow it", without its
+/// "then close this window and join again": OST asks again by itself).
+fn camera_blocked_text_for(desktop: &str, kde_page: bool, detail: bool) -> String {
+    match (camera_privacy_place(desktop, kde_page), detail) {
+        (Some(place), false) => teams_cli::i18n::fill(
+            &tr("Allow OST to access your camera. Go to %1 to allow it."),
+            &[place],
+        ),
+        (None, false) => {
+            tr("Allow OST to access your camera. Go to your privacy settings to allow it.")
+        }
+        (Some(place), true) => teams_cli::i18n::fill(
+            &tr("OST needs permission to access your device. Go to %1 to allow it."),
+            &[place],
+        ),
+        (None, true) => tr(
+            "OST needs permission to access your device. Go to your privacy settings to allow it.",
+        ),
+    }
 }
 
 /// Settings ▸ Privacy ▸ "Turn off my camera and mic when my screen locks"
@@ -9176,6 +10135,12 @@ pub(crate) fn forget_signed_out_account_state() {
     if let Ok(mut m) = answered_requests().lock() {
         m.clear();
     }
+    // (A message loss's read-back chats and this run's call tags were the
+    // account's: TASK-0707.)
+    if let Ok(mut s) = unread_check_beyond_latest().lock() {
+        s.clear();
+    }
+    teams_cli::calling::outgoing::forget_call_tags();
     remove_profile_state_files();
 }
 
@@ -9285,6 +10250,7 @@ fn write_kept_chat_list(path: &std::path::Path, me: &str, chats_json: &str) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod kept_chat_list_tests {
     use super::*;
 
@@ -9680,6 +10646,7 @@ fn language_display(code: &str) -> Option<(String, String)> {
 /// through their FFI (docs/security/unsafe-audit.md; under ASan/UBSan in
 /// the sanitizer job).
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod native_helper_tests {
     use super::*;
 
@@ -9849,7 +10816,9 @@ impl NextPost {
                 .map(|a| {
                     a.iter()
                         .filter_map(|c| c.as_str().map(str::to_string))
-                        .filter(|c| c.ends_with("@thread.tacv2"))
+                        // A legacy channel's id is checked against the teams
+                        // list when the post is sent (cross_post_targets).
+                        .filter(|c| c.ends_with("@thread.tacv2") || c.ends_with("@thread.skype"))
                         .collect()
                 })
                 .unwrap_or_default(),
@@ -10000,6 +10969,7 @@ fn loaded_thread(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod kept_timelines_tests {
     use super::*;
 
@@ -10183,6 +11153,79 @@ fn keep_timeline(key: &str) {
     }
 }
 
+/// What a chat's open read besides its page, kept for a page-only read
+/// (TASK-0849): its facts, Seen rule (moved by pushed read receipts),
+/// rcmetadata and pins.
+#[derive(Clone)]
+struct OpenExtras {
+    cleared: Option<u64>,
+    modality: Option<String>,
+    seen: Option<api::messages::SeenRule>,
+    rc: api::msgactions::RcMetadata,
+    pinned: Vec<String>,
+}
+
+fn open_extras() -> &'static std::sync::Mutex<HashMap<String, OpenExtras>> {
+    static MAP: OnceLock<std::sync::Mutex<HashMap<String, OpenExtras>>> = OnceLock::new();
+    MAP.get_or_init(Default::default)
+}
+
+/// Forget what a chat's last full read kept besides its page (you saved,
+/// pinned, followed or set a reminder here): its next read is a full one
+/// (Codex on #726).
+pub(super) fn forget_open_extras(chat_id: &str) {
+    open_extras().lock().unwrap().remove(chat_id);
+}
+
+/// What a chat's open reads, each read's answer or error.
+pub(crate) type OpenReads = (
+    anyhow::Result<api::messages::TimelinePage>,
+    anyhow::Result<(api::messages::ConversationFacts, Option<u64>)>,
+    anyhow::Result<Option<api::messages::SeenRule>>,
+    anyhow::Result<api::msgactions::RcMetadata>,
+    anyhow::Result<Vec<String>>,
+);
+
+/// A chat's open: one round of requests, made together (TASK-0457): the
+/// newest page, the conversation (its facts and your read position), its
+/// read horizons, saved messages and pins, as Teams loads them. Each waits
+/// out a throttle and asks again, as Teams' retry policy does: the page and
+/// the conversation instead of failing the open (issue #671: one 429 closed
+/// the chat-service gate and every chat opened meanwhile stayed blank), the
+/// others instead of giving it none (Codex on #694: a chat opened while the
+/// gate was closed showed no pins, saved messages or read receipts until
+/// its next load).
+pub(crate) async fn open_reads(client: &TeamsClient, chat_id: &str) -> OpenReads {
+    use crate::open_timing::timed;
+    tokio::join!(
+        timed(
+            "req: timeline page",
+            retry_throttled(|| api::messages::read_timeline_page(
+                client,
+                chat_id,
+                api::messages::PAGE_SIZE,
+                None
+            ))
+        ),
+        timed(
+            "req: conversation",
+            retry_throttled(|| api::messages::conversation_state(client, chat_id))
+        ),
+        timed(
+            "req: peer read horizon",
+            retry_throttled(|| api::messages::peer_read_horizon(client, chat_id))
+        ),
+        timed(
+            "req: rc metadata",
+            retry_throttled(|| api::msgactions::rc_metadata(client, chat_id))
+        ),
+        timed(
+            "req: pinned ids",
+            retry_throttled(|| api::msgactions::pinned_ids(client, chat_id))
+        ),
+    )
+}
+
 /// A chat's timeline: the newest page, under the older pages already
 /// loaded; with the newest message's ids and whether older ones remain.
 /// `tombstones`: a posts channel keeps everyone's deleted messages (Teams'
@@ -10191,6 +11234,7 @@ fn keep_timeline(key: &str) {
 async fn load_messages(
     chat_id: String,
     tombstones: bool,
+    page_only: bool,
 ) -> anyhow::Result<(String, Option<(String, String)>, bool)> {
     use crate::open_timing::{Watch, mark, timed};
     use futures::StreamExt;
@@ -10199,31 +11243,56 @@ async fn load_messages(
     // (Messages pushed after this aren't on the page: kept, with_pushed.)
     let asked = std::time::Instant::now();
     let client = timed("load: client", TeamsClient::new()).await?;
-    // One round of requests, made together (TASK-0457): the newest page,
-    // the conversation (its facts and your read position), its read
-    // horizons, saved messages and pins, as Teams loads them.
-    let (page, state, horizon, rc, pinned) = tokio::join!(
-        timed(
-            "req: timeline page",
-            api::messages::read_timeline_page(&client, &chat_id, api::messages::PAGE_SIZE, None)
+    // A page-only read (a push the open chat couldn't apply in place,
+    // TASK-0849) takes the rest from the chat's last full read.
+    let extras = page_only
+        .then(|| open_extras().lock().unwrap().get(&chat_id).cloned())
+        .flatten();
+    let page_only = extras.is_some();
+    let (page, state, horizon, rc, pinned) = match extras {
+        Some(x) => (
+            timed(
+                "req: timeline page",
+                retry_throttled(|| {
+                    api::messages::read_timeline_page(
+                        &client,
+                        &chat_id,
+                        api::messages::PAGE_SIZE,
+                        None,
+                    )
+                }),
+            )
+            .await,
+            Ok((
+                api::messages::ConversationFacts {
+                    cleared_ms: x.cleared,
+                    modality: x.modality,
+                },
+                None,
+            )),
+            Ok(x.seen),
+            Ok(x.rc),
+            Ok(x.pinned),
         ),
-        timed(
-            "req: conversation",
-            api::messages::conversation_state(&client, &chat_id)
-        ),
-        timed(
-            "req: peer read horizon",
-            api::messages::peer_read_horizon(&client, &chat_id)
-        ),
-        timed(
-            "req: rc metadata",
-            api::msgactions::rc_metadata(&client, &chat_id)
-        ),
-        timed(
-            "req: pinned ids",
-            api::msgactions::pinned_ids(&client, &chat_id)
-        ),
-    );
+        None => {
+            let reads = open_reads(&client, &chat_id).await;
+            if let (Ok((facts, _)), Ok(seen), Ok(rc), Ok(pinned)) =
+                (&reads.1, &reads.2, &reads.3, &reads.4)
+            {
+                open_extras().lock().unwrap().insert(
+                    chat_id.clone(),
+                    OpenExtras {
+                        cleared: facts.cleared_ms,
+                        modality: facts.modality.clone(),
+                        seen: *seen,
+                        rc: rc.clone(),
+                        pinned: pinned.clone(),
+                    },
+                );
+            }
+            reads
+        }
+    };
     let page = page?;
     let merge_watch = Watch::start();
     let (facts, position) = state.unwrap_or_else(|e| {
@@ -10235,7 +11304,10 @@ async fn load_messages(
         .lock()
         .unwrap()
         .entry(chat_id.clone())
-        .or_insert(position);
+        .or_insert(api::messages::opening_read_position(
+            position,
+            api::messages::known_read_position(&chat_id),
+        ));
     let cleared = facts.cleared_ms;
     let (mut timeline, has_older) = {
         let mut map = older_pages().lock().unwrap();
@@ -10257,10 +11329,21 @@ async fn load_messages(
     mark_undoable(&mut timeline);
     // Remove chat history: what came before isn't shown (Teams'
     // MessageIdLessThanClearHistoryTime).
-    if let Some(t) = cleared {
-        timeline.retain(|m| m.id.parse::<u64>().map_or(true, |id| id > t));
+    match cleared {
+        Some(t) => {
+            cleared_history().lock().unwrap().insert(chat_id.clone(), t);
+            timeline.retain(|m| after_cleared(&m.id, Some(t)));
+        }
+        None => {
+            cleared_history().lock().unwrap().remove(&chat_id);
+        }
     }
     let (saved, follow, horizons, reminders) = rc.unwrap_or_default();
+    // (Read receipts pushed since the horizons were read moved them.)
+    let horizon = match api::messages::kept_seen_rule(&chat_id) {
+        Some(rule) => Ok(rule),
+        None => horizon,
+    };
     match horizon {
         Ok(h) => api::messages::apply_seen(&mut timeline, h),
         Err(e) => tracing::debug!("read horizons unavailable: {}", short_error(&e)),
@@ -10274,30 +11357,74 @@ async fn load_messages(
         m.reminder_due = reminders.get(&m.id).copied().unwrap_or(0);
     }
     mark("load: merge pages", merge_watch.ms(), timeline.len() as i64);
-    // Teams' banner shows the newest pin; fetch it if it isn't loaded.
-    let banner = match pinned.first() {
-        None => serde_json::Value::Null,
-        Some(id) => {
-            let shown = timeline.iter().find(|m| &m.id == id).cloned();
-            let m = match shown {
-                Some(m) => Some(m),
-                None => timed(
-                    "req: pinned message",
-                    api::messages::read_message(&client, &chat_id, id),
-                )
-                .await
-                .ok(),
-            };
-            match m {
-                Some(m) => {
-                    json!({ "id": m.id, "sender": m.sender, "sender_mri": m.sender_mri, "text": m.text, "time": m.time, "count": pinned.len() })
+    // Teams' banner shows the newest pin, and In this chat's Pinned the
+    // newest 10 (TASK-0612): each from the timeline, else fetched (a pin
+    // can be older than the loaded page). The newest is fetched on every
+    // load, as the banner always was; the others are kept from the last
+    // load only while the chat stays open (its reloads), and fetched again
+    // when it's opened (an edit made meanwhile shows).
+    if !page_only {
+        // (A page-only read leaves the pins as the full read showed them.)
+        let reload = pinned_order().lock().unwrap().0 == chat_id;
+        let known: Vec<serde_json::Value> = if reload {
+            pinned_banner()
+                .lock()
+                .unwrap()
+                .get(&chat_id)
+                .and_then(|b| b["items"].as_array().cloned())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let pin_json = |m: &api::messages::MessageView| json!({ "id": m.id, "sender": m.sender, "sender_mri": m.sender_mri, "mine": m.mine, "text": m.text, "time": m.time });
+        let items: Vec<serde_json::Value> = futures::future::join_all(
+            pinned.iter().take(PINNED_SHOWN).enumerate().map(|(i, id)| {
+                let shown = timeline
+                    .iter()
+                    .find(|m| &m.id == id)
+                    .map(|m| (m.deleted, pin_json(m)));
+                // (The newest is fetched each time: the banner's.)
+                let kept = if i == 0 {
+                    None
+                } else {
+                    known
+                        .iter()
+                        .find(|k| k["id"].as_str() == Some(id.as_str()))
+                        .cloned()
+                };
+                let (client, chat_id) = (&client, &chat_id);
+                async move {
+                    match (shown, kept) {
+                        (Some((deleted, j)), _) => (!deleted).then_some(j),
+                        (None, Some(j)) => Some(j),
+                        (None, None) => timed(
+                            "req: pinned message",
+                            api::messages::read_message(client, chat_id, id),
+                        )
+                        .await
+                        .ok()
+                        .filter(|m| !m.deleted)
+                        .map(|m| pin_json(&m)),
+                    }
                 }
-                None => serde_json::Value::Null,
+            }),
+        )
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
+        let banner = match (pinned.first(), items.first()) {
+            (Some(first), Some(m)) if m["id"].as_str() == Some(first.as_str()) => {
+                let mut b = m.clone();
+                b["count"] = json!(pinned.len());
+                b["items"] = json!(items.clone());
+                b
             }
-        }
-    };
-    set_pinned_banner(&chat_id, banner);
-    *pinned_order().lock().unwrap() = (chat_id.clone(), pinned);
+            _ => serde_json::Value::Null,
+        };
+        set_pinned_banner(&chat_id, banner);
+        *pinned_order().lock().unwrap() = (chat_id.clone(), pinned);
+    }
     // Each message's pictures and the rest it shows from the cache (each
     // fetched once), several messages at a time.
     let localize_watch = Watch::start();
@@ -10313,7 +11440,7 @@ async fn load_messages(
     let serialize_watch = Watch::start();
     {
         // And those shown while its pictures loaded, as it is kept: under
-        // the lock show_pushed takes, so none is left out.
+        // the lock apply_pushed_to_open takes, so none is left out.
         let mut timelines = server_timelines().lock().unwrap();
         with_pushed(&chat_id, &mut timeline, asked);
         timelines.insert(chat_id.clone(), timeline.clone());
@@ -10485,6 +11612,13 @@ async fn ensure_recorder(meeting: &teams_cli::calling::recorder::Meeting) -> any
     anyhow::bail!("The meeting's recorder didn't join")
 }
 
+/// Whether a call event's callback tag (`tag`) is one this run never gave
+/// a call: an earlier run's call, whose late events the kept chat endpoint
+/// can bring (TASK-0707). Untagged events aren't.
+fn event_of_another_run(tag: Option<&str>) -> bool {
+    tag.is_some_and(|t| !teams_cli::calling::outgoing::call_tag_issued(t))
+}
+
 /// A call event's callback tag (`callTag`), if it has one.
 fn event_call_tag(json: &str) -> Option<String> {
     if !json.contains("\"callTag\"") {
@@ -10509,11 +11643,73 @@ fn shared_call_gone(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
     });
 }
 
+/// Teams' "Call was answered by <name>" end screen ("… elsewhere" with no
+/// name; not for meetings).
+fn show_answered_elsewhere(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, name: String) {
+    tracing::info!(named = !name.is_empty(), "the call was answered elsewhere");
+    let _ = qt.queue(move |_| {
+        if calling::call_meeting() {
+            return;
+        }
+        calling::set_call_answered_by(QString::from(name.trim()));
+        // (a repeat of the last reason still shows its screen)
+        calling::set_call_end_reason(QString::default());
+        calling::set_call_end_reason(QString::from("acceptedElsewhere"));
+    });
+}
+
+/// How long an answer refused as already taken waits for the call's end
+/// saying who took it (it came 3 ms before the 412 on testpc2).
+const ANSWER_LOST_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// After our answer failed: whether another device took the call first
+/// (its end came, or comes within ANSWER_LOST_WAIT when the answer was
+/// refused as taken). Either way the answer is no longer out.
+async fn answer_lost(refused_as_taken: bool) -> bool {
+    let wait = if refused_as_taken {
+        ANSWER_LOST_WAIT
+    } else {
+        std::time::Duration::ZERO
+    };
+    let until = std::time::Instant::now() + wait;
+    loop {
+        {
+            let mut slot = call_slot().lock().await;
+            if std::mem::take(&mut slot.answer_lost) {
+                return true;
+            }
+            if std::time::Instant::now() >= until {
+                slot.answering = None;
+                return false;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+}
+
 async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, json: &str) {
+    *CALL_QT.lock().unwrap_or_else(|e| e.into_inner()) = Some(qt.clone());
+    // A call started or ended on one of the account's devices (Teams'
+    // ActiveCallStart / ActiveCallEnd, pushed as the call store's entry to
+    // NGCallManagerWin): read the store again for the other-device banner,
+    // as Teams does (TASK-0910). The event goes on as before.
+    if api::active_calls::is_user_call_push(json) {
+        tracing::info!(
+            "a call started or ended on this account: calls on other devices read again"
+        );
+        let _ = qt.queue(|this| this.other_device_calls_changed());
+    }
     // The event's callback tag, parsed once: which of our calls (the
     // consult, one we moved out of, the preheat, the kept or held main
     // meeting, the lobby return) it belongs to.
     let call_tag = event_call_tag(json);
+    // A tag this process never gave a call belongs to a call of an earlier
+    // run (the chat socket's endpoint is kept across runs, so Trouter can
+    // bring its late events here): never this run's.
+    if event_of_another_run(call_tag.as_deref()) {
+        tracing::debug!(tag = ?call_tag, "event for a call tag this run never gave out");
+        return;
+    }
     // The consult call's events (its own callback tag): its end takes us
     // back to the held call; the rest is its own.
     if let Some(tag) = call_tag.clone() {
@@ -10561,6 +11757,21 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 );
                 p.breakout = Some(serde_json::to_string(&rooms).unwrap_or_default());
             }
+            // A compliance recorder starting or stopping before Join now:
+            // kept with the call, shown when it is joined; while the call
+            // is still being placed, kept for it (Preheat::early).
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
+                match p.call.as_mut() {
+                    Some(call) => call.note_compliance(&v),
+                    None if json.contains("\"28:") => {
+                        if p.early.len() >= PREHEAT_EARLY_KEPT {
+                            p.early.remove(0);
+                        }
+                        p.early.push(v);
+                    }
+                    None => {}
+                }
+            }
             return;
         }
     }
@@ -10600,6 +11811,12 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             if let Some(links) = teams_cli::calling::outgoing::leg_retarget(json) {
                 // Not our call yet: what it sends is described once it is.
                 let _ = pending.retarget(links);
+            }
+            // A recorder starting or stopping while we wait: kept with the
+            // call and shown once it is let in, as the preheated call's
+            // (Codex).
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
+                pending.note_compliance(&v);
             }
             if teams_cli::calling::incoming::is_call_end_event(json) {
                 tracing::info!("the main meeting's lobby call ended; staying in the room");
@@ -10658,8 +11875,62 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 tracing::info!("the held main meeting ended");
                 slot.held_main = None;
                 drop(slot);
+                calling::held_main_compliance().clear();
                 let _ = qt.queue(|_| calling::set_call_held_meeting_json(QString::default()));
-            } else if let Some(rooms) = teams_cli::calling::breakout::all_rooms(json) {
+                return;
+            }
+            // Its compliance recorders' newest states, kept with it until
+            // the organizer returns (TASK-0642); those named only in
+            // reduced form, asked about then (Codex).
+            let event = serde_json::from_str::<serde_json::Value>(json).ok();
+            if let (Some((c, _, _)), Some(event)) = (slot.held_main.as_mut(), event.as_ref()) {
+                c.note_reduced_bots(event);
+                // Its capability updates (Allow reactions, attendee
+                // restrictions, the lock...): kept with it, so the way back
+                // shows the meeting as it allows things now (TASK-0897).
+                if c.apply_capability(event) {
+                    tracing::info!("the held main meeting's capability changed");
+                }
+            }
+            let recorders = event
+                .as_ref()
+                .map(teams_cli::calling::compliance::compliance_recordings)
+                .unwrap_or_default();
+            if !recorders.is_empty() {
+                use teams_cli::calling::compliance;
+                let mut held = calling::held_main_compliance();
+                *held = compliance::window_json(&compliance::merged(
+                    &compliance::bots_from_window_json(&held),
+                    &recorders,
+                ));
+            }
+            // (A recorder leaving, or back after leaving, as the call
+            // shown's: Codex.)
+            let reduced = event
+                .as_ref()
+                .map(teams_cli::calling::compliance::reduced_bots)
+                .unwrap_or_default();
+            {
+                let mut held = calling::held_main_compliance();
+                if let Some(v) = held_compliance_rejoins(&tag, &recorders, &reduced, &held) {
+                    *held = v;
+                }
+            }
+            // Your own role changing while it's held (a demotion, a
+            // promotion): kept with it, so you come back as it has you now,
+            // and its masking with you (TASK-0904, Codex).
+            if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
+                let mine = held_main_roster_self(delta, &crate::backend::user_mri_any_thread());
+                if !mine.is_empty() {
+                    let _ = qt.queue(move |mut this| {
+                        teams_cli::calling::roster::apply(
+                            &mut this.as_mut().rust_mut().held_self,
+                            mine,
+                        );
+                    });
+                }
+            }
+            if let Some(rooms) = teams_cli::calling::breakout::all_rooms(json) {
                 drop(slot);
                 let text = serde_json::to_string(&rooms).unwrap_or_default();
                 let _ = qt.queue(move |_| {
@@ -10687,7 +11958,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         }
         if changed {
             let out = meeting_rosters_json(&map);
-            CALENDAR.queue(move |c| c.set_live_meeting_rosters_json(QString::from(out.as_str())));
+            CALENDAR.queue(move |c| {
+                // identity_mask: meeting_rosters_shown masks them
+                c.set_live_meeting_rosters_json(QString::from(meeting_rosters_shown(&out).as_str()))
+            });
         }
         if map.values().any(|s| s.owns(json)) {
             return;
@@ -11501,7 +12775,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     // The meeting muting (or unmuting) us: Teams mutes you when the
     // meeting does, and opens the mic once a requested unmute goes through.
-    own_server_mute(qt, json).await;
+    calling::own_server_mute(qt, json).await;
     // Teams' test call ends once the Echo bot, having played your
     // recording back, leaves.
     if let Some(active) = teams_cli::calling::echo_report::echo_bot_active(json) {
@@ -11543,6 +12817,76 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             let _ = qt.queue(move |this| this.show_server_muted(&muted));
         }
         return;
+    }
+    // The compliance-recording bots' states (TASK-0642): Teams' org-policy
+    // recording notice.
+    let event = serde_json::from_str::<serde_json::Value>(json).ok();
+    // The call the event's recorders are kept under: its own callback tag,
+    // else the call shown's (a rosterUpdate names none); "" while the
+    // joined call isn't stored yet (the lookup files those under it once
+    // it is: rekey_compliance).
+    let compliance_key = match call_tag.clone() {
+        Some(t) => t,
+        None if event
+            .as_ref()
+            .is_some_and(|v| v.pointer("/body/participants").is_some()) =>
+        {
+            compliance_call_key(&*call_slot().lock().await).unwrap_or_default()
+        }
+        None => String::new(),
+    };
+    if let Some(bots) = event
+        .as_ref()
+        .map(teams_cli::calling::compliance::compliance_recordings)
+        .filter(|b| !b.is_empty())
+    {
+        // (A recorder leaving: asked about anew if it comes back; Codex.)
+        let left: Vec<String> = bots
+            .iter()
+            .filter(|b| b.state == "Left")
+            .map(|b| b.bot.clone())
+            .collect();
+        note_compliance_departures(&compliance_key, &left);
+        let said: Vec<String> = bots.iter().map(|b| b.bot.clone()).collect();
+        compliance_resolved(&compliance_key, &said);
+        publish_compliance(qt, bots);
+    }
+    // A bot named only in its reduced form (no endpoints, so no recording
+    // state): its full entry may never follow (measured live), so the
+    // participant list is asked once per bot per call (AC #6). Whichever
+    // comes first, the merge keeps each bot's newest state once.
+    // (Measured live, TASK-0642 AC #6: the reduced entry comes about
+    // 0.1 s after the join's answer, before the joined call is in the
+    // slot; so it's asked about once that call is, off the event path.)
+    if let Some(reduced) = event
+        .as_ref()
+        .map(teams_cli::calling::compliance::reduced_bots)
+        .filter(|r| !r.is_empty())
+    {
+        // A recorder back after leaving (named reduced again): its
+        // departure's state goes, so the new answer counts (Codex).
+        let back = compliance_returns(&compliance_key, &reduced);
+        if !back.is_empty() {
+            let _ = qt.queue(move |_| {
+                use teams_cli::calling::compliance;
+                let held = calling::call_compliance_json().to_string();
+                let v = compliance::window_json(&compliance::rejoined(
+                    &compliance::bots_from_window_json(&held),
+                    &back,
+                ));
+                if held != v {
+                    calling::set_call_compliance_json(QString::from(v.as_str()));
+                }
+            });
+        }
+        tracing::info!(
+            bots = reduced.len(),
+            tagged = call_tag.is_some(),
+            "compliance: recorders named only in reduced form"
+        );
+        note_compliance_unresolved(&compliance_key, &reduced);
+        let (qt, tag) = (qt.clone(), call_tag.clone());
+        runtime().spawn(async move { fetch_compliance_of_call(&qt, reduced, tag).await });
     }
     if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
         tracing::info!(changes = delta.len(), "roster update");
@@ -11722,7 +13066,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         // check; it rings on the console only when that doesn't accept it.
         let room = teams_cli::calling::room_mode::is_active();
         if room {
-            runtime().spawn(room_incoming(
+            runtime().spawn(calling::room_incoming(
                 qt.clone(),
                 call_id.clone(),
                 peer.clone(),
@@ -11804,7 +13148,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         return;
     }
     if let Some(reply) = teams_cli::calling::incoming::reoffer_reply(json)
-        && reoffer_reply(qt, reply).await
+        && calling::reoffer_reply(qt, reply).await
     {
         return;
     }
@@ -11856,13 +13200,18 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             }
             Err(e) => tracing::warn!("re-offer not answered: {}", short_error(&e)),
         }
+        // Glare: a re-offer of ours that waited goes again now theirs is
+        // answered, as Teams does.
+        calling::resend_after_glare(qt).await;
         return;
     }
     // Our park's completion: its pickup code, and the call is over for us.
     if let Some(code) = teams_cli::calling::incoming::park_pickup_code(json) {
         tracing::info!("call parked");
         let mut slot = call_slot().lock().await;
-        slot.drop_shown();
+        // Teams leaves it once parked (CallParkService: handleCallParkSuccess,
+        // then leaveCall), so its leg isn't left open on the service.
+        leave_dropped(slot.drop_shown());
         shared_call_gone(qt);
         // A call answered over another: back to the held one, the code
         // said in the status line.
@@ -11889,16 +13238,34 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             park = request.park_type.is_some(),
             "transfer requested of us"
         );
-        runtime().spawn(take_transfer(qt.clone(), request));
+        runtime().spawn(calling::take_transfer(qt.clone(), request));
         return;
     }
-    if let Some(outcome) = teams_cli::calling::incoming::transfer_outcome(json) {
+    // A blind transfer is done once it's accepted (Teams' BlindTransfer
+    // resolves on transferAcceptance; a completion may never come); others
+    // wait for the completion.
+    let outcome = match teams_cli::calling::incoming::transfer_outcome(json) {
+        Some(outcome) => Some(outcome),
+        None if teams_cli::calling::incoming::transfer_accepted(json) => {
+            if !call_slot().lock().await.blind_transfer_out {
+                tracing::info!("transfer accepted; its completion ends it");
+                return;
+            }
+            Some(Ok(()))
+        }
+        None => None,
+    };
+    if let Some(outcome) = outcome {
         match outcome {
             Ok(()) => {
-                // They took the call: ours is over.
+                // They took the call: ours is over. Teams leaves it once the
+                // transfer resolves (its transferCall: callingService.leaveCall
+                // after the transfer's promise; the one transferred only
+                // signals the completion), else it stays live on the service
+                // for both sides ("in a call on another device").
                 tracing::info!("call transferred");
                 let mut slot = call_slot().lock().await;
-                slot.drop_shown();
+                leave_dropped(slot.drop_shown());
                 shared_call_gone(qt);
                 // A consult transfer replaced the consult call: it is over.
                 slot.consult_state = Default::default();
@@ -11931,6 +13298,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 tracing::info!(%phrase, "transfer failed");
                 {
                     let mut slot = call_slot().lock().await;
+                    // (no longer out: a later transfer's acceptance isn't this one's)
+                    slot.blind_transfer_out = false;
                     let (next, _) = slot
                         .consult_state
                         .step(teams_cli::calling::consult::Event::Failed);
@@ -12040,10 +13409,51 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         ) {
             return;
         }
+        // The call we took was answered on another device, or by someone
+        // else on its line: Teams' end screen says so ("Call was answered
+        // by <name>", else "Call was answered elsewhere"; calling-app's
+        // CallAcceptedElsewhere, ECS enableCallAcceptedElsewhereCallEndScreen,
+        // on; not for meetings). A call still ringing only loses its toast.
+        let elsewhere = || {
+            api::ecs::setting("calling", "enableCallAcceptedElsewhereCallEndScreen")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true)
+                .then(|| {
+                    serde_json::from_str::<serde_json::Value>(json)
+                        .ok()
+                        .and_then(|v| teams_cli::calling::call_toast::answered_elsewhere_end(&v))
+                })
+                .flatten()
+                .map(|(mri, name)| {
+                    Some(name)
+                        .filter(|n| !n.trim().is_empty())
+                        .or_else(|| api::messages::cached_name(&mri))
+                        .unwrap_or_default()
+                })
+        };
+        // Taken while our answer was still out (accepted here, connecting):
+        // our accept lost the race. (Its answer's 412 is this loss's. A
+        // waiting call accepted over a call goes back to that call as
+        // before.)
+        if slot.waiting_held.is_none()
+            && slot.ends_answering(ended_id.as_deref())
+            && let Some(name) = elsewhere()
+        {
+            slot.answering = None;
+            slot.answer_lost = true;
+            drop(slot);
+            tracing::info!("our answer lost to another device's");
+            show_answered_elsewhere(qt, name);
+            let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
+            return;
+        }
         if slot.ends_unanswered_call(ended_id.as_deref(), json.contains("\"callTag\"")) {
             tracing::info!("a call that rang while we were busy ended");
             return;
         }
+        // (Shown below only when the window ends: not when a held call or
+        // the consult call carries on in it.)
+        let answered_elsewhere = slot.active.is_some().then(elsewhere).flatten();
         // Denied, not let in, or removed: Teams keeps the window on its
         // retry screen saying so.
         if let Some(r) = teams_cli::calling::incoming::end_reason(json) {
@@ -12129,6 +13539,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             teams_cli::calling::hid_telephony::push_notification(
                 teams_cli::calling::hid_telephony::AspEvent::MissedCall,
             );
+        }
+        if was_active && let Some(name) = answered_elsewhere {
+            show_answered_elsewhere(qt, name);
         }
         if was_ringing || was_active {
             tracing::info!(was_ringing, was_active, "call ended by the other side");
@@ -12323,8 +13736,32 @@ async fn members_with_presence(thread: &str) -> anyhow::Result<String> {
     Ok(serde_json::to_string(&list).unwrap_or_else(|_| "[]".into()))
 }
 
+/// Your role in a resumed meeting's people list (`people`), if it gives one.
+fn resumed_role(people: &[teams_cli::calling::roster::Participant], me: &str) -> Option<String> {
+    people
+        .iter()
+        .find(|p| !me.is_empty() && p.id.eq_ignore_ascii_case(me))
+        .map(|p| p.role.clone())
+        .filter(|r| !r.is_empty())
+}
+
+/// Your own entries in a held main meeting's roster update (`delta`): kept
+/// with it (held_self), so the role you come back with is its newest.
+fn held_main_roster_self(
+    delta: Vec<teams_cli::calling::roster::Participant>,
+    me: &str,
+) -> Vec<teams_cli::calling::roster::Participant> {
+    delta
+        .into_iter()
+        .filter(|p| !me.is_empty() && p.id.eq_ignore_ascii_case(me))
+        .collect()
+}
+
 /// A resumed meeting's people: who's in it now (its join-time roster is
-/// stale), then you as it knew you before the hold (your role).
+/// stale), then you as it knew you while it was held (your role: the one
+/// you left with, or a newer one it sent meanwhile, held_main_roster_self),
+/// unless the list itself gives your role (a newer one is never
+/// overwritten by the kept one; TASK-0904, Codex).
 async fn resume_roster(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     call: &outgoing::OutgoingCall,
@@ -12335,9 +13772,13 @@ async fn resume_roster(
     });
     tracing::info!(count = people.len(), "resumed roster");
     let _ = qt.queue(move |mut this| {
+        let me = core_user_mri();
+        let listed_role = resumed_role(&people, &me);
         this.as_mut().apply_roster(people);
         let mine = std::mem::take(&mut this.as_mut().rust_mut().held_self);
-        this.as_mut().apply_roster(mine);
+        if listed_role.is_none() {
+            this.as_mut().apply_roster(mine);
+        }
     });
 }
 
@@ -12375,9 +13816,26 @@ fn meeting_mute_turn(
     }
 }
 
+/// Whether the meeting muting us counts toward Teams' "you were muted"
+/// alert: only when it mutes you while you're unmuted, in a call with
+/// audio.
+fn alerts_muted_remotely(server_muted: bool, muted: bool, has_audio: bool) -> bool {
+    server_muted && !muted && has_audio
+}
+
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod meeting_mute_turn_tests {
-    use super::{MeetingMuteTurn, meeting_mute_turn};
+    use super::{MeetingMuteTurn, alerts_muted_remotely, meeting_mute_turn};
+
+    #[test]
+    fn only_a_meeting_mute_of_an_unmuted_call_with_audio_alerts() {
+        assert!(alerts_muted_remotely(true, false, true));
+        // Already muted, no audio, or unmuted by the meeting: no alert.
+        assert!(!alerts_muted_remotely(true, true, true));
+        assert!(!alerts_muted_remotely(true, false, false));
+        assert!(!alerts_muted_remotely(false, false, true));
+    }
 
     /// The meeting lifting its mute opens the mic only for an unmute we
     /// asked for, and never while recording consent is required.
@@ -12410,120 +13868,591 @@ mod meeting_mute_turn_tests {
     }
 }
 
-/// Our endpoint muted (or unmuted) by the meeting, from a rosterUpdate.
-/// One that comes while we are still joining (no call in the slot yet,
-/// such as the service muting us as we join after Mute all) is kept and
-/// applied once the join shows (`replay_early_rosters`).
-async fn own_server_mute(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, json: &str) {
-    let mut slot = call_slot().lock().await;
-    let Some(call) = slot.outgoing.as_ref() else {
-        // Only a placed call's (tagged) updates: the replay matches them
-        // to the call that joined.
-        if json.contains("\"conversation/rosterUpdate")
-            && let Some(tag) = event_call_tag(json)
-        {
-            let now = std::time::Instant::now();
-            slot.early_rosters
-                .retain(|(at, _, _)| now.duration_since(*at) < EARLY_ROSTER_MAX_AGE);
-            if slot.early_rosters.len() >= EARLY_ROSTERS_KEPT {
-                slot.early_rosters.remove(0);
-            }
-            slot.early_rosters.push((now, tag, json.to_string()));
-        }
-        return;
-    };
-    // Our sharing server-muted (Share's disabled rules, share_gate): only
-    // updates that list a shared-screen stream are read again.
-    if let Some(ep) = call.endpoint_id()
-        && json.contains("\"applicationsharing-video\"")
-        && json.contains(ep)
-        && let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
-        && let Some(m) = teams_cli::calling::share_gate::own_sharing_server_muted(&v, ep)
-    {
-        let _ = qt.queue(move |_| {
-            if calling::call_sharing_server_muted() != m {
-                calling::set_call_sharing_server_muted(m);
-            }
-        });
-    }
-    let Some(server_muted) = call
-        .endpoint_id()
-        .and_then(|id| teams_cli::calling::roster::own_server_muted(json, id))
-    else {
-        return;
-    };
-    let was = call.is_server_muted();
-    call.set_server_muted(server_muted);
-    if server_muted != was {
-        tracing::info!(server_muted, "the meeting changed our mute");
-    }
-    drop(slot);
-    let _ = qt.queue(move |mut this| {
-        if calling::call_muted_by_meeting() != server_muted {
-            calling::set_call_muted_by_meeting(server_muted);
-        }
-        // Teams alerts only when it mutes you while you're unmuted.
-        if server_muted && !calling::call_muted() && calling::call_has_audio() {
-            let n = calling::call_muted_remotely() + 1;
-            calling::set_call_muted_remotely(n);
-        }
-        let turn = meeting_mute_turn(
-            server_muted,
-            calling::call_muted(),
-            this.rust().unmute_pending,
-            calling::call_recording_consent_required(),
-        );
-        if turn == MeetingMuteTurn::Mute {
-            calling::set_call_muted(true);
-            runtime().spawn(async {
-                if let Some(call) = call_slot().lock().await.outgoing.as_ref() {
-                    call.set_muted(true);
-                }
-            });
-        } else if turn == MeetingMuteTurn::DropPending {
-            this.as_mut().rust_mut().unmute_pending = false;
-        } else if turn == MeetingMuteTurn::Unmute {
-            this.as_mut().rust_mut().unmute_pending = false;
-            calling::set_call_muted(false);
-            // Then our own endpoint state says unmuted too.
-            runtime().spawn(async {
-                let published = outgoing_request(|call| {
-                    call.set_muted(false);
-                    call.publish_mute_request(false)
-                })
-                .await;
-                if let Some(Err(e)) = published {
-                    tracing::warn!("mute state: {}", short_error(&e));
-                }
-            });
-        }
-    });
-}
-
 /// How many rosterUpdates that came before a join finished are kept, and
 /// for how long.
 const EARLY_ROSTERS_KEPT: usize = 8;
 const EARLY_ROSTER_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// The rosterUpdates that came while we were joining, applied to our own
-/// mute once the join shows: only the joined call's (its callback tag),
-/// never those of a join that failed or was withdrawn (the endpoint id is
-/// the same from call to call).
-async fn replay_early_rosters(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
-    let (early, tag) = {
-        let mut slot = call_slot().lock().await;
-        let tag = slot.outgoing.as_ref().map(|c| c.call_tag().to_string());
-        (std::mem::take(&mut slot.early_rosters), tag)
-    };
-    let Some(tag) = tag else {
+/// The kept early rosterUpdates the call that joined (`tag`) applies, in
+/// the order they came: its own, none older than EARLY_ROSTER_MAX_AGE.
+fn early_rosters_for(
+    early: Vec<(std::time::Instant, String, String)>,
+    tag: &str,
+    now: std::time::Instant,
+) -> Vec<String> {
+    early
+        .into_iter()
+        .filter(|(at, from, _)| from == tag && now.duration_since(*at) < EARLY_ROSTER_MAX_AGE)
+        .map(|(_, _, json)| json)
+        .collect()
+}
+
+/// The bots asked about already, by call (its callback tag): once each
+/// per call, and once more each time one comes back after leaving
+/// (note_compliance_departures).
+static COMPLIANCE_ASKED: std::sync::Mutex<(String, Vec<String>)> =
+    std::sync::Mutex::new((String::new(), Vec::new()));
+
+/// Each recorder seen leaving a call: (the call's callback tag, the bot's
+/// MRI, its departures from that call so far, gone now). An answer asked
+/// for before a departure from the same call is dropped; one seen reduced
+/// again after it (a rejoin) is asked about anew. By call as well as bot:
+/// the same recording application in a held call and the call shown is
+/// two recorders (Codex).
+static COMPLIANCE_DEPARTURES: std::sync::Mutex<Vec<(String, String, u64, bool)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// The most departures kept (the oldest go first).
+const COMPLIANCE_DEPARTURES_KEPT: usize = 64;
+
+/// The call's identity for that bookkeeping: its callback tag, the id an
+/// answered call without one has.
+fn compliance_call_key(slot: &CallSlot) -> Option<String> {
+    match (&slot.outgoing, &slot.active) {
+        (Some(c), _) => Some(c.call_tag().to_string()),
+        (None, Some(a)) => Some(
+            a.call_tag()
+                .map(str::to_string)
+                .unwrap_or_else(|| a.call_id().unwrap_or_default()),
+        ),
+        _ => None,
+    }
+}
+
+/// `bots` left call `call`: each is asked about again if it comes back.
+fn note_compliance_departures(call: &str, bots: &[String]) {
+    if bots.is_empty() {
         return;
-    };
-    let now = std::time::Instant::now();
-    for (at, from, json) in early {
-        if from == tag && now.duration_since(at) < EARLY_ROSTER_MAX_AGE {
-            own_server_mute(&qt, &json).await;
+    }
+    let mut d = COMPLIANCE_DEPARTURES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    for b in bots {
+        match d.iter_mut().find(|(c, m, _, _)| c == call && m == b) {
+            Some(e) => {
+                e.2 += 1;
+                e.3 = true;
+            }
+            None => {
+                if d.len() >= COMPLIANCE_DEPARTURES_KEPT {
+                    d.remove(0);
+                }
+                d.push((call.to_string(), b.clone(), 1, true));
+            }
         }
     }
+    drop(d);
+    let mut asked = COMPLIANCE_ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    if asked.0 == call {
+        asked.1.retain(|a| !bots.contains(a));
+    }
+}
+
+/// Those of `reduced` (named in reduced form in call `call` now) that had
+/// left it: back.
+fn compliance_returns(call: &str, reduced: &[String]) -> Vec<String> {
+    let mut d = COMPLIANCE_DEPARTURES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut back = Vec::new();
+    for e in d
+        .iter_mut()
+        .filter(|e| e.0 == call && e.3 && reduced.contains(&e.1))
+    {
+        e.3 = false;
+        back.push(e.1.clone());
+    }
+    back
+}
+
+/// A held call's event (call `call`), for its recorders (`window`: its
+/// compliance state as the window's JSON), as the call shown's are
+/// handled: departures counted, and the departure state of one back after
+/// leaving (named in reduced form again, `reduced`) let go, so its lookup
+/// on the way back counts (Codex). The new state when it changed.
+fn held_compliance_rejoins(
+    call: &str,
+    recorders: &[teams_cli::calling::compliance::ComplianceRecording],
+    reduced: &[String],
+    window: &str,
+) -> Option<String> {
+    use teams_cli::calling::compliance;
+    let left: Vec<String> = recorders
+        .iter()
+        .filter(|r| r.state == "Left")
+        .map(|r| r.bot.clone())
+        .collect();
+    note_compliance_departures(call, &left);
+    let back = compliance_returns(call, reduced);
+    if back.is_empty() {
+        return None;
+    }
+    let v = compliance::window_json(&compliance::rejoined(
+        &compliance::bots_from_window_json(window),
+        &back,
+    ));
+    (v != window).then_some(v)
+}
+
+/// The recorders named in reduced form whose state is still to come, by
+/// call (its callback tag): from when one is named until its state is
+/// published into that call (the participant list's answer, or a full
+/// roster entry). A call put on hold takes its own with it, to be asked
+/// about again on its way back: an answer that comes while it's held is
+/// for a call no longer shown and goes (Codex).
+static COMPLIANCE_UNRESOLVED: std::sync::Mutex<Vec<(String, String)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// `bots` named in reduced form in call `call`: their state still to come.
+fn note_compliance_unresolved(call: &str, bots: &[String]) {
+    let mut u = COMPLIANCE_UNRESOLVED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    for b in bots {
+        if !u.iter().any(|(c, m)| c == call && m == b) {
+            if u.len() >= COMPLIANCE_DEPARTURES_KEPT {
+                u.remove(0);
+            }
+            u.push((call.to_string(), b.clone()));
+        }
+    }
+}
+
+/// `bots`' bookkeeping filed under call `from` ("": named before the joined
+/// call was stored) filed under `to`, the call they turned out to be in.
+fn rekey_compliance(from: &str, to: &str, bots: &[String]) {
+    if from == to {
+        return;
+    }
+    {
+        let mut u = COMPLIANCE_UNRESOLVED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        for e in u.iter_mut().filter(|(c, m)| c == from && bots.contains(m)) {
+            e.0 = to.to_string();
+        }
+        let mut seen = std::collections::HashSet::new();
+        u.retain(|e| seen.insert(e.clone()));
+    }
+    let mut d = COMPLIANCE_DEPARTURES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let moved: Vec<(String, String, u64, bool)> = d
+        .iter()
+        .filter(|(c, m, _, _)| c == from && bots.contains(m))
+        .cloned()
+        .collect();
+    d.retain(|(c, m, _, _)| !(c == from && bots.contains(m)));
+    for (_, bot, n, gone) in moved {
+        match d.iter_mut().find(|(c, m, _, _)| c == to && *m == bot) {
+            Some(e) => {
+                e.2 += n;
+                e.3 |= gone;
+            }
+            None => d.push((to.to_string(), bot, n, gone)),
+        }
+    }
+}
+
+/// `bots`' state has come in call `call`.
+fn compliance_resolved(call: &str, bots: &[String]) {
+    COMPLIANCE_UNRESOLVED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|(c, m)| !(c == call && bots.contains(m)));
+}
+
+/// The recorders of the call in `slot` (the one going on hold) whose state
+/// is still to come: taken out of its bookkeeping (asked about again on
+/// its way back, not "asked already"), for the held call's own list.
+fn unresolved_of_shown(slot: &CallSlot) -> Vec<String> {
+    compliance_call_key(slot).map_or_else(Vec::new, |call| take_unresolved(&call))
+}
+
+/// Call `call`'s recorders whose state is still to come, taken out of its
+/// bookkeeping (and out of its asked list, so they're asked about again).
+fn take_unresolved(call: &str) -> Vec<String> {
+    let mut u = COMPLIANCE_UNRESOLVED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let bots: Vec<String> = u
+        .iter()
+        .filter(|(c, _)| c == call)
+        .map(|(_, m)| m.clone())
+        .collect();
+    u.retain(|(c, _)| c != call);
+    drop(u);
+    let mut asked = COMPLIANCE_ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    if asked.0 == call {
+        asked.1.retain(|a| !bots.contains(a));
+    }
+    bots
+}
+
+/// How often `bot` has left call `call` (compliance_departures).
+fn compliance_departures_of(call: &str, bot: &str) -> u64 {
+    COMPLIANCE_DEPARTURES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(c, m, _, _)| c == call && m == bot)
+        .map_or(0, |e| e.2)
+}
+
+/// How long a reduced recorder's lookup waits for its call to be in the
+/// slot (the joined call is stored after its join's answer and roster).
+const COMPLIANCE_CALL_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// fetch_compliance_of for the call whose event (callback tag `tag`; any
+/// call when None) named `bots` in reduced form: once that call is in the
+/// slot, which an event that comes as it's joined is ahead of (AC #6,
+/// measured live: the reduced entry came before the call was stored and
+/// went unasked).
+async fn fetch_compliance_of_call(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    bots: Vec<String>,
+    tag: Option<String>,
+) {
+    // (A call can be out of the slot for a moment while a request of its
+    // own is under way: asked about again then, not dropped; measured live
+    // 2026-12-17.)
+    let asked = until_asked(COMPLIANCE_CALL_WAIT, COMPLIANCE_CALL_POLL, || {
+        let (qt, bots, tag) = (qt.clone(), bots.clone(), tag.clone());
+        async move {
+            let stored = {
+                let slot = call_slot().lock().await;
+                match (&slot.outgoing, &slot.active, tag.as_deref()) {
+                    (Some(c), _, Some(t)) => c.call_tag() == t,
+                    (None, Some(a), Some(t)) => a.call_tag() == Some(t),
+                    (Some(_), _, None) | (None, Some(_), None) => true,
+                    (None, None, _) => false,
+                }
+            };
+            stored && fetch_compliance_of(&qt, bots, 0).await
+        }
+    })
+    .await;
+    if !asked {
+        tracing::info!(
+            bots = bots.len(),
+            "compliance: the reduced recorders' call never showed"
+        );
+    }
+}
+
+/// How often a reduced recorder's lookup looks for its call again.
+const COMPLIANCE_CALL_POLL: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// `ask` (whether it could ask: its call in the slot) tried every `poll`
+/// until it could, or `wait` is up: the recorder lookup's retry while its
+/// call is out of the slot. Whether it asked.
+pub(crate) async fn until_asked<F, Fut>(
+    wait: std::time::Duration,
+    poll: std::time::Duration,
+    mut ask: F,
+) -> bool
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    let until = tokio::time::Instant::now() + wait;
+    loop {
+        if ask().await {
+            return true;
+        }
+        if tokio::time::Instant::now() >= until {
+            return false;
+        }
+        tokio::time::sleep(poll).await;
+    }
+}
+
+/// Ask the call's participant list about `bots` (named only in reduced
+/// form) and publish the recording state it gives (AC #6). Once per bot
+/// per call; the list's own answer is logged as keys only. False when no
+/// call is in the slot to ask now (fetch_compliance_of_call tries again).
+/// How long to wait before asking the participant list again after try
+/// `attempt` (from 0) failed (a timeout, a 503): a few times, then not
+/// (Codex).
+fn compliance_retry_delay(attempt: usize) -> Option<std::time::Duration> {
+    [2u64, 5, 15]
+        .get(attempt)
+        .map(|s| std::time::Duration::from_secs(*s))
+}
+
+/// The bots asked about (`bots`) that an answer (`found`) doesn't resolve,
+/// but those that left meanwhile (`left`): asked about again.
+fn unresolved_compliance_bots(
+    bots: &[String],
+    found: &[teams_cli::calling::compliance::ComplianceRecording],
+    left: impl Fn(&String) -> bool,
+) -> Vec<String> {
+    bots.iter()
+        .filter(|b| !found.iter().any(|r| r.bot == **b) && !left(b))
+        .cloned()
+        .collect()
+}
+
+/// `bots` not asked about for call `call` after all (its lookup failed):
+/// a later roster update, or the retry, asks again.
+fn forget_compliance_asked(call: &str, bots: &[String]) {
+    let mut asked = COMPLIANCE_ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    if asked.0 == call {
+        asked.1.retain(|b| !bots.contains(b));
+    }
+}
+
+/// After a failed lookup (try `attempt`): `bots` forgotten as asked, and
+/// asked about again after a while if call `call` is still the one in the
+/// slot (a bounded retry: compliance_retry_delay; Codex).
+fn retry_compliance_of(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    bots: Vec<String>,
+    call: String,
+    attempt: usize,
+) {
+    forget_compliance_asked(&call, &bots);
+    let Some(delay) = compliance_retry_delay(attempt) else {
+        tracing::info!(
+            bots = bots.len(),
+            "compliance: the participant list failed; no more tries"
+        );
+        return;
+    };
+    let qt = qt.clone();
+    runtime().spawn(async move {
+        tokio::time::sleep(delay).await;
+        let same = {
+            let slot = call_slot().lock().await;
+            compliance_call_key(&slot).as_deref() == Some(call.as_str())
+        };
+        if same {
+            fetch_compliance_of(&qt, bots, attempt + 1).await;
+        }
+    });
+}
+
+/// (`attempt`: how many lookups for these bots failed before this one.)
+async fn fetch_compliance_of(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    bots: Vec<String>,
+    attempt: usize,
+) -> bool {
+    // (An answered call's operations need the account's call auth.)
+    let auth = if call_slot().lock().await.outgoing.is_none() {
+        CallAuth::load().await.ok()
+    } else {
+        None
+    };
+    let request = {
+        let slot = call_slot().lock().await;
+        let Some(call) = compliance_call_key(&slot) else {
+            return false;
+        };
+        let mut asked = COMPLIANCE_ASKED.lock().unwrap_or_else(|e| e.into_inner());
+        if asked.0 != call {
+            *asked = (call.clone(), Vec::new());
+        }
+        // (Named before this call was stored: filed under it now.)
+        rekey_compliance("", &call, &bots);
+        let new: Vec<String> = bots.into_iter().filter(|b| !asked.1.contains(b)).collect();
+        if new.is_empty() {
+            tracing::info!("compliance: the reduced recorders were asked about already");
+            return true;
+        }
+        asked.1.extend(new.iter().cloned());
+        // A placed call's, or an answered one's (Codex).
+        let request: anyhow::Result<
+            std::pin::Pin<
+                Box<dyn std::future::Future<Output = anyhow::Result<serde_json::Value>> + Send>,
+            >,
+        > = match (&slot.outgoing, &slot.active, &auth) {
+            (Some(c), _, _) => c.participants_reply_request().map(|r| Box::pin(r) as _),
+            (None, Some(a), Some(auth)) => {
+                a.participants_reply_request(auth).map(|r| Box::pin(r) as _)
+            }
+            _ => Err(anyhow::anyhow!("No call auth for the answered call")),
+        };
+        match request {
+            Ok(r) => (r, new, call_generation(), call),
+            Err(e) => {
+                tracing::info!("compliance: no participant list: {}", short_error(&e));
+                drop(asked);
+                retry_compliance_of(qt, new, call, attempt);
+                return true;
+            }
+        }
+    };
+    tracing::info!(
+        bots = request.1.len(),
+        "compliance: asking the participant list"
+    );
+    let qt = qt.clone();
+    // (How often each has left by now: an answer for one that leaves
+    // while it's out is dropped; Codex.)
+    let departed: Vec<(String, u64)> = request
+        .1
+        .iter()
+        .map(|b| (b.clone(), compliance_departures_of(&request.3, b)))
+        .collect();
+    runtime().spawn(async move {
+        let (request, bots, generation, call) = request;
+        match request.await {
+            Ok(reply) => {
+                for b in &bots {
+                    tracing::info!(
+                        keys = ?teams_cli::calling::compliance::participant_shape(&reply, b),
+                        "compliance: a reduced bot in the participant list"
+                    );
+                }
+                let found: Vec<_> =
+                    teams_cli::calling::compliance::compliance_in_participants(&reply)
+                        .into_iter()
+                        .filter(|r| {
+                            departed
+                                .iter()
+                                .find(|(b, _)| *b == r.bot)
+                                .is_none_or(|(b, n)| compliance_departures_of(&call, b) == *n)
+                        })
+                        .collect();
+                // A bot asked about that the list doesn't resolve (a 200
+                // without its compliance details), and that hasn't left
+                // meanwhile, is asked about again too (Codex).
+                let missing = unresolved_compliance_bots(&bots, &found, |b| {
+                    departed
+                        .iter()
+                        .find(|(d, _)| d == b)
+                        .is_some_and(|(d, n)| compliance_departures_of(&call, d) != *n)
+                });
+                if !found.is_empty() {
+                    route_compliance_answer(&qt, found, generation, &call).await;
+                }
+                if !missing.is_empty() {
+                    retry_compliance_of(&qt, missing, call, attempt);
+                }
+            }
+            Err(e) => {
+                tracing::info!("compliance: participant list: {}", short_error(&e));
+                retry_compliance_of(&qt, bots, call, attempt);
+            }
+        }
+    });
+    true
+}
+
+/// A participant-list answer (`found`) for call `call` (its compliance key)
+/// taken to that call wherever it is now (Codex): into the window while
+/// it's the call shown (and still the same generation); kept with it while
+/// it's held (call waiting's hold, or the main meeting held during a
+/// breakout room, whose join changes no generation), shown when it comes
+/// back; dropped once it's gone. Its recorders resolved only where it went.
+/// (A call out of the slot for a moment is looked for again.)
+async fn route_compliance_answer(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    found: Vec<teams_cli::calling::compliance::ComplianceRecording>,
+    generation: u64,
+    call: &str,
+) {
+    use teams_cli::calling::compliance;
+    let said: Vec<String> = found.iter().map(|b| b.bot.clone()).collect();
+    let routed = until_asked(COMPLIANCE_CALL_WAIT, COMPLIANCE_CALL_POLL, || {
+        let (qt, found, said, call) = (qt.clone(), found.clone(), said.clone(), call.to_string());
+        async move {
+            let mut slot = call_slot().lock().await;
+            if compliance_call_key(&slot).as_deref() == Some(call.as_str()) {
+                drop(slot);
+                publish_compliance_then(&qt, found, Some(generation), move || {
+                    compliance_resolved(&call, &said)
+                });
+                return true;
+            }
+            if slot
+                .held_main
+                .as_ref()
+                .is_some_and(|(c, _, _)| c.call_tag() == call)
+            {
+                drop(slot);
+                let mut held = calling::held_main_compliance();
+                *held = compliance::window_json(&compliance::filled(
+                    &compliance::bots_from_window_json(&held),
+                    &found,
+                ));
+                drop(held);
+                compliance_resolved(&call, &said);
+                tracing::info!("compliance: an answer kept with the held main meeting");
+                return true;
+            }
+            if call_waiting::compliance_answer_for_held(&mut slot, &call, &found) {
+                drop(slot);
+                compliance_resolved(&call, &said);
+                tracing::info!("compliance: an answer kept with its held call");
+                return true;
+            }
+            // Another call shown: this one's gone. None at all: out of the
+            // slot for a moment, looked for again.
+            slot.outgoing.is_some() || slot.active.is_some()
+        }
+    })
+    .await;
+    if !routed {
+        tracing::info!("compliance: an answer for a call no longer here dropped");
+    }
+}
+
+/// Compliance recorders' newest states for the call window (its notice and
+/// the recording indicator; TASK-0642): merged into the bots the window
+/// already holds (each bot's newest state counts), the call recording while
+/// any of them does.
+fn publish_compliance(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    update: Vec<teams_cli::calling::compliance::ComplianceRecording>,
+) {
+    publish_compliance_in(qt, update, None);
+}
+
+/// publish_compliance, for the call shown when `generation` (call_generation)
+/// was taken: dropped in the Qt thread when another call shows by then.
+fn publish_compliance_in(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    update: Vec<teams_cli::calling::compliance::ComplianceRecording>,
+    generation: Option<u64>,
+) {
+    publish_compliance_then(qt, update, generation, || {});
+}
+
+/// publish_compliance_in, with `published` run in the Qt thread once the
+/// update is in its call (not when it's dropped for another call).
+fn publish_compliance_then(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    update: Vec<teams_cli::calling::compliance::ComplianceRecording>,
+    generation: Option<u64>,
+    published: impl FnOnce() + Send + 'static,
+) {
+    use teams_cli::calling::compliance;
+    tracing::info!(
+        bots = update.len(),
+        active = update.iter().filter(|b| b.active()).count(),
+        "compliance recording"
+    );
+    let _ = qt.queue(move |_| {
+        if generation.is_some_and(|g| g != call_generation()) {
+            tracing::info!("compliance: an answer for an earlier call dropped");
+            return;
+        }
+        let held = calling::call_compliance_json().to_string();
+        let bots = compliance::bots_from_window_json(&held);
+        // (The participant list's answer only fills a recorder not known
+        // yet: Codex.)
+        let v = compliance::window_json(&if generation.is_some() {
+            compliance::filled(&bots, &update)
+        } else {
+            compliance::merged(&bots, &update)
+        });
+        if held != v {
+            calling::set_call_compliance_json(QString::from(v.as_str()));
+        }
+        published();
+    });
 }
 
 fn seed_roster(
@@ -12542,6 +14471,19 @@ fn seed_roster(
         .map(|p| p.server_muted);
     tracing::info!(count = joined.len(), ?own_server_muted, "joined roster");
     let _ = qt.queue(move |mut this| this.as_mut().apply_roster(joined));
+    // A compliance recorder already recording when we joined (TASK-0642):
+    // its notice now, not at its next update.
+    let recorders = call.joined_compliance();
+    if !recorders.is_empty() {
+        publish_compliance(qt, recorders);
+    }
+    // Recorders seen only in reduced form while it was preheated: asked
+    // about once the call is the one shown (Codex).
+    let reduced = call.reduced_bots();
+    if !reduced.is_empty() {
+        let (qt, tag) = (qt.clone(), call.call_tag().to_string());
+        runtime().spawn(async move { fetch_compliance_of_call(&qt, reduced, Some(tag)).await });
+    }
     // Everyone else in the conversation: asked for without waiting, so the
     // call is stored and shown connected first (TASK-0497, TASK-0498), and
     // added once the answer comes, while it's still this call.
@@ -13116,6 +15058,7 @@ async fn cached_image(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod image_cache_id_tests {
     use super::image_cache_id_ok;
 
@@ -14105,6 +16048,7 @@ fn browser_file_link(url: &str) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod desktop_hand_off_tests {
     use super::*;
     use std::path::Path;
@@ -14262,6 +16206,38 @@ fn team_picture_changed(group: &str, etag: &str) -> bool {
     }
 }
 
+/// Note that an avatar asked for `mri`'s name by `asked`: true when no
+/// lookup for that person has started (start one), false when one has (in
+/// flight: `asked` is told with the others when it ends; or done without a
+/// name: not asked again this session).
+pub(crate) fn name_lookup_asked(
+    lookups: &mut HashMap<String, Vec<String>>,
+    mri: &str,
+    asked: &str,
+) -> bool {
+    match lookups.get_mut(mri) {
+        Some(waiting) => {
+            if !waiting.iter().any(|a| a == asked) {
+                waiting.push(asked.to_string());
+            }
+            false
+        }
+        None => {
+            lookups.insert(mri.to_string(), vec![asked.to_string()]);
+            true
+        }
+    }
+}
+
+/// A work person's MRI ("8:orgid:<oid>", lower case) from an avatar's id
+/// ("8:orgid:<oid>" or a bare object id); None for anything else (a team,
+/// a chat, a bot, Teams free, "me").
+pub(crate) fn person_mri(id: &str) -> Option<String> {
+    let oid = teams_cli::identity::work_object_id(id).unwrap_or(id);
+    (oid.len() == 36 && oid.chars().all(|c| c.is_ascii_hexdigit() || c == '-'))
+        .then(|| format!("8:orgid:{}", oid.to_ascii_lowercase()))
+}
+
 /// The owner and object id behind a photo_for id.
 fn photo_target(id: &str, my_oid: Option<&str>) -> Option<(api::directory::PhotoOwner, String)> {
     use api::directory::PhotoOwner;
@@ -14269,13 +16245,20 @@ fn photo_target(id: &str, my_oid: Option<&str>) -> Option<(api::directory::Photo
     if id.starts_with("8:teamsvisitor:") {
         return Some((PhotoOwner::Named, String::new()));
     }
-    // A group chat without its own picture: Teams' merged picture of its
-    // members.
-    if let Some(thread) = id.strip_prefix("chat:") {
+    // A group chat: its own picture, else Teams' merged picture of its
+    // members; "chatmembers:" always the merged one (Change profile
+    // picture's way back to it).
+    let merged = id.strip_prefix("chatmembers:");
+    if let Some(thread) = id.strip_prefix("chat:").or(merged) {
         let valid = thread.starts_with("19:")
             && thread.len() < 200
             && !thread.contains(['/', '?', '#', ' ']);
-        return valid.then(|| (PhotoOwner::Chat, thread.to_string()));
+        let target = if merged.is_some() {
+            format!("{thread}{}", api::directory::MERGED_ONLY)
+        } else {
+            thread.to_string()
+        };
+        return valid.then_some((PhotoOwner::Chat, target));
     }
     // Someone known by mail (an event's organizer): looked up when fetched.
     if let Some(mail) = id.strip_prefix("mail:") {
@@ -14317,22 +16300,182 @@ fn photo_target(id: &str, my_oid: Option<&str>) -> Option<(api::directory::Photo
     valid.then_some((owner, oid.to_ascii_lowercase()))
 }
 
+/// A picture's name in the cache (`<owner>-<id>-<name hash>`): the name is
+/// part of it, as Teams draws initials pictures from it; thread ids (and
+/// Teams free and mail ids) aren't file names and go by their hash.
+fn photo_key(owner: api::directory::PhotoOwner, oid: &str, name: &str) -> String {
+    use api::directory::PhotoOwner;
+    let fnv = |s: &str| {
+        s.bytes().fold(0x811c9dc5u32, |h, b| {
+            (h ^ b as u32).wrapping_mul(0x01000193)
+        })
+    };
+    let oid_key = if matches!(
+        owner,
+        PhotoOwner::Chat | PhotoOwner::Mail | PhotoOwner::Consumer | PhotoOwner::SharePoint
+    ) {
+        format!("{:08x}", fnv(oid))
+    } else {
+        oid.to_string()
+    };
+    let kind = match owner {
+        PhotoOwner::Team => "team",
+        PhotoOwner::Named => "named",
+        PhotoOwner::User => "user",
+        PhotoOwner::Chat => "chat",
+        PhotoOwner::Mail => "mail",
+        PhotoOwner::Consumer => "tfl",
+        PhotoOwner::SharePoint => "sp",
+    };
+    format!("{kind}-{oid_key}-{:08x}", fnv(name))
+}
+
+/// Pictures asked for ahead of their avatars (TASK-0853): the chat list's
+/// first chats as it first comes, an opened chat's senders as its messages
+/// come. Each one not cached, or not checked within PHOTO_TTL, is
+/// downloaded (four at a time) into the cache, where the avatars made for
+/// them find it at once. `people`: (avatar id, name) as the avatars ask.
+pub(crate) fn prefetch_photos(people: Vec<(String, String)>) {
+    // (The cache's daily sweep, when one is due: TASK-0887.)
+    if let Some(dir) = photo_dir() {
+        sweep_photo_cache_when_due(dir);
+    }
+    let my_oid = teams_cli::config::Config::load()
+        .ok()
+        .and_then(|c| c.object_id());
+    let mut seen = HashSet::new();
+    let wanted: Vec<_> = people
+        .into_iter()
+        .filter(|(id, name)| !name.trim().is_empty() && seen.insert(id.clone()))
+        .filter_map(|(id, name)| {
+            let (owner, oid) = photo_target(&id, my_oid.as_deref())?;
+            let key = photo_key(owner, &oid, &name);
+            let (_, fresh) = photo_from_disk(&key);
+            (!fresh).then_some((owner, oid, name, key))
+        })
+        .take(40)
+        .collect();
+    if wanted.is_empty() {
+        return;
+    }
+    runtime().spawn(async move {
+        use futures::StreamExt;
+        let n = wanted.len();
+        let done = futures::stream::iter(wanted)
+            .map(|(owner, oid, name, key)| async move {
+                // (A group chat's picture dropped meanwhile: this one goes,
+                // as an avatar's own fetch's would.)
+                let started = backend_qobject::chat_fetch_start(owner, &oid);
+                let ok = fetch_photo(owner, &oid, &name, &key).await.is_ok();
+                backend_qobject::chat_fetch_landed(started.as_ref(), &key, ok) && ok
+            })
+            .buffer_unordered(4)
+            .filter(|ok| std::future::ready(*ok))
+            .count()
+            .await;
+        tracing::debug!("pictures prefetched: {done} of {n}");
+    });
+}
+
+/// A cached picture's URL: its file, with the file's write time as the
+/// fragment, so a picture the background refresh replaced is a new URL to
+/// the image cache, and one it found unchanged keeps its URL (TASK-0853).
+fn photo_url(jpg: &std::path::Path) -> String {
+    let version = jpg
+        .metadata()
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    format!("file://{}#{version}", jpg.display())
+}
+
+/// What an avatar shows for a cached picture: a person's or group chat's as
+/// the round PNG made from it (`<key>.round.png`, made again when the
+/// picture is newer; see ost_round_picture), a team's (rounded squares) as
+/// it is; versioned as [`photo_url`].
+fn avatar_url(jpg: &std::path::Path) -> String {
+    let url = photo_url(jpg);
+    match round_picture(jpg) {
+        Some(round) => {
+            let version = url.rsplit_once('#').map(|(_, v)| v).unwrap_or("0");
+            format!("file://{}#{version}", round.display())
+        }
+        None => url,
+    }
+}
+
+/// The round PNG of a cached picture, made when missing or older than it;
+/// None for a team's picture or when it can't be made.
+fn round_picture(jpg: &std::path::Path) -> Option<std::path::PathBuf> {
+    let name = jpg.file_name()?.to_str()?;
+    if name.starts_with("team-") {
+        return None;
+    }
+    let key = name.strip_suffix(".jpg")?;
+    let round = jpg.with_file_name(format!("{key}.round.png"));
+    // (Under the picture's store lock, Codex on #703: a store replacing the
+    // JPEG while it's rounded would leave a round copy of the old picture
+    // newer than the new one, kept for good. The store and the rounding
+    // now take turns.)
+    let _one_at_a_time = photo_store_lock(key);
+    let at = |p: &std::path::Path| p.metadata().and_then(|m| m.modified()).ok();
+    let source = at(jpg)?;
+    if let Some(r) = at(&round)
+        && r >= source
+    {
+        return Some(round);
+    }
+    // (A file of its own, as store_photo's: an avatar's fetch and a
+    // prefetch may round one picture at once.)
+    let tmp = unique_tmp(&round, "tmp.png");
+    let src = std::ffi::CString::new(jpg.to_str()?).ok()?;
+    let dst = std::ffi::CString::new(tmp.to_str()?).ok()?;
+    // SAFETY: two C strings; ost_round_picture only reads and writes files
+    // (QImage and QPainter on its own image, any thread).
+    if !unsafe { ost_round_picture(src.as_ptr(), dst.as_ptr(), 196) } {
+        let _ = std::fs::remove_file(&tmp);
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    if std::fs::rename(&tmp, &round).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return None;
+    }
+    Some(round)
+}
+
+/// When a cached picture (or its absence) was last confirmed: its own write
+/// time, or a later check that found it unchanged (`<key>.checked`).
+fn photo_checked_age(
+    dir: &std::path::Path,
+    key: &str,
+    file: &std::path::Path,
+) -> Option<std::time::Duration> {
+    let at = |p: &std::path::Path| p.metadata().and_then(|m| m.modified()).ok();
+    let last = match (at(file), at(&dir.join(format!("{key}.checked")))) {
+        (Some(a), Some(b)) => a.max(b),
+        (a, b) => a.or(b)?,
+    };
+    last.elapsed().ok()
+}
+
 /// A cached picture: Some(Some(url)) when there is one, Some(None) when
 /// the account has none; `fresh` says whether it is within PHOTO_TTL.
 fn photo_from_disk(key: &str) -> (Option<Option<String>>, bool) {
     let Some(dir) = photo_dir() else {
         return (None, false);
     };
-    let fresh = |p: &std::path::Path| {
-        p.metadata()
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.elapsed().ok())
-            .is_some_and(|age| age < PHOTO_TTL)
-    };
+    let fresh =
+        |p: &std::path::Path| photo_checked_age(&dir, key, p).is_some_and(|age| age < PHOTO_TTL);
     let jpg = dir.join(format!("{key}.jpg"));
     if jpg.exists() {
-        return (Some(Some(format!("file://{}", jpg.display()))), fresh(&jpg));
+        return (Some(Some(avatar_url(&jpg))), fresh(&jpg));
     }
     let none = dir.join(format!("{key}.none"));
     if none.exists() {
@@ -14341,40 +16484,379 @@ fn photo_from_disk(key: &str) -> (Option<Option<String>>, bool) {
     (None, false)
 }
 
-/// Download a picture into the cache; returns its file URL, or None when
-/// the account has no picture.
+/// The newest cached picture of a person whatever name it was asked with
+/// (`user-<oid>-*.jpg`): what an avatar shows at once while the name isn't
+/// known yet (TASK-0853).
+fn photo_by_id_from_disk(prefix: &str) -> Option<String> {
+    Some(avatar_url(&photo_by_id_in(&photo_dir()?, prefix)?))
+}
+
+fn photo_by_id_in(dir: &std::path::Path, prefix: &str) -> Option<std::path::PathBuf> {
+    let newest = std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|e| {
+            let n = e.file_name();
+            let n = n.to_string_lossy();
+            n.starts_with(prefix) && n.ends_with(".jpg")
+        })
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .max_by_key(|(t, _)| *t)?;
+    Some(newest.1)
+}
+
+/// What a picture download did to the cache.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct PhotoFetched {
+    /// The picture's URL, or None when the account has none.
+    pub url: Option<String>,
+    /// Whether it differs from what was cached before (a new or changed
+    /// picture, or one that went away): only then do avatars swap.
+    pub changed: bool,
+}
+
+/// Download a picture into the cache (asked with the kept copy's ETag, if
+/// any): a new or changed picture is written with its ETag, an unchanged
+/// one is only marked checked (`<key>.checked`), so its file and URL stay.
 async fn fetch_photo(
     owner: api::directory::PhotoOwner,
     oid: &str,
     name: &str,
     key: &str,
-) -> anyhow::Result<Option<String>> {
+) -> anyhow::Result<PhotoFetched> {
     let client = TeamsClient::new().await?;
-    let bytes = api::directory::photo(&client, owner, oid, name).await?;
     let dir = photo_dir().ok_or_else(|| anyhow::anyhow!("No cache directory"))?;
-    std::fs::create_dir_all(&dir)?;
+    let jpg = dir.join(format!("{key}.jpg"));
+    let etag_file = dir.join(format!("{key}.etag"));
+    let kept_etag = jpg
+        .exists()
+        .then(|| std::fs::read_to_string(&etag_file).ok())
+        .flatten();
+    let picture =
+        api::directory::photo_versioned(&client, owner, oid, name, kept_etag.as_deref()).await?;
+    let mut fetched = match store_photo(&dir, key, picture) {
+        // (The picture the ETag described went while its 304 was on the way,
+        // the cache's sweep among others, TASK-0887: asked for again without
+        // the ETag, so the avatar waiting for it gets it.)
+        Err(e) if e.downcast_ref::<PictureNotKept>().is_some() => {
+            let again = api::directory::photo_versioned(&client, owner, oid, name, None).await?;
+            store_photo(&dir, key, again)?
+        }
+        other => other?,
+    };
+    if fetched.url.is_some() {
+        fetched.url = Some(avatar_url(&jpg));
+    }
+    Ok(fetched)
+}
+
+/// The lock a picture's cache update holds (Codex on #703): an avatar's
+/// fetch and a prefetch storing different versions of one picture at once
+/// could leave picture A beside ETag B, and B's 304 would then keep A for
+/// good. Locks striped by the key's hash: a store is a few file writes, and
+/// two pictures sharing a stripe only wait for each other.
+fn photo_store_lock(key: &str) -> std::sync::MutexGuard<'static, ()> {
+    static LOCKS: [std::sync::Mutex<()>; 16] = [const { std::sync::Mutex::new(()) }; 16];
+    let h = key.bytes().fold(0x811c9dc5u32, |h, b| {
+        (h ^ b as u32).wrapping_mul(0x01000193)
+    });
+    LOCKS[h as usize % LOCKS.len()]
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+/// How long a picture stays in the cache unchecked: one not shown for this
+/// long goes (a picture shown is checked once it's older than PHOTO_TTL).
+const PHOTO_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 3600);
+/// The cache's size above which the least recently checked pictures go.
+const PHOTO_CAP: u64 = 150 * 1024 * 1024;
+/// The sweep runs at most this often (its time is the `.swept` file's).
+const PHOTO_SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+/// A picture's files: `<kind>-<oid key>-<8 hex>` then `.jpg`, `.round.png`,
+/// `.etag`, `.none` or `.checked` ([`photo_key`]'s keys). The key for such a
+/// file, None for any other: a team's ETag note (`team-<oid>.etag`), a
+/// chat's note (`chat-<h>.pic`), a temporary file, the sweep's own mark, or
+/// anything unknown, which the sweep leaves alone (TASK-0887).
+fn picture_file_key(name: &str) -> Option<&str> {
+    let (key, ext) = name.split_once('.')?;
+    if !PICTURE_FILES.contains(&ext) {
+        return None;
+    }
+    let (kind, rest) = key.split_once('-')?;
+    if !matches!(
+        kind,
+        "team" | "named" | "user" | "chat" | "mail" | "tfl" | "sp"
+    ) {
+        return None;
+    }
+    let (_, hash) = rest.rsplit_once('-')?;
+    (hash.len() == 8 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then_some(key)
+}
+const PICTURE_FILES: [&str; 5] = ["jpg", "round.png", "etag", "none", "checked"];
+
+/// A picture's newest write or check and its size on disk, over its files.
+fn picture_state(dir: &std::path::Path, key: &str) -> Option<(std::time::SystemTime, u64)> {
+    let mut newest = None;
+    let mut bytes = 0;
+    for ext in PICTURE_FILES {
+        if let Ok(m) = std::fs::metadata(dir.join(format!("{key}.{ext}"))) {
+            bytes += m.len();
+            if let Ok(t) = m.modified() {
+                newest = newest.max(Some(t));
+            }
+        }
+    }
+    newest.map(|t| (t, bytes))
+}
+
+/// Remove a picture's files, under its store lock, if it hasn't been
+/// written or checked since `seen` (a store or a refresh under way, or one
+/// since the sweep looked, keeps it). The bytes freed, or None if it stays.
+fn remove_picture_unless_newer(
+    dir: &std::path::Path,
+    key: &str,
+    seen: std::time::SystemTime,
+) -> Option<u64> {
+    let _one_at_a_time = photo_store_lock(key);
+    let (newest, bytes) = picture_state(dir, key)?;
+    if newest > seen {
+        return None;
+    }
+    for ext in PICTURE_FILES {
+        let _ = std::fs::remove_file(dir.join(format!("{key}.{ext}")));
+    }
+    Some(bytes)
+}
+
+/// The picture cache's sweep (TASK-0887): every picture whose newest write
+/// or check is older than `max_age` goes; then, while the cache is above
+/// `cap` bytes, the least recently checked go. Each picture is removed
+/// whole and under its store lock; files that aren't a picture's stay, and
+/// count towards the size. The keys removed.
+fn sweep_photo_cache(dir: &std::path::Path, max_age: std::time::Duration, cap: u64) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut pictures: HashMap<String, (std::time::SystemTime, u64)> = HashMap::new();
+    let mut total = 0u64;
+    for e in entries.flatten() {
+        let Ok(m) = e.metadata() else { continue };
+        if !m.is_file() {
+            continue;
+        }
+        total += m.len();
+        let name = e.file_name().to_string_lossy().into_owned();
+        if let Some(key) = picture_file_key(&name) {
+            let t = m.modified().unwrap_or(std::time::UNIX_EPOCH);
+            let p = pictures
+                .entry(key.to_string())
+                .or_insert((std::time::UNIX_EPOCH, 0));
+            p.0 = p.0.max(t);
+            p.1 += m.len();
+        }
+    }
+    let now = std::time::SystemTime::now();
+    let mut order: Vec<_> = pictures.into_iter().collect();
+    // (Least recently checked first: the age rule's, then the cap's order.)
+    order.sort_by(|a, b| a.1.0.cmp(&b.1.0).then_with(|| a.0.cmp(&b.0)));
+    let mut removed = Vec::new();
+    for (key, (newest, _)) in order {
+        let old = now.duration_since(newest).is_ok_and(|age| age > max_age);
+        if !old && total <= cap {
+            break;
+        }
+        if let Some(freed) = remove_picture_unless_newer(dir, &key, newest) {
+            total = total.saturating_sub(freed);
+            removed.push(key);
+        }
+    }
+    removed
+}
+
+/// The in-memory pictures (`photos`: "<id>\u{1f}<name>" to a file URL) that
+/// show one of the pictures the sweep removed (`keys`): forgotten, so the
+/// next ask fetches them again.
+fn swept_entries(photos: &HashMap<String, Option<String>>, keys: &[String]) -> Vec<String> {
+    // (Each URL's picture key read once and looked up: a sweep may remove
+    // thousands, and this runs on the Qt thread. Codex on #766.)
+    let keys: HashSet<&str> = keys.iter().map(String::as_str).collect();
+    photos
+        .iter()
+        .filter(|(_, url)| {
+            url.as_deref()
+                .and_then(url_picture_key)
+                .is_some_and(|k| keys.contains(k))
+        })
+        .map(|(id_key, _)| id_key.clone())
+        .collect()
+}
+
+/// The picture key of a cached picture's URL ("file:///…/<key>.round.png#1"
+/// or "…/<key>.jpg#g2"): its file name up to the first dot.
+fn url_picture_key(url: &str) -> Option<&str> {
+    let path = url.split('#').next()?;
+    let name = path.rsplit('/').next()?;
+    name.split('.').next().filter(|k| !k.is_empty())
+}
+
+/// Run the cache's sweep (and the old temporary files' one) if a day has
+/// gone since the last, off the calling thread; the pictures it removed are
+/// forgotten by the Backend, whose avatars keep showing them until they are
+/// fetched again (TASK-0887).
+fn sweep_photo_cache_when_due(dir: std::path::PathBuf) {
+    let mark = dir.join(".swept");
+    let due = std::fs::metadata(&mark)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_none_or(|age| age >= PHOTO_SWEEP_EVERY);
+    // (The mark first: another prefetch meanwhile doesn't sweep again.)
+    if !due || !dir.is_dir() || write_private(&mark, b"").is_err() {
+        return;
+    }
+    runtime().spawn_blocking(move || {
+        let started = std::time::Instant::now();
+        sweep_photo_tmps(&dir, std::time::Duration::from_secs(3600));
+        let removed = sweep_photo_cache(&dir, PHOTO_MAX_AGE, PHOTO_CAP);
+        tracing::info!(
+            removed = removed.len(),
+            ms = started.elapsed().as_millis() as u64,
+            "picture cache swept"
+        );
+        if !removed.is_empty()
+            && let Some(qt) = QT_THREAD.get()
+        {
+            let _ = qt.queue(move |this| this.forget_swept_photos(&removed));
+        }
+    });
+}
+
+/// Remove the picture cache's temporary files older than `age` (a store
+/// or a rounding a crash cut short: each write's name is its own, so none
+/// is ever written over). A write takes milliseconds: an hour-old one is
+/// nobody's.
+fn sweep_photo_tmps(dir: &std::path::Path, age: std::time::Duration) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|a| a > age);
+        if (name.ends_with(".tmp") || name.ends_with(".tmp.png")) && old {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// A picture's temporary file while it's written, unique to this write
+/// (Codex on #703: two stores of one key shared `<key>.tmp`, and the second
+/// rename failed with the first's file gone).
+fn photo_tmp(dir: &std::path::Path, key: &str) -> std::path::PathBuf {
+    unique_tmp(&dir.join(key), "tmp")
+}
+
+/// `path` with `.<pid>-<n>.<ext>` added, `n` counting every such file this
+/// process makes: a temporary file no other write shares (a picture's, a
+/// round picture's PNG; Codex on #703).
+fn unique_tmp(path: &std::path::Path, ext: &str) -> std::path::PathBuf {
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let n = WRITES.fetch_add(1, Ordering::Relaxed);
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}-{n}.{ext}", std::process::id()));
+    path.with_file_name(name)
+}
+
+/// A 304 for a picture whose file is gone (removed while the conditional
+/// request was on the way): [`fetch_photo`] asks again without the ETag.
+#[derive(Debug)]
+struct PictureNotKept;
+impl std::fmt::Display for PictureNotKept {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Picture unchanged but not kept")
+    }
+}
+impl std::error::Error for PictureNotKept {}
+
+/// [`fetch_photo`]'s cache side, for a picture as the service answered.
+fn store_photo(
+    dir: &std::path::Path,
+    key: &str,
+    picture: api::directory::Picture,
+) -> anyhow::Result<PhotoFetched> {
+    use api::directory::Picture;
+    // (One store of a picture at a time: its JPEG and its ETag sidecar
+    // always describe the same answer.)
+    let _one_at_a_time = photo_store_lock(key);
+    std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         if let Some(ost) = dir.parent() {
             std::fs::set_permissions(ost, std::fs::Permissions::from_mode(0o700))?;
         }
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
     }
     let jpg = dir.join(format!("{key}.jpg"));
     let none = dir.join(format!("{key}.none"));
-    match bytes {
-        Some(b) => {
-            let tmp = dir.join(format!("{key}.tmp"));
-            write_private(&tmp, &b)?;
-            std::fs::rename(&tmp, &jpg)?;
-            let _ = std::fs::remove_file(&none);
-            Ok(Some(format!("file://{}", jpg.display())))
+    let etag_file = dir.join(format!("{key}.etag"));
+    let checked = dir.join(format!("{key}.checked"));
+    match picture {
+        Picture::NotModified if jpg.exists() => {
+            write_private(&checked, b"")?;
+            Ok(PhotoFetched {
+                url: Some(photo_url(&jpg)),
+                changed: false,
+            })
         }
-        None => {
+        // (304 with nothing kept: the ETag went with its file)
+        Picture::NotModified => Err(PictureNotKept.into()),
+        Picture::Bytes { bytes, etag } => {
+            let same = std::fs::read(&jpg).is_ok_and(|old| old == bytes);
+            match &etag {
+                Some(e) => write_private(&etag_file, e.as_bytes())?,
+                None => {
+                    let _ = std::fs::remove_file(&etag_file);
+                }
+            }
+            let _ = std::fs::remove_file(&none);
+            if same {
+                write_private(&checked, b"")?;
+                return Ok(PhotoFetched {
+                    url: Some(photo_url(&jpg)),
+                    changed: false,
+                });
+            }
+            // (A file of its own: an avatar's fetch and a prefetch of the
+            // same picture may store it at once; each renames its own, and
+            // the last one in place is the same picture.)
+            let tmp = photo_tmp(dir, key);
+            write_private(&tmp, &bytes)?;
+            if let Err(e) = std::fs::rename(&tmp, &jpg) {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e.into());
+            }
+            let _ = std::fs::remove_file(&checked);
+            Ok(PhotoFetched {
+                url: Some(photo_url(&jpg)),
+                changed: true,
+            })
+        }
+        Picture::Absent => {
+            let had = jpg.exists() || !none.exists();
             write_private(&none, b"")?;
             let _ = std::fs::remove_file(&jpg);
-            Ok(None)
+            let _ = std::fs::remove_file(&etag_file);
+            let _ = std::fs::remove_file(&checked);
+            Ok(PhotoFetched {
+                url: None,
+                changed: had,
+            })
         }
     }
 }
@@ -14444,6 +16926,7 @@ struct FilesText {
 mod backend_qobject;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod draft_tests {
     use super::*;
 
@@ -14584,6 +17067,7 @@ mod draft_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod window_scheduled_tests {
     use super::*;
 
@@ -14676,6 +17160,7 @@ mod window_scheduled_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod settings_cache_tests {
     use super::*;
 
@@ -14884,6 +17369,7 @@ mod settings_cache_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod presence_watch_tests {
     use super::*;
 
@@ -14907,6 +17393,7 @@ mod presence_watch_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod notify_body_tests {
     use super::*;
 
@@ -14924,6 +17411,7 @@ mod notify_body_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod toast_tests {
     use super::*;
 
@@ -15052,12 +17540,78 @@ mod toast_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::{
-        channel_keeps_tombstones, chat_muted, is_post_thread, photo_target, should_notify,
+        PhotoFetched, PictureNotKept, camera_blocked_text_for, camera_privacy_place,
+        channel_keeps_tombstones, chat_muted, is_post_thread, listed_chat_name, name_lookup_asked,
+        os_settings_command_in, person_mri, photo_by_id_in, photo_checked_age, photo_store_lock,
+        photo_target, photo_tmp, photo_url, picture_file_key, round_picture, should_notify,
+        store_photo, sweep_photo_cache, sweep_photo_tmps, swept_entries, unique_tmp,
     };
     use serde_json::json;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use teams_cli::api::directory::PhotoOwner;
+
+    /// A camera the desktop's privacy settings block: Teams' wording, with
+    /// where to allow it on KDE Plasma and GNOME, and Teams' "Open privacy
+    /// settings" opening that page where the desktop has it.
+    #[test]
+    fn a_blocked_camera_says_where_to_allow_it() {
+        assert_eq!(
+            camera_blocked_text_for("KDE", true, false),
+            "Allow OST to access your camera. Go to System Settings ▸ Application Permissions to allow it."
+        );
+        // Plasma without Application Permissions: no page to name.
+        assert_eq!(
+            camera_blocked_text_for("KDE", false, false),
+            "Allow OST to access your camera. Go to your privacy settings to allow it."
+        );
+        assert_eq!(
+            camera_blocked_text_for("ubuntu:GNOME", false, false),
+            "Allow OST to access your camera. Go to Settings ▸ Privacy & Security ▸ Cameras to allow it."
+        );
+        assert_eq!(
+            camera_blocked_text_for("Hyprland", true, false),
+            "Allow OST to access your camera. Go to your privacy settings to allow it."
+        );
+        assert_eq!(camera_privacy_place("", true), None);
+        // The coachmark's text under its title doesn't say the title again.
+        assert_eq!(
+            camera_blocked_text_for("KDE", true, true),
+            "OST needs permission to access your device. Go to System Settings ▸ Application Permissions to allow it."
+        );
+        assert_eq!(
+            camera_blocked_text_for("Hyprland", false, true),
+            "OST needs permission to access your device. Go to your privacy settings to allow it."
+        );
+
+        let all = |_: &str| true;
+        let none = |_: &str| false;
+        assert_eq!(
+            os_settings_command_in("camera", "KDE", all, all),
+            Some(("systemsettings", vec!["kcm_app-permissions"]))
+        );
+        // Plasma without Application Permissions (flatpak-kcm): no link.
+        assert_eq!(os_settings_command_in("camera", "KDE", all, none), None);
+        assert_eq!(
+            os_settings_command_in("camera", "ubuntu:GNOME", all, none),
+            Some(("gnome-control-center", vec!["privacy", "camera"]))
+        );
+        // (Not installed, or in the Flatpak, where neither is on PATH.)
+        assert_eq!(os_settings_command_in("camera", "GNOME", none, all), None);
+        assert_eq!(os_settings_command_in("camera", "Hyprland", all, all), None);
+        // The other pages as before.
+        assert_eq!(
+            os_settings_command_in("timezone", "KDE", all, none),
+            Some(("systemsettings", vec!["kcm_clock"]))
+        );
+        assert_eq!(
+            os_settings_command_in("region", "GNOME", all, none),
+            Some(("gnome-control-center", vec!["region"]))
+        );
+    }
 
     /// Only a channel post's thread keeps its deleted messages (Teams'
     /// post view shows their tombstones); a chat or channel window doesn't.
@@ -15113,6 +17667,610 @@ mod tests {
     }
 
     #[test]
+    fn a_chat_opened_without_its_name_takes_the_lists() {
+        // (TASK-0785: a chat opened from a call or a notification with no
+        // name showed its messages under "Select a chat to start messaging",
+        // with no header or compose box.)
+        let chats = vec![
+            json!({"id": "19:a@thread.v2", "name": "OST Test 1"}),
+            json!({"id": "19:b@thread.v2", "name": ""}),
+        ];
+        // (Channels aren't in the chat list: the teams list names them.)
+        let teams = json!([{"name": "OST Test Team", "channels": [
+            {"id": "19:general@thread.tacv2", "name": "General"}
+        ]}]);
+        assert_eq!(
+            listed_chat_name(&chats, &teams, "19:a@thread.v2").as_deref(),
+            Some("OST Test 1")
+        );
+        assert_eq!(
+            listed_chat_name(&chats, &teams, "19:general@thread.tacv2").as_deref(),
+            Some("General")
+        );
+        assert_eq!(listed_chat_name(&chats, &teams, "19:b@thread.v2"), None);
+        assert_eq!(listed_chat_name(&chats, &teams, "19:c@thread.v2"), None);
+        assert_eq!(
+            listed_chat_name(&chats, &json!(null), "19:general@thread.tacv2"),
+            None
+        );
+    }
+
+    #[test]
+    fn person_mris_are_work_users_only() {
+        let want = Some(format!("8:orgid:{}", OID.to_ascii_lowercase()));
+        assert_eq!(person_mri(&format!("8:orgid:{OID}")), want);
+        assert_eq!(person_mri(&OID.to_uppercase()), want);
+        for not in [
+            "me",
+            "",
+            "team:x",
+            "19:abc@thread.v2",
+            "28:bot",
+            "8:live:.cid.1",
+        ] {
+            assert_eq!(person_mri(not), None, "{not}");
+        }
+    }
+
+    // An avatar's fetch and a prefetch storing one picture at once (Codex on
+    // #703) write files of their own, and both stores land: no rename finds
+    // the other's temporary file gone.
+    #[test]
+    fn two_stores_of_one_picture_both_land() {
+        use teams_cli::api::directory::Picture;
+        // (store_photo makes its folder's parent private: a folder of the
+        // test's own, never the system's temp folder itself.)
+        let root = std::env::temp_dir().join(format!("ost-photo-race-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("photos");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_ne!(photo_tmp(&dir, "k"), photo_tmp(&dir, "k"));
+        // (a round picture's PNG too: its own file, still a .png for Qt)
+        let round = dir.join("k.round.png");
+        let (a, b) = (unique_tmp(&round, "tmp.png"), unique_tmp(&round, "tmp.png"));
+        assert_ne!(a, b);
+        assert!(a.to_string_lossy().ends_with(".tmp.png"), "{a:?}");
+        assert!(
+            a.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("k.round.png."),
+            "{a:?}"
+        );
+        let stores: Vec<_> = (0..8)
+            .map(|_| {
+                let dir = dir.clone();
+                std::thread::spawn(move || {
+                    store_photo(
+                        &dir,
+                        "k",
+                        Picture::Bytes {
+                            bytes: vec![7; 4096],
+                            etag: None,
+                        },
+                    )
+                    .is_ok()
+                })
+            })
+            .collect();
+        for s in stores {
+            assert!(s.join().unwrap(), "every store lands");
+        }
+        assert_eq!(std::fs::read(dir.join("k.jpg")).unwrap(), vec![7; 4096]);
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".tmp"))
+            .collect();
+        assert!(left.is_empty(), "no temporary file left: {left:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Two stores of different versions of one picture at once (Codex on
+    // #703): the JPEG and its ETag sidecar always end up from the same one.
+    #[test]
+    fn a_pictures_etag_always_matches_it() {
+        use teams_cli::api::directory::Picture;
+        let root = std::env::temp_dir().join(format!("ost-photo-etag-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("photos");
+        for round in 0..40 {
+            let key = format!("k{round}");
+            let stores: Vec<_> = [(b'A', "A"), (b'B', "B")]
+                .into_iter()
+                .map(|(byte, etag)| {
+                    let (dir, key) = (dir.clone(), key.clone());
+                    std::thread::spawn(move || {
+                        store_photo(
+                            &dir,
+                            &key,
+                            Picture::Bytes {
+                                bytes: vec![byte; 64 * 1024],
+                                etag: Some(etag.to_string()),
+                            },
+                        )
+                        .is_ok()
+                    })
+                })
+                .collect();
+            for s in stores {
+                assert!(s.join().unwrap());
+            }
+            let jpg = std::fs::read(dir.join(format!("{key}.jpg"))).unwrap();
+            let etag = std::fs::read_to_string(dir.join(format!("{key}.etag"))).unwrap();
+            assert_eq!(
+                jpg[0] as char,
+                etag.chars().next().unwrap(),
+                "round {round}: picture and ETag from one answer"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // TASK-0887: the picture cache's sweep.
+    const DAY: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+    /// A sweep test's cache folder: its own, empty.
+    fn sweep_dir(name: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("ost-sweep-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("photos");
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+    /// A file of `len` bytes written `age` ago.
+    fn put(dir: &std::path::Path, name: &str, len: usize, age: std::time::Duration) {
+        let p = dir.join(name);
+        std::fs::write(&p, vec![1u8; len]).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&p)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - age)
+            .unwrap();
+    }
+    fn names(dir: &std::path::Path) -> Vec<String> {
+        let mut v: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    }
+
+    // Which files are a picture's (a key of photo_key's) and which aren't.
+    #[test]
+    fn photo_cache_tells_a_pictures_files_from_the_rest() {
+        let user = format!("user-{OID}-0a1b2c3d");
+        for ext in ["jpg", "round.png", "etag", "none", "checked"] {
+            assert_eq!(
+                picture_file_key(&format!("{user}.{ext}")),
+                Some(user.as_str())
+            );
+        }
+        assert_eq!(
+            picture_file_key("chat-1a2b3c4d-0a1b2c3d.jpg"),
+            Some("chat-1a2b3c4d-0a1b2c3d")
+        );
+        assert_eq!(
+            picture_file_key("named--0a1b2c3d.none"),
+            Some("named--0a1b2c3d")
+        );
+        for not in [
+            format!("team-{OID}.etag"),      // a team's ETag note
+            "chat-1a2b3c4d.pic".to_string(), // a chat's note
+            format!("{user}.123-4.tmp"),     // a temporary file
+            format!("{user}.round.png.1-2.tmp.png"),
+            ".swept".to_string(),  // the sweep's mark
+            format!("{user}.txt"), // unknown
+            "notes.jpg".to_string(),
+            format!("other-{OID}-0a1b2c3d.jpg"),
+            format!("user-{OID}-0a1b2c3.jpg"),
+        ] {
+            assert_eq!(picture_file_key(&not), None, "{not}");
+        }
+    }
+
+    // Pictures not checked for 30 days go whole; newer ones, and files that
+    // aren't a picture's (however old), stay.
+    #[test]
+    fn photo_cache_drops_pictures_unchecked_for_30_days_whole() {
+        let dir = sweep_dir("age");
+        let old = format!("user-{OID}-00000001");
+        let fresh = format!("user-{OID}-00000002");
+        // (an old picture whose check is recent stays: it was shown)
+        let checked = format!("user-{OID}-00000003");
+        for ext in ["jpg", "round.png", "etag", "checked"] {
+            put(&dir, &format!("{old}.{ext}"), 10, 40 * DAY);
+        }
+        put(&dir, &format!("{fresh}.jpg"), 10, DAY);
+        put(&dir, &format!("{checked}.jpg"), 10, 90 * DAY);
+        put(&dir, &format!("{checked}.checked"), 0, DAY);
+        for n in [
+            format!("team-{OID}.etag"),
+            "chat-1a2b3c4d.pic".into(),
+            "x.txt".into(),
+        ] {
+            put(&dir, &n, 10, 90 * DAY);
+        }
+        let removed = sweep_photo_cache(&dir, 30 * DAY, u64::MAX);
+        assert_eq!(removed, vec![old.clone()]);
+        let left = names(&dir);
+        assert!(left.iter().all(|n| !n.starts_with(&old)), "{left:?}");
+        assert!(left.contains(&format!("{fresh}.jpg")));
+        assert!(left.contains(&format!("{checked}.jpg")));
+        assert!(left.contains(&format!("team-{OID}.etag")));
+        assert!(left.contains(&"chat-1a2b3c4d.pic".to_string()));
+        assert!(left.contains(&"x.txt".to_string()));
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    // Above the cap, the least recently checked pictures go first, until
+    // the cache is under it; other files count but stay.
+    #[test]
+    fn photo_cache_above_its_cap_drops_the_least_recently_checked_first() {
+        let dir = sweep_dir("cap");
+        let key = |n: u32| format!("user-{OID}-{n:08x}");
+        // five pictures of 1000 bytes, checked 5, 4, 3, 2 and 1 days ago
+        for n in 1..=5u32 {
+            put(
+                &dir,
+                &format!("{}.jpg", key(n)),
+                1000,
+                (6 - n as u64) as u32 * DAY,
+            );
+        }
+        put(&dir, "x.txt", 500, 90 * DAY);
+        // 5500 bytes, a cap of 3000: the two least recent and a third go
+        let removed = sweep_photo_cache(&dir, 30 * DAY, 3000);
+        assert_eq!(removed, vec![key(1), key(2), key(3)]);
+        assert_eq!(
+            names(&dir),
+            vec![
+                format!("{}.jpg", key(4)),
+                format!("{}.jpg", key(5)),
+                "x.txt".into()
+            ]
+        );
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    // The sweep takes each picture's store lock: a store under way finishes
+    // first, and a picture it refreshed meanwhile stays.
+    #[test]
+    fn photo_cache_sweep_waits_for_a_store_under_way() {
+        let dir = sweep_dir("lock");
+        let old = format!("user-{OID}-0000000a");
+        put(&dir, &format!("{old}.jpg"), 10, 40 * DAY);
+        let held = photo_store_lock(&old);
+        let done = std::sync::Arc::new(AtomicBool::new(false));
+        let worker = {
+            let (dir, done) = (dir.clone(), done.clone());
+            std::thread::spawn(move || {
+                let r = sweep_photo_cache(&dir, 30 * DAY, u64::MAX);
+                done.store(true, Ordering::SeqCst);
+                r
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(
+            !done.load(Ordering::SeqCst),
+            "the sweep waits for the store"
+        );
+        // (the store refreshes it before letting go)
+        std::fs::write(dir.join(format!("{old}.checked")), b"").unwrap();
+        drop(held);
+        assert!(
+            worker.join().unwrap().is_empty(),
+            "a picture refreshed meanwhile stays"
+        );
+        assert!(dir.join(format!("{old}.jpg")).exists());
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    /// The best of `runs` timings of `f` (the least disturbed by a busy
+    /// machine).
+    fn best_of(runs: usize, mut f: impl FnMut() -> std::time::Duration) -> std::time::Duration {
+        (0..runs).map(|_| f()).min().unwrap()
+    }
+
+    /// The sweep's time on a cache of `n` pictures (each a JPEG, its round
+    /// PNG and its check): half old, then the rest over a cap that keeps 30%.
+    fn sweep_time(n: u32) -> std::time::Duration {
+        let dir = sweep_dir(&format!("timing-{n}"));
+        for i in 0..n {
+            let k = format!("user-{OID}-{i:08x}");
+            let age = if i % 2 == 0 { 40 * DAY } else { DAY };
+            put(&dir, &format!("{k}.jpg"), 200, age);
+            put(&dir, &format!("{k}.round.png"), 400, age);
+            put(&dir, &format!("{k}.checked"), 0, age);
+        }
+        let started = std::time::Instant::now();
+        let removed = sweep_photo_cache(&dir, 30 * DAY, 600 * u64::from(n) * 3 / 10);
+        let took = started.elapsed();
+        assert_eq!(
+            removed.len() as u32,
+            n * 7 / 10,
+            "half old, then 20% over the cap"
+        );
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+        took
+    }
+
+    // The sweep keeps up with a big cache: 5,000 pictures take no more than
+    // 25 times what 500 take (it reads, sorts and removes: about 10 times; a
+    // quadratic step measured 42 times), and a few seconds at most even on a
+    // busy runner. (A one-second bound on 5,000 alone failed on a CI runner
+    // at 1.0128 s; the forgetting test's 15 times failed at 15.6, below.)
+    #[test]
+    fn photo_cache_sweep_time_grows_with_the_cache_not_its_square() {
+        let small = best_of(3, || sweep_time(500));
+        let big = best_of(2, || sweep_time(5000));
+        eprintln!("swept 500 pictures in {small:?}, 5000 in {big:?}");
+        assert!(big <= small * 25, "5000: {big:?}, 500: {small:?}");
+        assert!(big < std::time::Duration::from_secs(5), "{big:?}");
+    }
+
+    // The Backend forgets the pictures the sweep removed (their avatars ask
+    // again), and only those.
+    #[test]
+    fn photo_cache_sweep_is_forgotten_only_for_swept_pictures() {
+        let gone = format!("user-{OID}-0000000b");
+        let kept = format!("user-{OID}-0000000c");
+        let photos: HashMap<String, Option<String>> = [
+            (
+                "a\u{1f}Ann".to_string(),
+                Some(format!("file:///c/photos/{gone}.round.png#1")),
+            ),
+            (
+                "b\u{1f}Bo".to_string(),
+                Some(format!("file:///c/photos/{kept}.round.png#1")),
+            ),
+            ("c\u{1f}Cy".to_string(), None),
+        ]
+        .into();
+        assert_eq!(
+            swept_entries(&photos, &[gone]),
+            vec!["a\u{1f}Ann".to_string()]
+        );
+    }
+
+    /// The Backend's forgetting time for `n` pictures in memory, 70% of
+    /// them swept.
+    fn forgetting_time(n: u32) -> std::time::Duration {
+        let photos: HashMap<String, Option<String>> = (0..n)
+            .map(|i| {
+                (
+                    format!("8:orgid:{i}\u{1f}Name {i}"),
+                    Some(format!("file:///c/photos/user-{OID}-{i:08x}.round.png#{i}")),
+                )
+            })
+            .collect();
+        let keys: Vec<String> = (0..n * 7 / 10)
+            .map(|i| format!("user-{OID}-{i:08x}"))
+            .collect();
+        let started = std::time::Instant::now();
+        let gone = swept_entries(&photos, &keys);
+        let took = started.elapsed();
+        assert_eq!(gone.len() as u32, n * 7 / 10);
+        took
+    }
+
+    // The Backend's forgetting is a lookup each, not a scan (Codex on #766:
+    // the scan took about 6 s on the Qt thread): 10,000 pictures take no
+    // more than 30 times what 1,000 take, and well under a second. Linear
+    // work comes to about 10 times, a little more as the bigger set leaves
+    // the cache (15.6 times at 500 and 5,000 on a CI runner failed the
+    // first bound of 15, #817); the old scan takes about 100 times. The
+    // sizes are large enough that the small run's time (a few ms) isn't
+    // mostly the timer's.
+    #[test]
+    fn photo_cache_forgetting_time_grows_with_the_cache_not_its_square() {
+        let small = best_of(7, || forgetting_time(1000));
+        let big = best_of(7, || forgetting_time(10_000));
+        eprintln!("forgot 700 of 1000 pictures in {small:?}, 7000 of 10000 in {big:?}");
+        assert!(big <= small * 30, "10000: {big:?}, 1000: {small:?}");
+        assert!(big < std::time::Duration::from_secs(1), "{big:?}");
+    }
+
+    // A 304 for a picture whose file went (the sweep, while the conditional
+    // request was on the way) is told apart, so the fetch asks again without
+    // the ETag (Codex on #766).
+    #[test]
+    fn photo_cache_a_304_for_a_swept_picture_asks_again() {
+        use teams_cli::api::directory::Picture;
+        let dir = sweep_dir("notkept");
+        let e = store_photo(&dir, "user-x-00000001", Picture::NotModified).unwrap_err();
+        assert!(e.downcast_ref::<PictureNotKept>().is_some(), "{e}");
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    // A crash's leftover temporary files go once they're an hour old; a
+    // fresh one (a write under way) and the pictures stay.
+    #[test]
+    fn old_temporary_pictures_are_swept() {
+        let root = std::env::temp_dir().join(format!("ost-photo-sweep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+        for n in ["a.1-1.tmp", "a.round.png.1-2.tmp.png", "a.jpg", "b.2-3.tmp"] {
+            std::fs::write(root.join(n), b"x").unwrap();
+        }
+        for n in ["a.1-1.tmp", "a.round.png.1-2.tmp.png", "a.jpg"] {
+            std::fs::File::options()
+                .write(true)
+                .open(root.join(n))
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        }
+        sweep_photo_tmps(&root, std::time::Duration::from_secs(3600));
+        let mut left: Vec<_> = std::fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["a.jpg", "b.2-3.tmp"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Rounding a picture takes turns with storing it (Codex on #703): while
+    // a store holds the picture's lock, its rounding waits, so it never
+    // rounds a JPEG being replaced. (No picture there: nothing to round.)
+    #[test]
+    fn rounding_waits_for_the_pictures_store() {
+        let root = std::env::temp_dir().join(format!("ost-photo-round-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let jpg = root.join("photos").join("user-k-1.jpg");
+        let held = photo_store_lock("user-k-1");
+        let done = std::sync::Arc::new(AtomicBool::new(false));
+        let worker = {
+            let (jpg, done) = (jpg.clone(), done.clone());
+            std::thread::spawn(move || {
+                let r = round_picture(&jpg);
+                done.store(true, Ordering::SeqCst);
+                r
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(
+            !done.load(Ordering::SeqCst),
+            "the rounding waits for the store"
+        );
+        drop(held);
+        assert_eq!(worker.join().unwrap(), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Two avatars asking for one person's name by different ids (an MRI and
+    // a bare object id in another case; Codex on #703) start one lookup, and
+    // both are told when it ends; the same id twice is told once.
+    #[test]
+    fn a_name_lookup_tells_every_id_it_was_asked_by() {
+        let mut lookups = HashMap::new();
+        let mri = person_mri(OID).unwrap();
+        let by_mri = format!("8:orgid:{OID}");
+        let by_oid = OID.to_uppercase();
+        assert!(name_lookup_asked(&mut lookups, &mri, &by_mri));
+        assert!(!name_lookup_asked(&mut lookups, &mri, &by_oid));
+        assert!(!name_lookup_asked(&mut lookups, &mri, &by_mri));
+        assert_eq!(lookups.remove(&mri), Some(vec![by_mri, by_oid]));
+        // (ended: the next ask starts a new one)
+        assert!(name_lookup_asked(&mut lookups, &mri, OID));
+    }
+
+    // TASK-0853: a picture is written once; a refresh that finds it unchanged
+    // (the same bytes, or 304 for its ETag) keeps its file and URL, so avatars
+    // don't swap; a changed one is a new URL; one that went away is None.
+    #[test]
+    fn the_picture_cache_swaps_only_changed_pictures() {
+        use teams_cli::api::directory::Picture;
+        let root = std::env::temp_dir().join(format!("ost-photo-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let photos = root.join("photos");
+        let key = format!("user-{OID}-0000abcd");
+        let first = store_photo(
+            &photos,
+            &key,
+            Picture::Bytes {
+                bytes: vec![1, 2, 3],
+                etag: Some("\"a\"".into()),
+            },
+        )
+        .unwrap();
+        assert!(first.changed);
+        let url = first.url.clone().unwrap();
+        assert!(
+            url.starts_with("file://") && url.contains(&format!("{key}.jpg#")),
+            "{url}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(photos.join(format!("{key}.etag"))).unwrap(),
+            "\"a\""
+        );
+        // (the next write is a later time, as a day later)
+        let jpg = photos.join(format!("{key}.jpg"));
+        let back = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options()
+            .write(true)
+            .open(&jpg)
+            .unwrap()
+            .set_modified(back)
+            .unwrap();
+        let url = photo_url(&jpg);
+        let same = store_photo(
+            &photos,
+            &key,
+            Picture::Bytes {
+                bytes: vec![1, 2, 3],
+                etag: Some("\"a\"".into()),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            same,
+            PhotoFetched {
+                url: Some(url.clone()),
+                changed: false
+            }
+        );
+        assert_eq!(
+            store_photo(&photos, &key, Picture::NotModified).unwrap(),
+            PhotoFetched {
+                url: Some(url.clone()),
+                changed: false
+            }
+        );
+        // checked just now: fresh, though the file itself is an hour old
+        assert!(
+            photo_checked_age(&photos, &key, &jpg).unwrap() < std::time::Duration::from_secs(60)
+        );
+        let changed = store_photo(
+            &photos,
+            &key,
+            Picture::Bytes {
+                bytes: vec![9],
+                etag: None,
+            },
+        )
+        .unwrap();
+        assert!(changed.changed);
+        assert_ne!(changed.url.as_deref(), Some(url.as_str()));
+        assert!(!photos.join(format!("{key}.etag")).exists());
+        // found by the person's id alone, whatever name it was asked with
+        assert_eq!(
+            photo_by_id_in(&photos, &format!("user-{OID}-")),
+            Some(jpg.clone())
+        );
+        assert_eq!(
+            photo_by_id_in(&photos, "user-00000000-0000-0000-0000-000000000000-"),
+            None
+        );
+        let gone = store_photo(&photos, &key, Picture::Absent).unwrap();
+        assert_eq!(
+            gone,
+            PhotoFetched {
+                url: None,
+                changed: true
+            }
+        );
+        assert!(!jpg.exists() && photos.join(format!("{key}.none")).exists());
+        assert_eq!(
+            store_photo(&photos, &key, Picture::Absent).unwrap(),
+            PhotoFetched {
+                url: None,
+                changed: false
+            }
+        );
+        // 304 for a picture no longer kept: an error, nothing cached
+        assert!(store_photo(&photos, &key, Picture::NotModified).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn photo_targets_accept_only_object_ids() {
         assert_eq!(
             photo_target(&format!("8:orgid:{OID}"), None),
@@ -15133,6 +18291,16 @@ mod tests {
             Some((PhotoOwner::SharePoint, "ann.lee@contoso.com".to_string()))
         );
         assert_eq!(photo_target("sp:not an address", None), None);
+        // A group chat: its picture, or always its members' merged one.
+        assert_eq!(
+            photo_target("chat:19:abc@thread.v2", None),
+            Some((PhotoOwner::Chat, "19:abc@thread.v2".to_string()))
+        );
+        assert_eq!(
+            photo_target("chatmembers:19:abc@thread.v2", None),
+            Some((PhotoOwner::Chat, "19:abc@thread.v2#merged".to_string()))
+        );
+        assert_eq!(photo_target("chatmembers:19:a#b@thread.v2", None), None);
         // An organizer known by mail; nothing that isn't one.
         assert_eq!(
             photo_target("mail:Ann.Lee@Contoso.com", None),
@@ -15258,6 +18426,7 @@ fn zone_from_path(p: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod time_zone_tests {
     #[test]
     fn zone_names_come_from_the_zoneinfo_link() {
@@ -15295,6 +18464,7 @@ fn is_low_end(cores: usize, mem_kb: u64) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod low_end_tests {
     #[test]
     fn small_machines_are_low_end() {
@@ -15335,6 +18505,7 @@ fn mark_all_targets(app_type: &str, unread: &[String], channels: &HashSet<String
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod mark_all_tests {
     use std::collections::HashSet;
     #[test]
@@ -15376,6 +18547,7 @@ mod mark_all_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod chat_copilot_gate_tests {
     // Open Copilot in chat, meeting chat and channel-thread headers: shown
     // for a Copilot licence; without one only where Teams' unlicensed flags
@@ -15714,6 +18886,7 @@ fn channel_agent_prompt() -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod share_border_tests {
     use serde_json::json;
 
@@ -15737,6 +18910,7 @@ mod share_border_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod channel_action_outcome_tests {
     use serde_json::json;
 
@@ -15824,6 +18998,7 @@ mod channel_action_outcome_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod dial_pad_tests {
     // Teams' dial pad dials the typed text with formatting taken out.
     #[test]
@@ -15838,6 +19013,7 @@ mod dial_pad_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod web_storage_tests {
     use super::*;
 
@@ -15926,6 +19102,7 @@ mod web_storage_tests {
 
 /// The call slot as the Qt thread sees it (review C-1/B2, TASK-0489).
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod call_slot_tests {
     use super::*;
 
@@ -16063,3 +19240,7 @@ pub(crate) fn incoming_toast_json(call: &IncomingCall) -> String {
 #[cfg(test)]
 #[path = "backend_small_helpers_tests.rs"]
 mod small_helpers_tests;
+
+#[cfg(test)]
+#[path = "backend_interpreter_net_tests.rs"]
+mod interpreter_net_tests;

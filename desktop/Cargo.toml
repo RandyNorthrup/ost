@@ -1,6 +1,6 @@
 [package]
 name = "ost-desktop"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 description = "Native desktop client for Microsoft Teams, built on the OST engine"
 license = "MIT"
@@ -24,7 +24,7 @@ serde_json = "1"
 # Desktop notifications go over zbus (notify_bus.rs).
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-jiff = "=1.0.3"
+jiff = "=1.1.1"
 futures = "0.3"
 zbus = { version = "6.2", features = ["tokio"] }
 # The tray icon and menu (StatusNotifierItem + DBus menu).
@@ -32,12 +32,24 @@ ksni = { version = "0.3", default-features = false, features = ["async-io"] }
 png = "0.18"
 # The Teams Rooms home screen's QR code (room mode).
 qrcode = { version = "0.15", default-features = false }
+# Canonical decomposition (NFD) of hidden names and the text they're looked
+# for in (TASK-0642): already in the build through idna/url, the same
+# version and features.
+icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
+# Default_Ignorable_Code_Point (characters drawn as nothing, left out where
+# hidden names are looked for): in the build through icu_normalizer.
+icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"] }
 # Copilot's code-mode plans (OneDrive's knowledge agent): QuickJS, the
 # engine Teams runs them in, in a process of their own that a seccomp
 # filter keeps off files, sockets and exec (src/ka_sandbox.rs).
 rquickjs = "=0.15.0"
 seccompiler = "0.5"
 libc = "0.2"
+# The broker cookie's expiry (a JWT's claims; web_sso.rs).
+base64 = "0.23"
+# --websso-redirect-test's stand-in HTTPS server (test-harness builds only;
+# the version the engine already uses).
+openssl = { version = "0.10", optional = true }
 
 [features]
 # The desktop test harness (docs/desktop.md "Test harness"): the
@@ -47,7 +59,7 @@ libc = "0.2"
 # traffic-dump variables (teams-cli's dev-hooks). For development and CI
 # only; release packages never enable it, and a build without it refuses
 # those flags at launch.
-test-harness = ["teams-cli/dev-hooks"]
+test-harness = ["teams-cli/dev-hooks", "dep:openssl"]
 
 [build-dependencies]
 cxx-qt-build = "0.10"
@@ -58,6 +70,14 @@ cxx-qt-build = "0.10"
 teams-cli = { path = "..", features = ["test-support"] }
 # Paused-clock tests (`#[tokio::test(start_paused = true)]`).
 tokio = { version = "1", features = ["test-util"] }
+# The QML copy audit's scanner (backend_identity_mask_tests.rs, TASK-0898);
+# the engine's own regex, so nothing new is built.
+regex = "1"
 # Peer-to-peer D-Bus connections over a socket pair (hfp_calls_bus_tests.rs):
 # the call objects tested without a bus daemon.
 zbus = { version = "6.2", features = ["tokio", "p2p"] }
+
+[lints.rust]
+# `ost_coverage`: set by the coverage workflow only (test code is left out
+# of the measurement with `coverage(off)`; docs/testing/coverage.md).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(ost_coverage)"] }

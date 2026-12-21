@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Settings ▸ Calls ▸ Call handling and forwarding for Teams Phone users, as
 //! Teams 26304 changes the call redirection settings (settings-app module
 //! 30072: `Sh` forward all, `gG` also ring, `HD` unanswered calls, `Ow` /
@@ -365,6 +368,7 @@ pub fn call_group_move(current: &Value, member: &str, to: usize) -> Value {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

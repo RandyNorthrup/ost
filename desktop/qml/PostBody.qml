@@ -1,4 +1,9 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
+import "post_body.mjs" as Body
 
 // A channel post's or reply's content as Teams' posts list draws it: the
 // text, and its pictures where they were written (Teams 26304's message
@@ -34,34 +39,81 @@ Column {
     property var message: null
     property var mark: []
     signal openImage(var images, int index)
-    readonly property var imgs: message ? (message.images || []).concat(message.media || []) : []
-    readonly property var flow: message ? (message.flow || []) : []
-    readonly property bool inFlow: flow.length > 0
-    // The parts in order: {text} | {pic} | {loop} | {video} | {quote} |
-    // {code}, then any {fluid} (a Loop component's card).
-    readonly property var parts: {
-        const out = []
-        if (!message) return out
-        if (message.deleted) return [{ deleted: true }]
-        // The text before the first picture (all of it without pictures).
-        // (A Loop component alone shows only its card, as the chat's.)
-        const fluids = (message.cards || []).filter(c => c.content_type === "application/vnd.microsoft.card.fluidEmbedCard")
-        if ((message.html || "") !== "") out.push({ html: message.html, plain: "" })
-        else if (!inFlow && imgs.length === 0 && !fluids.length && (message.text || "") !== "") out.push({ html: "", plain: message.text })
-        if (inFlow) {
-            for (const p of flow) {
-                if (p.pic !== undefined) out.push({ pic: imgs[p.pic], index: p.pic })
-                else if (p.loop_url) out.push({ loop: p.loop_url })
-                else if (p.video !== undefined) out.push({ video: (message.videos || [])[p.video] || {} })
-                else if (p.quote !== undefined) out.push({ quote: p.quote })
-                else if (p.code) out.push({ code: p.code })
-                else if (p.html !== undefined && p.html !== "") out.push({ html: p.html })
+    required property BotCardActions actions
+    required property string postId
+    readonly property var imgs: Body.images(message)
+    readonly property var parts: Body.parts(message, imgs)
+
+    component AttachmentLoader: Loader {
+        required property var attachment
+    }
+    component Response: CardResponseBar {
+        required property string cardKey
+        readonly property var result: root.actions.cardFooters[cardKey] || null
+        visible: !!result
+        anchors.bottom: parent.bottom
+        width: parent.width
+        busy: !!result && result.busy === true
+        text: result ? result.text : ""
+        error: !!result && result.error === true
+        onDismissed: root.actions.setCardFooter(cardKey, null)
+    }
+    Component {
+        id: adaptive
+        AdaptiveCard {
+            id: ac
+            readonly property var attachment: (parent as AttachmentLoader).attachment
+            readonly property string cardKey: root.message.id + ":" + attachment.index
+            /// The card as it stands: the bot's replacement, else the message's.
+            // (post_body.cardView: the bot's replacement while the message
+            // still carries the card it replaced, with what was filled in on
+            // exactly that card.)
+            readonly property var view: Body.cardView(ac.attachment.card.content, root.actions.cardOverrides[ac.cardKey],
+                                                      root.actions.overrideSources[ac.cardKey], root.actions.cardInputs[ac.cardKey])
+            readonly property var source: ac.view.source
+            cardWidth: Math.min(root.width, 448)
+            content: ac.view.content
+            onAction: (a, inputs) => root.actions.cardAction(root.message, attachment.index, a, inputs, root.postId)
+            onValuesChanged: root.actions.keepInputs(ac.cardKey, ac.values, ac.source)
+            // (The card drawn again: its values as kept, none for a card the
+            // bot replaced or edited.)
+            onContentChanged: ac.values = Object.assign({}, ac.view.values || {})
+            Component.onCompleted: {
+                if (ac.view.values) ac.values = Object.assign({}, ac.view.values)
+                root.actions.maybeRefreshCard(root.message, attachment.index, attachment.card.content, root.postId)
             }
-        } else {
-            imgs.forEach((im, i) => out.push({ pic: im, index: i }))
+            bottomExtra: response.result ? 28.67 : 0
+            Response { id: response; cardKey: ac.cardKey }
         }
-        for (const c of fluids) out.push({ fluid: String((c.content || {}).componentUrl || "") })
-        return out
+    }
+    Component {
+        id: connector
+        ConnectorCard {
+            cardWidth: Math.min(root.width, 452)
+            content: (parent as AttachmentLoader).attachment.card.content
+        }
+    }
+    Component {
+        id: listCard
+        ListCard {
+            cardWidth: Math.min(root.width, 452)
+            content: (parent as AttachmentLoader).attachment.card.content
+            onImBack: b => root.actions.imBackButton(b, root.message, (parent as AttachmentLoader).attachment.index, root.postId)
+        }
+    }
+    Component {
+        id: hero
+        HeroCard {
+            id: hc
+            readonly property var attachment: (parent as AttachmentLoader).attachment
+            cardWidth: Math.min(root.width, 452)
+            content: attachment.card.content
+            thumbnail: attachment.kind === "thumbnail"
+            onImBack: b => root.actions.imBackButton(b, root.message, hc.attachment.index, root.postId)
+            onMessageBack: button => root.actions.cardAction(root.message, attachment.index, button, {}, root.postId)
+            bottomExtra: heroResponse.result ? 28.67 : 0
+            Response { id: heroResponse; cardKey: root.message.id + ":" + hc.attachment.index }
+        }
     }
     /// [[top, bottom]] of each picture, in the body's coordinates.
     readonly property var picRanges: {
@@ -108,6 +160,7 @@ Column {
                 : modelData.loop !== undefined ? 9 + 372 + 7
                 : modelData.video !== undefined ? (clipLoader.item ? 2 + clipLoader.item.height + 2 : 0)
                 : modelData.fluid !== undefined ? 8 + 372
+                : modelData.card !== undefined ? botCard.y + botCard.height
                 : modelData.quote !== undefined ? 7 + quoteLoader.height + 7
                 : modelData.code !== undefined ? (codeLoader.item ? codeLoader.item.height + 6 : 0)
                 // Teams draws each line 20 tall (the last one too).
@@ -213,6 +266,15 @@ Column {
                         }
                     }
                 }
+            }
+            AttachmentLoader {
+                id: botCard
+                attachment: part.modelData
+                active: attachment.card !== undefined
+                y: part.index > 0 ? 8 : 0
+                sourceComponent: attachment.kind === "adaptive" ? adaptive
+                    : attachment.kind === "connector" ? connector
+                    : attachment.kind === "list" ? listCard : hero
             }
             Loader {
                 id: quoteLoader

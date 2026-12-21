@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The messages pane: paging and selection state, and the cards it draws.
 
 use super::*;

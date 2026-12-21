@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! More tests of the camera effects (TASK-0536), and what the other modules'
 //! tests share: a lock for the process-wide state and tiny ONNX models.
 
@@ -166,13 +169,19 @@ impl Drop for Reset {
     }
 }
 
+/// A mask as the worker gives it: from a frame taken now, in no time.
+fn fresh(mask: Vec<f32>) -> (std::time::Instant, std::time::Duration, Vec<f32>) {
+    (std::time::Instant::now(), std::time::Duration::ZERO, mask)
+}
+
 /// A processor whose segmentation "worker" is a channel the test holds
 /// (no model thread), with `mask` as the newest mask.
-fn with_mask(mask: Vec<f32>) -> (Processor, mpsc::Receiver<Vec<u8>>) {
+fn with_mask(mask: Vec<f32>) -> (Processor, Arc<Inbox>) {
     let mut p = Processor::new();
-    let (tx, rx) = mpsc::sync_channel(1);
-    p.to_worker = Some(tx);
-    *p.newest.lock().unwrap() = Some(mask);
+    let rx = Arc::new(Inbox::default());
+    p.to_worker = Some(rx.clone());
+    p.wait = Duration::ZERO;
+    *p.newest.lock().unwrap() = Some(fresh(mask));
     (p, rx)
 }
 
@@ -483,8 +492,9 @@ fn the_denoiser_starts_over_on_a_new_size_or_a_reset() {
         b.iter().all(|&v| v == 100),
         "grain: the frame before is kept {b:?}"
     );
-    // The median change (3) times four, plus one: the first threshold.
-    assert_eq!(d.threshold, 13.0);
+    // The lower quartile of the changes (all 3: read as 2.75, a quarter
+    // into the step) times nine, plus one: the first threshold.
+    assert_eq!(d.threshold, 2.75 * DENOISE_GRAIN + 1.0);
     // Another size: taken as it is.
     let mut c = vec![103u8; 4 * 2 * 3 / 2];
     d.apply(4, 2, &mut c);
@@ -492,6 +502,59 @@ fn the_denoiser_starts_over_on_a_new_size_or_a_reset() {
     assert_eq!((d.size, d.threshold), ((4, 2), 0.0));
     d.reset();
     assert!(d.prev.is_empty() && d.size == (0, 0));
+}
+
+#[test]
+fn grain_on_a_still_picture_is_calmed_as_strongly_as_by_the_median() {
+    // A still grey picture with camera grain of about 3 steps (a sum of
+    // uniforms, near normal): the median of the changes is about 3, so the
+    // threshold is about 13, as four times the median gave.
+    let (w, h) = (64usize, 48usize);
+    let len = w * h + 2 * (32 * 24);
+    let mut seed = 0x1234_5678u32;
+    let mut grainy = || -> Vec<u8> {
+        (0..len)
+            .map(|_| {
+                let mut sum = 0.0f32;
+                for _ in 0..12 {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    sum += (seed >> 8) as f32 / (1u32 << 24) as f32;
+                }
+                (100.0 + (sum - 6.0) * 3.0).round() as u8
+            })
+            .collect()
+    };
+    let mut d = Denoiser::default();
+    d.apply(w, h, &mut grainy());
+    d.apply(w, h, &mut grainy());
+    assert!(
+        (11.0..=15.0).contains(&d.threshold),
+        "threshold {}",
+        d.threshold
+    );
+}
+
+#[test]
+fn moving_leaves_no_ghost() {
+    // You move across most of the picture (a change of 30, low contrast
+    // over a dark backdrop); the rest has a little grain (2).
+    let (w, h) = (20usize, 10usize);
+    let len = w * h + 2 * (10 * 5);
+    let mut d = Denoiser::default();
+    let mut first = vec![100u8; len];
+    d.apply(w, h, &mut first);
+    let mut next: Vec<u8> = (0..len)
+        .map(|i| if i < w * h && i % w < 12 { 130 } else { 102 })
+        .collect();
+    d.apply(w, h, &mut next);
+    assert!(d.threshold <= DENOISE_MAX);
+    for y in 0..h {
+        for x in 0..12 {
+            assert_eq!(next[y * w + x], 130, "the moved part as it is ({x},{y})");
+        }
+    }
+    // The grain is still calmed.
+    assert_eq!(next[w - 1], 100);
 }
 
 #[test]
@@ -505,12 +568,12 @@ fn the_models_input_is_the_frame_shrunk() {
         }
     }
     let rgb = model_input(&f, w as u32, h as u32);
-    assert_eq!(rgb.len(), MASK * MASK * 3);
+    assert_eq!(rgb.len(), MODEL_W * MODEL_H * 3);
     assert_eq!(&rgb[..3], &[254, 254, 254]);
-    let last = (MASK * MASK - 1) * 3;
+    let last = (MODEL_W * MODEL_H - 1) * 3;
     assert_eq!(&rgb[last..last + 3], &[0, 0, 0]);
-    assert_eq!(&rgb[(MASK / 2 - 1) * 3..][..3], &[254, 254, 254]);
-    assert_eq!(&rgb[(MASK / 2 + 1) * 3..][..3], &[0, 0, 0]);
+    assert_eq!(&rgb[(MODEL_W / 2 - 1) * 3..][..3], &[254, 254, 254]);
+    assert_eq!(&rgb[(MODEL_W / 2 + 1) * 3..][..3], &[0, 0, 0]);
     // A frame smaller than the model's picture: each point repeated.
     let small = model_input(&flat(4, 4, 81, 90, 240), 4, 4);
     let red = yuv_to_rgb(81.0, 90.0, 240.0);
@@ -520,11 +583,45 @@ fn the_models_input_is_the_frame_shrunk() {
 #[test]
 fn the_segmentation_model_runs() {
     let seg = Segmenter::new().expect("the model in the repository loads");
-    let grey = vec![128u8; MASK * MASK * 3];
+    let grey = vec![128u8; MODEL_W * MODEL_H * 3];
     let mask = seg.segment(&grey).unwrap();
     assert_eq!(mask.len(), MASK * MASK);
     assert!(mask.iter().all(|v| (0.0..=1.0).contains(v)));
     assert_eq!(seg.segment(&grey).unwrap(), mask, "deterministic");
+    // The desktop client's square picture has its own method; other sizes
+    // aren't taken.
+    let square = seg.segment_square(&vec![128u8; MASK * MASK * 3]).unwrap();
+    assert_eq!(square.len(), MASK * MASK);
+    assert!(seg.segment(&[0u8; 30]).is_err());
+    assert!(
+        seg.segment_square(&grey).is_ok(),
+        "same byte count as MASK x MASK"
+    );
+}
+
+/// A camera frame's model input reaches the model as it is. (A MASK x
+/// MASK picture has as many bytes, 192 x 192 x 3 = 256 x 144 x 3; taking
+/// every frame for one scrambled it, and the person was found only in
+/// patches or not at all.) An identity model hands the input back: its
+/// first channel (red, 0-1) is the "mask".
+#[test]
+fn a_camera_frame_reaches_the_model_unchanged() {
+    let identity = onnx::model(
+        &[onnx::node("Identity", &["x"], &["y"], &[])],
+        &[],
+        onnx::FLOAT,
+        onnx::FLOAT,
+        0,
+    );
+    let seg = Segmenter::from_onnx(&identity).unwrap();
+    let rgb: Vec<u8> = (0..MODEL_H)
+        .flat_map(|y| (0..MODEL_W).flat_map(move |x| [(x ^ y) as u8, y as u8, x as u8]))
+        .collect();
+    let red: Vec<f32> = rgb.iter().step_by(3).map(|&r| r as f32 / 255.0).collect();
+    // (Feathered, as every mask the Segmenter gives.)
+    assert_eq!(seg.segment(&rgb).unwrap(), feathered(to_mask(&red)));
+    // The square picture is resampled first: a different mask.
+    assert_ne!(seg.segment_square(&rgb).unwrap(), feathered(to_mask(&red)));
 }
 
 #[test]
@@ -609,7 +706,7 @@ fn blur_backgrounds_go_behind_you() {
         assert_eq!(f, want, "{kind:?}");
         // The model was handed the frame.
         assert_eq!(
-            rx.try_recv().unwrap(),
+            rx.take().unwrap().1,
             model_input(&frame, w as u32, h as u32)
         );
         // Everyone: the camera as it is.
@@ -618,6 +715,124 @@ fn blur_backgrounds_go_behind_you() {
         p.process(w as u32, h as u32, &mut f);
         assert_eq!(f, frame);
     }
+}
+
+#[test]
+fn frames_wait_only_while_the_model_keeps_up() {
+    let _g = globals();
+    let _r = Reset;
+    set(Settings {
+        background: Background::Blur(Blur::Standard),
+        ..Settings::default()
+    });
+    let (w, h) = (32usize, 18usize);
+    let wait = Duration::from_millis(20);
+    // A model that has loaded but doesn't answer in time (a slow machine;
+    // its last mask took 30 ms).
+    let (mut p, _rx) = with_mask(all(1.0));
+    *p.newest.lock().unwrap() = Some((
+        std::time::Instant::now(),
+        Duration::from_millis(30),
+        all(1.0),
+    ));
+    p.wait = wait;
+    p.model_up.store(true, std::sync::atomic::Ordering::Relaxed);
+    let mut f = flat(w, h, 100, 128, 128);
+    p.process(w as u32, h as u32, &mut f);
+    assert!(p.stats().wait >= wait);
+    // The frames after don't wait: no stall on the camera's thread.
+    for _ in 0..5 {
+        p.process(w as u32, h as u32, &mut f);
+        assert!(p.stats().wait < wait);
+    }
+    // A mask that took longer than the wait changes nothing...
+    let slow = |p: &mut Processor, took: u64| {
+        *p.newest.lock().unwrap() = Some((
+            std::time::Instant::now(),
+            Duration::from_millis(took),
+            all(1.0),
+        ));
+    };
+    slow(&mut p, 30);
+    p.process(w as u32, h as u32, &mut f);
+    p.process(w as u32, h as u32, &mut f);
+    assert!(p.stats().wait < wait);
+    // ...one that comes back fast makes the next frame wait again.
+    slow(&mut p, 2);
+    p.process(w as u32, h as u32, &mut f);
+    p.process(w as u32, h as u32, &mut f);
+    assert!(p.stats().wait >= wait, "{:?}", p.model_time);
+}
+
+#[test]
+fn a_masks_edge_is_feathered_by_a_point() {
+    // A vertical cut: person on the left half.
+    let mut m: Vec<f32> = (0..MASK * MASK)
+        .map(|i| if i % MASK < MASK / 2 { 1.0 } else { 0.0 })
+        .collect();
+    feather(&mut m, &mut Vec::new());
+    let row = &m[MASK * 7..][..MASK];
+    let c = MASK / 2;
+    assert_eq!(row[c - 2], 1.0);
+    assert_eq!((row[c - 1], row[c]), (0.75, 0.25));
+    assert_eq!(row[c + 1], 0.0);
+    // Flat masks, and the grid's edges, stay as they are.
+    let mut one = all(1.0);
+    feather(&mut one, &mut Vec::new());
+    assert_eq!(one, all(1.0));
+}
+
+/// The clip backdrop's square picture reaches the model resampled
+/// bilinearly: a flat picture stays flat, and a hard edge gets a step in
+/// between instead of a stretched column (nearest doubled every third).
+#[test]
+fn a_square_picture_reaches_the_model_bilinear() {
+    let flat = vec![77u8; MASK * MASK * 3];
+    assert!(square_to_model(&flat).iter().all(|&v| v == 77));
+    // Left half black, right half white.
+    let edge: Vec<u8> = (0..MASK * MASK * 3)
+        .map(|i| if (i / 3) % MASK < MASK / 2 { 0 } else { 255 })
+        .collect();
+    let out = square_to_model(&edge);
+    let row: Vec<u8> = (0..MODEL_W).map(|x| out[(10 * MODEL_W + x) * 3]).collect();
+    assert_eq!((row[0], row[MODEL_W - 1]), (0, 255));
+    assert!(row.windows(2).all(|w| w[0] <= w[1]), "{row:?}");
+    assert!(row.iter().any(|&v| v > 0 && v < 255), "no step at the edge");
+    // A ramp across the square keeps rising (nearest would repeat every
+    // third column).
+    let ramp: Vec<u8> = (0..MASK * MASK * 3)
+        .map(|i| ((i / 3) % MASK) as u8)
+        .collect();
+    let out = square_to_model(&ramp);
+    let row: Vec<u8> = (0..MODEL_W).map(|x| out[(10 * MODEL_W + x) * 3]).collect();
+    let flat_runs = row
+        .windows(3)
+        .filter(|w| w[0] == w[1] && w[1] == w[2])
+        .count();
+    assert_eq!(flat_runs, 0, "{row:?}");
+}
+
+#[test]
+fn a_blurs_preparation_counts_in_the_effects_time() {
+    let _g = globals();
+    let _r = Reset;
+    set(Settings {
+        background: Background::Blur(Blur::Standard),
+        ..Settings::default()
+    });
+    let (w, h) = (64u32, 48u32);
+    // No mask yet: nothing is drawn, but the blur was made, and its time
+    // is the effects' (it was left out of every phase).
+    let (mut p, _rx) = with_mask(all(0.0));
+    p.newest.lock().unwrap().take();
+    let mut f = ramp(64, 48);
+    p.process(w, h, &mut f);
+    assert!(!p.have_mask);
+    assert!(p.stats().effects > Duration::ZERO);
+    // No background: no blur, no effects.
+    set(Settings::default());
+    p.process(w, h, &mut f);
+    assert_eq!(p.stats().effects, Duration::ZERO);
 }
 
 #[test]
@@ -637,13 +852,13 @@ fn masks_are_eased_and_kept_until_a_new_one() {
     assert_eq!(f, ramp(16, 16));
     assert!(!p.have_mask);
     // The first mask is taken as it is, the next blended 60 %.
-    *p.newest.lock().unwrap() = Some(all(1.0));
+    *p.newest.lock().unwrap() = Some(fresh(all(1.0)));
     p.process(w, h, &mut f);
     assert!(p.have_mask && p.mask[0] == 1.0);
-    *p.newest.lock().unwrap() = Some(all(0.0));
+    *p.newest.lock().unwrap() = Some(fresh(all(0.0)));
     p.process(w, h, &mut f);
     assert!((p.mask[0] - 0.4).abs() < 1e-6);
-    // The model is busy (its queue full): frames go on without waiting.
+    // The model is busy: frames go on without waiting.
     p.process(w, h, &mut f);
     assert!((p.mask[0] - 0.4).abs() < 1e-6);
     drop(rx);
@@ -879,4 +1094,63 @@ fn a_video_apps_result_is_used_only_while_fresh_and_the_same_size() {
     let started = Instant::now();
     assert!(filter::next_frame(u64::MAX, Duration::from_secs(5)).is_none());
     assert!(started.elapsed() < Duration::from_secs(1));
+}
+
+#[test]
+fn the_model_gets_the_newest_frame() {
+    let inbox = Inbox::default();
+    let t = Instant::now();
+    inbox.put((t, vec![1]));
+    inbox.put((t, vec![2]));
+    // Only the newest waits.
+    assert_eq!(inbox.wait().map(|f| f.1), Some(vec![2]));
+    assert!(inbox.take().is_none());
+    inbox.close();
+    inbox.put((t, vec![3]));
+    assert!(inbox.wait().is_none(), "closed: the worker ends");
+}
+
+#[test]
+fn compositing_by_runs_is_compositing_every_point() {
+    // A mask with values all over, many near smoothstep's ends.
+    let mut seed = 7u32;
+    let mut next = || {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (seed >> 8) as f32 / (1u32 << 24) as f32
+    };
+    let mask: Vec<f32> = (0..MASK * MASK)
+        .map(|i| match i % 5 {
+            0 => 0.0,
+            1 => 1.0,
+            2 => 0.29 + next() * 0.02,
+            3 => 0.69 + next() * 0.02,
+            _ => next(),
+        })
+        .collect();
+    for (w, h) in [(64usize, 36usize), (1280, 720), (130, 98)] {
+        let len = w * h + 2 * (w / 2) * (h / 2);
+        let data: Vec<u8> = (0..len).map(|i| (i * 7 % 251) as u8).collect();
+        let back: Vec<u8> = (0..len).map(|i| (i * 13 % 239) as u8).collect();
+        let mut fast = data.clone();
+        composite(&mut fast, &back, &mask, w, h);
+        let mut every = data.clone();
+        for y in 0..h {
+            for x in 0..w {
+                let a = alpha_at(&mask, w, h, x, y);
+                let i = y * w + x;
+                every[i] = (every[i] as f32 * a + back[i] as f32 * (1.0 - a)) as u8;
+            }
+        }
+        let (cw, ch) = (w / 2, h / 2);
+        for y in 0..ch {
+            for x in 0..cw {
+                let a = alpha_at(&mask, w, h, x * 2 + 1, y * 2 + 1);
+                for plane in [w * h, w * h + cw * ch] {
+                    let i = plane + y * cw + x;
+                    every[i] = (every[i] as f32 * a + back[i] as f32 * (1.0 - a)) as u8;
+                }
+            }
+        }
+        assert!(fast == every, "{w}x{h}");
+    }
 }

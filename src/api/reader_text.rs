@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! What Immersive Reader reads for a message with cards, as Teams builds
 //! it (docs/spec/app-host.md "Immersive Reader"; Teams' module 299105 and
 //! its card-to-text module 498891, read 2026-11-16).
@@ -242,6 +245,7 @@ pub fn reader_html(raw: &str, kind: &str, cards: &[(String, Value)]) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;

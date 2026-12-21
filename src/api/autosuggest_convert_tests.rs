@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Search suggestions' People and Channel rows, and groups OST doesn't show.
 
 use super::*;

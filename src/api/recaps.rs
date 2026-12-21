@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Meeting Recaps app (opened from Events' View audio recaps;
 //! measured in Teams desktop 26304 on winpc 2026-11-18): Home lists your
 //! meetings that have something to recap, day by day; Audio recaps lists
@@ -485,7 +488,9 @@ fn mention_events(v: Option<&Value>) -> Vec<Value> {
             text = snippet;
         }
         let when = if s("EventDateTime").is_empty() { s("EventDateTimeUtc") } else { s("EventDateTime") };
-        json!({ "dateTimeUtc": when, "mentionedByUserId": s("SpeakerObjectId"), "mentionedByUserDisplayName": s("SpeakerName"),
+        // (The speaker as an MRI, as every view names a person: the masking
+        // recognises it; TASK-0642, Codex.)
+        json!({ "dateTimeUtc": when, "mentionedByUserId": work_mri(&s("SpeakerObjectId")), "mentionedByUserDisplayName": s("SpeakerName"),
                 "utteranceContainingTheMention": text, "mentionOffsetInUtterance": at, "nameLength": len, "language": s("Language") })
     }).collect()
 }
@@ -1263,7 +1268,16 @@ pub fn catch_up_body(entity_id: &str) -> Value {
     })
 }
 
-/// A catch-up answer's Mentions: {count, items [{speaker, speakerId, text,
+/// A person's work MRI from their object id ("" stays ""; an MRI as it is).
+fn work_mri(id: &str) -> String {
+    if id.is_empty() || id.contains(':') {
+        id.to_string()
+    } else {
+        format!("8:orgid:{id}")
+    }
+}
+
+/// A catch-up answer's Mentions: {count, items [{speaker, speaker_mri, text,
 /// offset (ms from the recording's start), at, nameStart, nameLength}]}.
 pub fn mentions_from(v: &Value) -> Value {
     let src = v
@@ -1281,7 +1295,7 @@ pub fn mentions_from(v: &Value) -> Value {
             let s = |k: &str| e.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
             let text = if s("UtteranceFromTranscript").is_empty() { s("Snippet") } else { s("UtteranceFromTranscript") };
             json!({
-                "speaker": s("SpeakerName"), "speakerId": s("SpeakerObjectId"), "text": text, "at": s("EventDateTime"),
+                "speaker": s("SpeakerName"), "speaker_mri": work_mri(&s("SpeakerObjectId")), "text": text, "at": s("EventDateTime"),
                 "nameStart": e.get("MentionOffsetInUtterance").and_then(Value::as_i64).unwrap_or(-1),
                 "nameLength": e.get("NameLength").and_then(Value::as_i64).unwrap_or(0),
             })
@@ -2025,6 +2039,7 @@ pub async fn delete_template(client: &TeamsClient, id: &str) -> Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -2511,3 +2526,11 @@ mod net_tests;
 #[cfg(test)]
 #[path = "recaps_hub_tests.rs"]
 mod hub_tests;
+
+#[cfg(test)]
+#[path = "recaps_resolve_tests.rs"]
+mod resolve_tests;
+
+#[cfg(test)]
+#[path = "recaps_keys_tests.rs"]
+mod keys_tests;

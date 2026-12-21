@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Presenting as Teams (TASK-0210; docs/spec/call-and-meeting-window.md
 //! §9–10): presenter modes and Add background, Give control and Take
 //! control, and what the Sharing control bar does (Share sound, Optimize,
@@ -441,7 +444,11 @@ impl calling::qobject::CallBackend {
             mri,
             &calling::call_peer().to_string(),
         );
+        // Named as the meeting allows (TASK-0642); the MRI stays, as the
+        // alert's answer goes to it.
+        let name = identity_mask::person_in_call(mri, &name, "").1;
         self.as_mut().screen_control_notice(
+            // identity_mask: person_in_call above
             QString::from(kind),
             QString::from(mri),
             QString::from(name.as_str()),

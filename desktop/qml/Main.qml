@@ -1,20 +1,20 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtMultimedia
 import QtQuick.Window
 import QtQuick.Dialogs
 import com.ost.desktop
 import "calendar_place.mjs" as CalPlace
+import "collab_pane.mjs" as CollabPane
 import "title_nav.mjs" as TitleNav
 import "activity_menu.mjs" as ActivityMenu
+import "activity_meeting.mjs" as ActivityMeeting
+import "lifecycle.mjs" as Lifecycle
 
 Window {
     id: window
-    // (The backends as plain properties: CI's qmllint checks members read
-    // through the typed context properties against a type description
-    // that lacks the newer ones.)
-    readonly property var be: backend
-    readonly property var cb: chatBackend
-    readonly property var sb: settingsBackend
     // --size=WxH (test harness): start at that size, e.g. to line up with a
     // reference capture of Teams.
     readonly property var startSize: {
@@ -31,18 +31,22 @@ Window {
     // (Auto-start OST's entry passes --autostart), OST stays in the tray
     // until you open it, once you're signed in.
     readonly property bool autostarted: Qt.application.arguments.indexOf("--autostart") >= 0
-    property bool startHidden: autostarted && window.sb.setting("openInBackground") === "true"
+    property bool startHidden: autostarted && settingsBackend.setting("openInBackground") === "true"
     visible: !startHidden
     // (Not signed in yet: the sign-in shows after all.)
-    Timer { interval: 15000; running: window.startHidden; onTriggered: if (!window.be.signedIn) { window.startHidden = false; window.showRaised() } }
+    Timer { interval: 15000; running: window.startHidden; onTriggered: if (!backend.signedIn) { window.startHidden = false; window.showRaised() } }
     // As Teams titles its window (and so its taskbar button): the app,
     // what's open in it, then the product: "Chat | OST group test | OST",
     // "Chat | OST Test Team | General | OST", "Calendar | OST".
     title: {
         const app = rail.apps.concat(rail.extraApps).find(a => a.key === rail.current)
-        const item = rail.current !== "chat" || !conversation.visible || !chatBackend.currentChatName ? ""
-            : conversation.isChannel && conversation.teamName ? conversation.teamName + " | " + chatBackend.currentChatName
-            : chatBackend.currentChatName
+        const chatName = chatBackend.currentChatName
+        // (Activity's open meeting: its subject, as Teams titles it,
+        // "Activity | Canceled: <subject> | …".)
+        const item = rail.current === "activity" && activityMeetingPane.visible && activityMeetingPane.hosting ? calendarView.form.event.subject || ""
+            : rail.current !== "chat" || !conversation.visible || !chatName ? ""
+            : conversation.isChannel && conversation.teamName ? conversation.teamName + " | " + chatName
+            : chatName
         // With another account on the device each window also names its
         // account, as Teams: "Chat | Personal | <email> | …" or
         // "Chat | <org> | <email> | …".
@@ -69,6 +73,9 @@ Window {
     // WebEngineProfilePrototype alone starts them (TASK-0492).
     QtObject {
         id: webAppsProfile
+        /// The app's theme, for the dialogs the web views show (OST's
+        /// WebAuthn dialog, issue #402).
+        readonly property Theme theme: window.appTheme
         // (WebProfile.qml, made by its address on first use: Qt WebEngine
         // is loaded only once a web page is first shown; TASK-0492. A child
         // of the window, so the quit closes it in order: src/webengine.cpp.)
@@ -80,19 +87,42 @@ Window {
         property var warming: []
         function warm() {
             if (impl || warming.length) return
+            prepareSso()
             warming = ["WebProfile.qml", "WebAppWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous))
+        }
+        // Single sign-on through Microsoft's identity broker (TASK-0773;
+        // web_sso.rs): made when Qt WebEngine is first wanted, never at
+        // start-up. It looks for the broker in the background, ahead of
+        // the first page; without the broker nothing more happens.
+        property var sso: null
+        property Component ssoMaker: Component { WebSso {} }
+        function ssoObject() {
+            if (!sso) sso = ssoMaker.createObject(window)
+            return sso
+        }
+        function prepareSso() { const s = ssoObject(); s.prepare(backend.userMail); return s }
+        // Once a sign-in names the account, the broker's refresher follows
+        // it: a device with several broker accounts gets this account's
+        // header, and one chosen before the sign-in goes if it was another
+        // account's (web_sso.rs start(); TASK-0773, Codex).
+        property Connections ssoAccount: Connections {
+            target: backend
+            // (Signing out takes the credential out of every profile.)
+            function onSignedInChanged() { if (!webAppsProfile.sso) return; if (backend.signedIn) webAppsProfile.sso.prepare(backend.userMail); else webAppsProfile.sso.signedOut() }
+            function onUserMailChanged() { if (backend.signedIn && webAppsProfile.sso) webAppsProfile.sso.prepare(backend.userMail) }
         }
         // The renewal's page and the profile compiled in the background
         // (Qt WebEngine's import with them), then `then` (TASK-0492).
         property var renewWarm: []
         function warmRenewal(then) {
+            prepareSso()
             if (!renewWarm.length) renewWarm = (impl ? ["RenewWeb.qml"] : ["WebProfile.qml", "RenewWeb.qml"]).map(f => Qt.createComponent(f, Component.Asynchronous))
             var settled = () => renewWarm.every(c => c.status !== Component.Loading)
             if (settled()) { then(); return }
             for (var c of renewWarm) c.statusChanged.connect(() => { if (settled()) { var t = then; then = () => {}; t() } })
         }
         function shared() {
-            if (!impl) impl = Qt.createComponent("WebProfile.qml").createObject(window, { backend: backend, appHost: appHostBackend })
+            if (!impl) impl = Qt.createComponent("WebProfile.qml").createObject(window, { backend: backend, appHost: appHostBackend, sso: ssoObject() })
             return impl.shared()
         }
     }
@@ -114,15 +144,15 @@ Window {
     QtObject { Component.onCompleted: backend.watchCtrl(window.webAppOnCtrl) }
     Theme {
         id: theme
-        readonly property string forced: (Qt.application.arguments.find(a => a.startsWith("--theme=")) || "").slice(8)
-        readonly property string mode: forced || settingsBackend.themeMode
+        forced: (Qt.application.arguments.find(a => a.startsWith("--theme=")) || "").slice(8)
+        mode: forced || settingsBackend.themeMode
         dark: mode === "dark" || mode === "highContrast" || (mode === "system" && Qt.styleHints.colorScheme === Qt.ColorScheme.Dark)
         classic: mode === "classic"
         highContrast: mode === "highContrast"
         zoom: window.zoom
     }
     // The app's theme (call windows keep their own, see callsDark).
-    readonly property QtObject appTheme: theme
+    readonly property Theme appTheme: theme
     /// The call backend (Rust registers it), for this window's new code.
     readonly property var calls: callBackend
     /// Teams' "Always use dark theme for calls and meetings" (its
@@ -269,7 +299,7 @@ Window {
     Shortcut { sequences: ["Ctrl+Shift+Return", "Ctrl+Shift+Enter"]; onActivated: if (rail.current === "chat") chatList.resetWidth() }
     // Teams' Download log files (Debug): OST's support logs, as the tray's
     // Collect Support Files.
-    Shortcut { sequence: "Ctrl+Alt+Shift+1"; onActivated: window.be.collectSupportFiles() }
+    Shortcut { sequence: "Ctrl+Alt+Shift+1"; onActivated: backend.collectSupportFiles() }
     // Teams' Toggle app bar.
     Shortcut { sequence: "Ctrl+\\"; onActivated: rail.collapsed = !rail.collapsed }
     // Teams' Move focus to toast.
@@ -356,10 +386,19 @@ Window {
     readonly property bool splitView: { const s = syncedProps.simpleCollabUserSettings || {}; return s.hasUserEnabledAdaptiveRailForDesktop === true && s.hasUserEnabledUnifiedAppForDesktop === false }
     property string collabPane: "chats"
     function openCollab(pane) { collabPane = pane; rail.current = "chat" }
+    /// A channel's id: a @thread.tacv2 one, or a legacy @thread.skype one the
+    /// teams list names (a group chat's ends the same way).
+    function isChannelId(id) { return CollabPane.isChannelConversation(String(id), !!chatList.channelById(String(id))) }
+    /// A conversation in its own window: a channel's pop-out, else a chat's.
+    function openConversationWindow(id, name) { if (isChannelId(id)) openChannelWindow(id); else openChatWindow(id, name, "", "") }
     // Opening a channel shows the Teams app, a chat Chat.
     Connections {
         target: chatBackend
-        function onCurrentChatIdChanged() { if (window.splitView && chatBackend.currentChatId) window.collabPane = chatBackend.currentChatId.endsWith("@thread.tacv2") ? "teams" : "chats" }
+        function onCurrentChatIdChanged() {
+            const id = chatBackend.currentChatId
+            if (window.splitView && id)
+                window.collabPane = CollabPane.paneForConversation(id, !!chatList.channelById(id))
+        }
     }
     property var newChatWin: null
     property string popOutChatName: ""
@@ -433,11 +472,11 @@ Window {
     Shortcut {
         sequence: "Ctrl+O"
         onActivated: {
-            const id = window.cb.currentChatId
+            const id = chatBackend.currentChatId
             if (rail.current !== "chat" || !conversation.visible || !id) return
-            if (String(id).endsWith("@thread.tacv2")) { window.openChannelWindow(id); return }
+            if (window.isChannelId(id)) { window.openChannelWindow(id); return }
             const c = chatList.chats.find(c => c.id === id) || {}
-            window.openChatWindow(id, window.cb.currentChatName, c.peerMri || "", c.presence || "")
+            window.openChatWindow(id, chatBackend.currentChatName, c.peerMri || "", c.presence || "")
         }
     }
     Shortcut { sequence: "Ctrl+Shift+N"; onActivated: { chatList.draftsOpen = false; chatList.mentionsOpen = false; window.startNewChat(true) } }
@@ -494,6 +533,8 @@ Window {
     // Teams' Reply to message: the last message quoted in the message box.
     Shortcut { sequence: "Alt+Shift+R"; onActivated: if (conversation.visible) conversation.replyToLatest() }
     Shortcut { sequence: "Alt+Shift+O"; onActivated: if (conversation.visible) conversation.attachFile() }
+    // Teams' Record video clip (Alt+Shift+E, the recorder's {hotkey}).
+    Shortcut { sequence: "Alt+Shift+E"; onActivated: if (conversation.visible) conversation.recordClipShortcut() }
     // Teams' Mark all as read (Shift+Esc) and Collapse all sections (Alt+Q)
     // are the chat list header's commands: they act while the list shows.
     // Shift+Esc asks first (enableMAARConfirmDialog) until "Don't ask
@@ -556,6 +597,9 @@ Window {
     ConfirmDialog {
         id: btPairDialog
         property string deviceName: ""
+        // (No meeting's people, and closing it answers the pairing: it stays
+        // when a meeting's masking tightens; TASK-0642.)
+        property bool keepOnMasking: true
         title: qsTr("Connection request")
         body: qsTr("%1 would like to pair with your PC.\nClick on \"Connect\" to approve.").arg(deviceName)
         confirmText: qsTr("Connect")
@@ -609,8 +653,8 @@ Window {
     }
     Shortcut { sequence: "Alt+N"; onActivated: { rail.current = "calendar"; needCalendar().newMeeting() } }
     // (a group chat's call asks first, as the header's: Conversation.groupCall)
-    Shortcut { sequence: "Alt+Shift+A"; onActivated: if (conversation.visible && !window.callBe.callState && !conversation.callsDisabled) conversation.groupCall(false) }
-    Shortcut { sequence: "Alt+Shift+V"; onActivated: if (conversation.visible && !window.callBe.callState && !conversation.callsDisabled) conversation.groupCall(true) }
+    Shortcut { sequence: "Alt+Shift+A"; onActivated: if (conversation.visible && !callBackend.callState && !conversation.callsDisabled) conversation.groupCall(false) }
+    Shortcut { sequence: "Alt+Shift+V"; onActivated: if (conversation.visible && !callBackend.callState && !conversation.callsDisabled && !conversation.videoPolicyOff) conversation.groupCall(true) }
     // Call keys work from the call window and the toast too.
     // (Without audio, Teams' Mic shortcut asks "Turn audio on?" as its button.)
     Shortcut { sequence: "Ctrl+Shift+M"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().pressMic(false) }
@@ -634,7 +678,7 @@ Window {
         const ringing = callBackend.callState === "ringing"
         if (id === "accept-audio") { if (ringing) callBackend.acceptCall(false) }
         // (with video only where the call's toast allows it)
-        else if (id === "accept-video") { if (ringing) window.callBe.acceptCall(window.callBe.callVideoOffered && (!window.ringingToast || window.ringingToast.videoAllowed !== false)) }
+        else if (id === "accept-video") { if (ringing) callBackend.acceptCall(callBackend.callVideoOffered && (!window.ringingToast || window.ringingToast.videoAllowed !== false)) }
         else if (id === "decline") { if (ringing) callBackend.declineCall() }
         else if (id === "sharing-toolbar") { if (callBackend.callSharing) needCallWindow().goToSharingToolbar() }
         // The in-app card, else one the system shows (GNOME, or without
@@ -773,25 +817,34 @@ Window {
     // and no call is on: the allocator's free pages and the pages of the
     // program's code and constants, which come back from the page cache
     // as they are used again (mem_trim.rs). Once per idle stretch
-    // (TASK-0492).
+    // (TASK-0492), then again after a burst of work done meanwhile (a
+    // message: its banner, sound and chat-list reads) once OST holds 16 MB
+    // more than it settled at after the last trim: checked every 15 s
+    // (reading the process's size), so within 15 s of the burst
+    // (TASK-0492.01).
     Timer {
         id: awayTrim
-        interval: 60000; repeat: true
+        interval: 15000; repeat: true
         running: backend.signedIn
         property bool done: false
         onTriggered: {
             const since = backend.msSinceInput()
             if (since >= 0 && since < 300000) { done = false; return }
-            if (done || since < 0 || callBackend.callState) return
+            if (since < 0 || callBackend.callState) return
+            if (done) { backend.trimWorkingSetIfGrown("away again", 16); return }
             done = true
             gc()
             backend.trimWorkingSet("away")
         }
     }
-    Timer {
-        interval: 60000; repeat: true; triggeredOnStart: true
-        running: backend.signedIn
-        onTriggered: callBackend.refreshOtherDeviceCalls()
+    // Calls on this account's other devices (TASK-0910): read at sign-in,
+    // when the window is active again, 3 s after a call of ours, and on
+    // pushes (a call starting or ending, a reconnect, lost pushes), as
+    // Teams reads them; no timer.
+    Connections {
+        target: backend
+        function onSignedInChanged() { if (backend.signedIn) callBackend.refreshOtherDeviceCalls() }
+        Component.onCompleted: if (backend.signedIn) callBackend.refreshOtherDeviceCalls()
     }
     Connections {
         target: callBackend
@@ -812,9 +865,11 @@ Window {
     Shortcut { sequence: "Ctrl+-"; context: Qt.WindowShortcut; onActivated: window.zoomOut() }
     Shortcut { sequence: "Ctrl+0"; context: Qt.WindowShortcut; onActivated: window.zoomReset() }
     // Settings > General > On close, keep the application running: closing
-    // only hides the window; opening OST again brings it back.
+    // only hides the window; opening OST again, or the tray's Open, brings
+    // it back. Signed in or out, as Teams (TASK-0839); with no tray to come
+    // back to and quit from, closing quits (lifecycle.mjs).
     onClosing: close => {
-        if (settingsBackend.setting("keepRunning") !== "false" && !window.reallyQuit) { close.accepted = false; window.hide() }
+        if (Lifecycle.closeHides(settingsBackend.setting("keepRunning"), window.reallyQuit, window.trayShown, backend.trayMissing)) { close.accepted = false; window.hide() }
     }
     // (A launch with arguments quits on close; the login autostart's own
     // --autostart doesn't count.)
@@ -860,10 +915,13 @@ Window {
     function trayStatusLabel() { return titleBar.selfLabel }
     // The tray (desktop/src/tray.rs): kept current from here; it calls
     // back for Show and Quit.
-    readonly property bool trayShown: window.be.signedIn && (Qt.application.arguments.length <= 1 || Qt.application.arguments.indexOf("--tray") >= 0 || (autostarted && Qt.application.arguments.length === 2))
+    // Signed out too, as Teams' (TASK-0839): then its plain logo with Open,
+    // Help › and Quit, so OST is never left running with no way to quit.
+    readonly property bool trayShown: Lifecycle.trayShown(Qt.application.arguments, autostarted)
+    readonly property string trayShownKind: Lifecycle.trayKind(backend.signedIn, trayKind)
     function refreshTray() {
         if (trayShown)
-            backend.updateTray(trayKind, trayStatusLabel(), backend.userName + (backend.orgName ? " | " + backend.orgName : ""))
+            backend.updateTray(trayShownKind, trayShownKind === "signedout" ? "" : trayStatusLabel(), trayShownKind === "signedout" ? "" : backend.userName + (backend.orgName ? " | " + backend.orgName : ""))
     }
     // Teams' taskbar badge (Windows' overlay on its taskbar button): the
     // app bar's badges added up (Activity, Chat), else your presence.
@@ -875,6 +933,8 @@ Window {
     onTaskbarCountChanged: refreshTaskbarBadge()
     Component.onCompleted: {
         refreshTaskbarBadge(); backend.installLinkHandler(); Qt.callLater(applyZoom)
+        // (The tray from the start, signed in or not: TASK-0839.)
+        Qt.callLater(refreshTray)
         if (globalKeysWanted) callBackend.startGlobalShortcuts()
         // (Your read receipts setting loads with the signed-in start:
         // Backend's overview, TASK-0685.)
@@ -913,7 +973,8 @@ Window {
         }
     }
     onTrayShownChanged: refreshTray()
-    onTrayKindChanged: { refreshTray(); refreshTaskbarBadge() }
+    onTrayKindChanged: refreshTaskbarBadge()
+    onTrayShownKindChanged: refreshTray()
     onMyPresenceChanged: { refreshTray(); if (backend.signedIn && myPresence) backend.noteAccountPresence(myPresence) }
     // ("In a call" over Busy changes the words, not the badge.)
     readonly property string traySelfLabel: titleBar.selfLabel
@@ -941,7 +1002,7 @@ Window {
     property bool navApplying: false
     function navCurrent() {
         const e = { view: rail.current, chatId: "", chatName: "", page: "" }
-        if (e.view === "chat") { e.chatId = window.cb.currentChatId; e.chatName = window.cb.currentChatName; e.tab = conversation.tab || "" }
+        if (e.view === "chat") { e.chatId = chatBackend.currentChatId; e.chatName = chatBackend.currentChatName; e.tab = conversation.tab || "" }
         if (e.view === "settings" && settingsView) e.page = settingsView.page
         return e
     }
@@ -1001,7 +1062,7 @@ Window {
     function navPlace(e) {
         if (e.view === "chat" && e.chatId) {
             if (e.chatId.endsWith("@thread.tacv2")) {
-                const teams = window.cb.teamsJson ? JSON.parse(window.cb.teamsJson) : []
+                const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
                 const team = teams.find(t => (t.channels || []).some(c => c.id === e.chatId))
                 const ch = team ? team.channels.find(c => c.id === e.chatId) : null
                 const name = ch ? ch.name : e.chatName
@@ -1125,10 +1186,10 @@ Window {
     Edge { edges: Qt.TopEdge | Qt.RightEdge; x: parent.width - 6; y: 0; width: 6; height: 6; cursorShape: Qt.SizeBDiagCursor }
     Edge { edges: Qt.BottomEdge | Qt.LeftEdge; x: 0; y: parent.height - 6; width: 6; height: 6; cursorShape: Qt.SizeBDiagCursor }
     Edge { edges: Qt.BottomEdge | Qt.RightEdge; x: parent.width - 6; y: parent.height - 6; width: 6; height: 6; cursorShape: Qt.SizeFDiagCursor }
-    FontLoader { source: "../assets/fonts/selawk.ttf" }
-    FontLoader { source: "../assets/fonts/selawksb.ttf" }
-    FontLoader { source: "../assets/fonts/selawkb.ttf" }
-    FontLoader { source: "../assets/fonts/selawksl.ttf" }
+    FontLoader { source: "../assets/fonts/OSTSans-Regular.ttf" }
+    FontLoader { source: "../assets/fonts/OSTSans-Semibold.ttf" }
+    FontLoader { source: "../assets/fonts/OSTSans-Bold.ttf" }
+    FontLoader { source: "../assets/fonts/OSTSans-Semilight.ttf" }
     FontLoader { source: "../assets/fonts/CascadiaMono-Regular.ttf" }
 
     // The chat list, parsed once per change and shared by every view (each
@@ -1410,6 +1471,7 @@ Window {
     }
     NotificationBanners {
         id: banners
+        host: window
         onOpenChat: (chatId, chatName) => window.openNotifiedChat(chatId, chatName)
         onOpenView: view => {
             if (view !== "reminders" && view.indexOf("activity:") !== 0) return
@@ -1437,7 +1499,7 @@ Window {
         // A call waiting over the call you're in beeps instead (Teams'
         // getRingtoneAssetUrl: ECS enableCallWaitingRingtone, on by default,
         // and any call active: beep.mp3, its 5 s looped; TASK-0606).
-        if (window.waitingCall && window.be.ecsSetting("calling", "enableCallWaitingRingtone") !== "false") return "Beep"
+        if (window.waitingCall && backend.ecsSetting("calling", "enableCallWaitingRingtone") !== "false") return "Beep"
         let s = {}
         try { s = JSON.parse(settingsBackend.settingsJson || "{}") } catch (e) {}
         const list = (((s.mt || {}).voice || {}).ringtoneSettings || {}).assignments
@@ -1498,10 +1560,10 @@ Window {
         let name = c.headerName || ""
         if (!name && c.headerMri) {
             let names = {}
-            try { names = JSON.parse(window.be.peopleNamesJson || "{}") } catch (e) {}
+            try { names = JSON.parse(backend.peopleNamesJson || "{}") } catch (e) {}
             const key = Object.keys(names).find(k => k.toLowerCase() === c.headerMri.toLowerCase())
             name = key ? names[key] : ""
-            if (!name) window.be.resolveNames(JSON.stringify([c.headerMri]))
+            if (!name) backend.resolveNames(JSON.stringify([c.headerMri]))
         }
         base.header = c.headerTitle && name ? { title: c.headerTitle, name: name, mri: c.headerMri || "" } : null
         base.subtitle = c.subtitle || ""
@@ -1510,17 +1572,17 @@ Window {
         base.videoAllowed = c.videoAllowed !== false
         return base
     }
-    readonly property var ringingToast: window.callBe.callToastJson ? JSON.parse(window.callBe.callToastJson) : null
+    readonly property var ringingToast: callBackend.callToastJson ? JSON.parse(callBackend.callToastJson) : null
     function showRingingCall() {
         // (A Teams Rooms device rings on its home screen instead.)
-        if (ringing && !window.be.roomMode) banners.add(callToast({ id: "call", kind: "call", title: window.callBe.callPeer, senderMri: window.callBe.callPeerId, video: window.callBe.callVideoOffered, silent: true }, ringingToast))
+        if (ringing && !backend.roomMode) banners.add(callToast({ id: "call", kind: "call", title: callBackend.callPeer, senderMri: callBackend.callPeerId, video: callBackend.callVideoOffered, silent: true }, ringingToast))
     }
     onRingingChanged: {
         if (ringing) { showRingingCall(); return }
         // A queue's call someone else took: its toast says who for 4 s
         // (TASK-0628), with no buttons.
-        if (ringingToast && ringingToast.answered && !window.be.roomMode) {
-            const t = callToast({ id: "call", kind: "call", title: window.callBe.callPeer, senderMri: window.callBe.callPeerId, silent: true }, ringingToast)
+        if (ringingToast && ringingToast.answered && !backend.roomMode) {
+            const t = callToast({ id: "call", kind: "call", title: callBackend.callPeer, senderMri: callBackend.callPeerId, silent: true }, ringingToast)
             t.answered = ringingToast.answered
             banners.add(t)
             answeredToast.restart()
@@ -1569,6 +1631,9 @@ Window {
             // Our other device took the meeting over: Teams' handoff
             // screen in the meeting window, which then closes.
             if (r === "transferred") { needCallWindow().retryReason = ""; needCallWindow().handoff = true; return }
+            // Answered on another device: Teams' "Call was answered by"
+            // end screen in the call's window (TASK-0628).
+            if (r === "acceptedElsewhere") { window.needCallWindow().answeredBy = callBackend.callAnsweredBy || ""; window.needCallWindow().retryReason = r; return }
             // The meeting wants its checks answered (again): Teams' pre-join
             // comes back with the CAPTCHA or the consent (TASK-0625).
             if (r === "captchaRequired" || r === "consentRequired") {
@@ -1582,7 +1647,10 @@ Window {
                 if (window.preJoin) { window.preJoin.retryChecks(r); return }
             }
             if (preJoin && (preJoin.lobby || (preJoin.visible && r !== "removed"))) preJoin.retryReason = r
-            else needCallWindow().retryReason = r
+            // (Only in a window the call made: a call that only rang here
+            // has none to show its end in, and making one kept its 11,800
+            // objects for nothing; TASK-0492.)
+            else if (window.callWindow) window.callWindow.retryReason = r
         }
     }
     // In the lobby, the meeting's own times fill the pre-join date line.
@@ -1756,8 +1824,11 @@ Window {
                     window.calls.setSpeakerVolume(window.speakerVolumeBeforeJoin)
                     window.speakerVolumeBeforeJoin = -1
                 }
-                needCallWindow().roomDeviceJoined = false
-                needCallWindow().roomNoticeCounted = false
+                // (A window the call made: a call that only rang has none.)
+                if (window.callWindow) {
+                    window.callWindow.roomDeviceJoined = false
+                    window.callWindow.roomNoticeCounted = false
+                }
             }
             if (callBackend.callState === "connected" && window.noAudioOnJoin) {
                 window.noAudioOnJoin = false
@@ -1807,34 +1878,42 @@ Window {
         }
     }
     // Transfer the call (TASK-0622), wired from here: the dialog's state,
-    // who's who, Teams' callTransferSuggestions (OST offers the people you
-    // called with lately) and safe transfer (ECS enableSafeTransfer and
-    // safeTransferPolicy, or ignoreSafeTransferPolicy).
-    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "transferState"; value: window.callBe.callTransfer }
-    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "myOid"; value: window.be.userMri }
-    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "peerOid"; value: window.callBe.callPeerId }
-    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "transferSuggestions"; value: window.recentCallPeople() }
+    // who's who, its picker's people (Teams' zero-query people, and its
+    // Suggested list, asked for as the dialog opens) and safe transfer (ECS
+    // enableSafeTransfer and safeTransferPolicy, or ignoreSafeTransferPolicy).
+    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "transferState"; value: callBackend.callTransfer }
+    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "myOid"; value: backend.userMri }
+    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "peerOid"; value: callBackend.callPeerId }
+    readonly property var transferPeople: callBackend.transferPeopleJson ? JSON.parse(callBackend.transferPeopleJson) : ({ people: [], suggested: [] })
+    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "transferSuggestions"; value: window.transferPeople.people || [] }
+    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "transferSuggested"; value: window.transferPeople.suggested || [] }
     Binding {
         target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "safeTransferAllowed"
-        value: window.be.ecsSetting("calling", "enableSafeTransfer") === "true"
-            && (window.be.ecsSetting("calling", "safeTransferPolicy") === "true" || window.be.ecsSetting("calling", "ignoreSafeTransferPolicy") === "true")
+        value: backend.ecsSetting("calling", "enableSafeTransfer") === "true"
+            && (backend.ecsSetting("calling", "safeTransferPolicy") === "true" || backend.ecsSetting("calling", "ignoreSafeTransferPolicy") === "true")
     }
     Connections {
         target: callWindowHolder.item
         ignoreUnknownSignals: true
-        function onTransfer(oid, name, to, topic, ringBack) { window.callBe.transferCall(oid, to, topic, ringBack) }
+        function onTransfer(oid, name, to, topic, ringBack) { callBackend.transferCall(oid, to, topic, ringBack) }
+        function onTransferPickerOpened() { callBackend.loadTransferPeople() }
     }
     // A dropped call's Rejoin (a group chat's call, by its thread) and Call
     // back (TASK-0628), from the call window once it's made.
     Connections {
         target: callWindowHolder.item
         ignoreUnknownSignals: true
-        function onRejoinCall(thread, title) { window.callBe.rejoinCall(thread, title) }
+        function onRejoinCall(thread, title) { callBackend.rejoinCall(thread, title) }
         function onCallBack(mri, name) { window.callBackDropped(mri, name) }
     }
     LazyView {
         id: callWindowHolder
-        shown: ["calling", "connecting", "connected", "ended", "parked"].indexOf(window.calls.callState) >= 0 && !window.prejoinConnecting
+        // (A call's end only shows a window its call made: a call that only
+        // rang here, answered elsewhere or gone, makes none. Teams shows its
+        // toast and nothing else; TASK-0492: such a ring made the whole
+        // window, 11,800 objects, and kept it.)
+        shown: (["calling", "connecting", "connected", "parked"].indexOf(window.calls.callState) >= 0
+                || (window.calls.callState === "ended" && callWindowHolder.item !== null)) && !window.prejoinConnecting
         deferShow: true
         sourceComponent: Component {
             CallWindow {
@@ -2371,6 +2450,14 @@ Window {
     // The Meeting Recaps app on Audio recaps (the audio recap mini player's
     // View generated audio recaps).
     function openAudioRecaps() { rail.openApp("recaps"); recapsView.openTab("audio"); window.raise(); window.requestActivate() }
+    // The compose box's /workflows in a chat (the chat list's Set workflows).
+    function chatWorkflowsFor(id, name) { workflowsDialog.startChat(id, name) }
+    // The compose box's /goto: the title bar's go-to list and its pick.
+    function gotoRowsFor(q) { return titleBar.gotoRowsFor(q) }
+    function gotoPick(item) {
+        if (item.kind === "person") { if (item.chat) titleBar.openChat(item.chat, item.plain_name || item.name); else titleBar.openPerson(item.oid, item.plain_name || item.name) }
+        else if (item.kind === "chat" || item.kind === "channel" || item.kind === "team") titleBar.openChat(item.thread, item.title || "")
+    }
     function showToast(d) {
         toast.toastData = d
         toastTimer.interval = d.duration || (d.intent === "error" ? 2000 : 5000)
@@ -2417,10 +2504,7 @@ Window {
             if (thread) window.openChatWindow(thread, c ? c.name : name, mri, c ? c.presence || "" : "")
             else { rail.current = "chat"; window.composing = false; chatBackend.openChatWith(String(mri).split(":").pop(), name) }
         }
-        onPopOutChat: (id, name) => {
-            if (String(id).endsWith("@thread.tacv2")) window.openChannelWindow(id)
-            else window.openChatWindow(id, name, "", "")
-        }
+        onPopOutChat: (id, name) => window.openConversationWindow(id, name)
         onShowContactCard: mri => needProfileCard().show(mri)
         onJoinMeeting: (url, subject) => {
             const ev = (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).find(e => e.join_url === url)
@@ -2642,7 +2726,7 @@ Window {
     }
     readonly property var profileCard: profileCardHolder.item
     function needProfileCard() { return profileCardHolder.get() }
-    Connections { target: backend; function onProfileRequested(mri) { needProfileCard().show(mri) } }
+    Connections { target: backend; function onProfileRequested(mri, name, presence) { needProfileCard().request(mri, name, presence) } }
     // The compact card hovering a picture or name opens.
     HoverCard {
         id: hoverCard
@@ -2659,6 +2743,17 @@ Window {
     property string pendingQuickMessage: ""
     Connections {
         target: chatBackend
+        // A meeting's masking changed: the hover card lets go of the name
+        // and photo it showed (TASK-0642, Codex).
+        // (And a picture opened from a message names its sender as copied
+        // then: named again from the message as it shows now; TASK-0642.)
+        function onMaskingGenerationChanged() {
+            hoverCard.invalidate()
+            if (imageLightbox.visible) {
+                const m = JSON.parse(chatBackend.messagesJson || "[]").find(x => x.id === imageLightbox.messageId)
+                imageLightbox.sender = m ? (m.sender || "") : ""
+            }
+        }
         function onCurrentChatIdChanged() {
             if (!chatBackend.currentChatId) return
             if (window.pendingCall) { const v = window.pendingCall === "video"; window.pendingCall = ""; Qt.callLater(() => v ? callBackend.startVideoCall() : callBackend.startCall()) }
@@ -2760,7 +2855,7 @@ Window {
     property var wlBanner: null
     /// The people of your latest 1:1 calls, newest first ({id, name, sub}).
     function recentCallPeople() {
-        const calls = window.callBe.callsJson ? JSON.parse(window.callBe.callsJson) : []
+        const calls = callBackend.callsJson ? JSON.parse(callBackend.callsJson) : []
         const seen = {}, out = []
         for (const c of calls) {
             const m = c.peer_mri || ""
@@ -2857,7 +2952,7 @@ Window {
         // The newest banner shows (Teams' shell keeps one at a time); a
         // meeting that started shows first.
         // Your call on another device first (OtherDeviceBanner).
-        readonly property string kind: otherDeviceBar.shown ? "device" : window.be.networkOffline ? "offline" : window.liveMeetings.length ? "live" : window.wlBanner ? "wl" : window.dndBanner && (!window.noteBanner || window.bannerOrder === "dnd") ? "dnd" : window.noteBanner ? "note" : window.threadsBanner ? "threads" : ""
+        readonly property string kind: otherDeviceBar.shown ? "device" : backend.networkOffline ? "offline" : window.liveMeetings.length ? "live" : window.wlBanner ? "wl" : window.dndBanner && (!window.noteBanner || window.bannerOrder === "dnd") ? "dnd" : window.noteBanner ? "note" : window.threadsBanner ? "threads" : ""
         readonly property bool shown: kind !== "" && backend.hasCredentials
         // A work location banner's text wraps (Teams' banner keeps
         // white-space normal over a 36 px minimum).
@@ -2889,7 +2984,7 @@ Window {
             onLinkActivated: url => {
                 if (url === "wl:link") window.wlBannerLink()
                 else if (url.indexOf("ost:help/") === 0) { rail.current = "help"; const id = url.slice(9); Qt.callLater(() => { var h = helpApp.item as HelpView; if (h) h.openArticle(id) }) }
-                else window.be.openExternal(url)
+                else backend.openExternal(url)
             }
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
@@ -3007,7 +3102,7 @@ Window {
         shown: started && !backend.hasCredentials
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && shown
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
         z: 5
         sourceComponent: Component {
             SignIn {
@@ -3031,7 +3126,7 @@ Window {
 
     AppRail {
         id: rail
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: parent.left }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: parent.left }
         // Teams for personal use's own bar (Chat, Copilot, Communities,
         // Activity …) and its Upgrade button over the other-accounts hub.
         personal: backend.personalAccount
@@ -3140,7 +3235,7 @@ Window {
         visible: rail.current === "tfl-copilot"
         onVisibleChanged: if (visible) opened = true
         active: opened
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: CopilotUpsellView {
             onExplorePlans: backend.openExternal(window.plansUrl)
             onViewBenefits: backend.openExternal("https://www.microsoft.com/en-us/microsoft-365/buy/compare-all-microsoft-365-products")
@@ -3154,7 +3249,7 @@ Window {
         visible: rail.current === "tfl-communities"
         onVisibleChanged: if (visible) opened = true
         active: opened
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: CommunitiesView {
             onLearnMore: backend.openExternal("https://go.microsoft.com/fwlink/?LinkId=2375512")
             onStartGroupChat: { rail.current = "chat"; window.startNewChat(false) }
@@ -3189,7 +3284,7 @@ Window {
         property string last: ""
         interval: 3000; running: backend.signedIn
         onTriggered: {
-            const acts = (chatBackend.activityJson ? JSON.parse(chatBackend.activityJson) : []).filter(a => a.unread).map(a => ({
+            const acts = theme.activityItems(chatBackend).filter(a => a.unread).map(a => ({
                 kind: "activity", activity: a.kind, id: a.id, time: a.time, title: a.title, unread: true,
                 subtitle: theme.activityPlace(a.context) + (a.channel ? " > " + a.channel : ""),
                 thread: a.thread_id || "", actorName: a.actor_name || "", actorOid: (a.actor_mri || "").startsWith("8:orgid:") ? a.actor_mri.slice(8) : "",
@@ -3240,7 +3335,7 @@ Window {
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (window.composing && rail.current === "chat")
         z: 3
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         sourceComponent: Component {
             NewChat {
                 id: newChatSelf
@@ -3354,13 +3449,10 @@ Window {
     /// Activity's open item is a missed call or voicemail: Calls beside it.
     readonly property bool activityCalls: rail.current === "activity" && activityView.selectedId.length > 0
         && (activityView.selectedKind === "missedCall" || activityView.selectedKind === "voicemail")
-    // The call backend, untyped (qmllint 6.10 can't see its members until
-    // TASK-0664 describes the backends' types; goes away with it).
-    readonly property var callBe: callBackend
     /// A dropped call's Call back (TASK-0628): a new call to them (a phone
     /// number is dialled, as the Calls app does).
     function callBackDropped(mri, name) {
-        if (String(mri).startsWith("4:")) window.callBe.callPhoneNumber(String(mri).slice(2))
+        if (String(mri).startsWith("4:")) callBackend.callPhoneNumber(String(mri).slice(2))
         else needProfileCard().startCall(mri, name, false)
     }
     // The Calls app's speed dial is your contacts' speed dial tag
@@ -3378,16 +3470,22 @@ Window {
         ignoreUnknownSignals: true
         function onAddSpeedDial(p) { window.addSpeedDial(p) }
         function onRemoveSpeedDial(c) { window.removeSpeedDial(c) }
+        // A call's recording card in Details: the chat's recap window and
+        // Share menu.
+        function onOpenCallRecap(ref, tab) { window.openCallRecap(ref, tab) }
+        function onShareCallRecap(ref, anchor) { window.shareCallRecap(ref, anchor) }
+        // A Source the call's Copilot (Details) opened.
+        function onCopilotLink(url) { window.openCopilotLink(url) }
     }
     // The Calls app, made when first opened (TASK-0492).
     LazyView {
         id: callsHolder
         // (its contacts, for speed dial, once it's made)
-        onLoaded: if (!window.be.personalAccount && !window.cb.contactsJson) window.cb.contactsLoad()
+        onLoaded: if (!backend.personalAccount && !chatBackend.contactsJson) chatBackend.contactsLoad()
         shown: rail.current === "calls" || window.activityCalls
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (rail.current === "calls" || window.activityCalls)
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: window.activityCalls ? activityView.right : rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: window.activityCalls ? activityView.right : rail.right; right: parent.right }
         sourceComponent: Component {
             CallsView {
                 id: callsViewSelf
@@ -3441,6 +3539,10 @@ Window {
         }
     }
     readonly property var callsView: callsHolder.item
+    // A call's recording card in the Calls app's Details (TASK-0630): the
+    // recap window and Share menu a chat's recap card opens.
+    function openCallRecap(ref, tab) { conversation.openRecapRef(ref, tab) }
+    function shareCallRecap(ref, anchor) { conversation.openRecapShareRef(ref, anchor) }
     // Add to speed dial for someone not yet a contact: their Add contact
     // form first, then the tag once the contact is there (Teams' editor in
     // speed dial mode).
@@ -3520,7 +3622,7 @@ Window {
         property string kind: "ring"
         visible: false
         z: 50
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: w => w.accepted = true }
         Column {
@@ -3573,7 +3675,7 @@ Window {
         shown: rail.current === "meet"
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (rail.current === "meet")
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: Component {
             MeetView {
                 id: meetViewSelf
@@ -3626,7 +3728,7 @@ Window {
         shown: rail.current === "calendar"
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (shown)
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: Component {
             CalendarView {
                 id: calendarSelf
@@ -3636,6 +3738,8 @@ Window {
                 // (ChannelMeetingSchedulingForm: its channel's apps and its team's,
                 // the meeting apps first); the tab goes on the meeting's post.
                 onAddMeetingTab: (home, teamId) => window.openMeetingTabPicker(home, calendarSelf)
+                onOpenImageViewer: (l, i, m) => conversation.openImageViewer(l, i, m)
+                onOpenChatMessage: (thread, id, subject) => window.calendarChatMessage(thread, id, subject)
                 onUpdateMeetingTab: (t, home, team) => { tabConfig.meetingCalendar = calendarSelf; tabConfig.meetingTeamThread = team; tabConfig.startUpdate(t, home, "", false) }
                 events: calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []
                 teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
@@ -3709,6 +3813,17 @@ Window {
     /// The calendar's Chat (and, with `recap`, the card's Recap: the chat
     /// on its Recap tab once it's open).
     property bool pendingRecapTab: false
+    /// A meeting chat at a message, from the calendar (an invitation's
+    /// Shared item: Go to chat). (Older pages load until it's there.)
+    function calendarChatMessage(thread, id, subject) {
+        rail.current = "chat"; window.composing = false
+        const c = chatList.chats.find(c => c.id === thread)
+        chatBackend.selectChat(thread, c ? c.name : subject)
+        // (The chat may already be open on another tab: the messages come
+        // back first, as Conversation's own Shared does.)
+        conversation.tab = ""
+        if (id) conversation.showFound(id, [], "")
+    }
     function calendarMeetingChat(url, subject, evs, recap) {
         const m = /meetup-join\/([^/?]+)/.exec(url)
         const ev = m ? null : (evs || []).find(e => e.join_url === url && e.chat_id)
@@ -3733,7 +3848,7 @@ Window {
     // Apps not built yet: an honest placeholder instead of the chat.
     Rectangle {
         visible: ["chat", "calls", "calendar", "meet", "activity", "settings", "onedrive", "planner", "people", "onenote", "add", "whiteboard", "clipchamp", "shifts", "avatars", "office", "help", "communities", "search", "events", "tfl-copilot", "tfl-communities"].indexOf(rail.current) < 0
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         color: theme.surface
         Text {
             anchors.centerIn: parent
@@ -3805,7 +3920,7 @@ Window {
         w.copilotOn = Qt.binding(() => window.copilotInstalled)
         // Teams' Chat window opens on the chat you were in (OST: the main
         // window's chat, when it is one the window lists).
-        const cur = chatBackend.currentChatId || "", isCh = cur.endsWith("@thread.tacv2")
+        const cur = chatBackend.currentChatId || "", isCh = window.isChannelId(cur)
         if (cur && (key === "teams" ? isCh : key === "chat" && (!window.splitView || !isCh))) w.showChat(cur, chatBackend.currentChatName)
         const all = Object.assign({}, window.appWindows); all[key] = w; window.appWindows = all
         w.openInMain.connect((kind, d) => {
@@ -3835,6 +3950,8 @@ Window {
             if (kind === "callsHistory") { rail.current = "calls"; needCalls().showFilter(d.filter); return }
             if (kind === "addSpeedDial") { window.addSpeedDial(d.person); return }
             if (kind === "removeSpeedDial") { window.removeSpeedDial(d.contact); return }
+            if (kind === "callRecap") { window.openCallRecap(d.ref, d.tab); return }
+            if (kind === "copilotLink") { window.openCopilotLink(d.url); return }
             if (kind === "joinEvent") { needPreJoin().openFor(d.url, d.title, d.start, d.end); return }
             if (kind === "chatWindow") { window.openChatWindow(d.id, d.name, d.photo, d.presence); return }
             if (kind === "tabPicker") { tabPicker.showTabs(d.id, d.kind, d.team); return }
@@ -3983,7 +4100,7 @@ Window {
             onVisibleChanged: window.webAppVisibility(this)
             onLoaded: if (item.cacheDropped) item.cacheDropped.connect(() => window.webAppDropped(this))
             active: opened
-            anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+            anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
             sourceComponent: modelData.appId ? personalAppComp : webAppComp
             Component { id: webAppComp; WebApp { appName: modelData.name; appIcon: modelData.icon; appColor: modelData.color; home: modelData.url } }
             Component {
@@ -4034,7 +4151,7 @@ Window {
         id: officeView
         visible: rail.current === "office"
         active: false
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: officeComp
         Component {
             id: officeComp
@@ -4080,7 +4197,7 @@ Window {
         shown: rail.current === "search"
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (rail.current === "search")
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: Component {
             SearchView {
                 id: searchViewSelf
@@ -4101,10 +4218,7 @@ Window {
                     if (messageId) conversation.showFound(messageId, terms, postId && postId !== messageId ? postId : "")
                 }
                 onOpenPerson: (mri, name) => { rail.current = "chat"; window.composing = false; chatBackend.openChatWith(String(mri).split(":").pop(), name) }
-                onOpenChatWindow: (id, name) => {
-                    if (String(id).endsWith("@thread.tacv2")) window.openChannelWindow(id)
-                    else window.openChatWindow(id, name, "", "")
-                }
+                onOpenChatWindow: (id, name) => window.openConversationWindow(id, name)
                 onOpenMeeting: e => {
                     // Chat: the meeting's chat (its thread is in the join link);
                     // Edit: the calendar.
@@ -4124,7 +4238,7 @@ Window {
         visible: rail.current === "help"
         onVisibleChanged: if (visible) opened = true
         active: opened
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: HelpView {}
     }
     LazyView {
@@ -4132,7 +4246,7 @@ Window {
         shown: rail.current === "add"
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (rail.current === "add")
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: Component {
             StoreView {
                 id: storeSelf
@@ -4155,7 +4269,7 @@ Window {
         shown: rail.current === "people" && !backend.personalAccount
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && shown
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         Component.onCompleted: chatBackend.contactsLoad()
         sourceComponent: Component {
             PeopleView {
@@ -4171,18 +4285,16 @@ Window {
     }
     readonly property var peopleApp: peopleHolder.item
     function needPeopleApp() { return peopleHolder.get() }
-    /// Your contacts (the People app's list), read once per change of the
-    /// backend's list.
-    property string contactsRead: ""
-    property var contactsList: []
-    function contacts() {
+    /// Your contacts (the People app's list), parsed once per change of the
+    /// backend's list. A binding, not a cache that contacts() fills: the
+    /// Calls app's speed dial Binding reads contacts(), and a function that
+    /// writes properties its caller's binding depends on is a binding loop
+    /// (each new [] re-ran it).
+    readonly property var contactsList: {
         const j = chatBackend.contactsJson
-        if (j !== contactsRead) {
-            contactsRead = j
-            try { contactsList = (j ? JSON.parse(j).contacts : null) || [] } catch (e) { contactsList = [] }
-        }
-        return contactsList
+        try { return (j ? JSON.parse(j).contacts : null) || [] } catch (e) { return [] }
     }
+    function contacts() { return contactsList }
     // A personal account's People app (Teams for personal use's).
     Loader {
         id: personalPeople
@@ -4190,7 +4302,7 @@ Window {
         visible: rail.current === "people" && backend.personalAccount
         onVisibleChanged: if (visible) opened = true
         active: opened && backend.personalAccount
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: PersonalPeopleView {
             data_: chatBackend.contactsJson ? JSON.parse(chatBackend.contactsJson) : ({})
             busy: chatBackend.contactsBusy
@@ -4216,7 +4328,7 @@ Window {
         visible: rail.current === "events"
         onVisibleChanged: if (visible) opened = true
         active: opened
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         /// Calendar ▸ New ▸ Webinar / Town hall: open Events on its form.
         property string pendingTemplate: ""
         onLoaded: {
@@ -4261,7 +4373,7 @@ Window {
         visible: rail.current === "recaps"
         onVisibleChanged: if (visible) opened = true
         active: opened
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: MeetingRecapsView {
             tab: recapsView.startTab
             onToast: d => window.showToast(d)
@@ -4276,7 +4388,7 @@ Window {
     FileViewer {
         id: fileViewer
         z: 50
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         onMenuRequested: (f, anchor) => conversation.openFileCardMenu(f, anchor, 4)
     }
     Connections { target: rail; function onCurrentChanged() { fileViewer.close() } }
@@ -4289,7 +4401,7 @@ Window {
         shown: rail.current === "onedrive"
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (rail.current === "onedrive")
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: Component {
             OneDriveView {
                 id: oneDriveSelf
@@ -4456,7 +4568,7 @@ Window {
         shown: chatList.yourTeamsOpen && !window.manageTeamId && !window.manage && rail.current === "chat" && !chatList.draftsOpen && !chatList.mentionsOpen && !window.teamPage
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (chatList.yourTeamsOpen && !window.manageTeamId && !window.manage && rail.current === "chat" && !chatList.draftsOpen && !chatList.mentionsOpen && !window.teamPage)
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         sourceComponent: Component {
             YourTeams {
                 id: yourTeamsSelf
@@ -4534,7 +4646,7 @@ Window {
         shown: window.teamPage === "create" && rail.current === "chat"
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (window.teamPage === "create" && rail.current === "chat")
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: Component {
             CreateTeamPage {
                 id: createTeamPageSelf
@@ -4551,7 +4663,7 @@ Window {
         shown: window.teamPage === "join" && rail.current === "chat"
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (window.teamPage === "join" && rail.current === "chat")
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: Component {
             JoinTeamPage {
                 id: joinTeamPageSelf
@@ -4568,7 +4680,7 @@ Window {
         shown: !!window.manageTeamId
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (!!window.manageTeamId && rail.current === "chat" && !chatList.draftsOpen && !chatList.mentionsOpen)
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         sourceComponent: Component {
             ManageTeam {
                 id: manageTeamSelf
@@ -4598,7 +4710,7 @@ Window {
         shown: !!window.manage
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (!!window.manage && rail.current === "chat" && !chatList.draftsOpen && !chatList.mentionsOpen)
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         sourceComponent: Component {
             ManageChannel {
                 id: manageChannelSelf
@@ -4647,7 +4759,7 @@ Window {
         // An expanded tab takes the list's place (Teams' Expand tab), as
         // does a channel meeting's Attendance view.
         visible: rail.current === "chat" && !conversation.tabExpanded && !conversation.channelAttendance && !window.teamPage && !window.requestsInPlace
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right }
         chats: chatStore.list
         teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
         // The new chat form selects nothing but its own row.
@@ -4713,7 +4825,7 @@ Window {
         onVisibleChanged: window.webAppVisibility(this)
         onLoaded: item.cacheDropped.connect(() => window.webAppDropped(communityPage))
         active: opened && url.length > 0
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         // (Another community: the same host, pointed at its page as `home`
         // changes.)
         sourceComponent: WebApp {
@@ -4751,7 +4863,7 @@ Window {
         onVisibleChanged: window.webAppVisibility(this)
         onLoaded: item.cacheDropped.connect(() => window.webAppDropped(copilotView))
         active: opened
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         sourceComponent: WebApp {
             appName: "Copilot"; appId: "b5abf2ae-c16b-4310-8f8a-d3bcdb52f162"
             teamsHost: true; personalApp: true; ssr: true
@@ -4767,8 +4879,8 @@ Window {
     MentionsView {
         id: mentionsView
         visible: rail.current === "chat" && chatList.mentionsOpen
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
-        items: chatBackend.activityJson ? JSON.parse(chatBackend.activityJson) : []
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
+        items: theme.activityItems(chatBackend)
         chats: chatList.chats
         teams: quickView.teams
         myName: backend.userName
@@ -4789,7 +4901,7 @@ Window {
         target: chatBackend
         function onCurrentChatIdChanged() {
             if (!chatList.requestsOpen) return
-            const id = window.cb.currentChatId
+            const id = chatBackend.currentChatId
             if (chatList.requests.some(r => r.id === id)) requestsView.selectedId = id
             else chatList.requestsOpen = false
         }
@@ -4805,7 +4917,7 @@ Window {
         visible: rail.current === "chat" && chatList.requestsOpen
         inPlace: window.requestsInPlace
         listWidth: chatList.width
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: inPlace ? rail.right : chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: inPlace ? rail.right : chatList.right; right: parent.right }
         requests: chatList.requests
         onOpenRequest: (id, name) => { requestsView.selectedId = id; chatBackend.selectChat(id, name) }
         onBack: chatList.requestsOpen = false
@@ -4821,7 +4933,7 @@ Window {
         // (With the thread view's Copilot open the list takes the chat
         // list's place.)
         compact: !!followedPost && followedPost.visible && followedPost.copilotOpen
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: compact ? rail.right : chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: compact ? rail.right : chatList.right; right: parent.right }
         /// The followed post shown beside the list (Teams' single-thread
         /// view), or null.
         property var threadPick: null
@@ -4867,7 +4979,7 @@ Window {
         shown: quickView.visible && !!quickView.threadPick
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && shown
-        anchors { top: appBanner.bottom; bottom: statusBar.top }
+        anchors { top: statusBar.bottom; bottom: parent.bottom }
         x: quickView.x + quickView.paneWidth
         width: visible ? parent.width - x : 0
         sourceComponent: Component {
@@ -5001,7 +5113,7 @@ Window {
         shown: rail.current === "activity" && !!window.activityPost && activityView.selectedId.length > 0
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && shown
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: activityView.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: activityView.right; right: parent.right }
         sourceComponent: Component {
             PostThread {
                 id: activityPostViewSelf
@@ -5053,6 +5165,65 @@ Window {
                 onShowInChat: (id, terms) => { if (!activityChat) return; activityChat.findMark = { id: id, terms: terms }; activityChat.jumpToMessage(id) }
             }
         }
+    }
+    // A Calendar item's meeting beside the feed, as Teams shows it (its
+    // page: Remove from calendar, Copy link, the time, Show meeting info,
+    // notes): the calendar's own event page, hosted here while it shows
+    // (TASK-0635, Teams 26304 on testpc2 2026-12-11).
+    property var activityMeeting: null
+    readonly property string calendarAppId: "ef56c0de-36fc-4ef8-b417-3d82ba9d073c"
+    /// {eventId, start, subject} for a Calendar app's Activity item, or
+    /// null for any other item.
+    function activityMeetingOf(item) {
+        if (!item || item.kind !== "app" || String(item.app_id || "").toLowerCase() !== window.calendarAppId) return null
+        var id = /[?&]eventId=([^&#]+)/.exec(item.link || "")
+        var st = /<StartDateTime>([^<]+)<\/StartDateTime>/.exec(item.context || "")
+        // (An update's old time, from its link: the page's time-change
+        // banner, TASK-0863.)
+        return { eventId: id ? decodeURIComponent(id[1]) : "", start: st ? st[1] : "", subject: item.preview || "",
+                 previous: ActivityMeeting.previousTimeOf(item.link || "") }
+    }
+    Rectangle {
+        id: activityMeetingPane
+        readonly property bool shown: rail.current === "activity" && !!window.activityMeeting && activityView.selectedId.length > 0
+        visible: shown
+        color: theme.surface
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: activityView.right; right: parent.right }
+        // (Its page back in the calendar while it's gone; here again as
+        // Activity shows the item again.)
+        onShownChanged: {
+            if (!window.calendarView) return
+            if (!shown) window.calendarView.releaseForm()
+            else if (!hosting && !window.calendarView.pendingHosted && !window.calendarView.showEventIn(activityMeetingPane, window.activityMeeting)) window.activityMeeting = null
+        }
+        /// Whether the calendar's page is in this pane now.
+        readonly property bool hosting: !!window.calendarView && window.calendarView.formHost === activityMeetingPane
+        // (Teams' calendar's words for an event it can't read.)
+        // (A week that couldn't be read: OST's words, and a click tries again.)
+        Text {
+            readonly property bool failed: !!window.calendarView && !!window.calendarView.hostedFailed
+            visible: !activityMeetingPane.hosting && !!window.calendarView && (window.calendarView.hostedMissing || failed)
+            anchors.centerIn: parent
+            text: failed ? qsTr("Couldn't load this event. Select to try again.") : qsTr("Couldn't find event. It may have been deleted.")
+            font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+            TapHandler { enabled: parent.failed; onTapped: window.calendarView.retryHosted() }
+            HoverHandler { enabled: parent.failed; cursorShape: Qt.PointingHandCursor }
+        }
+    }
+    Connections {
+        target: window.calendarView
+        // (Closed by its own action: nothing open beside the feed, not
+        // the chat that was open before.)
+        function onHostedFormClosed() { window.activityMeeting = null; activityView.selectedId = "" }
+        // (Activity's meeting lookups: their own week, as a window's.)
+        function onLookupRange(key, s, e) { calendarBackend.loadCalendarWindow(key, s, e) }
+        function onLookupDone(key) { calendarBackend.closeCalendarWindow(key) }
+    }
+    Binding {
+        target: window.calendarView
+        when: !!window.calendarView
+        property: "windowsJson"
+        value: calendarBackend.calendarWindowsJson
     }
     readonly property var activityPostView: activityPostHolder.item
     function needActivityPost() { return activityPostHolder.get() }
@@ -5109,7 +5280,9 @@ Window {
                     if (action.kind === "imBack") {
                         const esc = s => theme.esc(s || "")
                         const target = m.sender_app ? "mention-bot:" + m.sender_mri + "|" + m.sender_app : "mention:" + m.sender_mri
-                        chatBackend.sendThreadReply(channel, root, '<p><a href="' + esc(target) + '">' + esc(m.sender) + '</a>&nbsp;' + esc(action.text) + '</p>', "[]", "", false)
+                        // (Its text as the bot gave it, not the masked view's: Codex.)
+                        const sent = JSON.parse(Backends.chat.itemAsSent(ctx(""), "", JSON.stringify(action0)) || "{}")
+                        chatBackend.sendThreadReply(channel, root, '<p><a href="' + esc(target) + '">' + esc(m.sender) + '</a>&nbsp;' + esc(sent.text) + '</p>', "[]", "", false)
                         return
                     }
                     if (action.kind === "botMention") Object.assign(action, { mentions: [{ mri: m.sender_mri, name: m.sender, appId: m.sender_app || "" }], quote: m })
@@ -5154,7 +5327,7 @@ Window {
         shown: rail.current === "chat" && chatList.quickOpen === "discover"
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (rail.current === "chat" && chatList.quickOpen === "discover")
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         sourceComponent: Component {
             DiscoverView {
                 id: discoverViewSelf
@@ -5170,27 +5343,18 @@ Window {
     DraftsView {
         id: draftsView
         visible: rail.current === "chat" && chatList.draftsOpen
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         drafts: chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []
         onOpenDraft: (id, name) => { chatList.draftsOpen = false; chatBackend.selectChat(id, name) }
     }
-    // While your newest message in the open chat is still unread, re-check
-    // the other person's read horizon now and then (push covers most cases).
-    Timer {
-        interval: 20000; repeat: true
-        running: backend.windowActive && chatBackend.currentChatId.length > 0 && rail.current === "chat" && (() => {
-            var msgs = chatBackend.messagesJson ? JSON.parse(chatBackend.messagesJson) : []
-            var mine = msgs.filter(m => m.mine && m.kind === "message")
-            return mine.length > 0 && !mine[mine.length - 1].seen
-        })()
-        onTriggered: chatBackend.refreshReceipts()
-    }
+    // (Read receipts come from the push: the open chat applies them as Teams
+    // does, and reads no horizon on a timer; TASK-0907.)
     LazyView {
         id: settingsHolder
         shown: rail.current === "settings"
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (rail.current === "settings")
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: Component {
             SettingsView {
                 id: settingsViewSelf
@@ -5205,10 +5369,10 @@ Window {
     ActivityView {
         id: activityView
         visible: rail.current === "activity"
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right }
-        items: chatBackend.activityJson ? JSON.parse(chatBackend.activityJson) : []
-        more: window.cb.activityMore
-        onLoadOlder: window.cb.loadOlderActivity()
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right }
+        items: theme.activityItems(chatBackend)
+        more: chatBackend.activityMore
+        onLoadOlder: chatBackend.loadOlderActivity()
         enterToOpen: window.enterToShow
         onMarkAllRead: {
             for (const it of items) if (it.unread) chatBackend.markActivityItemRead(it.id)
@@ -5223,15 +5387,26 @@ Window {
             // (Picking messages to forward in the post view: Teams asks
             // Discard and leave first.)
             if (activityPostView && activityPostView.visible && activityPostView.selecting) { activityPostView.guardLeave(() => activityView.openItem(item)); return }
+            // (A meeting page beside the feed with changes not saved: Teams'
+            // "Discard event" first.)
+            const cv = window.calendarView
+            if (cv && cv.formHost === activityMeetingPane && cv.form && item.id !== activityView.selectedId && !cv.form.readOnly && (cv.form.dirty || cv.form.outlookChanged)) { cv.form.confirmLeave(() => activityView.openItem(item)); return }
             selectedId = item.id
             selectedKind = item.kind || ""
             chatBackend.markActivityItemRead(item.id)
             window.activityPost = null
+            // (Any meeting page shown for an earlier item goes, the Calls
+            // branch included.)
+            window.activityMeeting = null
             if (item.kind === "missedCall" || item.kind === "voicemail") {
                 needCalls().showFilter(item.kind === "voicemail" ? "voicemail" : "missed")
                 callBackend.loadCalls()
                 return
             }
+            // A Calendar item: its meeting's page beside the feed (the
+            // newest Activity opens by itself too, as Teams does).
+            const meeting = backend.personalAccount ? null : window.activityMeetingOf(item)
+            if (meeting && window.needCalendar().showEventIn(activityMeetingPane, meeting)) { window.activityMeeting = meeting; return }
             // An app's activity goes where its customTapAction leads (a
             // recap, a Planner task, an app's page), as Teams follows it;
             // a link that isn't Teams' opens in the browser.
@@ -5241,13 +5416,13 @@ Window {
             if (item.kind === "app" && item.link) {
                 if (activityView.autoOpening) { if (!item.thread_id) return }
                 else {
-                    const lj = window.be.teamsLinkJson(item.link)
+                    const lj = backend.teamsLinkJson(item.link)
                     let lk = ""
                     try { lk = lj ? JSON.parse(lj).kind || "" : "" } catch (e) {}
                     // (One OST can't open yet: its chat, when it names one,
                     // else the browser.)
                     if (lk && lk !== "unsupported") { window.openTeamsLink(lj); return }
-                    if (!item.thread_id) { window.be.openExternal(item.link); return }
+                    if (!item.thread_id) { backend.openExternal(item.link); return }
                 }
             }
             // A channel's item: its post view (Teams' channel L2).
@@ -5274,8 +5449,8 @@ Window {
         // An item's ··· (Teams' feed context menu).
         onItemAction: (item, action) => {
             switch (action) {
-            case "read": window.cb.setActivityItemUnread(item.id, !item.unread); break
-            case "remove": window.cb.removeActivityItem(item.id); break
+            case "read": chatBackend.setActivityItemUnread(item.id, !item.unread); break
+            case "remove": chatBackend.removeActivityItem(item.id); break
             case "settings": window.launchSettings("notifications"); break
             case "callBack": callBack(item); break
             case "chat": chatWith(item); break
@@ -5284,11 +5459,11 @@ Window {
             case "offReactions": case "offMentions": {
                 const off = {}
                 for (const k of ActivityMenu.turnOffKeys(action)) off[k] = false
-                window.sb.changeSetting("prop", "userPersonalSettings", JSON.stringify({ toastSettings: off, activityGenerationSettings: off, emailSettings: off }))
+                settingsBackend.changeSetting("prop", "userPersonalSettings", JSON.stringify({ toastSettings: off, activityGenerationSettings: off, emailSettings: off }))
                 break
             }
             case "offApp":
-                if (item.app_id) window.sb.changeSetting("prop", "userGraphSettings", JSON.stringify({ [String(item.app_id).toLowerCase()]: { appNotificationEnabled: false } }))
+                if (item.app_id) settingsBackend.changeSetting("prop", "userGraphSettings", JSON.stringify({ [String(item.app_id).toLowerCase()]: { appNotificationEnabled: false } }))
                 break
             }
         }
@@ -5350,8 +5525,11 @@ Window {
     // configuration (Back returns to the picker).
     /// A channel meeting's Add a tab: `home` is its post
     /// ("<channel>;messageid=<post>"), where the tab goes.
+    // (A channel meeting's home is its post; another meeting's its chat,
+    // whose picker is a meeting chat's.)
     function openMeetingTabPicker(home, calendar) {
         tabConfig.meetingCalendar = calendar || needCalendar()
+        if (home.indexOf(";messageid=") < 0) { tabPicker.showTabs(home, "meeting", ""); return }
         const channel = home.split(";")[0]
         const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
         const t = teams.find(t => (t.channels || []).some(c => c.id === channel))
@@ -5384,11 +5562,18 @@ Window {
         }
         // A tab's Settings saved: the tabs read again and the tab's page
         // framed afresh at its new address.
-        onUpdated: tabId => { if (meetingPost) { (meetingCalendar || needCalendar()).reloadMeetingTabs(); return } conversation.tabRevision++; conversation.reloadTabs() }
+        // (A meeting's: its post's, or an invitation's chat, which the open
+        // page's tabs come from.)
+        function forMeeting() {
+            const cal = meetingCalendar || needCalendar()
+            return meetingPost || (!!cal && !!cal.form && cal.form.tabHome === conversationId) ? cal : null
+        }
+        onUpdated: tabId => { const cal = forMeeting(); if (cal) { cal.reloadMeetingTabs(); return } conversation.tabRevision++; conversation.reloadTabs() }
         onAbout: app => tabConfigAbout.start({ app_id: app.id, name: app.name })
         onSaved: tabId => {
             if (eventApp && eventsView.item) eventsView.item.townhallAppAdded()
-            if (meetingPost) (meetingCalendar || needCalendar()).reloadMeetingTabs()
+            const cal = forMeeting()
+            if (cal) cal.reloadMeetingTabs()
         }
     }
     TabAboutDialog { id: tabConfigAbout }
@@ -5485,9 +5670,9 @@ Window {
         onManageTeamChannels: id => window.openManageTeam(id, "channels")
         myName: backend.userName
         visible: (rail.current === "chat" && !chatList.draftsOpen && !chatList.copilotOpen && !chatList.communityOpen && (!chatList.mentionsOpen || mentionsView.selectedId.length > 0) && (!chatList.quickOpen || (quickView.selectedKey.length > 0 && !quickView.threadPick)) && (!chatList.requestsOpen || requestsView.selectedId.length > 0) && !manageChannelHolder.visible && !manageTeamHolder.visible && !yourTeamsHolder.visible && !window.teamPage)
-            || (rail.current === "activity" && activityView.selectedId.length > 0 && !window.activityCalls && !window.activityPost)
+            || (rail.current === "activity" && activityView.selectedId.length > 0 && !window.activityCalls && !window.activityPost && !window.activityMeeting)
         chatId: chatBackend.currentChatId
-        anchors { top: appBanner.bottom; bottom: statusBar.top; right: chatCopilot.left
+        anchors { top: statusBar.bottom; bottom: parent.bottom; right: chatCopilot.left
             left: conversation.tabExpanded || conversation.channelAttendance ? rail.right : rail.current === "activity" ? activityView.right : chatList.right
             leftMargin: rail.current === "chat" && (chatList.mentionsOpen || !!chatList.quickOpen) ? mentionsView.paneWidth : rail.current === "chat" && chatList.requestsOpen ? (requestsView.inPlace ? 1 : requestsView.paneWidth + 1) : 0 }
         chatName: chatBackend.currentChatName
@@ -5496,7 +5681,7 @@ Window {
         readonly property bool notMember: { const m = chatBackend.chatMembersJson ? JSON.parse(chatBackend.chatMembersJson) : []; return m.length > 0 && !m.some(x => x.me) && chatBackend.currentChatId.endsWith("@thread.v2") }
         composeDisabled: notMember
         composeDisabledText: notMember ? qsTr("You can't send messages because you are not a member of the chat.") : ""
-        isChannel: chatBackend.currentChatId.endsWith("@thread.tacv2")
+        isChannel: CollabPane.isChannelConversation(chatBackend.currentChatId, !!chatList.channelById(chatBackend.currentChatId))
         isSelf: chatBackend.currentChatId === "48:notes"
         isGroup: window.chatIsGroup(chatBackend.currentChatId)
         teamName: {
@@ -5552,7 +5737,10 @@ Window {
             if (action.kind === "imBack") {
                 const esc = s => theme.esc(s || "")
                 const target = m.sender_app ? "mention-bot:" + m.sender_mri + "|" + m.sender_app : "mention:" + m.sender_mri
-                const html = '<p><a href="' + esc(target) + '">' + esc(m.sender) + '</a>&nbsp;' + esc(action.text) + '</p>'
+                // (Its text as the bot gave it, not the masked view's: Codex.)
+                const ctx = JSON.stringify({ thread_id: chatBackend.currentChatId, server_message_id: m.id, client_message_id: m.client_message_id || "", bot_mri: m.sender_mri, app_id: m.sender_app || "", message_type: "Text" })
+                const sent = JSON.parse(Backends.chat.itemAsSent(ctx, "", JSON.stringify(action0)) || "{}")
+                const html = '<p><a href="' + esc(target) + '">' + esc(m.sender) + '</a>&nbsp;' + esc(sent.text) + '</p>'
                 if (conversation.isChannel) chatBackend.sendThreadReply(chatBackend.currentChatId, m.root_id || m.id, html, "[]", "", false)
                 else chatBackend.sendRich(html)
                 return
@@ -5592,6 +5780,7 @@ Window {
         messages: window.parseMessages(chatBackend.messagesJson)
         perfTimed: true
         messagesStale: chatBackend.messagesCached
+        loadSource: chatBackend
         busy: backend.busy
         onSend: text => chatBackend.sendMessage(text)
         onCall: callBackend.startCall()
@@ -5671,7 +5860,7 @@ Window {
         property bool listOpen: false
         readonly property bool shown: conversation.visible && conversation.threadsLayout && (!!rootId || listOpen) && channelId === chatBackend.currentChatId
         visible: shown
-        anchors { top: appBanner.bottom; bottom: statusBar.top; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; right: parent.right }
         // (With Copilot open the thread takes the channel's place, Copilot
         // at its right.)
         width: shown ? (copilotOpen ? parent.width - conversation.x : 360) : 0
@@ -5691,7 +5880,7 @@ Window {
         open: shown
         request: conversation.copilotRequest
         ask: conversation.copilotAsk
-        anchors { top: appBanner.bottom; bottom: statusBar.top; right: chatCopilotHistory.left }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; right: chatCopilotHistory.left }
         width: shown ? 360 : 0
         onClosed: conversation.copilotOpen = false
         onOpenLink: url => window.openCopilotLink(url)
@@ -5702,7 +5891,7 @@ Window {
         id: chatCopilotHistory
         readonly property bool shown: conversation.visible && conversation.copilotHistoryOpen
         visible: shown
-        anchors { top: appBanner.bottom; bottom: statusBar.top; right: findPane.left }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; right: chatDetails.left }
         width: shown ? 360 : 0
         onClosed: conversation.copilotHistoryOpen = false
     }
@@ -5723,12 +5912,40 @@ Window {
         }
         conversation.showFound(id, [], post)
     }
+    // A chat's details, "In this chat" (Teams' chat info pane, where Find
+    // goes: TASK-0612).
+    ChatDetailsPane {
+        id: chatDetails
+        th: theme
+        readonly property bool shown: conversation.visible && conversation.detailsPaneOpen && conversation.tab === "" && !conversation.isChannel
+        visible: shown
+        anchors { top: statusBar.bottom; bottom: parent.bottom; right: findPane.left }
+        width: shown ? theme.endSlotWidth(window.width, chatList.x + chatList.width) : 0
+        group: conversation.isGroup || conversation.isMeetingChat
+        chatId: chatBackend.currentChatId
+        members: shown ? conversation.detailsMembers() : []
+        pinned: shown ? conversation.detailsPinned() : []
+        files: shown ? conversation.detailsFiles() : []
+        onClosed: conversation.detailsPaneOpen = false
+        onFindRequested: conversation.toggleFind()
+        onSeeAllPeople: conversation.openParticipants()
+        // (A pin can be older than the loaded page: seek it, as the banner.)
+        onJumpTo: id => conversation.showMessage(id)
+        onUnpin: id => chatBackend.setMessagePinned(id, false)
+        onCopyMessageLink: id => conversation.copyLinkOf(id)
+        onOpenFile: f => conversation.openFileRequested(f)
+        onFileAction: (f, label) => conversation.fileCardAct(f, label)
+        Connections {
+            target: conversation
+            function onPinnedSeeAll() { chatDetails.view = "pinned" }
+        }
+    }
     // Find in chat / channel (Teams' pane on the right).
     FindPane {
         id: findPane
         readonly property bool shown: conversation.visible && conversation.finding && conversation.tab === ""
         visible: shown
-        anchors { top: appBanner.bottom; bottom: statusBar.top; right: channelMeetings.left }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; right: channelMeetings.left }
         width: shown ? 360 : 0
         chatId: chatBackend.currentChatId
         isChannel: conversation.isChannel
@@ -5743,7 +5960,7 @@ Window {
         id: channelMeetings
         readonly property bool shown: conversation.visible && conversation.isChannel && conversation.meetingsOpen
         visible: shown
-        anchors { top: appBanner.bottom; bottom: statusBar.top; right: tabConversation.left }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; right: tabConversation.left }
         width: shown ? theme.endSlotWidth(window.width, chatList.x + chatList.width) : 0
         teamId: conversation.isChannel ? conversation.teamId : ""
         channelId: conversation.isChannel ? conversation.chatId : ""
@@ -5767,7 +5984,7 @@ Window {
         id: tabConversation
         readonly property bool shown: conversation.visible && !!conversation.tabConversationTab
         visible: shown
-        anchors { top: appBanner.bottom; bottom: statusBar.top; right: threadsPane.left }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; right: threadsPane.left }
         width: shown ? 360 : 0
         // The tab as now listed (its conversation appears once started).
         tab: conversation.tabConversationTab ? (conversation.channelTabs.find(t => t.id === conversation.tabConversationTab.id) || conversation.tabConversationTab) : null
@@ -5779,19 +5996,22 @@ Window {
         onOpenTab: id => { const t = conversation.channelTabs.find(x => x.id === id); if (t) conversation.tab = t.name }
     }
 
-    Rectangle {
+    // OST's status line ("Loading…", "Saving…", an error): under Teams'
+    // app banners at the top, taking layout space as they do, so every
+    // view starts below it and no scroll viewport runs under it (TASK-0854:
+    // at the window's bottom it covered Settings', Calendar's and Calls'
+    // last lines). Every view anchors top: statusBar.bottom.
+    StatusBanner {
         id: statusBar
-        anchors { left: chatList.right; right: parent.right; bottom: parent.bottom }
-        height: backend.statusText ? 24 : 0
-        visible: height > 0
-        color: theme.unreadTint
-        Text {
-            x: 12; anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.PlainText
-            text: backend.statusText
-            font.family: theme.font; font.pixelSize: theme.small
-            color: theme.danger
-        }
+        anchors { top: appBanner.bottom; left: parent.left; right: parent.right }
+        text: backend.statusText
+        th: theme
+        // An error line (issue #671): it can be dismissed, and goes by itself
+        // once a load or a read of the chat list works.
+        kind: "error"
+        dismissible: true
+        onDismissRequested: backend.dismissStatus()
+        z: 9
     }
     // Room mode: OST runs as a Teams Rooms device; its front-of-room home
     // covers the app (meetings show in the call window).

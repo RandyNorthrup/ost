@@ -1,4 +1,12 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
+
+#[path = "src/qml_cache_key.rs"]
+mod qml_cache_key;
+#[path = "src/qml_list.rs"]
+mod qml_list;
 
 fn main() {
     let mut qml = vec![
@@ -17,10 +25,14 @@ fn main() {
         "qml/ListKeys.qml",
         "qml/LeaveChatDialog.qml",
         "qml/Conversation.qml",
+        "qml/MessagesLoadError.qml",
         "qml/Avatar.qml",
+        "qml/StatusBanner.qml",
         "qml/AvailabilityBox.qml",
         "qml/SignIn.qml",
         "qml/SignInWeb.qml",
+        "qml/WebAuthDialog.qml",
+        "qml/DeviceSignInCard.qml",
         "qml/CallWindow.qml",
         "qml/CallsView.qml",
         "qml/CallsDialPane.qml",
@@ -30,8 +42,10 @@ fn main() {
         "qml/chat_page.js",
         "qml/chat_nav.js",
         "qml/discover_ids.js",
+        "qml/keyed_rows.js",
         "qml/MeetView.qml",
         "qml/MeetingForm.qml",
+        "qml/PopupCloseButton.qml",
         "qml/OutlookFormPane.qml",
         "qml/OutlookUploadTo.qml",
         "qml/OutlookAcceptableTimes.qml",
@@ -43,6 +57,8 @@ fn main() {
         "qml/KeyboardShortcuts.qml",
         "qml/MentionsView.qml",
         "qml/PreJoin.qml",
+        "qml/CameraPermissionCoachmark.qml",
+        "qml/PreJoinCancelButton.qml",
         "qml/RoomHome.qml",
         "qml/RoomAutoExit.qml",
         "qml/OneDriveView.qml",
@@ -81,6 +97,9 @@ fn main() {
         "qml/ReactionPicker.qml",
         "qml/ShareContactDialog.qml",
         "qml/FormatBar.qml",
+        "qml/ComposeSuggest.qml",
+        "qml/ChatDetailsPane.qml",
+        "qml/GroupPictureDialog.qml",
         "qml/PeopleTagPicker.qml",
         "qml/AddPeopleDialog.qml",
         "qml/EmojiPanel.qml",
@@ -97,6 +116,8 @@ fn main() {
         "qml/AdaptiveCard.qml",
         "qml/HeroCard.qml",
         "qml/HoverBar.qml",
+        "qml/BubbleHover.qml",
+        "qml/SafeZone.qml",
         "qml/ReactionSummary.qml",
         "qml/BarButton.qml",
         "qml/PressedLine.qml",
@@ -107,6 +128,7 @@ fn main() {
         "qml/MeetingTile.qml",
         "qml/ReactionSprite.qml",
         "qml/BotAvatar.qml",
+        "qml/BotCardActions.qml",
         "qml/CallQualitySurvey.qml",
         "qml/RetryScreen.qml",
         "qml/CompanionSelection.qml",
@@ -188,6 +210,7 @@ fn main() {
         "qml/CallAlert.qml",
         "qml/RecordingConsent.qml",
         "qml/BreakoutInviteAlert.qml",
+        "qml/NoMicAlert.qml",
         "qml/ChatBubble.qml",
         "qml/MeetingReportDialog.qml",
         "qml/CaptionsPopout.qml",
@@ -408,37 +431,60 @@ fn main() {
         "qml/DrivePerfTest.qml",
         "qml/MenuKeysTest.qml",
         "qml/ChatKeysTest.qml",
+        "qml/ChatOverlapTest.qml",
         "qml/ThreadOpenTest.qml",
         "qml/FlyoutsTest.qml",
         "qml/QuickViewsTest.qml",
         "qml/PerfTest.qml",
         "qml/OpenPerfTest.qml",
         "qml/VideoItemTest.qml",
+        "qml/OverlapScan.qml",
+        "qml/WebSsoRedirectTest.qml",
     ];
+    // The harness's modes (TASK-0866): one file per launch flag,
+    // qml/HarnessMode_<flag>.qml, and their list, qml/HarnessModes.qml,
+    // which HarnessTimers.qml reads (tools/harness/harness_modes.py writes
+    // it). Like the rest of the harness, test-harness builds only. The list
+    // is a QML type (HarnessTimers.qml makes a HarnessModes); the ~430 mode
+    // files are plain resources at the same qrc: path, compiled when a run
+    // makes one (only for its flags), not ahead of time: through qmlcachegen
+    // each was a C++ file and an object in the build script's static
+    // archive, ~430 of its ~1,085, and cc-rs writes that archive (~600 MB)
+    // again for every few dozen objects it adds, so a QML change cost a
+    // harness build minutes (TASK-0891).
+    let mut harness_modes: Vec<String> = std::fs::read_dir("qml")
+        .expect("qml dir")
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("HarnessMode_") && name.ends_with(".qml"))
+        .map(|name| format!("qml/{name}"))
+        .collect();
+    harness_modes.sort();
+    harness_modes.push("qml/HarnessModes.qml".to_string());
     let singletons = ["qml/IconCache.qml", "qml/Mri.qml", "qml/Presence.qml"];
-    // A .qml or .js file is built in only when it is listed here: say so
-    // when one in qml/ isn't (Main.qml would then fail to load it).
-    for entry in std::fs::read_dir("qml").expect("qml dir").flatten() {
-        let path = entry.path();
-        if matches!(
-            path.extension().and_then(|e| e.to_str()),
-            Some("qml" | "js")
-        ) {
-            let rel = format!("qml/{}", entry.file_name().to_string_lossy());
-            if !qml
-                .iter()
-                .chain(&harness_qml)
-                .chain(&singletons)
-                .any(|q| *q == rel)
-            {
-                println!(
-                    "cargo::warning={rel} is not in desktop/build.rs's QML list, so it is not built in"
-                );
-            }
-        }
+    // A .qml or .js file is built in only when it is listed here. One in
+    // qml/ that no list has stops the build (src/qml_list.rs, TASK-0938):
+    // it would build fine and be missing at run time.
+    let names: Vec<String> = std::fs::read_dir("qml")
+        .expect("qml dir")
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    let missing = qml_list::unlisted(names.iter().map(String::as_str), |rel| {
+        qml.iter()
+            .chain(&harness_qml)
+            .chain(&singletons)
+            .any(|q| *q == rel)
+            || harness_modes.iter().any(|m| m == rel)
+    });
+    if !missing.is_empty() {
+        eprintln!("error: {}", qml_list::error(&missing));
+        std::process::exit(1);
     }
-    if std::env::var_os("CARGO_FEATURE_TEST_HARNESS").is_some() {
+    let harness = std::env::var_os("CARGO_FEATURE_TEST_HARNESS").is_some();
+    if harness {
         qml.extend(harness_qml);
+        qml.push("qml/HarnessModes.qml");
     }
     // Cargo reruns this script only for the paths it names. A directory
     // covers every file in it, so a file added to or removed from qml/ (or
@@ -452,6 +498,16 @@ fn main() {
     for file in qml.iter().chain(&singletons) {
         watch(file);
     }
+    // The QML disk cache's folder is named by the shipped QML and JS
+    // sources (src/qml_cache_key.rs, TASK-0766): Qt checks a cached unit
+    // only by its resource's time stamp, so another build's cached code
+    // must never be in reach. watch("qml") above reruns this on any edit.
+    let qml_sources =
+        qml_cache_key::sources(std::path::Path::new("qml")).expect("read qml/ for the cache key");
+    println!(
+        "cargo::rustc-env=OST_QML_SOURCES_KEY={}",
+        qml_cache_key::key(&qml_sources)
+    );
     let mut resources: Vec<String> = Vec::new();
     for dir in [
         "assets/icons",
@@ -479,16 +535,37 @@ fn main() {
         }
     }
     resources.push("assets/logo.png".into());
-    // QML's JavaScript modules (qml/*.mjs), served beside the QML files that
-    // import them (the QML module only takes .qml files); Node's tests in
-    // tests/ import the same files. watch("qml") above reruns this script
-    // when one is added or removed.
-    for entry in std::fs::read_dir("qml").expect("qml dir") {
-        let path = entry.expect("qml entry").path();
-        if path.extension().and_then(|e| e.to_str()) == Some("mjs") {
-            resources.push(path.to_string_lossy().into_owned());
-        }
+    if harness {
+        resources.extend(
+            harness_modes
+                .iter()
+                .filter(|m| m.as_str() != "qml/HarnessModes.qml")
+                .cloned(),
+        );
     }
+    // QML's JavaScript modules (qml/*.mjs), served beside the QML files that
+    // import them; Node's tests in tests/ import the same files. They go
+    // into the QML module with the .qml files, so qmlcachegen compiles them
+    // into the binary too (TASK-0767): as plain resources Qt compiled every
+    // one from source at each start, and a package's (rcc format 1, no time
+    // stamps) never even cached the result. Their lowercase names keep them
+    // out of qmldir's types. watch("qml") above reruns this script when one
+    // is added or removed.
+    let mut mjs: Vec<String> = std::fs::read_dir("qml")
+        .expect("qml dir")
+        .map(|entry| entry.expect("qml entry").path())
+        .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("mjs"))
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    mjs.sort();
+    assert!(
+        mjs.iter().all(|m| std::path::Path::new(m)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.chars().next())
+            .is_some_and(|c| !c.is_uppercase())),
+        "a qml/*.mjs module's name must start in lowercase (an uppercase one would become a QML type in qmldir): {mjs:?}"
+    );
     for file in &resources {
         watch(file);
     }
@@ -549,6 +626,9 @@ fn main() {
         QmlModule::new("com.ost.desktop").qml_files(qml),
         |module, file| module.qml_file(QmlFile::from(file).singleton(true)),
     );
+    let module = mjs.iter().fold(module, |module, file| {
+        module.qml_file(QmlFile::from(file.as_str()))
+    });
     // qt-build-utils runs qmlcachegen before qmltyperegistrar writes this
     // build's plugin.qmltypes, so an incremental build would compile the
     // QML against the previous build's types: after a Rust QObject gains a
@@ -583,6 +663,7 @@ fn main() {
         .file("src/backend_app_host.rs")
         .file("src/backend_chat.rs")
         .file("src/backend_calling.rs")
+        .file("src/backends_registry.rs")
         .file("src/video_item.rs")
         .file("src/key_typer.rs")
         .file("src/window_tool.rs")
@@ -590,6 +671,7 @@ fn main() {
         .file("src/clip_frames.rs")
         .file("src/clip_mask.rs")
         .file("src/camera_feed.rs")
+        .file("src/web_sso.rs")
         .qt_module("Quick")
         // The QML engine's guarded network access (src/netguard.cpp).
         .qt_module("Network")
@@ -598,11 +680,17 @@ fn main() {
         .qrc_resources(resources)
         .qrc(&shader_qrc);
     // The C++ side's test-harness-only code (diagnostics and test hooks)
-    // is compiled only into harness builds, as the Rust side's is.
-    let harness = std::env::var_os("CARGO_FEATURE_TEST_HARNESS").is_some();
-    // SAFETY: only adds source files and include paths to the C++ build.
+    // is compiled only into harness builds (`harness`, above), as the Rust
+    // side's is.
+    // The C++ compiler, as this build runs it, for the broker plugin below.
+    let mut cxx: Option<std::process::Command> = None;
+    // SAFETY: only adds source files and include paths to the C++ build
+    // (and reads its compiler from a copy).
     let builder = unsafe {
         builder.cc_builder(|cc| {
+            let mut copy = cc.clone();
+            copy.cpp(true);
+            cxx = Some(copy.get_compiler().to_command());
             if harness {
                 cc.define("OST_TEST_HARNESS", None);
             }
@@ -638,6 +726,8 @@ fn main() {
     println!("cargo::rerun-if-changed=src/vfxpicture.cpp");
     println!("cargo::rerun-if-changed=src/videonode.cpp");
     println!("cargo::rerun-if-changed=src/videonode.h");
+    println!("cargo::rerun-if-changed=src/wayland_decorations.h");
+    build_websso_plugin(cxx);
     // Packed relative relocations (DT_RELR, glibc 2.36 and binutils 2.38;
     // every package targets glibc 2.43 or later): the binary's 11 MB of
     // R_X86_64_RELATIVE entries, read at every start and then kept resident
@@ -741,7 +831,11 @@ fn main() {
     // (src/ffmpeg_lazy.cpp), so OST doesn't link them: loaded at start,
     // they and their own ~140 libraries held 6.4 MB at idle (TASK-0492).
     // FFmpeg's headers where a distribution keeps them outside the default
-    // include path (openSUSE: /usr/include/ffmpeg), as its pkg-config says.
+    // include path (openSUSE: /usr/include/ffmpeg), as its pkg-config says,
+    // or the AppImage's FFmpeg build's (desktop/packaging/build-ffmpeg.sh,
+    // through PKG_CONFIG_PATH): their major versions are the sonames
+    // ffmpeg_lazy.cpp opens.
+    println!("cargo::rerun-if-env-changed=PKG_CONFIG_PATH");
     let ffmpeg_includes: Vec<String> = std::process::Command::new("pkg-config")
         .arg("--cflags-only-I")
         .args([
@@ -771,6 +865,21 @@ fn main() {
         })
     };
     builder.build();
+    // Every .mjs module was compiled into the binary (TASK-0767): with
+    // qmlcachegen's unit missing, Qt would compile that module from source
+    // at every start again.
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
+    for m in &mjs {
+        let name = std::path::Path::new(m).file_name().expect("mjs file name");
+        let unit = out
+            .join("qmlcachegen/com/ost/desktop")
+            .join(format!("{}.cpp", name.to_string_lossy()));
+        assert!(
+            std::fs::metadata(&unit).is_ok_and(|md| md.len() > 0),
+            "{m} wasn't compiled ahead of time (no {})",
+            unit.display()
+        );
+    }
     // Reproducible builds (docs/security/reproducible-builds.md):
     // cxx-qt-build keeps the Qt modules in a HashSet, so it names their
     // libraries to the linker in a different order on every run, and the
@@ -794,8 +903,7 @@ fn main() {
     }
 }
 
-/// Rerun this build script when `path` (a file, or anything in a
-/// directory) changes.
+/// Rerun this build script when a file or directory under `path` changes.
 fn watch(path: impl AsRef<std::path::Path>) {
     println!("cargo::rerun-if-changed={}", path.as_ref().display());
 }
@@ -920,6 +1028,128 @@ fn write_if_changed(path: &std::path::Path, contents: &[u8]) {
         return;
     }
     std::fs::write(path, contents).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+}
+
+/// The identity broker's sign-in plugin (src/websso_plugin.cpp;
+/// TASK-0773): a shared library of its own, linked against Qt WebEngine,
+/// which ost-desktop doesn't link (TASK-0492). Built as libost-websso.so
+/// beside ost-desktop in cargo's target folder (target/<profile>/), where
+/// a cargo build finds it and each package takes it from, into its
+/// private library folder (lib/ost-desktop). src/webengine.cpp loads it
+/// only once the broker has given a cookie (src/web_sso.rs). Linux only,
+/// and only where Qt WebEngine's headers and libraries are found: a build
+/// without them has no plugin, and OST then never looks for the broker.
+fn build_websso_plugin(cxx: Option<std::process::Command>) {
+    println!("cargo::rerun-if-changed=src/websso_plugin.cpp");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
+        return;
+    }
+    let Some(mut cmd) = cxx else { return };
+    let path = std::path::PathBuf::from;
+    // Qt's headers and libraries: qmake's, then pkg-config's (a Qt
+    // WebEngine installed apart from the rest of Qt, as Flatpak's BaseApp).
+    let pkg = |flag: &str, prefix: &str| -> Vec<String> {
+        std::process::Command::new("pkg-config")
+            .args([flag, "Qt6WebEngineQuick"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| {
+                String::from_utf8_lossy(&o.stdout)
+                    .split_whitespace()
+                    .filter_map(|f| f.strip_prefix(prefix).map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut header_dirs: Vec<std::path::PathBuf> = qmake_query("QT_INSTALL_HEADERS")
+        .into_iter()
+        .map(path)
+        .collect();
+    for d in pkg("--cflags-only-I", "-I") {
+        let d = path(d);
+        // pkg-config names each module's own folder; Qt's includes want
+        // the folder above it as well.
+        if let Some(parent) = d.parent().filter(|_| d.ends_with("QtWebEngineQuick")) {
+            header_dirs.push(parent.to_path_buf());
+        }
+        header_dirs.push(d);
+    }
+    let mut lib_dirs: Vec<std::path::PathBuf> = qmake_query("QT_INSTALL_LIBS")
+        .into_iter()
+        .map(path)
+        .collect();
+    lib_dirs.extend(pkg("--libs-only-L", "-L").into_iter().map(path));
+    let profile_h = "QtWebEngineQuick/qquickwebengineprofile.h";
+    let webengine_headers = header_dirs.iter().find(|d| d.join(profile_h).exists());
+    let webengine_libs = lib_dirs
+        .iter()
+        .find(|d| d.join("libQt6WebEngineQuick.so").exists());
+    let (Some(webengine_headers), Some(webengine_libs)) = (webengine_headers, webengine_libs)
+    else {
+        println!(
+            "cargo::warning=Qt WebEngine's headers or libraries weren't found: this build has no identity-broker sign-in (TASK-0773)"
+        );
+        return;
+    };
+    let out = path(std::env::var("OUT_DIR").expect("OUT_DIR")).join("libost-websso.so");
+    cmd.args([
+        "-std=c++20",
+        "-fPIC",
+        "-shared",
+        "-O2",
+        "-fvisibility=hidden",
+    ]);
+    cmd.args(["-fvisibility-inlines-hidden", "-DQT_NO_DEBUG"]);
+    // Qt's headers as system headers, the base folder and each module's.
+    let mut include = |d: &std::path::Path| {
+        cmd.arg("-isystem").arg(d);
+    };
+    for dir in header_dirs.iter().filter(|d| d.join("QtCore").is_dir()) {
+        include(dir.as_path());
+        for module in [
+            "QtCore",
+            "QtGui",
+            "QtNetwork",
+            "QtQml",
+            "QtWebEngineCore",
+            "QtWebEngineQuick",
+        ] {
+            if dir.join(module).is_dir() {
+                include(dir.join(module).as_path());
+            }
+        }
+    }
+    include(webengine_headers.as_path());
+    cmd.arg("src/websso_plugin.cpp").arg("-o").arg(&out);
+    cmd.arg("-L").arg(webengine_libs);
+    for dir in lib_dirs.iter().filter(|d| *d != webengine_libs) {
+        cmd.arg("-L").arg(dir);
+    }
+    // Every symbol resolved at this link (none left for the process to
+    // supply), and no symbol table or debug sections to carry.
+    cmd.args(["-Wl,-z,defs", "-Wl,--as-needed", "-s"]);
+    cmd.args([
+        "-lQt6WebEngineQuick",
+        "-lQt6WebEngineCore",
+        "-lQt6Qml",
+        // (QNetworkCookie: the credential is a cookie.)
+        "-lQt6Network",
+        "-lQt6Core",
+    ]);
+    let status = cmd.status().unwrap_or_else(|e| panic!("{cmd:?}: {e}"));
+    assert!(
+        status.success(),
+        "building src/websso_plugin.cpp failed: {cmd:?}"
+    );
+    // Beside ost-desktop: OUT_DIR is
+    // <target>/[<triple>/]<profile>/build/<crate>-<hash>/out.
+    let beside = std::path::Path::new(&std::env::var("OUT_DIR").expect("OUT_DIR"))
+        .ancestors()
+        .nth(3)
+        .map(|profile| profile.join("libost-websso.so"))
+        .expect("OUT_DIR is inside cargo's target folder");
+    std::fs::copy(&out, &beside).unwrap_or_else(|e| panic!("{}: {e}", beside.display()));
 }
 
 /// Qt's qmake -query values for `key`: from $QMAKE (as cxx-qt-build uses

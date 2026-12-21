@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A phone number picked in a call's People picker, looked up as Teams
 //! does (its pstnAssignment, then the person's profile) against the local
 //! test server: the Teams user it belongs to, shown by name; a number

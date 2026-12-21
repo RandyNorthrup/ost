@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The headset call service's decisions (hfp_calls_logic.rs).
 
 use super::*;

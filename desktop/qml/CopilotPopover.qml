@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
@@ -39,6 +42,11 @@ import QtQuick.Controls.Basic
 // the answers, as Teams does.
 Popup {
     id: pop
+    // (No meeting's people: Copilot; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The ComposeBox and its box.
     property Item compose: null
     property Item box: null
@@ -68,10 +76,10 @@ Popup {
     onHeightChanged: if (opened) place()
     onAboutToShow: { inside.active = true; place() }
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 16; radius: 4; color: theme.pick("#FAFAFA", "#1F1F1F", "#000000") }
+    background: FluentSurface { depth: 16; radius: 4; color: pop.th.pick("#FAFAFA", "#1F1F1F", "#000000") }
 
-    readonly property color ink: theme.pick("#242424", "#FFFFFF", "#FFFFFF")
-    readonly property color soft: theme.pick("#616161", "#ADADAD", "#FFFFFF")
+    readonly property color ink: pop.th.pick("#242424", "#FFFFFF", "#FFFFFF")
+    readonly property color soft: pop.th.pick("#616161", "#ADADAD", "#FFFFFF")
     // The session: what was asked ({label, html, text, done, error}), the
     // answer shown, the draft every request rewrites.
     property var answers: []
@@ -163,28 +171,28 @@ Popup {
                     Rectangle {
                         visible: pop.custom
                         width: 400.7; height: 32; radius: 4
-                        color: theme.surface
-                        border.width: 0.67; border.color: customField.activeFocus ? theme.pick("#B3B3B3", "#757575", "#FFFFFF") : theme.pick("#D1D1D1", "#666666", "#FFFFFF")
+                        color: pop.th.surface
+                        border.width: 0.67; border.color: customField.activeFocus ? pop.th.pick("#B3B3B3", "#757575", "#FFFFFF") : pop.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                         Rectangle {
                             anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33
                             height: customField.activeFocus ? 2 : 0.67; radius: 1
-                            color: customField.activeFocus ? theme.brand : theme.pick("#616161", "#ADADAD", "#FFFFFF")
+                            color: customField.activeFocus ? pop.th.brand : pop.th.pick("#616161", "#ADADAD", "#FFFFFF")
                         }
                         TextInput {
                             id: customField
                             x: 12; width: 400.7 - 12 - 34; anchors.verticalCenter: parent.verticalCenter
-                            font.family: theme.font; font.pixelSize: 14; color: pop.ink; clip: true
+                            font.family: pop.th.font; font.pixelSize: 14; color: pop.ink; clip: true
                             selectByMouse: true
                             Keys.onReturnPressed: pop.askCustom()
                             Keys.onEnterPressed: pop.askCustom()
-                            Text { visible: !customField.text; text: qsTr("Make it..."); font: customField.font; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
+                            Text { visible: !customField.text; text: qsTr("Make it..."); font: customField.font; color: pop.th.pick("#707070", "#ADADAD", "#FFFFFF") }
                             Accessible.role: Accessible.EditableText
                             Accessible.name: qsTr("Make it...")
                         }
                         Item {
                             x: 370; y: 6; width: 20; height: 20
                             readonly property bool ready: !!customField.text.trim() && !pop.busy
-                            FluentIcon { anchors.centerIn: parent; size: 16; name: "copilot-send-16"; color: parent.ready ? theme.pick("#424242", "#D6D6D6", "#FFFFFF") : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
+                            FluentIcon { anchors.centerIn: parent; size: 16; name: "copilot-send-16"; color: parent.ready ? pop.th.pick("#424242", "#D6D6D6", "#FFFFFF") : pop.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
                             HoverHandler { enabled: parent.ready; cursorShape: Qt.PointingHandCursor }
                             TapHandler { enabled: parent.ready; onTapped: pop.askCustom() }
                             Accessible.role: Accessible.Button
@@ -195,8 +203,8 @@ Popup {
                 Rectangle {
                     id: closeButton
                     x: pop.width - 16.7 - 32; y: 16.7; width: 32; height: 31.3; radius: 4
-                    color: closeHover.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; size: 20; name: closeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; color: theme.onFill(closeButton, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+                    color: closeHover.hovered ? pop.th.menuHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; size: 20; name: closeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; color: pop.th.onFill(closeButton, pop.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                     HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: pop.close() }
                     Accessible.role: Accessible.Button
@@ -208,7 +216,7 @@ Popup {
                     visible: !!pop.shown && !pop.shown.done && !pop.shown.text
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: 64.4; spacing: 8
-                    Text { text: qsTr("Generating a response"); font.family: theme.font; font.pixelSize: 12; color: pop.soft; lineHeight: 16; lineHeightMode: Text.FixedHeight }
+                    Text { text: qsTr("Generating a response"); font.family: pop.th.font; font.pixelSize: 12; color: pop.soft; lineHeight: 16; lineHeightMode: Text.FixedHeight }
                     TypingDots { anchors.verticalCenter: parent.verticalCenter }
                 }
 
@@ -218,7 +226,7 @@ Popup {
                     visible: !(pop.shown && !pop.shown.done && !pop.shown.text)
                     x: 16.7; y: 58; width: pop.width - 33.4
                     height: visible ? (pop.shown ? answerCol.height + 24 : hint.height + 24) : 0
-                    radius: 4; color: theme.surface
+                    radius: 4; color: pop.th.surface
                     FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 4 }
                     Text {
                         id: hint
@@ -228,7 +236,7 @@ Popup {
                         text: pop.empty ? qsTr("Copilot can rewrite and adjust your messages to make them even better. Type a message to get started.")
                                         : qsTr("Choose an option above for Copilot to improve your message.")
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        font.family: theme.font; font.pixelSize: 14; color: pop.ink
+                        font.family: pop.th.font; font.pixelSize: 14; color: pop.ink
                     }
                     Column {
                         id: answerCol
@@ -240,7 +248,7 @@ Popup {
                             textFormat: Text.PlainText
                             text: pop.shown ? pop.shown.label : ""
                             lineHeight: 16; lineHeightMode: Text.FixedHeight
-                            font.family: theme.font; font.pixelSize: 12; font.weight: Font.Light; color: pop.ink
+                            font.family: pop.th.font; font.pixelSize: 12; font.weight: Font.Light; color: pop.ink
                         }
                         Item { width: 1; height: 12 }
                         Text {
@@ -249,7 +257,7 @@ Popup {
                             textFormat: pop.shown && pop.shown.done && !pop.shown.error ? Text.RichText : Text.PlainText
                             text: !pop.shown ? "" : pop.shown.error ? qsTr("Something went wrong. Please try again.") : pop.shown.done ? pop.shown.html.replace(/^<GENERATED_MESSAGE>/, "").replace(/<p>/g, "").replace(/<\/p>/g, "<br>").replace(/(<br>)+$/, "") : pop.shown.text
                             lineHeight: 20; lineHeightMode: Text.FixedHeight
-                            font.family: theme.font; font.pixelSize: 14; color: pop.ink
+                            font.family: pop.th.font; font.pixelSize: 14; color: pop.ink
                         }
                         Item { width: 1; height: 16 }
                         Item {
@@ -258,11 +266,11 @@ Popup {
                                 id: replaceButton
                                 readonly property bool on: !!pop.shown && pop.shown.done && !pop.shown.error
                                 width: 96; height: 31.3; radius: 4
-                                color: on ? (replaceHover.hovered ? theme.brandHover : theme.brandFill) : theme.pick("#F0F0F0", "#2E2E2E", "#000000")
+                                color: on ? (replaceHover.hovered ? pop.th.brandHover : pop.th.brandFill) : pop.th.pick("#F0F0F0", "#2E2E2E", "#000000")
                                 Text {
                                     anchors.centerIn: parent; text: qsTr("Replace")
-                                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                                    color: theme.onFill(replaceButton, parent.on ? "white" : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F"))
+                                    font.family: pop.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                                    color: pop.th.onFill(replaceButton, parent.on ? "white" : pop.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F"))
                                 }
                                 HoverHandler { id: replaceHover; enabled: parent.on; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { enabled: parent.on; onTapped: pop.replace() }
@@ -278,7 +286,7 @@ Popup {
                                     anchors.verticalCenter: parent.verticalCenter
                                     textFormat: Text.PlainText
                                     text: (pop.index + 1) + " of " + pop.answers.length
-                                    font.family: theme.font; font.pixelSize: 12; color: pop.ink
+                                    font.family: pop.th.font; font.pixelSize: 12; color: pop.ink
                                 }
                                 PagerButton { icon: "chevron-right-20"; tip: qsTr("Next response"); on: pop.index < pop.answers.length - 1 && !pop.busy; onClicked: pop.index++ }
                             }
@@ -289,7 +297,7 @@ Popup {
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: qsTr("AI-generated content may be incorrect")
-                                    font.family: theme.font; font.pixelSize: 10; color: theme.pick("#707070", "#ADADAD", "#FFFFFF")
+                                    font.family: pop.th.font; font.pixelSize: 10; color: pop.th.pick("#707070", "#ADADAD", "#FFFFFF")
                                 }
                                 Thumb { icon: "copilot-like-20"; tip: qsTr("Content is correct"); key: "like" }
                                 Thumb { icon: "copilot-dislike-20"; tip: qsTr("Content is incorrect"); key: "dislike" }
@@ -330,23 +338,23 @@ Popup {
         property bool on: true
         signal clicked()
         width: label ? w : 32; height: 31.3; radius: 4
-        color: !on ? theme.pick("#F0F0F0", "#2E2E2E", "#000000") : cbHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : theme.surface
+        color: !on ? pop.th.pick("#F0F0F0", "#2E2E2E", "#000000") : cbHover.hovered ? pop.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : pop.th.surface
         border.width: 0.67
-        border.color: !on ? theme.pick("#E0E0E0", "#3D3D3D", "#3FF23F") : cbHover.hovered ? theme.pick("#C7C7C7", "#757575", "#FFFFFF") : theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-        readonly property color fg: on ? pop.ink : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F")
+        border.color: !on ? pop.th.pick("#E0E0E0", "#3D3D3D", "#3FF23F") : cbHover.hovered ? pop.th.pick("#C7C7C7", "#757575", "#FFFFFF") : pop.th.pick("#D1D1D1", "#666666", "#FFFFFF")
+        readonly property color fg: on ? pop.ink : pop.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")
         FluentIcon {
             x: cb.label ? 12.6 : 6; anchors.verticalCenter: parent.verticalCenter; size: 20
             name: cbHover.hovered && cb.on ? cb.icon + "-filled" : cb.icon
-            color: theme.onFill(cb, cb.fg)
+            color: pop.th.onFill(cb, cb.fg)
         }
         Text {
             visible: !!cb.label
             x: 36.6; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: cb.label
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(cb, cb.fg)
+            font.family: pop.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pop.th.onFill(cb, cb.fg)
         }
-        FluentIcon { visible: cb.chevron; x: 83.4; anchors.verticalCenter: parent.verticalCenter; size: 12; name: "chevron-down-12"; color: theme.onFill(cb, cb.fg) }
+        FluentIcon { visible: cb.chevron; x: 83.4; anchors.verticalCenter: parent.verticalCenter; size: 12; name: "chevron-down-12"; color: pop.th.onFill(cb, cb.fg) }
         HoverHandler { id: cbHover; enabled: cb.on; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: cb.on; onTapped: cb.clicked() }
         ToolTip.visible: !cb.label && cbHover.hovered; ToolTip.delay: 500; ToolTip.text: cb.tip
@@ -360,16 +368,17 @@ Popup {
         Repeater {
             model: 3
             Rectangle {
+                id: dot
                 required property int index
                 width: 6; height: 6; radius: 3
-                color: theme.hc("#C8C6C4", "#000000")
+                color: pop.th.hc("#C8C6C4", "#000000")
                 SequentialAnimation on color {
                     running: pop.opened
                     loops: Animation.Infinite
-                    PauseAnimation { duration: index * 200 }
-                    ColorAnimation { to: theme.brand; duration: 200 }
+                    PauseAnimation { duration: dot.index * 200 }
+                    ColorAnimation { to: pop.th.brand; duration: 200 }
                     ColorAnimation { to: "#C8C6C4"; duration: 200 }
-                    PauseAnimation { duration: (2 - index) * 200 + 200 }
+                    PauseAnimation { duration: (2 - dot.index) * 200 + 200 }
                 }
             }
         }
@@ -381,8 +390,8 @@ Popup {
         property bool on: true
         signal clicked()
         width: 32; height: 31.3; radius: 4
-        color: pbHover.hovered && on ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; size: 20; name: pb.icon; color: theme.onFill(pb, pb.on ? theme.pick("#424242", "#D6D6D6", "#FFFFFF") : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
+        color: pbHover.hovered && on ? pop.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; size: 20; name: pb.icon; color: pop.th.onFill(pb, pb.on ? pop.th.pick("#424242", "#D6D6D6", "#FFFFFF") : pop.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
         HoverHandler { id: pbHover; enabled: pb.on; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: pb.on; onTapped: pb.clicked() }
         Accessible.role: Accessible.Button
@@ -397,8 +406,8 @@ Popup {
         property string key
         readonly property bool picked: !!pop.shown && pop.thumbs[pop.shown.id] === key
         width: 20; height: 20; radius: 4
-        color: thHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; size: 16; name: th.picked || thHover.hovered ? th.icon + "-filled" : th.icon; color: theme.onFill(th, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+        color: thHover.hovered ? pop.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; size: 16; name: th.picked || thHover.hovered ? th.icon + "-filled" : th.icon; color: pop.th.onFill(th, pop.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
         HoverHandler { id: thHover; cursorShape: Qt.PointingHandCursor }
         TapHandler {
             onTapped: {

@@ -1,7 +1,11 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import "calendar_place.mjs" as CalPlace
+import "collab_pane.mjs" as CollabPane
 
 // One of Teams' own apps in a window of its own: the app bar menu's "Open
 // in new window" on Chat, Teams, Activity, Calls or Events (Teams' ECS
@@ -24,6 +28,8 @@ import "calendar_place.mjs" as CalPlace
 //   and the toolbar narrows as the main window's would.
 Window {
     id: win
+    /// The window's theme, typed: read it as win.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// The app: "chat", "activity", "calls", "events", "onedrive" or
     /// "calendar".
     property string app: "chat"
@@ -63,11 +69,13 @@ Window {
     // 946 x 593, as Teams opens them (measured on winpc 2026-11-20).
     width: 946; height: 593
     minimumWidth: 588; minimumHeight: 400
-    color: theme.surface
+    color: win.th.surface
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
 
-    readonly property bool isChannel: chatId.endsWith("@thread.tacv2")
-    function closeShown() { if (!chatId) return; if (isChannel) chatBackend.closeChannelWindow(chatId); else chatBackend.closeChatWindow(chatId) }
+    readonly property var chatApi: chatBackend
+    // (A legacy @thread.skype channel's too, when the teams list names it.)
+    readonly property bool isChannel: CollabPane.isChannelIn(chatId, win.chatApi.teamsJson)
+    function closeShown() { if (!chatId) return; if (isChannel) win.chatApi.closeChannelWindow(chatId); else win.chatApi.closeChatWindow(chatId) }
     // The Calendar window: its calendar's token (whose actions' answers
     // come back here) and its events under "calwin:<token>" in the
     // backend's calendar_windows_json.
@@ -76,7 +84,9 @@ Window {
     readonly property var calendarEvents: {
         if (app !== "calendar") return []
         const all = calendarBackend.calendarWindowsJson ? JSON.parse(calendarBackend.calendarWindowsJson) : {}
-        return all[calendarKey] || []
+        // (A failed read is {error}: no events.)
+        const v = all[calendarKey]
+        return Array.isArray(v) ? v : []
     }
     /// An answer to one of this window's calendar actions (Main routes
     /// calendarBackend.calendarActionDone here when calendar_place.mjs says so).
@@ -89,7 +99,7 @@ Window {
         closeShown()
         chatId = id; chatName = name || ""
         if (!id) return
-        if (isChannel) chatBackend.openChannelWindow(id); else chatBackend.openChatWindow(id)
+        if (isChannel) win.chatApi.openChannelWindow(id); else win.chatApi.openChatWindow(id)
     }
     onClosing: {
         closeShown()
@@ -153,7 +163,7 @@ Window {
             ActivityView {
                 // Teams' Activity window keeps the feed 280 wide.
                 width: 280
-                items: chatBackend.activityJson ? JSON.parse(chatBackend.activityJson) : []
+                items: win.th.activityItems(chatBackend)
                 onMarkAllRead: {
                     for (const it of items) if (it.unread) chatBackend.markActivityItemRead(it.id)
                     chatBackend.markActivityRead()
@@ -237,6 +247,13 @@ Window {
                 contacts: chatBackend.contactsJson ? (JSON.parse(chatBackend.contactsJson).contacts || []) : []
                 onAddSpeedDial: p => win.openInMain("addSpeedDial", { person: p })
                 onRemoveSpeedDial: c => win.openInMain("removeSpeedDial", { contact: c })
+                // A call's recording card: its recap window. (Share's menu is
+                // the main window's chat's, so the card offers none here.)
+                canShareRecap: false
+                onOpenCallRecap: (ref, tab) => win.openInMain("callRecap", { ref: ref, tab: tab })
+                // A Source the call's Copilot opened: the main window's link
+                // handler (a message link jumps to its message there).
+                onCopilotLink: url => win.openInMain("copilotLink", { url: url })
             }
         }
         Loader {
@@ -345,7 +362,7 @@ Window {
         target: chat
         function onOpenImageViewer(list, i, m) {
             const d = new Date(m.time)
-            const at = chat.daysAgo(d) === 0 ? qsTr("Today %1").arg(theme.time(d)) : chat.stamp(m.time)
+            const at = chat.daysAgo(d) === 0 ? qsTr("Today %1").arg(win.th.time(d)) : chat.stamp(m.time)
             lightbox.show(list, i, m.sender || "", at, m.id)
         }
     }

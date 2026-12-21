@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Window
 
@@ -14,12 +17,14 @@ import QtQuick.Window
 // isMultiWindow).
 Window {
     id: win
+    /// The window's theme, typed: read it as win.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// The app: {key, name, appId}.
     property var app: ({})
     property bool pinned: false
     title: app.name || ""
     width: 946; height: 593
-    color: theme.surface
+    color: win.th.surface
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
 
     ChildWindowTitleBar {

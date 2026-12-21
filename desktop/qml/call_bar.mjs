@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The call bar's clock and its layout-shift click protection (TASK-0619),
 // as Teams desktop's unified bar does them. `node --test desktop/tests/`.
 

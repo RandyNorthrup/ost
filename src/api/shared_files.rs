@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Files shared with you, and who shared them, as Teams' OneDrive app and
 //! its file pickers list them (Shared ▸ With you, Browse files by People,
 //! a person's page). Graph's `/me/drive/sharedWithMe` is retired (it
@@ -650,6 +653,7 @@ pub async fn people_rows(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -991,3 +995,7 @@ mod tests {
 #[cfg(test)]
 #[path = "shared_files_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "shared_files_left_out_tests.rs"]
+mod left_out_tests;

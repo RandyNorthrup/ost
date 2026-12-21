@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The desktop's Do not disturb, for Teams' "When Windows Do not disturb is
 //! on, don't show Teams notifications" (its toast rule's step 5,
 //! `enableOSDnDSupportForCustomToasts`; docs/spec/presence.md): the

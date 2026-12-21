@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! H.264 RTP packetization (RFC 6184 + RFC 6190 SVC extensions) and black frame generation.
 //!
 //! Implements X-H264UC packetization per MS-H264PF:
@@ -549,6 +552,7 @@ pub fn generate_black_iframe() -> Vec<Vec<u8>> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

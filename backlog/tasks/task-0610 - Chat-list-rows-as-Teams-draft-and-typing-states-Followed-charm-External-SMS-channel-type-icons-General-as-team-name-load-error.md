@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-10T06:24:00Z'
+updated_date: '2026-12-19T07:50:00Z'
 labels:
   - parity
   - desktop
@@ -72,4 +72,28 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - #8, 2026-12-10, under the account locks for ost-test1/2/3:
   - ost-test1 scheduled "OST declined meeting check" with OST Test 2 and 3, and cancelled it afterwards.
   - The meeting chat never reached anyone's list, in OST or Teams desktop. Posting from OST didn't take: ost-test1's chat service was throttled (429), and OST Test 2's post didn't surface the chat either. So the decline couldn't be seen live; the rule stays covered by Rust tests only.
+
+- #4, 2026-12-13 (Teams web bundles of 26334's era, read from the public CDN): the channel row (simple-collab item, chunk 140724) puts LockClosed (private-lock-icon) or ChannelShare (shared-channel-icon) in its iconAfter slot after the name, fontSize small with a 2 px margin (Griffel f1hzsgrp/frqbfng). An archived channel (isArchived) gets Archive in the row's aside, where the time stamp goes, which then isn't shown (padding 0, colour --icon-after-color). The icons are bundleIcon(Filled, Regular) pairs. OST now draws channel-share for shared channels in the lock's place and archive-20 in the aside for archived ones, with the name kept clear of it.
+- Still to see live: no shared or archived channel is in the test accounts' lists, so a shared channel and an archived one are needed for the Light, Dark and High contrast check; and which variant (Filled or Regular) Teams shows at rest is still to read from the private lock in a live session.
+
+- Charms, from Teams web bundles of 26334's era (2026-12-13; chunk 25182 module 972076, chunk 140724, simple-collab-app):
+  - A row's aside shows its time stamp only while it has no charm. An archived channel's Archive icon and a call's sound-wave are charms, so either one replaces the time stamp.
+  - With enableBadgingVNextBrandColors (on in 26334: the unread dot is the brand dot, as measured), the row charms are only Followed and the meeting/huddle sound-wave. The Draft, Important, Urgent, Reactions and @ charms aren't drawn on rows. So #1's 'draft icon' is not drawn on a row in 26334; what remains of #1 is the draft chat (a new chat with a draft: isNewChat, shouldAutoDiscard, preview 'Draft' (lieChatDraftPreview) only with message previews on, and a menu with Discard).
+  - The left rail passes no isFollowed for chats or channels. Only the thread list's items get it (isFollowed && showFollowUnfollowAction, chunk 122032), with a custom chat-bubbles-and-tick icon (module 841476) in BrandForeground1. So #3's Followed charm belongs to thread items, not chat list rows.
+  - The three left rail chunks read (140724, 25182, simple-collab-app) have no SMS label; '(SMS)' exists in the strings (k4m3uucnv). It is still to be seen live on an SMS chat's row (OST Test 2 has '+1 805-697-1662 and OST').
+
+- #4 live, 2026-12-14 00:05–00:13 UTC, Light:
+  - Fixtures: ost-test1 made two channels in OST Test Team through OST (logged in review-fix-queue.md with undo steps). 'OST shared fixture' (19:vP0shgsG…) is shared, with OST Test 2 and OST Test 3 as members. 'OST archived fixture' (19:a483b2fd…) is standard, then archived.
+  - Teams desktop 26334 (testpc2, OST Test 2, CDP geometry, exact): the shared row has shared-channel-icon at 13 x 13 in #616161, 2 after the name, 7.5 down the 28-tall row. Its New badge is 10 after the icon, 16 tall and 28.55 wide.
+  - OST (int6 build, this branch's QML) drew channel-share at 13 x 13 in #616161, but 4 after the name with New 8 after it and 18 tall. These are now 2 and 10, and the channel row's New badge is small (16 tall, 4 either side of the text). The private lock shares the slot and its CSS (bundles), so it moves to 2 as well; it was measured at 4 on 26304.
+  - The archived channel isn't in either app's list: new channels start hidden. Its Archive icon still needs it shown for OST Test 2, then a check in Light, Dark and High contrast, with the shared icon in Dark and High contrast as well.
+
+- Rebased onto main after #531 (2026-12-14): the channel name now ends before the hovered ··· (from #531) and before the archive icon, with the measured icon and New badge gaps (this PR). The archive icon takes the same theme.onFill colour as the type icon, so it stays legible on High contrast's hover fill.
+
+- #4 live, 2026-12-15 04:38–04:45 UTC (testpc2, OST Test 2, Teams 26334 against OST int7):
+  - The shared icon matches in all three themes: Light #616161 (2026-12-14), Dark #ADADAD in both apps, High contrast #FFFFFF in both.
+  - Teams 26334 doesn't list an archived channel in the left rail. 'OST archived fixture' was shown for OST Test 2 and Teams was restarted, and it still listed only General and the shared fixture under OST Test Team. OST lists the archived channel with its Archive icon. The row code in Teams' bundles has an archive icon, but no live row shows one, so the archive icon can't be compared. That OST lists archived channels at all is the gap, filed as its own task.
+Built so far: shared and private channels carry Teams' icon after the name, with the measured gaps (2 after the name, New 10 after the icon, the small New badge), matched in Light, Dark and High contrast. Archived channels get the Archive icon from Teams' bundles, which can't be compared live because Teams 26334 doesn't list archived channels (new task).
+
+- Correction (2026-12-19): the harness's --chat-meeting-check=decline phase sent the RSVP word "decline", which api::calendar::respond has refused since before the phase was written (it takes "Accept", "Tentative", "Decline" or "Follow"; "Not a response: decline"). So a live decline from it would have failed even if the meeting chat had reached the list. No pass was recorded from it: the 2026-12-10 run above couldn't observe the decline, and AC #8 stays open. The phase now sends "Decline", and a desktop test holds every RSVP word the QML sends to respond's list (#767). Also, the declined rule as described above and in #369 (hidden unless shown again after its last activity, the RSVP read from the chat's own meetingInfo property) isn't Teams' condition: Teams 26334 hides a declined meeting's chat until its lastMeetingUnhideTime is later than its history-hidden time, and takes the RSVP from the CSA sync (userMeetingInfo), which the chat list's properties don't carry. #767 corrects OST's rule.
 <!-- SECTION:NOTES:END -->

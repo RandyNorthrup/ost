@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! backend.rs' network helpers (outside the Backend QObject) against the
 //! engine's local HTTPS test server (teams_cli::test_support, the
 //! `test-support` feature; docs/testing/coverage.md): what each asks of
@@ -929,4 +932,333 @@ async fn suggestions_name_their_teams_free_people() {
             .len(),
         1
     );
+}
+
+const LIVE_MT: &str = "https://teams.live.com/api/mt";
+
+/// A Teams free account (a personal Microsoft account) on Teams free's
+/// middle tier.
+fn personal() -> teams_cli::config::Config {
+    use teams_cli::identity::{AccountIdentity, AccountKind};
+    let mut c = teams_cli::test_support::signed_in_config();
+    c.set_identity(AccountIdentity {
+        kind: AccountKind::Personal,
+        mri: "8:live:.cid.0000000000000a01".into(),
+        object_id: "00000000-0000-0000-0000-000000000a01".into(),
+        tenant_id: None,
+        display_name: Some("Pat Personal".into()),
+        upn: Some("pat@outlook.test".into()),
+    });
+    c.set_region_gtms(json!({
+        "chatService": "https://teams.live.com/api/chatsvc/consumer",
+        "middleTier": LIVE_MT,
+    }));
+    c
+}
+
+/// Teams free's People: your contacts (named from their profiles, with
+/// whether you blocked them) and your block list by name; presence that
+/// can't be read leaves it empty.
+#[tokio::test]
+async fn teams_free_people_are_contacts_and_blocked_names() {
+    let server = MockServer::start();
+    let client = server.sign_in_with(personal());
+    let friend = "8:live:.cid.0000000000000b02";
+    let blocked = "8:live:.cid.0000000000000c03";
+    let offline = "8:tfloffnetwork:email:sam@example.test";
+    server.json(
+        "GET",
+        &format!("{LIVE_MT}/beta/contacts/buddylist"),
+        200,
+        json!({ "value": [{ "id": "TflContacts", "groupType": "TflContacts", "buddies": [
+            { "mri": friend, "displayName": friend },
+            { "mri": blocked, "displayName": "Bo Blocked" },
+            { "mri": offline, "displayName": "Sam" }
+        ] }] }),
+    );
+    server.json(
+        "GET",
+        &format!("{LIVE_MT}/beta/userSettings/blocklist"),
+        200,
+        json!({ "value": [blocked] }),
+    );
+    server.json(
+        "POST",
+        &format!("{LIVE_MT}/beta/users/fetchShortProfile"),
+        200,
+        json!({ "value": [
+            { "mri": friend, "displayName": "Fran Friend" },
+            { "mri": blocked, "displayName": "Bo Blocked" }
+        ] }),
+    );
+    let v = personal_people_json(&client, "Contacts synced".into())
+        .await
+        .unwrap();
+    assert_eq!(v["personal"], true);
+    assert_eq!(v["notice"], "Contacts synced");
+    assert!(v["at"].as_i64().unwrap() > 0);
+    let contacts = v["contacts"].as_array().unwrap();
+    let by = |m: &str| contacts.iter().find(|c| c["mri"] == m).unwrap();
+    assert_eq!(by(friend)["name"], "Fran Friend");
+    assert_eq!(by(friend)["blocked"], false);
+    assert_eq!(by(blocked)["blocked"], true);
+    assert_eq!(
+        by(offline)["presence"],
+        "",
+        "no presence for who isn't on Teams"
+    );
+    assert_eq!(
+        v["blocked"],
+        json!([{ "mri": blocked, "name": "Bo Blocked" }])
+    );
+
+    // A personal account's profile card says whether they're a contact
+    // and whether they're blocked (it offers Block contact).
+    let card = tfl_profile_card(&client, blocked).await.unwrap();
+    assert_eq!(card["displayName"], "Bo Blocked");
+    assert_eq!(card["contact"], true);
+    assert_eq!(card["blocked"], true);
+    let stranger = "8:live:.cid.0000000000000d04";
+    let card = tfl_profile_card(&client, stranger).await.unwrap();
+    assert_eq!(card["contact"], false);
+    assert_eq!(card["blocked"], false);
+
+    // Without the contact list there's nothing to show.
+    let server = MockServer::start();
+    let client = server.sign_in_with(personal());
+    server.json(
+        "GET",
+        &format!("{LIVE_MT}/beta/contacts/buddylist"),
+        500,
+        json!({}),
+    );
+    assert!(personal_people_json(&client, String::new()).await.is_err());
+}
+
+/// Issue #671 (Codex on #694): every read a chat's open makes waits out a
+/// throttle and asks again, so a chat opened while the chat service asks
+/// OST to wait also gets its pins, saved messages and read receipts, not
+/// none. (A wait of 50 ms: the chat-service gate holds no other test.)
+#[tokio::test]
+async fn every_read_of_a_chat_open_asks_again_after_a_throttle() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let server = MockServer::start();
+    let client = server.sign_in();
+    // (A 1:1 chat: its members come from its id.)
+    let chat = "19:aaaaaaaa-0000-4000-8000-000000000694_bbbbbbbb-0000-4000-8000-000000000694@unq.gbl.spaces";
+    let seg = "19%3Aaaaaaaaa-0000-4000-8000-000000000694_bbbbbbbb-0000-4000-8000-000000000694%40unq.gbl.spaces";
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    // Each read is throttled once, then answered.
+    let throttled_once = |prefix: &str, body: serde_json::Value| {
+        let asked = AtomicUsize::new(0);
+        server.on("GET", prefix, move |_| {
+            if asked.fetch_add(1, Ordering::SeqCst) == 0 {
+                Reply::json(429, json!({ "errorCode": 429 })).header("Retry-After", "0.05")
+            } else {
+                Reply::json(200, body.clone())
+            }
+        });
+    };
+    let page = format!("{conv}/messages");
+    let state = format!("{conv}?");
+    let horizons = format!("{thread}/consumptionhorizons");
+    let rc = format!("{conv}/rcmetadata");
+    let pins = format!("{thread}?");
+    throttled_once(&page, json!({ "messages": [], "_metadata": {} }));
+    throttled_once(&state, json!({ "id": chat, "properties": {} }));
+    throttled_once(
+        &horizons,
+        json!({ "id": chat, "version": "1", "consumptionhorizons": [] }),
+    );
+    throttled_once(
+        &rc,
+        json!({ "rcMetadataList": [{ "rootMessageId": "500", "rcMetadata": { "s": 1 } }] }),
+    );
+    throttled_once(
+        &pins,
+        json!({ "properties": { "pinnedItems": "[{\"itemId\":\"501\",\"itemType\":\"Message\"}]" } }),
+    );
+
+    let (page_read, state_read, horizon_read, rc_read, pins_read) = open_reads(&client, chat).await;
+    assert!(page_read.is_ok(), "{:?}", page_read.err());
+    assert!(state_read.is_ok(), "{:?}", state_read.err());
+    assert!(horizon_read.is_ok(), "{:?}", horizon_read.err());
+    let (saved, _, _, _) = rc_read.unwrap();
+    assert!(saved.contains("500"), "{saved:?}");
+    assert_eq!(pins_read.unwrap(), vec!["501".to_string()]);
+    for prefix in [&page, &state, &horizons, &rc, &pins] {
+        assert_eq!(server.requests_to(prefix).len(), 2, "{prefix}");
+    }
+}
+
+/// TASK-0916: an open asks nothing the service already answered as
+/// missing, and reads the conversation once. TASK-0849's ten opens read
+/// your drafts list (404: none) and six chats' rcmetadata (404) on every
+/// open, a refused chat's read horizons (403) on every open, and the
+/// conversation twice per open (its facts and its suggested replies).
+/// Teams 26334 read none of them.
+#[tokio::test]
+async fn an_open_asks_nothing_answered_as_missing_and_reads_the_conversation_once() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let chat = "19:open-missing-net0916@thread.v2";
+    let seg = "19%3Aopen-missing-net0916%40thread.v2";
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    let drafts = format!("{CHAT_SVC}/v1/users/ME/drafts");
+    server.json(
+        "GET",
+        &format!("{conv}/messages"),
+        200,
+        json!({ "messages": [], "_metadata": {} }),
+    );
+    // (Answered after a moment: the open's readers ask while it's on its
+    // way, as in a real open.)
+    server.on("GET", &format!("{conv}?"), move |_| {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        Reply::json(
+            200,
+            json!({ "id": "19:open-missing-net0916@thread.v2", "properties": {} }),
+        )
+    });
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        403,
+        json!({ "message": "You don't have access to this" }),
+    );
+    server.json("GET", &format!("{conv}/rcmetadata"), 404, json!({}));
+    server.json(
+        "GET",
+        &format!("{thread}?"),
+        200,
+        json!({ "properties": {} }),
+    );
+    server.json("GET", &drafts, 404, json!({}));
+    let cl = &client;
+    let open = move || async move {
+        let (reads, suggestions, drafts_page) = tokio::join!(
+            open_reads(cl, chat),
+            teams_cli::api::smart_replies::for_chat(cl, chat),
+            teams_cli::api::drafts::page(cl),
+        );
+        let (page, state, horizons, rc, _) = reads;
+        assert!(page.is_ok() && state.is_ok(), "{:?}", state.err());
+        // (Refused: no read receipts in this chat, not an error.)
+        assert!(horizons.unwrap().is_none());
+        assert!(rc.unwrap().0.is_empty());
+        assert!(suggestions.unwrap().is_none());
+        assert_eq!(drafts_page.unwrap()["drafts"], json!([]));
+    };
+    open().await;
+    open().await;
+    // (Reads only: a write's URL begins the same way, "…/rcmetadata/100".)
+    let count = |p: &str| server.requests_to(p).len();
+    assert_eq!(count(&format!("{conv}/messages")), 2);
+    // Once per open: the facts and the suggested replies share it.
+    assert_eq!(count(&format!("{conv}?")), 2);
+    // Once in all: what answered 404 or 403 isn't asked again.
+    assert_eq!(count(&format!("{thread}/consumptionhorizons")), 1);
+    assert_eq!(count(&format!("{conv}/rcmetadata?")), 1);
+    assert_eq!(count(&format!("{drafts}?")), 1);
+    // A draft written here (a scheduled message cancelled) and the chat's
+    // reply-chain metadata written (a follow): each is asked for again.
+    server.json("DELETE", &format!("{drafts}/1700000000001"), 200, json!({}));
+    teams_cli::api::scheduled::cancel(&client, "1700000000001")
+        .await
+        .unwrap();
+    server.json("PUT", &format!("{conv}/rcmetadata/100"), 200, json!({}));
+    server.json(
+        "PUT",
+        &format!("{conv}/messages/100/properties"),
+        200,
+        json!({}),
+    );
+    teams_cli::api::msgactions::set_following(&client, chat, "100", true)
+        .await
+        .unwrap();
+    // A push naming the chat: its read horizons too.
+    teams_cli::api::missing::changed(teams_cli::api::missing::What::ReadHorizons(chat));
+    open().await;
+    assert_eq!(count(&format!("{conv}/rcmetadata?")), 2);
+    assert_eq!(count(&format!("{drafts}?")), 2);
+    assert_eq!(count(&format!("{thread}/consumptionhorizons")), 2);
+}
+
+/// A chat's open reads its thread once (TASK-0881, TASK-0849 AC #3): the
+/// open round (its pins, and a group chat's members for its read
+/// receipts), the members pane, the layout, the meeting and the chat's tabs
+/// read it together, and share one request. The open round's other reads are one
+/// request each.
+#[tokio::test]
+async fn a_chat_open_reads_its_thread_once() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let chat = "19:open-once-net0881@thread.v2";
+    let seg = "19%3Aopen-once-net0881%40thread.v2";
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    server.json(
+        "GET",
+        &format!("{conv}/messages"),
+        200,
+        json!({ "messages": [], "_metadata": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}?"),
+        200,
+        json!({ "id": chat, "properties": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        200,
+        json!({ "id": chat, "version": "1", "consumptionhorizons": [] }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}/rcmetadata"),
+        200,
+        json!({ "rcMetadataList": [] }),
+    );
+    // (Answered after a moment: every reader asks while it's on its way.)
+    server.on("GET", &format!("{thread}?"), |_| {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        Reply::json(
+            200,
+            json!({
+                "members": [{ "id": format!("8:orgid:{ME_OID}") }, { "id": "8:orgid:bbbb" }],
+                "properties": {
+                    "pinnedItems": "[{\"itemId\":\"501\",\"itemType\":\"Message\"}]",
+                    "chatModalityType": "threads"
+                }
+            }),
+        )
+    });
+    let (open, members, layout, meeting, tabs) = tokio::join!(
+        open_reads(&client, chat),
+        teams_cli::api::thread_member_ids(&client, chat),
+        teams_cli::api::messages::thread_modality(&client, chat),
+        teams_cli::api::chat_meeting(&client, chat),
+        // (The chat's tabs: its thread's properties, TASK-0881's re-measure.)
+        teams_cli::api::tab_add::thread_properties(&client, chat),
+    );
+    let (page, state, horizons, rc, pins) = open;
+    assert!(page.is_ok() && state.is_ok() && horizons.is_ok() && rc.is_ok());
+    assert_eq!(pins.unwrap(), ["501"]);
+    assert_eq!(members.unwrap().len(), 2);
+    assert_eq!(layout.unwrap().as_deref(), Some("threads"));
+    assert!(meeting.unwrap().is_none());
+    assert_eq!(tabs.unwrap()["chatModalityType"], "threads");
+    assert_eq!(server.requests_to(&format!("{thread}?")).len(), 1);
+    for prefix in [
+        format!("{conv}/messages"),
+        format!("{conv}?"),
+        format!("{thread}/consumptionhorizons"),
+        format!("{conv}/rcmetadata"),
+    ] {
+        assert_eq!(server.requests_to(&prefix).len(), 1, "{prefix}");
+    }
 }

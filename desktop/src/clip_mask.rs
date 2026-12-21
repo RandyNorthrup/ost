@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! `ClipMask`: the person mask of the clip recorder's camera, for its
 //! Backdrop (an image or video behind you, or Blur), as Stream's recorder
 //! segments the camera. The camera's frames come from its QML video sink
@@ -127,7 +130,7 @@ fn submit(r: &mut ClipMaskRust, rgb: Vec<u8>) {
                     }
                 };
                 while let Ok(rgb) = rx.recv() {
-                    if let Ok(mask) = seg.segment(&rgb) {
+                    if let Ok(mask) = seg.segment_square(&rgb) {
                         *newest.lock().unwrap() = Some(mask);
                     }
                     busy.store(false, Ordering::SeqCst);
@@ -294,6 +297,7 @@ unsafe extern "C" fn ost_clip_mask_frame(p: *mut core::ffi::c_void, rgb: *const 
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

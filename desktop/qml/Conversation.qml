@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
@@ -9,6 +12,7 @@ import "bot_menu.mjs" as BotMenu
 import "timeline_nav.mjs" as TimelineNav
 import "message_group.mjs" as MessageGroup
 import "audio_dropin.mjs" as AudioDropIn
+import "chat_session.mjs" as ChatSession
 
 // The open chat: header with tabs and actions, message list, compose box.
 Rectangle {
@@ -46,6 +50,10 @@ Rectangle {
     property string myName: ""
     /// The open chat's id; unsent text is kept per chat as a draft.
     property string chatId: ""
+    /// A chat (or a new chat's form) is open: its messages show, never the
+    /// empty view's "Select a chat to start messaging" over them. A chat
+    /// can open before its name is known (TASK-0785).
+    readonly property bool chatOpen: chatId.length > 0 || chatName.length > 0
     property string draftChat: ""
     /// Shown as a side pane (in the call window): a plain "Chat" header
     /// with a close button instead of the title, tabs and actions.
@@ -173,7 +181,7 @@ Rectangle {
         compose.focusEditor()
         if (action.quote) root.replyWithQuote(action.quote)
         for (const m of (action.mentions || [])) compose.insertMentionOf({ mri: m.mri, name: m.name, whole: true, appId: m.appId || "" })
-        if (action.text) compose.insertText(theme.esc(action.text))
+        if (action.text) compose.insertText(root.th.esc(action.text))
     }
     // Threads layout (measured on winpc 2026-11-10): the conversation shows
     // each thread's first message as a chat bubble; under one with replies
@@ -242,6 +250,9 @@ Rectangle {
     readonly property bool peerNoteShown: peerNoteText !== "" && compose.visible && !dismissedPeerNotes[chatId + "|" + peerNoteText]
     property bool composeNoteMuted: false
     property bool composeDisabled: false
+    /// The box takes no messages (a notification-only bot's chat): no
+    /// drops, Attach or clips either.
+    readonly property bool composeBlocked: !!compose.blockedText
     /// What the disabled box says (Teams, a chat you left: "You can't send
     /// messages because you are not a member of the chat.").
     property string composeDisabledText: ""
@@ -253,8 +264,11 @@ Rectangle {
     property bool noAvatars: false
     /// No header (the host draws its own).
     property bool hideHeader: false
-    /// The compose's gutter in a pane (Followed threads' thread: 32).
-    property real paneComposeGut: 12
+    /// The compose's gutter in a pane (Followed threads' thread: 32). Teams
+    /// 26334's meeting chat pane: its compose box 14 in from each side of
+    /// the pane's 359 px footer (x 663..994 at 1008 x 712, testpc2,
+    /// 2026-12-13).
+    property real paneComposeGut: 14
     /// A thread pane's "{N} replies" divider under the first message
     /// (Followed threads' thread has none).
     property bool threadRepliesDivider: true
@@ -275,7 +289,13 @@ Rectangle {
     readonly property Item headerItem: header
     function focusHeader() { (root.isChannel ? channelAvatar : headerAvatar).forceActiveFocus(Qt.TabFocusReason) }
     // (Theme through one property: qmllint's baseline counts each bare use.)
-    readonly property var th: theme
+    readonly property Theme th: theme
+    // The window and its backends (Main.qml's), each read once here.
+    readonly property var app: backend
+    readonly property var chats: chatBackend
+    readonly property var filesApi: filesBackend
+    readonly property var callApi: callBackend
+    readonly property var win: window
     function focusCompose() { if (compose.visible) input.forceActiveFocus() }
     /// Teams' Move focus to message pane (Ctrl+M): the newest messages.
     function focusMessages() {
@@ -358,7 +378,7 @@ Rectangle {
         case "del":
             if (has("delete-scheduled")) return () => chatBackend.cancelScheduled(m.draft_id)
             return has("delete") ? () => { root.deleteMessage(m.id); root.listAnnounce(qsTr("Message deleted. Press enter to activate the undo button section.")) } : null
-        case "p": return has("pin") || has("unpin") ? () => chatBackend.setMessagePinned(m.id, has("pin")) : null
+        case "p": return has("pin") || has("unpin") ? () => { var pin = has("pin"); root.chats.setMessagePinned(m.id, pin); if (pin) root.openDetailsOnPin() } : null
         case "s": return has("save") || has("unsave") ? () => msgHost.saveMessage(m, has("save")) : null
         case "u": return has("unread") ? () => { chatBackend.markMessageUnread(m.id, m.client_message_id || ""); root.listAnnounce(qsTr("Message marked as unread", "messaging:k2g4wb4oj")) } : null
         case "f": return has("forward") && !root.selecting ? () => msgHost.forwardOne(m) : null
@@ -423,7 +443,62 @@ Rectangle {
         msgHost.replyWithQuote(m)
         return true
     }
-    function toggleDetails() { participants.visible = !participants.visible }
+    // A chat's details pane ("In this chat", Main's ChatDetailsPane: Teams'
+    // chat info pane, TASK-0612); a channel keeps its people flyout.
+    property bool detailsPaneOpen: false
+    onDetailsPaneOpenChanged: if (detailsPaneOpen) { finding = false; copilotOpen = false; copilotHistoryOpen = false; participants.visible = false; loadDetailsShared() }
+    // A Loop component's Pin (its embed's menu): pinned, and the details
+    // pane opens as for a message's Pin.
+    function pinEmbedded(id) { root.chats.setMessagePinned(id, true); root.openDetailsOnPin() }
+    function openGroupPictureForTest() { groupPictureDialog.start(root.chatId, root.chatName) }
+    function closeGroupPictureForTest() { groupPictureDialog.close() }
+    function openGroupPictureEmojiForTest() { groupPictureDialog.emojiPage = true }
+    /// The pinned banner's See all: the details pane's Pinned view (Main).
+    signal pinnedSeeAll()
+    function openDetailsOnPin() { if (!root.isChannel && !root.pane && !root.popout) root.detailsPaneOpen = true }
+    // (The details pane lives in the main window: a pop-out or side chat
+    // shows its people as a channel does.)
+    function toggleDetails() { if (root.isChannel || root.popout || root.pane) participants.visible = !participants.visible; else root.detailsPaneOpen = !root.detailsPaneOpen }
+    function openParticipants() { participants.visible = true }
+    /// The pane's people (you first), pinned messages (newest first, 10)
+    /// and files (newest first).
+    // (Your own row has your presence, as the participants list shows it.)
+    function detailsMembers() { return participants.rosterMembers().map(m => m.me ? Object.assign({}, m, { presence: root.myPresence }) : m) }
+    // (The chat's pins as the backend gathered them, older than the loaded
+    // page too; the loaded page's own until it has.)
+    function detailsPinned() {
+        const items = root.pinnedBanner && root.pinnedBanner.items ? root.pinnedBanner.items : root.messages.filter(m => m.pinned && !m.deleted).slice().reverse().slice(0, 10)
+        return items.map(m => ({ id: m.id, text: m.text || "", sender: m.mine ? root.myName : (m.sender || ""), sender_mri: m.mine ? root.app.userMri : (m.sender_mri || ""), time: m.time }))
+    }
+    // Shared: the chat's files as Teams' service lists them (api::chat_shared,
+    // the Shared tab's), older than the loaded page too, with the loaded
+    // page's (one just sent is there first), newest first.
+    property var detailsShared: ({ chat: "", items: [] })
+    property int detailsSharedReq: 0
+    property string detailsSharedChat: ""
+    readonly property string detailsSharedTag: "conv-details-shared-" + Math.floor(Math.random() * 1e9) + ":"
+    function loadDetailsShared() {
+        if (!root.chatId || root.isChannel) return
+        root.detailsSharedReq++
+        root.detailsSharedChat = root.chatId
+        root.filesApi.driveAction(root.detailsSharedTag + "s" + root.detailsSharedReq + ":chat_shared", "{}", JSON.stringify({ chat: root.chatId }))
+    }
+    function detailsFiles() {
+        const loaded = root.messages.reduce((a, m) => a.concat((m.files || []).map(f => Object.assign({ from: m.mine ? root.myName : m.sender, time: m.time, message_id: m.id }, f))), []).reverse()
+        if (root.detailsShared.chat !== root.chatId) return loaded
+        const seen = {}
+        for (const f of loaded) seen[(f.message_id || "") + "/" + (f.name || "")] = true
+        const more = root.detailsShared.items.filter(i => i.kind === "file" && !seen[(i.message_id || "") + "/" + (i.name || "")])
+            .map(i => ({ name: i.name, file_type: i.ext, object_url: i.file_url || i.url, share_url: i.url, site_url: i.site_url, from: i.by_name, time: i.shared, message_id: i.message_id }))
+        return loaded.concat(more).sort((a, b) => (Date.parse(String(b.time)) || 0) - (Date.parse(String(a.time)) || 0))
+    }
+    function copyLinkOf(id) {
+        // (A pin older than the loaded page: from the pins gathered.)
+        const m = root.messages.find(x => x.id === id) || (root.pinnedBanner && root.pinnedBanner.items || []).find(x => x.id === id)
+        if (m) root.chats.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.root_id || "" }), JSON.stringify({ team_id: root.teamId, team_name: root.teamName, channel_name: "", conversation: "" }))
+    }
+    /// Alt+Shift+E: the video clip recorder for this conversation's box.
+    function recordClipShortcut() { if (compose.visible && compose.canRecordClip && !root.composeDisabled && !root.composeBlocked) clips.recordFor(compose) }
     // A channel's tabs, as Teams lists them: Posts, Shared (its Files
     // tab), then the channel's own tabs in order (Page, Notes, apps).
     // A chat's own tabs (its `tab::` thread properties, after Teams' built-in
@@ -568,6 +643,12 @@ Rectangle {
         : (isSelf ? ["Chat", "Shared", "Notes", "Storyline"] : isMeetingChat ? meetingTabNames : isGroup ? ["Chat", "Shared", "Notes", "Recap"] : ["Chat", "Shared", "Notes", "Recap", "Storyline"])
             .concat(channelTabs.map(t => t.name))
     readonly property bool isMeetingChat: chatId.indexOf("19:meeting_") === 0
+    /// The meeting chat pane's event and call rows (Teams 26334's
+    /// chat-pane-item, testpc2 2026-12-12, 1008 x 712): 12 px text on a
+    /// 20 px line, its line box 8 below the row's top, the row 8 + 20 per
+    /// line (28, 48 for two), and the last row ends 15 higher over the
+    /// compose box than in a chat (Teams 35 there, 20 in OST before).
+    readonly property bool paneRows: pane && isMeetingChat
     // A meeting chat's tabs (chat-app `Zv`, measured on winpc 2026-11-16):
     // Chat, Shared, Recap, then Attendance (organizers, once the meeting
     // has a report), Breakout Rooms (the organizer, chattabs.breakoutrooms:
@@ -683,9 +764,9 @@ Rectangle {
     // palette (entity-header, measured on winpc): #2F2F4A, white title,
     // icons and tab line, 75 % white for the other tabs, no hover fill.
     readonly property bool liveBand: isMeetingChat && callGoing && !pane
-    readonly property color hdrText: liveBand ? "#FFFFFF" : theme.text
-    readonly property color hdrStrong: liveBand ? "#FFFFFF" : theme.textStrong
-    readonly property color hdrSoft: liveBand ? Qt.rgba(1, 1, 1, 0.75) : theme.textSecondary
+    readonly property color hdrText: liveBand ? "#FFFFFF" : root.th.text
+    readonly property color hdrStrong: liveBand ? "#FFFFFF" : root.th.textStrong
+    readonly property color hdrSoft: liveBand ? Qt.rgba(1, 1, 1, 0.75) : root.th.textSecondary
     /// When the live meeting started (its newest "started" call event).
     readonly property var liveSince: {
         if (!liveBand) return null
@@ -718,7 +799,9 @@ Rectangle {
     readonly property bool rosterInMenu: width < 720 && isGroup && !isChannel && !isSelf
     // A Threads-layout channel's Open threads button sits before Find; under
     // 640 its channel details move to the ··· menu (Teams, measured).
-    readonly property int contextInline: pane ? 2 : threadsLayout ? (width >= 640 ? 2 : 1) : isChannel ? 2 : width >= 640 ? 2 : width >= 480 ? 1 : 0
+    // While a chat's details pane is open its button stays, pressed, however
+    // narrow the header (Teams 26304, measured 2026-12-11).
+    readonly property int contextInline: pane ? 2 : threadsLayout ? (width >= 640 ? 2 : 1) : isChannel ? 2 : detailsPaneOpen || width >= 640 ? 2 : width >= 480 ? 1 : 0
     readonly property int threadsButton: threadsLayout && !pane && tab === "" ? 1 : 0
     // Open Copilot (chat-copilot-button, TASK-0260; measured on winpc
     // 2026-11-23): the first of a chat's context buttons, before Find, for
@@ -740,14 +823,14 @@ Rectangle {
     // take its place.
     property bool copilotHistoryOpen: false
     onCopilotOpenChanged: if (copilotOpen) copilotHistoryOpen = false
-    onCopilotHistoryOpenChanged: if (copilotHistoryOpen) { copilotOpen = false; finding = false; participants.visible = false }
+    onCopilotHistoryOpenChanged: if (copilotHistoryOpen) { copilotOpen = false; finding = false; participants.visible = false; detailsPaneOpen = false }
     function toggleCopilot() {
         if (!copilotButton) return
         copilotOpen = !copilotOpen
-        if (copilotOpen) { finding = false; participants.visible = false; copilotUnread = unreadTime() }
+        if (copilotOpen) { finding = false; participants.visible = false; detailsPaneOpen = false; copilotUnread = unreadTime() }
         console.info("COPILOT chat pane", copilotOpen, isMeetingChat ? "meeting" : "chat")
     }
-    onFindingChanged: if (finding) { copilotOpen = false; copilotHistoryOpen = false; meetingsOpen = false }
+    onFindingChanged: if (finding) { copilotOpen = false; copilotHistoryOpen = false; meetingsOpen = false; detailsPaneOpen = false }
     // The chat's unread time when Copilot opened (Teams'
     // unreadMessageTime, only while the chat had unread messages): the
     // message before the first unread one.
@@ -887,10 +970,16 @@ Rectangle {
     // Load a channel's tabs once it's known which team it's in.
     // (By the id itself: while the conversation switches, isChannel can
     // still hold the last one's.)
-    readonly property string tabsKey: chatId.endsWith("@thread.tacv2") && teamId ? teamId + "|" + chatId : ""
+    // (A legacy @thread.skype id is a channel's when the teams list names
+    // it, which teamId, read from that list by the id, says.)
+    readonly property string tabsKey: (chatId.endsWith("@thread.tacv2") || chatId.endsWith("@thread.skype")) && teamId ? teamId + "|" + chatId : ""
     onTabsKeyChanged: if (tabsKey) appHostBackend.channelTabsLoad(teamId, chatId, chatName)
     // A chat's own tabs (Add a tab's): its thread properties.
-    readonly property string chatTabsKey: !isChannel && !isSelf && !pane && !popout && chatId.indexOf("19:") === 0 ? chatId : ""
+    // (Never for a listed legacy @thread.skype channel, though isChannel may
+    // still hold the last conversation's: teamId, read by the id, says so,
+    // and its chat load would replace the channel's tabs.)
+    readonly property string chatTabsKey: !isChannel && !isSelf && !pane && !popout && chatId.indexOf("19:") === 0
+        && !(chatId.endsWith("@thread.skype") && teamId) ? chatId : ""
     onChatTabsKeyChanged: if (chatTabsKey) appHostBackend.chatTabsLoad(chatId)
     /// Teams' "+" (Add a tab): chats, meeting chats and channels.
     readonly property bool canAddTab: !backend.personalAccount && !pane && (!popout || windowTabs) && !isSelf && chatId.indexOf("19:") === 0
@@ -946,7 +1035,7 @@ Rectangle {
     }
     readonly property bool composeFocused: input.activeFocus
     readonly property bool detailsOpen: participants.visible
-    function attachFile() { if (compose.visible && compose.filesAllowed) root.openAttach(compose.attachButton()) }
+    function attachFile() { if (compose.visible && compose.filesAllowed && !root.app.networkOffline && !root.composeBlocked) root.openAttach(compose.attachButton()) }
     function replyForTest(text) { return channelPosts.replyToNewestForTest(text) }
     // Test hooks for the compose box.
     function setComposeText(t) { root.setPlain(t) }
@@ -955,17 +1044,16 @@ Rectangle {
     // and write it as plain text.
     // Test hook: show the hover bar on this message (--actions-test).
     property string forceBarId: ""
-    // Teams' hover bar keeps a 1500 ms pointer safe zone (Fluent's
-    // safeZone timeout, 318259 `Xc`; TASK-0645): leaving a message upwards,
-    // towards its bar over the message above, keeps that bar up for 1.5 s
-    // and the message above's own bar down, so the pointer can reach ···.
-    property string safeBarId: ""
+    // Teams' hover bar keeps Fluent's safe zone (318259 `Xc`; TASK-0645,
+    // TASK-0852): leaving a message towards its bar over the message above
+    // keeps that bar up, and the message above's own bar down, while the
+    // pointer heads for the bar (at most 1.5 s), so it can reach ···.
+    SafeZone { id: safeZone }
     // Teams shows the hover bar only to a member of the chat (318259,
     // isUserMember): once its roster is in and you aren't on it (a chat
     // you left, opened from search), there's none (TASK-0645).
     readonly property bool userMember: isChannel || pane || chatMembers.length === 0
         || chatMembers.some(m => String(m.mri || "").toLowerCase() === String(backend.userMri || "").toLowerCase())
-    Timer { id: safeBarTimer; interval: 1500; onTriggered: root.safeBarId = "" }
     // The message being quoted in the compose box (Reply with quote).
     property var quoting: null
     function replyWithQuote(m) {
@@ -1090,7 +1178,7 @@ Rectangle {
         parentItem: root
         component: Component {
             ChatNotifyFlyout {
-                th: theme
+                th: root.th
                 backend: chatBackend
                 chatId: root.chatId
                 muted: root.chatMuted
@@ -1160,6 +1248,48 @@ Rectangle {
         confirmText: qsTr("Remove")
         onConfirmed: chatBackend.removeChatHistory(root.chatId)
     }
+    // Teams' compose slash commands for this conversation (Teams web
+    // 2026-12-09, OST Test 3): every box has the status, /code, /gif,
+    // /goto, /loop, /record, /settings and /shortcuts ones; a chat adds
+    // /hide, /mute (/unmute when muted), /participants, /schedulemessage
+    // and /workflows, a group chat /leavechat and /meetnow, a 1:1
+    // /removehistory; a channel /notifications, /participants,
+    // /schedulemessage and /workflows. Your own chat has only the shared
+    // ones. Teams for personal use has none (desktop work accounts only).
+    readonly property var slashList: {
+        if (root.personal || root.composeDisabled || root.composeTextOnly) return []
+        const base = ["apps", "available", "away", "brb", "busy", "code", "dnd", "gif", "goto", "loop", "offline", "record", "reset", "settings", "shortcuts"]
+        // (A Threads channel's thread pane is the channel's, not a chat.)
+        // (A thread pane has no people list of its own.)
+        if (root.isChannel || root.threadChannel) return allowed(base.concat(root.isChannel ? ["notifications", "participants", "schedulemessage", "workflows"] : ["schedulemessage", "workflows"]))
+        if (root.isSelf) return allowed(base)
+        const more = ["hide", root.chatMuted ? "unmute" : "mute", "participants", "schedulemessage", "workflows"]
+        if (root.isGroup || root.isMeetingChat) more.push("leavechat")
+        if (root.isGroup && !root.isMeetingChat) more.push("meetnow")
+        if (!root.isGroup && !root.isMeetingChat) more.push("removehistory")
+        return allowed(base.concat(more))
+    }
+    // (Commands the box can't do here are left out: a clip where clips
+    // can't be recorded, scheduling where messages can't be scheduled.)
+    function allowed(list) {
+        return list.filter(n => (n !== "record" || compose.canRecordClip) && (n !== "schedulemessage" || compose.scheduleAllowed)
+                               && (n !== "loop" || (compose.loopAllowed && compose.scheduleAt === 0)) && (n !== "meetnow" || !root.callsDisabled))
+    }
+    function runSlashCommand(name) {
+        switch (name) {
+        case "hide": root.chats.setChatHidden(root.chatId, true); break
+        case "mute": root.chats.setChatMuted(root.chatId, true); break
+        case "unmute": root.chats.setChatMuted(root.chatId, false); break
+        case "participants": participants.visible = true; break
+        case "removehistory": removeHistoryAsk.open(); break
+        case "leavechat": leaveAsk.get().open(); break
+        case "meetnow": if (!root.callsDisabled && root.callApi.callState === "") root.callApi.meetNow(); break
+        case "workflows": if (root.isChannel || root.threadChannel) root.win.openWorkflows(root.threadChannel || root.chatId); else root.win.chatWorkflowsFor(root.chatId, root.chatName); break
+        case "notifications": if (root.isChannel) channelMenu.needNotifyDialog().start(channelMenu.channel); break
+        case "settings": root.win.launchSettingsGeneral(); break
+        case "shortcuts": root.win.needShortcutsDialog().open(); break
+        }
+    }
     // Go to a message (a quote card's target), if it is loaded.
     // The chat's call: one going on (a start with no end), whether we're in
     // it, and Teams' 20-member limit for calls in group chats.
@@ -1185,6 +1315,20 @@ Rectangle {
     // history again; agy on #359.)
     readonly property bool historyCut: chatHistoryHidden > 0 && historyRevealed[chatId] !== chatHistoryHidden && !isChannel && !threadPane
         && (messages || []).some(m => Date.parse(m.time) <= chatHistoryHidden)
+    // Teams' rule for the row (26334's shared worker, eQ4; TASK-0706): the
+    // synthetic ThreadActivity/ShowChatHistory goes in only when the reply
+    // chains Teams just loaded and filtered out include one from before the
+    // hiding time, and Teams never pages back past that time (the sync's
+    // messageVisibilityStartTime). So it shows only when the client had the
+    // chat's earlier messages before it was hidden (its cache); on a client
+    // that meets the chat after the hiding there is no row and no hidden
+    // history ("OST group test" on testpc2, 2026-12-11). OST's cache is this
+    // session's: when any view first loaded each chat's messages
+    // (chat_session.mjs, shared with pop-outs). The load time isn't a
+    // property the binding hears of: a first load can only bring the row
+    // when the chat is hidden after it, and the hiding changes
+    // chatHistoryHidden, which evaluates this again.
+    readonly property bool historyRow: historyCut && ChatSession.loadedAtOf(chatId) < chatHistoryHidden
     function showHiddenHistory() {
         const r = Object.assign({}, historyRevealed); r[chatId] = chatHistoryHidden; historyRevealed = r
         chatBackend.setChatHidden(chatId, false)
@@ -1269,7 +1413,7 @@ Rectangle {
         // Its toasts (Share's "Prompt copied", Manage's expiration) show as the app's.
         w.toast.connect(d => root.toastRequested(d))
         w.show(); w.raise(); w.requestActivate()
-        root.lastRecapWindow = w
+        root.keepRecapWindow(w)
         console.info("RECAPCARD open", part || "recap")
     }
     // A recap opened from elsewhere (Events' Highlights ▸ View recap): the
@@ -1282,10 +1426,19 @@ Rectangle {
         w.toast.connect(d => root.toastRequested(d))
         w.openAttendance.connect(() => root.attendanceOf(w.recap.thread_id || "", w.recap.subject || ""))
         w.show(); w.raise(); w.requestActivate()
-        root.lastRecapWindow = w
+        root.keepRecapWindow(w)
         console.info("RECAPCARD open", tab || "highlights")
     }
     property var lastRecapWindow: null
+    /// Every recap window open from here: a masking change reloads each,
+    /// not only the last one opened (Codex). A window leaves the list as it
+    /// closes (it destroys itself then).
+    property var recapWindows: []
+    function keepRecapWindow(w) {
+        root.lastRecapWindow = w
+        root.recapWindows = root.recapWindows.filter(x => !!x).concat([w])
+        w.closing.connect(() => { root.recapWindows = root.recapWindows.filter(x => !!x && x !== w) })
+    }
     // The recap window's component (RecapWindow.qml), made by its address
     // when first needed: Qt WebEngine is loaded once a web page is first
     // shown (TASK-0492).
@@ -1302,6 +1455,12 @@ Rectangle {
     // Share on the card: Teams' menu (Share recap access, Copy link).
     function openRecapShare(m, recap, anchor) {
         recapShareMenu.ref = root.recapRef(m, recap)
+        recapShareMenu.popup(anchor, 0, anchor.height + 4)
+    }
+    // A recap's Share menu for an address made elsewhere (a call's
+    // recording card in the Calls app's Details).
+    function openRecapShareRef(ref, anchor) {
+        recapShareMenu.ref = ref
         recapShareMenu.popup(anchor, 0, anchor.height + 4)
     }
     Menu {
@@ -1350,6 +1509,12 @@ Rectangle {
     readonly property bool callGoing: !!root.liveCall || root.messages.some(m => m.kind === "call" && m.call_state === "started" && m.call_active)
     readonly property bool inThisCall: callBackend.callState !== "" && callBackend.callThreadId === root.chatId
     readonly property bool callsDisabled: root.chatMembers.length > 20 || root.externalChat
+    /// Your meeting policy turned video off (Teams' isVideoAllowedByPolicy,
+    /// Settings' mt.callingPolicy; TASK-0642): as Teams' chat call button
+    /// (944031: _isVideoDisabled is true without it), no video call from
+    /// the header: its sticky button is the audio call and the menu's Video
+    /// call is off.
+    readonly property bool videoPolicyOff: { const s = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}; return ((s.mt || {}).callingPolicy || {}).videoAllowedByPolicy === false }
     /// The title area's width (text and badges) when it shares `avail` with
     /// tabs `tabsW` wide, as CSS flex-shrink shares the shortfall.
     // (`tabsW` is the tabs' minimum, which doesn't shrink: the title gives
@@ -1378,8 +1543,6 @@ Rectangle {
         return { callers: joinButton.callers.map(p => p.mri), shown: joinButton.shown, hidden: joinButton.hidden,
                  visible: joinButton.visible, inCall: root.inThisCall, popover: liveRosterPopover.opened, ring: ringOthersDialog.stateForTest() }
     }
-    /// The call backend, for the audio drop-in's Join and Ring (qualified).
-    readonly property var callApi: callBackend
     // Leaving this chat's call (or answering another) closes its Ring
     // others to join dialog.
     onInThisCallChanged: if (!inThisCall) ringOthersDialog.close()
@@ -1420,7 +1583,7 @@ Rectangle {
     function forceChannelBarForTest(id) { msgHost.forceChannelBarId = id }
     function channelMenuForTest(m, context) { openMessageMenu(m, channelPosts, false, channelPosts.width - 300, 120, context) }
     function composeForTest() { return compose }
-    function hoverTitleForTest(on) { if (on) theme.hoverCard.hoverEnter(root.chatPhotoId, title, root.chatName, root.chatPresence); else theme.hoverCard.hoverLeave() }
+    function hoverTitleForTest(on) { if (on) root.th.hoverCard.hoverEnter(root.chatPhotoId, title, root.chatName, root.chatPresence); else root.th.hoverCard.hoverLeave() }
     function channelPostsForTest() { return channelPosts }
     /// The control and call rows on show, oldest first (TASK-0400).
     function listForTest() { return list }
@@ -1439,6 +1602,10 @@ Rectangle {
     function closeMessageMenuForTest() { msgHost.messageMenuNow().close() }
     function messageMenuForTest() { return msgHost.messageMenuNow() }
     function messageMenuItemsForTest(m, rightClick, context) { return msgHost.messageMenuItems(m, rightClick, context) }
+    /// The bubbles of the messages in view (window coordinates) and which of
+    /// them has its hover bar up, for PerfTest's hover step (TASK-0852).
+    function hoverTargetsForTest() { return HoverPlace.bubblesInView(list) }
+    function barsUpForTest() { return HoverPlace.barsUp(list) }
     /// A message's hover bar, while its delegate exists.
     function hoverBarForTest(id) {
         for (let i = 0; i < list.count; i++) {
@@ -1449,20 +1616,21 @@ Rectangle {
     }
     function forwardDialogForTest() { return msgHost.forwardDialogNow() }
     function reportDialogForTest() { return msgHost.reportDialogNow() }
-    function escapeHtml(t) { return theme.esc(t).replace(/\n/g, "<br>") }
+    function escapeHtml(t) { return root.th.esc(t).replace(/\n/g, "<br>") }
     function plainText() { return input.getText(0, input.length) }
     function setPlain(t) { input.clear(); if (t) input.insert(0, root.escapeHtml(t)) }
     function attachForTest(paths) { root.pendingFiles = paths; root.checkFileConflicts(paths) }
     function openEmojiForTest() { msgHost.openEmojiFor(compose) }
     function formatForTest(a, b, tag) { input.select(a, b); root.wrapSelection(tag) }
     function openParticipantsForTest() { participants.visible = true }
+    function closeParticipantsForTest() { participants.visible = false }
     function sendForTest() { root.sendCompose() }
     function chatAppsForTest() { return chatApps }
     function insertTextForTest(t) { compose.insertText(t) }
     onChatIdChanged: {
         if (focusLatestPending && focusLatestChat !== chatId) focusLatestPending = false
         root.deleteFailedIds = ({})
-        safeBarTimer.stop(); root.safeBarId = ""
+        safeZone.end()
         const perfT = root.perfOn ? Date.now() : 0
         compose.storageFull = false
         // A pasted file link's card and its access banner stay with the
@@ -1496,8 +1664,26 @@ Rectangle {
         // A thread view keeps its reply's draft as Teams does (its post's
         // reply chain, "{channel};messageid={post}"), roamed with it.
         if (draftChat) root.saveDraft(draftChat)
+        // Files attached in a chat stay with it (their uploads go on), as
+        // Teams keeps them with the chat's draft (TASK-0618).
+        if (draftChat) {
+            const kept = Object.assign({}, root.filesByChat)
+            // (With each file's name-conflict choice: Reshare older file
+            // or Keep both, a personal account's.)
+            if (root.pendingFiles.length) kept[draftChat] = { chat: root.filesChat, files: root.pendingFiles.slice(), conflicts: root.fileConflicts, reshared: root.reshared, keptCopies: root.keptCopies }
+            else delete kept[draftChat]
+            root.filesByChat = kept
+        }
         draftChat = root.threadRoot ? root.threadChannel + ";messageid=" + root.threadRoot : chatId
+        const savedFiles = root.filesByChat[draftChat] || { files: [] }
+        root.pendingFiles = savedFiles.files
+        root.fileConflicts = savedFiles.conflicts || ({})
+        root.reshared = savedFiles.reshared || ({})
+        root.keptCopies = savedFiles.keptCopies || ({})
+        root.nextConflict()
+        root.filesChat = chatId
         root.loadDraft()
+        if (root.detailsPaneOpen) root.loadDetailsShared()
         if (root.perfOn) backend.perfMark("qml: Conversation's onChatIdChanged", Date.now() - perfT, 0)
     }
     // The chat's kept draft into the box, and another device's different
@@ -1509,11 +1695,35 @@ Rectangle {
         compose.conflictDraft = d && d.conflict ? d.conflict : null
         compose.draftConflict = !!(d && d.conflict)
         draftShown = draftKey(compose.draftState())
+        postDraftText = root.isChannel ? compose.draftState().text.trim() : ""
     }
+    // A channel's new post kept as a draft while its composer is closed
+    // (ChannelPosts' "Continue your draft").
+    property string postDraftText: ""
+    onPostingChanged: if (!posting && root.isChannel) postDraftText = compose.draftState().text.trim()
     // A draft changed on another device (Teams' roamed drafts): the box
     // takes it if you haven't typed since it loaded.
     Connections {
         target: chatBackend
+        // A meeting's masking changed (TASK-0642): a window of its own asks
+        // for its members again, through the masking (Codex).
+        // (Cards bots sent back and the answers under them: BotCardActions
+        // lets them go.)
+        function onMaskingGenerationChanged() {
+            // Suggested replies were shown as the masking was: they go (the
+            // next message asks again).
+            root.smartReplies = null
+            // A quote waiting in the compose box: as the message shows now,
+            // or gone (Codex).
+            if (root.quoting) {
+                const q = root.quoting.message_id
+                const m = root.messages.find(x => x.id === q)
+                root.quoting = m ? { message_id: m.id, sender_mri: m.sender_mri || "", sender_name: m.sender || "", preview: m.quote_text || m.text || "" } : null
+            }
+            // Every open recap loads again through the masking (Codex).
+            for (const w of root.recapWindows) if (w && w.reloadForMasking) w.reloadForMasking()
+            if (root.popout) root.loadWindowChat()
+        }
         function onDraftArrived(chat) {
             if (!root.draftChat || chat !== root.draftChat) return
             if (root.draftKey(compose.draftState()) !== root.draftShown) {
@@ -1541,10 +1751,11 @@ Rectangle {
         chatBackend.saveDraft(chat, d.text, d.html, JSON.stringify(d.media))
         draftShown = key
     }
-    // Keep the draft current while typing (so it survives a quit).
+    // Keep the draft current while typing (so it survives a quit): saved
+    // 400 ms after the last change, Teams' compose draft debounce.
     Timer {
         id: draftSave
-        interval: 1000
+        interval: 400
         onTriggered: if (root.draftChat) root.saveDraft(root.draftChat)
     }
     /// Your own notes chat: Teams drops the call and people buttons and
@@ -1553,9 +1764,25 @@ Rectangle {
     signal typing()
     signal react(string messageId, string key, bool on)
     // The message actions' host (menus, pickers, who reacted, edit state).
+    // A 1:1 with a bot that only sends notifications takes no messages:
+    // Teams' compose reads "You cannot send messages to this bot".
+    property bool botQuiet: false
+    readonly property string oneBot: {
+        if (root.isGroup || root.isChannel || root.isSelf) return ""
+        const bots = root.chatMembers.filter(m => String(m.mri || "").startsWith("28:"))
+        return bots.length === 1 && root.chatMembers.length <= 2 ? bots[0].mri : ""
+    }
+    onOneBotChanged: { root.botQuiet = false; if (root.oneBot) root.chats.loadBotMessaging(root.chatId, root.oneBot) }
+    Connections {
+        target: root.chats
+        function onBotMessagingKnown(chat, quiet) { if (chat === root.chatId) root.botQuiet = quiet }
+    }
     MessageHost {
         id: msgHost
         messages: root.messages
+        // Pinning opens the chat's details pane, where Pinned lists it
+        // (Teams web 2026-12-09; not a channel or a side chat).
+        onPinnedByMe: root.openDetailsOnPin()
         // (A channel's thread shown here names its channel: Share to
         // Outlook and the other message actions go there.)
         chatId: root.threadChannel || root.chatId
@@ -1632,6 +1859,7 @@ Rectangle {
     readonly property alias quickReactions: msgHost.quickReactions
     function startEdit(m) { msgHost.startEdit(m) }
     function openEmojiFor(box) { msgHost.openEmojiFor(box) }
+    function openGifsFor(box) { msgHost.openGifsFor(box) }
     function openReactionPicker(id, anchor) { msgHost.openReactionPicker(id, anchor) }
     function openMessageMenu(m, anchor, rightClick, px, py, context) { msgHost.openMessageMenu(m, anchor, rightClick, px, py, context) }
     function commonKey(id) { return msgHost.commonKey(id) }
@@ -1664,6 +1892,12 @@ Rectangle {
     // Showing the messages kept from the last visit while they load
     // (chatBackend.messagesCached for the main conversation).
     property bool messagesStale: false
+    // The open chat's messages couldn't load (issue #671): why, when they're
+    // asked for again by themselves (ms; 0: not scheduled), and Retry, from
+    // the chat backend that loads them (the main conversation's).
+    property var loadSource: null
+    readonly property string loadError: loadSource ? loadSource.messagesError : ""
+    readonly property real loadRetryAt: loadSource ? loadSource.messagesRetryAt : 0
     // A thread pane's replies (its "{N} replies" divider).
     readonly property int threadReplies: root.threadPane ? root.messages.filter(m => m.id !== root.threadRoot && m.kind === "message").length : 0
     readonly property bool perfOn: perfTimed && backend.perfEnabled()
@@ -1686,7 +1920,7 @@ Rectangle {
             .filter(m => !(cut > 0 && Date.parse(m.time) <= cut)).map(m => Object.assign({}, m))
         // What you hid stays under Teams' "Show hidden chat history" (its
         // row at the hiding time, over everything after it).
-        if (cut > 0)
+        if (cut > 0 && root.historyRow)
             out.unshift({ id: "show_chat_history", kind: "event", event: { kind: "ShowChatHistory" }, text: "", sender: "", mine: false,
                           time: new Date(cut).toISOString() })
         // Teams' retention notice (212529 `an`, TASK-0614): over the whole
@@ -1730,7 +1964,7 @@ Rectangle {
         }
         return out.reverse()
     }
-    color: theme.surface
+    color: root.th.surface
 
     TeamAppsView {
         id: chatApps
@@ -1739,13 +1973,13 @@ Rectangle {
         anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
         chatId: visible ? root.chatId : ""
         onGetMoreApps: root.getMoreApps()
-        Rectangle { anchors.fill: parent; z: -1; color: theme.surface }
+        Rectangle { anchors.fill: parent; z: -1; color: root.th.surface }
     }
 
     // Header
     Item {
         id: header
-        width: parent.width; height: root.hideHeader ? 0 : theme.headerHeight + (root.pane && root.paneTabs.length ? 47.2 : 0)
+        width: parent.width; height: root.hideHeader ? 0 : root.th.headerHeight + (root.pane && root.paneTabs.length ? 47.2 : 0)
         visible: root.chatName.length > 0 && !root.tabExpanded && !root.hideHeader
         // A channel's header sits on the channel's page colour (Teams'
         // NeutralBackground2, #FAFAFA; measured on the web 2026-12-09,
@@ -1753,14 +1987,14 @@ Rectangle {
         Rectangle {
             visible: root.isChannel && !root.liveBand
             anchors.fill: parent
-            color: theme.channelPage
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: theme.divider }
+            color: root.th.channelPage
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: root.th.divider }
         }
         Rectangle {
             visible: root.liveBand
             anchors.fill: parent
-            color: theme.hc("#2F2F4A", "#000000")
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+            color: root.th.hc("#2F2F4A", "#000000")
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
         }
         // Where the toolbar starts (its leftmost shown item, less Teams'
         // 4 px toolbar padding): the tabs fit before it.
@@ -1772,13 +2006,13 @@ Rectangle {
         }
         Item {
             visible: root.pane
-            width: parent.width; height: theme.headerHeight
+            width: parent.width; height: root.th.headerHeight
             Text {
                 x: root.paneTitleX; anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: root.paneTitle
-                font.family: theme.font; font.pixelSize: root.paneTitleSize; font.weight: root.paneTitleSemibold ? Font.DemiBold : Font.Bold
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: root.paneTitleSize; font.weight: root.paneTitleSemibold ? Font.DemiBold : Font.Bold
+                color: root.th.text
             }
             Repeater {
                 id: paneActRepeater
@@ -1789,7 +2023,7 @@ Rectangle {
                     required property int index
                     x: parent.width - root.paneCloseRight - 32 * (root.paneActions.length - index)
                     icon: modelData.icon
-                    iconColor: root.paneActionsOn.indexOf(modelData.key) >= 0 ? theme.brand : root.hdrStrong
+                    iconColor: root.paneActionsOn.indexOf(modelData.key) >= 0 ? root.th.brand : root.hdrStrong
                     onClicked: root.paneAction(modelData.key, paneAct)
                     ToolTip.visible: paneActHover.hovered && !!modelData.tip; ToolTip.delay: 500; ToolTip.text: modelData.tip || ""
                     HoverHandler { id: paneActHover }
@@ -1810,9 +2044,9 @@ Rectangle {
         // on #F0F0F0 at 0).
         Item {
             visible: root.pane && root.paneTabs.length > 0
-            y: theme.headerHeight
+            y: root.th.headerHeight
             width: parent.width; height: 47.2
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: theme.divider }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: root.th.divider }
             // More tabs than fit (several private chats): the row scrolls
             // sideways (wheel or drag) and keeps the chosen tab in view.
             Flickable {
@@ -1864,29 +2098,29 @@ Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 textFormat: Text.PlainText
                                 text: ptab.modelData.label
-                                font.family: theme.font; font.pixelSize: 14; font.weight: ptab.chosen ? Font.DemiBold : Font.Normal
-                                color: ptab.chosen ? theme.text : theme.textStrong
+                                font.family: root.th.font; font.pixelSize: 14; font.weight: ptab.chosen ? Font.DemiBold : Font.Normal
+                                color: ptab.chosen ? root.th.text : root.th.textStrong
                             }
                             Rectangle {
                                 id: hcFill1
                                 visible: ptab.modelData.badge !== undefined
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: badgeText.implicitWidth + 12; height: 20; radius: 10
-                                color: (ptab.modelData.count || 0) > 0 ? theme.pick("#E8EBFA", "#2F2F4A", "#000000") : theme.pick("#F0F0F0", "#2E2E2E", "#000000")
+                                color: (ptab.modelData.count || 0) > 0 ? root.th.pick("#E8EBFA", "#2F2F4A", "#000000") : root.th.pick("#F0F0F0", "#2E2E2E", "#000000")
                                 Text {
                                     id: badgeText
                                     anchors.centerIn: parent
                                     textFormat: Text.PlainText
                                     text: ptab.modelData.badge || ""
-                                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                                    color: theme.onFill(hcFill1, (ptab.modelData.count || 0) > 0 ? theme.brandForeground1 : theme.textSecondary)
+                                    font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                                    color: root.th.onFill(hcFill1, (ptab.modelData.count || 0) > 0 ? root.th.brandForeground1 : root.th.textSecondary)
                                 }
                             }
                         }
                         Rectangle {
                             visible: ptab.chosen
                             anchors.bottom: parent.bottom; x: 12; width: parent.width - 24; height: 3; radius: 1.5
-                            color: theme.brand
+                            color: root.th.brand
                         }
                         HoverHandler { id: ptH; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.paneTabPicked(ptab.modelData.key) }
@@ -1908,7 +2142,7 @@ Rectangle {
             x: 20; anchors.verticalCenter: parent.verticalCenter; size: 32
             // Teams' header starts with the picture (Ctrl+F6 lands there;
             // Enter opens a person's card).
-            Keys.onReturnPressed: if (opensProfile) backend.requestProfile(photoId)
+            Keys.onReturnPressed: if (headerAvatar.opensProfile) backend.requestProfile(headerAvatar.photoId, headerAvatar.knownName, headerAvatar.presence)
             name: root.chatName; presence: root.chatPresence
             // A group chat: Teams' merged picture of its members (32 px).
             photoId: root.chatPhotoId || (root.isGroup && !root.isMeetingChat && root.chatId.indexOf("19:") === 0 ? "chat:" + root.chatId : "")
@@ -1918,6 +2152,26 @@ Rectangle {
             meeting: root.isMeetingChat
             meetingGlyph: 32
             meetingIcon: root.backroom ? "calendar-lock-20" : "meeting-chat-20"
+            // A group chat's picture changes from here (Teams: a camera on
+            // a dimmed picture on hover, "Change profile picture"; Teams
+            // web 2026-12-09, TASK-0611).
+            readonly property bool canChangePicture: root.isGroup && !root.isMeetingChat && !root.isChannel && root.chatId.indexOf("19:") === 0 && !root.personal
+            Rectangle {
+                visible: parent.canChangePicture && picHover.hovered
+                anchors.fill: parent; radius: width / 2
+                color: "#66000000"
+                FluentIcon { anchors.centerIn: parent; name: "camera-20-filled"; size: 16; color: "white" }
+            }
+            HoverHandler { id: picHover; enabled: parent.canChangePicture; cursorShape: Qt.PointingHandCursor }
+            TapHandler { enabled: parent.canChangePicture; onTapped: groupPictureDialog.start(root.chatId, root.chatName) }
+            ToolTip.visible: canChangePicture && picHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Change profile picture")
+        }
+        GroupPictureDialog {
+            id: groupPictureDialog
+            th: root.th
+            app: root.app
+            chats: root.chats
+            onToast: data => root.toastRequested(data)
         }
         Avatar {
             id: channelAvatar
@@ -1967,7 +2221,7 @@ Rectangle {
             // picture does (Teams).
             HoverHandler {
                 enabled: !root.isGroup && !root.isChannel && (root.chatPhotoId || "").indexOf("8:orgid:") === 0
-                onHoveredChanged: if (theme.hoverCard) { if (hovered) theme.hoverCard.hoverEnter(root.chatPhotoId, title, root.chatName, root.chatPresence); else theme.hoverCard.hoverLeave() }
+                onHoveredChanged: if (root.th.hoverCard) { if (hovered) root.th.hoverCard.hoverEnter(root.chatPhotoId, title, root.chatName, root.chatPresence); else root.th.hoverCard.hoverLeave() }
             }
             // A channel's title opens Teams' channel card (TASK-0613).
             HoverHandler {
@@ -1985,8 +2239,8 @@ Rectangle {
             width: title.width + 120; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.titleMail
-            font.family: theme.font; font.pixelSize: theme.small
-            color: theme.textSecondary
+            font.family: root.th.font; font.pixelSize: root.th.small
+            color: root.th.textSecondary
         }
         // Teams free's chat request: only the picture and the name in the
         // header (testpc2, 2026-11-28); its tabs and actions wait for an
@@ -1995,7 +2249,7 @@ Rectangle {
             visible: root.personal && root.chatRequest
             z: 50
             x: title.x + title.width + 2; width: parent.width - x; height: parent.height - 1
-            color: theme.surface
+            color: root.th.surface
             MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons }
         }
         // A recurring meeting's chat: Teams' ArrowRepeatAll after the title
@@ -2006,7 +2260,7 @@ Rectangle {
             visible: root.isMeetingChat && !!root.meeting && root.meeting.meeting_type === "Recurring" && !root.narrowTitle && !root.pane
             x: title.x + title.width + 4; anchors.verticalCenter: title.verticalCenter
             name: "arrow-repeat-all-20"; size: 20
-            color: root.liveBand ? "#FFFFFF" : theme.textSecondary
+            color: root.liveBand ? "#FFFFFF" : root.th.textSecondary
             Accessible.ignored: true
         }
         ExternalBadge {
@@ -2021,15 +2275,15 @@ Rectangle {
             visible: root.isGroup && !root.isChannel && !root.pane && !root.isMeetingChat
             x: title.x + title.width + 4; anchors.verticalCenter: parent.verticalCenter
             width: 21.3; height: 21.3; radius: 4
-            color: renameHover.hovered ? theme.hover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: renamePopup.opened || renameHover.hovered ? "edit-16-filled" : "edit-16"; size: 16; color: theme.onFill(renameButton, theme.textStrong) }
+            color: renameHover.hovered ? root.th.hover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: renamePopup.opened || renameHover.hovered ? "edit-16-filled" : "edit-16"; size: 16; color: root.th.onFill(renameButton, root.th.textStrong) }
             HoverHandler { id: renameHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: renamePopup.open() }
             ToolTip {
                 visible: renameHover.hovered; delay: 500
                 y: parent.height + 4; padding: 8
                 background: FluentSurface { depth: 16; radius: 4 }
-                contentItem: Text { text: qsTr("Name group chat"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                contentItem: Text { text: qsTr("Name group chat"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
             }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Name group chat")
@@ -2037,31 +2291,34 @@ Rectangle {
             // name", Cancel / Save, Teams' two validation messages).
             Popup {
                 id: renamePopup
+                // (No meeting's people: a group chat's name; what is typed in it stays when a
+                // meeting's masking tightens. TASK-0642.)
+                property bool keepOnMasking: true
                 x: -title.width - 4; y: parent.height + 9
                 width: 400; padding: 0
                 height: 16 + 20 + 4 + 32 + (renameError.visible ? 4 + 16 : 0) + 16 + 32 + 16
                 focus: true
-                background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+                background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
                 onOpened: { nameField.text = root.chatName; nameField.selectAll(); nameField.forceActiveFocus() }
                 readonly property string error: nameField.text.length > 250 ? qsTr("Your group name can't be longer than %1 characters.").arg(250)
                     : nameField.text.indexOf(":") >= 0 ? qsTr("'%1' is not a valid character in group names.").arg(":") : ""
-                Text { x: 16; y: 16; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Group name"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { x: 16; y: 16; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Group name"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                 Rectangle {
                     x: 16; y: 40; width: parent.width - 32; height: 32; radius: 4
-                    color: theme.surface
-                    border.color: nameField.activeFocus ? theme.brand : theme.stroke; border.width: 0.67
-                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: nameField.activeFocus ? 2 : 0.67; color: nameField.activeFocus ? theme.brand : theme.textSecondary }
+                    color: root.th.surface
+                    border.color: nameField.activeFocus ? root.th.brand : root.th.stroke; border.width: 0.67
+                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: nameField.activeFocus ? 2 : 0.67; color: nameField.activeFocus ? root.th.brand : root.th.textSecondary }
                     TextInput {
                         id: nameField
                         x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
-                        font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
-                        Text { visible: !nameField.text; text: qsTr("Type a group name"); font: nameField.font; color: theme.textSecondary }
+                        font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
+                        Text { visible: !nameField.text; text: qsTr("Type a group name"); font: nameField.font; color: root.th.textSecondary }
                         Keys.onReturnPressed: if (!renamePopup.error && nameField.text.trim()) { chatBackend.renameChat(nameField.text); renamePopup.close() }
                         Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("Group name")
                     }
                 }
-                Text { id: renameError; visible: !!renamePopup.error; x: 16; y: 76; textFormat: Text.PlainText; text: renamePopup.error; font.family: theme.font; font.pixelSize: 12; color: theme.redForeground1 }
+                Text { id: renameError; visible: !!renamePopup.error; x: 16; y: 76; textFormat: Text.PlainText; text: renamePopup.error; font.family: root.th.font; font.pixelSize: 12; color: root.th.redForeground1 }
                 Row {
                     anchors.right: parent.right; anchors.rightMargin: 16
                     y: parent.height - 16 - 32
@@ -2069,8 +2326,8 @@ Rectangle {
                     Rectangle {
                         id: hcFill2
                         width: 96; height: 32; radius: 4
-                        color: rcHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke
-                        Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
+                        color: rcHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke
+                        Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.th.text) }
                         HoverHandler { id: rcHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: renamePopup.close() }
                         Accessible.role: Accessible.Button
@@ -2080,8 +2337,8 @@ Rectangle {
                         id: hcFill3
                         readonly property bool can: !renamePopup.error && nameField.text.trim().length > 0
                         width: 96; height: 32; radius: 4
-                        color: !can ? theme.bgDisabled : rsHover.hovered ? theme.brandHover : theme.brandFill
-                        Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, parent.can ? "white" : theme.disabledStrong) }
+                        color: !can ? root.th.bgDisabled : rsHover.hovered ? root.th.brandHover : root.th.brandFill
+                        Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, parent.can ? "white" : root.th.disabledStrong) }
                         HoverHandler { id: rsHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { enabled: parent.can; onTapped: { chatBackend.renameChat(nameField.text); renamePopup.close() } }
                         Accessible.role: Accessible.Button
@@ -2093,8 +2350,8 @@ Rectangle {
         // Which tabs fit before the toolbar (Teams' Fluent overflow): all of
         // them, or as many as fit from the left with the selected one kept
         // and "+N" after them (10 px kept free, as Fluent's overflow does).
-        FontMetrics { id: tabFont; font.family: theme.font; font.pixelSize: theme.base }
-        FontMetrics { id: tabFontSel; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
+        FontMetrics { id: tabFont; font.family: root.th.font; font.pixelSize: root.th.base }
+        FontMetrics { id: tabFontSel; font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold }
         QtObject {
           id: tabsFit
           /// The least the tabs take: the open tab, "+N" and Add a tab.
@@ -2183,9 +2440,9 @@ Rectangle {
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: root.tabLabel(tabItem.index)
-                        font.family: theme.font; font.pixelSize: theme.base
+                        font.family: root.th.font; font.pixelSize: root.th.base
                         font.weight: tabItem.sel ? Font.DemiBold : Font.Normal
-                        color: tabItem.sel ? root.hdrText : root.liveBand ? root.hdrSoft : theme.textStrong
+                        color: tabItem.sel ? root.hdrText : root.liveBand ? root.hdrSoft : root.th.textStrong
                     }
                     FluentIcon {
                         visible: tabItem.menuable
@@ -2200,7 +2457,7 @@ Rectangle {
                         anchors.bottom: parent.bottom
                         // CompoundBrandStroke: #5B5FC7, Dark #7579EB (Teams
                         // desktop 26334), High contrast #1AEBFF.
-                        color: root.liveBand ? theme.hc("#FFFFFF", "#000000") : theme.pick("#5B5FC7", "#7579EB", "#1AEBFF")
+                        color: root.liveBand ? root.th.hc("#FFFFFF", "#000000") : root.th.pick("#5B5FC7", "#7579EB", "#1AEBFF")
                     }
                     // qmllint disable unqualified
                     HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered && tabItem.channelTab) root.warmWeb() }
@@ -2228,8 +2485,8 @@ Rectangle {
                         background: FluentSurface { depth: 16; radius: 4 }
                         contentItem: Row {
                             spacing: 4
-                            Text { textFormat: Text.PlainText; text: tabItem.channelTab ? tabItem.channelTab.website_url : ""; font.family: theme.font; font.pixelSize: theme.small; color: theme.text; anchors.verticalCenter: parent.verticalCenter }
-                            FluentIcon { name: "window-new-20"; size: 16; color: theme.textStrong; anchors.verticalCenter: parent.verticalCenter }
+                            Text { textFormat: Text.PlainText; text: tabItem.channelTab ? tabItem.channelTab.website_url : ""; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text; anchors.verticalCenter: parent.verticalCenter }
+                            FluentIcon { name: "window-new-20"; size: 16; color: root.th.textStrong; anchors.verticalCenter: parent.verticalCenter }
                         }
                     }
                     TapHandler {
@@ -2250,20 +2507,20 @@ Rectangle {
                 z: 1000
                 x: tabs.x + root.tabDragX; y: tabs.y + root.tabDragY
                 width: Math.min(150, tabDragText.implicitWidth + 20); height: 48
-                depth: 8; radius: 4; color: theme.surface
+                depth: 8; radius: 4; color: root.th.surface
                 Text {
                     id: tabDragText
                     x: 10; width: parent.width - 20; anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: root.tabDragFrom >= 0 ? root.tabLabel(root.tabDragFrom) : ""
                     elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                    color: root.th.text
                 }
                 FluentIcon {
                     visible: !root.tabDragCanDrop
                     x: root.tabDragPress.x + 10; y: root.tabDragPress.y + 22
-                    name: "prohibited-12"; size: 12; color: theme.text
+                    name: "prohibited-12"; size: 12; color: root.th.text
                 }
             }
             // "+N" (tab-overflow-button, measured): 14 px #616161, padding
@@ -2272,7 +2529,7 @@ Rectangle {
                 id: tabOverflow
                 visible: tabsFit.hidden.length > 0
                 y: -2; width: plusText.implicitWidth + 4; height: 60.3
-                Text { id: plusText; x: 2; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: "+" + tabsFit.hidden.length; font.family: theme.font; font.pixelSize: theme.base; color: plusHover.hovered ? root.hdrText : root.hdrSoft }
+                Text { id: plusText; x: 2; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: "+" + tabsFit.hidden.length; font.family: root.th.font; font.pixelSize: root.th.base; color: plusHover.hovered ? root.hdrText : root.hdrSoft }
                 HoverHandler { id: plusHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: tabOverflowMenu.open() }
                 Accessible.role: Accessible.Button
@@ -2305,7 +2562,7 @@ Rectangle {
                 FluentIcon {
                     anchors.centerIn: parent
                     name: addTabButton.lit ? "add-square-20-filled" : "add-square-20"; size: 20
-                    color: addTabButton.lit && !root.liveBand ? theme.brand : root.hdrStrong
+                    color: addTabButton.lit && !root.liveBand ? root.th.brand : root.hdrStrong
                 }
                 HoverHandler { id: addTabHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.addTab() }
@@ -2347,8 +2604,8 @@ Rectangle {
             Row {
                 id: ddRow
                 anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.tab === "" ? root.tabLabel(0) : root.tabLabelOf(root.tab); font.family: theme.font; font.pixelSize: 12; color: tabDropdownMenu.opened ? theme.brand : theme.textStrong }
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: tabDropdownMenu.opened ? theme.brand : theme.textStrong }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.tab === "" ? root.tabLabel(0) : root.tabLabelOf(root.tab); font.family: root.th.font; font.pixelSize: 12; color: tabDropdownMenu.opened ? root.th.brand : root.th.textStrong }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: tabDropdownMenu.opened ? root.th.brand : root.th.textStrong }
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: tabDropdownMenu.open() }
@@ -2416,18 +2673,18 @@ Rectangle {
             property bool off: false
             property string offTip: ""
             signal clicked()
-            width: 32; height: 32; radius: theme.radius
+            width: 32; height: 32; radius: root.th.radius
             anchors.verticalCenter: parent.verticalCenter
-            color: haHover.hovered && !root.liveBand && !ha.off ? theme.hover : "transparent"
+            color: haHover.hovered && !root.liveBand && !ha.off ? root.th.hover : "transparent"
             HoverHandler { id: haHover; cursorShape: ha.off ? Qt.ArrowCursor : Qt.PointingHandCursor }
             TapHandler { enabled: !ha.off; onTapped: ha.clicked() }
             property color iconColor: root.hdrStrong
-            FluentIcon { id: haIcon; anchors.centerIn: parent; size: ha.iconSize; color: theme.onFill(ha, ha.off ? theme.disabled : ha.iconColor) }
+            FluentIcon { id: haIcon; anchors.centerIn: parent; size: ha.iconSize; color: root.th.onFill(ha, ha.off ? root.th.disabled : ha.iconColor) }
             ToolTip {
                 visible: haHover.hovered && ha.off && !!ha.offTip; delay: 500
                 y: parent.height + 4; padding: 8
                 background: FluentSurface { depth: 16; radius: 4 }
-                contentItem: Text { textFormat: Text.PlainText; text: ha.offTip; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                contentItem: Text { textFormat: Text.PlainText; text: ha.offTip; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
             }
             Accessible.role: Accessible.Button
             Accessible.description: ha.off ? ha.offTip : ""
@@ -2441,10 +2698,11 @@ Rectangle {
             id: callPrimary
             visible: !root.isSelf && !root.isChannel && !root.isGroup && !root.callHidden
             x: oneToOnePeople.x - 48; width: 24; height: 31.3
-            icon: callBackend.headerCallVideo ? "video-20" : "call-20"
+            readonly property bool video: callBackend.headerCallVideo && !root.videoPolicyOff
+            icon: callPrimary.video ? "video-20" : "call-20"
             off: root.callsDisabled; offTip: root.callsOffTip
-            onClicked: callBackend.headerCallVideo ? root.videoCall() : root.call()
-            Accessible.name: off ? offTip : callBackend.headerCallVideo ? qsTr("Video call") : qsTr("Audio call")
+            onClicked: callPrimary.video ? root.videoCall() : root.call()
+            Accessible.name: off ? offTip : callPrimary.video ? qsTr("Video call") : qsTr("Audio call")
         }
         HeaderAction {
             visible: callPrimary.visible
@@ -2456,15 +2714,19 @@ Rectangle {
             MenuPopup {
                 id: callMenu
                 x: parent.width - 4.6 - width; y: parent.height + 4.9
-                items: [{ label: qsTr("Video call"), icon: "video-20", keys: "Alt+Shift+V" }, { label: qsTr("Audio call"), icon: "call-20", keys: "Alt+Shift+A" }]
+                items: [{ label: qsTr("Video call"), icon: "video-20", keys: "Alt+Shift+V", enabled: !root.videoPolicyOff }, { label: qsTr("Audio call"), icon: "call-20", keys: "Alt+Shift+A" }]
                 onPicked: i => i === 0 ? root.videoCall() : root.call()
             }
         }
         HeaderAction {
             id: oneToOnePeople
-            // Teams' channel header has no people button.
-            visible: !root.isSelf && !root.isGroup && !root.isChannel
-            x: root.isChannel ? parent.width - 151 : root.actionRight - 28; width: 28
+            // Teams' channel header has no people button; nor has a chat's
+            // while Find or its details pane is open (Teams 26304, measured
+            // 2026-12-11).
+            visible: !root.isSelf && !root.isGroup && !root.isChannel && !root.finding && !root.detailsPaneOpen
+            // (Hidden, the call buttons close up to the context buttons: Teams'
+            // Audio call 64 before Find.)
+            x: root.isChannel ? parent.width - 151 : root.actionRight - (visible ? 28 : 0); width: 28
             icon: "people-add-20"
             Accessible.name: root.isChannel ? qsTr("View participants") : qsTr("Start a group chat")
             onClicked: participants.visible = !participants.visible
@@ -2510,10 +2772,10 @@ Rectangle {
             width: pillRow.width + 2; height: 34; radius: 6
             gradient: Gradient {
                 orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: theme.hc("#AD00FF", "#FFFFFF") }
-                GradientStop { position: 0.3225; color: theme.hc("#2200FF", "#FFFFFF") }
-                GradientStop { position: 0.5689; color: theme.hc("#AB9EFF", "#FFFFFF") }
-                GradientStop { position: 0.8007; color: theme.hc("#3EB0F0", "#FFFFFF") }
+                GradientStop { position: 0; color: root.th.hc("#AD00FF", "#FFFFFF") }
+                GradientStop { position: 0.3225; color: root.th.hc("#2200FF", "#FFFFFF") }
+                GradientStop { position: 0.5689; color: root.th.hc("#AB9EFF", "#FFFFFF") }
+                GradientStop { position: 0.8007; color: root.th.hc("#3EB0F0", "#FFFFFF") }
             }
             Row {
                 id: pillRow
@@ -2523,8 +2785,8 @@ Rectangle {
                     width: 6 + 20 + 6 + (avatars.visible ? avatars.width + 6 : 0); height: 32
                     topLeftRadius: 4; bottomLeftRadius: 4
                     topRightRadius: root.inThisCall ? 4 : 0; bottomRightRadius: root.inThisCall ? 4 : 0
-                    color: rosterPillHover.hovered ? theme.hover : theme.surface
-                    FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "live-roster-20-filled"; size: 20; color: theme.onFill(liveRoster, theme.brand) }
+                    color: rosterPillHover.hovered ? root.th.hover : root.th.surface
+                    FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "live-roster-20-filled"; size: 20; color: root.th.onFill(liveRoster, root.th.brand) }
                     Row {
                         id: avatars
                         // Teams shows the avatars only from 834 wide.
@@ -2543,8 +2805,8 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             textFormat: Text.PlainText
                             text: "+" + joinButton.hidden
-                            font.family: theme.font; font.pixelSize: 14
-                            color: theme.textSecondary
+                            font.family: root.th.font; font.pixelSize: 14
+                            color: root.th.textSecondary
                         }
                     }
                     HoverHandler { id: rosterPillHover; cursorShape: Qt.PointingHandCursor }
@@ -2554,7 +2816,7 @@ Rectangle {
                         visible: rosterPillHover.hovered && !liveRosterPopover.opened; delay: 500
                         y: parent.height + 4; padding: 8
                         background: FluentSurface { depth: 16; radius: 4 }
-                        contentItem: Text { text: qsTr("View participants", "messaging:k1yttbndw"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                        contentItem: Text { text: qsTr("View participants", "messaging:k1yttbndw"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
                     }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("View participants", "messaging:k1yttbndw")
@@ -2579,14 +2841,14 @@ Rectangle {
                         onRing: people => { if (!root.inThisCall) return; for (var i = 0; i < people.length; i++) root.callApi.inviteToCall(people[i].id, people[i].name) }
                     }
                 }
-                Rectangle { visible: !root.inThisCall; width: 0.67; height: 32; color: theme.stroke }
+                Rectangle { visible: !root.inThisCall; width: 0.67; height: 32; color: root.th.stroke }
                 Rectangle {
                     id: hcFill4
                     visible: !root.inThisCall
                     width: joinText.implicitWidth + 20; height: 32
                     topRightRadius: 4; bottomRightRadius: 4
-                    color: joinHover.hovered ? theme.hover : theme.surface
-                    Text { id: joinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, joinHover.hovered ? theme.brand : theme.textStrong) }
+                    color: joinHover.hovered ? root.th.hover : root.th.surface
+                    Text { id: joinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill4, joinHover.hovered ? root.th.brand : root.th.textStrong) }
                     HoverHandler { id: joinHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { enabled: callBackend.callState === ""; onTapped: root.callApi.joinGroupCall() }
                     Accessible.role: Accessible.Button
@@ -2600,11 +2862,11 @@ Rectangle {
             readonly property bool wide: root.width >= 834
             x: rosterCount.leftEdge - 28 - width; anchors.verticalCenter: parent.verticalCenter
             width: wide ? 101.8 : 32; height: 32; radius: 4
-            color: meetHover.hovered && !root.callsDisabled ? theme.hover : "transparent"
+            color: meetHover.hovered && !root.callsDisabled ? root.th.hover : "transparent"
             Row {
                 anchors.centerIn: parent; spacing: 6
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: meetHover.hovered && !root.callsDisabled ? "video-20-filled" : "video-20"; size: 20; color: theme.onFill(meetNow, root.callsDisabled ? theme.disabled : meetHover.hovered ? theme.brand : theme.textStrong) }
-                Text { visible: meetNow.wide; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Meet now"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(meetNow, root.callsDisabled ? theme.disabled : meetHover.hovered ? theme.brand : theme.textStrong) }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: meetHover.hovered && !root.callsDisabled ? "video-20-filled" : "video-20"; size: 20; color: root.th.onFill(meetNow, root.callsDisabled ? root.th.disabled : meetHover.hovered ? root.th.brand : root.th.textStrong) }
+                Text { visible: meetNow.wide; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Meet now"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(meetNow, root.callsDisabled ? root.th.disabled : meetHover.hovered ? root.th.brand : root.th.textStrong) }
             }
             HoverHandler { id: meetHover; cursorShape: root.callsDisabled ? Qt.ArrowCursor : Qt.PointingHandCursor }
             TapHandler { enabled: !root.callsDisabled && callBackend.callState === ""; onTapped: callBackend.meetNow() }
@@ -2612,7 +2874,7 @@ Rectangle {
                 visible: meetHover.hovered && (!meetNow.wide || root.callsDisabled); delay: 500
                 y: parent.height + 4; padding: 8
                 background: FluentSurface { depth: 16; radius: 4 }
-                contentItem: Text { textFormat: Text.PlainText; text: root.callsDisabled ? root.callsOffTip : qsTr("Meet now"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                contentItem: Text { textFormat: Text.PlainText; text: root.callsDisabled ? root.callsOffTip : qsTr("Meet now"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
             }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Meet now")
@@ -2622,15 +2884,15 @@ Rectangle {
             visible: meetNow.visible
             x: rosterCount.leftEdge - 28; anchors.verticalCenter: parent.verticalCenter
             width: 28; height: 36; radius: 4
-            color: chevHover.hovered ? theme.hover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "chevron-down-16"; size: 16; color: theme.onFill(hcFill5, root.callsDisabled ? theme.disabled : theme.textStrong) }
+            color: chevHover.hovered ? root.th.hover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "chevron-down-16"; size: 16; color: root.th.onFill(hcFill5, root.callsDisabled ? root.th.disabled : root.th.textStrong) }
             HoverHandler { id: chevHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: groupCallMenu.open() }
             ToolTip {
                 visible: chevHover.hovered; delay: 500
                 y: parent.height + 4; padding: 8
                 background: FluentSurface { depth: 16; radius: 4 }
-                contentItem: Text { text: qsTr("More call options"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                contentItem: Text { text: qsTr("More call options"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
             }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("More call options")
@@ -2660,7 +2922,7 @@ Rectangle {
                 const two = n => (n < 10 ? "0" : "") + n
                 return two(Math.floor(t / 3600)) + ":" + two(Math.floor(t / 60) % 60) + ":" + two(t % 60)
             }
-            font.family: theme.font; font.pixelSize: 12
+            font.family: root.th.font; font.pixelSize: 12
             color: "#FFFFFF"
             Accessible.name: qsTr("Meeting duration %1").arg(text)
         }
@@ -2686,8 +2948,8 @@ Rectangle {
                 visible: bandRoster.hidden > 0
                 width: 32; height: 32; radius: 16
                 // Fluent's neutral avatar (NeutralBackground6 / Foreground3).
-                color: theme.pick("#EBEBEB", "#333333", "#000000")
-                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + bandRoster.hidden; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.pick("#616161", "#ADADAD", "#FFFFFF") }
+                color: root.th.pick("#EBEBEB", "#333333", "#000000")
+                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + bandRoster.hidden; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.pick("#616161", "#ADADAD", "#FFFFFF") }
             }
         }
         Rectangle {
@@ -2696,8 +2958,8 @@ Rectangle {
             readonly property bool can: !root.inThisCall && callBackend.callState === ""
             x: rosterCount.leftEdge - 8 - width; anchors.verticalCenter: parent.verticalCenter
             width: meetingJoinText.implicitWidth + 16; height: 31.3; radius: 4
-            color: !can ? theme.bgDisabled : meetingJoinHover.hovered ? theme.brandHover : theme.brandFill
-            Text { id: meetingJoinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(meetingJoin, meetingJoin.can ? "white" : theme.disabledStrong) }
+            color: !can ? root.th.bgDisabled : meetingJoinHover.hovered ? root.th.brandHover : root.th.brandFill
+            Text { id: meetingJoinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(meetingJoin, meetingJoin.can ? "white" : root.th.disabledStrong) }
             HoverHandler { id: meetingJoinHover; cursorShape: meetingJoin.can ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: meetingJoin.can; onTapped: callBackend.joinMeeting(root.meeting.join_url, root.meeting.subject || root.chatName) }
             Accessible.role: Accessible.Button
@@ -2716,11 +2978,11 @@ Rectangle {
             // Teams desktop 26304 (TASK-0702): 2 + the 20 px icon + 2 + the
             // count + 2 (32.9 wide for "3").
             width: Math.max(28, 2 + 20 + 2 + countLabel.implicitWidth + 2); height: 32; radius: 4
-            color: rosterHover.hovered && !root.liveBand ? theme.hover : "transparent"
+            color: rosterHover.hovered && !root.liveBand ? root.th.hover : "transparent"
             Row {
                 anchors.centerIn: parent; spacing: 2
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "people-add-20"; size: 20; color: theme.onFill(rosterCount, root.hdrStrong) }
-                Text { id: countLabel; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.count; font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold; color: theme.onFill(rosterCount, root.hdrStrong) }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "people-add-20"; size: 20; color: root.th.onFill(rosterCount, root.hdrStrong) }
+                Text { id: countLabel; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.count; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.Bold; color: root.th.onFill(rosterCount, root.hdrStrong) }
             }
             HoverHandler { id: rosterHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: participants.visible = !participants.visible }
@@ -2728,7 +2990,7 @@ Rectangle {
                 visible: rosterHover.hovered; delay: 500
                 y: parent.height + 4; padding: 8
                 background: FluentSurface { depth: 16; radius: 4 }
-                contentItem: Text { text: qsTr("View and add participants"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                contentItem: Text { text: qsTr("View and add participants"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
             }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("View and add participants") + ", " + qsTr("%1 participants").arg(count)
@@ -2743,7 +3005,7 @@ Rectangle {
             visible: root.channelPeopleShown
             x: root.channelPeopleLeft; width: 34
             icon: audiencePop.opened ? "people-add-20-filled" : "people-add-20"
-            iconColor: audiencePop.opened ? theme.brand : root.hdrStrong
+            iconColor: audiencePop.opened ? root.th.brand : root.hdrStrong
             onClicked: audiencePop.opened ? audiencePop.close() : audiencePop.open()
             ToolTip.visible: channelPeopleHover.hovered && !audiencePop.opened; ToolTip.delay: 500
             ToolTip.text: qsTr("View people, agents and bots")
@@ -2773,7 +3035,7 @@ Rectangle {
             readonly property bool blocked: callBackend.callState !== ""
             x: root.channelMeetLeft
             icon: channelMeetMenu.opened ? "calendar-video-20-filled" : "calendar-video-20"
-            iconColor: channelMeetMenu.opened ? theme.brand : root.hdrStrong
+            iconColor: channelMeetMenu.opened ? root.th.brand : root.hdrStrong
             onClicked: channelMeetMenu.open()
             ToolTip.visible: channelMeetHover.hovered && !channelMeetMenu.opened; ToolTip.delay: 500
             ToolTip.text: qsTr("View meetings related options")
@@ -2784,7 +3046,9 @@ Rectangle {
                 x: parent.width - width; y: parent.height
                 minRowWidth: 278
                 items: [
-                    { key: "meet", label: qsTr("Meet now"), icon: "video-20", enabled: !channelMeet.blocked },
+                    // (Not yet in a legacy @thread.skype channel: OST's channel
+                    // meeting takes a @thread.tacv2 id.)
+                    { key: "meet", label: qsTr("Meet now"), icon: "video-20", enabled: !channelMeet.blocked && root.chatId.endsWith("@thread.tacv2") },
                     { key: "schedule", label: qsTr("Schedule meeting"), icon: "calendar-add-20" },
                     { key: "view", label: qsTr("View meetings"), icon: "calendar-ltr-20" }
                 ]
@@ -2802,7 +3066,7 @@ Rectangle {
             readonly property bool open: !!root.tabConversationTab && root.tabConversationTab.id === (root.currentTab ? root.currentTab.id : "")
             x: root.channelPeopleLeft - 32; height: 31.3
             icon: open ? "chat-20-filled" : "chat-20"
-            iconColor: open ? theme.brand : root.hdrStrong
+            iconColor: open ? root.th.brand : root.hdrStrong
             onClicked: root.tabConversationTab = open ? null : root.currentTab
             ToolTip.visible: tabConvHover.hovered; ToolTip.delay: 500
             ToolTip.text: open ? qsTr("Hide tab conversation") : qsTr("Show tab conversation")
@@ -2822,7 +3086,7 @@ Rectangle {
             // just before ···.)
             x: root.isChannel && root.tab !== "" ? root.width - 43 - 8 : root.contextLeft - 8; width: 1; height: 20
             anchors.verticalCenter: parent.verticalCenter
-            color: theme.divider
+            color: root.th.divider
         }
         // Open / Close threads (thread-list-pane-toggle-button): ChatMultiple,
         // filled brand while the pane shows.
@@ -2830,7 +3094,7 @@ Rectangle {
             visible: root.threadsButton > 0
             x: root.contextLeft
             icon: root.threadsOpen ? "chat-multiple-20-filled" : "chat-multiple-20"
-            iconColor: root.threadsOpen ? theme.brand : root.hdrStrong
+            iconColor: root.threadsOpen ? root.th.brand : root.hdrStrong
             onClicked: root.toggleThreads()
             ToolTip.visible: threadsHover.hovered; ToolTip.delay: 500
             ToolTip.text: root.threadsOpen ? qsTr("Close threads") : qsTr("Open threads")
@@ -2843,7 +3107,7 @@ Rectangle {
             visible: root.copilotButton > 0
             x: root.contextLeft
             icon: root.copilotOpen ? "copilot-filled-48" : "ai-copilot"
-            iconColor: root.copilotOpen ? theme.brand : root.hdrStrong
+            iconColor: root.copilotOpen ? root.th.brand : root.hdrStrong
             onClicked: root.toggleCopilot()
             ToolTip.visible: copilotHover.hovered; ToolTip.delay: 500
             ToolTip.text: (root.copilotOpen ? qsTr("Close Copilot") : qsTr("Open Copilot")) + " (Alt+C)"
@@ -2854,7 +3118,7 @@ Rectangle {
         HeaderAction {
             visible: root.contextInline >= 1 && !(root.isChannel && root.tab !== "")
             x: root.contextLeft + 32 * (root.threadsButton + root.copilotButton); icon: "search-20"; Accessible.name: root.isChannel ? qsTr("Find in channel") : qsTr("Find in chat")
-            iconColor: root.finding ? theme.brand : root.hdrStrong
+            iconColor: root.finding ? root.th.brand : root.hdrStrong
             onClicked: root.toggleFind()
         }
         HeaderAction {
@@ -2864,12 +3128,16 @@ Rectangle {
             // calendar in brand, "Close meetings").
             readonly property bool meetings: root.isChannel && root.meetingsOpen
             x: root.contextLeft + 32 * (1 + root.threadsButton + root.copilotButton)
-            icon: meetings ? "calendar-ltr-20-filled" : root.isChannel ? "panel-right-expand-20" : "panel-left-20"
-            iconColor: meetings ? theme.brand : root.hdrStrong
-            Accessible.name: meetings ? qsTr("Close meetings") : root.isChannel ? qsTr("Open channel details") : qsTr("Open chat details")
+            // A chat's: Open chat details / Close chat details
+            // (chat-info-pane-button: PanelRightExpand, PanelRightContract in
+            // brand while the pane shows).
+            readonly property bool chatOpen: !root.isChannel && root.detailsPaneOpen
+            icon: meetings ? "calendar-ltr-20-filled" : root.isChannel ? "panel-right-expand-20" : chatOpen ? "panel-right-contract-20-filled" : "panel-right-expand-20"
+            iconColor: meetings || chatOpen ? root.th.brand : root.hdrStrong
+            Accessible.name: meetings ? qsTr("Close meetings") : root.isChannel ? qsTr("Open channel details") : chatOpen ? qsTr("Close chat details") : qsTr("Open chat details")
             ToolTip.visible: detailsHover.hovered && meetings; ToolTip.delay: 500; ToolTip.text: qsTr("Close meetings")
             HoverHandler { id: detailsHover }
-            onClicked: if (meetings) root.meetingsOpen = false; else participants.visible = !participants.visible
+            onClicked: if (meetings) root.meetingsOpen = false; else root.toggleDetails()
         }
         // More channel options (more-apps-button-tid, 32 x 31.3, ··· at the
         // end): the channel's menu (ChannelMenu), its end 6.3 past the
@@ -2879,7 +3147,7 @@ Rectangle {
             visible: root.isChannel && !root.pane
             x: parent.width - 43; height: 31.3
             icon: "more-horizontal-20"
-            iconColor: channelMenu.menu.opened ? theme.brand : root.hdrStrong
+            iconColor: channelMenu.menu.opened ? root.th.brand : root.hdrStrong
             Accessible.name: qsTr("More channel options")
             onClicked: channelMenu.show(channelMore, channelMore.width + 6.3 - channelMenu.menu.implicitWidth, channelMore.height + 4.9)
         }
@@ -2909,7 +3177,7 @@ Rectangle {
                 // the chat's own items.
                 readonly property var moved: [
                     root.contextInline < 1 ? { key: "find", label: qsTr("Find in chat"), icon: "search-20" } : null,
-                    root.contextInline < 2 ? { key: "details", label: qsTr("In this chat"), icon: "panel-left-20", keys: "Alt+P" } : null,
+                    root.contextInline < 2 ? { key: "details", label: qsTr("In this chat"), icon: "panel-right-expand-20", keys: "Alt+P" } : null,
                     root.rosterInMenu ? { key: "participants", label: qsTr("Participants"), icon: "people-add-20" } : null,
                     root.meetingDetailsShown && !root.meetingDetailsInline ? { key: "meetingDetails", label: qsTr("Meeting details"), icon: "text-bullet-list-20" } : null
                 ].filter(i => i !== null)
@@ -2940,7 +3208,8 @@ Rectangle {
                 ]).filter(i => i !== null)
                 onPicked: i => {
                     const k = items[i].key
-                    if (k === "details" || k === "participants") participants.visible = !participants.visible
+                    if (k === "details") root.toggleDetails()
+                    else if (k === "participants") participants.visible = !participants.visible
                     else if (k === "find") root.toggleFind()
                     else if (k === "copilotHistory") root.copilotHistoryOpen = true
                     else if (k === "meetingDetails") root.openMeetingDetails(root.meeting.join_url, root.meeting.ical_uid, root.meeting.start || "")
@@ -2965,20 +3234,20 @@ Rectangle {
             }
         }
         }
-        Rectangle { width: parent.width; height: 1; anchors.bottom: parent.bottom; color: theme.dividerSoft }
+        Rectangle { width: parent.width; height: 1; anchors.bottom: parent.bottom; color: root.th.dividerSoft }
     }
 
     Text {
         anchors.centerIn: parent
-        visible: root.chatName.length === 0
+        visible: !root.chatOpen
         text: qsTr("Select a chat to start messaging")
-        font.family: theme.font; font.pixelSize: theme.base
-        color: theme.textSecondary
+        font.family: root.th.font; font.pixelSize: root.th.base
+        color: root.th.textSecondary
     }
 
     ChannelPosts {
         id: channelPosts
-        visible: root.postsLayout && root.tab === ""
+        visible: root.chatOpen && root.postsLayout && root.tab === ""
         findMark: root.findMark
         anchors { top: header.bottom; bottom: root.selecting ? selectBar.top : root.posting && !newestAtTop ? compose.top : parent.bottom; left: parent.left; right: parent.right }
         anchors.bottomMargin: root.posting && !newestAtTop && !root.selecting ? 12 : 0
@@ -3017,15 +3286,60 @@ Rectangle {
         host: msgHost
         posting: root.posting
         onStartPost: { root.posting = true; compose.focusSubject() }
+        draftText: root.isChannel && !root.posting ? root.postDraftText : ""
+        onDiscardDraftRequested: compose.requestCancel()
         onOpenImage: (list, i, m) => root.openImageViewer(list, i, m)
         canOpenFiles: true
         onOpenFileRequested: f => root.openFileRequested(f)
+    }
+    // Teams' compose drop zone (compose-drop-zone, Teams web 2026-12-09):
+    // files dragged over a chat cover the conversation under its header
+    // with a 2 px BrandStroke2 frame and NeutralBackground1 at 90 %, the
+    // 52 px picture and "Share in this chat" (20/28.6 semibold) 8 under it,
+    // centred. Dropped, pictures go into the message and files attach.
+    // (A channel's posts take no drop.)
+    readonly property bool dropOffered: compose.visible && compose.enabled && !root.composeDisabled && !root.composeTextOnly && !root.composeBlocked
+        && (!root.isChannel || !!root.threadRoot) && root.chatId !== ""
+    DropArea {
+        id: composeDrop
+        enabled: root.dropOffered
+        anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+        z: 50
+        keys: ["text/uri-list"]
+        // (Only files: a dragged web link isn't one.)
+        function files(urls) { return Array.from(urls || []).filter(u => String(u).startsWith("file:")) }
+        onEntered: drag => { if (!drag.hasUrls || !files(drag.urls).length) drag.accepted = false }
+        onDropped: drop => { const f = files(drop.urls); if (f.length) { compose.dropFiles(f); drop.acceptProposedAction() } }
+        Rectangle {
+            visible: composeDrop.containsDrag
+            anchors.fill: parent
+            color: "transparent"
+            border.width: 2; border.color: root.th.pick("#C5CBFA", "#3D3E78", "#FFFFFF")
+            Rectangle { anchors.fill: parent; anchors.margins: 2; color: root.th.surface; opacity: 0.9 }
+            Column {
+                anchors.centerIn: parent; spacing: 8
+                Image {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 52; height: 52; sourceSize: Qt.size(104, 104)
+                    source: composeDrop.containsDrag ? "../assets/illustrations/compose-drop.svg" : ""
+                }
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: root.isMeetingChat ? qsTr("Share in this meeting chat") : root.threadRoot ? qsTr("Share in this thread") : qsTr("Share in this chat")
+                    font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
+                    lineHeight: 28.57; lineHeightMode: Text.FixedHeight
+                    color: root.th.textStrong
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                }
+            }
+        }
     }
     // Behind the post composer: the channel's page colour.
     Rectangle {
         visible: channelPosts.visible && root.posting && !channelPosts.newestAtTop
         anchors { top: channelPosts.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
-        color: theme.channelPage
+        color: root.th.channelPage
     }
 
     // Settings ▸ Chats ▸ When I open a chat, take me to: the last read
@@ -3080,7 +3394,7 @@ Rectangle {
         const what = String(shown || "").split("&nbsp;<b>")[0].replace(/<[^>]*>/g, "")
         return qsTr("%1 at %2 after %3", "messaging:k8wz1fjxn").arg(what).arg(time).arg(full)
     }
-    function editedTip(m) { return m && m.edit_time > 0 ? qsTr("Edited %1").arg(theme.messageStampLong(m.edit_time)) : qsTr("Edited") }
+    function editedTip(m) { return m && m.edit_time > 0 ? qsTr("Edited %1").arg(root.th.messageStampLong(m.edit_time)) : qsTr("Edited") }
     /// Messages whose delete failed (Teams' "Delete failed", 436560 `Q`).
     property var deleteFailedIds: ({})
     // (A new attempt, or a chat change, takes the mark off: agy on #359.)
@@ -3198,7 +3512,7 @@ Rectangle {
     function rowsNow() { if (rowsDirty) syncRows() }
     ListModel { id: rowModel }
     // Undo's width after a deleted message of yours: one for every row.
-    TextMetrics { id: undoMetrics; text: qsTr("Undo"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
+    TextMetrics { id: undoMetrics; text: qsTr("Undo"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold }
     // Each row's message by its key, changed in place (never reassigned)
     // so delegates read it without depending on it.
     // (A Map, not an object: every chat switch deleted all of an object's
@@ -3281,7 +3595,7 @@ Rectangle {
     }
     ListView {
         id: list
-        visible: root.tab === "" && (!root.isChannel || root.threadsLayout) && (!root.chatRequest || root.requestPreview)
+        visible: root.chatOpen && root.tab === "" && (!root.isChannel || root.threadsLayout) && (!root.chatRequest || root.requestPreview)
         onCountChanged: root.land()
         // Read-only (a lobby's view): the messages start at the top, as
         // Teams' waiting-side Lobby pane lists them. A chat request's
@@ -3290,11 +3604,19 @@ Rectangle {
         height: Math.min(contentHeight + 12, root.height - header.height - 12)
         // Over the compose box, Teams 26334 keeps its 25.8 px gutter (where
         // "… is typing" shows) and 6 more, its newest message's bottom 34
-        // over the box (TASK-0701).
+        // over the box (TASK-0701); the meeting chat pane's last row or
+        // message too (TASK-0717, read 2026-12-13).
         anchors.bottomMargin: root.chatRequest || root.selecting || root.peerNoteShown ? 12 : 34
         clip: true
         spacing: 0
         verticalLayoutDirection: ListView.BottomToTop
+        // While the safe zone holds a bar, the pointer's moves over the
+        // list: it lets go as soon as they leave the zone (TASK-0852).
+        // Off otherwise, so a move costs nothing more.
+        HoverHandler {
+            enabled: safeZone.holding !== ""
+            onPointChanged: safeZone.track(point.scenePosition)
+        }
         // Teams free's start of a 1:1 you started (teams.live.com,
         // 2026-11-28): over the first message, their 96 px picture,
         // "Now chatting with {first name}" (20/28 bold) 12 under it and
@@ -3320,18 +3642,18 @@ Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
                     textFormat: Text.PlainText
                     text: qsTr("Now chatting with %1").arg(root.chatName.split(/\s+/)[0])
-                    font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold
+                    font.family: root.th.font; font.pixelSize: 20; font.weight: Font.Bold
                     lineHeight: 28; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    color: root.th.text
                 }
                 Item { width: 1; height: 8 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     textFormat: Text.PlainText
                     text: qsTr("%1 is in your contacts").arg(root.chatName)
-                    font.family: theme.font; font.pixelSize: 14
+                    font.family: root.th.font; font.pixelSize: 14
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    color: root.th.text
                 }
             }
         }
@@ -3354,7 +3676,7 @@ Rectangle {
         onContentYChanged: {
             root.navSoon()
             // (The hover bar closes on scroll: no safe zone holds it.)
-            if (root.safeBarId !== "") { safeBarTimer.stop(); root.safeBarId = "" }
+            if (safeZone.holding !== "") safeZone.end()
             if (root.rowsDirty) return
             const i = topIndex()
             if (i >= 0 && i >= count - 3 && chatBackend.messagesHasOlder && !chatBackend.messagesLoadingOlder && keepId === "" && !root.historyCut) {
@@ -3387,6 +3709,8 @@ Rectangle {
             // bubble's top edge, over the message above). Teams' bar is
             // always on top: raise the message while its bar shows.
             z: actions.shown ? 2 : 1
+            readonly property alias bubbleForTest: bubble
+            readonly property bool barUpForTest: actions.shown
             function focusReactions() { actions.made = true; actions.item.focusReactions() }
             // The keyboard (root.messageKey): the message takes the focus,
             // its ring around the bubble (or the row), its bar up.
@@ -3442,9 +3766,15 @@ Rectangle {
             // reminder icons (16 px) on a line of their own, 2 under the
             // message before and 2 above the bubble (Teams on the web,
             // 2026-11-27).
+            // A grouped important or urgent message: Teams desktop 26334 puts
+            // its IMPORTANT / URGENT label (12 px semibold #D13438) on that
+            // line, end-aligned with your bubble, 2 under the message before
+            // and 2 above its own (TASK-0709).
+            readonly property bool groupedImportant: !root.compact && !isRow && !showMeta && grouped && !modelData.deleted
+                && (modelData.importance === "high" || modelData.importance === "urgent")
             readonly property bool groupedIcons: !root.compact && !isRow && !showMeta && grouped && !modelData.deleted && !groupedEdited
                 && (modelData.saved === true || (modelData.reminder_due || 0) > 0)
-            readonly property int bubbleY: root.compact && !isRow ? topPad + (showMeta ? 26 : 2) : topPad + (groupedEdited ? 18 : groupedIcons ? 18 : !showMeta || isCall ? 0 : meta.height + 2)
+            readonly property int bubbleY: root.compact && !isRow ? topPad + (showMeta ? 26 : 2) : topPad + (groupedEdited ? 18 : groupedIcons || groupedImportant ? 18 : !showMeta || isCall ? 0 : meta.height + 2)
             // A thread starter's replies line (Threads layout), 28 tall.
             readonly property real threadLineH: root.threadsLayout && (modelData.thread_replies || 0) > 0 ? 30 : 0
             // A thread pane's "{N} replies" divider under its first message
@@ -3462,8 +3792,12 @@ Rectangle {
             // under it, 162 tall.
             readonly property bool recapCard: isCall && modelData.call_state === "ended" && !!modelData.recap
             readonly property bool attendanceCard: isCall && !recapCard && root.showsAttendanceCard(modelData)
-            // (A control row whose text wraps, in a narrow pane, grows.)
-            height: isRow ? topPad + (isCall ? (recapCard ? 28 + 14 + 162 : attendanceCard ? 28 + 49.3 : 36) : Math.max(28, (rowLoader.item ? rowLoader.item.rowHeight : 0) + 12))
+            // (A control row whose text wraps, in a narrow pane, grows; a
+            // call row by what its text takes over one 16 px line, its
+            // cards moving down with it, TASK-0785.)
+            readonly property real rowTextH: rowLoader.item ? rowLoader.item.rowHeight : 0
+            readonly property real callExtra: isCall ? Math.max(0, rowTextH - 16) : 0
+            height: isRow ? topPad + (isCall ? (recapCard ? 28 + 14 + 162 : attendanceCard ? 28 + 49.3 : 36) + callExtra : Math.max(28, rowTextH + (root.paneRows ? 8 : 12)))
                 : editingThis ? topPad + (editLoader.item ? editLoader.item.height : 0)
                 : bubbleY + bubble.height + (reactions.length > 0 ? reactionRow.height - 4.3 + 4 : 0) + threadLineH + repliesDivH
             readonly property real bubbleHeight: bubble.height
@@ -3487,8 +3821,8 @@ Rectangle {
                 sourceComponent: Text {
                 textFormat: Text.PlainText
                 text: msg.modelData.dayDivider || ""
-                font.family: theme.font; font.pixelSize: theme.small
-                color: theme.textSecondary
+                font.family: root.th.font; font.pixelSize: root.th.small
+                color: root.th.textSecondary
                 Accessible.role: Accessible.Separator
                 }
             }
@@ -3507,7 +3841,7 @@ Rectangle {
                 // is 28 tall: the text 12 down (its margin-top), the rules
                 // through the text's middle (measured on the web
                 // 2026-12-09: 20 under the bubble above, the next bubble 58).
-                readonly property color ink: theme.pick("#5B5FC7", "#7F85F5", "#FFFFFF")
+                readonly property color ink: root.th.pick("#5B5FC7", "#7F85F5", "#FFFFFF")
                 Rectangle {
                     y: 20
                     x: 0; width: lastReadText.x - 20.5; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: parent.ink
@@ -3516,7 +3850,7 @@ Rectangle {
                     id: lastReadText
                     anchors.horizontalCenter: parent.horizontalCenter; y: 12
                     text: qsTr("Last read")
-                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold
+                    font.family: root.th.font; font.pixelSize: 12; font.weight: Font.Bold
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
                     color: parent.ink
                 }
@@ -3539,8 +3873,11 @@ Rectangle {
                 id: rowLoader
                 active: msg.isRow
                 sourceComponent: Item {
-                readonly property string label: rowLabel.text
-                readonly property real rowHeight: callRow.height
+                readonly property string label: rowLabel.rowText
+                // (Pane rows: 20 a line, whatever the text's format; rich
+                // text's first line is 16, the others 20, and its lineCount
+                // reads 1.)
+                readonly property real rowHeight: root.paneRows && rowLabel.textFormat === Text.RichText ? rowLabel.height + 4 : callRow.height
             FluentIcon {
                 x: root.rowIconX; y: msg.topPad + 8
                 size: 20
@@ -3552,14 +3889,18 @@ Rectangle {
                          MemberRenamed: "person-edit-20", AddCustomApp: "apps-20", AgentAdded: "apps-20", DeleteCustomApp: "apps-20",
                          RecordingStarted: "record-20", RecordingStopped: "record-stop-20", RecordingSaved: "cloud-arrow-up-20",
                          Transcript: "slide-text-20", NotesCreated: "document-edit-20", RetentionDeleted: "chat-20",
-                         ShowChatHistory: "history-20" })[msg.modelData.event ? msg.modelData.event.kind : ""] || "person-add-20"
+                         ShowChatHistory: "eye-20" })[msg.modelData.event ? msg.modelData.event.kind : ""] || "person-add-20"
                 // Recording started is brand (Teams).
-                color: msg.recordingRow && msg.modelData.event.kind === "RecordingStarted" ? theme.brand : theme.textSecondary
+                color: msg.recordingRow && msg.modelData.event.kind === "RecordingStarted" ? root.th.brand : root.th.textSecondary
             }
             Row {
                 id: callRow
                 objectName: "callRow"
-                x: root.gutContent; y: msg.topPad + 10
+                // (Pane rows: Teams' 20 px line box starts 8 down with the
+                // text centred in it; Qt draws a fixed line's text at its
+                // top, and rich text's first line at its own height, so the
+                // text goes 10 down, rich text 7, to land on Teams' glyphs.)
+                x: root.gutContent; y: msg.topPad + (root.paneRows && rowLabel.textFormat === Text.RichText ? 7 : 10)
                 spacing: 12
                 // A call row's screen reader text (Teams 121919 `$a`):
                 // "Call ended at 3:04 PM after 2 minutes 6 seconds"; a
@@ -3567,15 +3908,19 @@ Rectangle {
                 Accessible.role: Accessible.StaticText
                 Accessible.name: msg.isCall ? root.callRowAria(msg.modelData, rowLabel.text) : rowLabel.text.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ")
                 Text {
+                    id: rowStamp
                     visible: msg.isCall || msg.recordingRow
                     textFormat: Text.PlainText
                     text: root.stamp(msg.modelData.time)
-                    font.family: theme.font; font.pixelSize: theme.small
-                    color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: root.th.small
+                    lineHeight: root.paneRows ? 20 : 1; lineHeightMode: root.paneRows ? Text.FixedHeight : Text.ProportionalHeight
+                    color: root.th.textSecondary
                 }
                 Text {
                     id: rowLabel
-                    width: Math.min(implicitWidth, msg.width - root.gutContent - root.gutR)
+                    // (Beside the time when the row shows one: the text
+                    // wraps in what's left of the row, TASK-0785.)
+                    width: Math.min(implicitWidth, msg.width - root.gutContent - root.gutR - (rowStamp.visible ? rowStamp.implicitWidth + callRow.spacing : 0))
                     wrapMode: Text.Wrap
                     // Unverified visitors' names carry Teams' 16 px badge.
                     readonly property var unverified: msg.isEvent && msg.modelData.event ? (msg.modelData.event.unverified || []) : []
@@ -3592,27 +3937,27 @@ Rectangle {
                     readonly property bool retentionRow: msg.isEvent && !!msg.modelData.event && msg.modelData.event.kind === "RetentionDeleted"
                     readonly property bool hiddenHistoryRow: msg.isEvent && !!msg.modelData.event && msg.modelData.event.kind === "ShowChatHistory"
                     textFormat: msg.recordingRow || unverified.length > 0 || people.length > 0 || notesRow || retentionRow || hiddenHistoryRow ? Text.RichText : msg.isCall || msg.appAdded ? Text.StyledText : Text.PlainText
-                    linkColor: theme.brandForeground1
+                    linkColor: root.th.brandForeground1
                     // A saved recording's "Remove expiration" opens it (Teams
                     // opens its player's About panel, which is web content).
                     onLinkActivated: link => {
                         const who = link.startsWith("ost:person:") ? rowLabel.people[Number(link.slice(11))] : null
-                        if (who) { if (theme.hoverCard) theme.hoverCard.close(); backend.requestProfile(who.mri) }
+                        if (who) { if (root.th.hoverCard) root.th.hoverCard.close(); backend.requestProfile(who.mri, who.name || "", "") }
                         else if (link === "ost:notes-tab") root.tab = "Notes"
                         else if (link === "ost:show-history") root.showHiddenHistory()
                         else backend.openExternal(link)
                     }
                     onLinkHovered: link => {
                         const who = link.startsWith("ost:person:") ? rowLabel.people[Number(link.slice(11))] : null
-                        if (!theme.hoverCard) return
-                        if (who) theme.hoverCard.hoverEnter(who.mri, rowLabel, who.name); else theme.hoverCard.hoverLeave()
+                        if (!root.th.hoverCard) return
+                        if (who) root.th.hoverCard.hoverEnter(who.mri, rowLabel, who.name); else root.th.hoverCard.hoverLeave()
                     }
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    text: {
+                    readonly property string rowText: {
                         if (msg.recordingRow) {
                             const e = msg.modelData.event
                             const t = root.escapeHtml(msg.modelData.text)
-                            return e.kind === "RecordingSaved" && e.value && e.link ? t + " <a href=\"" + theme.esc(e.link) + "\" style=\"text-decoration: none; color: " + theme.brandForeground1 + "\">" + qsTr("Remove expiration", "messaging:kads6v9uz") + "</a>" : t
+                            return e.kind === "RecordingSaved" && e.value && e.link ? t + " <a href=\"" + root.th.esc(e.link) + "\" style=\"text-decoration: none; color: " + root.th.brandForeground1 + "\">" + qsTr("Remove expiration", "messaging:kads6v9uz") + "</a>" : t
                         }
                         // "{name} added <b>{app}</b> here." (Teams bolds the app).
                         if (msg.appAdded) {
@@ -3620,19 +3965,19 @@ Rectangle {
                             return root.escapeHtml(t.slice(0, i)) + "<b>" + root.escapeHtml(v) + "</b>" + root.escapeHtml(t.slice(i + v.length))
                         }
                         if (msg.isEvent && (unverified.length > 0 || people.length > 0)) {
-                            const badge = "&nbsp;<img src=\"../assets/icons/person-unverified-16-" + (theme.dark ? "dark" : "light") + ".svg\" width=\"16\" height=\"16\" style=\"vertical-align: middle\">"
+                            const badge = "&nbsp;<img src=\"../assets/icons/person-unverified-16-" + (root.th.dark ? "dark" : "light") + ".svg\" width=\"16\" height=\"16\" style=\"vertical-align: middle\">"
                             if (people.length > 0)
-                                return HtmlText.personLinks(msg.modelData.text, people, root.escapeHtml, "text-decoration: none; color: " + theme.textSecondary, n => unverified.indexOf(n) >= 0 ? badge : "")
+                                return HtmlText.personLinks(msg.modelData.text, people, root.escapeHtml, "text-decoration: none; color: " + root.th.textSecondary, n => unverified.indexOf(n) >= 0 ? badge : "")
                             // (Each name is found in the text before it is
                             // escaped: never inside a badge put in already.)
                             return HtmlText.afterNames(msg.modelData.text, unverified, root.escapeHtml, badge)
                         }
                         if (retentionRow) {
-                            const learn = "<a href=\"https://go.microsoft.com/fwlink/?linkid=2099839\" style=\"text-decoration: none; color: " + theme.brandForeground1 + "\">" + qsTr("Learn more") + "</a>"
+                            const learn = "<a href=\"https://go.microsoft.com/fwlink/?linkid=2099839\" style=\"text-decoration: none; color: " + root.th.brandForeground1 + "\">" + qsTr("Learn more") + "</a>"
                             return (root.externalChat ? qsTr("Older messages were deleted due to an org's retention policy. %1") : qsTr("We've deleted older messages due to your org's retention policy. %1")).arg(learn)
                         }
-                        if (hiddenHistoryRow) return "<a href=\"ost:show-history\" style=\"text-decoration: none; color: " + theme.brandForeground1 + "\">" + qsTr("Show hidden chat history", "messaging:k8496m4tq") + "</a>"
-                        if (notesRow) return qsTr("%1 have been created in this chat.", "messaging:kctkghgyc").arg("<a href=\"ost:notes-tab\" style=\"text-decoration: none; color: " + theme.textSecondary + "\">" + qsTr("Notes", "messaging:k9lem59qr") + "</a>")
+                        if (hiddenHistoryRow) return "<a href=\"ost:show-history\" style=\"text-decoration: none; font-size: 14px; font-weight: 600; color: " + root.th.textStrong + "\">" + qsTr("Show hidden chat history", "messaging:k8496m4tq") + "</a>"
+                        if (notesRow) return qsTr("%1 have been created in this chat.", "messaging:kctkghgyc").arg("<a href=\"ost:notes-tab\" style=\"text-decoration: none; color: " + root.th.textSecondary + "\">" + qsTr("Notes", "messaging:k9lem59qr") + "</a>")
                         if (msg.isEvent) return msg.modelData.text
                         // Meet now (Teams: "You started a meeting." /
                         // "{{initiator}} started a meeting.", then
@@ -3660,8 +4005,12 @@ Rectangle {
                         if (root.isMeetingChat) return qsTr("Meeting ended:") + "&nbsp;<b>" + parts + "</b>"
                         return (msg.modelData.call_huddle ? qsTr("Meeting ended", "messaging:k1wmbpk3x") : qsTr("Call ended", "messaging:k4276a36f")) + "&nbsp;<b>" + parts + "</b>"
                     }
-                    font.family: theme.font; font.pixelSize: theme.small
-                    color: theme.textSecondary
+                    // In the meeting chat pane the text sits on a 20 px line (rich text
+                    // takes it as a block's CSS line-height).
+                    text: root.paneRows && textFormat === Text.RichText ? "<div style=\"line-height: 20px\">" + rowText + "</div>" : rowText
+                    lineHeight: root.paneRows ? 20 : 1; lineHeightMode: root.paneRows ? Text.FixedHeight : Text.ProportionalHeight
+                    font.family: root.th.font; font.pixelSize: root.th.small
+                    color: root.th.textSecondary
                 }
             }
                 }
@@ -3669,12 +4018,12 @@ Rectangle {
 
             Loader {
                 active: msg.attendanceCard
-                x: root.gutContent; y: msg.topPad + 28
+                x: root.gutContent; y: msg.topPad + 28 + msg.callExtra
                 sourceComponent: AttendanceCard { onClicked: root.openAttendance(msg.modelData.call_id) }
             }
             Loader {
                 active: msg.recapCard
-                x: root.gutContent; y: msg.topPad + 28 + 14
+                x: root.gutContent; y: msg.topPad + 28 + 14 + msg.callExtra
                 sourceComponent: RecapCard {
                     width: Math.min(646, list.width - root.gutContent - 32)
                     // Teams: a group chat with a topic (an event group) is titled by its
@@ -3692,7 +4041,7 @@ Rectangle {
             Rectangle {
                 visible: root.compact && msg.mine && !msg.grouped && !msg.isRow
                 x: 4; y: msg.topPad + 10; width: 2; height: 32; radius: 1
-                color: theme.brand
+                color: root.th.brand
             }
             Loader {
                 // (None on a message deleted by an admin or for data
@@ -3710,7 +4059,7 @@ Rectangle {
                 // measured on winpc 2026-11-21).
                 square: String(msg.modelData.sender_mri || "").startsWith("28:") && !msg.modelData.ai_agent
                 squareRadius: 4
-                photoBackground: msg.modelData.ai_agent ? theme.pick("#FAFAFA", "#1F1F1F", "#000000") : "transparent"
+                photoBackground: msg.modelData.ai_agent ? root.th.pick("#FAFAFA", "#1F1F1F", "#000000") : "transparent"
                 opensProfile: !square && !msg.modelData.ai_agent
                 // Teams shows the sender's presence on message avatars too,
                 // in group and meeting chats as in a one-on-one.
@@ -3718,7 +4067,7 @@ Rectangle {
                 }
             }
             Loader {
-                active: (msg.groupedEdited || msg.groupedIcons) && !msg.editingThis
+                active: (msg.groupedEdited || msg.groupedIcons || msg.groupedImportant) && !msg.editingThis
                 x: msg.mine ? bubble.x + bubble.width - width : bubble.x
                 y: msg.topPad
                 sourceComponent: Row {
@@ -3727,12 +4076,22 @@ Rectangle {
                     visible: msg.groupedEdited
                     height: 16
                     text: qsTr("Edited")
-                    font.family: theme.font; font.pixelSize: theme.small
-                    color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: root.th.small
+                    color: root.th.textSecondary
                     HoverHandler { id: groupedEditedHover }
                     ToolTip.visible: groupedEditedHover.hovered
                     ToolTip.delay: 500
                     ToolTip.text: root.editedTip(msg.modelData)
+                }
+                Text {
+                    visible: msg.groupedImportant
+                    height: 16; verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
+                    text: msg.modelData.importance === "urgent" ? qsTr("Urgent").toUpperCase() : qsTr("IMPORTANT")
+                    font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.DemiBold
+                    color: root.th.redForeground3
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: msg.modelData.importance === "urgent" ? qsTr("Urgent message.") : qsTr("Important message.")
                 }
                 MessageStatusIcons { message: msg.modelData }
                 }
@@ -3752,8 +4111,8 @@ Rectangle {
                     sourceComponent: Text {
                     textFormat: Text.PlainText
                     text: msg.modelData.send_note || ""
-                    font.family: theme.font; font.pixelSize: theme.small
-                    color: theme.redForeground1
+                    font.family: root.th.font; font.pixelSize: root.th.small
+                    color: root.th.redForeground1
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text
                     }
@@ -3765,9 +4124,9 @@ Rectangle {
                     active: msg.sendFailed && msg.modelData.send_note === qsTr("Message didn't send. Check your connection or try again later.", "messaging:k15klm2m")
                     sourceComponent: Text {
                     text: qsTr("Report a problem")
-                    font.family: theme.font; font.pixelSize: theme.small
+                    font.family: root.th.font; font.pixelSize: root.th.small
                     font.underline: reportHover.hovered
-                    color: theme.brandLink
+                    color: root.th.brandLink
                     HoverHandler { id: reportHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: backend.requestFeedback("problem", "Chat", "Message didn't send (CONVERSATION_DELETED)") }
                     Accessible.role: Accessible.Link
@@ -3786,12 +4145,12 @@ Rectangle {
                     readonly property bool externalTag: !msg.modelData.ai_agent && !root.compact && !msg.mine && !root.personal && Mri.isConsumer(msg.modelData.sender_mri)
                     text: agentTag || externalTag ? root.senderLabel(msg.modelData)
                         : root.compact
-                        ? "<b><font color=\"" + theme.text + "\">" + theme.esc(root.senderLabel(msg.modelData)) + "</font></b>&nbsp;&nbsp;" + root.stamp(msg.modelData.time) + (msg.modelData.edited && !msg.sendFailed ? "&nbsp;&nbsp;&nbsp;" + qsTr("Edited") : "") + (root.cardUpdated(msg.modelData.id) ? "&nbsp;&nbsp;&nbsp;" + qsTr("Updated") : "")
+                        ? "<b><font color=\"" + root.th.text + "\">" + root.th.esc(root.senderLabel(msg.modelData)) + "</font></b>&nbsp;&nbsp;" + root.stamp(msg.modelData.time) + (msg.modelData.edited && !msg.sendFailed ? "&nbsp;&nbsp;&nbsp;" + qsTr("Edited") : "") + (root.cardUpdated(msg.modelData.id) ? "&nbsp;&nbsp;&nbsp;" + qsTr("Updated") : "")
                         : (msg.mine ? "" : root.senderLabel(msg.modelData) + "  ") + root.stamp(msg.modelData.time)
                         + (msg.modelData.edited && !msg.sendFailed ? "   " + qsTr("Edited") : "")
                         + (root.cardUpdated(msg.modelData.id) ? "   " + qsTr("Updated") : "")
-                    font.family: theme.font; font.pixelSize: theme.small
-                    color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: root.th.small
+                    color: root.th.textSecondary
                     // The sender's name opens their profile card, as in Teams.
                     readonly property bool person: (!msg.mine || root.compact) && (msg.modelData.sender_mri || "").indexOf("8:orgid:") === 0
                     // (Made only for a person's name, over the whole line.)
@@ -3801,13 +4160,13 @@ Rectangle {
                         sourceComponent: Item {
                     TextMetrics { id: senderMetrics; font: metaText.font; text: msg.modelData.sender || "" }
                     HoverHandler { id: senderHover; cursorShape: senderHover.point.position.x <= senderMetrics.advanceWidth ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    TapHandler { onTapped: ev => { if (ev.position.x <= senderMetrics.advanceWidth) { if (theme.hoverCard) theme.hoverCard.close(); backend.requestProfile(msg.modelData.sender_mri) } } }
+                    TapHandler { onTapped: ev => { if (ev.position.x <= senderMetrics.advanceWidth) { if (root.th.hoverCard) root.th.hoverCard.close(); backend.requestProfile(msg.modelData.sender_mri, msg.modelData.sender || "", "") } } }
                     // Hovering the name opens the compact card, as in Teams.
                     Item {
                         id: senderSpot
                         width: senderMetrics.advanceWidth; height: parent.height
                         HoverHandler {
-                            onHoveredChanged: if (theme.hoverCard) { if (hovered) theme.hoverCard.hoverEnter(msg.modelData.sender_mri, senderSpot, msg.modelData.sender); else theme.hoverCard.hoverLeave() }
+                            onHoveredChanged: if (root.th.hoverCard) { if (hovered) root.th.hoverCard.hoverEnter(msg.modelData.sender_mri, senderSpot, msg.modelData.sender); else root.th.hoverCard.hoverLeave() }
                         }
                     }
                         }
@@ -3816,7 +4175,7 @@ Rectangle {
                     // "Today at 3:04 PM", "Yesterday at …", "Friday,
                     // December 4, 2026 11:25 PM"; screen readers get the
                     // same with a full stop (its aria-label).
-                    readonly property string longStamp: theme.messageStampLong(msg.modelData.time)
+                    readonly property string longStamp: root.th.messageStampLong(msg.modelData.time)
                     Accessible.role: Accessible.StaticText
                     Accessible.name: agentTag || externalTag ? root.senderLabel(msg.modelData)
                         : (msg.mine && !root.compact ? "" : root.senderLabel(msg.modelData) + " ") + longStamp + "."
@@ -3863,8 +4222,8 @@ Rectangle {
                         x: -4; y: -0.65
                         width: agentTagText.implicitWidth + 4 + 1.34; height: 17.3; radius: 4
                         color: "transparent"
-                        border.width: 0.67; border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
-                        Text { id: agentTagText; anchors.centerIn: parent; text: qsTr("AI agent", "messaging:k6gdrts20"); font.family: theme.font; font.pixelSize: 10; color: theme.textSecondary }
+                        border.width: 0.67; border.color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+                        Text { id: agentTagText; anchors.centerIn: parent; text: qsTr("AI agent", "messaging:k6gdrts20"); font.family: root.th.font; font.pixelSize: 10; color: root.th.textSecondary }
                         HoverHandler { id: agentTagHover }
                         ToolTip.visible: agentTagHover.hovered; ToolTip.delay: 500
                         ToolTip.text: qsTr("AI-generated content may be incorrect", "messaging:kd2tqw453")
@@ -3880,7 +4239,7 @@ Rectangle {
                     anchors.verticalCenter: metaText.verticalCenter
                     sourceComponent: FluentIcon {
                     name: "people-error-16-filled"; size: 16
-                    color: theme.textSecondary
+                    color: root.th.textSecondary
                     Accessible.role: Accessible.StaticText
                     Accessible.name: qsTr("External")
                     }
@@ -3890,8 +4249,8 @@ Rectangle {
                     sourceComponent: Text {
                     textFormat: Text.PlainText
                     text: root.stamp(msg.modelData.time) + (msg.modelData.edited ? "   " + qsTr("Edited") : "") + (root.cardUpdated(msg.modelData.id) ? "   " + qsTr("Updated") : "")
-                    font.family: theme.font; font.pixelSize: theme.small
-                    color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: root.th.small
+                    color: root.th.textSecondary
                     Accessible.role: Accessible.StaticText
                     Accessible.name: metaText.longStamp + "."
                     TextMetrics { id: agentTimeMetrics; font: parent.font; text: root.stamp(msg.modelData.time) }
@@ -3924,13 +4283,13 @@ Rectangle {
                     anchors.verticalCenter: metaText.verticalCenter
                     sourceComponent: Row {
                     spacing: 4
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "error-circle-12"; size: 12; color: theme.redForeground1 }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "error-circle-12"; size: 12; color: root.th.redForeground1 }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: qsTr("Delete failed")
-                        font.family: theme.font; font.pixelSize: theme.small
-                        color: theme.redForeground1
+                        font.family: root.th.font; font.pixelSize: root.th.small
+                        color: root.th.redForeground1
                     }
                     HoverHandler { id: delFailHover }
                     ToolTip.visible: delFailHover.hovered
@@ -3947,8 +4306,8 @@ Rectangle {
                     sourceComponent: Text {
                     textFormat: Text.PlainText
                     text: msg.modelData.importance === "urgent" ? qsTr("Urgent").toUpperCase() : qsTr("IMPORTANT")
-                    font.family: theme.font; font.pixelSize: theme.small; font.weight: Font.DemiBold
-                    color: theme.redForeground3
+                    font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.DemiBold
+                    color: root.th.redForeground3
                     Accessible.role: Accessible.StaticText
                     Accessible.name: msg.modelData.importance === "urgent" ? qsTr("Urgent message.") : qsTr("Important message.")
                     }
@@ -3964,22 +4323,22 @@ Rectangle {
                     Text {
                         id: suggestTranslate
                         text: qsTr("Translate")
-                        font.family: theme.font; font.pixelSize: theme.small
+                        font.family: root.th.font; font.pixelSize: root.th.small
                         font.underline: suggestTrHover.hovered
-                        color: theme.brand
+                        color: root.th.brand
                         HoverHandler { id: suggestTrHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: chatBackend.translateMessage(msg.modelData.id, true) }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Translate")
                         Accessible.onPressAction: chatBackend.translateMessage(msg.modelData.id, true)
                     }
-                    Rectangle { width: 1; height: 20; y: suggestTranslate.y + 3.3; color: theme.quoteBorder }
+                    Rectangle { width: 1; height: 20; y: suggestTranslate.y + 3.3; color: root.th.quoteBorder }
                     Text {
                         textFormat: Text.PlainText
                         text: qsTr("Never translate %1").arg(msg.modelData.suggest_translation_name || "")
-                        font.family: theme.font; font.pixelSize: theme.small
+                        font.family: root.th.font; font.pixelSize: root.th.small
                         font.underline: neverTrHover.hovered
-                        color: theme.brand
+                        color: root.th.brand
                         HoverHandler { id: neverTrHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.neverTranslate(msg.modelData.suggest_translation) }
                         Accessible.role: Accessible.Button
@@ -3994,7 +4353,7 @@ Rectangle {
                     active: msg.modelData.translated === true
                     anchors.verticalCenter: parent.verticalCenter
                     sourceComponent: FluentIcon {
-                    name: "translate-16"; size: 16; color: theme.textSecondary
+                    name: "translate-16"; size: 16; color: root.th.textSecondary
                     HoverHandler { id: trHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: chatBackend.translateMessage(msg.modelData.id, false) }
                     Loader {
@@ -4003,7 +4362,7 @@ Rectangle {
                             visible: true; delay: 500
                             y: -height - 4; padding: 8
                             background: FluentSurface { depth: 16; radius: 4 }
-                            contentItem: Text { textFormat: Text.PlainText; text: msg.modelData.translated_from ? qsTr("Translated from %1").arg(msg.modelData.translated_from) : qsTr("Translated"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                            contentItem: Text { textFormat: Text.PlainText; text: msg.modelData.translated_from ? qsTr("Translated from %1").arg(msg.modelData.translated_from) : qsTr("Translated"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
                         }
                     }
                     Accessible.role: Accessible.Button
@@ -4015,8 +4374,8 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     sourceComponent: Row {
                     spacing: 4
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "error-circle-20-filled"; size: 16; color: theme.redForeground1 }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Failed to translate"); font.family: theme.font; font.pixelSize: theme.small; color: theme.redForeground1 }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "error-circle-20-filled"; size: 16; color: root.th.redForeground1 }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Failed to translate"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.redForeground1 }
                     }
                 }
                 // Saved by you and your reminder: Teams' magenta bookmark and
@@ -4076,6 +4435,13 @@ Rectangle {
                 id: bubble
                 visible: !msg.isRow && !msg.editingThis
                 y: msg.bubbleY
+                // The hover bar's region: the bubble, as Teams (TASK-0852).
+                BubbleHover {
+                    id: msgHover
+                    messageId: msg.modelData.id || ""
+                    zone: safeZone
+                    bar: actions.item as Item
+                }
                 // Inline pictures, then GIFs and stickers.
                 readonly property var imgs: (msg.modelData.images || []).concat(msg.modelData.media || [])
                 readonly property bool imageOnly: imgs.length > 0 && msg.modelData.text === "Image"
@@ -4089,7 +4455,15 @@ Rectangle {
                 // Teams 26334 (TASK-0701): the text 16 in from each side, 7
                 // under the top and 9 over the bottom (a one-line bubble is
                 // 36 tall, 38 apart in a run).
-                readonly property real pad: bare || root.compact ? 0 : 16
+                // pad is the text's inset on the left, padR on the right.
+                // (A meeting chat pane's bubbles, Teams 26334's
+                // chat-pane-message inside a 1 px edge, 1008 x 712 on testpc2,
+                // 2026-12-12: yours padding 6 11 8, so 12 each side; others'
+                // 6 11 8 15, so 16 on the left and 12 on the right.)
+                readonly property bool paneBubble: root.pane && root.isMeetingChat
+                readonly property real pad: bare || root.compact ? 0 : paneBubble ? (msg.mine ? 12 : 16) : 16
+                readonly property real padR: bare || root.compact ? 0 : paneBubble ? 12 : pad
+                readonly property real padH: pad + padR
                 readonly property var files: msg.modelData.files || []
                 // The sender's link preview (Teams' url-preview, measured on
                 // winpc 2026-11-15): 6 under the text, the bubble ending
@@ -4114,9 +4488,9 @@ Rectangle {
                 readonly property bool inFlow: flow.length > 0
                 readonly property bool endsInText: inFlow && flow[flow.length - 1].html !== undefined
                 readonly property real picsEnd: picsTop + picsH
-                readonly property string textStyle: "<style>a { color: " + theme.link + "; text-decoration: none; } "
-                    + ".mention { color: " + theme.brandForeground1 + "; } "
-                    + ".mention-me { color: " + theme.mentionMe + "; font-weight: 700; } "
+                readonly property string textStyle: "<style>a { color: " + root.th.link + "; text-decoration: none; } "
+                    + ".mention { color: " + root.th.brandForeground1 + "; } "
+                    + ".mention-me { color: " + root.th.mentionMe + "; font-weight: 700; } "
                     + "p, div, li, body { line-height: " + (bigEmoticons ? 50 : 20) + "px; -qt-line-height-type: fixed; } "
                     // Teams sets paragraphs with no space between them (a Channel
                     // Agent's welcome, measured 2026-11-21: <p>s 20 apart).
@@ -4125,7 +4499,7 @@ Rectangle {
                     // / 12 bold on 25.7 / 20 / 17.1 lines, 3 above and below;
                     // inline code Cascadia Mono in a box (CodeBoxes draws it,
                     // behind the text).
-                    + "code { font-family: '" + theme.mono + "'; } "
+                    + "code { font-family: '" + root.th.mono + "'; } "
                     + "p.h1 { font-size: 18px; font-weight: 300; line-height: 26px; -qt-line-height-type: fixed; margin-top: 3px; margin-bottom: 3px; } "
                     + "p.h2 { font-size: 14px; font-weight: 700; line-height: 20px; -qt-line-height-type: fixed; margin-top: 3px; margin-bottom: 3px; } "
                     + "p.h3 { font-size: 12px; font-weight: 700; line-height: 17px; -qt-line-height-type: fixed; margin-top: 3px; margin-bottom: 3px; }</style>"
@@ -4153,7 +4527,9 @@ Rectangle {
                 readonly property real picsTop: showBody ? body.y + bodyH + (inFlow ? 0 : 8) : (bare ? 0 : 8)
                 readonly property bool hasPics: imgs.length > 0 || inFlow
                 // A code card spans the bubble (Teams).
-                readonly property bool hasCode: flow.some(p => !!p.code)
+                // (A plain <pre> box keeps the bubble's own width; only Teams'
+                // code block card spans it, TASK-0711.)
+                readonly property bool hasCode: flow.some(p => !!p.code && p.code.header !== false)
                 readonly property real picsH: hasPics && pics.item ? pics.item.implicitHeight : 0
                 // The text, pictures and an agent's command cards end here,
                 // before and after the see-more cut.
@@ -4198,9 +4574,9 @@ Rectangle {
                 readonly property real seeExtra: !seeCut ? 0 : seeOpen ? 8 + seeButtonH : seeLimit - fullText
                 width: root.postsLayout ? msg.maxBubble
                     : botCard ? cardCol.width
-                    : cards.length > 0 ? Math.max(cardCol.width + 2 * (linkCardFirst ? 15.67 : 17.3), showBody ? Math.min(msg.maxBubble, body.implicitWidth + 2 * pad) : 0)
+                    : cards.length > 0 ? Math.max(cardCol.width + 2 * (linkCardFirst ? 15.67 : 17.3), showBody ? Math.min(msg.maxBubble, body.implicitWidth + padH) : 0)
                     : hasCode || (!!odslCards.item && odslCards.item.shown) ? msg.maxBubble
-                    : Math.min(msg.maxBubble, Math.max(urlPreview ? 460 + 2 * pad : 0, hasActions && actionsRow.item ? actionsRow.item.implicitWidth : 0, hasOdsl ? odslBlock.item.wanted : 0, msg.sharedHead && sharedRow.item ? sharedRow.item.implicitWidth : 0, msg.scheduledMsg && scheduleLine.item ? scheduleLine.item.implicitWidth : 0, subjectLine.item ? subjectLine.item.implicitWidth : 0, showBody ? body.implicitWidth + (msg.modelData.deleted && msg.mine ? 12 + undoMetrics.advanceWidth : 0) : 0, pics.item ? pics.item.implicitWidth : 0, files.length > 0 && fileCol.item ? fileCol.item.implicitWidth : 0, msg.modelData.quote && quoteCard.item ? quoteCard.item.width : 0, msg.modelData.forward ? fwdCard.width : 0) + 2 * pad)
+                    : Math.min(msg.maxBubble, Math.max(urlPreview ? 460 + padH : 0, hasActions && actionsRow.item ? actionsRow.item.implicitWidth : 0, hasOdsl ? odslBlock.item.wanted : 0, msg.sharedHead && sharedRow.item ? sharedRow.item.implicitWidth : 0, msg.scheduledMsg && scheduleLine.item ? scheduleLine.item.implicitWidth : 0, subjectLine.item ? subjectLine.item.implicitWidth : 0, showBody ? body.implicitWidth + (msg.modelData.deleted && msg.mine ? 12 + undoMetrics.advanceWidth : 0) : 0, pics.item ? pics.item.implicitWidth : 0, files.length > 0 && fileCol.item ? fileCol.item.implicitWidth : 0, msg.modelData.quote && quoteCard.item ? quoteCard.item.width : 0, msg.modelData.forward ? fwdCard.width : 0) + padH)
                 height: botCard ? cardCol.height
                     : cards.length > 0 ? cardsTop + cardCol.height + (linkCardFirst ? 8.67 : 10.7) + actionsH + odslH
                     : bare && files.length === 0 ? (bigEmoticons ? bodyH : picsH)
@@ -4211,7 +4587,7 @@ Rectangle {
                     : textEnd + 9 + actionsH + odslH
                 // Teams: 6 px corners, squared on the inner side where a
                 // group's bubbles meet (bottom of the first, top of the rest).
-                readonly property real r: root.postsLayout ? theme.radius : 6
+                readonly property real r: root.postsLayout ? root.th.radius : 6
                 readonly property bool joinUp: !root.postsLayout && msg.grouped
                 readonly property bool joinDown: !root.postsLayout && msg.modelData.groupNext === true
                 radius: r
@@ -4220,9 +4596,9 @@ Rectangle {
                 topRightRadius: msg.mine && joinUp ? 0 : r
                 bottomRightRadius: msg.mine && joinDown ? 0 : r
                 // A scheduled message: #FAFAFA with a #D1D1D1 hairline (Teams).
-                color: msg.scheduledMsg ? theme.pick("#FAFAFA", "#1F1F1F", "#000000") : bare || (root.compact && !msg.sendFailed) ? "transparent" : msg.sendFailed ? theme.redBackground1 : root.postsLayout ? theme.surface : (msg.mine ? theme.brandTint : theme.bubble)
-                border.color: msg.scheduledMsg ? theme.pick("#D1D1D1", "#666666", "#FFFFFF") : msg.sendFailed ? theme.redBorder1 : root.postsLayout ? theme.dividerSoft
-                    : root.threadsLayout && root.openThreadRoot === msg.modelData.id ? theme.brand : bare || root.compact ? "transparent" : theme.transparentStroke
+                color: msg.scheduledMsg ? root.th.pick("#FAFAFA", "#1F1F1F", "#000000") : bare || (root.compact && !msg.sendFailed) ? "transparent" : msg.sendFailed ? root.th.redBackground1 : root.postsLayout ? root.th.surface : (msg.mine ? root.th.brandTint : root.th.bubble)
+                border.color: msg.scheduledMsg ? root.th.pick("#D1D1D1", "#666666", "#FFFFFF") : msg.sendFailed ? root.th.redBorder1 : root.postsLayout ? root.th.dividerSoft
+                    : root.threadsLayout && root.openThreadRoot === msg.modelData.id ? root.th.brand : bare || root.compact ? "transparent" : root.th.transparentStroke
                 x: root.compact ? 64 : msg.mine ? parent.width - root.gutR - width : root.msgLeft
                 // A message you were taken to (TASK-0614): Teams' deep-link
                 // highlight, `box-shadow: inset 0 0 0 1px
@@ -4238,7 +4614,7 @@ Rectangle {
                         topLeftRadius: Math.max(0, bubble.topLeftRadius - 1); topRightRadius: Math.max(0, bubble.topRightRadius - 1)
                         bottomLeftRadius: Math.max(0, bubble.bottomLeftRadius - 1); bottomRightRadius: Math.max(0, bubble.bottomRightRadius - 1)
                         border.width: 1
-                        border.color: theme.pick("#DA3B01", "#E9835E", "#1AEBFF")
+                        border.color: root.th.pick("#DA3B01", "#E9835E", "#1AEBFF")
                         readonly property int serial: root.flashSerial
                         onSerialChanged: fade.restart()
                         NumberAnimation on opacity { id: fade; from: 1; to: 0; duration: 4000; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.25, 0.1, 0.25, 1, 1, 1] }
@@ -4252,8 +4628,8 @@ Rectangle {
                     height: 17.1
                     verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
-                    text: msg.scheduledMsg ? qsTr("Sending on %1 at %2").arg(theme.fmtDate(new Date(msg.modelData.scheduled_at), "dddd, MMM d")).arg(theme.time(new Date(msg.modelData.scheduled_at))) : ""
-                    font.family: theme.font; font.pixelSize: 12; color: theme.onFill(bubble, theme.textSecondary)
+                    text: msg.scheduledMsg ? qsTr("Sending on %1 at %2").arg(root.th.fmtDate(new Date(msg.modelData.scheduled_at), "dddd, MMM d")).arg(root.th.time(new Date(msg.modelData.scheduled_at))) : ""
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(bubble, root.th.textSecondary)
                     }
                 }
                 Loader {
@@ -4261,13 +4637,13 @@ Rectangle {
                     active: bubble.subjectH > 0
                     x: bubble.pad; y: root.compact ? 0 : 6.7
                     sourceComponent: Text {
-                    width: Math.min(implicitWidth, msg.maxBubble - 2 * bubble.pad)
+                    width: Math.min(implicitWidth, msg.maxBubble - bubble.padH)
                     height: 25.7; verticalAlignment: Text.AlignVCenter
                     text: msg.modelData.subject || ""
                     textFormat: Text.PlainText
                     wrapMode: Text.NoWrap; elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
-                    color: theme.onFill(bubble, theme.text)
+                    font.family: root.th.font; font.pixelSize: 18; font.weight: Font.DemiBold
+                    color: root.th.onFill(bubble, root.th.text)
                     Accessible.role: Accessible.Heading
                     }
                 }
@@ -4277,14 +4653,14 @@ Rectangle {
                     x: bubble.pad; y: 10 + bubble.subjectH
                     sourceComponent: Row {
                     spacing: 4
-                    FluentIcon { name: msg.sharedHead === "thread" ? "chat-multiple-20" : "channel-arrow-left-20"; size: 16; color: theme.onFill(bubble, theme.textSecondary) }
+                    FluentIcon { name: msg.sharedHead === "thread" ? "chat-multiple-20" : "channel-arrow-left-20"; size: 16; color: root.th.onFill(bubble, root.th.textSecondary) }
                     Text {
                         height: 16; verticalAlignment: Text.AlignVCenter
                         textFormat: Text.RichText
                         text: msg.sharedHead === "thread"
-                            ? qsTr("Replied in thread: <0>%1</0>").replace("<0>", "<a href=\"thread\" style=\"text-decoration: none; color: " + theme.brandForeground1 + "\">").replace("</0>", "</a>").arg(root.escapeHtml(msg.modelData.thread_title || ""))
+                            ? qsTr("Replied in thread: <0>%1</0>").replace("<0>", "<a href=\"thread\" style=\"text-decoration: none; color: " + root.th.brandForeground1 + "\">").replace("</0>", "</a>").arg(root.escapeHtml(msg.modelData.thread_title || ""))
                             : qsTr("Also sent to channel")
-                        font.family: theme.font; font.pixelSize: 12; color: theme.onFill(bubble, theme.textSecondary)
+                        font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(bubble, root.th.textSecondary)
                         onLinkActivated: root.openThread(msg.modelData.root_id)
                         HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     }
@@ -4343,8 +4719,8 @@ Rectangle {
                                     readonly property string cardKey: msg.modelData.id + ":" + cardLoader.index
                                     readonly property var override: root.cardOverrides[cardKey] || null
                                     readonly property var footerState: root.cardFooters[cardKey] || null
-                                    onAction: (a, inputs) => root.cardAction(msg.modelData, cardLoader.index, a, inputs)
-                                    Component.onCompleted: root.maybeRefreshCard(msg.modelData, cardLoader.index, modelData.content)
+                                    onAction: (a, inputs) => botCards.cardAction(msg.modelData, cardLoader.index, a, inputs)
+                                    Component.onCompleted: botCards.maybeRefreshCard(msg.modelData, cardLoader.index, modelData.content)
                                     CardResponseBar {
                                         visible: !!ac.footerState
                                         anchors.bottom: parent.bottom
@@ -4352,7 +4728,7 @@ Rectangle {
                                         busy: !!ac.footerState && ac.footerState.busy === true
                                         text: ac.footerState ? ac.footerState.text : ""
                                         error: !!ac.footerState && ac.footerState.error === true
-                                        onDismissed: root.setCardFooter(ac.cardKey, null)
+                                        onDismissed: botCards.setCardFooter(ac.cardKey, null)
                                     }
                                     // A shared app's card (Teams' app-store link preview):
                                     // 16 from the top and Teams' links and buttons under it.
@@ -4394,7 +4770,7 @@ Rectangle {
                                 ListCard {
                                     content: modelData.content
                                     cardWidth: list.width >= 720 ? 452 : 360
-                                    onImBack: t => root.send(t)
+                                    onImBack: b => botCards.imBackButton(b, msg.modelData, cardLoader.index, "")
                                 }
                             }
                             Component {
@@ -4414,9 +4790,9 @@ Rectangle {
                                     thumbnail: modelData.content_type === "application/vnd.microsoft.card.thumbnail"
                                     cardWidth: list.width >= 720 ? 452 : 360
                                     bottomExtra: footerState ? 28.67 : 0
-                                    onImBack: t => root.send(t)
+                                    onImBack: b => botCards.imBackButton(b, msg.modelData, cardLoader.index, "")
                                     // A messageBack button goes to the bot (Teams).
-                                    onMessageBack: b => root.cardAction(msg.modelData, cardLoader.index, b, {})
+                                    onMessageBack: b => botCards.cardAction(msg.modelData, cardLoader.index, b, {})
                                     CardResponseBar {
                                         visible: !!hc.footerState
                                         anchors.bottom: parent.bottom
@@ -4424,7 +4800,7 @@ Rectangle {
                                         busy: !!hc.footerState && hc.footerState.busy === true
                                         text: hc.footerState ? hc.footerState.text : ""
                                         error: !!hc.footerState && hc.footerState.error === true
-                                        onDismissed: root.setCardFooter(hc.cardKey, null)
+                                        onDismissed: botCards.setCardFooter(hc.cardKey, null)
                                     }
                                 }
                             }
@@ -4461,20 +4837,20 @@ Rectangle {
                             // Teams: a picture after text or another picture
                             // sits 4 below it (the GIF's margin); text follows
                             // a picture directly; a code card 6 under text.
-                            readonly property real gap: !bubble.inFlow ? 0 : isVideo ? 2 : isPic && (index > 0 || bubble.showBody) ? 4 : isCode && (index > 0 || bubble.showBody) ? 6 : 0
-                            width: isText ? flowText.width : isQuote ? quoteBox.width : isCode ? codeCard.width : isVideo ? (clipCard.item ? 2 + clipCard.item.width : 0) : isLoop ? msg.maxBubble - 2 * bubble.pad : pic.width
+                            readonly property real gap: !bubble.inFlow ? 0 : isVideo ? 2 : isPic && (index > 0 || bubble.showBody) ? 4 : isCode && (index > 0 || bubble.showBody) ? (modelData.flowCode.header === false ? 10 : 6) : 0
+                            width: isText ? flowText.width : isQuote ? quoteBox.width : isCode ? codeCard.width : isVideo ? (clipCard.item ? 2 + clipCard.item.width : 0) : isLoop ? msg.maxBubble - bubble.padH : pic.width
                             height: gap + (isText ? (richText ? flowText.contentHeight : Math.max(1, flowText.lineCount) * 20)
-                                : isQuote ? 7 + quoteBox.height + 7 : isCode ? codeCard.height : isVideo ? (clipCard.item ? clipCard.item.height + 2 : 0) : isLoop ? 9 + 372 + 7 : pic.height)
+                                : isQuote ? 7 + quoteBox.height + 7 : isCode ? codeCard.height + (modelData.flowCode.header === false ? 11 : 0) : isVideo ? (clipCard.item ? clipCard.item.height + 2 : 0) : isLoop ? 9 + 372 + 7 : pic.height)
                             Loader {
                                 active: part.isLoop
                                 y: 9
-                                width: msg.maxBubble - 2 * bubble.pad
+                                width: msg.maxBubble - bubble.padH
                                 sourceComponent: LoopCard {
                                     id: embedLoop
                                     mode: "embed"
-                                    width: msg.maxBubble - 2 * bubble.pad
+                                    width: msg.maxBubble - bubble.padH
                                     componentUrl: String(part.modelData.flowLoop || "")
-                                    onPinRequested: chatBackend.setMessagePinned(msg.modelData.id, true)
+                                    onPinRequested: root.pinEmbedded(msg.modelData.id)
                                     Component.onCompleted: appHostBackend.loopHostRequest("pageName", "embedloop:" + msg.modelData.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
                                     Connections {
                                         target: appHostBackend
@@ -4496,7 +4872,7 @@ Rectangle {
                                 active: part.isVideo
                                 sourceComponent: VideoClipCard {
                                     videoClip: part.modelData.flowVideo
-                                    maxWidth: msg.maxBubble - 2 * bubble.pad - 2
+                                    maxWidth: msg.maxBubble - bubble.padH - 2
                                     background: bubble.bare ? root.color : bubble.color
                                     canReply: root.canRecordClips
                                     onReplyWithClip: root.replyWithVideoClip()
@@ -4508,21 +4884,21 @@ Rectangle {
                                 id: quoteBox
                                 visible: part.isQuote
                                 y: 7
-                                width: part.isQuote ? Math.min(msg.maxBubble - 2 * bubble.pad, quoteText.implicitWidth + 30 + 1.3) : 0
+                                width: part.isQuote ? Math.min(msg.maxBubble - bubble.padH, quoteText.implicitWidth + 30 + 1.3) : 0
                                 height: part.isQuote ? quoteText.contentHeight + 14 + 1.3 : 0
                                 radius: 4
-                                color: theme.surface
-                                border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                                Rectangle { x: 3; y: 3; width: 2.67; height: parent.height - 6; radius: 1.5; color: theme.pick("#D1D1D1", "#666666", "#000000") }
+                                color: root.th.surface
+                                border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+                                Rectangle { x: 3; y: 3; width: 2.67; height: parent.height - 6; radius: 1.5; color: root.th.pick("#D1D1D1", "#666666", "#000000") }
                                 TextEdit {
                                     id: quoteText
                                     x: 15.7; y: 7.7
-                                    width: Math.min(msg.maxBubble - 2 * bubble.pad - 31.3, implicitWidth)
+                                    width: Math.min(msg.maxBubble - bubble.padH - 31.3, implicitWidth)
                                     readOnly: true; selectByMouse: true
-                                    selectionColor: theme.selectionFill; selectedTextColor: theme.text
-                                    text: part.isQuote ? bubble.textStyle + theme.messageHtml(part.modelData.flowQuote) : ""
+                                    selectionColor: root.th.selectionFill; selectedTextColor: root.th.text
+                                    text: part.isQuote ? bubble.textStyle + root.th.messageHtml(part.modelData.flowQuote) : ""
                                     textFormat: TextEdit.RichText; wrapMode: TextEdit.Wrap
-                                    font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+                                    font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
                                     onLinkActivated: link => root.openLink(link)
                                     Loader {
                                         z: -1
@@ -4537,23 +4913,24 @@ Rectangle {
                                 visible: part.isCode
                                 y: part.gap
                                 code: part.isCode ? part.modelData.flowCode : ({})
-                                width: part.isCode ? msg.maxBubble - 2 * bubble.pad : 0
+                                maxWidth: msg.maxBubble - bubble.padH
+                                width: part.isCode ? implicitWidth : 0
                                 height: part.isCode ? implicitHeight : 0
                             }
                             TextEdit {
                                 id: flowText
                                 visible: part.isText
-                                width: Math.min(msg.maxBubble - 2 * bubble.pad, implicitWidth)
+                                width: Math.min(msg.maxBubble - bubble.padH, implicitWidth)
                                 readOnly: true
                                 selectByMouse: true
                                 persistentSelection: false
-                                selectionColor: theme.selectionFill
-                                selectedTextColor: theme.text
-                                text: part.isText ? bubble.textStyle + root.marked(msg.modelData.id, theme.messageHtml(part.modelData.flowText)) : ""
+                                selectionColor: root.th.selectionFill
+                                selectedTextColor: root.th.text
+                                text: part.isText ? bubble.textStyle + root.marked(msg.modelData.id, root.th.messageHtml(part.modelData.flowText)) : ""
                                 textFormat: TextEdit.RichText
                                 wrapMode: TextEdit.Wrap
-                                font.family: theme.font; font.pixelSize: theme.base
-                                color: theme.onFill(bubble, theme.text)
+                                font.family: root.th.font; font.pixelSize: root.th.base
+                                color: root.th.onFill(bubble, root.th.text)
                                 onLinkActivated: link => root.openLink(link)
                                 HoverHandler { cursorShape: flowText.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor }
                                 Loader {
@@ -4572,7 +4949,7 @@ Rectangle {
                             readonly property bool fun: !!modelData.kind
                             // Teams' image component scales anything wider
                             // than 404 down to 404.
-                            readonly property real maxW: fun ? Math.min(404, msg.maxBubble - 2 * bubble.pad) : msg.maxBubble - 2 * bubble.pad
+                            readonly property real maxW: fun ? Math.min(404, msg.maxBubble - bubble.padH) : msg.maxBubble - bubble.padH
                             readonly property real w0: modelData.width > 0 ? modelData.width : 240
                             readonly property real h0: modelData.height > 0 ? modelData.height : 160
                             width: Math.min(maxW, w0); height: fun ? Math.floor(width * h0 / w0) : width * h0 / w0
@@ -4623,17 +5000,17 @@ Rectangle {
                             }
                             RoundedCorners {
                                 anchors.fill: parent
-                                radius: pic.fun ? 6 : theme.radius
+                                radius: pic.fun ? 6 : root.th.radius
                                 background: bubble.bare ? root.color : bubble.color
                             }
-                            Rectangle { visible: !pic.fun || pic.modelData.kind === "sticker"; anchors.fill: parent; color: "transparent"; border.color: theme.dividerSoft; radius: pic.fun ? 6 : theme.radius }
+                            Rectangle { visible: !pic.fun || pic.modelData.kind === "sticker"; anchors.fill: parent; color: "transparent"; border.color: root.th.dividerSoft; radius: pic.fun ? 6 : root.th.radius }
                             // Teams' play button over a still GIF or sticker: a
                             // 48 px circle, black at 80 %, white play icon.
                             Rectangle {
                                 visible: pic.fun && !pic.playing && funImage.status === AnimatedImage.Ready
                                 anchors.centerIn: parent
                                 width: 48; height: 48; radius: 24
-                                color: theme.hc("#CC000000", "#000000")
+                                color: root.th.hc("#CC000000", "#000000")
                                 FluentIcon { anchors.centerIn: parent; anchors.horizontalCenterOffset: 2; name: "play-20-filled"; size: 24; color: "white" }
                             }
                             TapHandler { enabled: pic.fun; onTapped: pic.playing = !pic.playing }
@@ -4673,7 +5050,7 @@ Rectangle {
                     x: bubble.pad; y: 14.7 + bubble.subjectH
                     sourceComponent: ForwardCard {
                     forward: msg.modelData.forward || null
-                    maxWidth: msg.maxBubble - 2 * bubble.pad
+                    maxWidth: msg.maxBubble - bubble.padH
                     onOpenOriginal: {
                         const f = msg.modelData.forward
                         if (f.thread_id === root.chatId) root.showMessage(f.message_id)
@@ -4688,8 +5065,9 @@ Rectangle {
                     x: bubble.pad; y: 11 + bubble.subjectH
                     sourceComponent: QuoteCard {
                     inMessage: true
+                    resolvedName: msg.modelData.quote ? root.memberName(msg.modelData.quote.sender_mri) : ""
                     quote: msg.modelData.quote || null
-                    maxWidth: msg.maxBubble - 2 * bubble.pad
+                    maxWidth: msg.maxBubble - bubble.padH
                     onActivated: root.showMessage(msg.modelData.quote.message_id)
                     }
                 }
@@ -4706,7 +5084,7 @@ Rectangle {
                     sourceComponent: SuggestedActionsRow {
                     message: msg.modelData
                     host: root
-                    maxWidth: msg.maxBubble - 2 * bubble.pad
+                    maxWidth: msg.maxBubble - bubble.padH
                     }
                 }
                 Loader {
@@ -4714,7 +5092,7 @@ Rectangle {
                     active: !msg.mine && !msg.modelData.deleted && (msg.modelData.suggested || []).length > 0
                     visible: bubble.hasOdsl
                     x: bubble.pad; y: bubble.contentEnd + bubble.actionsH + 8
-                    width: bubble.width - 2 * bubble.pad
+                    width: bubble.width - bubble.padH
                     sourceComponent: OdslBlock {
                     message: msg.modelData
                     rules: root.seeMore
@@ -4735,7 +5113,7 @@ Rectangle {
                     id: odslCards
                     active: (msg.modelData.suggested || []).length > 0
                     x: bubble.pad; y: bubble.rawEnd
-                    width: msg.maxBubble - 2 * bubble.pad
+                    width: msg.maxBubble - bubble.padH
                     sourceComponent: OdslCards {
                     visible: shown && !msg.mine && !msg.modelData.deleted && !bubble.bare
                     message: msg.modelData
@@ -4748,29 +5126,29 @@ Rectangle {
                     id: body
                     visible: bubble.showBody
                     x: bubble.pad; y: bubble.bare ? 0 : root.compact ? bubble.quoteShift : 7 + bubble.quoteShift
-                    width: Math.min(msg.maxBubble - 2 * bubble.pad, implicitWidth)
+                    width: Math.min(msg.maxBubble - bubble.padH, implicitWidth)
                     readOnly: true
                     selectByMouse: true
                     persistentSelection: false
-                    selectionColor: theme.selectionFill
-                    selectedTextColor: theme.text
+                    selectionColor: root.th.selectionFill
+                    selectedTextColor: root.th.text
                     // Teams' 14/20 text (a fixed 20 px line).
-                    // Sanitised by the engine to a safe subset.
-                    text: msg.modelData.deleted ? qsTr("This message has been deleted.")
-                        : bubble.textStyle + root.marked(msg.modelData.id, msg.modelData.html ? theme.messageHtml(msg.modelData.html) : theme.esc(msg.modelData.text))
-                    textFormat: msg.modelData.deleted ? TextEdit.PlainText : TextEdit.RichText
+                    // Keep the format fixed: switching to PlainText exposes Qt's serialized HTML.
+                    text: msg.modelData.deleted ? root.th.esc(qsTr("This message has been deleted."))
+                        : bubble.textStyle + root.marked(msg.modelData.id, msg.modelData.html ? root.th.messageHtml(msg.modelData.html) : root.th.esc(msg.modelData.text))
+                    textFormat: TextEdit.RichText
                     wrapMode: TextEdit.Wrap
-                    font.family: theme.font; font.pixelSize: theme.base
+                    font.family: root.th.font; font.pixelSize: root.th.base
                     // Teams' tombstone: italic, in the normal text colour.
                     font.italic: msg.modelData.deleted === true
-                    color: theme.onFill(bubble, theme.text)
+                    color: root.th.onFill(bubble, root.th.text)
                     onLinkActivated: link => root.openLink(link)
                     HoverHandler { cursorShape: body.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor }
-                    Accessible.name: msg.modelData.text
+                    Accessible.name: msg.modelData.deleted ? qsTr("This message has been deleted.") : msg.modelData.text
                     // A grouped message's time, for screen readers only
                     // (Teams' persistent timestamp, aria-label "Today at
                     // 3:04 PM.", TASK-0614).
-                    Accessible.description: msg.showMeta ? "" : theme.messageStampLong(msg.modelData.time) + "."
+                    Accessible.description: msg.showMeta ? "" : root.th.messageStampLong(msg.modelData.time) + "."
                     // Inline code's box, behind the text.
                     Loader {
                         z: -1
@@ -4791,7 +5169,7 @@ Rectangle {
                 Loader {
                     active: bubble.seeCut && !bubble.seeOpen
                     x: bubble.pad; y: body.y + bubble.seeLimit - 80
-                    width: bubble.width - 2 * bubble.pad; height: 80
+                    width: bubble.width - bubble.padH; height: 80
                     sourceComponent: Rectangle {
                     gradient: Gradient {
                         GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0) }
@@ -4803,7 +5181,7 @@ Rectangle {
                     active: bubble.seeCut
                     x: bubble.pad
                     y: bubble.seeOpen ? body.y + bubble.fullText : body.y + bubble.seeLimit - height
-                    width: bubble.width - 2 * bubble.pad; height: 8 + bubble.seeButtonH
+                    width: bubble.width - bubble.padH; height: 8 + bubble.seeButtonH
                     sourceComponent: Rectangle {
                     color: bubble.color
                     Item {
@@ -4817,8 +5195,8 @@ Rectangle {
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: bubble.seeOpen ? qsTr("See less", "meetingCollaboration:ka3s29all") : qsTr("See more", "meetingCollaboration:k6i9a4r05")
-                                font.family: theme.font; font.pixelSize: 14
-                                color: theme.onFill(bubble, theme.brand)
+                                font.family: root.th.font; font.pixelSize: 14
+                                color: root.th.onFill(bubble, root.th.brand)
                             }
                             Item {
                                 width: 20; height: 20
@@ -4826,7 +5204,7 @@ Rectangle {
                                 FluentIcon {
                                     anchors.verticalCenter: parent.verticalCenter; size: 14
                                     name: bubble.seeOpen ? "chevron-up-20" : "chevron-down-20"
-                                    color: theme.onFill(bubble, theme.brand)
+                                    color: root.th.onFill(bubble, root.th.brand)
                                     opacity: seeHover.hovered || seeButton.activeFocus ? 1 : 0
                                     Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1] } }
                                 }
@@ -4851,8 +5229,8 @@ Rectangle {
                     x: body.x + body.contentWidth + 12; y: body.y
                     sourceComponent: Text {
                     text: qsTr("Undo")
-                    font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
-                    color: theme.onFill(bubble, theme.brandLink)
+                    font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold
+                    color: root.th.onFill(bubble, root.th.brandLink)
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: chatBackend.undoDeleteMessage(msg.modelData.id) }
                     Accessible.role: Accessible.Button
@@ -4865,13 +5243,13 @@ Rectangle {
                     x: bubble.pad; y: bubble.showBody ? body.y + bubble.bodyH + 6 : 8
                     sourceComponent: UrlPreviewCard {
                     // Inside the bubble, as Teams keeps it in a narrow one.
-                    width: Math.min(460, bubble.width - 2 * bubble.pad)
+                    width: Math.min(460, bubble.width - bubble.padH)
                     preview: bubble.urlPreview
                     clickable: true
                     // (Not before it's sent: the service's copy is what
                     // Remove changes.)
                     removable: msg.mine && !msg.sendPending && !msg.sendFailed
-                    onRemoveRequested: chatBackend.removeUrlPreview(JSON.stringify(msg.modelData))
+                    onRemoveRequested: chatBackend.removeUrlPreview(msg.modelData.id)
                     }
                 }
                 // File cards (FileCard: Teams' card with its location, Share
@@ -4884,7 +5262,7 @@ Rectangle {
                     sourceComponent: Grid {
                     id: fileGrid
                     spacing: 8
-                    columns: root.personal ? Math.max(1, Math.min(bubble.files.length, Math.floor((msg.maxBubble - 2 * bubble.pad + 8) / 262))) : 1
+                    columns: root.personal ? Math.max(1, Math.min(bubble.files.length, Math.floor((msg.maxBubble - bubble.padH + 8) / 262))) : 1
                     Repeater {
                         model: bubble.files
                         Item {
@@ -4911,7 +5289,7 @@ Rectangle {
                                 active: fc.video
                                 sourceComponent: Item {
                                 id: videoBox
-                                width: Math.min(364, msg.maxBubble - 2 * bubble.pad); height: videoPlayer.height + 4 + videoChip.height
+                                width: Math.min(364, msg.maxBubble - bubble.padH); height: videoPlayer.height + 4 + videoChip.height
                                 FluentSurface { anchors.fill: parent; depth: 2; radius: 6; color: "transparent" }
                                 Loader {
                                     id: videoLoader
@@ -4953,11 +5331,11 @@ Rectangle {
                                 readonly property real pw: fc.modelData.preview_width || photoPic.implicitWidth || 180
                                 readonly property real ph: fc.modelData.preview_height || photoPic.implicitHeight || 180
                                 // Its share of the bubble when the files sit side by side.
-                                readonly property real cell: (msg.maxBubble - 2 * bubble.pad - 8 * (fileGrid.columns - 1)) / Math.max(1, fileGrid.columns)
+                                readonly property real cell: (msg.maxBubble - bubble.padH - 8 * (fileGrid.columns - 1)) / Math.max(1, fileGrid.columns)
                                 readonly property real fit: Math.min(1, 180 / ph, cell / pw)
                                 width: Math.min(cell, Math.max(180, pw * fit)); height: 180
                                 radius: 4
-                                color: theme.pick("#F0F0F0", "#292929", "#000000")
+                                color: root.th.pick("#F0F0F0", "#292929", "#000000")
                                 clip: true
                                 Image {
                                     id: photoPic
@@ -4985,7 +5363,7 @@ Rectangle {
                                 id: fileCard
                                 visible: !fc.tabLink && !fc.photo && !fc.video
                                 compact: root.personal
-                                width: Math.min(root.personal ? 254 : 320, msg.maxBubble - 2 * bubble.pad)
+                                width: Math.min(root.personal ? 254 : 320, msg.maxBubble - bubble.padH)
                                 file: fc.modelData
                                 thumbnail: {
                                     root.thumbsRev
@@ -5008,18 +5386,18 @@ Rectangle {
                                 active: fc.tabLink
                                 sourceComponent: Rectangle {
                                 id: tabCard
-                                width: Math.min(318, msg.maxBubble - 2 * bubble.pad)
+                                width: Math.min(318, msg.maxBubble - bubble.padH)
                                 height: 52.3
                                 radius: 4
-                                color: theme.surface
-                                border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
+                                color: root.th.surface
+                                border.color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
                                 border.width: 0.67
                                 FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 4 }
                                 Image {
                                     x: 11.2; y: 7.1; width: 38; height: 38
                                     source: { backend.emoticonsVersion; return backend.appPicture(fc.linked ? fc.linked.icon : "") }
                                     asynchronous: true; sourceSize: Qt.size(76, 76)
-                                    RoundedCorners { anchors.fill: parent; radius: 4; background: theme.surface }
+                                    RoundedCorners { anchors.fill: parent; radius: 4; background: root.th.surface }
                                 }
                                 // A website tab's card ends with the Open glyph (it
                                 // opens in the browser; seen on winpc 2026-11-16).
@@ -5027,7 +5405,7 @@ Rectangle {
                                     id: tabCardOpen
                                     visible: !!fc.linked && !!fc.linked.opens_in_browser
                                     anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
-                                    name: "open-20"; size: 20; color: theme.textStrong
+                                    name: "open-20"; size: 20; color: root.th.textStrong
                                 }
                                 Text {
                                     x: 60.7; anchors.verticalCenter: parent.verticalCenter
@@ -5035,9 +5413,9 @@ Rectangle {
                                     elide: Text.ElideRight
                                     textFormat: Text.PlainText
                                     text: fc.modelData.name
-                                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
                                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                    color: theme.text
+                                    color: root.th.text
                                 }
                                 HoverHandler { id: tabLinkHover; enabled: fc.tabLink; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { enabled: fc.tabLink; onTapped: { const i = fc.linked && !root.pane ? root.tabNames.indexOf(fc.linked.name) : -1; if (i > 0) root.openTabAt(i); else root.openLinkedTab(fc.modelData.item_id) } }
@@ -5060,8 +5438,8 @@ Rectangle {
                 y: bubble.y + (Math.min(bubble.height, 40) - height) / 2
                 sourceComponent: Text {
                 text: "@"
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
-                color: theme.mentionMe
+                font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
+                color: root.th.mentionMe
                 Accessible.name: qsTr("You were mentioned.")
                 }
             }
@@ -5081,14 +5459,6 @@ Rectangle {
                 reactions: msg.reactions
                 }
             }
-            HoverHandler {
-                id: msgHover
-                // (Left upwards, towards the bar: its safe zone.)
-                onHoveredChanged: {
-                    if (hovered) { if (root.safeBarId === msg.modelData.id) { safeBarTimer.stop(); root.safeBarId = "" } }
-                    else if (actions.shown && point.position.y <= bubble.y + 4) { root.safeBarId = msg.modelData.id; safeBarTimer.restart() }
-                }
-            }
             // Fluent's focus ring on the focused message: 2 px, 2 outside
             // the bubble (Teams' ::after, inset -2), radius 4.
             Rectangle {
@@ -5100,7 +5470,7 @@ Rectangle {
                 width: onBubble ? bubble.width + 4 : list.width - root.gutL - root.gutR + 4
                 height: onBubble ? bubble.height + 4 : msg.height - msg.topPad + 4
                 radius: 4; color: "transparent"
-                border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+                border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
             }
             // Teams' hidden "More message options" button (for screen
             // readers): it shows or hides the message's bar.
@@ -5124,8 +5494,8 @@ Rectangle {
                 Rectangle {
                     x: root.gutL + 4; y: (parent.height - 2 - height) / 2
                     width: 16; height: 16; radius: 2
-                    color: selectLayer.checked ? theme.brand : "transparent"
-                    border.width: 1; border.color: selectLayer.checked ? theme.brand : (selectLayer.reason !== "" ? theme.disabled : theme.textSecondary)
+                    color: selectLayer.checked ? root.th.brand : "transparent"
+                    border.width: 1; border.color: selectLayer.checked ? root.th.brand : (selectLayer.reason !== "" ? root.th.disabled : root.th.textSecondary)
                     FluentIcon { visible: selectLayer.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: "white" }
                 }
                 HoverHandler { id: selectHover; cursorShape: selectLayer.reason === "" || selectLayer.checked ? Qt.PointingHandCursor : Qt.ArrowCursor }
@@ -5136,7 +5506,7 @@ Rectangle {
                         visible: true; delay: 300
                         x: selectHover.point.position.x + 15; y: selectHover.point.position.y + 15; padding: 8
                         background: FluentSurface { depth: 16; radius: 4 }
-                        contentItem: Text { textFormat: Text.PlainText; text: selectLayer.reason; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                        contentItem: Text { textFormat: Text.PlainText; text: selectLayer.reason; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
                     }
                 }
                 Accessible.role: Accessible.CheckBox
@@ -5154,15 +5524,15 @@ Rectangle {
                 x: 14; width: parent.width - 28
                 sourceComponent: Item {
                 // Fluent's Divider: 0.67 NeutralStroke2 lines 20 from the label.
-                Rectangle { anchors.verticalCenter: parent.verticalCenter; x: 0; width: Math.max(8, (parent.width - divLabel.implicitWidth) / 2 - 20); height: 1; color: theme.divider }
-                Rectangle { anchors.verticalCenter: parent.verticalCenter; anchors.right: parent.right; width: Math.max(8, (parent.width - divLabel.implicitWidth) / 2 - 20); height: 1; color: theme.divider }
+                Rectangle { anchors.verticalCenter: parent.verticalCenter; x: 0; width: Math.max(8, (parent.width - divLabel.implicitWidth) / 2 - 20); height: 1; color: root.th.divider }
+                Rectangle { anchors.verticalCenter: parent.verticalCenter; anchors.right: parent.right; width: Math.max(8, (parent.width - divLabel.implicitWidth) / 2 - 20); height: 1; color: root.th.divider }
                 Text {
                     id: divLabel
                     anchors.centerIn: parent
                     // Teams' reply summary divider (messages_replySummary*).
                     textFormat: Text.PlainText
                     text: msg.repliesCount === 1 ? qsTr("%1 reply", "messaging:kdmfi556l").arg(msg.repliesCount) : qsTr("%1 replies", "messaging:k7ju1u9nn").arg(msg.repliesCount)
-                    font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
                     Accessible.role: Accessible.Separator
                 }
                 }
@@ -5181,14 +5551,14 @@ Rectangle {
                     textFormat: Text.PlainText
                     text: qsTr("%n replies", "messaging:k5c0r4z0x_mf", msg.modelData.thread_replies || 0)
                     // Bold while the thread has unread replies (Teams).
-                    font.family: theme.font; font.pixelSize: 12; color: theme.brandForeground1
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.brandForeground1
                     font.weight: (msg.modelData.thread_unread || 0) > 0 ? Font.Bold : Font.Normal
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.openThread(msg.modelData.id) }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("%1, open thread").arg(text)
                 }
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Last reply %1").arg(root.stamp(msg.modelData.thread_last)); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Last reply %1").arg(root.stamp(msg.modelData.thread_last)); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                 }
             }
             // (Made the first time it's wanted, then kept: most messages
@@ -5196,8 +5566,8 @@ Rectangle {
             Loader {
                 id: actions
                 readonly property bool can: !msg.isRow && !msg.modelData.deleted && !msg.sendPending && !msg.sendFailed && !msg.editingThis && !root.selecting
-                    && (root.safeBarId === "" || root.safeBarId === msg.modelData.id) && root.userMember
-                readonly property bool wanted: can && (msgHover.hovered || root.safeBarId === msg.modelData.id || (!!msgHost.messageMenu && (msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id || msg.activeFocus || actions.activeFocus)
+                    && (safeZone.holding === "" || safeZone.holding === msg.modelData.id) && root.userMember
+                readonly property bool wanted: can && (msgHover.hovered || safeZone.holding === msg.modelData.id || (!!msgHost.messageMenu && (msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id || msg.activeFocus || actions.activeFocus)
                 readonly property bool shown: !!item && item.visible
                 property bool made: false
                 onWantedChanged: if (wanted) made = true
@@ -5231,7 +5601,7 @@ Rectangle {
                 y: bubble.y + 12
                 sourceComponent: FluentIcon {
                 name: msg.modelData.importance === "urgent" ? "alert-urgent-20-filled" : "important-20-filled"
-                size: 16; color: theme.redForeground3
+                size: 16; color: root.th.redForeground3
                 Accessible.name: msg.modelData.importance === "urgent" ? qsTr("Urgent message.", "messaging:kdf8pu9nr") : qsTr("Important badge")
                 }
             }
@@ -5258,7 +5628,7 @@ Rectangle {
                 name: (msg.scheduledMsg ? "clock-" : msg.sendPending ? "circle-" : msg.sendFailed ? "warning-" : seen ? "seen-" : "sent-") + px + (msg.sendFailed ? "-filled" : "")
                 // White in High contrast (Teams desktop 26304/26334's
                 // receipts there, TASK-0705), else brand.
-                size: px; color: msg.sendFailed ? theme.redForeground1 : root.th.hc(root.th.brand, "#FFFFFF")
+                size: px; color: msg.sendFailed ? root.th.redForeground1 : root.th.hc(root.th.brand, "#FFFFFF")
                 HoverHandler { id: statusHover }
                 Loader {
                     active: statusHover.hovered
@@ -5267,7 +5637,7 @@ Rectangle {
                         y: statusIcon.height + 4
                         padding: 8
                         background: FluentSurface { depth: 16; radius: 4 }
-                        contentItem: Text { textFormat: Text.PlainText; text: statusIcon.tip; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                        contentItem: Text { textFormat: Text.PlainText; text: statusIcon.tip; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
                     }
                 }
                 Accessible.name: tip
@@ -5290,10 +5660,10 @@ Rectangle {
                         id: failBtn
                         required property var modelData
                         width: 24; height: 24; radius: 4
-                        color: failHover.hovered ? theme.menuHover : "transparent"
+                        color: failHover.hovered ? root.th.menuHover : "transparent"
                         FluentIcon {
                             anchors.centerIn: parent; size: 16; name: failBtn.modelData.icon
-                            color: theme.onFill(failBtn, failBtn.modelData.key === "delete" ? theme.redForeground1 : theme.textStrong)
+                            color: root.th.onFill(failBtn, failBtn.modelData.key === "delete" ? root.th.redForeground1 : root.th.textStrong)
                         }
                         HoverHandler { id: failHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
@@ -5308,7 +5678,7 @@ Rectangle {
                                 y: failBtn.height + 4
                                 padding: 8
                                 background: FluentSurface { depth: 16; radius: 4 }
-                                contentItem: Text { textFormat: Text.PlainText; text: failBtn.modelData.tip; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                                contentItem: Text { textFormat: Text.PlainText; text: failBtn.modelData.tip; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
                             }
                         }
                         Accessible.role: Accessible.Button
@@ -5340,7 +5710,7 @@ Rectangle {
         x: list.width - root.navRight - width
         y: (pinBanner.visible ? pinBanner.y + pinBanner.height : externalBanner.visible ? externalBanner.y + externalBanner.height : header.y + header.height) + 16
         sourceComponent: JumpButton {
-            th: theme
+            th: root.th
             up: true
             text: qsTr("Jump to last read")
             shortcut: "Ctrl+J"
@@ -5357,7 +5727,7 @@ Rectangle {
         x: list.width - root.navRight - width
         y: root.navBottom - height
         sourceComponent: JumpButton {
-            th: theme
+            th: root.th
             text: jumpBottom.newest ? qsTr("Jump to newest") : qsTr("New messages")
             shortcut: jumpBottom.newest ? "Ctrl+J" : ""
             onClicked: root.jumpToNewest()
@@ -5422,15 +5792,14 @@ Rectangle {
         target: chatBackend
         function onSmartRepliesReady(chatId, json) { if (chatId === root.chatId) root.smartReplies = JSON.parse(json) }
     }
-    // The service writes suggestions a moment after a message lands: ask on
-    // opening the chat and again shortly after someone else's message.
-    onNewestMessageChanged: if (newestMessage && !newestMessage.mine && !isChannel) { smartReplyRetry.count = 0; smartReplyRetry.restart() }
-    Timer {
-        id: smartReplyRetry
-        property int count: 0
-        interval: count === 0 ? 2500 : 5000
-        onTriggered: { chatBackend.loadSmartReplies(root.chatId); if (++count < 3 && !(root.smartReplies && root.newestMessage && root.smartReplies.target === root.newestMessage.id)) restart() }
-    }
+    // Suggested replies are read when the chat opens; after that they come
+    // only from the push (the conversation update Cortana's set brings,
+    // onSmartRepliesReady from on_pushed_suggested_replies). Teams 26304
+    // reads none during a burst of messages, edits and reactions
+    // (TASK-0879: in TASK-0849's 2026-12-17 21:38 UTC re-measure OST still
+    // read 21 times, 3 per new message from someone else, where Teams read
+    // none).
+
     // A suggestion chip (Teams' small Fluent button with the cardButton and
     // smartAction styles): 24 tall, radius 4, a 1 px BrandForeground1 edge,
     // 12/600 brand text, padding 0 14, 4 either side; a 20 px icon 4 before
@@ -5446,9 +5815,9 @@ Rectangle {
         Rectangle {
             id: hcFill7
             x: 4; width: parent.width - 8; height: 24; radius: 4
-            color: chipTap.pressed ? theme.pick("#E8EBFA", "#2B2B40", "#1AEBFF") : chipHover.hovered ? theme.pick("#EBEBEB", "#383838", "#1AEBFF") : theme.surface
+            color: chipTap.pressed ? root.th.pick("#E8EBFA", "#2B2B40", "#1AEBFF") : chipHover.hovered ? root.th.pick("#EBEBEB", "#383838", "#1AEBFF") : root.th.surface
             border.width: 1
-            border.color: chipHover.hovered || chipTap.pressed ? theme.brandHover : theme.brand
+            border.color: chipHover.hovered || chipTap.pressed ? root.th.brandHover : root.th.brand
             Row {
                 id: chipRow
                 anchors.centerIn: parent
@@ -5457,7 +5826,7 @@ Rectangle {
                     visible: chipItem.icon.length > 0
                     anchors.verticalCenter: parent.verticalCenter
                     name: chipItem.icon; size: 20
-                    color: theme.onFill(hcFill7, chipHover.hovered || chipTap.pressed ? theme.brandHover : theme.brand)
+                    color: root.th.onFill(hcFill7, chipHover.hovered || chipTap.pressed ? root.th.brandHover : root.th.brand)
                 }
                 Image {
                     visible: chipItem.iconSource.length > 0
@@ -5470,8 +5839,8 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: chipItem.label
-                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                    color: theme.onFill(hcFill7, chipHover.hovered || chipTap.pressed ? theme.brandHover : theme.brand)
+                    font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                    color: root.th.onFill(hcFill7, chipHover.hovered || chipTap.pressed ? root.th.brandHover : root.th.brand)
                 }
             }
             HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
@@ -5486,7 +5855,7 @@ Rectangle {
             contentItem: Text {
                 leftPadding: 12; rightPadding: 12; topPadding: 6; bottomPadding: 6
                 textFormat: Text.PlainText
-                text: chipItem.tip; font.family: theme.font; font.pixelSize: 12; color: theme.text
+                text: chipItem.tip; font.family: root.th.font; font.pixelSize: 12; color: root.th.text
             }
         }
     }
@@ -5531,11 +5900,11 @@ Rectangle {
             width: 24; height: 24
             Rectangle {
                 anchors.fill: parent; radius: 4
-                color: fbHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "transparent") : "transparent"
+                color: fbHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "transparent") : "transparent"
                 FluentIcon {
                     anchors.centerIn: parent
                     name: fbHover.hovered || srFeedbackForm.opened ? "lightbulb-filament-20-filled" : "lightbulb-filament-20"; size: 20
-                    color: fbHover.hovered || srFeedbackForm.opened ? theme.brandHover : theme.textStrong
+                    color: fbHover.hovered || srFeedbackForm.opened ? root.th.brandHover : root.th.textStrong
                 }
             }
             HoverHandler { id: fbHover; cursorShape: Qt.PointingHandCursor }
@@ -5546,7 +5915,7 @@ Rectangle {
                 background: FluentSurface { depth: 16; radius: 4 }
                 contentItem: Text {
                     leftPadding: 12; rightPadding: 12; topPadding: 6; bottomPadding: 6
-                    text: qsTr("Suggested reply feedback"); font.family: theme.font; font.pixelSize: 12; color: theme.text
+                    text: qsTr("Suggested reply feedback"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text
                 }
             }
             Accessible.role: Accessible.Button
@@ -5789,7 +6158,7 @@ Rectangle {
             elide: Text.ElideRight
             maximumLineCount: 1
             font.pixelSize: 12
-            color: theme.text
+            color: root.th.text
         }
         Item {
             width: 6 + 3 * 6 + 2 * 3; height: parent.height
@@ -5801,12 +6170,12 @@ Rectangle {
                     Rectangle {
                         required property int index
                         width: 6; height: 6; radius: 3
-                        color: theme.hc("#C8C6C4", "#000000")
+                        color: root.th.hc("#C8C6C4", "#000000")
                         SequentialAnimation on color {
                             running: typingRow.visible
                             loops: Animation.Infinite
                             PauseAnimation { duration: index * 200 }
-                            ColorAnimation { to: theme.brand; duration: 200 }
+                            ColorAnimation { to: root.th.brand; duration: 200 }
                             ColorAnimation { to: "#C8C6C4"; duration: 200 }
                             PauseAnimation { duration: (2 - index) * 200 + 200 }
                         }
@@ -5860,14 +6229,15 @@ Rectangle {
                 return
             }
         }
-        if (chatBackend.messagesHasOlder && seekTries < 40) {
+        if (root.chats.messagesHasOlder && seekTries < 40) {
             seekTries++
-            if (!chatBackend.messagesLoadingOlder) chatBackend.loadOlderMessages()
+            if (!root.chats.messagesLoadingOlder) root.chats.loadOlderMessages()
         } else seekId = ""
     }
     onMessagesChanged: {
         // (A call end that just came is judged by the time now.)
         attendanceClock = Date.now()
+        if (messages.length > 0) ChatSession.noteLoaded(chatId)
         if (seekId) Qt.callLater(seek)
         Qt.callLater(root.askSenderPresences)
     }
@@ -5921,7 +6291,7 @@ Rectangle {
         root.presenceAsked = asked
         chatBackend.loadPresences(JSON.stringify(ask.map(k => want[k])))
     }
-    function marked(id, html) { return id && id === findMark.id ? theme.markTerms(html, findMark.terms) : html }
+    function marked(id, html) { return id && id === findMark.id ? root.th.markTerms(html, findMark.terms) : html }
 
     // An expanded tab (Teams' Expand tab, measured on winpc 2026-11-09):
     // the chat list goes and the channel's header gives way to the tab's
@@ -5977,7 +6347,7 @@ Rectangle {
         parentItem: root
         component: Component {
             ChannelCard {
-                th: theme
+                th: root.th
                 channel: root.channelInfo
                 team: { const t = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => t.id === root.teamId); return t || ({ id: root.teamId, name: root.teamName }) }
                 onOpenTeam: root.manageTeamChannels(root.teamId)
@@ -6040,8 +6410,8 @@ Rectangle {
     Rectangle {
         id: expandedHeader
         visible: root.tabExpanded
-        width: parent.width; height: theme.headerHeight
-        color: theme.surface
+        width: parent.width; height: root.th.headerHeight
+        color: root.th.surface
         AppIcon {
             x: 20; anchors.verticalCenter: parent.verticalCenter
             width: 32; height: 32
@@ -6053,17 +6423,17 @@ Rectangle {
             elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.expandedTab ? root.expandedTab.name : ""
-            font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
+            font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold
             lineHeight: 25.7; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
         }
         Rectangle {
             id: collapseButton
             anchors.right: parent.right; anchors.rightMargin: 7
             anchors.verticalCenter: parent.verticalCenter
             width: 30; height: 44; radius: 4
-            color: collapseHover.hovered ? theme.hover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "arrow-minimize-20-filled"; size: 20; color: theme.onFill(collapseButton, theme.text) }
+            color: collapseHover.hovered ? root.th.hover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "arrow-minimize-20-filled"; size: 20; color: root.th.onFill(collapseButton, root.th.text) }
             HoverHandler { id: collapseHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.tabExpanded = false }
             ToolTip.visible: collapseHover.hovered
@@ -6072,7 +6442,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Collapse tab")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
     }
     // Open tab in new window: the tab in a window of its own.
     Component { id: tabWindowComponent; TabWindow {} }
@@ -6122,7 +6492,7 @@ Rectangle {
         visible: wanted
         anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
         sourceComponent: ChatSharedTab {
-            ui: theme; mainApi: backend; filesApi: filesBackend; chatApi: chatBackend
+            ui: root.th; mainApi: backend; filesApi: filesBackend; chatApi: chatBackend
             chatId: root.chatId
             canUpload: compose.filesAllowed && !root.readOnly && !root.composeDisabled
             shown: sharedPane.wanted
@@ -6385,15 +6755,15 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: td.title
-                    font.family: theme.font; font.pointSize: 12.285; font.weight: Font.DemiBold; color: theme.text // 16.38 px
+                    font.family: root.th.font; font.pointSize: 12.285; font.weight: Font.DemiBold; color: root.th.text // 16.38 px
                 }
                 Row {
                     anchors.right: parent.right
                     Rectangle {
                         id: hcFill11
                         width: 96; height: 31.3; radius: 4
-                        color: aboutHover.hovered ? theme.menuHover : "transparent"
-                        Text { anchors.centerIn: parent; text: qsTr("About"); font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hcFill11, theme.brandLink) }
+                        color: aboutHover.hovered ? root.th.menuHover : "transparent"
+                        Text { anchors.centerIn: parent; text: qsTr("About"); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.onFill(hcFill11, root.th.brandLink) }
                         HoverHandler { id: aboutHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.tabAction("aboutTab", renameDialog.visible ? renameDialog.tab : removeDialog.tab) }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("About")
@@ -6401,8 +6771,8 @@ Rectangle {
                     Rectangle {
                         id: hcFill12
                         width: 32; height: 31.3; radius: 4
-                        color: closeHover.hovered ? theme.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill12, theme.textStrong) }
+                        color: closeHover.hovered ? root.th.menuHover : "transparent"
+                        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill12, root.th.textStrong) }
                         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: td.close() }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Close %1").arg(td.title)
@@ -6417,8 +6787,8 @@ Rectangle {
         property string label
         signal clicked()
         width: 96; height: 31.3; radius: 4
-        color: !enabled ? theme.disabled : pbh.hovered ? theme.brandHover : theme.brandFill
-        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: pb.label; color: theme.onFill(pb, "white"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
+        color: !enabled ? root.th.disabled : pbh.hovered ? root.th.brandHover : root.th.brandFill
+        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: pb.label; color: root.th.onFill(pb, "white"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold }
         HoverHandler { id: pbh; cursorShape: pb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: pb.enabled; onTapped: pb.clicked() }
         Accessible.role: Accessible.Button
@@ -6450,16 +6820,16 @@ Rectangle {
         Item { width: 1; height: 20 }
         Item {
             width: parent.width; height: 20
-            Text { text: qsTr("Tab name"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
-            Text { anchors.right: parent.right; textFormat: Text.PlainText; text: renameDialog.error; font.family: theme.font; font.pixelSize: theme.base; color: theme.danger; Accessible.role: Accessible.AlertMessage }
+            Text { text: qsTr("Tab name"); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text }
+            Text { anchors.right: parent.right; textFormat: Text.PlainText; text: renameDialog.error; font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.danger; Accessible.role: Accessible.AlertMessage }
         }
         Item { width: 1; height: 10 }
         Rectangle {
-            width: parent.width; height: 32; radius: 4; color: theme.inputFilled; border.color: theme.transparentStroke
+            width: parent.width; height: 32; radius: 4; color: root.th.inputFilled; border.color: root.th.transparentStroke
             TextInput {
                 id: renameField
                 x: 12; width: parent.width - 12 - 40; anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: theme.base; color: theme.text; clip: true
+                font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text; clip: true
                 selectByMouse: true
                 Keys.onReturnPressed: renameDialog.save()
                 Keys.onEnterPressed: renameDialog.save()
@@ -6469,12 +6839,12 @@ Rectangle {
             Rectangle {
                 visible: renameField.activeFocus
                 anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1
-                color: theme.brand
+                color: root.th.brand
             }
             FluentIcon {
                 anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
                 name: renameDialog.error ? "error-circle-20-filled" : "presence-available-20-regular"; size: 20
-                color: renameDialog.error ? theme.danger : theme.brandLink
+                color: renameDialog.error ? root.th.danger : root.th.brandLink
             }
         }
         Text {
@@ -6482,7 +6852,7 @@ Rectangle {
             visible: !!renameDialog.failure
             textFormat: Text.PlainText
             text: renameDialog.failure
-            font.family: theme.font; font.pixelSize: theme.base; color: theme.danger
+            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.danger
         }
         Item { width: 1; height: 20 }
         Item {
@@ -6506,14 +6876,14 @@ Rectangle {
             textFormat: Text.PlainText
             text: removeDialog.page ? qsTr("The page will be removed, not deleted. You can still access it from Microsoft Loop.")
                 : qsTr("The %1 tab will be permanently removed.").arg(removeDialog.tab ? removeDialog.tab.name : "")
-            font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
         }
         Text {
             width: parent.width; wrapMode: Text.Wrap
             visible: !!removeDialog.failure
             textFormat: Text.PlainText
             text: removeDialog.failure
-            font.family: theme.font; font.pixelSize: theme.base; color: theme.danger
+            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.danger
         }
         Item { width: 1; height: 20 }
         Item {
@@ -6554,11 +6924,11 @@ Rectangle {
         property string label
         property bool primary: false
         signal clicked()
-        width: dbText.implicitWidth + 32; height: 32; radius: theme.radius
+        width: dbText.implicitWidth + 32; height: 32; radius: root.th.radius
         opacity: enabled ? 1 : 0.5
-        color: primary ? (dbh.hovered ? theme.brandHover : theme.brandFill) : (dbh.hovered ? theme.rowHover : theme.input)
-        border.color: primary ? "transparent" : theme.stroke
-        Text { id: dbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; color: theme.onFill(db, db.primary ? "white" : theme.text); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
+        color: primary ? (dbh.hovered ? root.th.brandHover : root.th.brandFill) : (dbh.hovered ? root.th.rowHover : root.th.input)
+        border.color: primary ? "transparent" : root.th.stroke
+        Text { id: dbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; color: root.th.onFill(db, db.primary ? "white" : root.th.text); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold }
         HoverHandler { id: dbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: if (db.enabled) db.clicked() }
         Accessible.role: Accessible.Button
@@ -6605,7 +6975,7 @@ Rectangle {
         readonly property bool canLeave: canAdd && members.length > 2
         // Teams offers Add people in group chats.
         readonly property bool canAdd: root.isGroup && !root.isChannel
-        FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: theme.surface }
+        FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: root.th.surface }
         // The chat's roster (thread members), you first; channels fall back
         // to the people seen in the posts.
         // (Listed only while it shows: its rows were made again for every
@@ -6630,7 +7000,7 @@ Rectangle {
             x: 15.7; y: 17.7; height: 16; verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             text: root.isChannel ? qsTr("People in the channel") : qsTr("People (%1)").arg(participants.members.length)
-            font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary
+            font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.textSecondary
         }
         Column {
             id: rows
@@ -6641,7 +7011,7 @@ Rectangle {
                     id: prow
                     required property var modelData
                     width: 242; height: 48; radius: 4
-                    color: prowHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+                    color: prowHover.hovered ? root.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
                     Avatar {
                         x: 12; y: 7; size: 32
                         name: prow.modelData.name
@@ -6654,13 +7024,13 @@ Rectangle {
                         width: 176; elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: prow.modelData.name
-                        font.family: theme.font; font.pixelSize: 14; color: theme.onFill(prow, theme.text)
+                        font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(prow, root.th.text)
                     }
                     Text {
                         visible: !!prow.modelData.me
                         x: 54; y: 25; height: 16; verticalAlignment: Text.AlignVCenter
                         text: qsTr("You")
-                        font.family: theme.font; font.pixelSize: 12; color: theme.onFill(prow, theme.text)
+                        font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(prow, root.th.text)
                     }
                     HoverHandler { id: prowHover }
                     // Remove (chat-header-remove-user-button): an X on hover,
@@ -6671,9 +7041,11 @@ Rectangle {
                         x: 198.2; anchors.verticalCenter: parent.verticalCenter
                         width: 32; height: 32; radius: 4
                         color: "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: removeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: removeHover.hovered ? theme.brand : theme.textStrong }
+                        FluentIcon { anchors.centerIn: parent; name: removeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: removeHover.hovered ? root.th.brand : root.th.textStrong }
                         HoverHandler { id: removeHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { participants.visible = false; memberRemoveDialog.start(prow.modelData) } }
+                        // (Teams keeps the People list open behind the
+                        // confirmation, Teams web 2026-12-09.)
+                        TapHandler { onTapped: memberRemoveDialog.start(prow.modelData) }
                         ToolTip.visible: removeHover.hovered
                         ToolTip.text: qsTr("Remove")
                         Accessible.role: Accessible.Button
@@ -6690,7 +7062,7 @@ Rectangle {
         Rectangle {
             visible: participants.canAdd
             x: 16.7; y: rows.y + rows.height + 7; width: 218; height: 0.67
-            color: theme.pick("#E0E0E0", "#3D3D3D", "#000000")
+            color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000")
         }
         // Add people (chat-add-members): person-add at 24.3, the label at 60.3.
         Rectangle {
@@ -6698,9 +7070,9 @@ Rectangle {
             visible: participants.canAdd
             x: 2.7; y: rows.y + rows.height + 12.6
             width: 246; height: 31.3; radius: 4
-            color: addHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
-            FluentIcon { x: 21.6; anchors.verticalCenter: parent.verticalCenter; name: "people-add-20"; size: 20; color: theme.onFill(addRow, theme.textStrong) }
-            Text { x: 57.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add people"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(addRow, theme.text) }
+            color: addHover.hovered ? root.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+            FluentIcon { x: 21.6; anchors.verticalCenter: parent.verticalCenter; name: "people-add-20"; size: 20; color: root.th.onFill(addRow, root.th.textStrong) }
+            Text { x: 57.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add people"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(addRow, root.th.text) }
             HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { participants.visible = false; root.openAddPeople() } }
             Accessible.role: Accessible.Button
@@ -6714,9 +7086,9 @@ Rectangle {
         visible: participants.canLeave
         x: 2.7; y: addRow.y + addRow.height
         width: 246; height: 32; radius: 4
-        color: leaveHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
-        FluentIcon { x: 21.6; anchors.verticalCenter: parent.verticalCenter; name: "person-arrow-left-20"; size: 20; color: theme.onFill(leaveRow, theme.textStrong) }
-        Text { x: 57.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Leave"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(leaveRow, theme.text) }
+        color: leaveHover.hovered ? root.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+        FluentIcon { x: 21.6; anchors.verticalCenter: parent.verticalCenter; name: "person-arrow-left-20"; size: 20; color: root.th.onFill(leaveRow, root.th.textStrong) }
+        Text { x: 57.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Leave"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(leaveRow, root.th.text) }
         HoverHandler { id: leaveHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: { const me = participants.rosterMembers().find(m => m.me); participants.visible = false; memberRemoveDialog.startLeave(me) } }
         Accessible.role: Accessible.Button
@@ -6745,26 +7117,26 @@ Rectangle {
         property bool leaving: false
         function start(m) { member = m; leaving = false; open() }
         function startLeave(m) { member = m; leaving = true; open() }
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-        Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
+        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
         Text {
             x: 24.7; y: 24.7; width: 550; height: 28; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: memberRemoveDialog.leaving ? qsTr("Leave the conversation?") : qsTr("Remove %1 from the conversation?").arg(memberRemoveDialog.member ? memberRemoveDialog.member.name : "")
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
+            font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text
         }
         Text {
             x: 24.7; y: 59.3; height: 20; verticalAlignment: Text.AlignVCenter
             text: memberRemoveDialog.leaving ? qsTr("You'll still have access to the chat history.") : qsTr("They'll still have access to the chat history.")
-            font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
         }
         Row {
             x: 375.3; y: 88.7; spacing: 8
             Rectangle {
                 id: hcFill13
                 width: 96; height: 31.3; radius: 4
-                color: rCancelHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke
-                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill13, theme.text) }
+                color: rCancelHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke
+                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill13, root.th.text) }
                 HoverHandler { id: rCancelHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: memberRemoveDialog.close() }
                 Accessible.role: Accessible.Button
@@ -6773,8 +7145,8 @@ Rectangle {
             Rectangle {
                 id: hcFill14
                 width: 96; height: 31.3; radius: 4
-                color: rOkHover.hovered ? theme.brandHover : theme.brandFill
-                Text { anchors.centerIn: parent; text: memberRemoveDialog.leaving ? qsTr("Leave") : qsTr("Remove"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill14, "white") }
+                color: rOkHover.hovered ? root.th.brandHover : root.th.brandFill
+                Text { anchors.centerIn: parent; text: memberRemoveDialog.leaving ? qsTr("Leave") : qsTr("Remove"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill14, "white") }
                 HoverHandler { id: rOkHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: memberRemoveDialog.confirm() }
                 Accessible.role: Accessible.Button
@@ -6792,6 +7164,19 @@ Rectangle {
     function wrapSelection(tag) { compose.wrapSelection(tag) }
     // Files picked to send with the next message (local paths).
     property var pendingFiles: []
+    // Attached files kept for the chats not open now ({draft chat: {chat,
+    // files}}), and the chat the open box's files upload for.
+    property var filesByChat: ({})
+    property string filesChat: ""
+    // The box's files' uploads (Teams uploads as it attaches): {path:
+    // {progress, done, error}}.
+    readonly property var composeUploads: {
+        let all = {}
+        try { all = JSON.parse(root.chats.attachUploadsJson || "{}") } catch (e) { all = {} }
+        const out = {}
+        for (const p of root.pendingFiles) { const u = all[(root.filesChat || root.chatId) + "\n" + p]; if (u) out[p] = u }
+        return out
+    }
     /// Drop what is attached but not sent (local files and cloud files).
     function clearAttachments() { pendingFiles = []; cloudAttach.clear(); dropLinked() }
     /// A pasted file link still being read when the message went: its card
@@ -6905,15 +7290,13 @@ Rectangle {
                                      : qsTr("The recipient can’t access this item"), false, 10000, false, qsTr("Manage access"))
         }
     }
-    // Bot cards' actions (api::bot_invoke, docs/spec/messages-and-composer.md
-    // "Bot card actions"): an invoke Action.Submit or an Action.Execute goes
-    // to the message's bot; a card's refresh runs once a session for the
-    // people it names. What comes back replaces the card (shown "Updated")
-    // or fills Teams' response bar under it.
-    property var cardOverrides: ({})
-    property var cardFooters: ({})
-    property var cardRefreshed: ({})
-    readonly property string cardInvokeTag: "conv-invoke-" + Math.floor(Math.random() * 1e9) + ":"
+    BotCardActions {
+        id: botCards
+        threadId: root.chatId; chatApi: chatBackend; appApi: backend
+        onSend: text => root.send(text)
+    }
+    readonly property var cardOverrides: botCards.cardOverrides
+    readonly property var cardFooters: botCards.cardFooters
     /// Teams' "Never translate German": the language joins "Never translate
     /// messages in these languages" (Settings ▸ General ▸ Translation).
     function neverTranslate(code) {
@@ -6923,60 +7306,6 @@ Rectangle {
     }
     function senderLabel(m) { return m.on_behalf_of ? m.on_behalf_of + " via " + (m.sender || "") : (m.sender || "") }
     function cardUpdated(id) { for (const k in root.cardOverrides) if (k.indexOf(id + ":") === 0) return true; return false }
-    function setCardFooter(key, state) { const f = Object.assign({}, root.cardFooters); if (state) f[key] = state; else delete f[key]; root.cardFooters = f }
-    function cardTarget(m) {
-        return { thread_id: root.chatId, server_message_id: m.id, client_message_id: m.client_message_id || "",
-                 bot_mri: m.sender_mri || "", app_id: "", message_type: "RichText/Media_Card" }
-    }
-    function cardAction(m, index, a, inputs) {
-        const t = String(a.type || "").toLowerCase()
-        const key = m.id + ":" + index
-        if (t === "action.submit") {
-            const ms = a.data && a.data.msteams ? a.data.msteams : null
-            const mtype = ms ? String(ms.type || "").toLowerCase() : ""
-            if (mtype === "imback") { root.send(String(ms.value || a.title || "")); return }
-            // Invoke, messageBack and a plain Action.Submit go to the bot
-            // (Teams: a plain submit is a messageBack); sign-in and task
-            // modules aren't built yet.
-            if (mtype && mtype !== "invoke" && mtype !== "messageback") { console.warn("card: Action.Submit " + mtype + " isn't sent", JSON.stringify(a.data || {})); return }
-        } else if (t !== "action.execute" && t !== "messageback") return
-        if (!String(m.sender_mri || "").startsWith("28:")) return
-        root.setCardFooter(key, { busy: true, text: "" })
-        chatBackend.cardInvoke(root.cardInvokeTag + key, JSON.stringify(root.cardTarget(m)), JSON.stringify(a), JSON.stringify(inputs || {}), false)
-    }
-    function maybeRefreshCard(m, index, content) {
-        const r = content && content.refresh
-        if (!r || !r.action || !String(m.sender_mri || "").startsWith("28:")) return
-        const key = m.id + ":" + index
-        if (root.cardRefreshed[key]) return
-        // Teams refreshes for the people the card names (all, if it names none).
-        const ids = r.userIds || []
-        if (ids.length && ids.indexOf(backend.userMri) < 0) return
-        const done = Object.assign({}, root.cardRefreshed); done[key] = true; root.cardRefreshed = done
-        chatBackend.cardInvoke(root.cardInvokeTag + "refresh:" + key, JSON.stringify(root.cardTarget(m)), JSON.stringify(r.action), "{}", true)
-    }
-    Connections {
-        target: chatBackend
-        function onCardInvokeDone(op, result, error) {
-            if (!op.startsWith(root.cardInvokeTag)) return
-            let key = op.slice(root.cardInvokeTag.length)
-            const refresh = key.startsWith("refresh:")
-            if (refresh) key = key.slice("refresh:".length)
-            const v = result ? JSON.parse(result) : null
-            if (v && v.kind === "card") {
-                const o = Object.assign({}, root.cardOverrides); o[key] = v.card; root.cardOverrides = o
-                if (!refresh) root.setCardFooter(key, null)
-                return
-            }
-            if (refresh) return
-            // The bot couldn't be reached (the service answered with an
-            // error): Teams' red bar under the card (OST TEST 169, winpc).
-            if (error) root.setCardFooter(key, { error: true, text: qsTr("Unable to reach app. Please try again.") })
-            else if (v && v.kind === "message") root.setCardFooter(key, { text: v.message })
-            else if (v && v.kind === "error") root.setCardFooter(key, { error: true, text: v.message })
-            else root.setCardFooter(key, { text: qsTr("Your response was sent to the app") })
-        }
-    }
     /// Run a card's action by its title, with the given inputs (tests).
     function cardActionForTest(id, index, title, inputs) {
         const m = root.messages.find(x => x.id === id)
@@ -6984,7 +7313,7 @@ Rectangle {
         const content = root.cardOverrides[id + ":" + index] || m.cards[index].content
         const a = (content.actions || []).find(x => x.title === title)
         if (!a) return "no action " + title
-        root.cardAction(m, index, a, inputs)
+        botCards.cardAction(m, index, a, inputs)
         return "sent"
     }
     function cardStateForTest(id) {
@@ -7014,6 +7343,11 @@ Rectangle {
     Connections {
         target: filesBackend
         function onDriveActionDone(op, result, error) {
+            if (op === root.detailsSharedTag + "s" + root.detailsSharedReq + ":chat_shared") {
+                if (error) { console.warn("chat details shared:", error); return }
+                try { root.detailsShared = { chat: root.detailsSharedChat, items: JSON.parse(result) || [] } } catch (e) { }
+                return
+            }
             // A full OneDrive (Teams free): the compose box's banner.
             if (op === "personal-storage-full") {
                 const v = JSON.parse(result || "{}")
@@ -7148,6 +7482,9 @@ Rectangle {
         const paths = urls.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, "")))
         const added = paths.filter(p => pendingFiles.indexOf(p) < 0)
         pendingFiles = pendingFiles.concat(added)
+        // A work account's files upload at once, as Teams' do (a personal
+        // account's may be reshared instead: they go as it sends).
+        if (!root.personal) for (const p of added) root.chats.startAttachUpload(root.filesChat || root.chatId, p)
         compose.storageFull = false
         root.checkFileConflicts(added)
     }
@@ -7196,7 +7533,8 @@ Rectangle {
         // Teams' tracked action: a message sent in a threads channel's main
         // view (it ends the threads-layout banner).
         if (root.threadsLayout && !root.pane) backend.recordEngagementAction("ThreadedChannelInteraction")
-        chatBackend.setReplyQuote(root.quoting ? JSON.stringify(root.quoting) : "")
+        // (By the message's id: the backend quotes it as stored, TASK-0642.)
+        chatBackend.setReplyQuote(root.quoting ? root.quoting.message_id : "")
         chatBackend.setNextImportance(compose.importance)
         // A scheduled message goes to Teams' drafts instead (not with files).
         chatBackend.setNextSchedule(compose.scheduleAt > 0 && !root.hasFiles ? String(Math.round(compose.scheduleAt)) : "")
@@ -7253,33 +7591,33 @@ Rectangle {
     readonly property var pinnedBanner: chatBackend.pinnedJson ? JSON.parse(chatBackend.pinnedJson) : null
     function pinnedStamp(iso) {
         const d = new Date(iso), now = new Date()
-        if (d.toDateString() === now.toDateString()) return theme.time(d)
-        return d.getFullYear() === now.getFullYear() ? theme.dateNoYear(d) : theme.date(d)
+        if (d.toDateString() === now.toDateString()) return root.th.time(d)
+        return d.getFullYear() === now.getFullYear() ? root.th.dateNoYear(d) : root.th.date(d)
     }
     Item {
         id: pinBanner
         visible: !!root.pinnedBanner && list.visible
         z: 6
         x: 0; y: list.y; width: list.width; height: 40
-        FluentSurface { anchors.fill: parent; depth: 8; radius: 0; color: theme.quoteFill }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.quoteBorder }
+        FluentSurface { anchors.fill: parent; depth: 8; radius: 0; color: root.th.quoteFill }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.quoteBorder }
         Item {
             x: 12; y: 4; width: parent.width - 12 - 2 - 32; height: 31.3
-            FluentIcon { x: 8.7; y: 5.7; name: "pin-20"; size: 20; color: theme.textStrong }
-            Text { id: pinWho; x: 41.7; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.pinnedBanner ? root.pinnedBanner.sender : ""; font.family: theme.font; font.pixelSize: theme.small; color: theme.textStrong }
+            FluentIcon { x: 8.7; y: 5.7; name: "pin-20"; size: 20; color: root.th.textStrong }
+            Text { id: pinWho; x: 41.7; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.pinnedBanner ? root.pinnedBanner.sender : ""; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textStrong }
             Text {
                 x: pinWho.x + pinWho.implicitWidth + 15; anchors.verticalCenter: parent.verticalCenter
                 width: Math.max(0, pinWhen.x - x - 12); elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: root.pinnedBanner ? root.pinnedBanner.text : ""
-                font.family: theme.font; font.pixelSize: theme.small; font.weight: Font.DemiBold; color: theme.textStrong
+                font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.DemiBold; color: root.th.textStrong
             }
             Text {
                 id: pinWhen
                 anchors.right: parent.right; anchors.rightMargin: 8.6; anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: root.pinnedBanner ? root.pinnedStamp(root.pinnedBanner.time) : ""
-                font.family: theme.font; font.pixelSize: theme.small; font.weight: Font.DemiBold; color: theme.textStrong
+                font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.DemiBold; color: root.th.textStrong
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.showMessage(root.pinnedBanner.id) }
@@ -7295,9 +7633,14 @@ Rectangle {
         MenuPopup {
             id: pinMenu
             margins: 8
+            // With more than one pin: a divider, then See all, which opens
+            // Pinned's own view in the details pane (Teams web 2026-12-09:
+            // rows 34 apart, See all at 79; not in a side chat).
             items: [{ key: "view", label: qsTr("View in chat"), icon: "open-20" }, { key: "unpin", label: qsTr("Unpin for everyone"), icon: "pin-off-20" }]
+                .concat(root.detailsPinned().length > 1 && !root.isChannel && !root.pane && !root.popout ? [{ separator: true }, { key: "all", label: qsTr("See all") }] : [])
             onPicked: i => {
                 if (items[i].key === "view") root.showMessage(root.pinnedBanner.id)
+                else if (items[i].key === "all") { root.detailsPaneOpen = true; root.pinnedSeeAll() }
                 else chatBackend.setMessagePinned(root.pinnedBanner.id, false)
             }
         }
@@ -7342,9 +7685,9 @@ Rectangle {
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: root.emptyTitle
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
             lineHeight: 22; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
             Accessible.role: Accessible.StaticText
             Accessible.name: text
         }
@@ -7367,19 +7710,19 @@ Rectangle {
         anchors { top: header.bottom; left: parent.left; right: parent.right }
         // (Teams free's longer text wraps onto a second line.)
         height: visible ? Math.max(40, extText.implicitHeight + 16) : 0
-        color: theme.pick("#F0F0F0", "#2E2E2E", "#000000")
-        Rectangle { width: parent.width; height: 0.67; color: theme.divider }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        color: root.th.pick("#F0F0F0", "#2E2E2E", "#000000")
+        Rectangle { width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
         Text {
             id: extText
             x: 16; width: parent.width - 16 - 44; anchors.verticalCenter: parent.verticalCenter
             wrapMode: root.personal ? Text.Wrap : Text.NoWrap
             elide: root.personal ? Text.ElideNone : Text.ElideRight
             textFormat: Text.RichText
-            text: theme.linkCss(theme.brandForeground1, true) + theme.esc(externalBanner.text)
+            text: root.th.linkCss(root.th.brandForeground1, true) + root.th.esc(externalBanner.text)
                 + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2167727\">" + qsTr("Learn more") + "</a>"
-            font.family: theme.font; font.pixelSize: 12
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 12
+            color: root.th.text
             onLinkActivated: link => backend.openExternal(link)
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             Accessible.role: Accessible.StaticText
@@ -7388,8 +7731,8 @@ Rectangle {
         Rectangle {
             id: hcFillExt
             x: parent.width - 30.5; anchors.verticalCenter: parent.verticalCenter; width: 28; height: 28; radius: 4
-            color: closeExtHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(hcFillExt, theme.textStrong) }
+            color: closeExtHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(hcFillExt, root.th.textStrong) }
             HoverHandler { id: closeExtHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { const d = Object.assign({}, root.dismissedExternalNotes); d["banner|" + root.chatId] = true; root.dismissedExternalNotes = d } }
             Accessible.role: Accessible.Button
@@ -7440,23 +7783,23 @@ Rectangle {
         x: compose.x; width: compose.width; height: 29.33
         y: compose.y - height
         radius: 4
-        color: theme.peerNoteFill
-        border.color: theme.divider; border.width: 0.67
+        color: root.th.peerNoteFill
+        border.color: root.th.divider; border.width: 0.67
         Text {
             x: 16.67; width: parent.width - 16.67 - 36; anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.peerNoteText
-            font.family: theme.font; font.pixelSize: 12
-            color: theme.textStrong
+            font.family: root.th.font; font.pixelSize: 12
+            color: root.th.textStrong
             Accessible.role: Accessible.StaticText
             Accessible.name: text
         }
         Rectangle {
             id: hcFill15
             x: parent.width - 28.67; y: 0.67; width: 28; height: 28; radius: 4
-            color: closeNoteHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(hcFill15, theme.textStrong) }
+            color: closeNoteHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(hcFill15, root.th.textStrong) }
             HoverHandler { id: closeNoteHover; cursorShape: Qt.PointingHandCursor }
             TapHandler {
                 onTapped: {
@@ -7513,6 +7856,8 @@ Rectangle {
         // The meeting chat pane's always is (Teams 26304 at 540 wide, with
         // Loop components among its seven tools: winpc 2026-11-29).
         compact: (!root.pane && root.width < 480) || root.paneLoop
+        // A meeting's chat pane: Teams' two-row box (TASK-0776).
+        twoRow: root.paneLoop
         sendTo: root.threadPane ? "thread" : ""
         sendToInline: root.composeSendToInline
         threadSubject: root.threadsLayout
@@ -7540,8 +7885,14 @@ Rectangle {
         onReshareRequested: root.reshareOlder()
         onFileConflictDismissed: root.keepCopy()
         onQuoteDismissed: root.quoting = null
-        onFileRemoved: path => root.pendingFiles = root.pendingFiles.filter(p => p !== path)
+        onFileRemoved: path => { root.chats.cancelAttachUpload(root.filesChat || root.chatId, path); root.pendingFiles = root.pendingFiles.filter(p => p !== path) }
+        fileUploads: root.composeUploads
         onEmojiRequested: a => root.openEmojiFor(compose)
+        onGifRequested: a => root.openGifsFor(compose)
+        slashCommands: root.slashList
+        slashChannel: root.isChannel || !!root.threadChannel
+        slashMeeting: root.isMeetingChat
+        onSlashCommand: name => root.runSlashCommand(name)
         cloudFiles: root.pendingCloud
         // Loop components from the chat's or channel's own box, a chat's
         // pop-out window and the in-meeting chat pane (Teams 26304: the
@@ -7567,6 +7918,7 @@ Rectangle {
         // Teams free's Attach media: the pictures go as files (OneDrive and
         // their media store previews).
         onMediaPicked: urls => root.addFiles(urls)
+        onFilesDropped: urls => root.addFiles(urls)
         // Record video clip: in a chat's or channel's own compose box.
         canRecordClip: root.canRecordClips && !root.externalChat
         onRecordClipRequested: clips.recordFor(compose)
@@ -7636,14 +7988,17 @@ Rectangle {
             return teamMention ? (all[teamMention.id] || []) : []
         }
         readonly property var roster: root.chatMembers
-        memberCount: roster.length
+        // (Everyone counts the chat's members, the ones a meeting hides
+        // from you too: Codex.)
+        memberCount: Math.max(roster.length, roster.length ? (roster[0].chat_size || 0) : 0)
         meetingChat: root.isMeetingChat
         // (A channel's thread suggests the channel's people, mentionChannel: never
         // the members of whatever chat is selected.)
-        mentionables: root.threadChannel ? [] : roster.filter(m => !m.me).map(m => ({ mri: m.mri, name: m.name, mail: m.mail }))
+        blockedText: root.botQuiet && !!root.oneBot ? qsTr("You cannot send messages to this bot") : ""
+        mentionables: root.threadChannel ? [] : roster.filter(m => !m.me).map(m => ({ mri: m.mri, name: m.name, mail: m.mail, external: !!m.external }))
         urgentAllowed: !root.isGroup || root.chatMembers.length <= 20
         onScheduleMeetingRequested: root.scheduleMeeting()
-        onCancelled: { root.quoting = null; root.clearFiles(); compose.resetPost(); compose.importance = ""; compose.scheduleAt = 0; root.posting = false; if (root.draftChat) chatBackend.setDraft(root.draftChat, "") }
+        onCancelled: { root.quoting = null; for (const p of root.pendingFiles) root.chats.cancelAttachUpload(root.filesChat || root.chatId, p); root.clearFiles(); compose.resetPost(); compose.importance = ""; compose.scheduleAt = 0; root.posting = false; root.postDraftText = ""; if (root.draftChat) root.chats.setDraft(root.draftChat, "") }
         Connections {
             target: compose.editor
             function onTextChanged() { draftSave.restart() }
@@ -7661,7 +8016,7 @@ Rectangle {
         z: 51
         active: !!root.channelAttendance && root.isChannel && !root.pane
         sourceComponent: Rectangle {
-            color: theme.surface
+            color: root.th.surface
             AttendanceView {
                 y: header.height; width: parent.width; height: parent.height - y
                 thread: root.chatId; organizer: root.channelAttendance.organizer
@@ -7697,5 +8052,16 @@ Rectangle {
             onJoinMeeting: (url, title) => root.joinMeetingRequested(url, title)
             onOpenMeetingDetails: (url, start) => root.openMeetingPage(url, start)
         }
+    }
+    // Couldn't load: the cause, the automatic retry and Retry, over the
+    // message list (a bar over a kept timeline, else in its middle).
+    MessagesLoadError {
+        th: root.th
+        anchors { left: list.left; right: list.right; top: header.bottom; bottom: list.bottom }
+        visible: root.chatOpen && root.tab === "" && root.loadError.length > 0
+        error: root.loadError
+        retryAt: root.loadRetryAt
+        overMessages: list.count > 0
+        onRetry: if (root.loadSource) root.loadSource.retryMessages()
     }
 }

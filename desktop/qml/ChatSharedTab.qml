@@ -1,6 +1,11 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
+import com.ost.desktop
 
 // A chat's Shared tab, as Teams 26304 shows it (TASK-0639; measured on
 // winpc's Teams, OST group test, 2026-12-09):
@@ -32,7 +37,7 @@ Item {
     id: root
     /// The window's theme and backends (Main.qml's ids), given by the
     /// conversation so this file names them qualified.
-    property var ui: null
+    property Theme ui: null
     property var mainApi: null
     property var filesApi: null
     property var chatApi: null
@@ -87,6 +92,15 @@ Item {
             root.error = error || ""
             if (!error) { try { root.items = JSON.parse(result) || [] } catch (e) { root.items = [] } }
         }
+    }
+    // A meeting's masking changed (TASK-0642): who shared each item was
+    // shown as it was then, so the tab is read again through the masking as
+    // it is now (the name fields' audit).
+    Connections {
+        target: Backends.chat
+        // (An answer still coming was masked as it was: its request is let
+        // go, shown or not; Codex.)
+        function onMaskingGenerationChanged() { root.req++; root.loading = false; root.items = []; if (root.shown) root.reload(); else root.loadedFor = "" }
     }
     // Shared items take a moment to reach the service: look again after
     // something was sent from here.
@@ -613,11 +627,12 @@ Item {
             Repeater {
                 model: root.pill === "media" ? root.mediaGroups : []
                 Column {
+                    id: mediaMonth
                     required property var modelData
                     x: 2; width: parent.width - 2
                     Text {
                         height: 23 + 18
-                        text: modelData.title
+                        text: mediaMonth.modelData.title
                         textFormat: Text.PlainText
                         font.family: root.ui.font; font.pixelSize: 16; font.weight: Font.DemiBold
                         color: root.ink
@@ -626,7 +641,7 @@ Item {
                     }
                     Flow {
                         width: parent.width; spacing: 8; bottomPadding: 16
-                        Repeater { model: modelData.items; MediaTile { required property var modelData; item: modelData } }
+                        Repeater { model: mediaMonth.modelData.items; MediaTile { required property var modelData; item: modelData } }
                     }
                 }
             }
@@ -692,14 +707,15 @@ Item {
     BusyIndicator { anchors.centerIn: parent; running: root.loading && root.items.length === 0; visible: running }
 
     component Head: Item {
+        id: headCell
         property string label
         property bool sortDown: false
         property real leftPad: 0
         height: 56
         Row {
-            x: parent.leftPad; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.label; font.family: root.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ink2 }
-            FluentIcon { visible: parent.parent.sortDown; anchors.verticalCenter: parent.verticalCenter; name: "arrow-down-16"; size: 16; color: root.ink2 }
+            x: headCell.leftPad; anchors.verticalCenter: parent.verticalCenter; spacing: 4
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: headCell.label; font.family: root.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ink2 }
+            FluentIcon { visible: headCell.sortDown; anchors.verticalCenter: parent.verticalCenter; name: "arrow-down-16"; size: 16; color: root.ink2 }
         }
         Accessible.role: Accessible.ColumnHeader
         Accessible.name: label

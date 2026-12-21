@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Print Teams' translation languages for a locale (debugging aid):
 //! `cargo run --example translation_languages -- en-us`.
 use teams_cli::api::client::TeamsClient;

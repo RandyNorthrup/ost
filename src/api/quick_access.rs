@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Quick access, as Teams' OneDrive app and its Move/Copy picker show it
 //! (docs/spec/file-actions.md): the document libraries you pinned
 //! (`SP.PinnedItems.GetItemsBy`), then the ones you used lately
@@ -253,6 +256,7 @@ pub async fn set_pinned(client: &TeamsClient, l: &QuickLibrary, pin: bool) -> Re
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

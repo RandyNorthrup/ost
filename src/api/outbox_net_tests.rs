@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The send pipeline against the local test server (src/test_support.rs):
 //! the POST and its retries, replays, Retry and the queue's states.
 
@@ -44,6 +47,7 @@ fn outgoing(conv: &str, cmid: &str) -> Outgoing {
         loop_component: None,
         reply_permission: String::new(),
         cross_post_channels: Vec::new(),
+        in_channel: false,
     }
 }
 
@@ -289,6 +293,37 @@ async fn a_post_for_other_channels_goes_through_the_cross_post_call() {
         PostResult::Failed { status: None, body } => assert!(body.contains("Cross-post"), "{body}"),
         r => panic!("{r:?}"),
     }
+}
+
+#[tokio::test]
+async fn a_listed_legacy_channels_post_for_other_channels_is_cross_posted() {
+    let server = MockServer::start();
+    server.sign_in();
+    server.json(
+        "POST",
+        "https://login.microsoftonline.com/",
+        200,
+        json!({"access_token": "test-minted", "token_type": "Bearer", "expires_in": 3600}),
+    );
+    let url = "https://teams.microsoft.com/api/csa/amer/api/v1/teams/users/me/crossposts";
+    server.json(
+        "POST",
+        url,
+        200,
+        json!({"parentMessageId": "1700000000401"}),
+    );
+    let mut o = outgoing("19:oblegacy@thread.skype", "1");
+    o.cross_post_channels = vec!["19:other@thread.tacv2".into()];
+    o.in_channel = true;
+    assert!(matches!(post(&o).await, PostResult::Delivered { .. }));
+    let b = server.requests_to(url)[0].json();
+    assert_eq!(b["parentChannelId"], "19:oblegacy@thread.skype");
+    assert_eq!(b["channelIds"], json!(["19:other@thread.tacv2"]));
+    assert!(
+        server
+            .requests_to(&messages_url("19:oblegacy@thread.skype"))
+            .is_empty()
+    );
 }
 
 #[tokio::test]

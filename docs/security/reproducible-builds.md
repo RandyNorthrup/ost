@@ -62,7 +62,7 @@ and apt can install from it, so pin the archive to the time the release was
 built (the time of its release run, shown on the release page).
 
 ```sh
-V=0.5.0                       # the release
+V=0.6.0                       # the release
 SNAPSHOT=20261210T120000Z     # the release run's time, UTC
 git clone https://github.com/RandyNorthrup/ost && cd ost && git checkout "v$V"
 export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
@@ -71,9 +71,10 @@ docker run --rm -it -v "$PWD:/src" -w /src -e V -e SOURCE_DATE_EPOCH -e SNAPSHOT
   apt-get update --snapshot "$SNAPSHOT" &&
   echo "APT::Snapshot \"$SNAPSHOT\";" > /etc/apt/apt.conf.d/50snapshot &&
   sh desktop/packaging/build-deb.sh --deps-only &&
-  apt-get install -y -q --no-install-recommends liblayershellqtinterface-dev layer-shell-qt curl file \
+  apt-get install -y -q --no-install-recommends curl file 7zip \
     patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev \
-    nasm libx264-dev libdav1d-dev libva-dev libdrm-dev libssl-dev zlib1g-dev libffmpeg-nvenc-dev &&
+    nasm libx264-dev libdav1d-dev libva-dev libdrm-dev libssl-dev zlib1g-dev libffmpeg-nvenc-dev \
+    libwayland-dev wayland-protocols libxkbcommon-dev libgl-dev libegl-dev &&
   CARGO_TARGET_DIR=$PWD/target sh desktop/packaging/build-deb.sh "$V" out &&
   apt-get install -y -q ./out/ost-desktop_*.deb ./out/teams-cli_*.deb &&
   sh desktop/packaging/build-appimage.sh "$V" "$PWD/appimage" &&

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Outgoing 1:1 calls to Teams users, with WebRTC (DTLS-SRTP) audio.
 //!
 //! The call is created on the conversation service with our offer, the
@@ -36,6 +39,14 @@ pub struct OutgoingCall {
     tags: MediaTags,
     /// The join response's roster (people and their streams).
     joined_roster: Vec<super::roster::Participant>,
+    /// The compliance recorders already in the call when we joined (their
+    /// bots' states in the join response's roster; TASK-0642).
+    joined_compliance: Vec<super::compliance::ComplianceRecording>,
+    /// Recorders seen only in reduced form before the call was ours.
+    reduced_bots: Vec<String>,
+    /// Recorders seen leaving before the call was ours, until seen again:
+    /// one back after leaving loses its departure state (Codex).
+    departed_bots: Vec<String>,
     skype_token: String,
     end_url: Option<String>,
     call_leg: Option<String>,
@@ -628,6 +639,62 @@ impl OutgoingCall {
         self.joined_roster.clone()
     }
 
+    /// The compliance recorders' states from the join response, for those
+    /// already in the call (later changes come in roster updates).
+    pub fn joined_compliance(&self) -> Vec<super::compliance::ComplianceRecording> {
+        self.joined_compliance.clone()
+    }
+
+    /// A recorder's newer state from an event that came before the call
+    /// was ours (a preheated pre-join call's): kept with the join
+    /// response's, so the joined call shows the state now, not the one it
+    /// was placed with (TASK-0642, Codex).
+    pub fn note_compliance(&mut self, json: &serde_json::Value) {
+        let update = super::compliance::compliance_recordings(json);
+        if !update.is_empty() {
+            self.joined_compliance = super::compliance::merged(&self.joined_compliance, &update);
+            for u in update.iter().filter(|u| u.state == "Left") {
+                if !self.departed_bots.contains(&u.bot) {
+                    self.departed_bots.push(u.bot.clone());
+                }
+            }
+        }
+        // A recorder back after leaving (named in reduced form again): its
+        // departure's state goes, so the participant list's answer for it
+        // counts once the call is ours, as the call shown's and a held
+        // call's do (Codex).
+        let back: Vec<String> = super::compliance::reduced_bots(json)
+            .into_iter()
+            .filter(|b| self.departed_bots.contains(b))
+            .collect();
+        if !back.is_empty() {
+            self.joined_compliance = super::compliance::rejoined(&self.joined_compliance, &back);
+            self.departed_bots.retain(|b| !back.contains(b));
+        }
+        // A recorder named only in reduced form: kept, to be asked about
+        // once the call is ours (Codex).
+        self.note_reduced_bots(json);
+    }
+
+    /// The recorders an event of this call's names only in reduced form,
+    /// kept to be asked about when the call is the one shown: before it's
+    /// ours (note_compliance) and while it's held (a main meeting held
+    /// during a breakout room; Codex).
+    pub fn note_reduced_bots(&mut self, json: &serde_json::Value) {
+        for b in super::compliance::reduced_bots(json) {
+            if !self.reduced_bots.contains(&b) {
+                self.reduced_bots.push(b);
+            }
+        }
+    }
+
+    /// The recorders named only in reduced form before the call was ours
+    /// (note_compliance): the participant list is asked about them when it
+    /// is.
+    pub fn reduced_bots(&self) -> Vec<String> {
+        self.reduced_bots.clone()
+    }
+
     pub async fn participants(&self) -> Result<Vec<super::roster::Participant>> {
         self.participants_request()?.await
     }
@@ -654,6 +721,22 @@ impl OutgoingCall {
             let reply = cc_post(&http, &token, &link, &body, "Participants").await?;
             Ok(Self::participants_from(&reply))
         })
+    }
+
+    /// The participant list (getAllParticipants) as the service answers it,
+    /// for what roster form leaves out (a compliance recorder's endpoints,
+    /// TASK-0642); prepared as participants_request is.
+    pub fn participants_reply_request(
+        &self,
+    ) -> Result<impl std::future::Future<Output = Result<serde_json::Value>> + Send + 'static + use<>>
+    {
+        let link = self
+            .all_participants
+            .clone()
+            .context("No participant list for this call")?;
+        let body = serde_json::json!({ "from": self.me.0, "scope": "call", "scenario": 0 });
+        let (http, token) = (self.http.clone(), self.skype_token());
+        Ok(async move { cc_post(&http, &token, &link, &body, "Participants").await })
     }
 
     /// A getAllParticipants reply in roster form.
@@ -1298,7 +1381,8 @@ impl OutgoingCall {
         if let Some(c) = controller_link(&body) {
             self.controller = Some(c);
         }
-        if let Some(c) = super::meeting_options::meeting_capability(update) {
+        if let Some(c) = super::meeting_options::meeting_capability_after(update, &self.capability)
+        {
             self.capability = c;
         }
         self.lobby_thread = group_chat_field(&body, "lobbyThreadId").or(self.lobby_thread.take());
@@ -2778,7 +2862,8 @@ impl OutgoingCall {
     }
 
     pub fn apply_capability(&mut self, json: &serde_json::Value) -> bool {
-        match super::meeting_options::meeting_capability(json) {
+        // (An update that leaves Hide attendee names out keeps it.)
+        match super::meeting_options::meeting_capability_after(json, &self.capability) {
             Some(c) if c != self.capability => {
                 self.capability = c;
                 true
@@ -3354,11 +3439,40 @@ impl OutgoingCall {
         })
     }
 
-    /// The other side refused our re-offer.
-    pub fn cancel_reoffer(&self) {
-        if let Some(m) = self.media.as_ref() {
-            m.cancel_reoffer();
+    /// The other side refused our re-offer (or it wasn't sent): what it
+    /// was for.
+    pub fn cancel_reoffer(&self) -> Option<super::webrtc_audio::Reoffer> {
+        self.media.as_ref().and_then(|w| w.cancel_reoffer())
+    }
+
+    /// Our re-offer waiting for its answer: its token and what it changes.
+    pub fn pending_reoffer(&self) -> Option<(u64, super::webrtc_audio::Reoffer)> {
+        self.media.as_ref().and_then(|w| w.pending_reoffer())
+    }
+
+    /// No answer came to our re-offer `token` in time: dropped as
+    /// refused (what it was for), unless answered or replaced meanwhile.
+    pub fn expire_reoffer(&self, token: u64) -> Option<super::webrtc_audio::Reoffer> {
+        self.media.as_ref().and_then(|w| w.expire_reoffer(token))
+    }
+
+    /// The other side refused our re-offer for glare: it goes again once
+    /// theirs is answered.
+    pub fn note_glare(&self, change: super::webrtc_audio::Reoffer) {
+        if let Some(w) = self.media.as_ref() {
+            w.note_glare(change);
         }
+    }
+
+    /// Whether a re-offer of ours dropped by glare waits to go again.
+    pub fn glare_waiting(&self) -> bool {
+        self.media.as_ref().is_some_and(|w| w.glare_waiting())
+    }
+
+    /// Our re-offer dropped by glare: `(change, true)` to send it again now,
+    /// `(change, false)` once given up.
+    pub fn take_glare_resend(&self) -> Option<(super::webrtc_audio::Reoffer, bool)> {
+        self.media.as_ref().and_then(|w| w.take_glare_resend())
     }
 
     /// Start sending a screen capture.
@@ -5304,6 +5418,25 @@ impl MeetingLink {
         })
     }
 
+    /// A meeting chat's link with its organizer, from what the chat's
+    /// `meeting` property (or the join answer's meetingChatProperties)
+    /// names: its full join link, else one made from the organizer and
+    /// tenant (GUIDs, as in a link's context).
+    pub fn for_chat(thread: &str, join_url: &str, organizer: &str, tenant: &str) -> Option<Self> {
+        let guid = |g: &str| uuid::Uuid::parse_str(g).is_ok();
+        Self::parse(join_url)
+            .filter(|l| l.thread_id == thread && l.organizer_id.is_some() && l.tenant_id.is_some())
+            .or_else(|| {
+                (thread.starts_with("19:") && guid(organizer) && guid(tenant)).then(|| Self {
+                    thread_id: thread.to_string(),
+                    message_id: "0".into(),
+                    organizer_id: Some(organizer.to_string()),
+                    tenant_id: Some(tenant.to_string()),
+                    meeting_data: None,
+                })
+            })
+    }
+
     /// Teams' meeting options page (Controls), when the link names the
     /// organizer and tenant.
     pub fn options_url(&self) -> Option<String> {
@@ -5327,7 +5460,40 @@ impl MeetingLink {
 /// A new call's callback tag (`…/x<tag>/callAgent/…`): its events carry it
 /// as `callTag`, so they can't be taken for another call's.
 pub fn new_call_tag() -> String {
-    uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
+    let tag = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+    note_call_tag(&tag);
+    tag
+}
+
+/// The callback tags this process gave its calls ([`new_call_tag`], and an
+/// answered call's, made from its call id).
+fn issued_call_tags() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static TAGS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+        std::sync::OnceLock::new();
+    TAGS.get_or_init(Default::default)
+}
+
+/// Forgets the calls' callback tags given out so far (signing out: an
+/// account's late call events aren't the next one's).
+pub fn forget_call_tags() {
+    if let Ok(mut t) = issued_call_tags().lock() {
+        t.clear();
+    }
+}
+
+/// Notes `tag` as one of this process's calls' callback tags.
+pub fn note_call_tag(tag: &str) {
+    if let Ok(mut t) = issued_call_tags().lock() {
+        t.insert(tag.to_string());
+    }
+}
+
+/// Whether this process gave a call the callback tag `tag`. The chat
+/// socket's endpoint is kept across runs (TASK-0707), so Trouter can bring
+/// a previous run's call events (OST quit or crashed in a call) to this one:
+/// a tag it never gave isn't one of its calls.
+pub fn call_tag_issued(tag: &str) -> bool {
+    issued_call_tags().lock().is_ok_and(|t| t.contains(tag))
 }
 
 /// Join a Teams meeting (a breakout room is one too). Resolves once the
@@ -5470,8 +5636,8 @@ pub async fn keep_conversation(
         .context("Signed-in user has no object id")?;
     let tenant_id = super::consumer::tenant_or_none(&config)?;
     let display_name = config.display_name().unwrap_or_default();
-    let (surl, endpoint_id) =
-        crate::trouter::current_endpoint().context("Push channel is not connected")?;
+    // (The push channel waited for when it hasn't connected yet.)
+    let (surl, endpoint_id) = crate::trouter::endpoint_for_call().await?;
     let tag = new_call_tag();
     let surl = format!("{}/x{tag}/", surl.trim_end_matches('/'));
     let caller_mri = config.self_mri().context("Signed-in user has no MRI")?;
@@ -5612,8 +5778,8 @@ pub async fn resolve_meeting_id(meeting_id: &str, passcode: &str) -> Result<(Mee
     let epconv_url =
         super::consumer::conversation_service_url(&config, config.get_region_gtms().as_ref())
             .context("No conversation service URL")?;
-    let (surl, endpoint_id) =
-        crate::trouter::current_endpoint().context("Push channel is not connected")?;
+    // (The push channel waited for when it hasn't connected yet.)
+    let (surl, endpoint_id) = crate::trouter::endpoint_for_call().await?;
     let surl = format!("{}/x{}/", surl.trim_end_matches('/'), new_call_tag());
     let caller_mri = config.self_mri().context("Signed-in user has no MRI")?;
     let participant_id = uuid::Uuid::new_v4().to_string();
@@ -5799,6 +5965,20 @@ async fn start(
     start_tagged(thread_id, target, None, cancel).await
 }
 
+/// The push channel's endpoint for a call being placed. Before it has
+/// connected (OST has just started, or its socket is reconnecting) the call
+/// waits for it, as Teams' calls do (each call request's `waitForTrouter`
+/// step), showing as calling meanwhile; up to [`crate::trouter::ENDPOINT_WAIT`],
+/// and Leave (`cancel`) stops the wait (TASK-0803).
+async fn push_channel(cancel: &mut tokio::sync::oneshot::Receiver<()>) -> Result<(String, String)> {
+    tokio::select! {
+        // (One already there goes first.)
+        biased;
+        endpoint = crate::trouter::endpoint_for_call() => endpoint,
+        _ = cancel => bail!("Call cancelled"),
+    }
+}
+
 async fn start_tagged(
     thread_id: &str,
     target: Target<'_>,
@@ -5824,8 +6004,7 @@ async fn start_tagged(
     let epconv_url =
         super::consumer::conversation_service_url(&config, config.get_region_gtms().as_ref())
             .context("No conversation service URL")?;
-    let (surl, endpoint_id) =
-        crate::trouter::current_endpoint().context("Push channel is not connected")?;
+    let (surl, endpoint_id) = push_channel(&mut cancel).await?;
     // This call's own callback base (`…/x<tag>/callAgent/…`): its events
     // say which call they're for, so a meeting we're leaving while joining
     // the next (breakout rooms) can't end the new one.
@@ -5857,6 +6036,9 @@ async fn start_tagged(
     } else {
         local.offer_sdp()
     };
+    // Logged (and dumped) as it goes, so a call the service turns down at
+    // once still shows what we offered.
+    super::incoming::debug_dump("sdp-call-offer", &offer);
     let caller_mri = config.self_mri().context("Signed-in user has no MRI")?;
     // Into the conversation we kept: as the participant we are there.
     let participant_id = match &target {
@@ -6284,7 +6466,6 @@ async fn start_tagged(
     // and hang-up); a callback re-registration on it is not something the
     // web client does.
 
-    super::incoming::debug_dump("sdp-call-offer", &offer);
     super::incoming::debug_dump("sdp-call-answer", &acceptance.sdp);
     // TASK-0342 research: the processor's choice for our camera
     // (X-H264UC is 122) when a meeting offer puts it first. Any other call
@@ -6307,6 +6488,12 @@ async fn start_tagged(
     } else {
         WebRtcOffer::parse(&acceptance.sdp)
     };
+    if let Some(answer) = &parsed {
+        local.take_answered_twcc(answer);
+    }
+    // What we keep of our offer for re-answers: without the transport-wide
+    // extension when the answer dropped it.
+    let kept_offer = super::webrtc_audio::offer_to_keep(&offer, local.twcc);
     // Preheated or joined without audio: held from the first frame (as
     // set_held below).
     local.start_held = preheat || without_audio;
@@ -6318,7 +6505,7 @@ async fn start_tagged(
             Some(answer) => match WebRtcAudioSession::start_as_offerer(local, answer.clone()).await
             {
                 Ok(m) => {
-                    m.set_local_sdp(&offer);
+                    m.set_local_sdp(&kept_offer);
                     // A 1:1 call's data line, when the callee took ours.
                     if !meeting_media {
                         m.open_answered_data_line(&offer, &acceptance.sdp);
@@ -6362,6 +6549,13 @@ async fn start_tagged(
             .map(|l| (l, std::sync::atomic::AtomicU64::new(1))),
         leg_move: LegMove::default(),
         joined_roster: super::roster::joined(&created.response_body),
+        joined_compliance: serde_json::from_str::<serde_json::Value>(&created.response_body)
+            .ok()
+            .as_ref()
+            .map(super::compliance::compliance_recordings)
+            .unwrap_or_default(),
+        reduced_bots: Vec::new(),
+        departed_bots: Vec::new(),
         call_id: chain_id.clone(),
         call_tag: call_tag.clone(),
         tags: MediaTags::default(),
@@ -6578,7 +6772,20 @@ async fn start_tagged(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
+    /// Only the tags this process gave its calls are its calls' (TASK-0707:
+    /// a kept chat endpoint can bring an earlier run's call events).
+    #[test]
+    fn a_call_tag_this_run_never_gave_out_isnt_issued() {
+        use super::{call_tag_issued, new_call_tag, note_call_tag};
+        let tag = new_call_tag();
+        assert!(call_tag_issued(&tag));
+        assert!(!call_tag_issued("0123456789ab"));
+        note_call_tag("fedcba987654");
+        assert!(call_tag_issued("fedcba987654"));
+    }
+
     #[test]
     fn a_join_reply_settles_as_the_session_stands() {
         use super::super::content_sharing::Session;
@@ -7235,6 +7442,28 @@ mod tests {
             f.options_url().unwrap(),
             "https://teams.microsoft.com/meetingOptions/?organizerId=4287e791-1b98-4963-8b94-281c50472683&tenantId=2716d134-5614-4856-a48d-2002edd9a570&threadId=19%3Ameeting_YTQy%40thread.v2&messageId=0&language=en-US"
         );
+        // A meeting chat's (or the join answer's): the full link when it
+        // is that chat's, else the organizer and tenant it names.
+        let (o, t) = (
+            "4287e791-1b98-4963-8b94-281c50472683",
+            "2716d134-5614-4856-a48d-2002edd9a570",
+        );
+        assert_eq!(
+            MeetingLink::for_chat("19:meeting_YTQy@thread.v2", full, "", ""),
+            Some(f.clone())
+        );
+        let made = MeetingLink::for_chat("19:meeting_b@thread.v2", full, o, t).unwrap();
+        assert_eq!(
+            (
+                made.thread_id.as_str(),
+                made.message_id.as_str(),
+                made.organizer_id.as_deref(),
+                made.tenant_id.as_deref()
+            ),
+            ("19:meeting_b@thread.v2", "0", Some(o), Some(t))
+        );
+        assert!(MeetingLink::for_chat("19:meeting_b@thread.v2", full, "", t).is_none());
+        assert!(MeetingLink::for_chat("19:meeting_b@thread.v2", "", "o&x=1", t).is_none());
         assert!(
             MeetingLink::parse("https://evil.example/l/meetup-join/19%3ameeting_x%40thread.v2/0")
                 .is_none()

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls
 import "roster_sections.mjs" as RosterSections
@@ -14,6 +17,9 @@ import "roster_sections.mjs" as RosterSections
 // don't enable renaming).
 Popup {
     id: root
+    // (No meeting's people: your own name; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme and backend (its creator passes them in).
     property Theme th
     property var core: null

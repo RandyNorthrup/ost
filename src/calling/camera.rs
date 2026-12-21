@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Cameras: the list Settings > Devices, the pre-join screen and a call's
 //! camera menu offer, and capture from the chosen one as I420 frames.
 //!
@@ -140,9 +143,23 @@ fn probed_before(n: &SysNode) -> bool {
         .any(|(p, f, _)| *p == path && *f == fingerprint)
 }
 
+/// A camera that didn't open, for Teams' device report: the desktop's
+/// privacy settings blocking it (Teams' VideoCapturePermissionDenied), or
+/// it failing.
+fn note_not_opened() {
+    super::device_health::note_camera(if camera_pw::blocked() {
+        super::device_health::Open::Permission
+    } else {
+        super::device_health::Open::Failed
+    });
+}
+
 /// The cameras for a camera list being shown (Settings > Devices, the
 /// pre-join screen, a call's camera menu).
 pub fn cameras_shown() -> Vec<CameraInfo> {
+    // (Someone wants a camera: a refused Camera portal is asked again, as
+    // the desktop's privacy settings may allow OST by now.)
+    camera_pw::ask_again();
     cameras_probing(Probe::All)
 }
 
@@ -478,6 +495,8 @@ impl CameraCapture {
         if device == Some(AVATAR_DEVICE) {
             return Ok(Self::avatar(width, height, fps));
         }
+        // (A refused Camera portal is asked again: see cameras_shown.)
+        camera_pw::ask_again();
         let pw = camera_pw::cameras(PIPEWIRE_WAIT).unwrap_or_default();
         // A camera the organization's policy doesn't allow isn't opened,
         // however it was chosen.
@@ -493,7 +512,10 @@ impl CameraCapture {
             None => match first_of(&pw) {
                 Some(c) => c.id,
                 None => {
-                    super::device_health::note_camera(super::device_health::Open::Failed);
+                    note_not_opened();
+                    if camera_pw::blocked() {
+                        anyhow::bail!("Camera access was denied");
+                    }
                     anyhow::bail!("No camera found");
                 }
             },
@@ -502,7 +524,10 @@ impl CameraCapture {
             Some(name) => match pw.iter().find(|c| c.node_name == name) {
                 Some(c) => Some(c.clone()),
                 None => {
-                    super::device_health::note_camera(super::device_health::Open::Failed);
+                    note_not_opened();
+                    if camera_pw::blocked() {
+                        anyhow::bail!("Camera access was denied");
+                    }
                     anyhow::bail!("The camera {name} isn't there");
                 }
             },
@@ -517,11 +542,10 @@ impl CameraCapture {
             Some(cam) => Self::start_pipewire(&cam, width, height, fps, cancel),
             // Through the portal only (see v4l2_fallback).
             None if camera_pw::use_portal() => {
-                super::device_health::note_camera(if camera_pw::denied() {
-                    super::device_health::Open::Permission
-                } else {
-                    super::device_health::Open::Failed
-                });
+                note_not_opened();
+                if camera_pw::blocked() {
+                    anyhow::bail!("Camera access was denied");
+                }
                 anyhow::bail!("The camera portal doesn't offer {id}")
             }
             None => Self::start_v4l2(&id, width, height, fps),
@@ -944,7 +968,7 @@ fn capture_loop(
             n => n.min(buf.len()),
         };
         let planes = pixfmt::split(pixel, height, &buf[..used], stride);
-        let Some(frame) = pixfmt::to_i420(pixel, width, height, &planes) else {
+        let Some(frame) = pixfmt::to_i420_for(pixel, width, height, &planes, want) else {
             if !warned {
                 tracing::warn!(used, ?pixel, "camera frame doesn't convert");
                 warned = true;
@@ -959,6 +983,7 @@ fn capture_loop(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

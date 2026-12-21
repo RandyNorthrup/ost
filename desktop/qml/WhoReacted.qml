@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -16,6 +20,8 @@ import QtQuick.Controls.Basic
 // Hovering opens it after 300 ms; right-clicking opens it with focus.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string messageId
     // One pill's reaction, or null for the overflow list ("More reactions"),
     // which lists everyone hidden behind "+N" with their emoji.
@@ -59,7 +65,7 @@ Popup {
     readonly property real listH: Math.min(236, 8 + users.length * 32 + Math.max(0, users.length - 1) * 2)
     padding: 0
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    background: FluentSurface { depth: 8; radius: 4; color: theme.surface }
+    background: FluentSurface { depth: 8; radius: 4; color: root.th.surface }
     readonly property bool hovered: surfaceHover.hovered
     onUsersChanged: {
         let w = 0
@@ -70,15 +76,15 @@ Popup {
         if (focus) list.forceActiveFocus()
         if (partial && fetchedFor !== listFor) usersWanted(messageId, reaction.key)
     }
-    TextMetrics { id: metrics; font.family: theme.font; font.pixelSize: theme.base }
+    TextMetrics { id: metrics; font.family: root.th.font; font.pixelSize: root.th.base }
     HoverHandler { id: surfaceHover }
 
     Text {
         x: 16.7; y: 12.7; height: 16; verticalAlignment: Text.AlignVCenter
         textFormat: Text.PlainText
         text: root.title
-        font.family: theme.font; font.pixelSize: theme.small; font.weight: Font.Light
-        color: theme.textSecondary
+        font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.Light
+        color: root.th.textSecondary
     }
     ListView {
         id: list
@@ -96,7 +102,7 @@ Popup {
             required property int index
             readonly property bool own: modelData.me
             width: list.width; height: 32; radius: 4
-            color: rowHover.hovered || (list.activeFocus && ListView.isCurrentItem) ? theme.menuHover : theme.surface
+            color: rowHover.hovered || (list.activeFocus && ListView.isCurrentItem) ? root.th.menuHover : root.th.surface
             Avatar { x: 12; y: 6; size: 20; name: row.modelData.name; photoId: row.modelData.mri }
             Text {
                 x: 38; y: 6; height: 20; verticalAlignment: Text.AlignVCenter
@@ -104,8 +110,8 @@ Popup {
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: row.modelData.name
-                font.family: theme.font; font.pixelSize: theme.base
-                color: theme.onFill(row, rowHover.hovered ? theme.text : theme.textStrong)
+                font.family: root.th.font; font.pixelSize: root.th.base
+                color: root.th.onFill(row, rowHover.hovered ? root.th.text : root.th.textStrong)
             }
             Emoticon {
                 visible: root.diverse
@@ -114,7 +120,7 @@ Popup {
             Item {
                 visible: root.removable && row.own
                 x: row.width - 6 - 16; y: 8; width: 16; height: 16
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(row, removeHover.hovered ? theme.text : theme.textStrong) }
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(row, removeHover.hovered ? root.th.text : root.th.textStrong) }
                 HoverHandler { id: removeHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { root.removeMine(root.messageId, row.modelData.key); root.close() } }
                 Accessible.role: Accessible.Button

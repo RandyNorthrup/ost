@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Outlook's event form as Teams desktop shows it (your event's page): what
 //! the form reads and saves beyond Graph, as Outlook on the web's hosted
 //! calendar sends it (captured on winpc 2026-11-24, TASK-0274..0276).
@@ -13,6 +16,7 @@
 //! - Time suggestions come from Outlook's scheduling service
 //!   (`SchedulingB2/api/v1.0/me/findmeetingtimes`).
 
+use super::harness_guard::GuardedSend;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
@@ -971,7 +975,7 @@ async fn hubble_get(url: &str) -> Result<Value> {
         .header("user-agent", OWA_USER_AGENT)
         .header("accept", "application/json")
         .header("accept-language", "en-US")
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()?
         .json()
@@ -1100,7 +1104,7 @@ pub async fn graphics_file(url: &str) -> Result<std::path::PathBuf> {
     }
     let bytes = crate::auth::token_hosts::plain_client()
         .get(url)
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()?
         .bytes()
@@ -1203,7 +1207,7 @@ async fn owa_upload(action: &str, request: &Value, bytes: Vec<u8>) -> Result<Val
         )
         .header("x-owa-urlpostdata", data)
         .body(bytes)
-        .send()
+        .send_guarded()
         .await
         .with_context(|| format!("{action} failed"))?;
     let status = resp.status();
@@ -1321,7 +1325,10 @@ pub async fn find_meeting_times(req: &Value) -> Result<Value> {
     if req.get("existing").and_then(Value::as_bool) == Some(true) {
         http = http.header("x-isupdateevent", "true");
     }
-    let resp = http.send().await.context("findmeetingtimes failed")?;
+    let resp = http
+        .send_guarded()
+        .await
+        .context("findmeetingtimes failed")?;
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {
@@ -1398,6 +1405,7 @@ fn lower_first(k: &str) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

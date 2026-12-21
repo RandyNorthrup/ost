@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
@@ -97,7 +100,7 @@ Rectangle {
     /// Pin window on top (Ctrl+Shift+T).
     property bool pinned: false
     // (The theme and backends through these, for the search box's parts.)
-    readonly property var th: theme
+    readonly property Theme th: theme
     readonly property var be: backend
     readonly property var cb: chatBackend
     readonly property var ahb: appHostBackend
@@ -113,14 +116,22 @@ Rectangle {
     /// button, so its first open costs no more than the next (TASK-0492).
     /// (Made at once: made in the background, the menus inside it did part
     /// of their making at their own first open, 10 ms more, measured.)
-    function prepareInside(l) { l.active = true }
+    function prepareInside(l) {
+        if (l.active) return
+        l.active = true
+        // With the profile flyout, its status menu's rows: their presence
+        // icons are decoded now, not inside the menu's first open (they were
+        // 3-7 ms of it, measured with perf; TASK-0492).
+        // And its pages (made 150 ms after an open without a warm-up).
+        if (l === menuInside && root.pr.statusMenu) { root.pr.statusMenu.built = true; root.pr.needPages() }
+    }
     function prepareProfileForTest() { prepareInside(menuInside) }
     function prepareMoreForTest() { prepareInside(moreInside) }
     /// The keyboard (or a screen reader) on the profile button and Settings
     /// and more.
     function focusProfileForTest() { profile.forceActiveFocus(Qt.TabFocusReason) }
     function focusMoreForTest() { (premiumPill.visible ? premiumPill : moreButton).forceActiveFocus(Qt.TabFocusReason) }
-    function profileParts() { menuInside.active = true; return root.pr }
+    function profileParts() { menuInside.active = true; root.pr.needPages(); return root.pr }
     function openProfileForTest() { menu.visible = true; profileParts().statusMenu.open() }
     function profilePageForTest(page) { profileParts().statusMenu.close(); if (page === "duration") profileParts().durationPage.start(); if (page === "note") profileParts().notePage.start(); menu.visible = true; menu.page = page }
     function closeProfileForTest() { menu.visible = false }
@@ -187,8 +198,8 @@ Rectangle {
             enter: suggestions.showEnter ? suggestions.enterLabel : "", feedback: suggestions.showPills,
             reply: [String(reply.query || ""), (reply.groups || []).length] })
     }
-    color: theme.titleBar
-    height: theme.titleBarHeight
+    color: root.th.titleBar
+    height: root.th.titleBarHeight
 
     // Drag the window by its title bar, as on every desktop app.
     DragHandler {
@@ -203,7 +214,7 @@ Rectangle {
         }
     }
     // Hairline under the bar (rgba(0,0,0,0.06) on the chrome colour).
-    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.titleHairline }
+    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.titleHairline }
 
     component BarButton: Rectangle {
         id: btn
@@ -224,17 +235,17 @@ Rectangle {
         Accessible.onPressAction: if (btn.usable) btn.clicked()
         Rectangle {
             anchors.fill: parent; anchors.margins: -2; radius: btn.radius + 2
-            color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+            color: "transparent"; border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
             visible: btn.activeFocus
         }
-        width: 32; height: 32; radius: theme.radius
-        color: hover.hovered && btn.usable ? theme.titleHover : "transparent"
+        width: 32; height: 32; radius: root.th.radius
+        color: hover.hovered && btn.usable ? root.th.titleHover : "transparent"
         HoverHandler { id: hover }
         TapHandler { enabled: btn.usable; onPressedChanged: if (pressed) btn.pressedDown(); onTapped: btn.clicked() }
         TapHandler { enabled: btn.usable; acceptedButtons: Qt.RightButton; onTapped: btn.held() }
         Timer { interval: 1000; running: hover.hovered && btn.usable; onTriggered: btn.held() }
-        property color glyphColor: btn.usable ? theme.titleIcon : theme.titleIconDisabled
-        FluentIcon { id: glyph; anchors.centerIn: parent; size: 20; color: theme.onFill(btn, btn.glyphColor) }
+        property color glyphColor: btn.usable ? root.th.titleIcon : root.th.titleIconDisabled
+        FluentIcon { id: glyph; anchors.centerIn: parent; size: 20; color: root.th.onFill(btn, btn.glyphColor) }
     }
 
     // Collapse / Expand app bar (Ctrl+\; Teams 26304, measured on testpc2
@@ -260,15 +271,15 @@ Rectangle {
             visible: root.railCollapsed && root.railBadge > 0
             x: 15; y: 2
             width: Math.max(16, railBadgeText.implicitWidth + 8); height: 16; radius: 8
-            color: theme.badge
-            border.color: theme.titleBar; border.width: 1
+            color: root.th.badge
+            border.color: root.th.titleBar; border.width: 1
             Text {
                 id: railBadgeText
                 anchors.centerIn: parent
                 textFormat: Text.PlainText
                 text: root.railBadge > 99 ? "99+" : root.railBadge
-                color: theme.onFill(railBadgeFill, "white")
-                font.family: theme.font; font.pixelSize: theme.caption; font.weight: Font.DemiBold
+                color: root.th.onFill(railBadgeFill, "white")
+                font.family: root.th.font; font.pixelSize: root.th.caption; font.weight: Font.DemiBold
             }
         }
         MenuPopup {
@@ -336,9 +347,9 @@ Rectangle {
         visible: !root.searchFolded || root.searchOpen
         x: root.width >= 1024 ? Math.max(138, (root.width - root.searchWide - 15) / 2 + 6) : 138
         width: Math.max(0, Math.min(root.width >= 1024 ? root.searchWide : 468, root.searchRoomEnd - x))
-        height: 32; radius: theme.radius
+        height: 32; radius: root.th.radius
         anchors.verticalCenter: parent.verticalCenter
-        color: theme.titleSearchFill
+        color: root.th.titleSearchFill
         border.color: field.activeFocus || slashMessage.activeFocus ? root.th.brand : "transparent"
         FluentIcon { visible: !root.gotoOn && !root.slashCmd && !root.slashDone; name: "search-20"; size: 16; x: 25; anchors.verticalCenter: parent.verticalCenter; color: root.th.onFill(search, root.th.titleSearchIcon) }
         // A status command's line: the status's badge and "Your status is
@@ -428,11 +439,11 @@ Rectangle {
             width: root.slashCmd === "chat" ? 104 : parent.width - x - (clearButton.visible ? 42 : 10)
             visible: !root.slashDone && !root.slashPerson
             anchors.verticalCenter: parent.verticalCenter
-            font.family: theme.font; font.pixelSize: theme.base
+            font.family: root.th.font; font.pixelSize: root.th.base
             // A scope and the picked filters show in the brand colour
             // (drawn by boxText over the box's own).
-            color: boxText.visible ? "transparent" : theme.onFill(search, theme.text)
-            selectedTextColor: boxText.visible ? "transparent" : theme.textOnBrand
+            color: boxText.visible ? "transparent" : root.th.onFill(search, root.th.text)
+            selectedTextColor: boxText.visible ? "transparent" : root.th.textOnBrand
             clip: true
             onTextEdited: peopleDebounce.restart()
             Keys.onEscapePressed: {
@@ -474,7 +485,7 @@ Rectangle {
                 textFormat: Text.StyledText
                 text: root.boxStyled
                 font: field.font
-                color: theme.onFill(search, theme.text)
+                color: root.th.onFill(search, root.th.text)
             }
             // A picker's first pick: the rest of its name after the cursor
             // and the Tab key.
@@ -483,12 +494,12 @@ Rectangle {
                 x: { field.text; field.cursorPosition; return field.positionToRectangle(field.text.length).x }
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
-                Text { textFormat: Text.PlainText; text: root.ghost; font: field.font; color: theme.onFill(search, theme.textTertiary) }
+                Text { textFormat: Text.PlainText; text: root.ghost; font: field.font; color: root.th.onFill(search, root.th.textTertiary) }
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: tabText.implicitWidth + 17.3; height: 20; radius: 2; color: "transparent"
-                    border.width: 0.67; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-                    Text { id: tabText; anchors.centerIn: parent; text: qsTr("Tab"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                    border.width: 0.67; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
+                    Text { id: tabText; anchors.centerIn: parent; text: qsTr("Tab"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                 }
             }
             Text {
@@ -498,7 +509,7 @@ Rectangle {
                     : root.copilotSearch
                     ? (field.activeFocus ? qsTr("Look for people, messages, files and more or ask Copilot") : qsTr("Search or ask Copilot (%1)").arg("Ctrl+E"))
                     : field.activeFocus ? qsTr("Press %1 to go right to a chat or channel").arg("Ctrl+G") : qsTr("Search (%1)").arg("Ctrl+E")
-                color: theme.onFill(search, theme.textTertiary)
+                color: root.th.onFill(search, root.th.textTertiary)
                 font: field.font
             }
             Accessible.name: qsTr("Search")
@@ -508,9 +519,9 @@ Rectangle {
             id: clearButton
             visible: !!field.text || root.gotoOn || !!root.slashCmd || !!root.slashDone
             anchors.right: parent.right; anchors.rightMargin: 1; anchors.verticalCenter: parent.verticalCenter
-            width: 32; height: 30; radius: theme.radius
-            color: clh.hovered ? theme.titleHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(search, theme.titleSearchIcon) }
+            width: 32; height: 30; radius: root.th.radius
+            color: clh.hovered ? root.th.titleHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(search, root.th.titleSearchIcon) }
             HoverHandler { id: clh; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { if (root.slashCmd || root.slashDone) root.leaveSlash(); else if (root.gotoOn && !field.text) root.leaveGoto(); else { field.text = ""; root.kqlPicks = [] } field.forceActiveFocus(); root.askSuggestions() } }
             Accessible.role: Accessible.Button
@@ -559,11 +570,11 @@ Rectangle {
         if (box.scopeToken) add(box.scopeToken)
         for (const k of box.active) add(k.token)
         marks.sort((a, b) => a[0] - b[0])
-        const esc = x => theme.esc(x).replace(/ /g, "&nbsp;")
+        const esc = x => root.th.esc(x).replace(/ /g, "&nbsp;")
         let out = "", at = 0
         for (const [a, b] of marks) {
             if (a < at) continue
-            out += esc(t.slice(at, a)) + "<font color=\"" + theme.brand + "\">" + esc(t.slice(a, b)) + "</font>"
+            out += esc(t.slice(at, a)) + "<font color=\"" + root.th.brand + "\">" + esc(t.slice(a, b)) + "</font>"
             at = b
         }
         return out + esc(t.slice(at))
@@ -707,33 +718,32 @@ Rectangle {
         { kind: "slash", name: "brb", status: "BeRightBack", desc: qsTr("Set your status to be right back"), done: qsTr("Your status is being set to be right back") },
         { kind: "slash", name: "offline", status: "Offline", desc: qsTr("Set your status to appear offline"), done: qsTr("Your status is being set to offline") }
     ]
-    /// The apps with compose commands: yours, then Teams' suggestions
-    /// (appHostBackend's compose-apps lists), loaded once the list opens.
-    property var slashInstalled: []
-    property var slashSuggested: []
+    /// The apps the / list offers: yours, then the ones your organization
+    /// features for you (appHostBackend's slash list, in Teams' order),
+    /// loaded once the list opens.
+    property var slashApps: []
     property bool slashAppsAsked: false
     function loadSlashApps() {
         if (slashAppsAsked) return
         slashAppsAsked = true
-        root.ahb.composeAppRequest("list", "slash-apps", JSON.stringify({ conversation: "" }))
-        root.ahb.composeAppRequest("suggested", "slash-apps-suggested", JSON.stringify({ conversation: "" }))
+        root.ahb.composeAppRequest("slash", "slash-apps", JSON.stringify({}))
     }
     Connections {
         target: root.ahb
         function onComposeAppReply(id, json) {
-            if (id !== "slash-apps" && id !== "slash-apps-suggested") return
+            if (id !== "slash-apps") return
             let r = {}
             try { r = JSON.parse(json) } catch (e) {}
             if (!r.apps) { root.slashAppsAsked = false; return }
-            if (id === "slash-apps") root.slashInstalled = r.apps; else root.slashSuggested = r.apps
+            root.slashApps = r.apps
         }
     }
     readonly property bool slashOn: !gotoOn && !slashCmd && !slashDone && field.text.charAt(0) === "/"
     readonly property var slashMatches: {
         if (!slashOn) return []
-        // (Teams describes only the suggested apps, in italics.)
-        const apps = slashInstalled.filter(a => a.commandBox).map(a => ({ kind: "slash", name: a.name, app: a, desc: "" }))
-            .concat(slashSuggested.map(a => ({ kind: "slash", name: a.name, app: a, suggested: true, desc: a.short || "" })))
+        // (Each app with its short description, as Teams 26304 lists them,
+        // testpc1 2026-12-11; the featured ones in italics.)
+        const apps = slashApps.map(a => ({ kind: "slash", name: a.name, app: a, suggested: !!a.featured, desc: a.short || "" }))
         return TitleNav.slashMatches(field.text, slashBuiltins, apps).concat([{ kind: "moreapps", title: qsTr("More apps") }])
     }
     /// /chat or /call while it asks for its person (and /chat its message).
@@ -841,9 +851,10 @@ Rectangle {
         }
     }
     readonly property var gotoAffinity: { try { return JSON.parse(chatBackend.gotoAffinityJson || "{}") } catch (e) { return {} } }
-    readonly property var gotoLocal: {
-        if (!gotoOn) return []
-        const q = field.text.toLowerCase().replace(/\s+/g, " ").trim()
+    readonly property var gotoLocal: gotoOn ? gotoRowsFor(field.text) : []
+    /// The go-to list for `text` (also the compose box's /goto list).
+    function gotoRowsFor(text) {
+        const q = String(text || "").toLowerCase().replace(/\s+/g, " ").trim()
         const words = q ? q.split(" ") : []
         const parts = t => String(t || "").toLowerCase().split(/[\s@._\-]+/).filter(x => !!x)
         const fits = t => { var p = parts(t); return words.every(w => p.some(x => x.startsWith(w))) }
@@ -1221,15 +1232,15 @@ Rectangle {
         anchors.right: moreButton.right
         anchors.verticalCenter: parent.verticalCenter
         width: pillRow.implicitWidth + 17.33; height: 31.33; radius: 4
-        color: pillHover.hovered ? theme.menuHover : theme.surface
-        border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+        color: pillHover.hovered ? root.th.menuHover : root.th.surface
+        border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
         Row {
             id: pillRow
             x: 8.67; anchors.verticalCenter: parent.verticalCenter
             spacing: 6
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "premium-16"; size: 16; color: theme.onFill(premiumPill, theme.text) }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: premiumPill.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(premiumPill, theme.text) }
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "more-horizontal-20"; size: 20; color: theme.onFill(premiumPill, theme.text) }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "premium-16"; size: 16; color: root.th.onFill(premiumPill, root.th.text) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: premiumPill.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(premiumPill, root.th.text) }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "more-horizontal-20"; size: 20; color: root.th.onFill(premiumPill, root.th.text) }
         }
         HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.prepareInside(moreInside) }
         // (A touch has no hover: the press, before the tap.)
@@ -1241,7 +1252,7 @@ Rectangle {
         Keys.onPressed: e => { if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { moreMenu.visible = !moreMenu.visible; e.accepted = true } }
         Rectangle {
             anchors.fill: parent; anchors.margins: -2; radius: parent.radius + 2
-            color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+            color: "transparent"; border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
             visible: premiumPill.activeFocus
         }
         Accessible.role: Accessible.Button
@@ -1318,7 +1329,7 @@ Rectangle {
             sourceComponent: Component {
                 FluentSurface {
                     id: moreSurface
-                    depth: 16; radius: 4; color: theme.menu
+                    depth: 16; radius: 4; color: root.th.menu
                     Binding { target: moreMenu; property: "moreHeight"; value: moreCol.implicitHeight }
                     Component.onCompleted: root.feedbackRowRef = feedbackRow
                     component MenuRow: Rectangle {
@@ -1333,18 +1344,18 @@ Rectangle {
                         property bool pill: false
                         signal picked()
                         width: moreCol.width; height: 32; radius: 4
-                        color: mrh.hovered || (submenu && feedbackMenu.visible) ? theme.rowHover : "transparent"
-                        FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: mr.icon; size: 20; color: theme.onFill(mr, mr.checked ? theme.brand : theme.textStrong) }
-                        Text { x: mr.labelX; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mr.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(mr, mrh.hovered ? theme.text : theme.textStrong) }
-                        Text { visible: !!mr.keys; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mr.keys; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(mr, theme.textSecondary) }
-                        FluentIcon { visible: mr.submenu; anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 20; color: theme.onFill(mr, theme.textStrong) }
+                        color: mrh.hovered || (submenu && feedbackMenu.visible) ? root.th.rowHover : "transparent"
+                        FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: mr.icon; size: 20; color: root.th.onFill(mr, mr.checked ? root.th.brand : root.th.textStrong) }
+                        Text { x: mr.labelX; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mr.label; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(mr, mrh.hovered ? root.th.text : root.th.textStrong) }
+                        Text { visible: !!mr.keys; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mr.keys; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.onFill(mr, root.th.textSecondary) }
+                        FluentIcon { visible: mr.submenu; anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 20; color: root.th.onFill(mr, root.th.textStrong) }
                         Rectangle {
                             id: hcFill1
                             visible: mr.pill
                             anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                             width: 36.66; height: 20; radius: 10
-                            color: theme.brandFill
-                            Text { anchors.centerIn: parent; text: qsTr("New"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.textOnBrand) }
+                            color: root.th.brandFill
+                            Text { anchors.centerIn: parent; text: qsTr("New"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(hcFill1, root.th.textOnBrand) }
                         }
                         HoverHandler { id: mrh; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) feedbackMenu.showFor(mr.submenu ? mr : null) }
                         TapHandler { onTapped: { if (mr.submenu) { feedbackMenu.showFor(mr); return } moreMenu.visible = false; mr.picked() } }
@@ -1354,7 +1365,7 @@ Rectangle {
                     }
                     component MenuDivider: Item {
                         width: moreCol.width; height: 8.67
-                        Rectangle { x: -4.67; y: 4; width: moreMenu.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); antialiasing: true; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                        Rectangle { x: -4.67; y: 4; width: moreMenu.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); antialiasing: true; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
                     }
                     component ZoomButton: Rectangle {
                         id: zb
@@ -1362,8 +1373,8 @@ Rectangle {
                         property string label
                         signal picked()
                         width: 24; height: 23.33; radius: 4
-                        color: zbh.hovered ? theme.rowHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: zb.icon; size: 20; color: theme.onFill(zb, theme.textStrong) }
+                        color: zbh.hovered ? root.th.rowHover : "transparent"
+                        FluentIcon { anchors.centerIn: parent; name: zb.icon; size: 20; color: root.th.onFill(zb, root.th.textStrong) }
                         HoverHandler { id: zbh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: zb.picked() }
                         ToolTip.visible: zbh.hovered; ToolTip.delay: 500; ToolTip.text: zb.label
@@ -1396,7 +1407,7 @@ Rectangle {
                         MenuDivider {}
                         Item {
                             width: moreCol.width; height: 27.33
-                            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Zoom"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
+                            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Zoom"); font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.textStrong }
                             Row {
                                 anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                                 spacing: 8
@@ -1405,7 +1416,7 @@ Rectangle {
                                     anchors.verticalCenter: parent.verticalCenter
                                     textFormat: Text.PlainText
                                     text: "(" + root.zoomPercent + ")%"
-                                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong
+                                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.textStrong
                                     Accessible.role: Accessible.StaticText
                                     Accessible.name: qsTr("Zoom %1%").arg(root.zoomPercent)
                                 }
@@ -1453,8 +1464,8 @@ Rectangle {
         }
         contentItem: Rectangle {
             radius: 8
-            color: theme.menu
-            border.color: theme.dividerSoft
+            color: root.th.menu
+            border.color: root.th.dividerSoft
             Column {
                 id: feedbackCol
                 x: 4; y: 4; width: parent.width - 8
@@ -1465,11 +1476,11 @@ Rectangle {
                     Rectangle {
                         id: hcFill2
                         required property var modelData
-                        width: feedbackCol.width; height: 36; radius: theme.radius
-                        color: fbh.hovered ? theme.rowHover : "transparent"
-                        FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: parent.modelData.icon; size: 20; color: theme.onFill(hcFill2, theme.textStrong) }
-                        Text { x: 44; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.label; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hcFill2, theme.text) }
-                        Text { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.keys; font.family: theme.font; font.pixelSize: theme.small; color: theme.onFill(hcFill2, theme.textSecondary) }
+                        width: feedbackCol.width; height: 36; radius: root.th.radius
+                        color: fbh.hovered ? root.th.rowHover : "transparent"
+                        FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: parent.modelData.icon; size: 20; color: root.th.onFill(hcFill2, root.th.textStrong) }
+                        Text { x: 44; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.label; font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.onFill(hcFill2, root.th.text) }
+                        Text { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.keys; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.onFill(hcFill2, root.th.textSecondary) }
                         HoverHandler { id: fbh; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
                             onTapped: {
@@ -1519,7 +1530,7 @@ Rectangle {
         width: multi ? 140 : 40; height: multi ? 28 : 40; radius: height / 2
         anchors.right: controls.left; anchors.rightMargin: root.windowButtons ? 8 : 0
         anchors.verticalCenter: parent.verticalCenter
-        color: profileHover.hovered ? theme.titleHover : "transparent"
+        color: profileHover.hovered ? root.th.titleHover : "transparent"
         HoverHandler { id: profileHover; onHoveredChanged: if (hovered) root.prepareInside(menuInside) }
         // (A touch has no hover: the press, before the tap.)
         TapHandler { onPressedChanged: if (pressed) root.prepareInside(menuInside); onTapped: menu.visible = !menu.visible }
@@ -1533,7 +1544,7 @@ Rectangle {
         Accessible.onPressAction: menu.visible = !menu.visible
         Rectangle {
             anchors.fill: parent; anchors.margins: -2; radius: parent.radius + 2
-            color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+            color: "transparent"; border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
             visible: profile.activeFocus
         }
         Accessible.name: multi ? qsTr("Your profile, status %1 for %2 in %3").arg(root.selfLabel).arg(root.userMail).arg(root.orgName) : qsTr("Your profile")
@@ -1543,8 +1554,8 @@ Rectangle {
             width: Math.min(implicitWidth, 107.9); elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.orgName
-            font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: theme.textStrong
+            font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+            color: root.th.textStrong
         }
         Avatar {
             id: avatar
@@ -1573,14 +1584,14 @@ Rectangle {
             property bool danger: false
             signal clicked()
             width: 44; height: parent.height
-            color: capHover.hovered ? (danger ? theme.hc("#C42B1C", "#1AEBFF") : theme.titleHover) : "transparent"
+            color: capHover.hovered ? (danger ? root.th.hc("#C42B1C", "#1AEBFF") : root.th.titleHover) : "transparent"
             HoverHandler { id: capHover }
             TapHandler { onTapped: cap.clicked() }
             Canvas {
                 id: glyphs
                 anchors.centerIn: parent
                 width: 12; height: 12
-                property color ink: capHover.hovered && cap.danger ? "white" : theme.titleIcon
+                property color ink: capHover.hovered && cap.danger ? "white" : root.th.titleIcon
                 property bool maximized: root.Window.window ? root.Window.window.visibility === Window.Maximized : false
                 onInkChanged: requestPaint()
                 onMaximizedChanged: requestPaint()
@@ -1654,8 +1665,8 @@ Rectangle {
     // Teams' "Until …": the time today, else "Nov 10, 12:02 AM".
     function untilText(iso) {
         const d = new Date(iso), now = new Date()
-        const t = theme.time(d)
-        return d.toDateString() === now.toDateString() ? t : theme.fmtDate(d, "MMM d") + ", " + t
+        const t = root.th.time(d)
+        return d.toDateString() === now.toDateString() ? t : root.th.fmtDate(d, "MMM d") + ", " + t
     }
     readonly property var pauseItems: [
         { label: qsTr("10 minutes"), minutes: 10 }, { label: qsTr("30 minutes"), minutes: 30 }, { label: qsTr("1 hour"), minutes: 60 },
@@ -1705,14 +1716,29 @@ Rectangle {
             active: false
             sourceComponent: Component {
                 Rectangle {
+                    id: flyoutBody
                     radius: 8
-                    color: theme.menu
-                    border.color: theme.dividerSoft
+                    color: root.th.menu
+                    border.color: root.th.dividerSoft
                     Binding { target: menu; property: "mainHeight"; value: menuCol.implicitHeight }
-                    Binding { target: menu; property: "durationHeight"; value: durationPage.implicitHeight }
-                    Binding { target: menu; property: "noteHeight"; value: notePage.implicitHeight }
-                    Component.onCompleted: root.pr = { statusMenu: statusMenu, pauseMenu: pauseMenu, editMenu: editMenu, workMenu: workMenu, durationPage: durationPage,
-                                                       notePage: notePage, orgLine: orgLine, noteText: noteText, notePicker: notePicker, pinBox: pinBox }
+                    Binding { target: menu; property: "durationHeight"; value: durationLoader.implicitHeight }
+                    Binding { target: menu; property: "noteHeight"; value: noteLoader.implicitHeight }
+                    // (The pages add theirs as they're made.)
+                    Component.onCompleted: root.pr = { statusMenu: statusMenu, pauseMenu: pauseMenu, editMenu: editMenu, workMenu: workMenu, orgLine: orgLine,
+                                                       needPages: flyoutBody.needPages }
+                    /// Its Duration and Set status message pages: made with the
+                    /// warm-up (the pointer, the keyboard or a press on the
+                    /// profile button), else 150 ms after an open without one, so
+                    /// that open (an accessibility press) shows the main page
+                    /// without making them; or at once when one is asked for
+                    /// (TASK-0492).
+                    function needPages() { durationLoader.active = true; noteLoader.active = true }
+                    function showPage(name) {
+                        needPages()
+                        if (name === "note") root.pr.notePage.start(); else root.pr.durationPage.start()
+                        menu.page = name
+                    }
+                    Timer { interval: 150; running: menu.opened && !noteLoader.active; onTriggered: flyoutBody.needPages() }
                     Column {
                         id: menuCol
                         visible: menu.page === "main"
@@ -1729,15 +1755,15 @@ Rectangle {
                                 x: 16; anchors.verticalCenter: parent.verticalCenter
                                 width: (parent.width - 32) * 8 / 16; elide: Text.ElideRight
                                 text: root.personal ? qsTr("Personal") : (root.orgName || qsTr("Signed in"))
-                                font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.Bold; textFormat: Text.PlainText
+                                font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.Bold; textFormat: Text.PlainText
                                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                color: theme.text
+                                color: root.th.text
                             }
                             Text {
                                 anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                                 text: qsTr("Sign out")
-                                font.family: theme.font; font.pixelSize: theme.small
-                                color: theme.textStrong
+                                font.family: root.th.font; font.pixelSize: root.th.small
+                                color: root.th.textStrong
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { menu.visible = false; root.signOut() } }
                                 Accessible.role: Accessible.Button
@@ -1770,16 +1796,16 @@ Rectangle {
                             Column {
                                 x: 88; anchors.verticalCenter: parent.verticalCenter
                                 width: parent.width - 100
-                                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.userName; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
-                                Text { visible: root.userMail.length > 0; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.userMail; font.family: theme.font; font.pixelSize: theme.small; color: theme.textStrong }
+                                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.userName; font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
+                                Text { visible: root.userMail.length > 0; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.userMail; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textStrong }
                                 // View account ↗ (opens the Microsoft account page in the
                                 // browser, as Teams does); a personal account's is "My
                                 // Microsoft account" (account.microsoft.com).
                                 Row {
                                     spacing: 4
                                     readonly property string label: root.personal ? qsTr("My Microsoft account") : qsTr("View account")
-                                    Text { textFormat: Text.PlainText; text: parent.label; font.family: theme.font; font.pixelSize: theme.small; color: theme.textStrong }
-                                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "open-16"; size: 12; color: theme.textStrong }
+                                    Text { textFormat: Text.PlainText; text: parent.label; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textStrong }
+                                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "open-16"; size: 12; color: root.th.textStrong }
                                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: { menu.visible = false; backend.openExternal(root.personal ? "https://account.microsoft.com/" : "https://myaccount.microsoft.com/") } }
                                     Accessible.role: Accessible.Link
@@ -1794,15 +1820,15 @@ Rectangle {
                             property bool chevron: true
                             property bool active: false
                     property string accessibleName: label
-                            property color iconColor: theme.textStrong
+                            property color iconColor: root.th.textStrong
                             default property alias lead: frLead.data
                             signal clicked()
-                            width: menuCol.width - 8; x: 4; height: 36; radius: theme.radius
-                            color: frh.hovered || active ? theme.rowHover : "transparent"
+                            width: menuCol.width - 8; x: 4; height: 36; radius: root.th.radius
+                            color: frh.hovered || active ? root.th.rowHover : "transparent"
                             Item { id: frLead; x: 78; width: 20; height: 20; anchors.verticalCenter: parent.verticalCenter }
-                            FluentIcon { visible: !!fr.icon; x: 78; anchors.verticalCenter: parent.verticalCenter; name: fr.icon; size: 20; color: theme.onFill(fr, fr.iconColor) }
-                            Text { x: 108; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: fr.label; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(fr, theme.text) }
-                            FluentIcon { visible: fr.chevron; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: theme.onFill(fr, theme.textStrong) }
+                            FluentIcon { visible: !!fr.icon; x: 78; anchors.verticalCenter: parent.verticalCenter; name: fr.icon; size: 20; color: root.th.onFill(fr, fr.iconColor) }
+                            Text { x: 108; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: fr.label; font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.onFill(fr, root.th.text) }
+                            FluentIcon { visible: fr.chevron; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: root.th.onFill(fr, root.th.textStrong) }
                             HoverHandler { id: frh; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: fr.clicked() }
                             Accessible.role: Accessible.Button
@@ -1825,7 +1851,7 @@ Rectangle {
                             id: pauseRow
                             visible: !root.paused && !root.personal
                             icon: pauseMenu.opened || pauseRowHover.hovered ? "alert-20-filled" : "alert-20"
-                            iconColor: pauseMenu.opened || pauseRowHover.hovered ? theme.brand : theme.textStrong
+                            iconColor: pauseMenu.opened || pauseRowHover.hovered ? root.th.brand : root.th.textStrong
                             label: qsTr("Pause notifications")
                             active: pauseMenu.opened
                             HoverHandler { id: pauseRowHover }
@@ -1853,18 +1879,18 @@ Rectangle {
                             Rectangle {
                                 id: pausedCard
                                 x: 76; y: 2; width: 234; height: 54; radius: 4
-                                color: theme.pick("#F5F5F5", "#2E2E2E", "#000000")
+                                color: root.th.pick("#F5F5F5", "#2E2E2E", "#000000")
                                 HoverHandler { id: pausedHover }
                                 readonly property bool actions: pausedHover.hovered || editPause.activeFocus || resumePause.activeFocus || editMenu.opened
-                                Text { x: 8; y: 8; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Notifications paused"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
-                                Text { x: 8; y: 36; height: 10; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: qsTr("Until %1").arg(root.statusUntil ? root.untilText(root.statusUntil) : ""); font.family: theme.font; font.pixelSize: 10; color: theme.textStrong }
+                                Text { x: 8; y: 8; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Notifications paused"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
+                                Text { x: 8; y: 36; height: 10; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: qsTr("Until %1").arg(root.statusUntil ? root.untilText(root.statusUntil) : ""); font.family: root.th.font; font.pixelSize: 10; color: root.th.textStrong }
                                 Rectangle {
                                     id: editPause
                                     x: 184; y: 17; width: 20; height: 20; radius: 4
                                     opacity: pausedCard.actions ? 1 : 0
                                     color: "transparent"
                                     activeFocusOnTab: true
-                                    FluentIcon { anchors.centerIn: parent; name: editHoverP.hovered || editMenu.opened ? "edit-16-filled" : "edit-16"; size: 16; color: editHoverP.hovered || editMenu.opened ? theme.brand : theme.textStrong }
+                                    FluentIcon { anchors.centerIn: parent; name: editHoverP.hovered || editMenu.opened ? "edit-16-filled" : "edit-16"; size: 16; color: editHoverP.hovered || editMenu.opened ? root.th.brand : root.th.textStrong }
                                     HoverHandler { id: editHoverP; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: editMenu.opened ? editMenu.close() : editMenu.open() }
                                     ToolTip.visible: editHoverP.hovered && !editMenu.opened; ToolTip.delay: 500; ToolTip.text: qsTr("Edit pause duration")
@@ -1884,7 +1910,7 @@ Rectangle {
                                     opacity: pausedCard.actions ? 1 : 0
                                     color: "transparent"
                                     activeFocusOnTab: true
-                                    FluentIcon { anchors.centerIn: parent; name: resumeHover.hovered ? "dismiss-16-filled" : "dismiss-16"; size: 16; color: resumeHover.hovered ? theme.brand : theme.textStrong }
+                                    FluentIcon { anchors.centerIn: parent; name: resumeHover.hovered ? "dismiss-16-filled" : "dismiss-16"; size: 16; color: resumeHover.hovered ? root.th.brand : root.th.textStrong }
                                     HoverHandler { id: resumeHover; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: root.setStatusUntil("Reset", "Never") }
                                     ToolTip.visible: resumeHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Resume notifications")
@@ -1925,7 +1951,7 @@ Rectangle {
                     // 2026-12-10, beside winpc 2026-11-10).
                     readonly property bool planned: loc === "Remote" && detail.source === "ScheduledLocation"
                     icon: verified ? "building-checkmark-20" : loc === "Office" ? "building-checkmark-20-filled" : planned ? "home-20" : loc === "Remote" ? "home-20-filled" : "location-add-20"
-                    iconColor: (loc === "Office" && !verified) || (loc === "Remote" && !planned) || workMenu.opened ? theme.brand : theme.textStrong
+                    iconColor: (loc === "Office" && !verified) || (loc === "Remote" && !planned) || workMenu.opened ? root.th.brand : root.th.textStrong
                             label: building && (detail.source === "VerifiedLocation" || detail.source === "ForcedLocation") ? qsTr("In %1").arg(building)
                                 : building && detail.source === "ScheduledLocation" ? qsTr("Planned in %1").arg(building)
                                 : loc === "Office" ? qsTr("In the office") : loc === "Remote" ? qsTr("Working remotely") : qsTr("Set work location")
@@ -1937,14 +1963,14 @@ Rectangle {
                                 parent: workRow
                                 x: (workRow.width - width) / 2; y: workRow.height
                                 width: 240; padding: 4
-                                background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
+                                background: FluentSurface { depth: 16; radius: 4; color: root.th.menu }
                                 contentItem: Column {
-                                    Text { width: parent.width; height: 32; leftPadding: 12; verticalAlignment: Text.AlignVCenter; text: qsTr("For today"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary }
+                                    Text { width: parent.width; height: 32; leftPadding: 12; verticalAlignment: Text.AlignVCenter; text: qsTr("For today"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.textSecondary }
                                     Repeater {
                                         model: [{ key: "Office", label: qsTr("Office"), icon: "building-20" }, { key: "Remote", label: qsTr("Remote"), icon: "home-20" }]
                                         WorkItem { required property var modelData; iconX: 12; labelX: 38; icon: modelData.icon; label: modelData.label; onClicked: { menu.visible = false; root.setWorkLocation(modelData.key) } }
                                     }
-                                    Item { visible: !!workRow.loc; width: parent.width; height: 8.6; Rectangle { x: -4; width: 240; height: 0.67; anchors.verticalCenter: parent.verticalCenter; color: theme.divider } }
+                                    Item { visible: !!workRow.loc; width: parent.width; height: 8.6; Rectangle { x: -4; width: 240; height: 0.67; anchors.verticalCenter: parent.verticalCenter; color: root.th.divider } }
                                     WorkItem { visible: !!workRow.loc; iconX: 6; labelX: 32; icon: "delete-20"; label: qsTr("Clear work location"); onClicked: { menu.visible = false; root.setWorkLocation("") } }
                                 }
                                 component WorkItem: Rectangle {
@@ -1955,9 +1981,9 @@ Rectangle {
                                     property string label
                                     signal clicked()
                                     width: 230.7; height: 32; radius: 4
-                                    color: wiHover.hovered ? theme.menuHover : "transparent"
-                                    FluentIcon { x: wi.iconX; anchors.verticalCenter: parent.verticalCenter; name: wi.icon; size: 20; color: theme.onFill(wi, theme.textStrong) }
-                                    Text { x: wi.labelX; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: wi.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(wi, theme.textStrong) }
+                                    color: wiHover.hovered ? root.th.menuHover : "transparent"
+                                    FluentIcon { x: wi.iconX; anchors.verticalCenter: parent.verticalCenter; name: wi.icon; size: 20; color: root.th.onFill(wi, root.th.textStrong) }
+                                    Text { x: wi.labelX; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: wi.label; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(wi, root.th.textStrong) }
                                     HoverHandler { id: wiHover; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: wi.clicked() }
                                     Accessible.role: Accessible.MenuItem
@@ -1968,7 +1994,7 @@ Rectangle {
                         FlyoutRow {
                             visible: !root.statusNote
                             icon: "status-20"; label: qsTr("Set status message")
-                            onClicked: { notePage.start(); menu.page = "note" }
+                            onClicked: flyoutBody.showPage("note")
                         }
                         // Your status message, as Teams shows it here (measured on
                         // winpc): a 233-wide #F5F5F5 box, 76 in, its text 14/20 with
@@ -1979,35 +2005,35 @@ Rectangle {
                             Rectangle {
                                 id: noteBox
                                 x: 76; y: 4; width: 233; height: Math.max(62, noteShown.implicitHeight + 24); radius: 4
-                                color: theme.pick("#F5F5F5", "#2E2E2E", "#000000")
+                                color: root.th.pick("#F5F5F5", "#2E2E2E", "#000000")
                                 Text {
                                     id: noteShown
                                     x: 12; y: 12; width: parent.width - 24 - (noteHover.hovered ? 56 : 0)
                                     wrapMode: Text.Wrap
                                     textFormat: Text.RichText
-                                    text: "<style>.mention, .mention-me { color: " + theme.brandForeground1 + "; }</style>" + (root.statusNoteHtml || theme.esc(root.statusNote))
+                                    text: "<style>.mention, .mention-me { color: " + root.th.brandForeground1 + "; }</style>" + (root.statusNoteHtml || root.th.esc(root.statusNote))
                                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                                    font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                                 }
                                 HoverHandler { id: noteHover }
-                                TapHandler { onTapped: { notePage.start(); menu.page = "note" } }
+                                TapHandler { onTapped: flyoutBody.showPage("note") }
                                 Row {
                                     visible: noteHover.hovered
                                     anchors.right: parent.right; anchors.rightMargin: 4; y: 4
                                     Rectangle {
                                         id: hcFill3
                                         width: 24; height: 24; radius: 4
-                                        color: editHover.hovered ? theme.menuHover : "transparent"
-                                        FluentIcon { anchors.centerIn: parent; name: "edit-20"; size: 16; color: theme.onFill(hcFill3, theme.textSecondary) }
+                                        color: editHover.hovered ? root.th.menuHover : "transparent"
+                                        FluentIcon { anchors.centerIn: parent; name: "edit-20"; size: 16; color: root.th.onFill(hcFill3, root.th.textSecondary) }
                                         HoverHandler { id: editHover; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { onTapped: { notePage.start(); menu.page = "note" } }
+                                        TapHandler { onTapped: flyoutBody.showPage("note") }
                                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Set status message")
                                     }
                                     Rectangle {
                                         id: hcFill4
                                         width: 24; height: 24; radius: 4
-                                        color: delHover.hovered ? theme.menuHover : "transparent"
-                                        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 16; color: theme.onFill(hcFill4, theme.textSecondary) }
+                                        color: delHover.hovered ? root.th.menuHover : "transparent"
+                                        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 16; color: root.th.onFill(hcFill4, root.th.textSecondary) }
                                         HoverHandler { id: delHover; cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: root.setStatusNote("", false, "Never") }
                                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Delete status message")
@@ -2033,14 +2059,14 @@ Rectangle {
                                 id: acctRow
                                 required property var modelData
                                 width: menuCol.width; height: 80.3
-                                color: acctHover.hovered ? theme.pick("#EBEBEB", "#333333", "#1AEBFF") : theme.pick("#F5F5F5", "#292929", "#000000")
+                                color: acctHover.hovered ? root.th.pick("#EBEBEB", "#333333", "#1AEBFF") : root.th.pick("#F5F5F5", "#292929", "#000000")
                                 Avatar { x: 16; y: 0.6; size: 48; name: acctRow.modelData.name || acctRow.modelData.upn; photoId: acctRow.modelData.objectId || "" }
                                 PresenceBadge { x: 52; y: 36.6; total: 12; presence: acctRow.modelData.availability || "Offline" }
                                 Column {
                                     x: 76; y: 8.6
                                     width: parent.width - 92
-                                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: acctRow.modelData.name || acctRow.modelData.upn; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(acctRow, theme.text) }
-                                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: acctRow.modelData.upn; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(acctRow, theme.text) }
+                                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: acctRow.modelData.name || acctRow.modelData.upn; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(acctRow, root.th.text) }
+                                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: acctRow.modelData.upn; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.onFill(acctRow, root.th.text) }
                                 }
                                 HoverHandler { id: acctHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { menu.visible = false; backend.switchAccount(acctRow.modelData.profile) } }
@@ -2055,17 +2081,17 @@ Rectangle {
                         Rectangle {
                             id: addAcct
                             width: parent.width; height: 66.3
-                            color: addHover.hovered ? theme.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : theme.pick("#F0F0F0", "#1F1F1F", "#000000")
+                            color: addHover.hovered ? root.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : root.th.pick("#F0F0F0", "#1F1F1F", "#000000")
                             bottomLeftRadius: 8; bottomRightRadius: 8
-                            Rectangle { width: parent.width; height: 1.3; color: theme.pick("#F5F5F5", "#2E2E2E", "#FFFFFF") }
+                            Rectangle { width: parent.width; height: 1.3; color: root.th.pick("#F5F5F5", "#2E2E2E", "#FFFFFF") }
                             // Teams' 32 px round slot (#E6E6E6) with the glyph.
                             Rectangle {
                                 x: 26; y: 1.3 + (65 - 32) / 2; width: 32; height: 32; radius: 16
-                                color: theme.pick("#E6E6E6", "#3D3D3D", "#000000")
-                                border.color: theme.highContrast ? "#FFFFFF" : "transparent"; border.width: 0.67
-                                FluentIcon { anchors.centerIn: parent; name: "person-add-20"; size: 16; color: theme.onFill(addAcct, theme.textSecondary) }
+                                color: root.th.pick("#E6E6E6", "#3D3D3D", "#000000")
+                                border.color: root.th.highContrast ? "#FFFFFF" : "transparent"; border.width: 0.67
+                                FluentIcon { anchors.centerIn: parent; name: "person-add-20"; size: 16; color: root.th.onFill(addAcct, root.th.textSecondary) }
                             }
-                            Text { x: 76; y: 1.3 + (65 - 20) / 2; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Add another account"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(addAcct, theme.text) }
+                            Text { x: 76; y: 1.3 + (65 - 20) / 2; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Add another account"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(addAcct, root.th.text) }
                             HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { menu.visible = false; backend.addAccount() } }
                             Accessible.role: Accessible.Button
@@ -2083,7 +2109,7 @@ Rectangle {
                         onPicked: i => {
                             const n = root.statuses.length
                             if (i < n) { menu.visible = false; root.setStatus(root.statuses[i].key) }
-                            else if (i === n + 1) { durationPage.start(); menu.page = "duration" }
+                            else if (i === n + 1) flyoutBody.showPage("duration")
                             else if (i === n + 3) { menu.visible = false; root.setStatus("Reset") }
                         }
                     }
@@ -2101,21 +2127,21 @@ Rectangle {
                         property var leadColor
                         property string leadIcon
                         width: parent ? parent.width : 288; height: 30; radius: 4
-                        color: ddTap.pressed ? theme.pressed : ddHover.hovered ? theme.menuHover : theme.inputFilled
+                        color: ddTap.pressed ? root.th.pressed : ddHover.hovered ? root.th.menuHover : root.th.inputFilled
                         activeFocusOnTab: true
                         Rectangle {
                             anchors.bottom: parent.bottom; width: parent.width; height: 1; radius: 0
-                            color: theme.brand; visible: dd.activeFocus
+                            color: root.th.brand; visible: dd.activeFocus
                         }
-                        FluentIcon { visible: !!dd.leadIcon; x: 12; anchors.verticalCenter: parent.verticalCenter; name: dd.leadIcon; size: 16; color: theme.onFill(dd, dd.leadColor || theme.text) }
+                        FluentIcon { visible: !!dd.leadIcon; x: 12; anchors.verticalCenter: parent.verticalCenter; name: dd.leadIcon; size: 16; color: root.th.onFill(dd, dd.leadColor || root.th.text) }
                         Text {
                             x: dd.leadIcon ? 36 : 12; anchors.verticalCenter: parent.verticalCenter
                             width: parent.width - x - 12 - 20 - 4; elide: Text.ElideRight
                             textFormat: Text.PlainText
                             text: dd.options.length ? dd.options[dd.current].label : ""
-                            font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(dd, theme.text)
+                            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.onFill(dd, root.th.text)
                         }
-                        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.onFill(dd, theme.text) }
+                        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: root.th.onFill(dd, root.th.text) }
                         HoverHandler { id: ddHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { id: ddTap; onTapped: { dd.forceActiveFocus(); ddMenu.opened ? ddMenu.close() : ddMenu.open() } }
                         Keys.onPressed: e => { if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Down) { ddMenu.open(); ddMenu.focusRing = true; e.accepted = true } }
@@ -2138,8 +2164,8 @@ Rectangle {
                         property string label
                         signal clicked()
                         width: 100; height: 32; radius: 4
-                        color: !enabled ? theme.bgDisabled : pbh.hovered ? theme.brandHover : theme.brandFill
-                        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: pb.label; color: theme.onFill(pb, pb.enabled ? "white" : theme.disabled); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
+                        color: !enabled ? root.th.bgDisabled : pbh.hovered ? root.th.brandHover : root.th.brandFill
+                        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: pb.label; color: root.th.onFill(pb, pb.enabled ? "white" : root.th.disabled); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold }
                         HoverHandler { id: pbh; cursorShape: pb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
                         TapHandler { enabled: pb.enabled; onTapped: pb.clicked() }
                         Accessible.role: Accessible.Button
@@ -2152,89 +2178,96 @@ Rectangle {
             // grows to 320 x 325 with "Expiration date" (a 170 x 32 filled
             // date picker, "Wed Dec 09 2026") and "Expiration time" (107 x 33,
             // the day's half hours) under the dropdown, Done 52 px lower.
-                    Item {
-                        id: durationPage
-                        visible: menu.page === "duration"
-                width: 320; implicitHeight: (custom ? 325 : 273) - 8
-                        readonly property var durations: [
-                            { key: "HalfHour", label: qsTr("30 minutes") }, { key: "OneHour", label: qsTr("1 hour") },
-                    { key: "TwoHours", label: qsTr("2 hours") }, { key: "Today", label: qsTr("Today") }, { key: "ThisWeek", label: qsTr("This week") },
-                    { key: "Custom", label: qsTr("Custom") }
-                        ]
-                readonly property bool custom: durations[durationPick.current].key === "Custom"
-                property date until: new Date()
-                function nextSlot(d) { const ms = 30 * 60000; return new Date(Math.ceil(d.getTime() / ms) * ms) }
-                readonly property date today: { const d = new Date(); d.setHours(0, 0, 0, 0); return d }
-                readonly property date yearAhead: { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return d }
-                // The chosen day's half hours, those already past greyed.
-                readonly property var slots: {
-                    const day = new Date(until.getFullYear(), until.getMonth(), until.getDate())
-                    const now = Date.now()
-                    const out = []
-                    for (let i = 0; i < 48; i++) {
-                        const t = new Date(day.getTime()); t.setMinutes(i * 30)
-                        out.push({ label: theme.time(t), time: t, disabled: t.getTime() <= now })
-                    }
-                    return out
-                }
-                        function start() {
-                            const i = root.statuses.findIndex(s => s.key.toLowerCase() === (root.presence || "Available").toLowerCase())
-                            statusPick.current = Math.max(0, i)
-                            durationPick.current = 3
-                    until = nextSlot(new Date())
-                            statusPick.forceActiveFocus()
+                    Loader {
+                        id: durationLoader
+                        active: false
+                        sourceComponent: Component {
+                            Item {
+                                id: durationPage
+                                visible: menu.page === "duration"
+                                Component.onCompleted: root.pr = Object.assign({}, root.pr, { durationPage: durationPage })
+                        width: 320; implicitHeight: (custom ? 325 : 273) - 8
+                                readonly property var durations: [
+                                    { key: "HalfHour", label: qsTr("30 minutes") }, { key: "OneHour", label: qsTr("1 hour") },
+                            { key: "TwoHours", label: qsTr("2 hours") }, { key: "Today", label: qsTr("Today") }, { key: "ThisWeek", label: qsTr("This week") },
+                            { key: "Custom", label: qsTr("Custom") }
+                                ]
+                        readonly property bool custom: durations[durationPick.current].key === "Custom"
+                        property date until: new Date()
+                        function nextSlot(d) { const ms = 30 * 60000; return new Date(Math.ceil(d.getTime() / ms) * ms) }
+                        readonly property date today: { const d = new Date(); d.setHours(0, 0, 0, 0); return d }
+                        readonly property date yearAhead: { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return d }
+                        // The chosen day's half hours, those already past greyed.
+                        readonly property var slots: {
+                            const day = new Date(until.getFullYear(), until.getMonth(), until.getDate())
+                            const now = Date.now()
+                            const out = []
+                            for (let i = 0; i < 48; i++) {
+                                const t = new Date(day.getTime()); t.setMinutes(i * 30)
+                                out.push({ label: root.th.time(t), time: t, disabled: t.getTime() <= now })
+                            }
+                            return out
                         }
-                        Rectangle {
-                            id: hcFill5
-                            x: 16; y: 18; width: 57; height: 21; radius: 4
-                            color: durBack.hovered ? theme.menuHover : "transparent"
-                            FluentIcon { x: 1; y: 1; name: "chevron-left-20"; size: 20; color: theme.onFill(hcFill5, theme.textStrong) }
-                            Text { x: 27; y: 1; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Back"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill5, theme.textStrong) }
-                            HoverHandler { id: durBack; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: menu.page = "main" }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Back")
+                                function start() {
+                                    const i = root.statuses.findIndex(s => s.key.toLowerCase() === (root.presence || "Available").toLowerCase())
+                                    statusPick.current = Math.max(0, i)
+                                    durationPick.current = 3
+                            until = nextSlot(new Date())
+                                    statusPick.forceActiveFocus()
+                                }
+                                Rectangle {
+                                    id: hcFill5
+                                    x: 16; y: 18; width: 57; height: 21; radius: 4
+                                    color: durBack.hovered ? root.th.menuHover : "transparent"
+                                    FluentIcon { x: 1; y: 1; name: "chevron-left-20"; size: 20; color: root.th.onFill(hcFill5, root.th.textStrong) }
+                                    Text { x: 27; y: 1; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Back"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill5, root.th.textStrong) }
+                                    HoverHandler { id: durBack; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: menu.page = "main" }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Back")
+                                }
+                                Rectangle { x: 11; y: 43; width: 298; height: 1; color: root.th.divider }   // Fluent MenuDivider (NeutralStroke2)
+                                Text { x: 16; y: 61; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Status"); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text }
+                                FilledDropdown {
+                                    id: statusPick
+                                    x: 16; y: 85
+                                    options: root.statuses.map(s => ({ label: s.label, icon: "presence-" + Presence.kind(s.key) + "-16", color: root.presenceInk[Presence.kind(s.key)] }))
+                                    leadIcon: options.length ? options[current].icon : ""
+                                    leadColor: options.length ? options[current].color : root.th.text
+                                }
+                                Text { x: 16; y: 142; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Reset status after"); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.textStrong }
+                                FilledDropdown { id: durationPick; x: 16; y: 166; options: durationPage.durations }
+                        DatePickerField {
+                            visible: durationPage.custom
+                            x: 16; y: 208; width: 170; height: 32
+                            filled: true; format: "ddd MMM dd yyyy"; keepInWindow: true
+                            date: durationPage.until
+                            minDate: durationPage.today; maxDate: durationPage.yearAhead
+                            onPicked: d => {
+                                const t = new Date(d.getFullYear(), d.getMonth(), d.getDate(), durationPage.until.getHours(), durationPage.until.getMinutes())
+                                durationPage.until = t.getTime() <= Date.now() ? durationPage.nextSlot(new Date()) : t
+                            }
+                            Accessible.name: qsTr("Expiration date")
                         }
-                        Rectangle { x: 11; y: 43; width: 298; height: 1; color: theme.divider }   // Fluent MenuDivider (NeutralStroke2)
-                        Text { x: 16; y: 61; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Status"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
-                        FilledDropdown {
-                            id: statusPick
-                            x: 16; y: 85
-                            options: root.statuses.map(s => ({ label: s.label, icon: "presence-" + Presence.kind(s.key) + "-16", color: root.presenceInk[Presence.kind(s.key)] }))
-                            leadIcon: options.length ? options[current].icon : ""
-                            leadColor: options.length ? options[current].color : theme.text
+                        OutlineDropdown {
+                            visible: durationPage.custom
+                            x: 196; y: 207; width: 107; height: 33
+                            filled: true; labelRight: 30
+                            accessibleName: qsTr("Expiration time")
+                            options: durationPage.slots
+                            current: durationPage.until.getHours() * 2 + Math.floor(durationPage.until.getMinutes() / 30)
+                            onPicked: i => durationPage.until = durationPage.slots[i].time
                         }
-                        Text { x: 16; y: 142; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Reset status after"); font.family: theme.font; font.pixelSize: theme.base; color: theme.textStrong }
-                        FilledDropdown { id: durationPick; x: 16; y: 166; options: durationPage.durations }
-                DatePickerField {
-                    visible: durationPage.custom
-                    x: 16; y: 208; width: 170; height: 32
-                    filled: true; format: "ddd MMM dd yyyy"; keepInWindow: true
-                    date: durationPage.until
-                    minDate: durationPage.today; maxDate: durationPage.yearAhead
-                    onPicked: d => {
-                        const t = new Date(d.getFullYear(), d.getMonth(), d.getDate(), durationPage.until.getHours(), durationPage.until.getMinutes())
-                        durationPage.until = t.getTime() <= Date.now() ? durationPage.nextSlot(new Date()) : t
-                    }
-                    Accessible.name: qsTr("Expiration date")
-                }
-                OutlineDropdown {
-                    visible: durationPage.custom
-                    x: 196; y: 207; width: 107; height: 33
-                    filled: true; labelRight: 30
-                    accessibleName: qsTr("Expiration time")
-                    options: durationPage.slots
-                    current: durationPage.until.getHours() * 2 + Math.floor(durationPage.until.getMinutes() / 30)
-                    onPicked: i => durationPage.until = durationPage.slots[i].time
-                }
-                        PrimaryButton {
-                    x: 208; y: durationPage.custom ? 278 : 226; width: 96
-                            label: qsTr("Done")
-                    onClicked: {
-                        menu.visible = false
-                        const st = root.statuses[statusPick.current].key
-                        if (durationPage.custom) root.setStatusAt(st, durationPage.until.toISOString())
-                        else root.setStatusUntil(st, durationPage.durations[durationPick.current].key)
+                                PrimaryButton {
+                            x: 208; y: durationPage.custom ? 278 : 226; width: 96
+                                    label: qsTr("Done")
+                            onClicked: {
+                                menu.visible = false
+                                const st = root.statuses[statusPick.current].key
+                                if (durationPage.custom) root.setStatusAt(st, durationPage.until.toISOString())
+                                else root.setStatusUntil(st, durationPage.durations[durationPick.current].key)
+                            }
+                        }
                     }
                         }
                     }
@@ -2252,31 +2285,31 @@ Rectangle {
                         property string leadIcon
                         readonly property bool engaged: fd.activeFocus || fdMenu.opened
                         width: 288; height: 32; radius: 4
-                        color: theme.inputFilled; border.color: theme.transparentStroke
+                        color: root.th.inputFilled; border.color: root.th.transparentStroke
                         activeFocusOnTab: true
                         border.width: 0
                         // Borders drawn per side (the bottom one differs).
                         Rectangle { anchors.fill: parent; radius: 4; color: "transparent"; border.width: 1; visible: fd.engaged || fdTap.pressed || fdHover.hovered
-                            border.color: fd.engaged || fdTap.pressed ? theme.strokePressed : theme.strokeHover }
+                            border.color: fd.engaged || fdTap.pressed ? root.th.strokePressed : root.th.strokeHover }
                         Rectangle { x: 2; width: parent.width - 4; height: 1; anchors.bottom: parent.bottom; visible: fd.engaged || fdTap.pressed || fdHover.hovered
-                            color: fd.engaged || fdTap.pressed ? theme.strokeAccessiblePressed : theme.strokeAccessibleHover }
+                            color: fd.engaged || fdTap.pressed ? root.th.strokeAccessiblePressed : root.th.strokeAccessibleHover }
                         // Fluent's ::after: a 4 px bar with rounded bottom corners, of
                         // which only the bottom 2 px show, scaled from the centre.
                         Item {
                             y: parent.height - 2; width: parent.width; height: 2; clip: true
                             transform: Scale { origin.x: fd.width / 2; xScale: fd.engaged ? 1 : 0
                                 Behavior on xScale { NumberAnimation { duration: fd.engaged ? 200 : 50; easing.type: fd.engaged ? Easing.OutCubic : Easing.InCubic } } }
-                            Rectangle { y: -2; width: parent.width; height: 4; radius: 4; color: theme.brand }
+                            Rectangle { y: -2; width: parent.width; height: 4; radius: 4; color: root.th.brand }
                         }
-                        FluentIcon { visible: !!fd.leadIcon; x: 13; anchors.verticalCenter: parent.verticalCenter; name: fd.leadIcon; size: 16; color: fd.leadColor || theme.text }
+                        FluentIcon { visible: !!fd.leadIcon; x: 13; anchors.verticalCenter: parent.verticalCenter; name: fd.leadIcon; size: 16; color: fd.leadColor || root.th.text }
                         Text {
                             x: fd.leadIcon ? 41 : 13; anchors.verticalCenter: parent.verticalCenter
                             width: parent.width - x - 11 - 20 - 4; elide: Text.ElideRight
                             textFormat: Text.PlainText
                             text: fd.options.length ? fd.options[fd.current].label : ""
-                            font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+                            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
                         }
-                        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 11; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textSecondary }
+                        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 11; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: root.th.textSecondary }
                         HoverHandler { id: fdHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { id: fdTap; onTapped: { fd.forceActiveFocus(); fdMenu.opened ? fdMenu.close() : fdMenu.open() } }
                         Keys.onPressed: e => { if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Down || (e.key === Qt.Key_Down && e.modifiers & Qt.AltModifier)) { fdMenu.open(); fdMenu.focusRing = true; e.accepted = true } }
@@ -2295,240 +2328,247 @@ Rectangle {
                     // editor (280 characters, counter inside); "Show when people message
                     // me" with its info tooltip; "Clear status message after" (default
                     // Never); Done / Saving....
-                    Item {
-                        id: notePage
-                        visible: menu.page === "note"
-                        width: 320; implicitHeight: 522 - 8
-                        property bool saving: false
-                        readonly property var clearAfter: [
-                            { key: "Never", label: qsTr("Never") }, { key: "Today", label: qsTr("Today") }, { key: "OneHour", label: qsTr("1 hour") },
-                            { key: "FourHours", label: qsTr("4 hours") }, { key: "ThisWeek", label: qsTr("This week") }
-                        ]
-                        // Teams focuses the editor when the page opens.
-                        function start() { saving = false; notePicker.asked = ({}); noteText.text = ""; noteText.insert(0, theme.esc(root.statusNote)); pinBox.checked = root.statusNotePinned; clearPick.current = 0; noteText.mentionAt = -1; notePicker.close(); noteText.forceActiveFocus() }
-                        // A picked person goes in as Teams' editor puts them: one token
-                        // per word of their name (sent as one mention), and no space
-                        // after it, only a word joiner (TASK-0449: ComposeBox's
-                        // afterPick, not counted or sent).
-                        function pickMention(p) {
-                            const at = noteText.mentionAt, end = noteText.cursorPosition
-                            if (at < 0) return
-                            noteText.mentionAt = -1; notePicker.close()
-                            const words = String(p.name || "").split(/\s+/).filter(w => w)
-                            const style = 'style="color:' + theme.brandForeground1 + '; text-decoration:none"'
-                            const html = words.map(w => '<a href="' + theme.esc('mention:' + p.mri) + '" ' + style + '>' + theme.esc(w) + '</a>').join("&nbsp;") + "&#x2060;"
-                            noteText.remove(at, end)
-                            noteText.insert(at, html)
-                            noteText.cursorPosition = at + words.join(" ").length + 1
-                            noteText.forceActiveFocus()
-                        }
-                        // Teams' mention suggestions (as the compose picker: 300 wide,
-                        // "Suggestions", 47.3 px person rows), left of the editor.
-                        Popup {
-                            id: notePicker
-                            property int current: 0
-                            /// The queries asked since the page opened (an answer to
-                            /// an earlier visit's query isn't shown).
-                            property var asked: ({})
-                            // The newest answer (Teams' top-N people for "@" alone,
-                            // else its statusNote search; TASK-0439), every person
-                            // it gives, in its order.
-                            readonly property var people: {
-                                let v = null
-                                try { v = JSON.parse(backend.notePeopleJson || "null") } catch (e) {}
-                                if (!v || !asked[v.query]) return []
-                                return (v.people || []).map(p => ({ mri: p.mri, name: p.name || "", mail: p.mail || "" }))
-                            }
-                            readonly property real full: 43.2 + Math.max(1, people.length) * 47.3 + 8
-                            // The caret line in the page.
-                            readonly property real caretTop: 71 + 8 + noteText.cursorRectangle.y
-                            // Teams: 128 left of the editor, its bottom on the caret
-                            // line. A list too tall for that goes below the caret
-                            // line, its right edge at the caret, as tall as the
-                            // window allows (winpc, 2026-12-01: 14 people for "@").
-                            readonly property bool below: caretTop + 6 - full < -40
-                            readonly property real room: {
-                                const w = notePage.Window.window
-                                return w ? w.height - notePage.mapToItem(null, 0, caretTop + noteText.cursorRectangle.height - 1).y - 3 : full
-                            }
-                            x: below ? 16 + 8 + noteText.cursorRectangle.x - width : 16 - 128
-                            y: below ? caretTop + noteText.cursorRectangle.height - 1 : caretTop + 6 - height
-                            width: 300; padding: 0
-                            height: below ? Math.max(43.2 + 47.3 + 8, Math.min(full, room)) : full
-                            closePolicy: Popup.CloseOnPressOutside
-                            focus: false
-                            // Shown while people match: Teams' list closes on an
-                            // empty answer (and the next key asks again).
-                            // (Only while the note page is up, for the query being
-                            // typed.)
-                            onPeopleChanged: {
-                                current = 0
-                                if (noteText.mentionAt >= 0 && people.length && menu.visible && notePage.visible) { if (!opened) open() }
-                                else if (opened) close()
-                            }
-                            // Dismissed with people in it (Escape, a press outside):
-                            // that query is done; a search answer still on its way
-                            // doesn't bring it back. The next key looks again.
-                            onClosed: if (people.length) noteText.mentionAt = -1
-                            background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
-                            Text { x: 20; y: 10.7; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Suggestions"); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
-                            // (Scrolls when the window can't hold every row.)
-                            ListView {
-                                id: noteRows
-                                y: 43.2; width: parent.width; height: notePicker.height - 43.2 - 8
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                model: notePicker.people
-                                currentIndex: notePicker.current
-                                onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
-                                ScrollBar.vertical: ScrollBar { policy: noteRows.contentHeight > noteRows.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
-                                delegate: Rectangle {
-                                    id: np
-                                    required property var modelData
-                                    required property int index
-                                    width: 298.7; height: 47.3; radius: 2.5
-                                    color: index === notePicker.current ? theme.pick("#E6E6E6", "#3D3D3D", "#1AEBFF") : npHover.hovered ? theme.menuHover : "transparent"
-                                    Avatar { x: 19.6; y: 7.6; size: 32; name: np.modelData.name; photoId: np.modelData.mri }
-                                    Text { x: 59.7; y: 5.7; height: 20; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: np.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(np, theme.text) }
-                                    Text { x: 59.7; y: 25.7; height: 16; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: np.modelData.mail; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(np, theme.text) }
-                                    HoverHandler { id: npHover; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: notePage.pickMention(np.modelData) }
-                                    Accessible.role: Accessible.ListItem; Accessible.name: np.modelData.name
+                    Loader {
+                        id: noteLoader
+                        active: false
+                        sourceComponent: Component {
+                            Item {
+                                id: notePage
+                                visible: menu.page === "note"
+                                Component.onCompleted: root.pr = Object.assign({}, root.pr, { notePage: notePage, noteText: noteText, notePicker: notePicker, pinBox: pinBox })
+                                width: 320; implicitHeight: 522 - 8
+                                property bool saving: false
+                                readonly property var clearAfter: [
+                                    { key: "Never", label: qsTr("Never") }, { key: "Today", label: qsTr("Today") }, { key: "OneHour", label: qsTr("1 hour") },
+                                    { key: "FourHours", label: qsTr("4 hours") }, { key: "ThisWeek", label: qsTr("This week") }
+                                ]
+                                // Teams focuses the editor when the page opens.
+                                function start() { saving = false; notePicker.asked = ({}); noteText.text = ""; noteText.insert(0, root.th.esc(root.statusNote)); pinBox.checked = root.statusNotePinned; clearPick.current = 0; noteText.mentionAt = -1; notePicker.close(); noteText.forceActiveFocus() }
+                                // A picked person goes in as Teams' editor puts them: one token
+                                // per word of their name (sent as one mention), and no space
+                                // after it, only a word joiner (TASK-0449: ComposeBox's
+                                // afterPick, not counted or sent).
+                                function pickMention(p) {
+                                    const at = noteText.mentionAt, end = noteText.cursorPosition
+                                    if (at < 0) return
+                                    noteText.mentionAt = -1; notePicker.close()
+                                    const words = String(p.name || "").split(/\s+/).filter(w => w)
+                                    const style = 'style="color:' + root.th.brandForeground1 + '; text-decoration:none"'
+                                    const html = words.map(w => '<a href="' + root.th.esc('mention:' + p.mri) + '" ' + style + '>' + root.th.esc(w) + '</a>').join("&nbsp;") + "&#x2060;"
+                                    noteText.remove(at, end)
+                                    noteText.insert(at, html)
+                                    noteText.cursorPosition = at + words.join(" ").length + 1
+                                    noteText.forceActiveFocus()
                                 }
-                            }
-                        }
-                        Rectangle {
-                            id: hcFill6
-                            x: 16; y: 16; width: 21; height: 21; radius: 4
-                            color: backHover.hovered ? theme.menuHover : "transparent"
-                            FluentIcon { x: 1; y: 1; name: "chevron-left-20"; size: 20; color: theme.onFill(hcFill6, theme.textStrong) }
-                            HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: menu.page = "main" }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Back")
-                        }
-                        Text { x: 53; y: 17; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Set status message"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
-                        Text { x: 53; y: 37; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.userMail; font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary }
-                        Rectangle {
-                            x: 16; y: 71; width: 288; height: 240; radius: 3
-                            color: theme.editorFilled; border.color: theme.transparentStroke
-                            clip: true
-                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: theme.brand; visible: noteText.activeFocus }
-                            TextEdit {
-                                id: noteText
-                                x: 8; y: 8; width: parent.width - 16; height: parent.height - 16 - 20
-                                wrapMode: TextEdit.Wrap
-                                // Rich text: @mentions are tokens, as in Teams' editor.
-                                textFormat: TextEdit.RichText
-                                font.family: theme.font; font.pixelSize: theme.base; color: theme.text
-                                // "@" and what follows it, before the cursor, by Teams'
-                                // rule for the compose box's query (the status note
-                                // is Teams' compose editor with the same mentions
-                                // extension: an "@" at a word start within the last
-                                // 4 words, followed while the list is open). It has
-                                // no add-people mode, so no length limit
-                                // (isAddPeopleModeAtMentionsEnabled false; TASK-0437).
-                                property int mentionAt: -1
-                                property string mentionQuery: ""
-                                // Teams' count leaves the word joiners after picks
-                                // out ("s OST Test 2" is 12, winpc 2026-12-02).
-                                readonly property int count: length - (getText(0, length).match(/\u2060/g) || []).length
-                                onTextChanged: {
-                                    if (count > 280) { const p = cursorPosition; remove(length - (count - 280), length); cursorPosition = Math.min(p, length) }
-                                    const found = MentionQuery.find(getText(0, cursorPosition), notePicker.opened ? mentionAt : -1)
-                                    if (found) {
-                                        mentionAt = found.at; mentionQuery = found.query
-                                        // Every key asks, from the "@" alone (Teams'
-                                        // status-note provider: "@" its top-N people,
-                                        // else its search with the query as typed,
-                                        // the first no-break space a space; TASK-0439).
-                                        const q = ("@" + found.query).replace(" ", " ")
-                                        const a = Object.assign({}, notePicker.asked); a[q] = true; notePicker.asked = a
-                                        backend.noteMentionPeople(q)
-                                        if (notePicker.people.length && !notePicker.opened) notePicker.open()
-                                    } else { mentionAt = -1; if (notePicker.opened) notePicker.close() }
-                                }
-                                // Backspace right after a picked person takes their
-                                // last whole word, as the compose box does (Teams'
-                                // editor: TASK-0446, TASK-0449).
-                                function mentionHrefAt(i) {
-                                    if (i < 0 || i >= length) return ""
-                                    const m = getFormattedText(i, i + 1).match(/<a href="(mention[^"]*)"/)
-                                    return m ? m[1] : ""
-                                }
-                                Keys.onPressed: e => {
-                                    if (e.key === Qt.Key_Backspace && !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && selectionStart === selectionEnd) {
-                                        let k = cursorPosition
-                                        while (k > 0 && getText(k - 1, k) === "\u2060") k--
-                                        const cut = MentionQuery.mentionBackspace(i => getText(i, i + 1), mentionHrefAt, k, cursorPosition, length, false)
-                                        if (cut) { remove(cut.from, cut.to); e.accepted = true; return }
+                                // Teams' mention suggestions (as the compose picker: 300 wide,
+                                // "Suggestions", 47.3 px person rows), left of the editor.
+                                Popup {
+                                    id: notePicker
+                                    property int current: 0
+                                    /// The queries asked since the page opened (an answer to
+                                    /// an earlier visit's query isn't shown).
+                                    property var asked: ({})
+                                    // The newest answer (Teams' top-N people for "@" alone,
+                                    // else its statusNote search; TASK-0439), every person
+                                    // it gives, in its order.
+                                    readonly property var people: {
+                                        let v = null
+                                        try { v = JSON.parse(backend.notePeopleJson || "null") } catch (e) {}
+                                        if (!v || !asked[v.query]) return []
+                                        return (v.people || []).map(p => ({ mri: p.mri, name: p.name || "", mail: p.mail || "" }))
                                     }
-                                    if (!notePicker.opened) return
-                                    if (e.key === Qt.Key_Down) { notePicker.current = Math.min(notePicker.current + 1, notePicker.people.length - 1); e.accepted = true }
-                                    else if (e.key === Qt.Key_Up) { notePicker.current = Math.max(notePicker.current - 1, 0); e.accepted = true }
-                                    else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Tab) && notePicker.people.length) { notePage.pickMention(notePicker.people[notePicker.current]); e.accepted = true }
-                                    else if (e.key === Qt.Key_Escape) { notePicker.close(); e.accepted = true }
+                                    readonly property real full: 43.2 + Math.max(1, people.length) * 47.3 + 8
+                                    // The caret line in the page.
+                                    readonly property real caretTop: 71 + 8 + noteText.cursorRectangle.y
+                                    // Teams: 128 left of the editor, its bottom on the caret
+                                    // line. A list too tall for that goes below the caret
+                                    // line, its right edge at the caret, as tall as the
+                                    // window allows (winpc, 2026-12-01: 14 people for "@").
+                                    readonly property bool below: caretTop + 6 - full < -40
+                                    readonly property real room: {
+                                        const w = notePage.Window.window
+                                        return w ? w.height - notePage.mapToItem(null, 0, caretTop + noteText.cursorRectangle.height - 1).y - 3 : full
+                                    }
+                                    x: below ? 16 + 8 + noteText.cursorRectangle.x - width : 16 - 128
+                                    y: below ? caretTop + noteText.cursorRectangle.height - 1 : caretTop + 6 - height
+                                    width: 300; padding: 0
+                                    height: below ? Math.max(43.2 + 47.3 + 8, Math.min(full, room)) : full
+                                    closePolicy: Popup.CloseOnPressOutside
+                                    focus: false
+                                    // Shown while people match: Teams' list closes on an
+                                    // empty answer (and the next key asks again).
+                                    // (Only while the note page is up, for the query being
+                                    // typed.)
+                                    onPeopleChanged: {
+                                        current = 0
+                                        if (noteText.mentionAt >= 0 && people.length && menu.visible && notePage.visible) { if (!opened) open() }
+                                        else if (opened) close()
+                                    }
+                                    // Dismissed with people in it (Escape, a press outside):
+                                    // that query is done; a search answer still on its way
+                                    // doesn't bring it back. The next key looks again.
+                                    onClosed: if (people.length) noteText.mentionAt = -1
+                                    background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
+                                    Text { x: 20; y: 10.7; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Suggestions"); font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong }
+                                    // (Scrolls when the window can't hold every row.)
+                                    ListView {
+                                        id: noteRows
+                                        y: 43.2; width: parent.width; height: notePicker.height - 43.2 - 8
+                                        clip: true
+                                        boundsBehavior: Flickable.StopAtBounds
+                                        model: notePicker.people
+                                        currentIndex: notePicker.current
+                                        onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+                                        ScrollBar.vertical: ScrollBar { policy: noteRows.contentHeight > noteRows.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+                                        delegate: Rectangle {
+                                            id: np
+                                            required property var modelData
+                                            required property int index
+                                            width: 298.7; height: 47.3; radius: 2.5
+                                            color: index === notePicker.current ? root.th.pick("#E6E6E6", "#3D3D3D", "#1AEBFF") : npHover.hovered ? root.th.menuHover : "transparent"
+                                            Avatar { x: 19.6; y: 7.6; size: 32; name: np.modelData.name; photoId: np.modelData.mri }
+                                            Text { x: 59.7; y: 5.7; height: 20; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: np.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(np, root.th.text) }
+                                            Text { x: 59.7; y: 25.7; height: 16; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: np.modelData.mail; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(np, root.th.text) }
+                                            HoverHandler { id: npHover; cursorShape: Qt.PointingHandCursor }
+                                            TapHandler { onTapped: notePage.pickMention(np.modelData) }
+                                            Accessible.role: Accessible.ListItem; Accessible.name: np.modelData.name
+                                        }
+                                    }
                                 }
-                                Text { visible: noteText.length === 0; text: qsTr("Type @ to mention someone in your status"); font: parent.font; color: theme.textSecondary }
-                                Accessible.name: qsTr("Type @ to mention someone in your status")
+                                Rectangle {
+                                    id: hcFill6
+                                    x: 16; y: 16; width: 21; height: 21; radius: 4
+                                    color: backHover.hovered ? root.th.menuHover : "transparent"
+                                    FluentIcon { x: 1; y: 1; name: "chevron-left-20"; size: 20; color: root.th.onFill(hcFill6, root.th.textStrong) }
+                                    HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: menu.page = "main" }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Back")
+                                }
+                                Text { x: 53; y: 17; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Set status message"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.text }
+                                Text { x: 53; y: 37; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.userMail; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textSecondary }
+                                Rectangle {
+                                    x: 16; y: 71; width: 288; height: 240; radius: 3
+                                    color: root.th.editorFilled; border.color: root.th.transparentStroke
+                                    clip: true
+                                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: root.th.brand; visible: noteText.activeFocus }
+                                    TextEdit {
+                                        id: noteText
+                                        x: 8; y: 8; width: parent.width - 16; height: parent.height - 16 - 20
+                                        wrapMode: TextEdit.Wrap
+                                        // Rich text: @mentions are tokens, as in Teams' editor.
+                                        textFormat: TextEdit.RichText
+                                        font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
+                                        // "@" and what follows it, before the cursor, by Teams'
+                                        // rule for the compose box's query (the status note
+                                        // is Teams' compose editor with the same mentions
+                                        // extension: an "@" at a word start within the last
+                                        // 4 words, followed while the list is open). It has
+                                        // no add-people mode, so no length limit
+                                        // (isAddPeopleModeAtMentionsEnabled false; TASK-0437).
+                                        property int mentionAt: -1
+                                        property string mentionQuery: ""
+                                        // Teams' count leaves the word joiners after picks
+                                        // out ("s OST Test 2" is 12, winpc 2026-12-02).
+                                        readonly property int count: length - (getText(0, length).match(/\u2060/g) || []).length
+                                        onTextChanged: {
+                                            if (count > 280) { const p = cursorPosition; remove(length - (count - 280), length); cursorPosition = Math.min(p, length) }
+                                            const found = MentionQuery.find(getText(0, cursorPosition), notePicker.opened ? mentionAt : -1)
+                                            if (found) {
+                                                mentionAt = found.at; mentionQuery = found.query
+                                                // Every key asks, from the "@" alone (Teams'
+                                                // status-note provider: "@" its top-N people,
+                                                // else its search with the query as typed,
+                                                // the first no-break space a space; TASK-0439).
+                                                const q = ("@" + found.query).replace(" ", " ")
+                                                const a = Object.assign({}, notePicker.asked); a[q] = true; notePicker.asked = a
+                                                backend.noteMentionPeople(q)
+                                                if (notePicker.people.length && !notePicker.opened) notePicker.open()
+                                            } else { mentionAt = -1; if (notePicker.opened) notePicker.close() }
+                                        }
+                                        // Backspace right after a picked person takes their
+                                        // last whole word, as the compose box does (Teams'
+                                        // editor: TASK-0446, TASK-0449).
+                                        function mentionHrefAt(i) {
+                                            if (i < 0 || i >= length) return ""
+                                            const m = getFormattedText(i, i + 1).match(/<a href="(mention[^"]*)"/)
+                                            return m ? m[1] : ""
+                                        }
+                                        Keys.onPressed: e => {
+                                            if (e.key === Qt.Key_Backspace && !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && selectionStart === selectionEnd) {
+                                                let k = cursorPosition
+                                                while (k > 0 && getText(k - 1, k) === "\u2060") k--
+                                                const cut = MentionQuery.mentionBackspace(i => getText(i, i + 1), mentionHrefAt, k, cursorPosition, length, false)
+                                                if (cut) { remove(cut.from, cut.to); e.accepted = true; return }
+                                            }
+                                            if (!notePicker.opened) return
+                                            if (e.key === Qt.Key_Down) { notePicker.current = Math.min(notePicker.current + 1, notePicker.people.length - 1); e.accepted = true }
+                                            else if (e.key === Qt.Key_Up) { notePicker.current = Math.max(notePicker.current - 1, 0); e.accepted = true }
+                                            else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Tab) && notePicker.people.length) { notePage.pickMention(notePicker.people[notePicker.current]); e.accepted = true }
+                                            else if (e.key === Qt.Key_Escape) { notePicker.close(); e.accepted = true }
+                                        }
+                                        Text { visible: noteText.length === 0; text: qsTr("Type @ to mention someone in your status"); font: parent.font; color: root.th.textSecondary }
+                                        Accessible.name: qsTr("Type @ to mention someone in your status")
+                                    }
+                                    Text {
+                                        anchors.right: parent.right; anchors.rightMargin: 8; y: 211; height: 20
+                                        verticalAlignment: Text.AlignVCenter
+                                        textFormat: Text.PlainText
+                                        text: noteText.count + " / 280"
+                                        font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.textSecondary
+                                    }
+                                }
+                                Item {
+                                    x: 16; y: 341; width: 238; height: 39
+                                    // Teams free has no "Show when people message me".
+                                    visible: !backend.personalAccount
+                                    Rectangle {
+                                        id: pinBox
+                                        property bool checked: false
+                                        x: 2; y: 10; width: 16; height: 16; radius: 2
+                                        color: checked ? root.th.checkedFill : "transparent"; border.color: checked ? root.th.checkedFill : root.th.textSecondary; border.width: 1
+                                        FluentIcon { anchors.centerIn: parent; visible: pinBox.checked; name: "checkmark-12-filled"; size: 12; color: root.th.onFill(pinBox, "white") }
+                                        Accessible.role: Accessible.CheckBox
+                                        Accessible.checked: checked
+                                        Accessible.name: qsTr("Show when people message me")
+                                    }
+                                    Text { x: 30; y: 8; text: qsTr("Show when people message me"); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text }
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: pinBox.checked = !pinBox.checked }
+                                }
+                                Rectangle {
+                                    x: 254; y: 349; width: 24; height: 24; radius: 4
+                                    visible: !backend.personalAccount
+                                    color: "transparent"
+                                    FluentIcon { x: 2; y: 2; name: "info-20"; size: 20; color: root.th.textStrong }
+                                    HoverHandler { id: infoHover }
+                                    ToolTip {
+                                        visible: infoHover.hovered; width: 240
+                                        background: FluentSurface { depth: 16; radius: 4 }
+                                        contentItem: Text { text: qsTr("Your status message will show above the compose message box when someone sends you a message or @mentions you."); wrapMode: Text.Wrap; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
+                                    }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Your status message will show above the compose message box when someone sends you a message or @mentions you.")
+                                }
+                                Text { x: 16; y: 390; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Clear status message after"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.textStrong }
+                                Dropdown { id: clearPick; x: 16; y: 424; width: 288; options: notePage.clearAfter }
+                                // Teams' "Schedule out of office" link (16, 478) opens
+                                // Settings ▸ General ▸ Out of office.
+                                Text {
+                                    x: 18; y: 480; height: 20; verticalAlignment: Text.AlignVCenter
+                                    text: qsTr("Schedule out of office"); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.brand
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: { menu.visible = false; root.openOutOfOffice() } }
+                                    Accessible.role: Accessible.Link
+                                    Accessible.name: qsTr("Schedule out of office")
+                                }
+                                PrimaryButton {
+                                    x: 191; y: 474
+                                    label: notePage.saving ? qsTr("Saving...") : qsTr("Done")
+                                    enabled: !notePage.saving && (noteText.getText(0, noteText.length).trim().length > 0 || root.statusNote.length > 0)
+                                    onClicked: { notePage.saving = true; root.setStatusNote(noteText.getText(0, noteText.length).trim().length ? noteText.text : "", pinBox.checked && !backend.personalAccount, notePage.clearAfter[clearPick.current].key) }
+                                }
                             }
-                            Text {
-                                anchors.right: parent.right; anchors.rightMargin: 8; y: 211; height: 20
-                                verticalAlignment: Text.AlignVCenter
-                                textFormat: Text.PlainText
-                                text: noteText.count + " / 280"
-                                font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary
-                            }
-                        }
-                        Item {
-                            x: 16; y: 341; width: 238; height: 39
-                            // Teams free has no "Show when people message me".
-                            visible: !backend.personalAccount
-                            Rectangle {
-                                id: pinBox
-                                property bool checked: false
-                                x: 2; y: 10; width: 16; height: 16; radius: 2
-                                color: checked ? theme.checkedFill : "transparent"; border.color: checked ? theme.checkedFill : theme.textSecondary; border.width: 1
-                                FluentIcon { anchors.centerIn: parent; visible: pinBox.checked; name: "checkmark-12-filled"; size: 12; color: theme.onFill(pinBox, "white") }
-                                Accessible.role: Accessible.CheckBox
-                                Accessible.checked: checked
-                                Accessible.name: qsTr("Show when people message me")
-                            }
-                            Text { x: 30; y: 8; text: qsTr("Show when people message me"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: pinBox.checked = !pinBox.checked }
-                        }
-                        Rectangle {
-                            x: 254; y: 349; width: 24; height: 24; radius: 4
-                            visible: !backend.personalAccount
-                            color: "transparent"
-                            FluentIcon { x: 2; y: 2; name: "info-20"; size: 20; color: theme.textStrong }
-                            HoverHandler { id: infoHover }
-                            ToolTip {
-                                visible: infoHover.hovered; width: 240
-                                background: FluentSurface { depth: 16; radius: 4 }
-                                contentItem: Text { text: qsTr("Your status message will show above the compose message box when someone sends you a message or @mentions you."); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
-                            }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Your status message will show above the compose message box when someone sends you a message or @mentions you.")
-                        }
-                        Text { x: 16; y: 390; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Clear status message after"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.textStrong }
-                        Dropdown { id: clearPick; x: 16; y: 424; width: 288; options: notePage.clearAfter }
-                        // Teams' "Schedule out of office" link (16, 478) opens
-                        // Settings ▸ General ▸ Out of office.
-                        Text {
-                            x: 18; y: 480; height: 20; verticalAlignment: Text.AlignVCenter
-                            text: qsTr("Schedule out of office"); font.family: theme.font; font.pixelSize: theme.base; color: theme.brand
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { menu.visible = false; root.openOutOfOffice() } }
-                            Accessible.role: Accessible.Link
-                            Accessible.name: qsTr("Schedule out of office")
-                        }
-                        PrimaryButton {
-                            x: 191; y: 474
-                            label: notePage.saving ? qsTr("Saving...") : qsTr("Done")
-                            enabled: !notePage.saving && (noteText.getText(0, noteText.length).trim().length > 0 || root.statusNote.length > 0)
-                            onClicked: { notePage.saving = true; root.setStatusNote(noteText.getText(0, noteText.length).trim().length ? noteText.text : "", pinBox.checked && !backend.personalAccount, notePage.clearAfter[clearPick.current].key) }
                         }
                     }
                 }

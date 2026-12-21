@@ -1,24 +1,39 @@
 #!/bin/sh
-# Build OST's AppImage from a release build (cargo build --release -p
-# ost-desktop; cargo build --release --bin teams-cli --features audio).
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+# Build OST's AppImage: ost-desktop built here against the Qt and FFmpeg
+# it bundles, and teams-cli from the release build (cargo build --release
+# --bin teams-cli --features audio, which uses neither).
 #
 #   sh desktop/packaging/build-appimage.sh <version> [work dir]
 #
 # The AppImage runs on systems with the build machine's glibc or newer, so
 # build it on the oldest system it should support (OST's releases: Ubuntu
-# 26.04). It bundles Qt (QML modules, platform and Wayland plugins,
-# multimedia, QtWebEngine), FFmpeg (built here from a pinned upstream
-# release with only what OST uses: build-ffmpeg.sh) and
-# webrtc-audio-processing; the system
-# provides glibc, the C++ runtime, the GPU stack, PipeWire/ALSA/PulseAudio
-# clients, D-Bus, systemd, the Wayland client libraries and OpenSSL.
+# 26.04). It bundles:
+#   - Qt (QML modules, platform and Wayland plugins, multimedia, QtWebEngine
+#     and QtPdf): The Qt Company's official binaries of a pinned release,
+#     with every security fix to its date (fetch-qt.sh, TASK-0654), not
+#     Ubuntu's Qt, whose QtWebEngine Ubuntu doesn't update;
+#   - LayerShellQt, built here against that Qt (Teams-style banners on
+#     Wayland);
+#   - FFmpeg, built here from a pinned upstream release with only what OST
+#     uses (build-ffmpeg.sh, TASK-0655), with the sonames Qt Multimedia's
+#     FFmpeg plugin is built for;
+#   - webrtc-audio-processing and the other libraries those need, from
+#     Ubuntu 26.04;
+# the system provides glibc, the C++ runtime, the GPU stack,
+# PipeWire/ALSA/PulseAudio clients, D-Bus, systemd, the Wayland client
+# libraries and OpenSSL.
 #
-# Needs qmake6 (QMAKE=…), curl, git, cmake, a C++ compiler, pkg-config,
-# patchelf, nlohmann-json, CImg, libpng and libjpeg headers, LayerShellQt
-# (liblayershellqtinterface6) and FFmpeg's build dependencies (nasm and the
-# x264, dav1d, libva, libdrm, OpenSSL, zlib and nv-codec-headers development
-# files) installed (build-deb.sh --deps-only plus the release workflow's
-# list).
+# Needs Rust (cargo), curl, git, 7z (7zip), cmake, the Wayland development
+# files and protocols, a C++ compiler, pkg-config,
+# patchelf, nlohmann-json, CImg, libpng and libjpeg headers, and FFmpeg's
+# build dependencies (nasm and the x264, dav1d, libva, libdrm, OpenSSL,
+# zlib and nv-codec-headers development files) installed (build-deb.sh
+# --deps-only plus the release workflow's list). QT_PREFIX and
+# FFMPEG_PREFIX name a Qt (fetch-qt.sh) and an FFmpeg (build-ffmpeg.sh)
+# already installed; APPIMAGE_TARGET_DIR is ost-desktop's cargo target
+# folder (default <work dir>/target).
 #
 # The build tools, all pinned (bump them together, after checking the new
 # versions' release notes):
@@ -37,15 +52,20 @@ V=$1
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
 # SOURCE_DATE_EPOCH for mksquashfs (every file and the image's own time),
 # a fixed locale and umask (docs/security/reproducible-builds.md).
-. "$SRC/desktop/packaging/reproducible.sh"
-reproducible_env "$SRC"
 W=${2:-$SRC/target/appimage}
+mkdir -p "$W"
+W=$(cd "$W" && pwd)
 T=$W/tools
-QMAKE=${QMAKE:-$(command -v qmake6 || echo /usr/lib/qt6/bin/qmake6)}
-export QMAKE
-LIB=$("$QMAKE" -query QT_INSTALL_LIBS)
-QTP=$("$QMAKE" -query QT_INSTALL_PLUGINS)
+TARGET=${APPIMAGE_TARGET_DIR:-$W/target}
+. "$SRC/desktop/packaging/reproducible.sh"
+reproducible_env "$SRC" "$TARGET"
 OUT="$W/OST-$V-x86_64.AppImage"
+LAYER_SHELL_QT_URL=https://download.kde.org/stable/plasma/6.8.4/layer-shell-qt-6.8.4.tar.xz
+LAYER_SHELL_QT_SHA256=56a82dfa65ac139561bc27c68768746ba4ad521eb85112b3c41308bf301c9130
+# KDE's CMake modules LayerShellQt builds with (it needs a newer one than
+# Ubuntu 26.04's 6.24); a build tool, not bundled.
+ECM_URL=https://download.kde.org/stable/frameworks/6.32/extra-cmake-modules-6.32.0.tar.xz
+ECM_SHA256=305f4e2b82eb073be6ac3e50ace85578b3c0c409be262ccc51d445449e3d9312
 
 LINUXDEPLOY_URL=https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage
 LINUXDEPLOY_SHA256=c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d
@@ -100,13 +120,22 @@ if [ "$(cat "$T/linuxdeploy-plugin-qt.commit" 2>/dev/null)" != "$PLUGIN_QT_COMMI
 fi
 export PATH="$T:$PATH"
 
-# FFmpeg: the pinned upstream release, minimal (build-ffmpeg.sh). Its
-# libraries have the distribution's sonames, so ost-desktop and Qt
-# Multimedia's FFmpeg plugin (both built against the distribution's FFmpeg)
-# load them; linuxdeploy finds them first (it resolves libraries with ldd,
-# which follows LD_LIBRARY_PATH) and so never deploys the distribution's
-# FFmpeg or the libraries only it needs (libass, librist, libsrt, libbluray,
-# GnuTLS, ...). FFMPEG_PREFIX names an FFmpeg build-ffmpeg.sh already made.
+# Qt: The Qt Company's binaries of the pinned release (fetch-qt.sh).
+QT=${QT_PREFIX:-$W/qt}
+if [ -z "${QT_PREFIX:-}" ]; then
+  sh "$SRC/desktop/packaging/fetch-qt.sh" "$QT" "$T/qt-download"
+fi
+QMAKE=$QT/bin/qmake
+export QMAKE
+LIB=$("$QMAKE" -query QT_INSTALL_LIBS)
+QTP=$("$QMAKE" -query QT_INSTALL_PLUGINS)
+# Qt Multimedia's archive carries Qt's own FFmpeg build: the AppImage
+# deploys build-ffmpeg.sh's (below) instead.
+rm -f "$LIB"/libav*.so* "$LIB"/libsw*.so*
+
+# FFmpeg: the pinned upstream release, minimal (build-ffmpeg.sh), with the
+# sonames Qt Multimedia's FFmpeg plugin is built for. linuxdeploy finds it
+# first (it resolves libraries with ldd, which follows LD_LIBRARY_PATH).
 FF=${FFMPEG_PREFIX:-$W/ffmpeg}
 if [ -z "${FFMPEG_PREFIX:-}" ]; then
   sh "$SRC/desktop/packaging/build-ffmpeg.sh" "$FF" "$T/ffmpeg-build"
@@ -114,6 +143,62 @@ fi
 FF_INFO=$FF/share/doc/ffmpeg/BUILD-INFO
 FF_FILES=$(sed -n 's/^files: //p' "$FF_INFO")
 [ -n "$FF_FILES" ] || { echo "error: $FF_INFO lists no libraries" >&2; exit 1; }
+
+# LayerShellQt against this Qt (it uses QtWaylandClient's private API, which
+# is tied to the exact Qt version), installed into the Qt prefix: its
+# library in lib/, its shell plugin in plugins/wayland-shell-integration/.
+if [ ! -f "$LIB/libLayerShellQtInterface.so.6" ]; then
+  fetch "$ECM_URL" "$ECM_SHA256" "$T/${ECM_URL##*/}"
+  E=$T/ecm-src
+  rm -rf "$E" "$T/ecm" && mkdir -p "$E"
+  tar -xJf "$T/${ECM_URL##*/}" -C "$E" --strip-components=1
+  cmake -S "$E" -B "$E/build" -DCMAKE_INSTALL_PREFIX="$T/ecm" -DBUILD_TESTING=OFF -DBUILD_DOC=OFF >/dev/null
+  cmake --install "$E/build" >/dev/null
+  rm -rf "$E"
+  fetch "$LAYER_SHELL_QT_URL" "$LAYER_SHELL_QT_SHA256" "$T/${LAYER_SHELL_QT_URL##*/}"
+  L=$T/layer-shell-qt-src
+  rm -rf "$L" && mkdir -p "$L"
+  tar -xJf "$T/${LAYER_SHELL_QT_URL##*/}" -C "$L" --strip-components=1
+  # No RUNPATH from CMake: it would name this build's Qt folder, and
+  # linuxdeploy's patchelf overwrites it in place with X's of the same
+  # length, so two builds in different folders differ (reproducible.yml).
+  # linuxdeploy sets $ORIGIN.
+  cmake -S "$L" -B "$L/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+    -DCMAKE_PREFIX_PATH="$QT" -DECM_DIR="$T/ecm/share/ECM/cmake" -DCMAKE_INSTALL_PREFIX="$QT" -DKDE_INSTALL_USE_QT_SYS_PATHS=ON \
+    -DKDE_INSTALL_LIBDIR=lib -DCMAKE_SKIP_RPATH=ON -DCMAKE_C_FLAGS="-ffile-prefix-map=$L=layer-shell-qt" \
+    -DCMAKE_CXX_FLAGS="-ffile-prefix-map=$L=layer-shell-qt" >/dev/null
+  cmake --build "$L/build" -j "$(nproc)" >/dev/null
+  cmake --install "$L/build" >/dev/null
+  # Its licences and record, for BUNDLED-LIBRARIES.md (bundled-libraries.sh).
+  D=$QT/share/doc/layershellqt
+  mkdir -p "$D"
+  cp "$L"/LICENSES/* "$D/"
+  for f in "$D"/*.txt; do mv "$f" "$D/LICENSE.$(basename "$f")"; done
+  {
+    echo "name: LayerShellQt"
+    echo "version: $(echo "$LAYER_SHELL_QT_URL" | sed 's|.*/layer-shell-qt-\(.*\)\.tar\.xz|\1|')"
+    echo "licence: LGPL-3.0-or-later"
+    echo "source: $LAYER_SHELL_QT_URL"
+    echo "sha256: $LAYER_SHELL_QT_SHA256"
+    echo "built-by: OST's release build (desktop/packaging/build-appimage.sh)"
+    echo "files: lib/libLayerShellQtInterface.so.6 plugins/wayland-shell-integration/liblayer-shell.so"
+  } > "$D/BUILD-INFO"
+  rm -rf "$L"
+fi
+[ -f "$QTP/wayland-shell-integration/liblayer-shell.so" ] || { echo "error: LayerShellQt's plugin isn't in $QTP" >&2; exit 1; }
+
+# ost-desktop against this Qt and FFmpeg (desktop/build.rs finds them
+# through QMAKE and pkg-config); the same reproducible-build settings as
+# the packages (reproducible.sh, above).
+(cd "$SRC" && CARGO_TARGET_DIR="$TARGET" PKG_CONFIG_PATH="$FF/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" \
+  cargo build --release --locked -p ost-desktop)
+OST_DESKTOP=$TARGET/release/ost-desktop
+TEAMS_CLI=${TEAMS_CLI:-${CARGO_TARGET_DIR:-$SRC/target}/release/teams-cli}
+[ -x "$TEAMS_CLI" ] || { echo "error: no teams-cli at $TEAMS_CLI (cargo build --release --bin teams-cli --features audio)" >&2; exit 1; }
+if readelf -d "$TEAMS_CLI" | grep -q 'NEEDED.*lib\(Qt6\|av\)'; then
+  echo "error: $TEAMS_CLI links Qt or FFmpeg; build it here instead" >&2
+  exit 1
+fi
 
 rm -rf "$W/AppDir" "$OUT"
 cd "$W"
@@ -128,8 +213,15 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 keep_debug=${NO_STRIP:-}
 export NO_STRIP=1
 export QML_SOURCES_PATHS="$SRC/desktop/qml"
-export EXTRA_PLATFORM_PLUGINS="libqwayland.so;libqxcb.so"
-export EXTRA_QT_MODULES="waylandclient;svg;multimedia;webenginequick;webchannel;pdf;pdfquick;network;dbus;positioning"
+# Offscreen too: OST without a display (ost-desktop --check-web below, a
+# test machine's headless runs); Qt picks it only when QT_QPA_PLATFORM asks.
+export EXTRA_PLATFORM_PLUGINS="libqwayland.so;libqxcb.so;libqoffscreen.so"
+# webenginecore by name: the Qt plugin deploys Qt WebEngine's helper process
+# (QtWebEngineProcess), its resources and its locales only for it, and
+# ost-desktop doesn't link Qt WebEngine, which it loads when a web page is
+# first shown (TASK-0492). Without it the AppImage started and aborted at its
+# first web page (TASK-0794). The checks below fail the build without them.
+export EXTRA_QT_MODULES="waylandclient;svg;multimedia;webenginecore;webenginequick;webchannel;pdf;pdfquick;network;dbus;positioning"
 export EXTRA_QT_PLUGINS="wayland-shell-integration;wayland-decoration-client;xcbglintegrations;multimedia;tls;imageformats;iconengines;platforminputcontexts;networkinformation"
 
 # Left to the system: the C++ runtime (a newer distribution's Mesa needs its
@@ -145,10 +237,10 @@ for e in $EXCLUDES; do set -- "$@" --exclude-library "$e"; done
 # Multimedia's plugin doesn't need libavfilter.
 for l in $FF_FILES; do set -- "$@" -l "$FF/lib/$l"; done
 
-LD_LIBRARY_PATH="$FF/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+LD_LIBRARY_PATH="$FF/lib:$LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 linuxdeploy-x86_64.AppImage --appdir AppDir "$@" \
-  -e "$SRC/target/release/ost-desktop" \
-  -e "$SRC/target/release/teams-cli" \
+  -e "$OST_DESKTOP" \
+  -e "$TEAMS_CLI" \
   -d "$SRC/desktop/packaging/io.github.RandyNorthrup.ost.desktop" \
   -i "$SRC/desktop/packaging/io.github.RandyNorthrup.ost.png" \
   -l "$LIB/libLayerShellQtInterface.so.6" \
@@ -159,7 +251,7 @@ linuxdeploy-x86_64.AppImage --appdir AppDir "$@" \
 # symbol check below doesn't see them: these are the sonames it was built
 # against (desktop/src/ffmpeg_lazy.cpp), named in the binary.
 ff_lazy=0
-for so in $(strings "$SRC/target/release/ost-desktop" | grep -xE 'lib(avutil|avcodec|avformat|avfilter|swscale)\.so\.[0-9]+' | LC_ALL=C sort -u); do
+for so in $(strings "$OST_DESKTOP" | grep -xE 'lib(avutil|avcodec|avformat|avfilter|swscale)\.so\.[0-9]+' | LC_ALL=C sort -u); do
   ff_lazy=$((ff_lazy + 1))
   [ -f "AppDir/usr/lib/$so" ] || { echo "error: $so (ffmpeg_lazy opens it) isn't in the AppImage's libraries" >&2; exit 1; }
 done
@@ -170,12 +262,25 @@ done
 mkdir -p AppDir/usr/plugins/wayland-graphics-integration-client AppDir/usr/plugins/wayland-shell-integration
 cp "$QTP/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so" AppDir/usr/plugins/wayland-graphics-integration-client/
 cp "$QTP/wayland-shell-integration/liblayer-shell.so" AppDir/usr/plugins/wayland-shell-integration/
+# The identity broker's sign-in plugin (TASK-0773; desktop/src/web_sso.rs):
+# ost-desktop loads it by path from usr/lib/ost-desktop, only on a device
+# where Microsoft's identity broker gives a cookie.
+mkdir -p AppDir/usr/lib/ost-desktop
+cp "$SRC/target/release/libost-websso.so" AppDir/usr/lib/ost-desktop/
 # Their own dependencies come from the bundle too (linuxdeploy sets their
 # RUNPATH).
-LD_LIBRARY_PATH="$FF/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+LD_LIBRARY_PATH="$FF/lib:$LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 linuxdeploy-x86_64.AppImage --appdir AppDir "$@" \
   --deploy-deps-only AppDir/usr/plugins/wayland-graphics-integration-client \
-  --deploy-deps-only AppDir/usr/plugins/wayland-shell-integration
+  --deploy-deps-only AppDir/usr/plugins/wayland-shell-integration \
+  --deploy-deps-only AppDir/usr/lib/ost-desktop
+# The plugin is in the bundle and every library it needs is too (or is one
+# the system provides by design, EXCLUDES above): without it the broker
+# sign-in for web pages silently does nothing.
+[ -s AppDir/usr/lib/ost-desktop/libost-websso.so ] \
+  || { echo "error: AppDir/usr/lib/ost-desktop/libost-websso.so is missing (desktop/build.rs builds it with Qt WebEngine's headers)" >&2; exit 1; }
+plugin_missing=$(LD_LIBRARY_PATH="$PWD/AppDir/usr/lib" ldd AppDir/usr/lib/ost-desktop/libost-websso.so | grep 'not found' || true)
+[ -z "$plugin_missing" ] || { echo "error: libost-websso.so lacks libraries in the bundle:" >&2; echo "$plugin_missing" >&2; exit 1; }
 
 # Qt Design Studio's metadata for the Controls styles isn't used at run time.
 rm -rf AppDir/usr/qml/QtQuick/Controls/designer
@@ -197,6 +302,26 @@ UNUSED_LIBS="libQt6Test libQt6QuickTest libQt6QuickParticles libQt6QmlLocalStora
 for m in $UNUSED_QML; do rm -rf "AppDir/usr/qml/$m"; done
 for l in $UNUSED_LIBS; do rm -f AppDir/usr/lib/"$l".so*; done
 rm -f AppDir/usr/plugins/position/libqtposition_nmea.so AppDir/usr/resources/qtwebengine_devtools_resources.pak
+
+# Qt WebEngine's helper process, every resource this Qt's WebEngine installs
+# (the .pak files, V8's snapshot, ICU's data where it bundles its own; not
+# the DevTools front end, removed above) and its locales (TASK-0794).
+[ -x AppDir/usr/libexec/QtWebEngineProcess ] || { echo "error: the AppImage lacks Qt WebEngine's helper process (usr/libexec/QtWebEngineProcess)" >&2; exit 1; }
+QT_DATA=$("$QMAKE" -query QT_INSTALL_DATA)
+QT_TRANSLATIONS=$("$QMAKE" -query QT_INSTALL_TRANSLATIONS)
+[ -f "$QT_DATA/resources/qtwebengine_resources.pak" ] || { echo "error: no Qt WebEngine resources in $QT_DATA/resources to compare with" >&2; exit 1; }
+for f in "$QT_DATA"/resources/*; do
+  n=${f##*/}
+  # (Debian's resources/qtwebengine_locales is a link to the locales,
+  # checked below.)
+  [ -d "$f" ] && continue
+  [ "$n" = qtwebengine_devtools_resources.pak ] && continue
+  [ -f "AppDir/usr/resources/$n" ] || { echo "error: the AppImage lacks Qt WebEngine's $n (usr/resources)" >&2; exit 1; }
+done
+[ -f "$QT_TRANSLATIONS/qtwebengine_locales/en-US.pak" ] || { echo "error: no Qt WebEngine locales in $QT_TRANSLATIONS/qtwebengine_locales to compare with" >&2; exit 1; }
+for f in "$QT_TRANSLATIONS"/qtwebengine_locales/*.pak; do
+  [ -f "AppDir/usr/translations/qtwebengine_locales/${f##*/}" ] || { echo "error: the AppImage lacks Qt WebEngine's locale ${f##*/} (usr/translations/qtwebengine_locales)" >&2; exit 1; }
+done
 missing=$(find AppDir -type f \( -name '*.so*' -o -path '*/usr/bin/*' \) -exec sh -c '
   for f; do
     readelf -d "$f" 2>/dev/null | sed -n "s/.*(NEEDED).*\[\(.*\)\]/\1/p" | while read -r n; do
@@ -224,6 +349,21 @@ for f in AppDir/usr/lib/libav*.so* AppDir/usr/lib/libsw*.so* AppDir/usr/lib/libp
   [ -e "$f" ] || continue
   case " $FF_FILES " in *" $(basename "$f") "*) ;; *) echo "error: $f isn't part of build-ffmpeg.sh's FFmpeg" >&2; exit 1 ;; esac
 done
+# Every FFmpeg library anything in the bundle needs (DT_NEEDED) is one of
+# this build's sonames: a binary linked against the distribution's
+# libavfilter.so.11 beside FFmpeg 9.1's would load the distribution's whole
+# FFmpeg and its codecs' libraries at run time (or fail where it's missing).
+bad=$(find AppDir -type f \( -name '*.so*' -o -path 'AppDir/usr/bin/*' -o -path 'AppDir/usr/libexec/*' \) -exec sh -c '
+  for f; do
+    readelf -d "$f" 2>/dev/null | sed -n "s/.*(NEEDED).*\[\(lib\(av\|sw\|postproc\)[a-z]*\.so\.[0-9]*\)\].*/\1/p" |
+      while read -r so; do echo "$so $f"; done
+  done' sh {} + \
+  | while read -r so f; do case " $FF_FILES " in *" $so "*) ;; *) echo "$f needs $so" ;; esac; done)
+if [ -n "$bad" ]; then
+  echo "error: FFmpeg libraries the bundle needs that build-ffmpeg.sh's FFmpeg ($FF_FILES) doesn't provide:" >&2
+  echo "$bad" >&2
+  exit 1
+fi
 for l in $FF_FILES; do nm -D --defined-only "AppDir/usr/lib/$l"; done | awk '{print $NF}' | sed 's/@@*/@/' | sort -u > "$W/ffmpeg-defined"
 find AppDir -type f \( -name '*.so*' -o -path 'AppDir/usr/bin/*' -o -path 'AppDir/usr/libexec/*' \) -exec sh -c '
   for f; do nm -D --undefined-only "$f" 2>/dev/null | awk -v f="$f" "{print \$NF, f}"; done' sh {} + \
@@ -304,6 +444,13 @@ fi
 install -Dm644 "$SRC/desktop/packaging/io.github.RandyNorthrup.ost.metainfo.xml" \
   AppDir/usr/share/metainfo/io.github.RandyNorthrup.ost.metainfo.xml
 
+# Headset call buttons: OST's udev rule for Telephony HID devices and its
+# helper, which the AUR's ost-bin installs into /usr/lib/udev (the
+# AppImage itself can't install them: packaging/install-hid-uaccess.sh in
+# the release tarball does).
+install -Dm644 "$SRC/desktop/packaging/udev/70-ost-hid-telephony.rules" AppDir/usr/share/ost/udev/70-ost-hid-telephony.rules
+install -Dm755 "$SRC/desktop/packaging/udev/ost-hid-telephony" AppDir/usr/share/ost/udev/ost-hid-telephony
+
 # Licences. OST's own and its third-party notices in usr/share/doc/ost; for
 # every bundled library (Qt is LGPL-3.0, ...): its Ubuntu
 # package's copyright file in usr/share/doc/<package>/copyright, the
@@ -322,6 +469,24 @@ install -Dm644 "$SRC/THIRD-PARTY-NOTICES-teams-cli.md" "$D/THIRD-PARTY-NOTICES-t
 # bundled-libraries.sh lists it by.
 mkdir -p AppDir/usr/share/doc/ffmpeg
 cp "$FF"/share/doc/ffmpeg/* AppDir/usr/share/doc/ffmpeg/
+# Qt's components (fetch-qt.sh) and LayerShellQt (above): each one's
+# licences, and its BUILD-INFO narrowed to the files the AppImage bundles.
+for info in "$QT"/share/doc/*/BUILD-INFO; do
+  d=$(dirname "$info")
+  c=$(basename "$d")
+  bundled=""
+  # shellcheck disable=SC2013  # the files are words (paths without spaces)
+  for f in $(sed -n 's/^files: //p' "$info"); do
+    # Qt Multimedia's archive carried Qt's own FFmpeg: the bundle's
+    # libraries of those names are build-ffmpeg.sh's (FFmpeg's BUILD-INFO).
+    case " $FF_FILES " in *" ${f#lib/} "*) continue ;; esac
+    if [ -f "AppDir/usr/$f" ] && [ ! -L "AppDir/usr/$f" ]; then bundled="$bundled $f"; fi
+  done
+  [ -n "$bundled" ] || continue
+  mkdir -p "AppDir/usr/share/doc/$c"
+  cp "$d"/LICENSE* "AppDir/usr/share/doc/$c/"
+  sed "s|^files: .*|files:$bundled|" "$info" > "AppDir/usr/share/doc/$c/BUILD-INFO"
+done
 sh "$SRC/desktop/packaging/bundled-libraries.sh" --copyright AppDir "$V" "$D/BUNDLED-LIBRARIES.md"
 
 # AppRun: OST, or teams-cli ("<AppImage> teams-cli …", or the AppImage
@@ -350,3 +515,31 @@ ARCH=x86_64 VERSION="$V" appimagetool-x86_64.AppImage --no-appstream --runtime-f
   --mksquashfs-opt -Xcompression-level --mksquashfs-opt 22 \
   AppDir "$OUT"
 ls -la "$OUT"
+
+# The AppImage itself shows a page in Qt WebEngine and runs script in it
+# (ost-desktop --check-web, TASK-0794), offscreen, in a home of its own. This
+# checks the bundle, not the machine's sandbox: Chromium's needs user
+# namespaces, which a container's root or a host that restricts them doesn't
+# give, so it runs without it here.
+ck=$(mktemp -d)
+mkdir -m 700 "$ck/run"
+if env HOME="$ck" XDG_RUNTIME_DIR="$ck/run" XDG_CONFIG_HOME="$ck/config" XDG_STATE_HOME="$ck/state" \
+  XDG_CACHE_HOME="$ck/cache" XDG_DATA_HOME="$ck/data" BROWSER=/bin/true \
+  QT_QPA_PLATFORM=offscreen QTWEBENGINE_DISABLE_SANDBOX=1 \
+  timeout -k 5 120 "$OUT" --check-web >"$ck/log" 2>&1; then
+  grep 'check-web:' "$ck/log"
+  # Its Qt WebEngine is OST's build with proprietary codecs (fetch-qt.sh,
+  # TASK-0795): Teams' recordings, videos in chats and Stream need both.
+  if ! grep 'check-web: ok' "$ck/log" | grep -q 'H.264: probably, AAC: probably'; then
+    rm -rf "$ck"
+    echo "error: the AppImage's Qt WebEngine can't play H.264 and AAC (ost-desktop --check-web above)" >&2
+    exit 1
+  fi
+  rm -rf "$ck"
+else
+  status=$?
+  cat "$ck/log" >&2
+  rm -rf "$ck"
+  echo "error: the AppImage can't show a page in Qt WebEngine (ost-desktop --check-web: exit $status)" >&2
+  exit 1
+fi

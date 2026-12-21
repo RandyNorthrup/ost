@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Chat domain (docs/desktop-backend.md): search (the top box's
 //! suggestions, the results page, find in a chat), people (pickers, the
 //! new chat's suggestions, Go to, contacts). QML: `chatBackend` (Main.qml).
@@ -17,6 +20,9 @@ pub mod qobject {
         /// terms, hits: [{id, parent_id, sender_mri, sender_name,
         /// sender_mail, time, text, file_name, file_type, url}]}.
         #[qproperty(QString, find_json)]
+        /// Compose boxes' file uploads: {"{chat}\n{path}": {progress 0-1,
+        /// done, error}}.
+        #[qproperty(QString, attach_uploads_json)]
         /// The search results page: {key, tab, loading, error, page:
         /// {order, terms, messages, files, images, chats, channels, people,
         /// events, …}} (api::search::Page).
@@ -103,6 +109,14 @@ pub mod qobject {
         /// The open chat shows the messages loaded on its last visit while
         /// they load again (TASK-0457).
         #[qproperty(bool, messages_cached)]
+        /// Why the open chat's messages couldn't load (its cause first,
+        /// short_error); empty once they have. The pane keeps what it shows
+        /// and offers Retry (issue #671).
+        #[qproperty(QString, messages_error)]
+        /// When the open chat's messages are asked for again by themselves
+        /// (ms since the epoch; 0: not scheduled): as the chat-service gate
+        /// opens after a throttle, or after a backoff for a network error.
+        #[qproperty(i64, messages_retry_at)]
         /// Presence of people asked for by MRI ({mri: availability}),
         /// fetched on request (load_presences).
         #[qproperty(QString, people_presence_json)]
@@ -139,6 +153,9 @@ pub mod qobject {
         /// (48:threads), saved messages (48:saved) or mentions (48:mentions):
         /// the chat list's Quick views count them again.
         #[qproperty(i32, quick_views_version)]
+        // Bumped whenever a meeting's masking changes (TASK-0642): what
+        // QML kept of earlier answers (who reacted, Read by) is let go.
+        #[qproperty(i32, masking_generation)]
         /// The open chat's members (Teams' roster): [{mri, name, mail, me}].
         #[qproperty(QString, chat_members_json)]
         /// The open meeting chat's meeting: {subject, join_url, ical_uid,
@@ -347,7 +364,7 @@ pub mod qobject {
         /// Quote a message in the next send (Teams' Reply with quote):
         /// `{message_id, sender_mri, sender_name, preview}`, or "" to drop it.
         #[qinvokable]
-        fn set_reply_quote(self: Pin<&mut ChatBackend>, quote_json: &QString);
+        fn set_reply_quote(self: Pin<&mut ChatBackend>, message_id: &QString);
         /// The next message's delivery option: "", "high" or "urgent".
         #[qinvokable]
         fn set_next_importance(self: Pin<&mut ChatBackend>, importance: &QString);
@@ -607,6 +624,17 @@ pub mod qobject {
             editor_html: &QString,
             media_json: &QString,
         );
+        /// A card's or suggested action's item (an imBack button, a
+        /// suggested imBack) as the bot gave it, from the masked view's
+        /// copy (its JSON; `shown_key` the card version the view shows, or
+        /// empty): what an imBack sends as you (TASK-0642, Codex).
+        #[qinvokable]
+        fn item_as_sent(
+            self: Pin<&mut ChatBackend>,
+            target_json: &QString,
+            shown_key: &QString,
+            item_json: &QString,
+        ) -> QString;
         #[qinvokable]
         fn card_invoke(
             self: Pin<&mut ChatBackend>,
@@ -629,10 +657,6 @@ pub mod qobject {
         /// The window gained focus: mark the open chat read.
         #[qinvokable]
         fn mark_current_read(self: Pin<&mut ChatBackend>);
-        /// Re-check how far the other person has read the open chat, and
-        /// update the Seen marks.
-        #[qinvokable]
-        fn refresh_receipts(self: Pin<&mut ChatBackend>);
         /// Open (or start) the 1:1 chat with a person by object id.
         #[qinvokable]
         fn open_chat_with(self: Pin<&mut ChatBackend>, oid: &QString, name: &QString);
@@ -892,6 +916,9 @@ pub mod qobject {
         /// Load the page of messages before the oldest shown.
         #[qinvokable]
         fn load_older_messages(self: Pin<&mut ChatBackend>);
+        /// Ask for the open chat's messages again now (the pane's Retry).
+        #[qinvokable]
+        fn retry_messages(self: Pin<&mut ChatBackend>);
         /// Hide a chat from the list until something newer is said, or show
         /// it again (Teams' Hide / Unhide).
         #[qinvokable]
@@ -1008,7 +1035,7 @@ pub mod qobject {
         fn set_next_url_preview(self: Pin<&mut ChatBackend>, json: &QString);
         /// Remove the preview from your sent message (Teams' X).
         #[qinvokable]
-        fn remove_url_preview(self: Pin<&mut ChatBackend>, message_json: &QString);
+        fn remove_url_preview(self: Pin<&mut ChatBackend>, message_id: &QString);
         /// A link's preview for compose as Teams makes it: the card of the
         /// app that unfurls the link (app_link_card_fetched), else Teams'
         /// URL preview (url_preview_fetched). `chat_id` is the
@@ -1043,6 +1070,41 @@ pub mod qobject {
         /// and the next message's delivery option.
         #[qinvokable]
         fn send_files_html(self: Pin<&mut ChatBackend>, paths: &QString, editor_html: &QString);
+        /// Set a group chat's picture (Teams' Change profile picture):
+        /// `source` "preset:{name}" (one of Teams' presets),
+        /// "emoji:{id}" (a Teams emoticon), "file:{path}" (a picture from
+        /// this device, up to 4 MB) or "default" (back to the members'
+        /// merged picture). The outcome comes as group_picture_saved.
+        #[qinvokable]
+        fn set_group_picture(self: Pin<&mut ChatBackend>, chat_id: &QString, source: &QString);
+        /// Whether a group chat has a picture of its own (set with Change
+        /// profile picture), as its thread last said.
+        #[qinvokable]
+        fn has_group_picture(self: &ChatBackend, chat_id: &QString) -> bool;
+        /// Whether a 1:1 bot's chat takes messages: answers with
+        /// bot_messaging_known (a notification-only bot's doesn't).
+        #[qinvokable]
+        fn load_bot_messaging(self: Pin<&mut ChatBackend>, chat_id: &QString, bot: &QString);
+        /// A bot chat's answer to load_bot_messaging.
+        #[qsignal]
+        fn bot_messaging_known(
+            self: Pin<&mut ChatBackend>,
+            chat_id: QString,
+            notification_only: bool,
+        );
+        /// A group picture saved ("" error) or not.
+        #[qsignal]
+        fn group_picture_saved(self: Pin<&mut ChatBackend>, chat_id: QString, error: QString);
+        /// Start uploading a file attached in a compose box (Teams uploads
+        /// as it attaches, its card showing the progress: TASK-0618);
+        /// sending takes the finished upload.
+        #[qinvokable]
+        fn start_attach_upload(self: Pin<&mut ChatBackend>, chat_id: &QString, path: &QString);
+        /// A compose box's attached file removed: its upload stops, or the
+        /// uploaded file goes to the recycle bin (Teams' Remove
+        /// attachment).
+        #[qinvokable]
+        fn cancel_attach_upload(self: Pin<&mut ChatBackend>, chat_id: &QString, path: &QString);
         /// Send a formatted message (the compose editor's rich text).
         #[qinvokable]
         fn send_rich(self: Pin<&mut ChatBackend>, editor_html: &QString);
@@ -1158,6 +1220,56 @@ use super::*;
 
 domain::domain_slot!(CHAT, qobject::ChatBackend);
 
+/// Suggested-reply sets pushed so far, by chat (TASK-0879): a read's
+/// answer counts only if none came for its chat while it was on its way
+/// (Codex on #740; another chat's push doesn't outdate it).
+static SMART_REPLIES_PUSHED: std::sync::Mutex<Option<HashMap<String, u64>>> =
+    std::sync::Mutex::new(None);
+
+/// How many suggested-reply sets have been pushed for `chat`.
+pub(super) fn smart_replies_pushed(chat: &str) -> u64 {
+    SMART_REPLIES_PUSHED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(chat).copied())
+        .unwrap_or(0)
+}
+
+/// A suggested-reply set was pushed for `chat`.
+pub(super) fn note_smart_replies_pushed(chat: &str) {
+    *SMART_REPLIES_PUSHED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .entry(chat.to_string())
+        .or_insert(0) += 1;
+}
+
+/// Whether a read asked when `asked` sets had been pushed still stands now
+/// that `now` have.
+pub(super) fn read_answer_still_current(asked: u64, now: u64) -> bool {
+    asked == now
+}
+
+/// Whether a chat's pushed suggested replies are shown anywhere: the open
+/// chat, or a chat in a window of its own (its Conversation takes them by
+/// chat id; Codex on #740).
+pub(super) fn pushed_replies_shown(
+    current: &str,
+    windows: &HashMap<String, u32>,
+    chat: &str,
+) -> bool {
+    current == chat || windows.get(&format!("win:{chat}")).is_some_and(|n| *n > 0)
+}
+
+/// Whether selecting `chat` starts its messages' load: not while a load of
+/// that chat is on its way (`opening`), which serves the second select too
+/// (TASK-0916).
+pub(super) fn select_loads(chat: &str, opening: Option<&str>) -> bool {
+    !chat.is_empty() && opening != Some(chat)
+}
+
 /// Your teams' tag cards for the To: line, kept 10 minutes (Teams keeps
 /// them in its people-targeting cache).
 static TAG_CARDS: std::sync::Mutex<Option<(std::time::Instant, Vec<serde_json::Value>)>> =
@@ -1186,8 +1298,21 @@ async fn my_tag_cards_cached(client: &TeamsClient) -> Vec<serde_json::Value> {
 pub(crate) fn chats_json() -> QString {
     CHAT.with(|o| o.chats_json().clone()).unwrap_or_default()
 }
+/// Your meeting-chat notification settings changed (TASK-0924): the
+/// meeting chats muted by them follow, with no list read (publish_chats
+/// mutes them again as the settings now are; also any list read in flight
+/// meanwhile, as it's published).
+pub(crate) fn meeting_chat_settings_changed() {
+    CHAT.queue(|mut o| {
+        let changed =
+            remute_by_settings(&mut o.as_mut().rust_mut().chats, api::meeting_chat_muted_in);
+        if changed {
+            o.as_mut().publish_chats();
+        }
+    });
+}
 pub(crate) fn set_chats_json(v: QString) {
-    CHAT.with(|o| o.set_chats_json(v));
+    CHAT.with(|o| o.show_chats(&v.to_string()));
 }
 /// The list's load failed with nothing to show (Teams' load error and
 /// Retry), or loaded again.
@@ -1195,7 +1320,78 @@ pub(crate) fn set_chats_failed(v: bool) {
     CHAT.with(|o| o.set_chats_failed(v));
 }
 pub(crate) fn set_messages_json(v: QString) {
-    CHAT.with(|o| o.set_messages_json(v));
+    CHAT.with(|o| o.show_messages(&v.to_string()));
+}
+
+/// A chat action's answer as the meetings it touches allow (TASK-0642, the
+/// audit): rows from many chats (Saved, Followed, Mentions) each by its
+/// own chat, an answer about one meeting's chat (its report details) by
+/// that chat.
+fn channel_answer_shown(channel: &str, answer: &str) -> String {
+    let rows = identity_mask::scrub_rows_by_chat(answer, "thread_id");
+    if channel.starts_with("19:") {
+        identity_mask::scrub_chat_json(channel, &rows)
+    } else {
+        rows
+    }
+}
+
+/// The meeting's masking changed (TASK-0642): the views of the open chat
+/// that name people are published again through it.
+pub(crate) fn remask_chat_views() {
+    CHAT.with(|mut o| {
+        let raw = o.rust().messages_raw.clone();
+        o.as_mut().show_messages(&raw);
+        let members = o.rust().members_raw.clone();
+        o.as_mut().show_chat_members(&members);
+        // (From the feed as fetched: someone promoted sees it unmasked.)
+        let activity = o.rust().activity_raw.clone();
+        o.as_mut().show_activity(&activity);
+        // (From the chats as fetched: someone promoted sees them unmasked.)
+        o.as_mut().publish_chats();
+        // Results already loaded (Find in chat, the search page): masked
+        // now too, not only when they're loaded again (Codex).
+        // (From the results as fetched: someone promoted sees them unmasked.)
+        let find = o.rust().find_raw.clone();
+        o.as_mut().show_find(&find);
+        let search = o.rust().search_raw.clone();
+        o.as_mut().show_search_page(&search);
+        // The open chat's pinned-message banner (Codex).
+        let chat = o.current_chat_id().to_string();
+        let pinned = QString::from(pinned_banner_json(&chat).as_str());
+        if *o.pinned_json() != pinned {
+            o.as_mut().set_pinned_json(pinned); // identity_mask: pinned_banner_json masks it
+        }
+        // The last chat action's answer (Saved, Followed, Mentions: rows
+        // from many chats; the audit).
+        let (channel, answer) = o.rust().channel_result_raw.clone();
+        let shown = QString::from(channel_answer_shown(&channel, &answer).as_str());
+        if *o.channel_action_result() != shown {
+            o.as_mut().set_channel_action_result(shown); // identity_mask: masked above
+        }
+        // Chat ▸ Reminders: each as its chat's meeting allows (the audit).
+        let reminders = o.rust().reminders_raw.clone();
+        let shown =
+            QString::from(identity_mask::scrub_rows_by_chat(&reminders, "thread_id").as_str());
+        if *o.reminders_json() != shown {
+            o.as_mut().set_reminders_json(shown); // identity_mask: masked above
+        }
+        // The Read by list already loaded, from it as fetched (Codex).
+        let (readers_chat, readers) = o.rust().readers_raw.clone();
+        if !readers.is_empty() {
+            o.as_mut().show_readers(&readers_chat, &readers);
+        }
+        o.as_mut().refresh_typing();
+        o.as_mut().refresh_thread_windows();
+        // What QML keeps from earlier answers (who reacted, Read by, a
+        // pending quote) is let go or rebuilt (maskingGeneration): last, so
+        // its handlers see every view, the windows' too, already masked
+        // (Codex).
+        o.as_mut().rust_mut().card_shown.clear();
+        o.as_mut().rust_mut().card_shown_seq.clear();
+        let generation = o.masking_generation().wrapping_add(1);
+        o.as_mut().set_masking_generation(generation);
+    });
 }
 pub(crate) fn current_chat_id() -> QString {
     CHAT.with(|o| o.current_chat_id().clone())
@@ -1241,16 +1437,123 @@ pub(crate) fn compose_copilot_update(
 
 /// A chat's name in the chat list, if it's there (for the call code).
 pub(crate) fn chat_name(id: &str) -> Option<String> {
-    CHAT.with(|c| {
-        c.rust()
-            .chats
+    CHAT.with(|c| chat_logic::call_chat_name(&c.rust().chats, id))
+        .flatten()
+}
+
+/// How many "changed the group profile picture" rows each chat's timeline
+/// had when it last loaded; true when a chat seen before has another.
+fn picture_updates_changed(chat: &str, count: usize) -> bool {
+    static SEEN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, usize>>> =
+        std::sync::OnceLock::new();
+    let mut seen = SEEN.get_or_init(Default::default).lock().unwrap();
+    let before = seen.insert(chat.to_string(), count);
+    before.is_some_and(|b| b != count)
+}
+
+/// A compose box's attached file uploading (or uploaded) before sending.
+#[derive(Default)]
+struct AttachUpload {
+    /// Which upload this entry is (a file removed and attached again is a
+    /// new one; the first one's task, still running, mustn't touch it).
+    id: u64,
+    /// The card's bar, in whole percent steps.
+    progress: f64,
+    /// Bytes the uploader has finished, exactly, of `total` (Remove's
+    /// check whether the last request can have started).
+    done: u64,
+    total: u64,
+    record: Option<serde_json::Value>,
+    error: String,
+    task: Option<tokio::task::AbortHandle>,
+}
+
+type AttachKey = (String, String);
+
+/// Note an upload's progress (`done` of `total` bytes): the exact count
+/// always, the card's bar only in whole percent steps. Whether the bar
+/// moved (the card is published again).
+fn note_attach_progress(u: &mut AttachUpload, done: u64, total: u64) -> bool {
+    u.done = done;
+    u.total = total;
+    let p = if total == 0 {
+        1.0
+    } else {
+        done as f64 / total as f64
+    };
+    if (p - u.progress).abs() >= 0.01 || p >= 1.0 {
+        u.progress = p;
+        true
+    } else {
+        false
+    }
+}
+
+fn next_attach_upload_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+fn attach_uploads() -> &'static std::sync::Mutex<std::collections::HashMap<AttachKey, AttachUpload>>
+{
+    static STORE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<AttachKey, AttachUpload>>,
+    > = std::sync::OnceLock::new();
+    STORE.get_or_init(Default::default)
+}
+
+/// A compose box's file as the store keys it: a local path.
+fn local_attach_path(p: &str) -> String {
+    crate::link_gate::file_url_to_path(p)
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The finished upload of a file attached in `chat`, taken for its
+/// message (none: still uploading, failed, or never started).
+fn take_attach_record(
+    conversation: &str,
+    chat: &str,
+    path: &std::path::Path,
+) -> Option<serde_json::Value> {
+    let path = path.to_string_lossy().into_owned();
+    let mut store = attach_uploads().lock().unwrap();
+    // (A channel thread's box keys its uploads by the thread's conversation,
+    // "{channel};messageid={root}"; others by the chat.)
+    let key = [conversation, chat]
+        .into_iter()
+        .map(|c| (c.to_string(), path.clone()))
+        .find(|k| store.contains_key(k))?;
+    // A finished upload goes with the message; a failed one is dropped
+    // (the file is uploaded as it's sent), so it can be attached again.
+    let done = store
+        .get(&key)
+        .is_some_and(|u| u.record.is_some() || !u.error.is_empty());
+    if !done {
+        return None;
+    }
+    let record = store.remove(&key).and_then(|u| u.record);
+    drop(store);
+    publish_attach_uploads();
+    record
+}
+
+/// The uploads as JSON for QML, set on the Qt thread.
+fn publish_attach_uploads() {
+    let json = {
+        let store = attach_uploads().lock().unwrap();
+        let map: serde_json::Map<String, serde_json::Value> = store
             .iter()
-            .find(|c| c.get("id").and_then(|i| i.as_str()) == Some(id))
-            .and_then(|c| c.get("name").or_else(|| c.get("title")))
-            .and_then(|n| n.as_str())
-            .map(str::to_string)
-    })
-    .flatten()
+            .map(|((chat, path), u)| {
+                (
+                    format!("{chat}\n{path}"),
+                    json!({ "progress": u.progress, "done": u.record.is_some(), "error": u.error }),
+                )
+            })
+            .collect();
+        serde_json::Value::Object(map).to_string()
+    };
+    CHAT.queue(move |o| o.set_attach_uploads_json(QString::from(json.as_str())));
 }
 
 // Plain accessors for code outside the domain (Qt thread).
@@ -1261,6 +1564,7 @@ pub(crate) fn activity_json() -> QString {
 #[derive(Default)]
 pub struct ChatRust {
     find_json: QString,
+    attach_uploads_json: QString,
     search_page_json: QString,
     search_in_json: QString,
     search_page_key: String,
@@ -1296,12 +1600,49 @@ pub struct ChatRust {
     /// An older page was read (a reload keeps what it brought).
     pub(super) activity_paged: bool,
     /// Activity items already seen (no banner for them again), once the
-    /// first read set them.
+    /// first read set them: api::activity::banner_key, so a second reply
+    /// or reaction folded into an item banners as Teams' does.
     activity_bannered: HashSet<String>,
     activity_read_once: bool,
     reminders_set_at: HashMap<String, i64>,
     chats_json: QString,
     messages_json: QString,
+    /// The open chat's messages as the backend made them; messages_json is
+    /// them as the chat's meeting allows (show_messages).
+    pub(super) messages_raw: String,
+    /// The open chat's members as fetched (show_chat_members).
+    pub(super) members_raw: String,
+    /// Find in chat's and the search page's results as fetched: what they
+    /// are published again from when the masking changes, either way.
+    pub(super) find_raw: String,
+    pub(super) search_raw: String,
+    /// The activity feed as fetched (show_activity): what it is edited
+    /// from and published again from when the masking changes, either way
+    /// (Codex).
+    pub(super) activity_raw: String,
+    /// Read by as fetched, with the chat it is for (show_readers).
+    pub(super) readers_raw: (String, String),
+    /// The last chat action's answer as made, with its chat (Saved,
+    /// Followed, Mentions...), and Chat ▸ Reminders as read: what they are
+    /// published again from when the masking changes, either way (an
+    /// already masked copy can't be unmasked; Codex).
+    pub(super) channel_result_raw: (String, String),
+    pub(super) reminders_raw: String,
+    /// Cards bots sent back for a message (by its id) that the masking
+    /// changed, as sent: their actions go as sent (card_from_store).
+    pub(super) card_replies: HashMap<String, Vec<String>>,
+    /// The card each view shows in place of a message's card, as sent: the
+    /// bot's last card answer for it, by the view's invoke op (its tag and
+    /// the card's key, `refresh:` taken out). A card not here shows as the
+    /// message has it. Its inputs map back from this one version only
+    /// (card_from_store; Codex). Let go when the masking changes, as QML
+    /// lets its replaced cards go then.
+    pub(super) card_shown: HashMap<String, String>,
+    /// The request each kept version came from (its op's sequence number,
+    /// BotCardActions' requestSeq): an older request's answer arriving
+    /// after a newer one's doesn't replace it, as the view keeps the newer
+    /// card (Codex).
+    pub(super) card_shown_seq: HashMap<String, u64>,
     chat_read_to: QString,
     current_chat_id: QString,
     current_chat_name: QString,
@@ -1332,11 +1673,19 @@ pub struct ChatRust {
     messages_has_older: bool,
     messages_loading_older: bool,
     messages_cached: bool,
+    messages_error: QString,
+    messages_retry_at: i64,
+    /// Failed loads of the open chat in a row (the retry's backoff), and
+    /// the automatic retry's number (a newer one, or a load, replaces it).
+    pub(super) messages_failures: u32,
+    pub(super) messages_retry_seq: u64,
     /// The open chat's messages load in progress (its chat and number),
     /// and whether another was asked for meanwhile: loads of one chat run
     /// one at a time, a burst of pushes folding into one more (TASK-0457).
     pub(super) messages_load: Option<(String, u64)>,
     pub(super) messages_load_again: bool,
+    /// The one asked for meanwhile was a full read (not the page alone).
+    pub(super) messages_load_again_full: bool,
     pub(super) messages_load_seq: u64,
     /// The open chat's scheduled messages are asked for once its messages
     /// are in: off the open's critical path (TASK-0493).
@@ -1354,6 +1703,7 @@ pub struct ChatRust {
     folder_limit: QString,
     drafts_json: QString,
     quick_views_version: i32,
+    masking_generation: i32,
     chat_members_json: QString,
     chat_meeting_json: QString,
     chat_notes_json: QString,
@@ -1892,15 +2242,14 @@ impl qobject::ChatBackend {
         let from = from.max(0) as usize;
         // Earlier pages stay while the next one loads.
         let mut shown: serde_json::Value =
-            serde_json::from_str(&self.rust().find_json.to_string()).unwrap_or_default();
+            serde_json::from_str(&self.rust().find_raw).unwrap_or_default();
         if from == 0 || shown["key"] != key.as_str() {
             shown = json!({ "key": key, "hits": [], "terms": [], "total": 0, "more": false });
         }
         shown["loading"] = true.into();
         shown["error"] = "".into();
         self.as_mut().rust_mut().find_key = key.clone();
-        self.as_mut()
-            .set_find_json(QString::from(shown.to_string().as_str()));
+        self.as_mut().show_find(&shown.to_string());
         if thread.is_empty()
             || (keywords.is_empty()
                 && filters.from_mail.is_empty()
@@ -1909,10 +2258,11 @@ impl qobject::ChatBackend {
                 && !filters.mentions)
         {
             shown["loading"] = false.into();
-            self.as_mut()
-                .set_find_json(QString::from(shown.to_string().as_str()));
+            self.as_mut().show_find(&shown.to_string());
             return;
         }
+        // (A listed legacy channel's Files search names its folder too.)
+        let in_channel = self.is_channel_conversation(&thread);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -1921,10 +2271,7 @@ impl qobject::ChatBackend {
                 let tenant = client.tenant_id().unwrap_or_default();
                 let mut filters = filters;
                 // A channel's Files search names its folder.
-                if filters.files
-                    && thread.ends_with("@thread.tacv2")
-                    && filters.channel_path.is_empty()
-                {
+                if filters.files && in_channel && filters.channel_path.is_empty() {
                     let folder =
                         api::drive::channel_folder(&client, &filters.channel_group, &thread)
                             .await?;
@@ -1963,8 +2310,7 @@ impl qobject::ChatBackend {
                         shown["error"] = short_error(&e).into();
                     }
                 }
-                this.as_mut()
-                    .set_find_json(QString::from(shown.to_string().as_str()));
+                this.as_mut().show_find(&shown.to_string());
             });
         });
     }
@@ -1984,15 +2330,14 @@ impl qobject::ChatBackend {
             serde_json::from_str(&filters_json.to_string()).unwrap_or_default();
         let from = from.max(0) as usize;
         let mut shown: serde_json::Value =
-            serde_json::from_str(&self.rust().search_page_json.to_string()).unwrap_or_default();
+            serde_json::from_str(&self.rust().search_raw).unwrap_or_default();
         if from == 0 || shown["key"] != key.as_str() {
             shown = json!({ "key": key, "tab": tab, "page": null });
         }
         shown["loading"] = true.into();
         shown["error"] = "".into();
         self.as_mut().rust_mut().search_page_key = key.clone();
-        self.as_mut()
-            .set_search_page_json(QString::from(shown.to_string().as_str()));
+        self.as_mut().show_search_page(&shown.to_string());
         // Nothing typed but the search box's filters (Press Enter to view
         // all files after a from: or filetype: pill): the filters alone.
         let filtered = !filters.person_mail.is_empty()
@@ -2002,8 +2347,7 @@ impl qobject::ChatBackend {
             || filters.attachment;
         if keywords.is_empty() && !filtered {
             shown["loading"] = false.into();
-            self.as_mut()
-                .set_search_page_json(QString::from(shown.to_string().as_str()));
+            self.as_mut().show_search_page(&shown.to_string());
             return;
         }
         let qt = self.qt_thread();
@@ -2040,8 +2384,7 @@ impl qobject::ChatBackend {
                         shown["error"] = short_error(&e).into();
                     }
                 }
-                this.as_mut()
-                    .set_search_page_json(QString::from(shown.to_string().as_str()));
+                this.as_mut().show_search_page(&shown.to_string());
             });
         };
         let show_filled = move |qt: &cxx_qt::CxxQtThread<qobject::ChatBackend>,
@@ -2052,13 +2395,11 @@ impl qobject::ChatBackend {
                     return;
                 }
                 let mut shown: serde_json::Value =
-                    serde_json::from_str(&this.rust().search_page_json.to_string())
-                        .unwrap_or_default();
+                    serde_json::from_str(&this.rust().search_raw).unwrap_or_default();
                 if !fill_search_rows(&mut shown, &json!(page)) {
                     return;
                 }
-                this.as_mut()
-                    .set_search_page_json(QString::from(shown.to_string().as_str()));
+                this.as_mut().show_search_page(&shown.to_string());
             });
         };
         runtime().spawn(async move {
@@ -2442,11 +2783,40 @@ impl qobject::ChatBackend {
         with_core(|b| b.toast_with(&tr("A reminder has been set."), "", "success", "reminders"));
     }
 
+    /// Read the Activity feed for pushes once their burst is in: a second
+    /// after the first (TASK-0893: a fresh start's feed pushes read it three
+    /// more times within three seconds of its own read). One read waits at
+    /// a time; pushes meanwhile are read by it.
+    pub(super) fn load_activity_soon(self: Pin<&mut Self>) {
+        static PENDING: AtomicBool = AtomicBool::new(false);
+        if PENDING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            tokio::time::sleep(ACTIVITY_PUSH_WAIT).await;
+            let _ = qt.queue(|this| {
+                PENDING.store(false, Ordering::SeqCst);
+                this.load_activity();
+            });
+        });
+    }
+
     pub fn load_activity(self: Pin<&mut Self>) {
+        // (One read of the feed at a time: the notifications that come
+        // while one waits or runs are read once more after it. Codex on
+        // #694: during a long throttle every feed push queued a read of its
+        // own, and the gate opening let them all go at once.)
+        static ACTIVITY_READ: OneAtATime = OneAtATime::new();
+        if !ACTIVITY_READ.start() {
+            return;
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
+                // (Not while the service has asked OST to wait; issue #671.)
+                client.wait_for_chat_gate().await;
                 let (items, older) =
                     api::activity::feed_page(&client, ACTIVITY_LIMIT, None).await?;
                 // The badge counts what arrived since Activity was last
@@ -2464,6 +2834,7 @@ impl qobject::ChatBackend {
                 anyhow::Ok((items, seen, older))
             }
             .await;
+            let again = ACTIVITY_READ.finish();
             match result {
                 Ok((items, seen, older)) => {
                     let unread = items
@@ -2485,8 +2856,7 @@ impl qobject::ChatBackend {
                             let have: HashSet<String> =
                                 items.iter().map(|i| i.id.clone()).collect();
                             let before: Vec<serde_json::Value> =
-                                serde_json::from_str(&this.rust().activity_json.to_string())
-                                    .unwrap_or_default();
+                                serde_json::from_str(&this.rust().activity_raw).unwrap_or_default();
                             // (The new first page reaches the items already
                             // held: keep those and their older pages. If it
                             // doesn't, a gap lies between, which only the
@@ -2508,14 +2878,19 @@ impl qobject::ChatBackend {
                         let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
                         // Count first, so anything reacting to the feed sees it.
                         this.as_mut().set_activity_unread(unread);
-                        this.as_mut()
-                            .set_activity_json(QString::from(json.as_str()));
+                        this.as_mut().show_activity(&json);
                         this.as_mut().set_activity_more(older.is_some());
                         this.as_mut().rust_mut().activity_older = older;
                         this.as_mut().banner_new_activity(&items);
                     });
                 }
                 Err(e) => tracing::warn!("activity failed: {}", short_error(&e)),
+            }
+            // (Notifications that came while it ran: read once their burst
+            // is in, as a push's read is; the cold start read the feed again
+            // at once for one, TASK-0893.)
+            if again {
+                let _ = qt.queue(|this| this.load_activity_soon());
             }
         });
     }
@@ -2531,13 +2906,18 @@ impl qobject::ChatBackend {
         let first = !self.rust().activity_read_once;
         let fresh: Vec<&api::activity::ActivityItem> = items
             .iter()
-            .filter(|i| !self.rust().activity_bannered.contains(&i.id))
+            .filter(|i| {
+                !self
+                    .rust()
+                    .activity_bannered
+                    .contains(&api::activity::banner_key(i))
+            })
             .collect();
         {
             let mut r = self.as_mut().rust_mut();
             r.activity_read_once = true;
             r.activity_bannered
-                .extend(items.iter().map(|i| i.id.clone()));
+                .extend(items.iter().map(api::activity::banner_key));
         }
         if first || fresh.is_empty() {
             return;
@@ -2601,13 +2981,28 @@ impl qobject::ChatBackend {
                 continue;
             }
             tracing::info!(kind = %it.activity_type, sub = %it.activity_subtype, "activity banner");
-            let place = if it.channel.is_empty() {
-                it.context.clone()
-            } else {
-                format!("{} > {}", it.context, it.channel)
-            };
+            // Who did it and what it says, as the chat's meeting allows
+            // (TASK-0642).
+            let (actor_mri, actor_name, title_shown) = identity_mask::person_in_chat(
+                &it.thread_id,
+                &it.actor_mri,
+                &it.actor_name,
+                &it.title,
+            );
+            let preview_shown = identity_mask::person_in_chat(
+                &it.thread_id,
+                &it.actor_mri,
+                &it.actor_name,
+                &it.preview,
+            )
+            .2;
+            // (Teams' toast's place, not the feed row's: TASK-0725.)
+            let place = api::activity::toast_place(it, &actor_name);
             let preview = if prefs.previews {
-                it.preview.chars().take(NOTIFICATION_BODY_CHARS).collect()
+                preview_shown
+                    .chars()
+                    .take(NOTIFICATION_BODY_CHARS)
+                    .collect()
             } else {
                 tr("Message preview hidden")
             };
@@ -2618,7 +3013,13 @@ impl qobject::ChatBackend {
                     String::new(),
                 )
             } else {
-                (it.title.clone(), place, preview)
+                // (Teams' toast's headline where it differs from the
+                // feed's: TASK-0725.)
+                (
+                    api::activity::toast_title(it, &actor_name, &title_shown),
+                    place,
+                    preview,
+                )
             };
             if banners_available() {
                 let banner = serde_json::json!({
@@ -2626,11 +3027,17 @@ impl qobject::ChatBackend {
                     "kind": "standard",
                     "title": title, "subtitle": subtitle, "text": text,
                     "view": format!("activity:{}", it.id),
-                    "senderMri": it.actor_mri, "senderName": it.actor_name,
+                    "senderMri": actor_mri, "senderName": actor_name,
+                    // A reaction's emoticon (Teams' badge on the picture);
+                    // none on a redacted banner.
+                    "reaction": if decision == Toast::Redacted || it.kind != "reaction" { "" } else { it.reaction.as_str() },
+                    // Teams' badge on the picture ("team": an @team mention).
+                    "badge": if decision == Toast::Redacted { "" } else { api::activity::toast_badge(it) },
                     "seconds": prefs.seconds,
                     "silent": silent,
                     "sound": prefs.sound_file,
                 });
+                // identity_mask: actor and preview masked above (person_in_chat)
                 with_core(|b| b.banner_requested(QString::from(banner.to_string().as_str())));
             } else {
                 // No banner window: the desktop's notification, whose
@@ -2742,19 +3149,28 @@ impl qobject::ChatBackend {
                         },
                     )
                 };
+                // The reminded message's sender as its chat's meeting
+                // allows (TASK-0642, the audit).
+                let (sender_mri, sender, text) = identity_mask::person_in_chat(
+                    &one.item.thread_id,
+                    &one.item.sender_mri,
+                    &one.item.sender,
+                    &text,
+                );
                 let banner = serde_json::json!({
                     "id": format!("reminder:{}", one.stream_id),
                     "kind": "standard",
                     "title": &title, "subtitle": "", "text": &text,
                     "view": "reminders",
-                    "senderMri": if fresh.len() > 1 { "" } else { one.item.sender_mri.as_str() },
-                    "senderName": if fresh.len() > 1 { "" } else { one.item.sender.as_str() },
+                    "senderMri": if fresh.len() > 1 { "" } else { sender_mri.as_str() },
+                    "senderName": if fresh.len() > 1 { "" } else { sender.as_str() },
                     "badge": "reminder",
                     "seconds": prefs.seconds,
                     "silent": !prefs.sound,
                     "sound": prefs.sound_file,
                 });
                 if banners_available() {
+                    // identity_mask: the sender and text masked above (person_in_chat)
                     with_core(|b| b.banner_requested(QString::from(banner.to_string().as_str())));
                 } else {
                     // No banner window here (GNOME Wayland, or
@@ -2802,8 +3218,11 @@ impl qobject::ChatBackend {
         }
         CHAT.with(|b| b.refresh_lies());
         let json = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
-        self.as_mut()
-            .set_reminders_json(QString::from(json.as_str()));
+        // Each as its chat's meeting allows (TASK-0642, the audit), kept as
+        // read for a masking change.
+        let shown = QString::from(identity_mask::scrub_rows_by_chat(&json, "thread_id").as_str());
+        self.as_mut().rust_mut().reminders_raw = json;
+        self.as_mut().set_reminders_json(shown); // identity_mask: masked above
     }
 
     /// Flip a Reminders row's saved mark (remindersJson) by its message.
@@ -2813,8 +3232,9 @@ impl qobject::ChatBackend {
         id: &str,
         save: bool,
     ) {
+        // (Marked in the list as read, then shown through the masking.)
         let mut v: serde_json::Value =
-            serde_json::from_str(&self.rust().reminders_json.to_string()).unwrap_or_default();
+            serde_json::from_str(&self.rust().reminders_raw).unwrap_or_default();
         let mut changed = false;
         for r in v.as_array_mut().into_iter().flatten() {
             if r["thread_id"].as_str() == Some(thread) && r["message_id"].as_str() == Some(id) {
@@ -2823,8 +3243,11 @@ impl qobject::ChatBackend {
             }
         }
         if changed {
-            self.as_mut()
-                .set_reminders_json(QString::from(v.to_string().as_str()));
+            let raw = v.to_string();
+            let shown =
+                QString::from(identity_mask::scrub_rows_by_chat(&raw, "thread_id").as_str());
+            self.as_mut().rust_mut().reminders_raw = raw;
+            self.as_mut().set_reminders_json(shown); // identity_mask: masked above
         }
     }
 
@@ -2835,6 +3258,8 @@ impl qobject::ChatBackend {
         reply_chain: &QString,
         save: bool,
     ) {
+        // (A page-only read mustn't bring back the old state, TASK-0849.)
+        forget_open_extras(&thread_id.to_string());
         let (conv, id, chain) = (
             thread_id.to_string(),
             message_id.to_string(),
@@ -2882,6 +3307,8 @@ impl qobject::ChatBackend {
         reply_chain: &QString,
         due_ms: f64,
     ) {
+        // (A page-only read mustn't bring back the old state, TASK-0849.)
+        forget_open_extras(&thread_id.to_string());
         let (conv, id, chain, due) = (
             thread_id.to_string(),
             message_id.to_string(),
@@ -2930,6 +3357,8 @@ impl qobject::ChatBackend {
         message_id: &QString,
         reply_chain: &QString,
     ) {
+        // (A page-only read mustn't bring back the old state, TASK-0849.)
+        forget_open_extras(&thread_id.to_string());
         let (conv, id, chain) = (
             thread_id.to_string(),
             message_id.to_string(),
@@ -2962,6 +3391,8 @@ impl qobject::ChatBackend {
         message_id: &QString,
         reply_chain: &QString,
     ) {
+        // (A page-only read mustn't bring back the old state, TASK-0849.)
+        forget_open_extras(&thread_id.to_string());
         let (conv, id, chain) = (
             thread_id.to_string(),
             message_id.to_string(),
@@ -2996,7 +3427,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn mark_activity_read(mut self: Pin<&mut Self>) {
-        let json = self.rust().activity_json.to_string();
+        let json = self.rust().activity_raw.clone();
         let Ok(mut items) = serde_json::from_str::<Vec<serde_json::Value>>(&json) else {
             return;
         };
@@ -3025,7 +3456,7 @@ impl qobject::ChatBackend {
 
     pub fn mark_activity_item_read(mut self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
-        let json = self.rust().activity_json.to_string();
+        let json = self.rust().activity_raw.clone();
         let Ok(mut items) = serde_json::from_str::<Vec<serde_json::Value>>(&json) else {
             return;
         };
@@ -3050,8 +3481,7 @@ impl qobject::ChatBackend {
         })
         .filter(|(t, m)| !t.is_empty() && !m.is_empty());
         let text = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
-        self.as_mut()
-            .set_activity_json(QString::from(text.as_str()));
+        self.as_mut().show_activity(&text);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -3102,8 +3532,7 @@ impl qobject::ChatBackend {
                     Ok((page, older)) => {
                         this.as_mut().rust_mut().activity_paged = true;
                         let mut items: Vec<serde_json::Value> =
-                            serde_json::from_str(&this.rust().activity_json.to_string())
-                                .unwrap_or_default();
+                            serde_json::from_str(&this.rust().activity_raw).unwrap_or_default();
                         let have: HashSet<String> = items
                             .iter()
                             .filter_map(|i| i["id"].as_str().map(str::to_string))
@@ -3114,8 +3543,7 @@ impl qobject::ChatBackend {
                                 .filter_map(|i| serde_json::to_value(i).ok()),
                         );
                         let text = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
-                        this.as_mut()
-                            .set_activity_json(QString::from(text.as_str()));
+                        this.as_mut().show_activity(&text);
                         this.as_mut().set_activity_more(older.is_some());
                         this.as_mut().rust_mut().activity_older = older;
                     }
@@ -3131,7 +3559,7 @@ impl qobject::ChatBackend {
             self.mark_activity_item_read(&QString::from(id.as_str()));
             return;
         }
-        let json = self.rust().activity_json.to_string();
+        let json = self.rust().activity_raw.clone();
         let Ok(mut items) = serde_json::from_str::<Vec<serde_json::Value>>(&json) else {
             return;
         };
@@ -3143,8 +3571,7 @@ impl qobject::ChatBackend {
         };
         item["unread"] = json!(true);
         let text = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
-        self.as_mut()
-            .set_activity_json(QString::from(text.as_str()));
+        self.as_mut().show_activity(&text);
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -3159,7 +3586,7 @@ impl qobject::ChatBackend {
 
     pub fn remove_activity_item(mut self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
-        let json = self.rust().activity_json.to_string();
+        let json = self.rust().activity_raw.clone();
         let Ok(mut items) = serde_json::from_str::<Vec<serde_json::Value>>(&json) else {
             return;
         };
@@ -3169,8 +3596,7 @@ impl qobject::ChatBackend {
             return;
         }
         let text = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
-        self.as_mut()
-            .set_activity_json(QString::from(text.as_str()));
+        self.as_mut().show_activity(&text);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -3188,6 +3614,13 @@ impl qobject::ChatBackend {
 
     /// Hand the chat list, with unread flags, to QML.
     pub(super) fn publish_chats(mut self: Pin<&mut Self>) {
+        // The rows your meeting-chat settings mute, as the settings now
+        // are: a list read in flight when they changed made its rows by
+        // the old ones (TASK-0924; Codex on #822).
+        remute_by_settings(
+            &mut self.as_mut().rust_mut().chats,
+            api::meeting_chat_muted_in,
+        );
         let unread = &self.rust().unread;
         let list: Vec<_> = self
             .rust()
@@ -3210,8 +3643,15 @@ impl qobject::ChatBackend {
                 c
             })
             .collect();
+        // The list's first chats' pictures, asked for ahead of their rows
+        // the first time it comes (TASK-0853).
+        static PICTURES_ASKED: std::sync::atomic::AtomicBool =
+            std::sync::atomic::AtomicBool::new(false);
+        if !list.is_empty() && !PICTURES_ASKED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            super::prefetch_photos(list.iter().take(40).filter_map(chat_picture_id).collect());
+        }
         let text = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
-        self.as_mut().set_chats_json(QString::from(text.as_str()));
+        self.as_mut().show_chats(&text);
         // (Kept for the next start: at most every 30 s.)
         static KEPT_AT: AtomicU64 = AtomicU64::new(0);
         let now_s = std::time::SystemTime::now()
@@ -3451,12 +3891,42 @@ impl qobject::ChatBackend {
         core_status(QString::from(msg.as_str()));
     }
 
+    /// Suggested replies a pushed conversation update carried (TASK-0879):
+    /// a shown chat's (the open one, or one in its own window) shown from
+    /// it, as Teams does, with no read.
+    pub(super) fn on_pushed_suggested_replies(self: Pin<&mut Self>, chat_id: String, set: String) {
+        if !pushed_replies_shown(
+            &self.rust().current_chat_id.to_string(),
+            &self.rust().chat_window_refs,
+            &chat_id,
+        ) {
+            return;
+        }
+        // (A read of them on its way began before this set: its answer is
+        // older, and doesn't replace it; Codex on #740.)
+        note_smart_replies_pushed(&chat_id);
+        let json = serde_json::to_string(&api::smart_replies::parse(&set))
+            .unwrap_or_else(|_| "null".into());
+        // (A pushed suggestion can name someone the chat's meeting hides,
+        // as a read one can: TASK-0642's sweep.)
+        let json = identity_mask::scrub_chat_json(&chat_id, &json);
+        let (chat, set) = (
+            QString::from(chat_id.as_str()),
+            QString::from(json.as_str()),
+        );
+        // identity_mask: masked above
+        self.smart_replies_ready(chat, set);
+    }
+
+    /// Read the open chat's suggested replies (on opening it, TASK-0879);
+    /// a set pushed while the read is on its way wins over its answer.
     pub fn load_smart_replies(self: Pin<&mut Self>, chat_id: &QString) {
         let chat = chat_id.to_string();
         if chat.is_empty() {
             return;
         }
         let qt = self.qt_thread();
+        let pushed = smart_replies_pushed(&chat);
         runtime().spawn(async move {
             let set = match TeamsClient::new().await {
                 Ok(client) => api::smart_replies::for_chat(&client, &chat)
@@ -3469,10 +3939,33 @@ impl qobject::ChatBackend {
             };
             let json = serde_json::to_string(&set).unwrap_or_else(|_| "null".into());
             let _ = qt.queue(move |mut this| {
-                this.as_mut()
-                    .smart_replies_ready(QString::from(chat.as_str()), QString::from(json.as_str()))
+                if !read_answer_still_current(pushed, smart_replies_pushed(&chat)) {
+                    return;
+                }
+                // (A suggestion can name someone the chat's meeting hides:
+                // as it allows; the manual sweep, TASK-0642.)
+                let json = identity_mask::scrub_chat_json(&chat, &json);
+                let (chat_id, set) = (QString::from(chat.as_str()), QString::from(json.as_str()));
+                // identity_mask: masked above
+                this.as_mut().smart_replies_ready(chat_id, set);
             });
         });
+    }
+
+    pub fn item_as_sent(
+        self: Pin<&mut Self>,
+        target_json: &QString,
+        shown_key: &QString,
+        item_json: &QString,
+    ) -> QString {
+        let target: api::bot_invoke::Target =
+            serde_json::from_str(&target_json.to_string()).unwrap_or_default();
+        let item: serde_json::Value =
+            serde_json::from_str(&item_json.to_string()).unwrap_or_default();
+        let shown = card_shown_key(&shown_key.to_string());
+        let shown = (!shown.is_empty()).then_some(shown.as_str());
+        let (item, _) = self.card_from_store(&target, shown, item, json!({}));
+        QString::from(item.to_string().as_str())
     }
 
     pub fn card_invoke(
@@ -3484,12 +3977,22 @@ impl qobject::ChatBackend {
         automatic: bool,
     ) {
         let op = op.to_string();
-        let target: api::bot_invoke::Target =
+        let raw: serde_json::Value =
             serde_json::from_str(&target_json.to_string()).unwrap_or_default();
+        let target: api::bot_invoke::Target =
+            serde_json::from_value(raw.clone()).unwrap_or_default();
         let action: serde_json::Value =
             serde_json::from_str(&action_json.to_string()).unwrap_or_default();
         let inputs: serde_json::Value =
             serde_json::from_str(&inputs_json.to_string()).unwrap_or(json!({}));
+        // As the bot sent it, not as the masked view shows it (Codex): from
+        // the card version this view shows.
+        let shown_key = card_shown_key(&op);
+        let request_seq = card_request_seq(&op);
+        // (An answer to a request made before the masking changes isn't
+        // kept: the view lets it go then; Codex.)
+        let generation = *self.masking_generation();
+        let (action, inputs) = self.card_from_store(&target, Some(&shown_key), action, inputs);
         // A messageBack (a plain Action.Submit, msteams messageBack, or a
         // hero card's button): its displayText goes to the chat first, as
         // Teams' BotMessageBack (a Text message not fanned out to bots).
@@ -3499,7 +4002,12 @@ impl qobject::ChatBackend {
             && !teams_cli::policy::current().app_allowed(&target.app_id, false);
         let message_back = api::bot_invoke::message_back(&action, &inputs).filter(|_| !blocked);
         if let Some(text) = message_back.as_ref().and_then(|m| m.display_text.clone()) {
-            let chat = target.thread_id.clone();
+            // A post's card: a reply in the post's thread (reply_root, its
+            // post), as an imBack's.
+            let chat = chat_logic::display_message_conversation(
+                &target.thread_id,
+                raw["reply_root"].as_str().unwrap_or_default(),
+            );
             let mut o = self.outgoing(
                 &chat,
                 chat.clone(),
@@ -3515,6 +4023,7 @@ impl qobject::ChatBackend {
             self.as_mut().submit_outgoing(o);
         }
         let qt = self.qt_thread();
+        let (chat, message_id) = (target.thread_id.clone(), target.server_message_id.clone());
         runtime().spawn(async move {
             let mut target = target;
             let result: anyhow::Result<serde_json::Value> = async {
@@ -3577,9 +4086,44 @@ impl qobject::ChatBackend {
                 }
             };
             let _ = qt.queue(move |mut this| {
+                // A card answer takes the card's place in the view that
+                // asked: the version its inputs come back from (Codex).
+                // (Only the answer the view keeps: not one to a request made
+                // before the masking changed, nor an older request's that
+                // comes after a newer one's, as BotCardActions drops them.)
+                let kept_seq = this.rust().card_shown_seq.get(&shown_key).copied();
+                if serde_json::from_str::<serde_json::Value>(&value)
+                    .is_ok_and(|v| v["kind"] == "card")
+                    && *this.masking_generation() == generation
+                    && newer_card_request(request_seq, kept_seq)
+                {
+                    if let Some(seq) = request_seq {
+                        this.as_mut()
+                            .rust_mut()
+                            .card_shown_seq
+                            .insert(shown_key.clone(), seq);
+                    }
+                    this.as_mut()
+                        .rust_mut()
+                        .card_shown
+                        .insert(shown_key, value.clone());
+                }
+                // The bot's answer (a card it sends back) as the chat's
+                // meeting allows; kept as sent, for its actions
+                // (card_from_store; Codex).
+                let shown = identity_mask::scrub_chat_json(&chat, &value);
+                if shown != value {
+                    this.as_mut()
+                        .rust_mut()
+                        .card_replies
+                        .entry(message_id)
+                        .or_default()
+                        .push(value);
+                }
+                // identity_mask: masked above
                 this.as_mut().card_invoke_done(
                     QString::from(op.as_str()),
-                    QString::from(value.as_str()),
+                    QString::from(shown.as_str()),
                     QString::from(error.as_str()),
                 )
             });
@@ -3597,9 +4141,13 @@ impl qobject::ChatBackend {
         let mut target: api::bot_invoke::Target =
             serde_json::from_str(&target_json.to_string()).unwrap_or_default();
         let name = name.to_string();
+        // As the bot sent it, not as the masked view shows it (Codex): the
+        // stored value is its JSON text, so the text is matched first.
+        let (value, _) = self.card_from_store(&target, None, json!(value.to_string()), json!({}));
         // Teams' transport: the value's JSON when it is an object, else {}.
-        let value = serde_json::from_str::<serde_json::Value>(&value.to_string())
-            .ok()
+        let value = value
+            .as_str()
+            .and_then(|v| serde_json::from_str::<serde_json::Value>(v).ok())
             .filter(|v| v.is_object())
             .unwrap_or_else(|| json!({}));
         let qt = self.qt_thread();
@@ -3866,6 +4414,7 @@ impl qobject::ChatBackend {
                 "silent": silent,
                 "sound": prefs.sound_file,
             });
+            // identity_mask: a 1:1 chat's presence banner (no meeting masks it)
             with_core(|b| b.banner_requested(QString::from(banner.to_string().as_str())));
             return;
         }
@@ -3973,7 +4522,12 @@ impl qobject::ChatBackend {
                     }
                     Err(e) => tracing::warn!("presence lookup failed: {}", short_error(&e)),
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                // (Sooner when Trouter says presence pushes may have been
+                // lost while away: Teams reads presence again then.)
+                tokio::select! {
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(60)) => {}
+                    _ = presence_now().notified() => {}
+                }
                 // Priority access and Notify when available change on other
                 // devices too: read them again every quarter hour.
                 polls += 1;
@@ -4005,9 +4559,13 @@ impl qobject::ChatBackend {
         }
         // Teams previews the first 200 characters.
         let text: String = m.text.chars().take(200).collect();
+        // As the meeting allows (TASK-0642).
+        let (mri, name, text) =
+            identity_mask::person_in_chat(&thread, &m.sender_mri, &m.sender_name, &text);
         self.chat_bubble(
-            QString::from(m.sender_mri.as_str()),
-            QString::from(m.sender_name.as_str()),
+            // identity_mask: person_in_chat above
+            QString::from(mri.as_str()),
+            QString::from(name.as_str()),
             QString::from(text.as_str()),
         );
     }
@@ -4016,7 +4574,7 @@ impl qobject::ChatBackend {
     /// chat is open in the focused window.
     pub(super) fn maybe_notify(
         self: Pin<&mut Self>,
-        m: teams_cli::event_hub::PushedMessage,
+        mut m: teams_cli::event_hub::PushedMessage,
         qt: cxx_qt::CxxQtThread<qobject::ChatBackend>,
     ) {
         let own = core_user_name();
@@ -4024,8 +4582,27 @@ impl qobject::ChatBackend {
             || my_mri()
                 .as_deref()
                 .is_some_and(|me| me.eq_ignore_ascii_case(&m.sender_mri));
+        // Priority access is decided by who really sent it (below), before
+        // the masking (Codex).
+        let raw_sender = m.sender_mri.clone();
+        // The banner and the desktop notification name the sender as the
+        // chat's meeting allows (TASK-0642).
+        (m.sender_mri, m.sender_name, m.text) = identity_mask::person_in_chat(
+            &m.conversation_id,
+            &m.sender_mri,
+            &m.sender_name,
+            &m.text,
+        );
         let open =
             core_window_active() && m.conversation_id == self.rust().current_chat_id.to_string();
+        // Teams sends an urgent message's notification again every 2
+        // minutes for 20 minutes until it's read (its compose option:
+        // "Recipients notified every 2 min for 20 min"; docs/spec
+        // message-types.md). Each repeat comes back here, so it follows
+        // the settings and Do not disturb as the first did (TASK-0811).
+        if m.urgent && !mine {
+            schedule_urgent_repeats(&m, qt.clone());
+        }
         // Settings ▸ Notifications and activity, as Teams applies it.
         let prefs = notify_prefs(&settings::settings_json(), &load_settings());
         // Muted for this call (More ▸ Settings ▸ Mute notifications), or
@@ -4043,13 +4620,14 @@ impl qobject::ChatBackend {
         let priority = from_priority_contact(
             m.conversation_id.ends_with("@unq.gbl.spaces"),
             mentioned,
-            &m.sender_mri,
+            &raw_sender,
             &self.rust().priority_people,
         );
         let banners_on = (!prefs.mute_all
             || ((m.urgent || priority) && prefs.allow_urgent_when_muted))
             && !(in_call && (calling::call_notifications_muted() || !prefs.during_calls));
-        let channel = m.conversation_id.ends_with("@thread.tacv2");
+        // (A listed legacy channel's posts too.)
+        let channel = self.is_channel_conversation(&m.conversation_id);
         let muted = chat_muted(&self.rust().chats, &m.conversation_id);
         // A personal @mention banners unless that's off; a chat message
         // banners when chat banners are on; channel posts and muted chats
@@ -4080,11 +4658,7 @@ impl qobject::ChatBackend {
         let chat_name = if channel {
             self.channel_label(&m.conversation_id)
         } else {
-            self.rust()
-                .chats
-                .iter()
-                .find(|c| c["id"].as_str() == Some(m.conversation_id.as_str()))
-                .and_then(|c| c["name"].as_str().map(str::to_string))
+            listed_chat_name(&self.rust().chats, &Value::Null, &m.conversation_id)
                 .unwrap_or_default()
         };
         // Teams' wording (react-web-client 1920 `ir`): a 1:1 chat's
@@ -4169,6 +4743,9 @@ impl qobject::ChatBackend {
                 "messageId": m.message_id,
                 "senderMri": m.sender_mri, "senderName": m.sender_name,
                 "urgent": m.urgent,
+                // Teams' red @ on the picture of an @mention's toast
+                // (TASK-0725).
+                "badge": if mention && decision != Toast::Redacted { "mention" } else { "" },
                 "quickReply": quick_reply,
                 "seconds": prefs.seconds,
                 "silent": silent,
@@ -4180,21 +4757,34 @@ impl qobject::ChatBackend {
             if group && !m.sender_mri.is_empty() {
                 let (mri, display, preview) =
                     (m.sender_mri.clone(), sender.clone(), preview.clone());
+                let (conv, raw_mri) = (m.conversation_id.clone(), raw_sender.clone());
                 let qt = self.qt_thread();
                 runtime().spawn(async move {
                     let short = sender_short_name(&mri, &display).await;
-                    let mut banner = banner;
-                    banner["text"] = serde_json::Value::String(
-                        tr("%1: %2").replace("%1", &short).replace("%2", &preview),
-                    );
                     let _ = qt.queue(move |_| {
+                        // As the chat's meeting allows when it shows, not
+                        // when it came: the masking can begin while the
+                        // profile is looked up (Codex).
+                        let (mri_shown, name_shown, preview) =
+                            identity_mask::person_in_chat(&conv, &raw_mri, &display, &preview);
+                        let (_, short, _) =
+                            identity_mask::person_in_chat(&conv, &raw_mri, &short, "");
+                        let mut banner = banner;
+                        banner["senderMri"] = serde_json::Value::String(mri_shown);
+                        banner["senderName"] = serde_json::Value::String(name_shown);
+                        banner["text"] = serde_json::Value::String(
+                            tr("%1: %2").replace("%1", &short).replace("%2", &preview),
+                        );
+                        let shown = identity_mask::scrub_chat_json(&conv, &banner.to_string());
                         with_core(|b| {
-                            b.banner_requested(QString::from(banner.to_string().as_str()))
+                            // identity_mask: masked above, as it is now
+                            b.banner_requested(QString::from(shown.as_str()))
                         });
                     });
                 });
                 return;
             }
+            // identity_mask: masked at maybe_notify's start (person_in_chat)
             with_core(|b| b.banner_requested(QString::from(banner.to_string().as_str())));
             return;
         }
@@ -4367,6 +4957,13 @@ impl qobject::ChatBackend {
         let mine = my_mri()
             .as_deref()
             .is_some_and(|me| me.eq_ignore_ascii_case(&start.initiator));
+        // Who started it, as the chat's meeting allows (TASK-0642).
+        (start.initiator, start.initiator_name, _) = identity_mask::person_in_chat(
+            &start.thread_id,
+            &start.initiator,
+            &start.initiator_name,
+            "",
+        );
         let in_it = !calling::call_state().is_empty()
             && calling::call_thread_id().to_string() == start.thread_id;
         // Settings ▸ Notifications ▸ Meet now start notifications (off by
@@ -4457,13 +5054,7 @@ impl qobject::ChatBackend {
         if decision == Toast::Drop || desktop_dnd_holds(false) {
             return;
         }
-        let chat_name = self
-            .rust()
-            .chats
-            .iter()
-            .find(|c| c["id"].as_str() == Some(start.thread_id.as_str()))
-            .and_then(|c| c["name"].as_str().map(str::to_string))
-            .filter(|n| !n.is_empty())
+        let chat_name = listed_chat_name(&self.rust().chats, &Value::Null, &start.thread_id)
             .unwrap_or_else(|| tr("(No title)"));
         let who = if start.initiator_name.is_empty() {
             tr("Someone")
@@ -4514,6 +5105,7 @@ impl qobject::ChatBackend {
                 "sound": "teams_meet_up_reminder",
                 "actions": [{ "id": "join", "label": tr("Join") }, { "id": second.0, "label": second.1 }],
             });
+            // identity_mask: the initiator masked above (person_in_chat)
             with_core(|b| b.banner_requested(QString::from(banner.to_string().as_str())));
             return;
         }
@@ -4773,12 +5365,84 @@ impl qobject::ChatBackend {
         }
     }
 
+    /// The open chat's messages (`json`, as the backend made them) shown:
+    /// the only way to messages_json, through the meeting's masking when
+    /// the chat is a meeting's that hides attendees' names (TASK-0642).
+    pub(super) fn show_messages(mut self: Pin<&mut Self>, json: &str) {
+        let chat = self.rust().current_chat_id.to_string();
+        self.as_mut().rust_mut().messages_raw = json.to_string();
+        let shown = QString::from(identity_mask::scrub_chat_json(&chat, json).as_str());
+        if self.rust().messages_json != shown {
+            self.as_mut().set_messages_json(shown); // identity_mask: the chokepoint
+        }
+    }
+
+    /// Find in a chat's results (`json`) shown, each hit as its chat's
+    /// meeting allows (TASK-0642).
+    pub(super) fn show_find(mut self: Pin<&mut Self>, json: &str) {
+        self.as_mut().rust_mut().find_raw = json.to_string();
+        let shown = identity_mask::scrub_hits(json);
+        self.set_find_json(QString::from(shown.as_str())); // identity_mask: the chokepoint
+    }
+
+    /// The search page's results (`json`) shown, each hit as its chat's
+    /// meeting allows (TASK-0642).
+    pub(super) fn show_search_page(mut self: Pin<&mut Self>, json: &str) {
+        self.as_mut().rust_mut().search_raw = json.to_string();
+        let shown = identity_mask::scrub_hits(json);
+        self.set_search_page_json(QString::from(shown.as_str())); // identity_mask: the chokepoint
+    }
+
+    /// The chat list (`json`) shown, a meeting's chat in it as that meeting
+    /// allows: its last sender and preview (TASK-0642).
+    pub(super) fn show_chats(self: Pin<&mut Self>, json: &str) {
+        let shown = identity_mask::scrub_by_chat(json, "id", Some("sender"));
+        self.set_chats_json(QString::from(shown.as_str())); // identity_mask: the chokepoint
+    }
+
+    /// The activity feed (`json`) shown, each item about a meeting's chat
+    /// as that meeting allows (TASK-0642).
+    pub(super) fn show_activity(mut self: Pin<&mut Self>, json: &str) {
+        self.as_mut().rust_mut().activity_raw = json.to_string();
+        let shown = identity_mask::scrub_by_chat(json, "thread_id", None);
+        self.set_activity_json(QString::from(shown.as_str())); // identity_mask: the chokepoint
+    }
+
+    /// Read by (`json`, as fetched for chat `chat`) shown as that chat's
+    /// meeting allows when it is shown, not when it was fetched (Codex;
+    /// TASK-0642).
+    pub(super) fn show_readers(mut self: Pin<&mut Self>, chat: &str, json: &str) {
+        self.as_mut().rust_mut().readers_raw = (chat.to_string(), json.to_string());
+        let shown = identity_mask::scrub_chat_json(chat, json);
+        self.set_message_readers_json(QString::from(shown.as_str())); // identity_mask: the chokepoint
+    }
+
+    /// The open chat's members (`json`, as fetched) shown: in a meeting's
+    /// chat that hides attendees' names, without the people it hides
+    /// (TASK-0642), which the mention picker and the members' names read.
+    pub(super) fn show_chat_members(mut self: Pin<&mut Self>, json: &str) {
+        let chat = self.rust().current_chat_id.to_string();
+        self.as_mut().rust_mut().members_raw = json.to_string();
+        let shown = identity_mask::members_json(identity_mask::for_chat(&chat).as_ref(), json);
+        self.as_mut()
+            .set_chat_members_json(QString::from(shown.as_str())); // identity_mask: the chokepoint
+    }
+
     /// Show who is typing, as Teams words it; when the last typer leaves,
     /// the line stays 3 s more. Expired typers drop off on their own.
     pub(super) fn refresh_typing(mut self: Pin<&mut Self>) {
         let now = std::time::Instant::now();
         self.as_mut().rust_mut().typers.retain(|x| x.until > now);
-        let names: Vec<String> = self.rust().typers.iter().map(|x| x.name.clone()).collect();
+        // Typers as the chat's meeting allows (TASK-0642): masked people by
+        // their shown name, with no avatar of theirs.
+        let mask = identity_mask::for_chat(&self.rust().current_chat_id.to_string());
+        let shown = |t: &Typer| -> (String, bool) {
+            match mask.as_ref().and_then(|m| m.hide(&t.key)) {
+                Some(h) => (h.name, h.identity_shown),
+                None => (t.name.clone(), true),
+            }
+        };
+        let names: Vec<String> = self.rust().typers.iter().map(|x| shown(x).0).collect();
         let generation = self.rust().typing_generation + 1;
         self.as_mut().rust_mut().typing_generation = generation;
         let qt = self.qt_thread();
@@ -4797,12 +5461,16 @@ impl qobject::ChatBackend {
         }
         let text = super::typing_text(&names);
         if let Some(latest) = self.rust().typers.last().cloned() {
-            let id = teams_cli::identity::work_object_id(&latest.key).unwrap_or_default();
-            self.as_mut().set_typing_avatar_id(QString::from(id));
+            let (name, identity) = shown(&latest);
+            let id = identity
+                .then(|| teams_cli::identity::work_object_id(&latest.key))
+                .flatten()
+                .unwrap_or_default();
+            self.as_mut().set_typing_avatar_id(QString::from(id)); // identity_mask: shown()
             self.as_mut()
-                .set_typing_avatar(QString::from(latest.name.as_str()));
+                .set_typing_avatar(QString::from(name.as_str())); // identity_mask: shown()
         }
-        self.as_mut().set_typing_text(QString::from(text.as_str()));
+        self.as_mut().set_typing_text(QString::from(text.as_str())); // identity_mask: shown()
         // Wake when the next typer expires.
         let next = self
             .rust()
@@ -4865,6 +5533,11 @@ impl qobject::ChatBackend {
     }
 
     pub fn open_chat_with(self: Pin<&mut Self>, oid: &QString, name: &QString) {
+        // Not with a person the meeting masks for you: the chat would name
+        // them (TASK-0642).
+        if crate::backend::identity_mask::current().identity_hidden(&oid.to_string()) {
+            return;
+        }
         let Some(me) = teams_cli::config::Config::load()
             .ok()
             .and_then(|c| c.object_id())
@@ -4901,6 +5574,12 @@ impl qobject::ChatBackend {
                 .filter(|o| !o.is_empty())
                 .map(teams_cli::identity::user_mri),
         );
+        // Not with a person the meeting masks for you: the chat would name
+        // them (TASK-0642).
+        let mask = identity_mask::current();
+        if members.iter().any(|m| mask.identity_hidden(m)) {
+            return;
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -5001,6 +5680,8 @@ impl qobject::ChatBackend {
     }
 
     pub fn set_thread_following(self: Pin<&mut Self>, root_id: &QString, follow: bool) {
+        // (A page-only read mustn't bring back the old state, TASK-0849.)
+        forget_open_extras(&self.rust().current_chat_id.to_string());
         let id = root_id.to_string();
         let at = id.clone();
         self.message_action(&at, move |client, chat| {
@@ -5027,8 +5708,8 @@ impl qobject::ChatBackend {
         if html.trim().is_empty() {
             return;
         }
-        let quote: Option<api::messages::Quote> =
-            serde_json::from_str(&quote_json.to_string()).ok();
+        // (In the chat the edited message shows in: a pop-out's too; Codex.)
+        let quote = self.quote_from_view(&self.chat_of(&message_id.to_string()), quote_json);
         let at = id.clone();
         self.message_action(&at, move |client, chat| {
             Box::pin(async move {
@@ -5070,8 +5751,8 @@ impl qobject::ChatBackend {
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
         let (mut html, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
-        let quote: Option<api::messages::Quote> =
-            serde_json::from_str(&quote_json.to_string()).ok();
+        // (In the chat the edited message shows in: a pop-out's too; Codex.)
+        let quote = self.quote_from_view(&self.chat_of(&message_id.to_string()), quote_json);
         let mut extras = api::messages::EditExtras {
             importance: x
                 .get("importance")
@@ -5104,17 +5785,19 @@ impl qobject::ChatBackend {
                 .filter(|v| matches!(*v, "Everyone" | "AuthorAndOwners"))
                 .map(str::to_string),
             post: x.get("post").and_then(|v| v.as_bool()).unwrap_or(false),
+            // (A legacy @thread.skype channel or team when the teams list
+            // names it, as a new post's.)
             cross_channels: x.get("crossChannels").and_then(|v| v.as_array()).map(|a| {
                 a.iter()
                     .filter_map(|c| c.as_str())
-                    .filter(|c| c.ends_with("@thread.tacv2"))
+                    .filter(|c| self.is_channel_conversation(c))
                     .map(str::to_string)
                     .collect()
             }),
             team_id: x
                 .get("teamId")
                 .and_then(|v| v.as_str())
-                .filter(|t| t.ends_with("@thread.tacv2"))
+                .filter(|t| self.is_channel_conversation(t))
                 .unwrap_or_default()
                 .to_string(),
             ..Default::default()
@@ -5167,6 +5850,8 @@ impl qobject::ChatBackend {
         }
         let busy = !lines.is_empty();
         let at = id.clone();
+        // (A listed legacy channel's id doesn't say it's a channel.)
+        let in_channel = self.is_channel_conversation(&self.chat_of(&id));
         let qt = self.qt_thread();
         self.message_action(&at, move |client, chat| {
             Box::pin(async move {
@@ -5177,7 +5862,7 @@ impl qobject::ChatBackend {
                     let entry = match l.strip_prefix("cloud:") {
                         Some(j) => {
                             let f: api::cloud_attach::CloudFile = serde_json::from_str(j)?;
-                            api::cloud_attach::send_record(&client, &chat, &f).await
+                            api::cloud_attach::send_record_in(&client, &chat, &f, in_channel).await
                         }
                         None => {
                             let p = crate::link_gate::file_url_to_path(l);
@@ -5420,7 +6105,10 @@ impl qobject::ChatBackend {
                         u.key = key.clone();
                     }
                     let text = serde_json::to_string(&users).unwrap_or_else(|_| "[]".into());
+                    // As the chat's meeting allows (TASK-0642).
+                    let text = identity_mask::scrub_chat_json(&chat_id, &text);
                     this.as_mut().reaction_users_loaded(
+                        // identity_mask: scrubbed above
                         QString::from(message_id.as_str()),
                         QString::from(key.as_str()),
                         QString::from(text.as_str()),
@@ -5434,9 +6122,8 @@ impl qobject::ChatBackend {
     pub fn user_typing(mut self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         // (The open chat's members, as load_chat_members fetched them.)
-        let members =
-            serde_json::from_str::<Vec<serde_json::Value>>(&self.chat_members_json().to_string())
-                .map_or(0, |m| m.len());
+        let members = serde_json::from_str::<Vec<serde_json::Value>>(&self.rust().members_raw)
+            .map_or(0, |m| m.len());
         if !super::typing_goes_to(&chat_id, members) {
             return;
         }
@@ -5461,49 +6148,90 @@ impl qobject::ChatBackend {
         });
     }
 
-    /// Show the open chat's new messages a push carried whole (`messages`,
-    /// as the service lists them; the push arrived at `arrived`) from the
-    /// push, as Teams does, instead of fetching the chat again (TASK-0546):
-    /// parsed and their pictures fetched off the GUI thread, then added to
-    /// its timeline, drawn and kept on disk, and the chat marked read as a
-    /// load would. If they can't be (a message a page would show
-    /// differently, no timeline yet) and the push said nothing else
-    /// (`complete`, so no fetch was made for it), the chat is fetched.
-    pub(super) fn show_from_push(
+    /// What a push says of the open chat's messages, applied in place
+    /// (TASK-0849): `messages` new and changed messages carried whole (each
+    /// with its version), `receipts` read receipts. Nothing is read, unless
+    /// a message isn't one a page shows as it came (its page is read again)
+    /// or the chat's read horizons weren't read yet (they are, alone).
+    pub(super) fn apply_from_push(
         self: Pin<&mut Self>,
         chat_id: String,
         messages: Vec<serde_json::Value>,
-        complete: bool,
+        receipts: Vec<teams_cli::event_hub::Receipt>,
         arrived: std::time::Instant,
     ) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let views = pushed_views(&chat_id, messages).await;
+            let versions: Vec<Option<u64>> = messages.iter().map(message_version).collect();
+            let new_messages = !messages.is_empty();
+            let views = if messages.is_empty() {
+                Some(Vec::new())
+            } else {
+                pushed_views(&chat_id, messages).await
+            };
+            // The Seen rule the receipts moved, from the chat's horizons as
+            // last read (read now when they weren't).
+            let mut seen = None;
+            for r in &receipts {
+                seen = api::messages::seen_after_receipt(
+                    &chat_id,
+                    &r.user,
+                    &r.horizon,
+                    r.visibility_time,
+                );
+                if seen.is_none() {
+                    break;
+                }
+            }
+            if !receipts.is_empty() && seen.is_none() {
+                note_unapplied(&["read receipt before the horizons were read".to_string()]);
+                if let Ok(client) = TeamsClient::new().await {
+                    seen = retry_throttled(|| api::messages::peer_read_horizon(&client, &chat_id))
+                        .await
+                        .ok();
+                }
+            }
+            if let Some(Some(rule)) = seen
+                && let Some(x) = open_extras().lock().unwrap().get_mut(&chat_id)
+            {
+                x.seen = Some(rule);
+            }
             let _ = qt.queue(move |mut this| {
-                // (Another chat opened meanwhile: it loads its own.)
                 if this.rust().current_chat_id.to_string() != chat_id {
                     return;
                 }
-                let newest = views
-                    .as_deref()
-                    .and_then(|v| show_pushed(&chat_id, v, arrived));
-                let Some(newest) = newest else {
-                    if complete {
-                        this.as_mut().reload_messages();
-                    }
+                let Some(views) = views else {
+                    note_unapplied(&["a message a page doesn't show as it came".to_string()]);
+                    this.as_mut().reload_messages_page();
                     return;
                 };
-                this.as_mut().publish_open_timeline();
-                let owner = my_mri().unwrap_or_default();
-                keep_shown_on_disk(owner, &chat_id);
-                if newest.is_some() {
+                let views: Vec<_> = views.into_iter().zip(versions).collect();
+                // (A pinned message changed: the banner and Pinned show its
+                // text from the pins' own read, read again; Codex on #726.)
+                let pin_changed = {
+                    let pins = pinned_order().lock().unwrap();
+                    pins.0 == chat_id && views.iter().any(|(v, _)| pins.1.contains(&v.id))
+                };
+                let Some((changed, newest)) = apply_pushed_to_open(&chat_id, &views, seen, arrived)
+                else {
+                    return;
+                };
+                if changed {
+                    this.as_mut().publish_open_timeline();
+                    keep_shown_on_disk(my_mri().unwrap_or_default(), &chat_id);
+                }
+                if pin_changed {
+                    this.as_mut().reload_messages();
+                }
+                if new_messages && newest.is_some() {
                     this.as_mut().rust_mut().newest_message_id = newest;
                     this.as_mut().mark_current_read();
                 }
                 tracing::info!(
-                    messages = views.as_ref().map_or(0, Vec::len),
+                    messages = views.len(),
+                    receipts = receipts.len(),
                     ms = arrived.elapsed().as_millis() as u64,
-                    "shown from the push"
+                    "applied from the push"
                 );
             });
         });
@@ -5512,13 +6240,22 @@ impl qobject::ChatBackend {
     /// Pushed chat events: `ids` the conversations they changed, `unread`
     /// those of them that got a new message from someone else, and `whole`
     /// the new messages the push carried whole, by chat (the open chat's
-    /// are shown from the push, `show_from_push`: when that is all it said
+    /// are applied from the push, `apply_from_push`: when that is all it said
     /// about the chat, it isn't fetched again). The push came at `arrived`.
     pub(super) fn on_chat_push(
         mut self: Pin<&mut Self>,
         ids: Vec<String>,
         unread: Vec<String>,
-        whole: Vec<teams_cli::event_hub::WholeMessages>,
+        // (What the push says of each chat's messages: the open chat's
+        // applied in place, TASK-0849; the rows' new messages and message
+        // changes, TASK-0882.)
+        (events, rows, edits): (
+            Vec<teams_cli::event_hub::ChatEvents>,
+            Vec<teams_cli::event_hub::WholeMessages>,
+            Vec<teams_cli::event_hub::MessageChange>,
+        ),
+        mut changes: Vec<(String, teams_cli::event_hub::ListChange)>,
+        horizons: Vec<(String, String)>,
         arrived: std::time::Instant,
     ) {
         // Waiting in a lobby whose chat already exists: the first push of
@@ -5567,16 +6304,142 @@ impl qobject::ChatBackend {
             }
         }
         let current = self.rust().current_chat_id.to_string();
-        let mut shown_whole = false;
-        if let Some(w) = whole.into_iter().find(|w| w.conversation_id == current) {
-            shown_whole = w.complete;
-            self.as_mut()
-                .show_from_push(current.clone(), w.messages, w.complete, arrived);
+        // The chat list's rows brought up to date from the new messages the
+        // push carried whole (each chat's newest; files too, TASK-0882), as
+        // Teams does without reading the list (TASK-0492.01).
+        let mut applied: HashSet<String> = HashSet::new();
+        for w in rows.iter().filter(|w| w.complete) {
+            if let Some(m) = w.messages.iter().max_by_key(|m| chat_logic::message_ms(m))
+                && chat_logic::apply_pushed_message(
+                    &mut self.as_mut().rust_mut().chats,
+                    &w.conversation_id,
+                    m,
+                )
+            {
+                applied.insert(w.conversation_id.clone());
+            }
         }
-        let mut list_changed = false;
+        // Edits, deletes and reactions: a row settles them from the push
+        // (TASK-0882), else its chat reads the list as a thread change did.
+        // A chat they're all the push says of leaves its unread state as it
+        // was (an edit or a reaction doesn't make a chat unread).
+        let (settled_rows, unsettled) =
+            chat_logic::settle_message_changes(&mut self.as_mut().rust_mut().chats, &edits);
+        let mut edits_only: HashSet<String> = HashSet::new();
+        for e in &edits {
+            let id = &e.conversation_id;
+            if unsettled.contains(id) {
+                match changes.iter_mut().find(|(i, _)| i == id) {
+                    Some((_, c)) => *c = (*c).max(teams_cli::event_hub::ListChange::Thread),
+                    None => changes.push((id.clone(), teams_cli::event_hub::ListChange::Thread)),
+                }
+            } else if !changes.iter().any(|(i, _)| i == id) {
+                edits_only.insert(id.clone());
+            }
+        }
+        // Whether the list needs a read, and how soon: only for what the
+        // push couldn't settle itself (TASK-0849).
+        let known: HashSet<String> = self
+            .rust()
+            .chats
+            .iter()
+            .filter_map(|c| c["id"].as_str().map(str::to_string))
+            .collect();
+        let echoes: HashSet<String> = changes
+            .iter()
+            .filter(|(id, c)| {
+                *c == teams_cli::event_hub::ListChange::Conversation
+                    && take_own_read_echo(
+                        id,
+                        horizons
+                            .iter()
+                            .find(|(h, _)| h == id)
+                            .map(|(_, v)| v.as_str()),
+                    )
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        let list_read = push_list_read(&changes, &applied, &known, &echoes);
+        {
+            use teams_cli::event_hub::ListChange;
+            let stats = push_stats();
+            for (id, change) in &changes {
+                let counter = match change {
+                    ListChange::Horizon => &stats.horizon,
+                    ListChange::Conversation if echoes.contains(id) => &stats.echo,
+                    ListChange::Conversation => &stats.conversation,
+                    ListChange::Thread => &stats.thread,
+                    ListChange::Message => &stats.message,
+                };
+                counter.fetch_add(1, Ordering::Relaxed);
+            }
+            tracing::debug!(
+                ?changes,
+                ?list_read,
+                echoes = echoes.len(),
+                "chat push classes"
+            );
+            note_push_stats();
+        }
+        // A read receipt or your own read's echo leaves the unread state
+        // as it is: no read-back for those (TASK-0849).
+        let mut quiet = quiet_pushes(&changes, &echoes);
+        quiet.extend(edits_only.iter().cloned());
+        let settled = edits
+            .iter()
+            .filter(|e| !unsettled.contains(&e.conversation_id))
+            .count();
+        push_stats()
+            .settled
+            .fetch_add(settled as u64, Ordering::Relaxed);
+        // The open chat: what the push says of its messages applied in
+        // place, as Teams does (new, edited, deleted and reacted messages,
+        // files, read receipts; it reads nothing for them); what it can't
+        // apply reads the newest page again, the rest kept (TASK-0849).
+        let mut open_applied = false;
+        let mut open_page_again = false;
+        let mut open_full = false;
+        if let Some(e) = events.into_iter().find(|e| e.conversation_id == current) {
+            if e.full {
+                // (A pin, a thread update, history removed: what the full
+                // read's other parts bring; Codex on #726.)
+                open_full = true;
+            } else if e.unapplied.is_empty() {
+                open_applied = true;
+                if !e.messages.is_empty() || !e.receipts.is_empty() {
+                    self.as_mut()
+                        .apply_from_push(current.clone(), e.messages, e.receipts, arrived);
+                }
+            } else {
+                note_unapplied(&e.unapplied);
+                open_page_again = true;
+            }
+        }
+        let mut list_changed = !applied.is_empty() || settled_rows;
         // New notifications: refresh Activity (and its badge).
         if ids.iter().any(|i| api::activity::is_feed_conversation(i)) {
-            CHAT.with(|b| b.load_activity());
+            self.as_mut().load_activity_soon();
+        }
+        // (A stream a push names exists now: read it again, TASK-0893.)
+        for id in ids.iter().filter(|i| i.starts_with("48:")) {
+            api::quick_views::stream_changed(id);
+        }
+        // (Drafts roamed from another device: the drafts list, kept as
+        // missing, is read again; a save, follow or reminder anywhere: any
+        // chat's rcmetadata may exist now; TASK-0916.)
+        if ids.iter().any(|i| i == "48:drafts") {
+            api::missing::changed(api::missing::What::Drafts);
+        }
+        // (A chat a push names may have changed its members: its read
+        // horizons, refused before, are asked for again.)
+        for id in ids.iter().filter(|i| !i.starts_with("48:")) {
+            api::missing::changed(api::missing::What::ReadHorizons(id));
+        }
+        if ids
+            .iter()
+            .any(|i| i == "48:saved" || i == "48:threads" || i == "48:reminders")
+        {
+            api::missing::rcmetadata_may_exist();
         }
         // Followed threads, Saved or Mentions changed: the list's Quick
         // views recount.
@@ -5613,18 +6476,24 @@ impl qobject::ChatBackend {
         {
             // It changed: a read-back of its unread state taken before
             // this push no longer holds (UnreadChats::apply_read_back).
-            self.as_mut().rust_mut().unread.touch(&id);
+            // Not a quiet one's, which leaves that state as it was.
+            self.as_mut().rust_mut().unread.pushed(&id, &quiet);
             // A thread's push names "<channel>;messageid=<post>": the open
             // channel shows its replies (and, in the Threads layout, their
             // counts and replies also sent to the channel).
-            if id == current || id.split(';').next() == Some(current.as_str()) {
-                reload |= !(shown_whole && id == current);
+            if id == current && open_full {
+                reload = true;
+            } else if id == current && (open_applied || open_page_again) {
+                // (Applied in place, or its page read again below.)
+            } else if id == current || id.split(';').next() == Some(current.as_str()) {
+                reload = true;
             } else if unread.contains(&id) {
                 list_changed |= self.as_mut().rust_mut().unread.insert(id);
             } else if id.starts_with("19:")
                 && !id.contains(';')
                 && !id.ends_with("@thread.tacv2")
                 && !id.ends_with("@thread.skype")
+                && !quiet.contains(&id)
             {
                 // A chat's properties changed (a hide or unhide, its read
                 // horizon, Mark as unread on another device): its unread
@@ -5636,47 +6505,65 @@ impl qobject::ChatBackend {
         }
         if reload {
             self.as_mut().reload_messages();
+        } else if open_page_again {
+            self.as_mut().reload_messages_page();
         }
         if list_changed {
             self.as_mut().publish_chats();
         }
-        self.as_mut().reload_chats_soon();
+        match list_read {
+            ListRead::None => {
+                // A read of the list already under way began before these
+                // messages (or the edit a row settled: Codex on #733), and
+                // its rows replace these: it reads once more when done.
+                if (!applied.is_empty() || settled_rows)
+                    && CHAT_RELOAD_RUNNING.load(Ordering::SeqCst)
+                {
+                    self.as_mut().reload_chats();
+                }
+                // (What a read of the list would also have checked: the
+                // unread state of chats whose properties changed.)
+                self.as_mut().check_unread();
+            }
+            ListRead::Soon => self.as_mut().reload_chats_soon(true),
+            ListRead::Later => self.as_mut().reload_chats_soon(false),
+        }
     }
 
-    /// Reload the chat list once pushes settle: a burst of them (another
-    /// client hiding hundreds of chats in a row, each pushing conversation
-    /// updates) reads and publishes the list a few times, not once per
-    /// push. It waits for a quiet moment, never longer than
-    /// `CHAT_RELOAD_MAX_WAIT` after the first push.
-    pub(super) fn reload_chats_soon(self: Pin<&mut Self>) {
+    /// Read the chat list for pushes, as their burst settles (ListReadPlan,
+    /// TASK-0849): `soon` for what a row shows at once, else a row's facts.
+    /// One read waits at a time; one asked for while a read runs follows
+    /// it (reload_chats' AGAIN).
+    pub(super) fn reload_chats_soon(self: Pin<&mut Self>, soon: bool) {
         static PENDING: AtomicBool = AtomicBool::new(false);
-        static LAST_MS: AtomicU64 = AtomicU64::new(0);
-        let now_ms = || {
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or_default()
-        };
-        LAST_MS.store(now_ms(), Ordering::SeqCst);
+        list_read_plan()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .ask(epoch_ms(), soon);
         if PENDING.swap(true, Ordering::SeqCst) {
             return;
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let first = now_ms();
             loop {
-                tokio::time::sleep(CHAT_RELOAD_QUIET).await;
-                let now = now_ms();
-                let quiet = now.saturating_sub(LAST_MS.load(Ordering::SeqCst));
-                let waited = now.saturating_sub(first);
-                if quiet >= CHAT_RELOAD_QUIET.as_millis() as u64
-                    || waited >= CHAT_RELOAD_MAX_WAIT.as_millis() as u64
-                {
+                let at = list_read_plan()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .start_at();
+                let Some(at) = at else { break };
+                let now = epoch_ms();
+                if now >= at {
                     break;
                 }
+                // (Re-read: a later push moves it.)
+                tokio::time::sleep(std::time::Duration::from_millis((at - now).min(500))).await;
             }
             let _ = qt.queue(|mut this| {
                 PENDING.store(false, Ordering::SeqCst);
+                list_read_plan()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .settled();
                 this.as_mut().reload_chats();
                 this.as_mut().check_unread();
             });
@@ -5688,30 +6575,63 @@ impl qobject::ChatBackend {
     /// shows here too, as in Teams. Chats beyond the service's latest
     /// hundred keep theirs.
     pub(super) fn check_unread(self: Pin<&mut Self>) {
-        let ids: Vec<String> = match unread_to_check().lock() {
-            Ok(mut s) => s.drain().collect(),
-            Err(_) => return,
-        };
-        if ids.is_empty() {
+        // (One check at a time: one that comes while another waits or runs
+        // leaves its chats for the next, which follows it; issue #671. The
+        // handoff is one atomic state, as the check ends on the runtime's
+        // thread: Codex on #694.)
+        static CHECK: OneAtATime = OneAtATime::new();
+        if !CHECK.start() {
             return;
         }
+        let qt = self.qt_thread();
+        let ids: Vec<String> = unread_to_check()
+            .lock()
+            .map(|mut s| s.drain().collect())
+            .unwrap_or_default();
+        if ids.is_empty() {
+            if CHECK.finish() {
+                let _ = qt.queue(|this| this.check_unread());
+            }
+            return;
+        }
+        // (A chat read back after a message loss can be older than the
+        // latest hundred: read on until it comes.)
+        let beyond = take_beyond_latest(&ids);
         // Where each chat stood as the request went out.
         let marks = self.rust().unread.marks(ids);
-        let qt = self.qt_thread();
+        push_stats().unread_checks.fetch_add(1, Ordering::Relaxed);
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
-                api::messages::chat_unread_states(&client).await
+                // (Not while the service has asked OST to wait: after it.)
+                client.wait_for_chat_gate().await;
+                let states = if beyond.is_empty() {
+                    api::messages::chat_unread_states(&client).await
+                } else {
+                    api::messages::chat_unread_states_covering(&client, &beyond).await
+                };
+                states.map(|s| (client.session(), s))
             }
             .await;
-            let states: HashMap<String, bool> = match result {
-                Ok(s) => s.into_iter().collect(),
+            let again = |qt: &cxx_qt::CxxQtThread<qobject::ChatBackend>| {
+                if CHECK.finish() {
+                    let _ = qt.queue(|this| this.check_unread());
+                }
+            };
+            let (session, states): (u64, HashMap<String, bool>) = match result {
+                Ok((session, s)) => (session, s.into_iter().collect()),
                 Err(e) => {
                     tracing::warn!("unread state failed: {}", short_error(&e));
+                    again(&qt);
                     return;
                 }
             };
+            again(&qt);
             let _ = qt.queue(move |mut this| {
+                // (Not for a sign-in that has ended meanwhile.)
+                if teams_cli::auth::session() != session {
+                    return;
+                }
                 let current = this.rust().current_chat_id.to_string();
                 if this
                     .as_mut()
@@ -5728,22 +6648,38 @@ impl qobject::ChatBackend {
     /// Reload the chat list quietly (new chats, new order), keeping unread
     /// flags. Pushes arriving while a reload runs are folded into it.
     pub(super) fn reload_chats(self: Pin<&mut Self>) {
-        static RUNNING: AtomicBool = AtomicBool::new(false);
         static AGAIN: AtomicBool = AtomicBool::new(false);
-        if RUNNING.swap(true, Ordering::SeqCst) {
+        if CHAT_RELOAD_RUNNING.swap(true, Ordering::SeqCst) {
             AGAIN.store(true, Ordering::SeqCst);
             return;
         }
+        list_read_plan()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .read_started(epoch_ms());
+        push_stats().list_reads.fetch_add(1, Ordering::Relaxed);
+        note_push_stats();
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            // (Not while the service has asked OST to wait: after it, the
+            // reloads asked for meanwhile folded into this one; issue #671.)
+            if let Ok(client) = TeamsClient::new().await {
+                client.wait_for_chat_gate().await;
+            }
             let started = std::time::Instant::now();
             let result = load_overview().await;
             let read_ms = started.elapsed().as_millis() as u64;
             let _ = qt.queue(move |mut this| {
-                RUNNING.store(false, Ordering::SeqCst);
+                CHAT_RELOAD_RUNNING.store(false, Ordering::SeqCst);
                 match result {
                     Ok((_, chats)) => {
                         let shown = std::time::Instant::now();
+                        clear_status_after_success();
+                        // (Untitled chats a throttle left unnamed: named by
+                        // a later read, TASK-0868.)
+                        if api::chat_names_left() {
+                            this.as_mut().reload_chats_soon(false);
+                        }
                         this.as_mut().rust_mut().chats = chats;
                         if this.rust().chats_failed {
                             this.as_mut().set_chats_failed(false);
@@ -5775,7 +6711,25 @@ impl qobject::ChatBackend {
 
     pub fn select_chat(mut self: Pin<&mut Self>, chat_id: &QString, chat_name: &QString) {
         use crate::open_timing::{Watch, mark};
+        // (Selected again while it opens: the load on its way serves both,
+        // and what it set up for the open (its read position, its kept
+        // page) stays. TASK-0849's ten opens read three chats twice from a
+        // second select during the load; TASK-0916, Codex on #800.)
+        let opening = self.rust().messages_load.as_ref().map(|(c, _)| c.as_str());
+        if !chat_id.is_empty()
+            && self.rust().current_chat_id == *chat_id
+            && !select_loads(&chat_id.to_string(), opening)
+        {
+            tracing::debug!("chat selected again while it opens: its load serves");
+            return;
+        }
         crate::open_timing::open_started();
+        // (Listed from now on in this sign-in even if nothing's been said in
+        // it, as Teams lists a chat it fetched: TASK-0890.)
+        api::note_chat_opened(&chat_id.to_string());
+        if chat_logic::list_opened_chat(&mut self.as_mut().rust_mut().chats, &chat_id.to_string()) {
+            self.as_mut().publish_chats();
+        }
         // Its messages start loading first: the views' own work for the
         // switch (hundreds of ms) then overlaps the requests (TASK-0457).
         read_at_open().lock().unwrap().remove(&chat_id.to_string());
@@ -5817,7 +6771,18 @@ impl qobject::ChatBackend {
         // the last visit, TASK-0546.)
         kept_pages().lock().unwrap().remove(&chat_id.to_string());
         let watch = Watch::start();
-        self.as_mut().set_current_chat_name(chat_name.clone());
+        // (A chat opened without its name takes the chat list's: the
+        // conversation's header and compose box go by it, TASK-0785.)
+        let name = if chat_name.is_empty() {
+            let teams: serde_json::Value =
+                serde_json::from_str(&self.teams_json().to_string()).unwrap_or_default();
+            listed_chat_name(&self.rust().chats, &teams, &chat_id.to_string())
+                .map(|n| QString::from(n.as_str()))
+                .unwrap_or_default()
+        } else {
+            chat_name.clone()
+        };
+        self.as_mut().set_current_chat_name(name);
         mark("select: currentChatName set (QML bindings)", watch.ms(), 0);
         // The messages loaded on its last visit show at once (as Teams
         // shows its cached ones) while they load again; without their
@@ -5858,9 +6823,11 @@ impl qobject::ChatBackend {
             .filter(|t| !t.is_empty())
             .and_then(|t| serde_json::to_string(&t).ok());
         self.as_mut().set_messages_cached(shown.is_some());
+        // (Another chat: the last one's failed load and its retry go.)
+        self.as_mut().clear_messages_error();
         let watch = Watch::start();
         self.as_mut()
-            .set_messages_json(QString::from(shown.as_deref().unwrap_or("[]")));
+            .show_messages(shown.as_deref().unwrap_or("[]"));
         match &shown {
             Some(json) => mark("gui: cached messages shown", watch.ms(), json.len() as i64),
             None => mark("select: messages cleared", watch.ms(), 0),
@@ -5871,8 +6838,9 @@ impl qobject::ChatBackend {
         self.as_mut().load_chat_meeting();
         self.as_mut().set_scheduled_json(QString::from("[]"));
         self.as_mut().rust_mut().scheduled_after_load = true;
-        if chat_id.to_string().ends_with("@thread.tacv2") {
-            self.as_mut().check_channel_layout(chat_id.to_string());
+        let id = chat_id.to_string();
+        if self.is_channel_conversation(&id) {
+            self.as_mut().check_channel_layout(id);
         }
         mark("select: members and meeting asked", watch.ms(), 0);
     }
@@ -6004,7 +6972,7 @@ impl qobject::ChatBackend {
             .thread_windows
             .iter()
             .map(|t| window_channel(t).to_string())
-            .filter(|c| c.ends_with("@thread.tacv2"))
+            .filter(|c| self.is_channel_conversation(c))
             .collect();
         let shown: Vec<_> = list
             .iter()
@@ -6224,8 +7192,7 @@ impl qobject::ChatBackend {
             .unwrap_or_default()
             .to_string();
         // (Its quote, as the edit box still has it.)
-        let quote: Option<api::messages::Quote> =
-            serde_json::from_str(&quote_json.to_string()).ok();
+        let quote = self.quote_from_view(&timeline, quote_json);
         let mut o = self.outgoing(&timeline, conversation, html, mentions, quote, importance);
         // (And a Threads reply sent to the channel too stays so.)
         o.shared_in_main = found
@@ -6339,7 +7306,7 @@ impl qobject::ChatBackend {
 
     pub(super) fn load_chat_members(mut self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
-        self.as_mut().set_chat_members_json(QString::from("[]"));
+        self.as_mut().show_chat_members("[]");
         if chat_id.is_empty() || chat_id.ends_with("@thread.tacv2") || chat_id.starts_with("48:") {
             return;
         }
@@ -6351,9 +7318,7 @@ impl qobject::ChatBackend {
                     return;
                 }
                 match result {
-                    Ok(text) => this
-                        .as_mut()
-                        .set_chat_members_json(QString::from(text.as_str())),
+                    Ok(text) => this.as_mut().show_chat_members(&text),
                     Err(e) => tracing::warn!("chat members unavailable: {}", short_error(&e)),
                 }
             });
@@ -6396,7 +7361,7 @@ impl qobject::ChatBackend {
     /// those of the thread windows in that channel.
     pub(super) fn shown_json_of(&self, chat: &str) -> String {
         if chat == self.rust().current_chat_id.to_string() {
-            return self.rust().messages_json.to_string();
+            return self.rust().messages_raw.clone();
         }
         let channel = chat.split(';').next().unwrap_or_default();
         let all: serde_json::Value =
@@ -6434,7 +7399,7 @@ impl qobject::ChatBackend {
 
     pub fn open_thread_window(mut self: Pin<&mut Self>, channel_id: &QString, root_id: &QString) {
         let (channel, root) = (channel_id.to_string(), root_id.to_string());
-        if !channel.ends_with("@thread.tacv2")
+        if !self.is_channel_conversation(&channel)
             || root.is_empty()
             || !root.bytes().all(|b| b.is_ascii_digit())
         {
@@ -6502,7 +7467,7 @@ impl qobject::ChatBackend {
 
     pub fn open_channel_window(mut self: Pin<&mut Self>, channel_id: &QString) {
         let channel = channel_id.to_string();
-        if !channel.ends_with("@thread.tacv2") {
+        if !self.is_channel_conversation(&channel) {
             return;
         }
         let key = format!("win:{channel}");
@@ -6582,8 +7547,7 @@ impl qobject::ChatBackend {
         } else {
             serde_json::to_string(&mentions).unwrap_or_default()
         };
-        let quote: Option<api::messages::Quote> =
-            serde_json::from_str(&quote_json.to_string()).ok();
+        let quote = this.quote_from_view(&chat, quote_json);
         let mut o = this.outgoing(
             &format!("win:{chat}"),
             chat.clone(),
@@ -6657,7 +7621,7 @@ impl qobject::ChatBackend {
         quote_json: &QString,
     ) {
         let channel = channel_id.to_string();
-        if !channel.ends_with("@thread.tacv2") {
+        if !self.is_channel_conversation(&channel) {
             return;
         }
         let media: Vec<api::messages::ComposeMedia> =
@@ -6684,8 +7648,7 @@ impl qobject::ChatBackend {
         } else {
             serde_json::to_string(&mentions).unwrap_or_default()
         };
-        let quote: Option<api::messages::Quote> =
-            serde_json::from_str(&quote_json.to_string()).ok();
+        let quote = self.quote_from_view(&channel_id.to_string(), quote_json);
         let mut o = self.outgoing(
             &format!("win:{channel}"),
             channel.clone(),
@@ -6716,6 +7679,12 @@ impl qobject::ChatBackend {
                 Err(e) => tracing::warn!("thread not loaded: {}", short_error(&e)),
             });
         });
+    }
+
+    fn is_channel_conversation(&self, id: &str) -> bool {
+        chat_logic::is_channel_conversation(id, || {
+            serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default()
+        })
     }
 
     /// Whether a channel is in the threads layout (Conversational), as
@@ -6754,12 +7723,19 @@ impl qobject::ChatBackend {
                 .cloned()
                 .unwrap_or_default();
             let shown = with_thread_lies(&thread, timeline);
-            all.insert(thread, serde_json::to_value(&shown).unwrap_or_default());
+            let mut v = serde_json::to_value(&shown).unwrap_or_default();
+            // As the thread's meeting allows (TASK-0642): by its chat (a
+            // window's key is "win:<chat>", a channel thread's
+            // "<channel>;messageid=<post>").
+            if let Some(mask) = identity_mask::for_chat(window_channel(&thread)) {
+                mask.scrub(&mut v, false);
+            }
+            all.insert(thread, v);
         }
         let json = serde_json::Value::Object(all).to_string();
         if self.rust().thread_windows_json.to_string() != json {
             self.as_mut()
-                .set_thread_windows_json(QString::from(json.as_str()));
+                .set_thread_windows_json(QString::from(json.as_str())); // identity_mask: scrubbed above
         }
     }
 
@@ -6780,7 +7756,10 @@ impl qobject::ChatBackend {
             channel: channel_id.to_string(),
             root: root_id.to_string(),
             html: editor_html.to_string(),
-            quote: quote_json.to_string(),
+            quote: self
+                .quote_from_view(&channel_id.to_string(), quote_json)
+                .and_then(|q| serde_json::to_string(&q).ok())
+                .unwrap_or_default(),
             also_channel,
             url_preview: self.rust().next_url_preview.clone(),
             url_preview_on_send: self.rust().next_url_preview_on_send,
@@ -6831,7 +7810,10 @@ impl qobject::ChatBackend {
             channel: channel_id.to_string(),
             root: root_id.to_string(),
             html: editor_html.to_string(),
-            quote: quote_json.to_string(),
+            quote: self
+                .quote_from_view(&channel_id.to_string(), quote_json)
+                .and_then(|q| serde_json::to_string(&q).ok())
+                .unwrap_or_default(),
             also_channel,
             url_preview: None,
             url_preview_on_send: false,
@@ -6850,7 +7832,7 @@ impl qobject::ChatBackend {
         media: Vec<api::messages::ComposeMedia>,
     ) {
         let (channel, root) = (reply.channel.clone(), reply.root.clone());
-        if !channel.ends_with("@thread.tacv2")
+        if !self.is_channel_conversation(&channel)
             || root.is_empty()
             || !root.bytes().all(|b| b.is_ascii_digit())
         {
@@ -6936,7 +7918,7 @@ impl qobject::ChatBackend {
         let channel = self.rust().current_chat_id.to_string();
         // Replies go to "<channel>;messageid=<post>"; post ids are digits.
         if body.trim().is_empty()
-            || !channel.ends_with("@thread.tacv2")
+            || !self.is_channel_conversation(&channel)
             || root.is_empty()
             || !root.bytes().all(|b| b.is_ascii_digit())
         {
@@ -7025,6 +8007,11 @@ impl qobject::ChatBackend {
             .map(|o| o.arrival_ms)
             .max();
         let last = last_server.max(last_lie);
+        // The outbox can't tell a listed legacy channel by its id alone.
+        let thread = conversation
+            .split_once(";messageid=")
+            .map_or(conversation.as_str(), |(c, _)| c);
+        let in_channel = self.is_channel_conversation(thread);
         api::outbox::Outgoing {
             conversation_id: conversation,
             client_message_id: api::outbox::new_client_message_id(),
@@ -7063,6 +8050,7 @@ impl qobject::ChatBackend {
             loop_component: None,
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
+            in_channel,
         }
     }
 
@@ -7319,6 +8307,7 @@ impl qobject::ChatBackend {
         if chat_id.is_empty() {
             return;
         }
+        note_own_read(&chat_id, None);
         let changed = if unread {
             self.as_mut().rust_mut().unread.insert(chat_id.clone())
         } else {
@@ -7421,6 +8410,8 @@ impl qobject::ChatBackend {
             .find(|c| c["id"].as_str() == Some(chat_id.as_str()))
         {
             c["muted"] = json!(muted);
+            // (Yours now, not your meeting-chat settings'.)
+            c["settingsMute"] = serde_json::Value::Null;
         }
         self.as_mut().publish_chats();
         let qt = self.qt_thread();
@@ -7580,6 +8571,8 @@ impl qobject::ChatBackend {
     }
 
     pub fn set_message_saved(mut self: Pin<&mut Self>, message_id: &QString, save: bool) {
+        // (A page-only read mustn't bring back the old state, TASK-0849.)
+        forget_open_extras(&self.rust().current_chat_id.to_string());
         let (chat_id, id) = (
             self.chat_of(&message_id.to_string()),
             message_id.to_string(),
@@ -7638,6 +8631,8 @@ impl qobject::ChatBackend {
     }
 
     pub fn set_message_pinned(mut self: Pin<&mut Self>, message_id: &QString, pin: bool) {
+        // (A page-only read mustn't bring back the old state, TASK-0849.)
+        forget_open_extras(&self.rust().current_chat_id.to_string());
         let (chat_id, id) = (
             self.chat_of(&message_id.to_string()),
             message_id.to_string(),
@@ -7697,11 +8692,9 @@ impl qobject::ChatBackend {
             .await;
             match result {
                 Ok(v) => {
-                    let text = v.to_string();
-                    let _ = qt.queue(move |mut this| {
-                        this.as_mut()
-                            .set_message_readers_json(QString::from(text.as_str()))
-                    });
+                    // As the chat's meeting allows when it is shown (Codex).
+                    let raw = v.to_string();
+                    let _ = qt.queue(move |mut this| this.as_mut().show_readers(&chat_id, &raw));
                 }
                 Err(e) => tracing::warn!("read receipts unavailable: {}", short_error(&e)),
             }
@@ -7741,6 +8734,33 @@ impl qobject::ChatBackend {
         note: &QString,
     ) {
         let source = window_channel(&self.chat_of(&ids[0])).to_string();
+        // A message that names a hidden attendee anywhere (its sender, a
+        // quote, a forward, a mention, a reaction) isn't forwarded: the
+        // service forwards the original, names and all (TASK-0642). That's
+        // any message the masking would change; one not found is held back
+        // too.
+        if let Some(mask) = identity_mask::for_chat(&source) {
+            // (The chat's messages wherever they show: a pop-out's too;
+            // Codex.)
+            let kept = self.chat_messages(&source);
+            let hidden = ids.iter().any(|id| {
+                kept.iter().find(|m| &m.id == id).is_none_or(|m| {
+                    let raw = serde_json::to_value(m).unwrap_or_default();
+                    let mut shown = raw.clone();
+                    mask.scrub(&mut shown, false);
+                    shown != raw
+                })
+            });
+            if hidden {
+                core_toast(
+                    &tr(
+                        "This meeting hides attendees' names, so a message that names one can't be forwarded.",
+                    ),
+                    "error",
+                );
+                return;
+            }
+        }
         let note = note.to_string();
         let targets: Vec<serde_json::Value> =
             serde_json::from_str(&targets_json.to_string()).unwrap_or_default();
@@ -7906,7 +8926,7 @@ impl qobject::ChatBackend {
         let Some(p) = self.as_mut().rust_mut().next_post.take() else {
             return;
         };
-        if !o.conversation_id.ends_with("@thread.tacv2")
+        if !self.is_channel_conversation(&o.conversation_id)
             || o.conversation_id.contains(";messageid=")
         {
             return;
@@ -7915,11 +8935,12 @@ impl qobject::ChatBackend {
         o.threads_layout = p.threads;
         if !p.threads {
             o.reply_permission = p.reply_permission;
-            o.cross_post_channels = p
-                .cross_post
-                .into_iter()
-                .filter(|c| *c != o.conversation_id)
-                .collect();
+            if !p.cross_post.is_empty() {
+                let teams =
+                    serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default();
+                o.cross_post_channels =
+                    chat_logic::cross_post_targets(p.cross_post, &o.conversation_id, &teams);
+            }
         }
         if !p.threads && !p.theme.is_empty() && p.theme.parse::<u8>().is_ok_and(|t| t < 12) {
             o.title = p.title.trim().chars().take(44).collect();
@@ -7973,8 +8994,204 @@ impl qobject::ChatBackend {
         });
     }
 
-    pub fn set_reply_quote(mut self: Pin<&mut Self>, quote_json: &QString) {
-        self.as_mut().rust_mut().reply_quote = serde_json::from_str(&quote_json.to_string()).ok();
+    /// A message as received from the service, by id: the chats' last
+    /// timelines, else the open chat's as the backend made it. What is
+    /// sent or saved about a message is built from this, never from the
+    /// view, which a meeting that hides names has masked (TASK-0642).
+    /// A card's action (or a suggested action's value) and its inputs as
+    /// the bot sent them (Codex; TASK-0642). In a chat whose meeting hides
+    /// names, QML's card is the masked view, so what it hands back is
+    /// matched to the stored message's own, masked as the view masked it,
+    /// and the stored one goes: the action itself, and each input value
+    /// that is one of the card's choices or defaults. What it can't match
+    /// (a card the bot sent back in an answer, which isn't masked) goes as
+    /// given, as everything does in other chats.
+    fn card_from_store(
+        &self,
+        target: &api::bot_invoke::Target,
+        shown: Option<&str>,
+        action: serde_json::Value,
+        inputs: serde_json::Value,
+    ) -> (serde_json::Value, serde_json::Value) {
+        let chat = target.thread_id.as_str();
+        if identity_mask::for_chat(chat).is_none() {
+            return (action, inputs);
+        }
+        let id = target.server_message_id.as_str();
+        // A card the bot sent back, as sent and as the view masked it.
+        let reply_pairs = |reply: &str| {
+            let (Ok(r), Ok(m)) = (
+                serde_json::from_str::<serde_json::Value>(reply),
+                serde_json::from_str::<serde_json::Value>(&identity_mask::scrub_chat_json(
+                    chat, reply,
+                )),
+            ) else {
+                return Vec::new();
+            };
+            card_pairs(&r, &m)
+        };
+        // The view shows the bot's answer in the card's place: only that
+        // version's values map back (an input an earlier version also had
+        // isn't taken from it; Codex).
+        if let Some(reply) = shown.and_then(|k| self.rust().card_shown.get(k)) {
+            return card_restored(&reply_pairs(reply), action, inputs);
+        }
+        // Else the message's own card, from the messages the view masked
+        // together: the open chat's, else the first of the chat's timelines
+        // (its window's, its channel's...: chat_timeline_keys) holding it.
+        let list: Vec<serde_json::Value> = (self.rust().current_chat_id.to_string() == chat)
+            .then(|| serde_json::from_str::<Vec<serde_json::Value>>(&self.rust().messages_raw).ok())
+            .flatten()
+            .filter(|l| l.iter().any(|m| m["id"].as_str() == Some(id)))
+            .or_else(|| {
+                let timelines = server_timelines().lock().unwrap_or_else(|e| e.into_inner());
+                self.chat_timeline_keys(chat).iter().find_map(|k| {
+                    let t = timelines.get(k.as_str())?;
+                    t.iter().any(|m| m.id == id).then(|| {
+                        t.iter()
+                            .filter_map(|m| serde_json::to_value(m).ok())
+                            .collect()
+                    })
+                })
+            })
+            .unwrap_or_default();
+        let raw = serde_json::Value::Array(list);
+        let masked: serde_json::Value =
+            serde_json::from_str(&identity_mask::scrub_chat_json(chat, &raw.to_string()))
+                .unwrap_or_default();
+        let Some(at) = raw
+            .as_array()
+            .and_then(|l| l.iter().position(|m| m["id"].as_str() == Some(id)))
+        else {
+            return (action, inputs);
+        };
+        // Not from a card's own view (a suggested action's value): the
+        // cards the bot sent back for it, newest first, then its own.
+        let mut pairs = Vec::new();
+        if shown.is_none() {
+            for reply in self.rust().card_replies.get(id).into_iter().flatten().rev() {
+                pairs.extend(reply_pairs(reply));
+            }
+        }
+        // From a card's own view: that card alone (its key ends in the
+        // card's index), so two cards' inputs that show alike map back to
+        // their own (Codex); else the whole message (its suggested actions).
+        let card = shown
+            .and_then(shown_card_index)
+            .and_then(|i| Some((raw[at]["cards"].get(i)?, masked[at]["cards"].get(i)?)));
+        match card {
+            Some((r, m)) => pairs.extend(card_pairs(r, m)),
+            None => pairs.extend(card_pairs(&raw[at], &masked[at])),
+        }
+        card_restored(&pairs, action, inputs)
+    }
+
+    /// Chat `chat`'s messages as the backend holds them: the open chat's
+    /// when it is the open one, then that chat's timelines (a channel
+    /// post's thread is kept as its channel's, as the thread itself, or as
+    /// that channel's thread windows'; a chat in a window of its own as
+    /// "win:" and its id). Only that chat's: ids are arrival times, not
+    /// unique across chats (Codex).
+    fn chat_messages(&self, chat: &str) -> Vec<api::messages::MessageView> {
+        let mut out: Vec<api::messages::MessageView> =
+            if self.rust().current_chat_id.to_string() == chat {
+                serde_json::from_str(&self.rust().messages_raw).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+        let timelines = server_timelines().lock().unwrap_or_else(|e| e.into_inner());
+        for k in &self.chat_timeline_keys(chat) {
+            if let Some(t) = timelines.get(k.as_str()) {
+                out.extend(t.iter().cloned());
+            }
+        }
+        out
+    }
+
+    /// The timelines chat `chat`'s messages are kept under (chat_messages).
+    fn chat_timeline_keys(&self, chat: &str) -> Vec<String> {
+        let channel = chat.split(';').next().unwrap_or(chat);
+        let mut keys = vec![
+            chat.to_string(),
+            channel.to_string(),
+            format!("win:{chat}"),
+            format!("win:{channel}"),
+        ];
+        keys.extend(
+            self.rust()
+                .thread_windows
+                .iter()
+                .filter(|t| window_channel(t) == channel)
+                .cloned(),
+        );
+        keys.dedup();
+        keys
+    }
+
+    /// Message `id` of chat `chat` as the backend holds it (chat_messages).
+    pub(super) fn stored_message(
+        &self,
+        chat: &str,
+        id: &str,
+    ) -> Option<api::messages::MessageView> {
+        self.chat_messages(chat).into_iter().find(|m| m.id == id)
+    }
+
+    /// A quote as a compose box hands it back (`{message_id, sender_mri,
+    /// sender_name, preview}` from the view): rebuilt from the stored
+    /// message by its id, so a masked view's author and text are never
+    /// sent (TASK-0642, Codex). A message the backend doesn't hold is
+    /// quoted as the view has it only when the view isn't masked (no
+    /// session token for its author); else not at all.
+    pub(super) fn quote_from_view(
+        &self,
+        chat: &str,
+        quote_json: &QString,
+    ) -> Option<api::messages::Quote> {
+        let view: api::messages::Quote = serde_json::from_str(&quote_json.to_string()).ok()?;
+        match self.stored_message(chat, &view.message_id) {
+            Some(m) => Some(api::messages::Quote {
+                message_id: m.id.clone(),
+                sender_mri: m.sender_mri.clone(),
+                sender_name: m.sender.clone(),
+                preview: if m.quote_text.is_empty() {
+                    m.text.clone()
+                } else {
+                    m.quote_text.clone()
+                },
+            }),
+            // A source that isn't loaded: as a stored message of that chat
+            // quotes it (editing a reply keeps the quote it has; Codex).
+            None => self
+                .chat_messages(chat)
+                .into_iter()
+                .find_map(|m| m.quote.filter(|q| q.message_id == view.message_id))
+                .or_else(|| {
+                    (!identity_mask::identity_hidden_token(&view.sender_mri)).then_some(view)
+                }),
+        }
+    }
+
+    /// Reply with quote's quote, by the quoted message's id: its author
+    /// and text from the stored message, never from the view, which a
+    /// meeting that hides names has masked (TASK-0642, Codex: what is sent
+    /// is built from what was received).
+    pub fn set_reply_quote(mut self: Pin<&mut Self>, message_id: &QString) {
+        let id = message_id.to_string();
+        let quote = (!id.is_empty())
+            .then(|| self.stored_message(&self.rust().current_chat_id.to_string(), &id))
+            .flatten()
+            .map(|m| api::messages::Quote {
+                message_id: m.id.clone(),
+                sender_mri: m.sender_mri.clone(),
+                sender_name: m.sender.clone(),
+                preview: if m.quote_text.is_empty() {
+                    m.text.clone()
+                } else {
+                    m.quote_text.clone()
+                },
+            });
+        self.as_mut().rust_mut().reply_quote = quote;
     }
 
     /// Redraw the open chat's messages being sent over its last timeline.
@@ -8000,9 +9217,8 @@ impl qobject::ChatBackend {
         let Ok(json) = serde_json::to_string(&with_lies(&chat_id, timeline)) else {
             return;
         };
-        if self.rust().messages_json.to_string() != json {
-            self.as_mut()
-                .set_messages_json(QString::from(json.as_str()));
+        if self.rust().messages_raw != json {
+            self.as_mut().show_messages(&json);
         }
     }
 
@@ -8077,6 +9293,56 @@ impl qobject::ChatBackend {
     /// asked again while it runs (a burst of pushes, a page of older
     /// messages), it runs once more when it's done (TASK-0457). Another
     /// chat's load starts at once.
+    /// The open chat's load error and its automatic retry, gone (a load
+    /// that worked, another chat opened).
+    pub(super) fn clear_messages_error(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().messages_failures = 0;
+        self.as_mut().rust_mut().messages_retry_seq += 1;
+        if !self.rust().messages_error.is_empty() {
+            self.as_mut().set_messages_error(QString::default());
+        }
+        if self.rust().messages_retry_at != 0 {
+            self.as_mut().set_messages_retry_at(0);
+        }
+    }
+
+    /// Ask for `chat`'s messages again after `wait`, while it's still the
+    /// open chat and nothing has replaced this retry (issue #671).
+    pub(super) fn schedule_messages_retry(
+        mut self: Pin<&mut Self>,
+        chat: String,
+        wait: std::time::Duration,
+    ) {
+        let seq = self.rust().messages_retry_seq + 1;
+        self.as_mut().rust_mut().messages_retry_seq = seq;
+        let at =
+            teams_cli::clock::now_ms() + i64::try_from(wait.as_millis()).unwrap_or(i64::MAX / 2);
+        self.as_mut().set_messages_retry_at(at);
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            tokio::time::sleep(wait).await;
+            let _ = qt.queue(move |mut this| {
+                if this.rust().messages_retry_seq != seq
+                    || this.rust().current_chat_id.to_string() != chat
+                {
+                    return;
+                }
+                this.as_mut().set_messages_retry_at(0);
+                this.as_mut().reload_messages();
+            });
+        });
+    }
+
+    /// The pane's Retry: the open chat's messages, asked for again now.
+    pub fn retry_messages(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().messages_retry_seq += 1;
+        if self.rust().messages_retry_at != 0 {
+            self.as_mut().set_messages_retry_at(0);
+        }
+        self.reload_messages();
+    }
+
+    #[track_caller]
     pub(super) fn reload_messages(self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         if chat_id.is_empty() {
@@ -8085,16 +9351,60 @@ impl qobject::ChatBackend {
         self.start_messages_load(chat_id);
     }
 
+    /// Read the open chat's newest page again, the rest kept from its last
+    /// full read (TASK-0849: a push it couldn't apply in place, or pushes
+    /// that may have been missed while the push channel reconnected).
+    #[track_caller]
+    pub(super) fn reload_messages_page(self: Pin<&mut Self>) {
+        let chat_id = self.rust().current_chat_id.to_string();
+        if chat_id.is_empty() {
+            return;
+        }
+        self.start_messages_load_as(chat_id, true);
+    }
+
     /// Load a chat's messages into the open chat's (applied only while it
     /// is the open one).
-    pub(super) fn start_messages_load(mut self: Pin<&mut Self>, chat_id: String) {
+    #[track_caller]
+    pub(super) fn start_messages_load(self: Pin<&mut Self>, chat_id: String) {
+        self.start_messages_load_as(chat_id, false);
+    }
+
+    fn recover_direct_title(mut self: Pin<&mut Self>, chat: &str) {
+        let Some(owner) = super::my_mri() else { return };
+        let title = super::server_timelines()
+            .lock()
+            .unwrap()
+            .get(chat)
+            .and_then(|messages| chat_logic::from_timeline(chat, &owner, messages));
+        let Some(title) = title else { return };
+        if chat_logic::fill_unresolved(&mut self.as_mut().rust_mut().chats, chat, &title) {
+            self.as_mut()
+                .set_current_chat_name(QString::from(title.as_str()));
+            self.publish_chats();
+        }
+    }
+
+    /// [`start_messages_load`], `page_only` reading the newest page alone.
+    #[track_caller]
+    fn start_messages_load_as(mut self: Pin<&mut Self>, chat_id: String, page_only: bool) {
         if self
             .rust()
             .messages_load
             .as_ref()
             .is_some_and(|(c, _)| *c == chat_id)
         {
+            // (Who asked: TASK-0849's ten opens ran three chats' open round
+            // twice, from a load asked for while theirs ran; TASK-0916.)
+            tracing::debug!(
+                page_only,
+                at = %std::panic::Location::caller(),
+                "messages load asked again while one runs"
+            );
             self.as_mut().rust_mut().messages_load_again = true;
+            if !page_only {
+                self.as_mut().rust_mut().messages_load_again_full = true;
+            }
             crate::open_timing::mark("reload: folded into the load running", 0.0, 0);
             return;
         }
@@ -8102,12 +9412,13 @@ impl qobject::ChatBackend {
         self.as_mut().rust_mut().messages_load_seq = seq;
         self.as_mut().rust_mut().messages_load = Some((chat_id.clone(), seq));
         self.as_mut().rust_mut().messages_load_again = false;
+        self.as_mut().rust_mut().messages_load_again_full = false;
         let tombstones = channel_keeps_tombstones(&chat_id, self.channel_is_threads(&chat_id));
         let qt = self.qt_thread();
         crate::open_timing::mark("reload: spawn", 0.0, 0);
         runtime().spawn(async move {
             let wanted = chat_id.clone();
-            let result = load_messages(chat_id, tombstones).await;
+            let result = load_messages(chat_id, tombstones, page_only).await;
             tracing::info!(ok = result.is_ok(), "messages loaded");
             crate::open_timing::mark("load: done", 0.0, 0);
             let _ = qt.queue(move |mut this| {
@@ -8118,34 +9429,53 @@ impl qobject::ChatBackend {
                 }
                 this.as_mut().rust_mut().messages_load = None;
                 let again = std::mem::take(&mut this.as_mut().rust_mut().messages_load_again);
+                let again_full =
+                    std::mem::take(&mut this.as_mut().rust_mut().messages_load_again_full);
                 // Ignore a late answer for a chat the user has already left.
                 if this.rust().current_chat_id.to_string() != wanted {
                     return;
                 }
-                if again {
+                if again_full {
                     this.as_mut().reload_messages();
+                } else if again {
+                    this.as_mut().reload_messages_page();
                 }
                 if std::mem::take(&mut this.as_mut().rust_mut().scheduled_after_load) {
                     this.as_mut().load_scheduled();
                 }
                 match result {
                     Ok((json, last_id, has_older)) => {
-                        let banner = pinned_banner_json(&wanted);
-                        this.as_mut()
-                            .set_pinned_json(QString::from(banner.as_str()));
+                        // Someone changed the group's picture since: the
+                        // chat's picture is read again (TASK-0611).
+                        if picture_updates_changed(
+                            &wanted,
+                            json.matches("\"PictureUpdate\"").count(),
+                        ) {
+                            with_core(|b| b.forget_photos(&format!("chat:{wanted}")));
+                        }
+                        let banner = QString::from(pinned_banner_json(&wanted).as_str());
+                        this.as_mut().set_pinned_json(banner); // identity_mask: pinned_banner_json masks it
                         this.as_mut().set_messages_has_older(has_older);
                         this.as_mut().set_messages_loading_older(false);
                         let watch = crate::open_timing::Watch::start();
                         let n = json.len() as i64;
-                        this.as_mut()
-                            .set_messages_json(QString::from(json.as_str()));
+                        this.as_mut().show_messages(&json);
+                        // The chat's senders' pictures, ahead of the
+                        // avatars made as it scrolls (TASK-0853): those the
+                        // chat's meeting shows (no hidden person's;
+                        // TASK-0642).
+                        let shown = this.messages_json().to_string();
+                        super::prefetch_photos(message_senders(&shown));
                         crate::open_timing::mark("gui: set messages_json", watch.ms(), n);
                         this.as_mut().recover_direct_title(&wanted);
-                        // Later pushes are in the kept timeline, not in `json`.
+                        // (A message shown from a push after this load kept
+                        // its timeline is in the kept one, not in `json`.)
                         if has_pushed(&wanted) {
                             this.as_mut().publish_open_timeline();
                         }
                         this.as_mut().set_messages_cached(false);
+                        this.as_mut().clear_messages_error();
+                        clear_status_after_success();
                         let read_to = read_at_open()
                             .lock()
                             .unwrap()
@@ -8165,8 +9495,18 @@ impl qobject::ChatBackend {
                         this.as_mut().mark_current_read();
                     }
                     Err(e) => {
-                        this.as_mut().set_messages_cached(false);
-                        core_status(QString::from(short_error(&e).as_str()));
+                        // (The pane keeps what it shows, the cached
+                        // timeline when there is one, says why, offers
+                        // Retry and asks again by itself, as Teams: no
+                        // app-wide error line for it; issue #671.)
+                        let text = short_error(&e);
+                        tracing::warn!("messages not loaded: {text}");
+                        this.as_mut()
+                            .set_messages_error(QString::from(text.as_str()));
+                        let failures = this.rust().messages_failures + 1;
+                        this.as_mut().rust_mut().messages_failures = failures;
+                        let wait = messages_retry_wait(&e, failures);
+                        this.as_mut().schedule_messages_retry(wanted.clone(), wait);
                     }
                 }
             });
@@ -8258,12 +9598,30 @@ impl qobject::ChatBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
-                api::messages::unread_chat_ids(&client).await
+                // The chat sync first (at start, its delta from the kept
+                // token, as Teams asks before it counts unread chats): an
+                // empty chat made while OST was closed brings its AddMember
+                // in it (TASK-0707). The Communities section asks for the
+                // same sync, so this adds no request.
+                if !client.is_personal()
+                    && let Err(e) = api::engage_communities(&client).await
+                {
+                    tracing::debug!("chat sync before the unread read: {}", short_error(&e));
+                }
+                client.wait_for_chat_gate().await;
+                anyhow::Ok((
+                    client.session(),
+                    api::messages::unread_chat_ids(&client).await?,
+                ))
             }
             .await;
             match result {
-                Ok(ids) => {
+                Ok((session, ids)) => {
                     let _ = qt.queue(move |mut this| {
+                        // (Not for a sign-in that has ended meanwhile.)
+                        if teams_cli::auth::session() != session {
+                            return;
+                        }
                         let current = this.rust().current_chat_id.to_string();
                         for id in ids.into_iter().filter(|i| *i != current) {
                             this.as_mut().rust_mut().unread.insert(id);
@@ -8289,6 +9647,8 @@ impl qobject::ChatBackend {
         if !self.as_mut().rust_mut().marked_read.take(&chat_id, &last.0) {
             return;
         }
+        // (Its echo, the conversation update pushed back, reads nothing.)
+        note_own_read(&chat_id, Some(&last.0));
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -8922,6 +10282,8 @@ impl qobject::ChatBackend {
                 match result {
                     Ok(id) => {
                         tracing::info!("group chat created");
+                        // (Listed though nothing's been sent in it yet.)
+                        api::note_chat_opened(&id);
                         let name = if topic.trim().is_empty() {
                             tr("New group chat")
                         } else {
@@ -8965,7 +10327,7 @@ impl qobject::ChatBackend {
                 if let Err(e) = &result {
                     tracing::warn!("hide chat failed: {}", short_error(e));
                 }
-                this.as_mut().reload_chats_soon();
+                this.as_mut().reload_chats_soon(true);
             });
         });
     }
@@ -9509,54 +10871,13 @@ impl qobject::ChatBackend {
             channel_id.to_string(),
             arg.to_string(),
         );
-        // Your teams and channels' ops are about all your teams.
-        if !channel.ends_with("@thread.tacv2")
-            && !op.starts_with("chat-notify")
-            && !matches!(
-                op.as_str(),
-                "quick-saved"
-                    | "quick-followed"
-                    | "quick-mentions"
-                    | "quick-mention-read"
-                    | "quick-unsave"
-                    | "quick-unfollow"
-                    | "notify-tagged"
-                    | "notify-on"
-                    | "notify-off"
-                    | "people-list"
-                    | "people-list-add"
-                    | "people-list-remove"
-                    | "meeting-chat-report-info"
-                    | "chat-apps"
-                    | "channel-apps"
-                    | "chat-app-remove"
-                    | "cross-team-analytics"
-                    | "invitations"
-                    | "invitation-answer"
-                    | "create-team"
-                    | "channel-agent-offered"
-                    | "channel-agent-add"
-                    | "channel-agent-wait"
-                    | "group-people"
-                    | "team-templates"
-                    | "team-template"
-                    | "my-groups"
-                    | "teams-suggested"
-                    | "teams-find"
-                    | "team-join"
-                    | "team-join-code"
-                    | "discover-feed"
-                    | "discover-feedback"
-                    | "discover-exclude"
-                    | "discover-include"
-                    | "discover-excluded"
-            )
-        {
-            return;
-        }
         // The team's thread id and the channel's facts, from the list.
         let teams: serde_json::Value =
             serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default();
+        if !channel_action_reaches(&op, &channel, &teams) {
+            tracing::warn!("channel {op}: not a team's or channel's thread");
+            return;
+        }
         let team_entry = teams
             .as_array()
             .into_iter()
@@ -10503,9 +11824,11 @@ impl qobject::ChatBackend {
                 if let Err(e) = &result {
                     tracing::warn!("channel {op} failed: {e:#}");
                 }
-                let outcome = channel_action_outcome(&op, &channel, &arg, &result);
-                this.as_mut()
-                    .set_channel_action_result(QString::from(outcome.to_string().as_str()));
+                let outcome = channel_action_outcome(&op, &channel, &arg, &result).to_string();
+                let shown = QString::from(channel_answer_shown(&channel, &outcome).as_str());
+                // (Kept as made, for a masking change: Codex.)
+                this.as_mut().rust_mut().channel_result_raw = (channel.clone(), outcome);
+                this.as_mut().set_channel_action_result(shown); // identity_mask: masked above
                 if result.is_ok() && op == "team-picture" {
                     with_core(|b| b.forget_photos(&format!("team:{team}")));
                 }
@@ -10769,21 +12092,19 @@ impl qobject::ChatBackend {
         self.as_mut().rust_mut().next_url_preview = serde_json::from_str(&json).ok();
     }
 
-    pub fn remove_url_preview(self: Pin<&mut Self>, message_json: &QString) {
-        let m: serde_json::Value =
-            serde_json::from_str(&message_json.to_string()).unwrap_or_default();
-        let Some(preview) = m
-            .get("url_preview")
-            .cloned()
-            .and_then(|p| serde_json::from_value::<api::url_preview::UrlPreview>(p).ok())
+    /// Remove a message's link preview, by the message's id: the preview as
+    /// stored, not as the view shows it (TASK-0642).
+    pub fn remove_url_preview(self: Pin<&mut Self>, message_id: &QString) {
+        let id = message_id.to_string();
+        // (In the chat the message shows in: a pop-out's or a thread
+        // pane's too, as message_action finds it; Codex.)
+        let chat = self.chat_of(&id);
+        let Some(preview) = self
+            .stored_message(&chat, &id)
+            .and_then(|m| m.url_preview.clone())
         else {
             return;
         };
-        let id = m
-            .get("id")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_string();
         let message_id = id.clone();
         self.message_action(&message_id, move |client, chat| {
             Box::pin(async move {
@@ -10795,6 +12116,216 @@ impl qobject::ChatBackend {
     pub fn send_files(self: Pin<&mut Self>, paths: &QString, text: &QString) {
         let chat_id = self.rust().current_chat_id.to_string();
         self.send_files_in(chat_id.clone(), chat_id, paths, text, None);
+    }
+
+    pub fn load_bot_messaging(self: Pin<&mut Self>, chat_id: &QString, bot: &QString) {
+        let (chat, bot) = (chat_id.to_string(), bot.to_string());
+        if !bot.starts_with("28:") {
+            return;
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let quiet = match TeamsClient::new().await {
+                Ok(client) => api::app_details::bot_is_notification_only(&client, &bot)
+                    .await
+                    .unwrap_or(false),
+                Err(_) => false,
+            };
+            let _ = qt.queue(move |this| {
+                this.bot_messaging_known(QString::from(chat.as_str()), quiet);
+            });
+        });
+    }
+
+    pub fn has_group_picture(&self, chat_id: &QString) -> bool {
+        api::thread_picture(&chat_id.to_string()).is_some()
+    }
+
+    pub fn set_group_picture(self: Pin<&mut Self>, chat_id: &QString, source: &QString) {
+        let (chat, source) = (chat_id.to_string(), source.to_string());
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                // The members' merged picture again: the chat's own goes.
+                if source == "default" {
+                    return api::directory::remove_group_picture(&client, &chat).await;
+                }
+                let png = if let Some(name) = source.strip_prefix("preset:") {
+                    let url = api::directory::group_picture_preset_url(name)
+                        .context("Not one of Teams' pictures")?;
+                    let resp = client.http().get(&url).send().await?;
+                    anyhow::ensure!(resp.status().is_success(), "Picture not found");
+                    resp.bytes().await?.to_vec()
+                } else if let Some(id) = source.strip_prefix("emoji:") {
+                    // Teams' emoticon at 100 px (Teams web 2026-12-09).
+                    anyhow::ensure!(
+                        !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'),
+                        "Not an emoticon"
+                    );
+                    let url = format!(
+                        "https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/{id}/default/100_f.png"
+                    );
+                    let resp = client.http().get(&url).send().await?;
+                    anyhow::ensure!(resp.status().is_success(), "Emoticon not found");
+                    resp.bytes().await?.to_vec()
+                } else if let Some(path) = source.strip_prefix("file:") {
+                    let bytes = tokio::fs::read(path)
+                        .await
+                        .context("Cannot read the picture")?;
+                    anyhow::ensure!(
+                        bytes.len() <= 4 * 1024 * 1024,
+                        "The picture is larger than 4 MB"
+                    );
+                    anyhow::ensure!(api::emoticons::is_raster(&bytes), "Not a picture");
+                    bytes
+                } else {
+                    anyhow::bail!("No picture")
+                };
+                let own = source.starts_with("file:");
+                api::directory::set_group_picture(&client, &chat, png, own).await
+            }
+            .await;
+            let _ = qt.queue(move |mut this| {
+                let error = match &result {
+                    Ok(()) => String::new(),
+                    Err(e) => {
+                        tracing::warn!("group picture not saved: {}", short_error(e));
+                        short_error(e)
+                    }
+                };
+                if result.is_ok() {
+                    // (Read again: the chat's thread now names its picture.)
+                    with_core(|b| b.forget_photos(&format!("chat:{chat}")));
+                }
+                this.as_mut().group_picture_saved(
+                    QString::from(chat.as_str()),
+                    QString::from(error.as_str()),
+                );
+            });
+        });
+    }
+
+    pub fn start_attach_upload(self: Pin<&mut Self>, chat_id: &QString, path: &QString) {
+        let (chat, path) = (chat_id.to_string(), local_attach_path(&path.to_string()));
+        if chat.is_empty() || path.is_empty() {
+            return;
+        }
+        let key = (chat.clone(), path.clone());
+        let upload_id = next_attach_upload_id();
+        // (One that failed is tried again.)
+        if attach_uploads()
+            .lock()
+            .unwrap()
+            .get(&key)
+            .is_some_and(|u| u.error.is_empty())
+        {
+            return;
+        }
+        attach_uploads().lock().unwrap().insert(
+            key.clone(),
+            AttachUpload {
+                id: upload_id,
+                ..Default::default()
+            },
+        );
+        publish_attach_uploads();
+        let task_key = key.clone();
+        let handle = runtime().spawn(async move {
+            let watch_key = task_key.clone();
+            let progress: std::sync::Arc<dyn Fn(u64, u64) + Send + Sync> =
+                std::sync::Arc::new(move |done: u64, total: u64| {
+                    let changed = match attach_uploads().lock().unwrap().get_mut(&watch_key) {
+                        Some(u) if u.id == upload_id => note_attach_progress(u, done, total),
+                        _ => false,
+                    };
+                    if changed {
+                        publish_attach_uploads();
+                    }
+                });
+            let result = api::files::UPLOAD_PROGRESS
+                .scope(progress, async {
+                    let client = TeamsClient::new().await?;
+                    api::files::upload_for_chat(
+                        &client,
+                        &task_key.0,
+                        std::path::Path::new(&task_key.1),
+                    )
+                    .await
+                })
+                .await;
+            // (Removed while it finished, or attached again since as a new
+            // upload: the file goes back.)
+            let orphan = {
+                let mut store = attach_uploads().lock().unwrap();
+                match (
+                    store.get_mut(&task_key).filter(|u| u.id == upload_id),
+                    result,
+                ) {
+                    (Some(u), Ok(record)) => {
+                        u.task = None;
+                        u.progress = 1.0;
+                        u.record = Some(record);
+                        None
+                    }
+                    (Some(u), Err(e)) => {
+                        u.task = None;
+                        u.error = short_error(&e);
+                        None
+                    }
+                    (None, Ok(record)) => Some(record),
+                    (None, Err(_)) => None,
+                }
+            };
+            match orphan {
+                Some(record) => {
+                    if let Ok(client) = TeamsClient::new().await {
+                        let _ = api::files::recycle_uploaded(&client, &record).await;
+                    }
+                }
+                None => publish_attach_uploads(),
+            }
+        });
+        if let Some(u) = attach_uploads().lock().unwrap().get_mut(&key)
+            && u.id == upload_id
+        {
+            u.task = Some(handle.abort_handle());
+        }
+    }
+
+    pub fn cancel_attach_upload(self: Pin<&mut Self>, chat_id: &QString, path: &QString) {
+        let key = (chat_id.to_string(), local_attach_path(&path.to_string()));
+        let Some(u) = attach_uploads().lock().unwrap().remove(&key) else {
+            return;
+        };
+        publish_attach_uploads();
+        // Stopped while its last request can't have started; else the
+        // file exists or is being made, and the task finishes, finds its
+        // entry gone and recycles it (an abort then would leave it there).
+        // A channel's upload makes its file first (channel_upload's stub),
+        // so it always finishes and is recycled.
+        // (The uploader's exact byte count: the bar's whole percent steps
+        // can lag a finished chunk, Codex on #354.)
+        let size = if u.total > 0 {
+            u.total
+        } else {
+            std::fs::metadata(&key.1).map(|m| m.len()).unwrap_or(0)
+        };
+        if let Some(t) = u.task
+            && api::channel_upload::channel_of(&key.0).is_none()
+            && api::files::upload_can_stop(size, u.done)
+        {
+            t.abort();
+        }
+        if let Some(record) = u.record {
+            runtime().spawn(async move {
+                if let Ok(client) = TeamsClient::new().await
+                    && let Err(e) = api::files::recycle_uploaded(&client, &record).await
+                {
+                    tracing::warn!("removed attachment not recycled: {}", short_error(&e));
+                }
+            });
+        }
     }
 
     pub fn send_files_html(self: Pin<&mut Self>, paths: &QString, editor_html: &QString) {
@@ -10823,7 +12354,7 @@ impl qobject::ChatBackend {
         text: &QString,
     ) {
         let (channel, root) = (channel_id.to_string(), root_id.to_string());
-        if !channel.ends_with("@thread.tacv2")
+        if !self.is_channel_conversation(&channel)
             || root.is_empty()
             || !root.bytes().all(|b| b.is_ascii_digit())
         {
@@ -10846,7 +12377,7 @@ impl qobject::ChatBackend {
         quote_json: &QString,
     ) {
         let (channel, root) = (channel_id.to_string(), root_id.to_string());
-        if !channel.ends_with("@thread.tacv2")
+        if !self.is_channel_conversation(&channel)
             || root.is_empty()
             || !root.bytes().all(|b| b.is_ascii_digit())
         {
@@ -10883,6 +12414,7 @@ impl qobject::ChatBackend {
         self.as_mut().rust_mut().next_ams_refs.clear();
         self.as_mut().rust_mut().next_blur_hash.clear();
         let thread = format!("{channel};messageid={root}");
+        let quote_view = self.quote_from_view(&thread, quote_json);
         self.send_files_in(
             channel,
             thread,
@@ -10891,7 +12423,7 @@ impl qobject::ChatBackend {
             Some(FilesText {
                 html: editor_html.to_string(),
                 media,
-                quote: serde_json::from_str(&quote_json.to_string()).ok(),
+                quote: quote_view,
             }),
         );
     }
@@ -10984,6 +12516,18 @@ impl qobject::ChatBackend {
                 tr("Uploading %1").replace("%1", &names.join(", ")).as_str(),
             ));
         }
+        let uploaded: Vec<(std::path::PathBuf, serde_json::Value)> = parts
+            .iter()
+            .filter_map(|p| match p {
+                Part::Local(p) => {
+                    take_attach_record(&conversation, &chat_id, p).map(|r| (p.clone(), r))
+                }
+                _ => None,
+            })
+            .collect();
+        // (A listed legacy channel's id doesn't say it's a channel.)
+        let in_channel =
+            self.is_channel_conversation(conversation.split(';').next().unwrap_or_default());
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -10991,11 +12535,16 @@ impl qobject::ChatBackend {
                 let mut files = Vec::new();
                 for p in &parts {
                     files.push(match p {
-                        Part::Local(p) => api::files::upload_for_chat(&client, &chat_id, p).await?,
+                        // (Uploaded as it was attached, as Teams does.)
+                        Part::Local(p) => match uploaded.iter().find(|(q, _)| q == p) {
+                            Some((_, record)) => record.clone(),
+                            None => api::files::upload_for_chat(&client, &chat_id, p).await?,
+                        },
                         // Shared with the chat as Teams does (a channel
                         // post invites no one).
                         Part::Cloud(f) => {
-                            api::cloud_attach::send_record(&client, &conversation, f).await?
+                            api::cloud_attach::send_record_in(&client, &conversation, f, in_channel)
+                                .await?
                         }
                         Part::Reshare(id) => {
                             api::personal_files::reshare_record(&client, id).await?
@@ -11044,6 +12593,7 @@ impl qobject::ChatBackend {
                     Err(e) if api::personal_files::is_storage_full(&e) => {
                         core_status(QString::default());
                         FILES.with(|f| {
+                            // identity_mask: no people (the chat's id)
                             f.drive_action_done(
                                 QString::from("personal-storage-full"),
                                 QString::from(json!({ "chat": sent_to }).to_string().as_str()),
@@ -11166,55 +12716,6 @@ impl qobject::ChatBackend {
         };
         self.enqueue_with(chat_id, html, mentions);
     }
-
-    pub fn refresh_receipts(self: Pin<&mut Self>) {
-        let chat_id = self.rust().current_chat_id.to_string();
-        if chat_id.is_empty() {
-            return;
-        }
-        let shown = self.rust().messages_json.to_string();
-        let qt = self.qt_thread();
-        runtime().spawn(async move {
-            let horizon = async {
-                let client = TeamsClient::new().await?;
-                api::messages::peer_read_horizon(&client, &chat_id).await
-            }
-            .await;
-            let horizon = match horizon {
-                Ok(h) => h,
-                Err(e) => {
-                    tracing::debug!("read horizons unavailable: {}", short_error(&e));
-                    return;
-                }
-            };
-            let Ok(mut timeline) = serde_json::from_str::<Vec<api::messages::MessageView>>(&shown)
-            else {
-                return;
-            };
-            api::messages::apply_seen(&mut timeline, horizon);
-            let Ok(json) = serde_json::to_string(&timeline) else {
-                return;
-            };
-            if json == shown {
-                return;
-            }
-            tracing::info!("read receipts changed");
-            let _ = qt.queue(move |mut this| {
-                // The kept timeline too: a message shown from a push
-                // redraws from it (TASK-0546).
-                if let Some(t) = server_timelines().lock().unwrap().get_mut(&chat_id) {
-                    api::messages::apply_seen(t, horizon);
-                }
-                // Only if the same chat is still open and unchanged meanwhile.
-                if this.rust().current_chat_id.to_string() == chat_id
-                    && this.rust().messages_json.to_string() == shown
-                {
-                    this.as_mut()
-                        .set_messages_json(QString::from(json.as_str()));
-                }
-            });
-        });
-    }
 }
 
 /// The last meeting-started notification shown by the system (Teams'
@@ -11230,4 +12731,759 @@ struct MeetingToast {
 fn last_meeting_toast() -> &'static std::sync::Mutex<Option<MeetingToast>> {
     static LAST: OnceLock<std::sync::Mutex<Option<MeetingToast>>> = OnceLock::new();
     LAST.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// Whether `channel_action` sends `op` for `channel`: an op about all your
+/// teams (or a chat's notifications) always; any other only for a team's or
+/// channel's thread. That's a `@thread.tacv2` id, or a legacy team's
+/// `@thread.skype` one (GitHub #614), which only the team list tells from a
+/// group chat's: those share the suffix, so it counts only when `teams`
+/// (teams_json) names it as a team's thread or one of its channels.
+pub(crate) fn channel_action_reaches(op: &str, channel: &str, teams: &serde_json::Value) -> bool {
+    if op.starts_with("chat-notify")
+        || matches!(
+            op,
+            "quick-saved"
+                | "quick-followed"
+                | "quick-mentions"
+                | "quick-mention-read"
+                | "quick-unsave"
+                | "quick-unfollow"
+                | "notify-tagged"
+                | "notify-on"
+                | "notify-off"
+                | "people-list"
+                | "people-list-add"
+                | "people-list-remove"
+                | "meeting-chat-report-info"
+                | "chat-apps"
+                | "channel-apps"
+                | "chat-app-remove"
+                | "cross-team-analytics"
+                | "invitations"
+                | "invitation-answer"
+                | "create-team"
+                | "channel-agent-offered"
+                | "channel-agent-add"
+                | "channel-agent-wait"
+                | "group-people"
+                | "team-templates"
+                | "team-template"
+                | "my-groups"
+                | "teams-suggested"
+                | "teams-find"
+                | "team-join"
+                | "team-join-code"
+                | "discover-feed"
+                | "discover-feedback"
+                | "discover-exclude"
+                | "discover-include"
+                | "discover-excluded"
+        )
+    {
+        return true;
+    }
+    if channel.ends_with("@thread.tacv2") {
+        return true;
+    }
+    channel.ends_with("@thread.skype")
+        && teams.as_array().into_iter().flatten().any(|t| {
+            t["thread_id"].as_str() == Some(channel)
+                || t["channels"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|c| c["id"].as_str() == Some(channel))
+        })
+}
+
+/// When the chat list is read for pushes (TASK-0849). A burst of pushes
+/// is one read, LIST_READ_QUIET_MS after its last push (never more than
+/// LIST_READ_MAX_WAIT_MS after its first), and reads follow each other no
+/// closer than LIST_READ_GAP_SOON_MS for what a row shows at once (a new
+/// chat, a new message not carried whole, a call) or LIST_READ_GAP_LATER_MS
+/// for a row's facts. Randy's 0.6.0 log: bursts of pushes read the whole
+/// list 7 to 10 times in 2 to 3 minutes, and seven drew a throttle.
+#[derive(Debug, Clone, Default)]
+pub(super) struct ListReadPlan {
+    /// The burst's first and last push (ms), and whether one asked soon.
+    first: Option<u64>,
+    last: u64,
+    soon: bool,
+    /// When the last read of the list began (any read, ms).
+    last_read: Option<u64>,
+}
+
+pub(super) const LIST_READ_QUIET_MS: u64 = 2_000;
+pub(super) const LIST_READ_MAX_WAIT_MS: u64 = 10_000;
+pub(super) const LIST_READ_GAP_SOON_MS: u64 = 10_000;
+
+/// How long the Activity feed's read waits after a push names it, for the
+/// rest of the burst (TASK-0893).
+const ACTIVITY_PUSH_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+pub(super) const LIST_READ_GAP_LATER_MS: u64 = 30_000;
+
+impl ListReadPlan {
+    /// A push asked for a read at `now`.
+    pub(super) fn ask(&mut self, now: u64, soon: bool) {
+        self.first.get_or_insert(now);
+        self.last = now;
+        self.soon |= soon;
+    }
+
+    /// When the read asked for may begin (ms), or None: nothing asked.
+    pub(super) fn start_at(&self) -> Option<u64> {
+        let first = self.first?;
+        let settled = (self.last + LIST_READ_QUIET_MS).min(first + LIST_READ_MAX_WAIT_MS);
+        let gap = if self.soon {
+            LIST_READ_GAP_SOON_MS
+        } else {
+            LIST_READ_GAP_LATER_MS
+        };
+        Some(self.last_read.map_or(settled, |r| settled.max(r + gap)))
+    }
+
+    /// The asked-for read is starting: the burst is over.
+    pub(super) fn settled(&mut self) {
+        self.first = None;
+        self.soon = false;
+    }
+
+    /// A read of the list began (asked for by pushes or not).
+    pub(super) fn read_started(&mut self, now: u64) {
+        self.last_read = Some(now);
+    }
+}
+
+fn list_read_plan() -> &'static std::sync::Mutex<ListReadPlan> {
+    static PLAN: OnceLock<std::sync::Mutex<ListReadPlan>> = OnceLock::new();
+    PLAN.get_or_init(Default::default)
+}
+
+fn epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or_default()
+}
+
+/// What pushes did to the chat list, counted for a line a minute in the log
+/// (TASK-0849: to show a build reads the list less than 0.6.0 did).
+#[derive(Default)]
+pub(super) struct PushStats {
+    pub(super) horizon: AtomicU64,
+    pub(super) echo: AtomicU64,
+    pub(super) conversation: AtomicU64,
+    pub(super) thread: AtomicU64,
+    pub(super) message: AtomicU64,
+    /// Edits, deletes and reactions rows settled from the push (TASK-0882).
+    pub(super) settled: AtomicU64,
+    pub(super) list_reads: AtomicU64,
+    pub(super) unread_checks: AtomicU64,
+    logged_ms: AtomicU64,
+}
+
+pub(super) fn push_stats() -> &'static PushStats {
+    static STATS: OnceLock<PushStats> = OnceLock::new();
+    STATS.get_or_init(Default::default)
+}
+
+/// Once a minute (when there is something to say): the counts since the
+/// last line, at info.
+pub(super) fn note_push_stats() {
+    let s = push_stats();
+    let now = epoch_ms();
+    let last = s.logged_ms.load(Ordering::Relaxed);
+    if last == 0 {
+        s.logged_ms.store(now, Ordering::Relaxed);
+        return;
+    }
+    if now.saturating_sub(last) < 60_000
+        || s.logged_ms
+            .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+            .is_err()
+    {
+        return;
+    }
+    let take = |c: &AtomicU64| c.swap(0, Ordering::Relaxed);
+    tracing::info!(
+        horizon = take(&s.horizon),
+        own_read_echo = take(&s.echo),
+        conversation = take(&s.conversation),
+        thread = take(&s.thread),
+        // (Not `message`: tracing's own field, the event's text.)
+        new_message = take(&s.message),
+        settled = take(&s.settled),
+        list_reads = take(&s.list_reads),
+        unread_checks = take(&s.unread_checks),
+        "chat pushes in the last minute"
+    );
+}
+
+/// Whether a chat push needs the chat list read, and how soon (TASK-0849).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum ListRead {
+    /// The push settled it: rows from its whole messages, unread states read
+    /// back (check_unread).
+    None,
+    /// A row's facts (a rename, members, a hide or mute elsewhere, an edit or
+    /// a delete): read, at most once every LIST_READ_GAP_LATER_MS.
+    Later,
+    /// What a row shows at once (a chat the list doesn't have, a new message
+    /// the push didn't carry whole from anyone, you included, a call
+    /// starting or ending), and a channel's or a thread's change as before.
+    Soon,
+}
+
+/// A pushed message's version (the chat service counts each change of a
+/// message): an older one than one applied changes nothing (TASK-0849).
+fn message_version(m: &serde_json::Value) -> Option<u64> {
+    let v = m.get("version")?;
+    v.as_u64()
+        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+}
+
+/// Log, once per kind and session, what the open chat couldn't apply from
+/// a push (its page is read again; TASK-0849).
+fn note_unapplied(kinds: &[String]) {
+    static SEEN: std::sync::Mutex<Option<HashSet<String>>> = std::sync::Mutex::new(None);
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let seen = seen.get_or_insert_with(Default::default);
+    for k in kinds {
+        if seen.insert(k.clone()) {
+            tracing::debug!(kind = %k, "open chat: a push not applied in place, its page read again");
+        }
+    }
+}
+
+/// One refresh at a time (issue #671): a call while one waits for the
+/// chat service or runs asks for one more after it, however many come.
+/// One atomic state (idle, running, running with one more asked for), so a
+/// call as a run ends is never lost between the two (Codex on #694).
+pub(super) struct OneAtATime(std::sync::atomic::AtomicU8);
+
+impl OneAtATime {
+    const IDLE: u8 = 0;
+    const RUNNING: u8 = 1;
+    const AGAIN: u8 = 2;
+
+    pub(super) const fn new() -> Self {
+        Self(std::sync::atomic::AtomicU8::new(Self::IDLE))
+    }
+
+    /// Whether this call runs now; else the one running is followed by one
+    /// more.
+    pub(super) fn start(&self) -> bool {
+        let mut now = self.0.load(Ordering::SeqCst);
+        loop {
+            let (next, runs) = match now {
+                Self::IDLE => (Self::RUNNING, true),
+                _ => (Self::AGAIN, false),
+            };
+            match self
+                .0
+                .compare_exchange(now, next, Ordering::SeqCst, Ordering::SeqCst)
+            {
+                Ok(_) => return runs,
+                Err(seen) => now = seen,
+            }
+        }
+    }
+
+    /// The run ended: whether one more is due (asked for while it ran). That
+    /// one starts as any call does, so a call meanwhile may run it instead.
+    pub(super) fn finish(&self) -> bool {
+        self.0.swap(Self::IDLE, Ordering::SeqCst) == Self::AGAIN
+    }
+}
+
+/// The conversations whose push leaves your unread state as it was
+/// (TASK-0849): a read receipt (someone else's read), or your own read's
+/// echo (`echoes`; the read itself already counted, as a local mark).
+/// Neither is read back, nor makes a read-back under way for another change
+/// stale (Codex on #694: a receipt arriving while another client's Mark as
+/// unread was being read back dropped that read-back, and nothing read it
+/// again).
+pub(super) fn quiet_pushes(
+    changes: &[(String, teams_cli::event_hub::ListChange)],
+    echoes: &HashSet<String>,
+) -> HashSet<String> {
+    use teams_cli::event_hub::ListChange;
+    changes
+        .iter()
+        .filter(|(id, c)| {
+            *c == ListChange::Horizon || (*c == ListChange::Conversation && echoes.contains(id))
+        })
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
+/// [`ListRead`] for a push's changes (`changes`, by conversation),
+/// `applied`: the chats whose rows its whole messages updated, `known`: the
+/// listed chats, `echoes`: those whose conversation update is your own
+/// read's echo. A read receipt, or your own read pushed back, reads
+/// nothing: before, each of those read the whole list (Randy's 0.6.0 log:
+/// six chats opened in 17 s read it six times, and bursts of pushes up to
+/// ten times in three minutes, each a throttle trip).
+pub(super) fn push_list_read(
+    changes: &[(String, teams_cli::event_hub::ListChange)],
+    applied: &HashSet<String>,
+    known: &HashSet<String>,
+    echoes: &HashSet<String>,
+) -> ListRead {
+    use teams_cli::event_hub::ListChange;
+    changes
+        .iter()
+        // (Notes, unlike the other 48: streams, has a row: Codex on #694.)
+        .filter(|(i, _)| {
+            (!i.starts_with("48:") || i == "48:notes") && !api::activity::is_feed_conversation(i)
+        })
+        .map(|(id, change)| {
+            let chat = id == "48:notes"
+                || ((id.starts_with("19:") || id.starts_with("8:"))
+                    && !id.contains(';')
+                    && !id.ends_with("@thread.tacv2")
+                    && !id.ends_with("@thread.skype"));
+            if !chat {
+                return ListRead::Soon;
+            }
+            match change {
+                ListChange::Horizon => ListRead::None,
+                ListChange::Message if applied.contains(id) => ListRead::None,
+                ListChange::Message => ListRead::Soon,
+                ListChange::Conversation if known.contains(id) && echoes.contains(id) => {
+                    ListRead::None
+                }
+                ListChange::Conversation | ListChange::Thread => ListRead::Later,
+            }
+        })
+        .max()
+        .unwrap_or(ListRead::None)
+}
+
+/// Your own reads (a chat marked read here, or Mark as read or unread),
+/// for telling their echo (the conversation update the service pushes
+/// back) from another client's change (TASK-0849).
+fn own_reads() -> &'static std::sync::Mutex<OwnReads> {
+    static READS: OnceLock<std::sync::Mutex<OwnReads>> = OnceLock::new();
+    READS.get_or_init(Default::default)
+}
+
+/// Each chat's own read: when, and up to which message (if it says).
+type OwnReads = HashMap<String, (std::time::Instant, Option<String>)>;
+
+/// How long a conversation update after your own read counts as its echo.
+const OWN_READ_ECHO: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Your own read of `chat`: up to message `read_to` (the read horizon it
+/// writes), or None for a Mark as read or unread (its echo carries no
+/// horizon of ours to match).
+pub(super) fn note_own_read(chat: &str, read_to: Option<&str>) {
+    let mut reads = own_reads().lock().unwrap_or_else(|e| e.into_inner());
+    reads.retain(|_, (at, _)| at.elapsed() < OWN_READ_ECHO);
+    reads.insert(
+        chat.to_string(),
+        (std::time::Instant::now(), read_to.map(str::to_string)),
+    );
+}
+
+/// Whether a conversation update of `chat` (its read horizon `horizon`) is
+/// your own read's echo: within OWN_READ_ECHO of the read, its horizon the
+/// one the read wrote, and only once, so another client's change after it
+/// (a hide, a mute, Mark as unread) still reads the list (Codex on #694).
+pub(super) fn take_own_read_echo(chat: &str, horizon: Option<&str>) -> bool {
+    let mut reads = own_reads().lock().unwrap_or_else(|e| e.into_inner());
+    let echo = reads.get(chat).is_some_and(|(at, read_to)| {
+        at.elapsed() < OWN_READ_ECHO
+            && match read_to {
+                Some(id) => horizon.is_some_and(|h| h.split(';').next() == Some(id.as_str())),
+                None => true,
+            }
+    });
+    if echo {
+        reads.remove(chat);
+    }
+    echo
+}
+
+/// How long before the open chat's messages are asked for again after
+/// `failures` failed loads in a row (issue #671): a throttle's own wait (the
+/// chat-service gate opening, at most its 144 s hold) and a second more;
+/// else 5, 15, 30, then every 60 s (a network error, a timeout).
+pub(super) fn messages_retry_wait(e: &anyhow::Error, failures: u32) -> std::time::Duration {
+    use std::time::Duration;
+    if teams_cli::api::client::is_throttled(e) {
+        let left = e
+            .chain()
+            .find_map(|c| c.downcast_ref::<teams_cli::api::client::HttpError>())
+            .and_then(|h| h.retry_after)
+            .unwrap_or(Duration::from_secs(10));
+        return left.min(teams_cli::api::client::chat_gate::MAX_HOLD) + Duration::from_secs(1);
+    }
+    Duration::from_secs(match failures {
+        0 | 1 => 5,
+        2 => 15,
+        3 => 30,
+        _ => 60,
+    })
+}
+
+/// How often, and how many more times, Teams notifies an unread urgent
+/// message: every 2 minutes for 20 minutes (TASK-0811).
+pub(super) const URGENT_REPEAT_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
+pub(super) const URGENT_REPEATS: u32 = 10;
+
+/// Claim the repeats of one urgent message (`chat:id`): true the first
+/// time only, so a repeat (or an edit) doesn't schedule them again.
+pub(super) fn claim_urgent_repeats(key: &str) -> bool {
+    static CLAIMED: OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    CLAIMED
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(key.to_string())
+}
+
+/// Whether an urgent message has been read, on any device: your read
+/// position (`my_read_horizon`) has reached it (message ids are their
+/// arrival times). A later message doesn't make it unread again.
+pub(super) fn urgent_message_read(read_position: Option<u64>, message_id: &str) -> bool {
+    matches!((read_position, message_id.parse::<u64>()), (Some(p), Ok(id)) if p >= id)
+}
+
+/// Whether an urgent message was withdrawn (deleted, or edited so it's no
+/// longer urgent): its reminders stop, as the message they repeat is gone.
+pub(super) fn urgent_withdrawn(deleted: bool, importance: &str) -> bool {
+    deleted || importance != "urgent"
+}
+
+/// Whether a reminder of an urgent message goes out: not once it's read
+/// (`read`, the service's answer, None when it couldn't be asked) or while
+/// its chat is open in front of you. Without the service's answer: while
+/// its chat is unread here, or open in a window you aren't looking at
+/// (the open chat isn't in the unread set, nor marked read unfocused).
+pub(super) fn urgent_reminder_due(
+    read: Option<bool>,
+    unread_here: bool,
+    open: bool,
+    window_active: bool,
+) -> bool {
+    if open && window_active {
+        return false;
+    }
+    match read {
+        Some(read) => !read,
+        None => unread_here || open,
+    }
+}
+
+/// Notify an urgent message again every URGENT_REPEAT_EVERY, at most
+/// URGENT_REPEATS times, until it's read (on any device) or seen;
+/// each time through maybe_notify.
+fn schedule_urgent_repeats(
+    m: &teams_cli::event_hub::PushedMessage,
+    qt: cxx_qt::CxxQtThread<qobject::ChatBackend>,
+) {
+    if !claim_urgent_repeats(&format!("{}:{}", m.conversation_id, m.message_id)) {
+        return;
+    }
+    let m = m.clone();
+    runtime().spawn(async move {
+        for _ in 0..URGENT_REPEATS {
+            tokio::time::sleep(URGENT_REPEAT_EVERY).await;
+            // (This message's own read state, not the chat's unread flag:
+            // a newer message sets that again after a read; and the message
+            // itself, which its sender may have deleted since.)
+            let (read, withdrawn) = match TeamsClient::new().await {
+                Ok(client) => (
+                    api::messages::my_read_horizon(&client, &m.conversation_id)
+                        .await
+                        .ok()
+                        .map(|position| urgent_message_read(position, &m.message_id)),
+                    api::messages::read_message(&client, &m.conversation_id, &m.message_id)
+                        .await
+                        .is_ok_and(|v| urgent_withdrawn(v.deleted, &v.importance)),
+                ),
+                Err(_) => (None, false),
+            };
+            if withdrawn {
+                break;
+            }
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let again = m.clone();
+            let qt2 = qt.clone();
+            let queued = qt.queue(move |mut this| {
+                let open = this.rust().current_chat_id.to_string() == again.conversation_id;
+                let unread_here = this.rust().unread.contains(&again.conversation_id);
+                let due = urgent_reminder_due(read, unread_here, open, core_window_active());
+                if due {
+                    tracing::info!("urgent message notified again (unread)");
+                    this.as_mut().maybe_notify(again, qt2);
+                }
+                let _ = tx.send(due);
+            });
+            if queued.is_err() || !rx.await.unwrap_or(false) {
+                break;
+            }
+        }
+    });
+}
+
+/// Wakes the presence poll at once ([`poll_presence_now`]).
+fn presence_now() -> &'static tokio::sync::Notify {
+    static NOW: std::sync::OnceLock<tokio::sync::Notify> = std::sync::OnceLock::new();
+    NOW.get_or_init(tokio::sync::Notify::new)
+}
+
+/// Reads the watched people's presence now instead of at the next minute:
+/// Trouter said presence pushes may have been lost while the socket was
+/// away (`trouter.message_loss`, tag "", Teams' TrouterPresenceListener).
+pub(crate) fn poll_presence_now() {
+    presence_now().notify_one();
+}
+
+/// The picture a chat list row asks for (ChatList.qml's avatar): the 1:1
+/// person's, or a group chat's merged one (not a meeting's), with its name.
+fn chat_picture_id(c: &serde_json::Value) -> Option<(String, String)> {
+    let name = c["name"].as_str().unwrap_or_default().to_string();
+    let id = c["id"].as_str().unwrap_or_default();
+    // (ChatList.qml's isMeeting: a truthy `meeting`, or a meeting's id)
+    let meeting = match &c["meeting"] {
+        serde_json::Value::Null => false,
+        serde_json::Value::Bool(b) => *b,
+        serde_json::Value::String(s) => !s.is_empty(),
+        _ => true,
+    } || id.starts_with("19:meeting_");
+    match c["peerMri"].as_str().filter(|m| !m.is_empty()) {
+        Some(mri) => Some((mri.to_string(), name)),
+        None if c["isGroup"].as_bool() == Some(true) && !meeting && !id.is_empty() => {
+            Some((format!("chat:{id}"), name))
+        }
+        None => None,
+    }
+}
+
+/// A chat's senders (newest first, people only) with their names, as its
+/// message avatars ask for their pictures.
+fn message_senders(json: &str) -> Vec<(String, String)> {
+    let Ok(serde_json::Value::Array(list)) = serde_json::from_str::<serde_json::Value>(json) else {
+        return Vec::new();
+    };
+    list.iter()
+        .rev()
+        .filter(|m| m["sender_app"].as_str().unwrap_or_default().is_empty())
+        .filter_map(|m| {
+            let mri = m["sender_mri"]
+                .as_str()
+                .filter(|s| s.starts_with("8:orgid:"))?;
+            Some((
+                mri.to_string(),
+                m["sender"].as_str().unwrap_or_default().to_string(),
+            ))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "backend_chat_reach_tests.rs"]
+mod reach_tests;
+
+#[cfg(test)]
+#[path = "backend_chat_upload_tests.rs"]
+mod upload_tests;
+
+/// Every card action and value in a stored message (`raw`) with its masked
+/// view (`masked`, the same message as the view masked it): (shown, sent)
+/// pairs, for card_from_store. An action is a whole object whose `type`
+/// starts with "Action."; an input's default is keyed by its input,
+/// `[id, shown]`, so only that input's value maps back (not free text that
+/// happens to read the same; Codex); any other `value` string the masking
+/// changed (a suggested action's) is a pair of its own. (The values a card
+/// sends, never draws, aren't masked: card_operational.)
+pub(super) fn card_pairs(
+    raw: &serde_json::Value,
+    masked: &serde_json::Value,
+) -> Vec<(serde_json::Value, serde_json::Value)> {
+    fn walk(
+        r: &serde_json::Value,
+        m: &serde_json::Value,
+        out: &mut Vec<(serde_json::Value, serde_json::Value)>,
+    ) {
+        match (r, m) {
+            (serde_json::Value::Object(ro), serde_json::Value::Object(mo)) => {
+                // (A suggested action names its kind under "kind".)
+                let kind = ro
+                    .get("type")
+                    .or_else(|| ro.get("kind"))
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                // (A hero or thumbnail card's sending buttons too: Codex.)
+                let button = matches!(
+                    kind.as_str(),
+                    "messageback" | "imback" | "invoke" | "postback"
+                );
+                if (kind.starts_with("action.") || button) && r != m {
+                    out.push((m.clone(), r.clone()));
+                }
+                if let (Some(rv @ serde_json::Value::String(_)), Some(mv)) =
+                    (ro.get("value"), mo.get("value"))
+                    && rv != mv
+                {
+                    match ro.get("id").and_then(serde_json::Value::as_str) {
+                        Some(id) if kind.starts_with("input.") => {
+                            out.push((serde_json::json!([id, mv]), rv.clone()));
+                        }
+                        _ => out.push((mv.clone(), rv.clone())),
+                    }
+                }
+                for (k, rv) in ro {
+                    if let Some(mv) = mo.get(k) {
+                        walk(rv, mv, out);
+                    }
+                }
+            }
+            (serde_json::Value::Array(ra), serde_json::Value::Array(ma)) => {
+                for (rv, mv) in ra.iter().zip(ma) {
+                    walk(rv, mv, out);
+                }
+            }
+            // (A card's content kept as JSON text.)
+            (serde_json::Value::String(rs), serde_json::Value::String(ms))
+                if rs != ms && rs.starts_with('{') =>
+            {
+                if let (Ok(rv), Ok(mv)) = (
+                    serde_json::from_str::<serde_json::Value>(rs),
+                    serde_json::from_str::<serde_json::Value>(ms),
+                ) {
+                    walk(&rv, &mv, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(raw, masked, &mut out);
+    out
+}
+
+/// `action` and `inputs` with what the view showed (`pairs`' first) put
+/// back as it was sent (their second): the action whole, and each input's
+/// value by that input's own pair.
+/// The card version a request's `op` is about, the same for every request
+/// on that card (a refresh's too): the view's tag and the card's key, from
+/// "<tag><key>" or BotCardActions' "<tag><seq>|[refresh:]<key>". What the
+/// bot's answer replaced the card with is kept by it (card_shown), so the
+/// next action on the card maps back to what the bot sent (TASK-0642).
+pub(super) fn card_shown_key(op: &str) -> String {
+    let op = op.replacen("refresh:", "", 1);
+    match op.split_once('|') {
+        Some((head, key)) => {
+            let tag = head.trim_end_matches(|c: char| c.is_ascii_digit());
+            format!("{tag}{key}")
+        }
+        None => op,
+    }
+}
+
+/// A request's sequence number in its op (BotCardActions'
+/// "<tag><seq>|...": the digits before "|"); None for a view that numbers
+/// none.
+pub(super) fn card_request_seq(op: &str) -> Option<u64> {
+    let (head, _) = op.split_once('|')?;
+    let digits: String = head
+        .chars()
+        .rev()
+        .take_while(char::is_ascii_digit)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    digits.parse().ok()
+}
+
+/// Whether an answer to request `seq` replaces the version kept from
+/// request `kept`: not when it is older (the view keeps the newer card).
+pub(super) fn newer_card_request(seq: Option<u64>, kept: Option<u64>) -> bool {
+    match (seq, kept) {
+        (Some(seq), Some(kept)) => seq >= kept,
+        _ => true,
+    }
+}
+
+/// The card a view's key names (its message's card index: "<tag><message
+/// id>:<index>").
+pub(super) fn shown_card_index(key: &str) -> Option<usize> {
+    key.rsplit(':').next()?.parse().ok()
+}
+
+pub(super) fn card_restored(
+    pairs: &[(serde_json::Value, serde_json::Value)],
+    action: serde_json::Value,
+    mut inputs: serde_json::Value,
+) -> (serde_json::Value, serde_json::Value) {
+    let sent = |v: &serde_json::Value| pairs.iter().find(|(m, _)| m == v).map(|(_, r)| r.clone());
+    let action = sent(&action).unwrap_or(action);
+    if let serde_json::Value::Object(map) = &mut inputs {
+        for (id, v) in map.iter_mut() {
+            if let Some(r) = sent(&serde_json::json!([id, v])) {
+                *v = r;
+            }
+        }
+    }
+    (action, inputs)
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod picture_prefetch_tests {
+    use super::*;
+
+    // TASK-0853: the pictures asked for ahead are the ones the rows and the
+    // message avatars ask for.
+    #[test]
+    fn prefetched_pictures_are_the_rows_and_senders() {
+        let p = "8:orgid:4287e791-1b98-4963-8b94-281c50472683";
+        assert_eq!(
+            chat_picture_id(
+                &json!({"id": "19:a_b@unq.gbl.spaces", "name": "Ann Lee", "peerMri": p})
+            ),
+            Some((p.to_string(), "Ann Lee".to_string()))
+        );
+        assert_eq!(
+            chat_picture_id(&json!({"id": "19:g@thread.v2", "name": "Crew", "isGroup": true})),
+            Some(("chat:19:g@thread.v2".to_string(), "Crew".to_string()))
+        );
+        // a meeting's chat keeps its glyph; a channel or a row without a
+        // person has no picture to ask for
+        assert_eq!(
+            chat_picture_id(&json!({"id": "19:meeting_x@thread.v2", "isGroup": true})),
+            None
+        );
+        assert_eq!(
+            chat_picture_id(
+                &json!({"id": "19:g@thread.v2", "isGroup": true, "meeting": {"id": "m"}})
+            ),
+            None
+        );
+        assert_eq!(chat_picture_id(&json!({"id": "19:c@thread.tacv2"})), None);
+        let msgs = json!([
+            {"sender_mri": p, "sender": "Ann Lee"},
+            {"sender_mri": "28:bot", "sender": "Bot"},
+            {"sender_mri": "8:orgid:00000000-0000-0000-0000-000000000001", "sender": "Bo", "sender_app": "x"},
+            {"sender_mri": "8:orgid:00000000-0000-0000-0000-000000000002", "sender": "Cy"}
+        ])
+        .to_string();
+        assert_eq!(
+            message_senders(&msgs),
+            vec![
+                (
+                    "8:orgid:00000000-0000-0000-0000-000000000002".to_string(),
+                    "Cy".to_string()
+                ),
+                (p.to_string(), "Ann Lee".to_string())
+            ]
+        );
+        assert!(message_senders("not json").is_empty());
+    }
 }

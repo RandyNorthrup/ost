@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtTest
 
@@ -43,6 +46,7 @@ Item {
             if (root.iconPhase) { root.iconStep(s); return }
             if (root.communityCheck) { root.communityStep(s); return }
             if (root.badgeCheck) { root.badgeStep(s); return }
+            if (root.overlapCheck) { root.overlapStep(s); return }
             switch (s) {
             case 0: {
                 root.refs.kRail.current = "chat"
@@ -772,6 +776,12 @@ Item {
             if (s === 75) {
                 root.log("unread:", L.chats.filter(c => c.unread).map(c => c.name).join(" ; "))
                 for (const c of L.chats.filter(c => /^OST perf chat (1|2|14)$|^OST TEST 350 copy$|^OST large chat test$/.test(c.name || ""))) root.log("chat", c.name, JSON.stringify({ unread: c.unread, hidden: c.hidden, muted: c.muted, shown: L.chatShown(c), time: c.time, read: c.readHorizon || c.consumption || c.read_at || "", lastMine: c.lastFromMe || c.last_mine || "" }))
+                // (TASK-0890: every chat a section's number counts, by id, so a
+                // count can be compared with Teams' chat by chat.)
+                const counted = c => c && c.unread && !c.muted && !c.hidden
+                for (const c of L.others.filter(counted)) root.log("counted RecentChats", c.id, c.name)
+                for (const f of L.folders.filter(f => f.kind === "Favorites" || L.isUsers(f)))
+                    for (const c of (f.id ? f.items.map(i => L.chatById(i)) : L.favorites).filter(counted)) root.log("counted", f.kind, f.title || "", c.id, c.name)
             }
             const tc = root.folderOf("TeamsAndChannels")
             root.check("Teams and channels has no number badge", !tc || L.sectionBadge(tc) === 0)
@@ -781,6 +791,63 @@ Item {
             root.log("teams with unread channels:", unread.map(t => t.name).join(", "))
         }
         else if (s >= 77) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
+    }
+    // --chat-overlap-check (TASK-0784): with a row's ··· showing (keyboard
+    // focus, as on hover), its name, however long, and a quick view's New
+    // badge end before the ···; a community's name ends 58 from the
+    // list's edge, as Teams' name area. Each row kind is given a long name
+    // in place (nothing is written to the service).
+    readonly property bool overlapCheck: Qt.application.arguments.indexOf("--chat-overlap-check") >= 0
+    property var overlapRows: []
+    property int overlapWaits: 0
+    function overlapStep(s) {
+        const L = root.list
+        const longName = "Overlap check " + "W".repeat(60)
+        const rowOf = id => L.rowsForTest[id] || null
+        // (At the list's narrowest, 280; widthVw is set here only, not saved.)
+        if (s === 0) { root.refs.kRail.current = "chat"; root.win.requestActivate(); L.clearFilters(); L.widthVw = 280 * 100 / L.windowWidth }
+        else if (s === 6) {
+            // (Waits up to 40 s for the chats and teams to be listed.)
+            if ((!L.chats.length || !L.teams.length) && root.overlapWaits++ < 50) { root.step = 6; return }
+            root.check("the list at its narrowest", Math.abs(L.width - 280) < 0.01)
+            const chat = L.chats.find(c => !c.isSelf && rowOf(c.id) && rowOf(c.id).nameForTest)
+            const community = (L.communities || []).find(c => rowOf(c.id))
+            const links = Object.keys(L.rowsForTest).filter(k => { var r = rowOf(k); return r && r.newForTest !== undefined && r.moreLabel !== "" && r.moreForTest && r.moreForTest.parent === r })
+            const team = L.teams.find(t => rowOf("team:" + t.id))
+            const channel = team ? (team.channels || []).find(c => rowOf(c.id) && rowOf(c.id).nameForTest) : null
+            root.overlapRows = [chat ? { kind: "chat", id: chat.id } : null, community ? { kind: "community", id: community.id } : null,
+                team ? { kind: "team", id: "team:" + team.id } : null, channel ? { kind: "channel", id: channel.id } : null]
+                .concat(links.map(k => ({ kind: "link", id: k }))).filter(x => !!x)
+            root.check("a team and a channel row to check", !!team && !!channel)
+            root.log("rows to check", JSON.stringify(root.overlapRows), "community", !!community)
+            root.check("a chat row to check", !!chat)
+            root.check("a link row with a ··· to check", links.some(k => rowOf(k).moreForTest))
+        }
+        else if (s >= 8 && s < 8 + 2 * root.overlapRows.length && (s - 8) % 2 === 0) {
+            const it = root.overlapRows[(s - 8) / 2], r = rowOf(it.id)
+            if (!r) return
+            r.nameForTest.text = longName
+            if (it.kind === "chat" && r.twoLine) r.previewForTest.text = longName
+            if (it.kind === "link") r.isNew = true
+            L.forceActiveFocus(); L.keyboardNav = true; L.focusId = it.kind === "channel" && r.navId ? r.navId : it.id
+        }
+        else if (s >= 8 && s < 8 + 2 * root.overlapRows.length) {
+            const it = root.overlapRows[(s - 9) / 2], r = rowOf(it.id)
+            if (!r) return
+            const n = r.nameForTest, m = r.moreForTest
+            const nameEnd = n.mapToItem(r, n.width, 0).x
+            root.log(it.kind, it.id, "name ends", nameEnd, "··· starts", m.visible ? m.x : "hidden", "row", r.width)
+            root.check(it.kind + ": its ··· shows with the keyboard focus", m.visible)
+            root.check(it.kind + ": a long name ends before the ···", nameEnd <= m.x)
+            if (it.kind === "chat" && r.twoLine) {
+                const p = r.previewForTest, previewEnd = p.mapToItem(r, p.width, 0).x
+                root.log("chat preview ends", previewEnd)
+                root.check("chat: a long preview ends before the ···", previewEnd <= m.x)
+            }
+            if (it.kind === "community") root.check("community: the name ends 58 from the list's edge", nameEnd <= r.width - 58 + 0.5)
+            if (it.kind === "link" && r.newForTest.visible) root.check("link: the New badge ends before the ···", r.newForTest.x + r.newForTest.width <= m.x)
+        }
+        else if (s > 9 + 2 * root.overlapRows.length) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
     }
     // --chat-channel-check=<phase> (TASK-0609 #10/#11): a private and a
     // shared channel in OST Test Team. setup (ost-test1, the team's owner):
@@ -983,13 +1050,25 @@ Item {
     // decline (OST Test 2 or 3): the chat is listed, then the meeting is
     // declined and the chat leaves the list. cancel (ost-test1): cancels it.
     readonly property string meetingPhase: { const a = Qt.application.arguments.find(x => x.startsWith("--chat-meeting-check=")); return a ? a.split("=")[1] : "" }
-    readonly property string meetingSubject: "OST declined meeting check"
+    // (--chat-meeting-subject=<subject>: another test meeting; TASK-0890's
+    // RSVP check uses its own.)
+    // The phases' answers in api::calendar::respond's words
+    // (RSVP_RESPONSES; a desktop test holds them to that list).
+    readonly property var rsvpWords: ({ decline: "Decline", accept: "Accept", tentative: "Tentative", follow: "Follow" })
+    readonly property string meetingSubject: { const a = Qt.application.arguments.find(x => x.startsWith("--chat-meeting-subject=")); return a ? a.slice("--chat-meeting-subject=".length) : "OST declined meeting check" }
     property var md: ({})
     property string ms: "start"
     property int msDeadline: 0
     function msGo(next, steps) { root.ms = next; root.msDeadline = root.step + (steps || 75) }
     function calEvents() { try { return JSON.parse(root.refs.kCalendarBackend.calendarJson || "[]") } catch (e) { return [] } }
-    function testMeeting() { return root.calEvents().find(e => e.subject === root.meetingSubject && !e.is_cancelled) || null }
+    // --chat-meeting-chat=<chat id> (TASK-0911's live check of Teams' RSVP
+    // mode): the meeting found by its chat instead of its subject, 60 days
+    // back and ahead, as a meeting someone else made may be past.
+    readonly property string meetingChatId: { const a = Qt.application.arguments.find(x => x.startsWith("--chat-meeting-chat=")); return a ? a.slice("--chat-meeting-chat=".length) : "" }
+    function testMeeting() {
+        return root.calEvents().find(e => !e.is_cancelled && (root.meetingChatId ? root.meetingChat(e) === root.meetingChatId
+                                                                                   : e.subject === root.meetingSubject)) || null
+    }
     /// Its chat: the event's chat id, else the thread in its join link.
     function meetingChat(ev) {
         if (!ev) return ""
@@ -998,7 +1077,10 @@ Item {
         return m ? m[0] : ""
     }
     function loadCal() {
-        const from = new Date(Date.now() - 3600 * 1000), to = new Date(Date.now() + 2 * 86400 * 1000)
+        const wide = root.meetingChatId !== "" || root.meetingPhase === "rsvp-list"
+        const back = wide ? 60 * 86400 * 1000 : 3600 * 1000
+        const ahead = wide ? 60 * 86400 * 1000 : 2 * 86400 * 1000
+        const from = new Date(Date.now() - back), to = new Date(Date.now() + ahead)
         root.refs.kCalendarBackend.loadCalendar(from.toISOString(), to.toISOString())
     }
     Connections {
@@ -1013,7 +1095,10 @@ Item {
             if (s === 0) { root.refs.kRail.current = "chat"; return }
             if (s < 4) return
             root.loadCal()
-            root.msGo(root.meetingPhase === "schedule" ? "made?" : root.meetingPhase === "decline" ? "find" : "cancel")
+            // (rsvp-decline / rsvp-accept, TASK-0890: answer the meeting and
+            // stop; a restart then shows what the next sync makes of it.)
+            root.msGo(root.meetingPhase === "schedule" ? "made?" : root.meetingPhase === "decline" ? "find"
+                      : root.meetingPhase.startsWith("rsvp-") ? "rsvp" : "cancel")
             return
         }
         if (root.ms === "made?") {
@@ -1059,8 +1144,51 @@ Item {
             root.md = Object.assign({}, root.md, { ev: ev, chat: chat })
             root.check("the meeting chat is listed before declining", true)
             root.shot("meeting-before")
-            Cal.calendarAction("respond", JSON.stringify({ id: ev.id, event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: false, response: "decline", send: true, note: "" }))
+            Cal.calendarAction("respond", JSON.stringify({ id: ev.id, event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: false, response: "Decline", send: true, note: "" }))
             root.msGo("declined", 200)
+            return
+        }
+        if (root.ms === "rsvp") {
+            // (Sent: only the answer is waited for. A declined meeting leaves
+            // the calendar, as Outlook moves it to Deleted Items, so the
+            // event isn't looked for again: the live check of 2026-12-19
+            // 12:20 UTC timed out on that.)
+            if (root.md.sent) {
+                if (!root.md.done_respond) return
+                root.check("answered " + root.meetingPhase.slice(5), root.md.done_respond === "ok")
+                if (root.md.done_respond !== "ok") root.log(root.md.done_respond)
+                finish()
+                return
+            }
+            if (s % 6 === 0) root.loadCal()
+            // (rsvp-list: every meeting the calendar has, each with its chat,
+            // answer, organizer and whether it's cancelled; nothing sent. The
+            // calendar's first answer is waited for.)
+            if (root.meetingPhase === "rsvp-list") {
+                const evs = root.calEvents()
+                if (evs.length === 0 && root.step < root.msDeadline - 10) return
+                for (const e of evs) {
+                    const chat = root.meetingChat(e)
+                    if (chat) root.log("rsvp: list", chat, e.response || "none", e.is_cancelled ? "cancelled" : "live", e.organizer_address || "", e.start_utc || "")
+                }
+                root.check("the calendar listed", evs.length > 0)
+                finish()
+                return
+            }
+            const ev = root.testMeeting()
+            if (!ev) return
+            // (rsvp-show: the meeting's answer as it is, nothing sent.)
+            if (root.meetingPhase === "rsvp-show") {
+                root.log("rsvp: show event response:", ev.response, "chat:", root.meetingChat(ev), "start:", ev.start_utc, "organizer:", ev.organizer_address || ev.organizer || "")
+                root.check("the meeting found", true)
+                finish()
+                return
+            }
+            const response = root.rsvpWords[root.meetingPhase.slice(5)]
+            if (!response) { root.check("an RSVP word for " + root.meetingPhase, false); finish(); return }
+            root.log("rsvp:", response, "event response before:", ev.response, "chat:", root.meetingChat(ev))
+            Cal.calendarAction("respond", JSON.stringify({ id: ev.id, event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: false, response: response, send: true, note: "" }))
+            root.md = Object.assign({}, root.md, { sent: true })
             return
         }
         if (root.ms === "declined") {

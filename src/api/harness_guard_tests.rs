@@ -1,0 +1,512 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! The harness's choke point for calendar changes (TASK-0841).
+
+use super::*;
+use reqwest::header::{HeaderMap, HeaderValue};
+
+fn url(s: &str) -> reqwest::Url {
+    reqwest::Url::parse(s).unwrap()
+}
+
+fn none() -> HeaderMap {
+    HeaderMap::new()
+}
+
+#[test]
+fn only_ost_test_accounts_count_as_test_accounts() {
+    for ok in [
+        "ost-test1@scnetsolutions.com",
+        "OST-Test5@ScNetSolutions.com",
+        "mailto:ost-test-room@scnetsolutions.com",
+        " ost-testpk@scnetsolutions.com ",
+        "SMTP:ost-test2@scnetsolutions.com",
+    ] {
+        assert!(is_test_account(ok), "{ok}");
+    }
+    for bad in [
+        "someone@scnetsolutions.com",
+        "ost-test1@example.com",
+        "ost-@scnetsolutions.com",
+        "ost-test1@scnetsolutions.com.evil.example",
+        "ost-te st@scnetsolutions.com",
+        "",
+    ] {
+        assert!(!is_test_account(bad), "{bad}");
+    }
+}
+
+#[test]
+fn extra_test_accounts_come_from_the_environment_list() {
+    let extra = vec!["ost.personal.x@outlook.example".to_string()];
+    assert!(is_test_account_in("OST.Personal.X@Outlook.example", &extra));
+    assert!(!is_test_account_in("someone@outlook.example", &extra));
+    assert!(is_test_account_in("ost-test2@scnetsolutions.com", &[]));
+}
+
+#[test]
+fn every_shape_a_person_comes_in_is_found() {
+    // The form's attendees, Forward's people, a plain list, an event's
+    // attendees, a virtual appointment's guests, Graph's attendee shape,
+    // Outlook's EmailAddress, a personal event's organizerAddress.
+    let body = json!({
+        "form": { "required": [{ "address": "ost-test5@scnetsolutions.com", "name": "OST Test 5" }],
+                  "optional": [{ "address": "a@example.com" }],
+                  "guests": [{ "displayName": "G", "emailAddress": "b@example.com" }] },
+        "people": [{ "address": "c@example.com" }],
+        "attendees": ["d@example.com", "ost-test3@scnetsolutions.com"],
+        "event": { "attendees": [{ "email": "e@example.com" }, { "emailAddress": { "address": "f@example.com" } }] },
+        "Body": { "Items": [{ "Mailbox": { "EmailAddress": "g@example.com" } }] },
+        "organizerAddress": "h@example.com"
+    });
+    let mut got = non_test_addresses(&body);
+    got.sort();
+    assert_eq!(
+        got,
+        [
+            "a@example.com",
+            "b@example.com",
+            "c@example.com",
+            "d@example.com",
+            "e@example.com",
+            "f@example.com",
+            "g@example.com",
+            "h@example.com"
+        ]
+    );
+}
+
+#[test]
+fn a_person_known_only_by_an_mri_counts() {
+    // PersonalEventPage's attendees: { address: "", mri, name }.
+    let page = json!({ "attendees": [{ "address": "", "mri": "8:live:someone", "name": "Someone" },
+        { "address": "ost-test2@scnetsolutions.com", "mri": "8:orgid:abc", "name": "OST Test 2" }] });
+    assert_eq!(
+        non_test_addresses(&page),
+        vec!["8:live:someone".to_string()]
+    );
+}
+
+#[test]
+fn thread_ids_and_text_are_not_people() {
+    let ok = json!({ "channel": "19:abc@thread.tacv2", "links": ["19:meeting_x@thread.v2", "48:notes@unq.gbl.spaces",
+        "a sentence with @ in it"], "teamId": "19:t@thread.skype", "subject": "mail me at a@example.com" });
+    assert!(non_test_addresses(&ok).is_empty());
+}
+
+#[test]
+fn a_normal_build_is_never_a_harness_run() {
+    let flags = vec!["--cal-test".to_string()];
+    assert!(!harness_flags(false, &flags));
+    assert!(!harness_flags(false, &[]));
+    assert!(!harness_flags(true, &[]));
+    assert!(!harness_flags(
+        true,
+        &["msteams:/l/meetup-join/19%3ameeting_a%40thread.v2/0".to_string()]
+    ));
+    for ordinary in [
+        "--autostart",
+        "--room",
+        "--check-web",
+        "--print-policy",
+        "--version",
+        "--help",
+    ] {
+        assert!(!harness_flags(true, &[ordinary.to_string()]), "{ordinary}");
+    }
+    assert!(harness_flags(true, &flags));
+    assert!(harness_flags(
+        true,
+        &["--room".to_string(), "--cal-test".to_string()]
+    ));
+}
+
+#[test]
+fn graph_calendar_writes_are_found_with_what_they_reach() {
+    let c = |m: Method, u: &str| classify(&m, &url(u), &none(), &Value::Null);
+    let g = "https://graph.microsoft.com/v1.0";
+    assert_eq!(
+        c(Method::POST, &format!("{g}/me/events")),
+        Some(Target::Nothing)
+    );
+    assert_eq!(
+        c(Method::PATCH, &format!("{g}/me/events/AAMkA")),
+        Some(Target::Event("AAMkA".into()))
+    );
+    assert_eq!(
+        c(Method::DELETE, &format!("{g}/me/events/AAMkB")),
+        Some(Target::Event("AAMkB".into()))
+    );
+    assert_eq!(
+        c(Method::POST, &format!("{g}/me/events/AAMkC/cancel")),
+        Some(Target::Event("AAMkC".into()))
+    );
+    assert_eq!(
+        c(
+            Method::POST,
+            &format!("{g}/me/calendars/cal1/events/AAMkD/forward")
+        ),
+        Some(Target::Event("AAMkD".into()))
+    );
+    assert_eq!(
+        c(Method::POST, &format!("{g}/groups/g-1/calendar/events")),
+        Some(Target::Group("g-1".into(), None))
+    );
+    // Reads (free/busy, suggestions; any GET) and what isn't a calendar's.
+    assert_eq!(
+        c(Method::POST, &format!("{g}/me/calendar/getSchedule")),
+        None
+    );
+    assert_eq!(c(Method::POST, &format!("{g}/me/findMeetingTimes")), None);
+    assert_eq!(c(Method::GET, &format!("{g}/me/events/AAMkA")), None);
+    assert_eq!(
+        c(Method::POST, &format!("{g}/chats/19:a@thread.v2/messages")),
+        None
+    );
+}
+
+#[test]
+fn outlook_actions_are_found_with_the_event_they_name() {
+    let svc = |a: &str| {
+        url(&format!(
+            "https://outlook.office.com/owa/service.svc?action={a}&app=Calendar"
+        ))
+    };
+    let cancel =
+        json!({ "Body": { "EventId": { "__type": "ItemId:#Exchange", "Id": "AAkALg/x+y==" } } });
+    assert_eq!(
+        classify(&Method::POST, &svc("CancelCalendarEvent"), &none(), &cancel),
+        Some(Target::Event("AAkALg-x_y==".into()))
+    );
+    // Reads, the start-up and the language post change no one's calendar.
+    assert_eq!(
+        classify(
+            &Method::POST,
+            &svc("GetCalendarView"),
+            &none(),
+            &Value::Null
+        ),
+        None
+    );
+    assert_eq!(
+        classify(&Method::POST, &svc("FindItem"), &none(), &Value::Null),
+        None
+    );
+    assert_eq!(
+        classify(
+            &Method::POST,
+            &url("https://outlook.office.com/owa/startupdata.ashx?app=Calendar&n=0"),
+            &none(),
+            &Value::Null
+        ),
+        None
+    );
+    // An action this code doesn't know is a change: its body is checked.
+    assert_eq!(
+        classify(&Method::POST, &svc("MadeUpAction"), &none(), &Value::Null),
+        Some(Target::Nothing)
+    );
+    // (The action in the header instead of the address.)
+    let mut h = HeaderMap::new();
+    h.insert("action", HeaderValue::from_static("UpdateCalendarEvent"));
+    let upd = json!({ "Body": { "ItemChanges": [{ "ItemId": { "__type": "ItemId:#Exchange", "Id": "AAkX" } }] } });
+    assert_eq!(
+        classify(
+            &Method::POST,
+            &url("https://outlook.office.com/owa/service.svc"),
+            &h,
+            &upd
+        ),
+        Some(Target::Event("AAkX".into()))
+    );
+}
+
+#[test]
+fn middle_tier_calendar_writes_are_found_with_what_they_reach() {
+    let mt = "https://teams.microsoft.com/api/mt/amer/v2.0";
+    let c = |m: Method, u: &str| classify(&m, &url(u), &none(), &Value::Null);
+    let ical = "040000008200e00074c5b7101a82e00800000000";
+    assert_eq!(
+        c(
+            Method::PUT,
+            &format!("{mt}/me/calendars/events/{ical}/respond")
+        ),
+        Some(Target::ICalUid(ical.into()))
+    );
+    assert_eq!(
+        c(
+            Method::DELETE,
+            &format!("{mt}/me/calendars/events/AAMkPersonal")
+        ),
+        Some(Target::Event("AAMkPersonal".into()))
+    );
+    assert_eq!(
+        c(
+            Method::POST,
+            &format!("{mt}/groups/smtp:team@example.com/calendars/default/events")
+        ),
+        Some(Target::GroupMail("team@example.com".into(), None))
+    );
+    assert_eq!(
+        c(Method::POST, &format!("{mt}/me/calendars/events")),
+        Some(Target::Nothing)
+    );
+    assert_eq!(
+        c(Method::PUT, &format!("{mt}/me/calendars/schedules")),
+        None
+    );
+    assert_eq!(c(Method::POST, &format!("{mt}/users/me/chats")), None);
+}
+
+#[test]
+fn outlooks_url_encoded_body_is_read() {
+    let mut h = HeaderMap::new();
+    h.insert(
+        "x-owa-urlpostdata",
+        HeaderValue::from_static("%7B%22Body%22%3A%7B%22To%22%3A%5B%7B%22EmailAddress%22%3A%22z%40example.com%22%7D%5D%7D%7D"),
+    );
+    assert_eq!(
+        non_test_addresses(&request_json(&h, None)),
+        vec!["z@example.com".to_string()]
+    );
+    assert_eq!(request_json(&none(), Some(b"{\"a\":1}")), json!({ "a": 1 }));
+    assert_eq!(request_json(&none(), Some(b"not json")), Value::Null);
+}
+
+#[test]
+fn the_decision_wants_everyone_to_be_a_test_account() {
+    let tests =
+        json!({ "attendees": [{ "emailAddress": { "address": "ost-test5@scnetsolutions.com" } }] });
+    let real = json!({ "organizer": { "emailAddress": { "address": "ost-test6@scnetsolutions.com" } },
+        "attendees": [{ "emailAddress": { "address": "someone@example.com" } }] });
+    assert!(decide("x", &tests, Ok(&json!([]))).is_ok());
+    assert!(decide("x", &tests, Ok(&tests)).is_ok());
+    // Someone in the body, someone already on the event (an update that
+    // removes them, a cancellation, an answer), or people unread: refused.
+    assert!(decide("x", &real, Ok(&json!([]))).is_err());
+    assert!(decide("x", &tests, Ok(&real)).is_err());
+    let e = decide("x", &tests, Err("403".into()))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("couldn't be read"), "{e}");
+}
+
+#[tokio::test]
+async fn an_unknown_change_naming_anyone_is_refused_in_a_harness_run() {
+    let u = url("https://outlook.office.com/owa/service.svc?action=MadeUpAction&app=Calendar");
+    let names = serde_json::to_vec(
+        &json!({ "Body": { "Recipients": [{ "address": "someone@example.com" }] } }),
+    )
+    .unwrap();
+    let tests_only = serde_json::to_vec(
+        &json!({ "Body": { "Recipients": [{ "address": "ost-test2@scnetsolutions.com" }] } }),
+    )
+    .unwrap();
+    harness_run_in_tests(true);
+    let e = check(&Method::POST, &u, &none(), Some(&names))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("aren't OST test accounts"), "{e}");
+    assert!(
+        check(&Method::POST, &u, &none(), Some(&tests_only))
+            .await
+            .is_ok()
+    );
+    // A normal run: untouched.
+    harness_run_in_tests(false);
+    assert!(
+        check(&Method::POST, &u, &none(), Some(&names))
+            .await
+            .is_ok()
+    );
+}
+
+#[test]
+fn every_calendar_request_goes_through_the_choke_point() {
+    // (A new request in the calendar code that used reqwest's own send
+    // would skip the check: none may. send_read is the check's own GET,
+    // refused for anything else.)
+    for (name, src) in [
+        ("calendar.rs", include_str!("calendar.rs")),
+        ("event_form.rs", include_str!("event_form.rs")),
+        ("channel_meetings.rs", include_str!("channel_meetings.rs")),
+    ] {
+        assert!(!src.contains(".send()"), "{name} sends without the check");
+        assert!(
+            !src.contains(".send_timed()"),
+            "{name} sends without the check"
+        );
+    }
+    // The client's Graph writes (POST, PATCH, DELETE, PUT, beta) all do.
+    let client = include_str!("client.rs");
+    assert_eq!(client.matches(".send_timed_guarded()").count(), 8);
+}
+
+#[test]
+fn only_calendar_requests_are_checked() {
+    // Graph's chat posts, reactions, presence, files and Teams meetings, and
+    // the middle tier's chats: never a calendar change, harness run or not.
+    let g = "https://graph.microsoft.com/v1.0";
+    let mt = "https://teams.microsoft.com/api/mt/amer/v2.0";
+    for (m, u) in [
+        (Method::POST, format!("{g}/chats/19:a@thread.v2/messages")),
+        (Method::POST, format!("{g}/chats/19:a@thread.v2/messages/1/setReaction")),
+        (Method::POST, format!("{g}/me/presence/setPresence")),
+        (Method::PUT, format!("{g}/me/drive/root:/a.txt:/content")),
+        (Method::POST, format!("{g}/me/onlineMeetings")),
+        (Method::POST, format!("{g}/teams/t-1/channels/19:c@thread.tacv2/messages")),
+        (Method::POST, format!("{mt}/users/me/chats")),
+        (Method::POST, "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:a@thread.v2/messages".to_string()),
+    ] {
+        assert_eq!(classify(&m, &url(&u), &none(), &Value::Null), None, "{m} {u}");
+    }
+}
+
+#[tokio::test]
+async fn a_harness_runs_chat_writes_pass_whoever_they_name() {
+    // (A test group chat's post, as the coverage agent's flows and #662's
+    // test chat send it: the chat's safety is its own choice of chat.)
+    harness_run_in_tests(true);
+    let post = serde_json::to_vec(&json!({ "body": { "content": "hi" },
+        "mentions": [{ "mentioned": { "user": { "userPrincipalName": "someone@example.com" } } }] })).unwrap();
+    let u = url("https://graph.microsoft.com/v1.0/chats/19:test@thread.v2/messages");
+    assert!(check(&Method::POST, &u, &none(), Some(&post)).await.is_ok());
+    let members =
+        serde_json::to_vec(&json!({ "members": [{ "email": "ost-test2@scnetsolutions.com" }] }))
+            .unwrap();
+    let mt = url("https://teams.microsoft.com/api/mt/amer/v2.0/users/me/chats");
+    assert!(
+        check(&Method::POST, &mt, &none(), Some(&members))
+            .await
+            .is_ok()
+    );
+    harness_run_in_tests(false);
+}
+
+#[tokio::test]
+async fn a_teams_meetings_participants_are_checked() {
+    let g = "https://graph.microsoft.com/v1.0";
+    let with = |attendees: Value| {
+        json!({ "subject": "s", "participants": {
+        "organizer": { "upn": "ost-test1@scnetsolutions.com", "identity": { "user": { "id": "o-1" } } },
+        "attendees": attendees } })
+    };
+    let real =
+        with(json!([{ "upn": "someone@example.com", "identity": { "user": { "id": "u-1" } } }]));
+    let tests = with(
+        json!([{ "upn": "ost-test2@scnetsolutions.com", "identity": { "user": { "id": "u-2" } } }]),
+    );
+    let id_only = with(json!([{ "identity": { "user": { "id": "u-3" } } }]));
+    let post = url(&format!("{g}/me/onlineMeetings"));
+    let patch = url(&format!("{g}/me/onlineMeetings/m-1"));
+    assert_eq!(
+        classify(&Method::POST, &post, &none(), &real),
+        Some(Target::Nothing)
+    );
+    assert_eq!(
+        classify(&Method::PATCH, &patch, &none(), &tests),
+        Some(Target::Nothing)
+    );
+    assert_eq!(
+        classify(&Method::POST, &post, &none(), &json!({ "subject": "s" })),
+        None
+    );
+    harness_run_in_tests(true);
+    for (body, refused) in [(&real, true), (&id_only, true), (&tests, false)] {
+        let b = serde_json::to_vec(body).unwrap();
+        assert_eq!(
+            check(&Method::POST, &post, &none(), Some(&b))
+                .await
+                .is_err(),
+            refused,
+            "{body}"
+        );
+        assert_eq!(
+            check(&Method::PATCH, &patch, &none(), Some(&b))
+                .await
+                .is_err(),
+            refused,
+            "{body}"
+        );
+    }
+    harness_run_in_tests(false);
+    let b = serde_json::to_vec(&real).unwrap();
+    assert!(check(&Method::POST, &post, &none(), Some(&b)).await.is_ok());
+}
+
+#[test]
+fn a_team_calendars_event_and_the_personal_middle_tier_are_found() {
+    let g = "https://graph.microsoft.com/v1.0";
+    let c = |m: Method, u: &str| classify(&m, &url(u), &none(), &Value::Null);
+    // A channel meeting's event: the team's members and the event's own
+    // people (an attendee who isn't a member).
+    assert_eq!(
+        c(
+            Method::POST,
+            &format!("{g}/groups/g-1/events/AAMkG/forward")
+        ),
+        Some(Target::Group("g-1".into(), Some("AAMkG".into())))
+    );
+    let ical = "040000008200e00074c5b7101a82e00800000000";
+    assert_eq!(
+        c(
+            Method::PUT,
+            &format!(
+                "https://teams.microsoft.com/api/mt/amer/v2.0/groups/smtp:team@example.com/calendars/events/{ical}/cancel"
+            )
+        ),
+        Some(Target::GroupMail(
+            "team@example.com".into(),
+            Some(ical.into())
+        ))
+    );
+    // A personal account's middle tier (teams.live.com).
+    assert_eq!(
+        c(
+            Method::PUT,
+            "https://teams.live.com/api/mt/v2.0/me/calendars/events/AAMkPersonal"
+        ),
+        Some(Target::Event("AAMkPersonal".into()))
+    );
+    assert_eq!(
+        c(
+            Method::POST,
+            "https://teams.live.com/api/mt/v2.0/me/calendars/events"
+        ),
+        Some(Target::Nothing)
+    );
+}
+
+#[tokio::test]
+async fn send_read_is_for_reads_only() {
+    let c = reqwest::Client::new();
+    let e = c
+        .post("http://127.0.0.1:9/x")
+        .send_read()
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("Not a read"), "{e}");
+}
+
+#[test]
+fn a_calendar_groups_id_is_no_event_and_gateway_queries_are_reads() {
+    let svc =
+        url("https://outlook.office.com/owa/service.svc?action=RenameCalendarGroup&app=Calendar");
+    let rename = json!({ "groupId": { "__type": "ItemId:#Exchange", "Id": "AAMkGroup", "ChangeKey": "k" }, "newGroupName": "n" });
+    assert_eq!(
+        classify(&Method::POST, &svc, &none(), &rename),
+        Some(Target::Nothing)
+    );
+    let gw = url("https://outlook.office.com/outlookgatewayb2/graphql");
+    let reads = json!([{ "operationName": "GetScheduleWithLocationFWH", "query": "query GetScheduleWithLocationFWH($x: X) { a }",
+        "variables": { "schedules": ["someone@example.com"] } }]);
+    assert_eq!(classify(&Method::POST, &gw, &none(), &reads), None);
+    let change = json!([{ "operationName": "UpdateFlexibleWorkingHours", "query": "mutation UpdateFlexibleWorkingHours { a }" }]);
+    assert_eq!(
+        classify(&Method::POST, &gw, &none(), &change),
+        Some(Target::Nothing)
+    );
+}

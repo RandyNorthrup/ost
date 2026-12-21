@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // Teams' analytics dashboard for a channel (Manage channel ▸ Analytics;
@@ -17,6 +21,8 @@ import QtQuick
 // Picking All Channels or Analytics across channels opens the team's.
 Item {
     id: av
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string teamId: ""
     property string channelId: ""
     /// The whole team (Manage team ▸ Analytics): All Channels, Active
@@ -71,16 +77,16 @@ Item {
         visible: av.failed
         x: 20; y: 0; width: av.width - 20 - av.rightGutter; height: visible ? 36 : 0
         radius: 4
-        color: theme.pick("#FDF3F4", "#3F1011", "#000000")
-        border.color: theme.pick("#EEACB2", "#6E0811", "#FFFFFF"); border.width: 0.67
-        FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-circle-20-filled"; size: 20; color: theme.pick("#BC2F32", "#DC626D", "#FFFFFF") }
-        Text { x: 40; anchors.verticalCenter: parent.verticalCenter; text: qsTr("We are sorry - We've run into an issue"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+        color: av.th.pick("#FDF3F4", "#3F1011", "#000000")
+        border.color: av.th.pick("#EEACB2", "#6E0811", "#FFFFFF"); border.width: 0.67
+        FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-circle-20-filled"; size: 20; color: av.th.pick("#BC2F32", "#DC626D", "#FFFFFF") }
+        Text { x: 40; anchors.verticalCenter: parent.verticalCenter; text: qsTr("We are sorry - We've run into an issue"); font.family: av.th.font; font.pixelSize: 14; color: av.th.text }
         Rectangle {
             id: hcFill1
             x: parent.width - 36; anchors.verticalCenter: parent.verticalCenter
             width: 24; height: 24; radius: 4
-            color: dismissHover.hovered ? theme.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+            color: dismissHover.hovered ? av.th.rowHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: av.th.onFill(hcFill1, av.th.textStrong) }
             HoverHandler { id: dismissHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: av.failed = false }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Dismiss")
@@ -93,7 +99,7 @@ Item {
     // Measured: the period's dates take 192.5 (channel) / 197.1 (team).
     readonly property real dateW: teamScope ? 197.1 : 192.5
     readonly property real dropW: Math.max(120, (controlsW - 20 - dateW) / 2)
-    Text { x: 30; y: 30; text: qsTr("Select a channel"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+    Text { x: 30; y: 30; text: qsTr("Select a channel"); font.family: av.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: av.th.text }
     Dropdown {
         x: 30; y: 50; width: av.dropW; height: 31.3
         options: [["", qsTr("All Channels")]].concat(av.channels.map(c => [c.id, c.general ? qsTr("General") : c.name]))
@@ -101,7 +107,7 @@ Item {
         accessibleName: qsTr("Channel Dropdown")
         onPicked: code => code === "" ? (av.teamScope ? null : av.teamAnalytics()) : (av.teamScope || code !== av.channelId ? av.pickChannel(code) : null)
     }
-    Text { x: 30 + av.dropW + 10; y: 30; text: qsTr("Time period"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+    Text { x: 30 + av.dropW + 10; y: 30; text: qsTr("Time period"); font.family: av.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: av.th.text }
     Dropdown {
         x: 30 + av.dropW + 10; y: 50; width: av.dropW; height: 31.3
         options: av.periods
@@ -115,15 +121,15 @@ Item {
         verticalAlignment: Text.AlignVCenter
         textFormat: Text.StyledText
         text: av.result ? "<b>" + av.dateLabel(av.result.start) + "</b> - <b>" + av.dateLabel(av.result.end) + "</b>" : ""
-        font.family: theme.font; font.pixelSize: 14
-        color: theme.text
+        font.family: av.th.font; font.pixelSize: 14
+        color: av.th.text
     }
     Rectangle {
         id: acrossButton
         x: 30 + av.controlsW - width; y: 91.3
         width: acrossText.implicitWidth + 24; height: 31.3; radius: 4
-        color: acrossHover.hovered ? theme.brandHover : theme.brandFill
-        Text { id: acrossText; anchors.centerIn: parent; text: av.teamScope ? qsTr("Analytics across teams") : qsTr("Analytics across channels"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(acrossButton, "white") }
+        color: acrossHover.hovered ? av.th.brandHover : av.th.brandFill
+        Text { id: acrossText; anchors.centerIn: parent; text: av.teamScope ? qsTr("Analytics across teams") : qsTr("Analytics across channels"); font.family: av.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: av.th.onFill(acrossButton, "white") }
         HoverHandler { id: acrossHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: av.teamScope ? av.acrossTeams() : av.teamAnalytics() }
         Accessible.role: Accessible.Button; Accessible.name: acrossText.text
@@ -136,21 +142,21 @@ Item {
         property real bodyHeight: 0
         default property alias body: bodyItem.data
         radius: 4
-        color: theme.quoteFill
+        color: av.th.quoteFill
         height: 72 + (av.loading && !av.result ? 40 : empty ? 40 : bodyHeight) + 12
-        Text { x: 12; y: 26; textFormat: Text.PlainText; text: card.title; font.family: theme.font; font.pixelSize: 14; font.bold: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: card.title }
+        Text { x: 12; y: 26; textFormat: Text.PlainText; text: card.title; font.family: av.th.font; font.pixelSize: 14; font.bold: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: av.th.text; Accessible.role: Accessible.Heading; Accessible.name: card.title }
         Text {
             visible: card.empty && !(av.loading && !av.result)
             anchors.horizontalCenter: parent.horizontalCenter; y: 82
             text: qsTr("No Data Available")
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            font.family: av.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: av.th.text
         }
         // Loading: Teams' skeleton.
         Rectangle {
             visible: av.loading && !av.result
             x: 12; y: 82; width: Math.min(200, parent.width - 24); height: 20; radius: 4
-            color: theme.pick("#E6E6E6", "#3D3D3D", "#000000")
+            color: av.th.pick("#E6E6E6", "#3D3D3D", "#000000")
             SequentialAnimation on opacity { running: parent.visible; loops: Animation.Infinite; NumberAnimation { to: 0.4; duration: 700 } NumberAnimation { to: 1; duration: 700 } }
         }
         Item { id: bodyItem; visible: !card.empty; x: 12; y: 71.3; width: parent.width - 24; height: card.bodyHeight }
@@ -166,11 +172,12 @@ Item {
             id: statMeasure
             model: stats.items
             Column {
+                id: chartCol
                 required property var modelData
                 required property int index
                 x: stats.widths.slice(0, index).reduce((a, b) => a + b, 0) + index * stats.gap
-                Text { textFormat: Text.PlainText; text: Number(modelData[0]).toLocaleString(Qt.locale("en_US"), "f", 0); font.family: theme.font; font.pixelSize: 28; lineHeight: 36; lineHeightMode: Text.FixedHeight; color: theme.text }
-                Text { textFormat: Text.PlainText; text: modelData[1]; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { textFormat: Text.PlainText; text: Number(chartCol.modelData[0]).toLocaleString(Qt.locale("en_US"), "f", 0); font.family: av.th.font; font.pixelSize: 28; lineHeight: 36; lineHeightMode: Text.FixedHeight; color: av.th.text }
+                Text { textFormat: Text.PlainText; text: chartCol.modelData[1]; font.family: av.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: av.th.text }
                 Accessible.role: Accessible.StaticText
                 Accessible.name: modelData[0] + " " + modelData[1]
             }
@@ -192,7 +199,7 @@ Item {
                     : [[av.total("activeUsers"), qsTr("Active users")], [av.total("meetingsOrganized"), qsTr("Meetings")]]).filter(i => i[0] !== undefined)
                 empty: items.length === 0
                 bodyHeight: 56
-                height: Math.max(implicitHeightOf(summary), implicitHeightOf(engagement))
+                height: Math.max(av.implicitHeightOf(summary), av.implicitHeightOf(engagement))
                 Stats { width: parent.width; items: summary.items }
             }
             Card {
@@ -202,7 +209,7 @@ Item {
                 readonly property var items: [[av.total("postMessages"), qsTr("Posts")], [av.total("replyMessages"), qsTr("Replies")], [av.total("reactions"), qsTr("Reactions")], [av.total("mentions"), qsTr("Mentions")]].filter(i => i[0] !== undefined)
                 empty: items.length === 0
                 bodyHeight: 56
-                height: Math.max(implicitHeightOf(summary), implicitHeightOf(engagement))
+                height: Math.max(av.implicitHeightOf(summary), av.implicitHeightOf(engagement))
                 Stats { width: parent.width; items: engagement.items }
             }
         }

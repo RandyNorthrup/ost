@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Downloading Teams' string resources against the local test server
 //! (src/test_support.rs): the locale chunks, the other bundles' tables and
 //! the WebView2 cabinet's ranges.

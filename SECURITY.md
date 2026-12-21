@@ -4,8 +4,8 @@
 
 | Version | Supported |
 | --- | --- |
-| 0.5.0 (the newest release) | Yes |
-| 0.4.2 and older | No |
+| 0.6.0 (the newest release) | Yes |
+| 0.5.0 and older | No |
 
 Security fixes go into the newest release only; older releases aren't
 patched. Update to the newest
@@ -145,15 +145,15 @@ runners from the tagged commit, and that it hasn't changed since. Check one
 with the [GitHub CLI](https://cli.github.com/) (2.49 or newer):
 
 ```sh
-gh attestation verify OST-0.5.0-x86_64.AppImage -R RandyNorthrup/ost
+gh attestation verify OST-0.6.0-x86_64.AppImage -R RandyNorthrup/ost
 ```
 
 To also pin the workflow, the tag and the kind of attestation:
 
 ```sh
-gh attestation verify OST-0.5.0-x86_64.AppImage -R RandyNorthrup/ost \
+gh attestation verify OST-0.6.0-x86_64.AppImage -R RandyNorthrup/ost \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.5.0 --deny-self-hosted-runners \
+  --source-ref refs/tags/v0.6.0 --deny-self-hosted-runners \
   --predicate-type https://slsa.dev/provenance/v1
 ```
 
@@ -164,7 +164,7 @@ damaged, so verify `SHA256SUMS` itself with `gh attestation verify` first:
 ```sh
 gh attestation verify SHA256SUMS -R RandyNorthrup/ost \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.5.0 --deny-self-hosted-runners
+  --source-ref refs/tags/v0.6.0 --deny-self-hosted-runners
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
@@ -181,10 +181,10 @@ provenance and the three SBOM attestations), so a machine without network
 access to GitHub's attestation API can verify against it:
 
 ```sh
-gh attestation verify OST-0.5.0-x86_64.AppImage -R RandyNorthrup/ost \
-  --bundle ost-0.5.0.intoto.jsonl \
+gh attestation verify OST-0.6.0-x86_64.AppImage -R RandyNorthrup/ost \
+  --bundle ost-0.6.0.intoto.jsonl \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.5.0
+  --source-ref refs/tags/v0.6.0
 ```
 
 For an older release, download the attestations once with
@@ -234,7 +234,7 @@ started the run; `runDetails` names the run (its log is public on the
 Actions tab). To read one:
 
 ```sh
-gh attestation verify OST-0.5.0-x86_64.AppImage -R RandyNorthrup/ost --format json \
+gh attestation verify OST-0.6.0-x86_64.AppImage -R RandyNorthrup/ost --format json \
   | jq '.[0].verificationResult.statement.predicate'
 ```
 
@@ -277,14 +277,14 @@ Each package also has SBOM attestations (`predicateType`
 so a scanner can trust which SBOM describes which file:
 
 ```sh
-gh attestation verify OST-0.5.0-x86_64.AppImage -R RandyNorthrup/ost \
+gh attestation verify OST-0.6.0-x86_64.AppImage -R RandyNorthrup/ost \
   --predicate-type https://cyclonedx.org/bom \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.5.0
+  --source-ref refs/tags/v0.6.0
 ```
 
-Feed the SBOMs to a scanner such as `grype sbom:ost-desktop-0.5.0.cdx.json`
-or `osv-scanner --sbom ost-desktop-0.5.0.cdx.json` to check a release you
+Feed the SBOMs to a scanner such as `grype sbom:ost-desktop-0.6.0.cdx.json`
+or `osv-scanner --sbom ost-desktop-0.6.0.cdx.json` to check a release you
 run against today's advisories.
 
 ## Vulnerability exploitability (VEX)
@@ -299,6 +299,28 @@ bundles (and in the Flatpak's QtWebEngine), whether it affects OST:
 their findings, e.g. `grype sbom:ost-0.6.0-bundled-libraries.cdx.json
 --vex ost-0.6.0.openvex.json`. How it is made and kept current:
 [docs/security/vex](docs/security/vex/README.md).
+
+## Embedded web content
+
+OST shows Microsoft's web pages (sign-in, apps and tabs, Loop, Whiteboard)
+and PDF previews in QtWebEngine, which is Chromium. How current its
+Chromium security fixes are depends on the package (each release's notes
+say it for that release; the levels are from
+[wiki.qt.io/QtWebEngine/ChromiumVersions](https://wiki.qt.io/QtWebEngine/ChromiumVersions)):
+
+| Package | QtWebEngine | Chromium security fixes up to |
+|---|---|---|
+| AppImage, tarball, AUR `ost-bin` | OST's build of Qt's QtWebEngine source release (6.140.0) with proprietary codecs (H.264, AAC) and OST's patches, against The Qt Company's own Qt release, bundled (`desktop/packaging/fetch-qt.sh` pins its SHA-256; its recipe, inputs and source are in [RandyNorthrup/ost-deps](https://github.com/RandyNorthrup/ost-deps)) | Qt's level for that release (157.0.8103.50 for 6.140.0) |
+| Flatpak | Flathub's `io.qt.qtwebengine.BaseApp` for the KDE runtime the Flatpak uses (6.11, at 6.11.3 plus Flathub's backports on 2026-12-10), taken at build time | 155.0.8059.85 for 6.11.3, plus the CVE fixes Flathub backports |
+| .deb, .rpm, AUR `ost` | The distribution's own QtWebEngine package | Whatever the distribution ships and updates. Ubuntu 26.04 doesn't update `qt6-webengine` (6.10.2: 144.0.7559.96); Debian testing, Ubuntu 26.10, Fedora and openSUSE Tumbleweed move to Qt's newer releases on their own schedules. OST can't change it: install your distribution's updates, or use the AppImage or Flatpak for a newer Chromium. |
+
+A daily check (`tools/ci/upstream-releases.sh`, in the Advisories workflow)
+fails when Qt publishes a newer Qt or QtWebEngine release than the AppImage
+bundles, or when Flathub publishes a newer BaseApp branch (6.12) than the
+Flatpak uses, so each moves as soon as it can; the same check covers the
+AppImage's FFmpeg. A new QtWebEngine release for the AppImage is a new
+build of OST's QtWebEngine (`desktop/packaging/qtwebengine/build-qtwebengine.sh`),
+published on ost-deps and pinned in `fetch-qt.sh`.
 
 ## How the releases are built
 
@@ -316,7 +338,8 @@ their findings, e.g. `grype sbom:ost-0.6.0-bundled-libraries.cdx.json
   against its SHA-256 before it runs: linuxdeploy, appimagetool and the
   AppImage runtime; linuxdeploy-plugin-qt is built from an exact commit
   (`desktop/packaging/build-appimage.sh`); `flatpak-cargo-generator.py` is
-  fetched at an exact commit, and its Python dependencies are installed with
+  fetched at an exact commit (`desktop/packaging/flatpak/cargo-sources.sh`),
+  and its Python dependencies are installed with
   `pip --require-hashes` from
   `desktop/packaging/flatpak/cargo-generator-requirements.txt`; cargo-deny,
   cargo-audit, cargo-about, cargo-cyclonedx and rustup-init likewise. The

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A meeting's options (Teams' Meeting options dialog, captured from Teams
 //! desktop on 2026-11-10): `GET {mt}/beta/meetings/v1/options/{tenant}/
 //! {organizer}/{thread}/0/0?monarch=true` lists every option (`name`,
@@ -367,6 +370,7 @@ pub async fn personal_set(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -419,6 +423,34 @@ mod tests {
                 {"name":"AllowMeetingChat","type":"List","currentValue":"Enabled","isRecommended":null},
                 {"name":"AttendeeRestrictions","type":"BitMask","currentValue":"UnRestricted","isRecommended":null},
                 {"name":"AllowTeamsMeetingReactions","type":"Boolean","currentValue":true,"isRecommended":null}]})
+        );
+    }
+
+    #[test]
+    fn premium_watermark_rows_post_their_pattern_and_level() {
+        // Teams Premium's Advanced protection rows (TASK-0855; their
+        // shapes as test2's meeting's options carried them, 2026-12-20): a
+        // RadioGroup posts its value's name, a Range its number.
+        let options: Vec<Value> = serde_json::from_str(
+            r#"[{"values":[true,false],"currentValue":false,"name":"WatermarkVbssEnabled","type":"Boolean","category":"ADVANCED_PROTECTION","isDisabled":false,"isPremium":true},
+                {"values":["tiled","single"],"currentValue":"tiled","name":"WatermarkForScreenSharingPattern","type":"RadioGroup","category":"ADVANCED_PROTECTION","isDisabled":false},
+                {"currentValue":30,"minAllowedValue":1,"maxAllowedValue":100,"name":"WatermarkForScreenSharingOpacity","type":"Range","category":"ADVANCED_PROTECTION","isDisabled":false}]"#,
+        )
+        .unwrap();
+        let body = post_body(
+            &options,
+            &[
+                ("WatermarkVbssEnabled", json!(true)),
+                ("WatermarkForScreenSharingPattern", json!("single")),
+                ("WatermarkForScreenSharingOpacity", json!(55)),
+            ],
+        );
+        assert_eq!(
+            body,
+            json!({"options":[
+                {"name":"WatermarkVbssEnabled","type":"Boolean","currentValue":true,"isRecommended":null},
+                {"name":"WatermarkForScreenSharingPattern","type":"RadioGroup","currentValue":"single","isRecommended":null},
+                {"name":"WatermarkForScreenSharingOpacity","type":"Range","currentValue":55,"isRecommended":null}]})
         );
     }
 

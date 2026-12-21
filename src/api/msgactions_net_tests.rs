@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The message menu's requests against the local test server
 //! (src/test_support.rs): what each action sends, and how its answers and
 //! errors are read.
@@ -271,6 +274,8 @@ async fn rc_metadata_of_a_conversation_without_any_is_empty_but_errors_stay_erro
     let (saved, follow, horizons, reminders) =
         rc_metadata(&client, "19:none@thread.v2").await.unwrap();
     assert!(saved.is_empty() && follow.is_empty() && horizons.is_empty() && reminders.is_empty());
+    // (Kept as missing, TASK-0916, until something says it may exist.)
+    crate::api::missing::changed(crate::api::missing::What::RcMetadata("19:none@thread.v2"));
 
     server.json("GET", CHAT, 503, json!({}));
     let e = saved_ids(&client, "19:none@thread.v2").await.unwrap_err();
@@ -377,6 +382,36 @@ async fn following_stops_when_the_metadata_write_fails() {
             .is_err()
     );
     assert_eq!(server.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn mark_unread_moves_the_known_read_position_back_to_its_bookmark() {
+    // (TASK-0770: a chat this run knew read to 3000, marked unread from
+    // its message 2000, opens with the line before 2000.)
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json("PUT", CHAT, 200, json!({}));
+    crate::api::messages::remember_read_position("19:bookmarked@thread.v2", 3000);
+    mark_unread(&client, "19:bookmarked@thread.v2", 2000, "1")
+        .await
+        .unwrap();
+    assert_eq!(
+        crate::api::messages::known_read_position("19:bookmarked@thread.v2"),
+        Some(1999)
+    );
+    // A failed write leaves it as it was.
+    let failing = MockServer::start();
+    let client = failing.sign_in();
+    failing.json("PUT", CHAT, 400, json!({}));
+    assert!(
+        mark_unread(&client, "19:bookmarked@thread.v2", 1000, "1")
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        crate::api::messages::known_read_position("19:bookmarked@thread.v2"),
+        Some(1999)
+    );
 }
 
 #[tokio::test]

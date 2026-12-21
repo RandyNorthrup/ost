@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Town halls and webinars for live tests (test aid; never invites anyone
 //! but the OST test accounts):
 //! - `virtual_event create <Townhall|Webinar> '<title>' <start> <end>

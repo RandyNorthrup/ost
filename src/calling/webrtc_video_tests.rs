@@ -1,6 +1,9 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The video sender's loop fed synthetic frames (no camera), its RTP
 //! decoded back through the receiver's thread, and the receiver's
-//! keyframe and implicit-mask paths.
+//! keyframe and implicit-mask paths; and scaling a camera frame.
 
 use super::*;
 use std::time::{Duration, Instant};
@@ -58,6 +61,7 @@ fn start_sender(cfg: SendConfig, ssrc: u32) -> Sender {
                     tx: otx,
                     pt: 107,
                     line: RtpLine::new(ssrc),
+                    bwe: None,
                 },
                 &stop,
                 &keyframe,
@@ -117,6 +121,7 @@ fn video_packet(rtp: &[u8]) -> VideoPacket {
         marker: rtp[1] & 0x80 != 0,
         seq: u16::from_be_bytes([rtp[2], rtp[3]]),
         timestamp: u32::from_be_bytes([rtp[4], rtp[5], rtp[6], rtp[7]]),
+        ssrc: 0,
     }
 }
 
@@ -283,12 +288,14 @@ fn the_receiver_decodes_what_the_sender_sends_and_publishes_it() {
     assert!(f.yuv().is_some_and(|y| !y.alpha));
     assert!(!rx.keyframe_wanted.load(Ordering::Relaxed));
 
-    // A packet lost from the next frame: it asks for a keyframe again.
-    let next = tx.frame(frame(4, W, H));
-    let mut next: Vec<_> = next.iter().map(|p| video_packet(p)).collect();
-    next.last_mut().unwrap().seq = next.last().unwrap().seq.wrapping_add(5);
-    for p in next {
-        rx.push(p);
+    // A packet lost from the next frame: once the frames after it are
+    // past the reorder wait, it asks for a keyframe again.
+    for t in 4..14 {
+        for p in tx.frame(frame(t, W, H)).iter().map(|p| video_packet(p)) {
+            let mut p = p;
+            p.seq = p.seq.wrapping_add(5);
+            rx.push(p);
+        }
     }
     let until = Instant::now() + Duration::from_secs(5);
     while !rx.keyframe_wanted.load(Ordering::Relaxed) && Instant::now() < until {
@@ -355,4 +362,119 @@ fn senders_say_when_they_ended_and_keyframes_are_requested_by_fir_too() {
     set_screen_motion(true);
     assert!(screen_motion());
     set_screen_motion(false);
+}
+
+// Scaling a camera frame (scale_plane, halve_plane, scale_i420).
+
+/// A plane of `w`x`h` with a pattern that isn't flat (a slanted ramp).
+fn ramp(w: usize, h: usize) -> Vec<u8> {
+    (0..w * h)
+        .map(|i| ((i % w) * 7 + (i / w) * 3) as u8)
+        .collect()
+}
+
+#[test]
+fn a_plane_kept_at_its_size_is_unchanged() {
+    let src = ramp(40, 24);
+    let mut out = Vec::new();
+    scale_plane(&src, 40, 24, 40, 24, &mut out);
+    assert_eq!(out, src);
+}
+
+#[test]
+fn a_flat_plane_stays_flat_at_any_size() {
+    for (w, h, nw, nh) in [
+        (64, 48, 20, 14),
+        (64, 48, 31, 9),
+        (16, 8, 50, 30),
+        (8, 8, 1, 1),
+    ] {
+        let mut out = Vec::new();
+        scale_plane(&vec![77u8; w * h], w, h, nw, nh, &mut out);
+        assert_eq!(out.len(), nw * nh);
+        assert!(out.iter().all(|&v| v == 77), "{w}x{h} -> {nw}x{nh}");
+    }
+}
+
+#[test]
+fn halving_is_the_mean_of_each_two_by_two_block() {
+    // 4x2 -> 2x1: the 2x2 means (rounded), no bilinear on top.
+    let src = [0u8, 2, 10, 20, 4, 6, 30, 41];
+    let mut out = Vec::new();
+    scale_plane(&src, 4, 2, 2, 1, &mut out);
+    assert_eq!(out, [3, 25]);
+}
+
+#[test]
+fn a_ramp_keeps_its_ends_and_order_when_scaled() {
+    // A row from 0 to 255 shrunk and stretched: its order and ends stay.
+    let row: Vec<u8> = (0..=255).map(|v| v as u8).collect();
+    for nw in [7usize, 100, 300] {
+        let mut out = Vec::new();
+        scale_plane(&row, 256, 1, nw, 1, &mut out);
+        assert!(out.windows(2).all(|p| p[0] <= p[1]), "{nw}: {out:?}");
+        assert!(out[0] < 20 && out[nw - 1] > 235, "{nw}: {out:?}");
+    }
+}
+
+#[test]
+fn an_i420_frame_scales_each_plane_on_its_own() {
+    let (w, h, nw, nh) = (32usize, 16usize, 12usize, 6usize);
+    let mut frame = vec![50u8; w * h];
+    frame.extend(vec![100u8; w * h / 4]);
+    frame.extend(vec![200u8; w * h / 4]);
+    let out = scale_i420(&frame, w as u32, h as u32, nw as u32, nh as u32);
+    assert_eq!(out.len(), nw * nh * 3 / 2);
+    let (y, c) = out.split_at(nw * nh);
+    let (u, v) = c.split_at(nw * nh / 4);
+    assert!(y.iter().all(|&p| p == 50));
+    assert!(u.iter().all(|&p| p == 100));
+    assert!(v.iter().all(|&p| p == 200));
+}
+
+#[test]
+fn one_to_one_camera_keeps_the_fixed_rate_while_the_estimate_is_at_its_start() {
+    let mut cap = EstimateCap::new(true);
+    // The estimate stuck at its 608 kbit/s start: (608 - 64) * 0.85 is
+    // about 462 kbit/s, below the fixed 600.
+    for _ in 0..3 {
+        assert_eq!(cap.apply(SEND_KBPS, 608_000), SEND_KBPS);
+    }
+    // No estimate at all: the fixed rate too.
+    assert_eq!(cap.apply(SEND_KBPS, 0), SEND_KBPS);
+}
+
+#[test]
+fn one_to_one_camera_follows_the_estimate_once_it_has_been_above_the_floor() {
+    let mut cap = EstimateCap::new(true);
+    assert_eq!(cap.apply(SEND_KBPS, 608_000), SEND_KBPS);
+    // 1 Mbit/s: (1000 - 64) * 0.85 = 795 kbit/s, above 600; the camera's
+    // own target still bounds it.
+    assert_eq!(cap.apply(SEND_KBPS, 1_000_000), SEND_KBPS);
+    // Back down: now it follows, below the fixed rate.
+    assert_eq!(cap.apply(SEND_KBPS, 608_000), 462);
+    assert_eq!(cap.apply(SEND_KBPS, 300_000), 200);
+    // The cap never goes under 50 kbit/s.
+    assert_eq!(cap.apply(SEND_KBPS, 70_000), 50);
+    // A higher target (a share) is bounded by the estimate once above.
+    assert_eq!(cap.apply(1500, 1_000_000), 795);
+}
+
+#[test]
+fn one_to_one_screen_share_keeps_its_rate_while_the_estimate_is_stuck() {
+    let mut cap = EstimateCap::new(true);
+    // A share (1500 kbit/s) is application-limited and never lifts the estimate off its start.
+    for _ in 0..3 {
+        assert_eq!(cap.apply(1500, 608_000), 1500);
+    }
+    // Above its own rate (about 1.8 Mbit/s): it follows the estimate.
+    assert_eq!(cap.apply(1500, 2_000_000), 1500);
+    assert_eq!(cap.apply(1500, 1_000_000), 795);
+}
+
+#[test]
+fn meeting_camera_follows_the_estimate_from_the_start() {
+    let mut cap = EstimateCap::new(false);
+    assert_eq!(cap.apply(SEND_KBPS, 608_000), 462);
+    assert_eq!(cap.apply(SEND_KBPS, 0), SEND_KBPS);
 }

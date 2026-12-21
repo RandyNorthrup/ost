@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-10T10:29:00Z'
+updated_date: '2026-12-14T06:56:00Z'
 labels:
   - parity
   - desktop
@@ -42,7 +42,7 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - Live (linuxlt, 2026-12-09 14:00 UTC, Teams web test2 → OST test3, 1:1 video call): receiving Teams web's shared tab works (OST shows "OST Test 2 is presenting"); sending reaches the desktop portal (the end-to-end send needs a picker click on linuxlt, not done by rule; the send path is TASK-0523's 1:1 code).
 
 - PR #327 (Share disabled reasons): src/calling/share_gate.rs is Teams 26304's ShareButton rules (unified-bar-container-manager `dk`/`mk`): disabled for a VDI E2EE call, the bar's forced disable (hold, lobby), our sharing server-muted (only with disableShareButtonIfServerMuted, off in production), audio-only (watermark / preventScreenCapture the client can't enforce), not connected, an attendee not sharing, a chat share with ScreenSharingMode Disabled and nothing else allowed, a popped-out BYOD room, the other org blocking content; tooltip ladder: "Sharing is not available for VDI E2EE calls/meetings.", "You don't have permission to share content in this meeting.", "Only meeting organizers and presenters can share", "Screensharing is unavailable for audio-only participants", the external-tenant text, "Your admin has disabled sharing.", then "Stop sharing" / "Share content (Ctrl+Shift+E)". The compact view takes the same rules.
-- Side by side: Teams desktop 26334 (testpc2) shows "Share content (Ctrl+Shift+E)" as OST does; Teams web (attendee) shows "Only meeting organizers and presenters can share" wrapped at 240, as OST now does. The policy input (ScreenSharingMode etc.) comes with TASK-0642's meeting policy read.
+- Side by side: Teams desktop 26334 (testpc2) shows "Share content (Ctrl+Shift+E)" as OST does; Teams web (attendee) shows "Only meeting organizers and presenters can share" wrapped at 240, as OST now does. The policy input (ScreenSharingMode etc.) comes with a later task's meeting policy read.
 
 - PR #344 (viewer zoom and the presenter's name tag): Teams' ZoomUIControls (enableScreenSharingZoomUIControl, on outside VDI): steps 100/120/145/170/200 %, Ctrl+wheel at the pointer, drag to pan, Alt+Shift +/=, -/_, 0 and the arrows (20 px), Zoom out / Zoom in / Reset zoom (22 x 22, 16 px Subtract/Add, 20 px PageFit; #BDBDBD disabled, the filled glyph in the brand colour on hover) after the presenter's name in a 12 px name tag; announcements "Zoomed in to {n}%", "Zoomed out to {n}%", "Zoom is reset to 100%". Teams has no "{name} is presenting" string: the 1:1 chip is replaced by the same name tag with zoom (AC #3).
 - Live: measured Teams web (OST Test 2 viewing OST's test pattern) for geometry, colours and the transform arithmetic; OST as viewer of Teams desktop 26334's shared Paint test window (testpc2 → testpc1 WSL): 120 % → 145 % at the pointer, reset to 100 % with − disabled and Reset hidden.

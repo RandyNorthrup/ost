@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Check OST's CBOM (docs/security/cbom.cdx.json, and the copy each release
 # attaches): a CycloneDX 1.6 BOM whose subject is ost-desktop, whose
 # cryptographic assets each say what they are (CycloneDX 1.6's

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The latest decoded video frame of each stream ("remote", "self"),
 //! shared between the media threads that produce them and the UI that
 //! draws them. Each publish bumps a sequence number so a drawer knows
@@ -343,6 +346,7 @@ pub fn clear(key: &str) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -633,3 +637,7 @@ mod tests {
         assert!(!implicit_mask("t-mask-a"));
     }
 }
+
+#[cfg(test)]
+#[path = "frames_planes_tests.rs"]
+mod planes_tests;

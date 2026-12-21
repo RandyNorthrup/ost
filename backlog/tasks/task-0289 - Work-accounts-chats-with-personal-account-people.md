@@ -5,7 +5,7 @@ status: To Do
 assignee:
   - '@tperH'
 created_date: '2026-11-25T15:26:00Z'
-updated_date: '2026-12-05T06:36:00Z'
+updated_date: '2026-12-14T06:57:00Z'
 labels:
   - personal-accounts
 dependencies:
@@ -63,7 +63,7 @@ Personal-account users can already chat with work users when the tenant allows i
 
 - PR #68 opened (branch task-0289-personal-chats).
 
-- Coordinator follow-up: TASK-0366 (PR #62, open) autosuggest "where" line shows raw 8:live: ids from Substrate ToPreview.DisplayName; directory::short_profile_records / tfl_profiles is reusable there once #62 merges (comment on PR #68).
+- Coordinator follow-up: a later task (PR #62, open) autosuggest "where" line shows raw 8:live: ids from Substrate ToPreview.DisplayName; directory::short_profile_records / tfl_profiles is reusable there once #62 merges (comment on PR #68).
 
 - Codex review: 4 findings (busy state across chats, short-window request pane, attachments into a new Teams free chat, edit box files) fixed in a13b4dd4 / b53a8ef6 (after rebase), threads answered. Rebased twice onto main (conflicts with the Mail photo owner, selection bar, reminders tests); rebased build + 107 lib tests pass on macbook; final live check as ost-test1 shows the accepted chat with no "added to the chat" line.
 
@@ -91,5 +91,5 @@ Changes:
 
 Live: OST Test 2 and ost-test1 with OST Personal 2 (header/banner/compose/calls match testpc2's Teams), ost-test1 accepted OST Personal 2's request and messages went both ways; OST Test 3 started a chat by MRI, OST Personal 2 accepted it in Teams and replied. Tests: 107 engine lib tests, photo_target, CI (PR #68).
 
-Not verified: starting from a typed address end to end (both personal addresses are undiscoverable from the work side: externalsearchv3 []; Teams itself would only invite a guest), Block live. Follow-up: TASK-0366 autosuggest can reuse directory::tfl_profiles for 8:live: names once PR #62 merges.
+Not verified: starting from a typed address end to end (both personal addresses are undiscoverable from the work side: externalsearchv3 []; Teams itself would only invite a guest), Block live. Follow-up: a later task autosuggest can reuse directory::tfl_profiles for 8:live: names once PR #62 merges.
 <!-- SECTION:FINAL_SUMMARY:END -->

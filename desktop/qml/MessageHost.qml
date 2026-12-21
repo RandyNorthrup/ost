@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Window
 import "message_date.mjs" as MessageDate
@@ -64,6 +67,9 @@ Item {
     /// Copilot pane can open, and opens it on askCopilotRequested.
     property bool canAskCopilot: false
     signal askCopilotRequested(var message)
+    /// A message pinned from its menu (Teams then opens the chat's
+    /// details pane: Teams web 2026-12-09).
+    signal pinnedByMe()
     /// Forward ▸ Multiple messages (Teams' forward multiselect): which
     /// contexts the view can select messages in ("chat", "post", "reply").
     property var multiselectContexts: []
@@ -197,6 +203,8 @@ Item {
         }
         return null
     }
+    // /gif: the fun picker on its GIFs tab.
+    function openGifsFor(box) { openEmojiFor(box); if (emojiPickerNow().gifsOn) emojiPickerNow().tab = "gifs" }
     // The fun picker's picks go into the box it was opened from: GIFs and
     // stickers as pictures, emoticons as Teams' inline emoticons (as text
     // where the box sends plain text). A box that sends its pictures too
@@ -471,12 +479,38 @@ Item {
             .map(x => x.it)
     }
     /// A pick, recorded where Teams records it (its usage of the action).
+    // A message menu's pick: its usage recorded, and a pin of yours told
+    // (Teams opens the chat's details on it).
+    function menuPicked(key) {
+        root.recordAction(key)
+        if (key === "pin") root.pinnedByMe()
+    }
     function recordAction(key) {
         const id = root.teamsActionIds[key]
         if (id && !backend.personalAccount) chatBackend.recordMessageAction(id)
     }
+    // The Read by lists as the chat's meeting allows (TASK-0642): an open
+    // list closes when they change (masked again when a meeting's masking
+    // starts) rather than keep the names it copied (Codex).
+    readonly property string readersJson: chatBackend.messageReadersJson
+    onReadersJsonChanged: if (readersMenuObj && readersMenuObj.opened) readersMenuObj.close()
+    // A meeting's masking changed (TASK-0642): what the lists kept from
+    // earlier answers goes (who reacted's paged-in users), and an open
+    // who-reacted or Read by list closes rather than show names it copied
+    // (Codex). Opened again, they ask through the masking.
+    readonly property int maskingGeneration: chatBackend.maskingGeneration
+    onMaskingGenerationChanged: {
+        if (whoReactedObj) { whoReactedObj.close(); whoReactedObj.fetched = []; whoReactedObj.fetchedFor = "" }
+        // (A who-reacted list about to open from a hover holds the users it
+        // copied: it doesn't open; Codex.)
+        whoOpenTimer.stop(); whoPending = null
+        if (readersMenuObj && readersMenuObj.opened) readersMenuObj.close()
+        // (Immersive Reader copied the message: it closes, and a launch
+        // still waiting for its token opens nothing.)
+        if (immersiveReaderObj) immersiveReaderObj.invalidate()
+    }
     function readersFor(id) {
-        const r = chatBackend.messageReadersJson ? JSON.parse(chatBackend.messageReadersJson) : null
+        const r = root.readersJson ? JSON.parse(root.readersJson) : null
         return r && r.message_id === id ? r : null
     }
     // Whether the ··· menu is open for this message (keeps its hover bar up).
@@ -528,7 +562,7 @@ Item {
             }
             onPicked: i => {
                 const it = items[i], m = message
-                root.recordAction(it.key)
+                root.menuPicked(it.key)
                 if (it.key === "reply") root.replyWithQuote(m)
                 else if (it.key === "edit") root.startEdit(m)
                 else if (it.key === "delete") root.deleteRequested(m.id)
@@ -901,7 +935,8 @@ Item {
                     return
                 }
                 root.insertPicked({
-                    src: "https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/" + id + "/default/20_f.png",
+                    // (A skin tone is the base emoticon's "_s{tone+1}" file.)
+                    src: (m => "https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/" + (m ? m[1] : id) + "/default/20_f" + (m ? "_s" + (Number(m[2]) + 1) : "") + ".png")(/^(.+)-tone([1-5])$/.exec(id)),
                     kind: "emoji", id: id, title: backend.emoticonName(id), unicode: backend.emoticonUnicode(id) })
             }
             onAddCustomEmoji: customEmojiAddNow().start()

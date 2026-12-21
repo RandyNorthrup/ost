@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // WebView2's texture streams in a video app's frame (desktop/src/
 // video_app_frame.js, TASK-0591): only in frames of the app's origin right
 // under OST's host page; it takes frames only from that parent on the host

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Taking secrets and personal data out of log text.
 //!
 //! Two passes over every line. The structured pass finds the JSON in the
@@ -77,11 +80,16 @@ const SECRET_KEYS: &[&str] = &[
     "usercode",
     // An HLS key as OST names it (live_stream::Stream).
     "decryptionkeyvalue",
+    // Where a Trouter socket connects next (`trouter.connected`): kept with
+    // its signed connection parameters (TASK-0937).
+    "reconnecturl",
 ];
 
 /// Keys whose whole value goes, however short its strings: an HLS stream's
-/// `decryptionKey` (`{"id", "value"}`, the key is 24 characters).
-const SECRET_OBJECT_KEYS: &[&str] = &["decryptionkey"];
+/// `decryptionKey` (`{"id", "value"}`, the key is 24 characters), and a
+/// Trouter socket's signed `connectparams` (`sr`, `issuer`, `sp`, `se`,
+/// `st`, `sig`; TASK-0937).
+const SECRET_OBJECT_KEYS: &[&str] = &["decryptionkey", "connectparams"];
 
 fn is_secret_key(n: &str) -> bool {
     n.ends_with("token")
@@ -287,9 +295,9 @@ fn secret_patterns() -> &'static [(Regex, &'static str)] {
         // Address, fragment and form parameters that carry a credential.
         // Any `…token`, `…secret` or `…verifier` (`driveAccessToken`,
         // `proofToken`, `code_verifier`) and the OAuth device and user codes.
-        const PARAMS: &str = "[a-z0-9_]*token|[a-z0-9_]*secret|[a-z0-9_]*verifier|device_?code|user_?code|code|client_?assertion|assertion|password|passwd|pwd|passcode|sig|signature|tempauth|key|api_?key|auth_?key|otc";
+        const PARAMS: &str = "[a-z0-9_]*token|[a-z0-9_]*secret|[a-z0-9_]*verifier|device_?code|user_?code|code|client_?assertion|assertion|password|passwd|pwd|passcode|sig|signature|tempauth|key|api_?key|auth_?key|otc|sr";
         // JSON keys that carry one (any `…token`, `…secret`, `…password`).
-        const KEYS: &str = "[a-z0-9_.-]*token|[a-z0-9_.-]*secret|[a-z0-9_.-]*password|[a-z0-9_.-]*verifier|device_?code|user_?code|passwd|pwd|passcode|meeting_?passcode|authorization|proxy-authorization|cookie|set-cookie|assertion|client_?assertion|sig|signature|tempauth|api_?key|auth_?key|access_?key|otc|credentials?";
+        const KEYS: &str = "[a-z0-9_.-]*token|[a-z0-9_.-]*secret|[a-z0-9_.-]*password|[a-z0-9_.-]*verifier|device_?code|user_?code|passwd|pwd|passcode|meeting_?passcode|authorization|proxy-authorization|cookie|set-cookie|assertion|client_?assertion|sig|signature|tempauth|api_?key|auth_?key|access_?key|otc|credentials?|reconnect_?url";
         compile(vec![
             // Headers and their values, to the end of the value: a quoted
             // value to its closing quote (escaped quotes inside it, anything stuck
@@ -328,6 +336,21 @@ fn secret_patterns() -> &'static [(Regex, &'static str)] {
             (
                 r#"(?i)("decryption_?key"\s*:\s*\{[^{}]*?"value"\s*:\s*)"(?:[^"\\]|\\.)*"?"#.into(),
                 "$1\"<redacted>\"",
+            ),
+            // A Trouter socket's signed connection parameters, in a frame
+            // cut short or carried JSON escaped (TASK-0937), and a socket.io
+            // socket's address, whose path is its session id.
+            (
+                r#"(?i)("connectparams"\s*:\s*)\{[^{}]*\}?"#.into(),
+                "$1\"<redacted>\"",
+            ),
+            (
+                r#"(?i)(\\"connectparams\\"\s*:\s*)\{[^{}]*\}?"#.into(),
+                r#"$1\"<redacted>\""#,
+            ),
+            (
+                r#"(?i)(/socket\.io/1/websocket/)[^?\s/"'<>]+"#.into(),
+                "$1<redacted>",
             ),
             // Rust Debug fields that hold a credential the patterns above
             // don't name.
@@ -544,6 +567,7 @@ impl<'a, M: tracing_subscriber::fmt::MakeWriter<'a> + 'a> Drop for ScrubWriter<'
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -553,6 +577,42 @@ mod tests {
             assert!(!out.contains(m), "{m} left in {out}");
         }
         out
+    }
+
+    /// A Trouter socket's signed connection parameters and where it
+    /// connects next (TASK-0937) go wherever a frame or address is logged:
+    /// a whole frame, one cut short, one carried JSON escaped, the socket.io
+    /// session request's signed address and its socket's path. Every value
+    /// is made up.
+    #[test]
+    fn trouter_connection_parameters_and_socket_addresses_go() {
+        let frame = r#"5:::{"name":"trouter.connected","args":[{"id":"conn-1","surl":"https://pub-ent-test-f.trouter.teams.microsoft.com:3443/v4/f/abc/","ttl":3600,"reconnectUrl":"wss://pub-ent-test-t.trouter.teams.microsoft.com:443/v4/c?SECRETr=1","connectparams":{"sr":"SECRETsr","issuer":"prod-2","sp":"connect","se":"1797000000000","st":"1796990000000","sig":"SECRETsig"}}]}"#;
+        let out = gone(
+            &format!("DEBUG WS recv: {frame}"),
+            Level::Secrets,
+            &["SECRET"],
+        );
+        assert!(out.contains("surl") && out.contains("3600"), "{out}");
+        // Cut short (it doesn't parse), and carried as a JSON string.
+        gone(
+            &format!("DEBUG WS recv: {}", &frame[..frame.len() - 12]),
+            Level::Secrets,
+            &["SECRET"],
+        );
+        let carried = serde_json::json!({"frame": frame}).to_string();
+        gone(&format!("DEBUG {carried}"), Level::Secrets, &["SECRET"]);
+        // The socket.io path's signed session request and socket address.
+        gone(
+            "DEBUG Session URL: https://pub-ent-test-t.trouter.teams.microsoft.com/socket.io/1/?v=v4&sr=SECRETsr&issuer=prod-2&sp=connect&se=1797000000000&st=1796990000000&sig=SECRETsig&tc=%7B%7D&con_num=0_1&auth=true&timeout=40&epid=e",
+            Level::Secrets,
+            &["SECRET"],
+        );
+        let out = gone(
+            "INFO wss://pub-ent-test-t.trouter.teams.microsoft.com/socket.io/1/websocket/SECRETsid?v=v4&sig=SECRETsig&epid=e",
+            Level::Secrets,
+            &["SECRET"],
+        );
+        assert!(out.contains("/socket.io/1/websocket/<redacted>?"), "{out}");
     }
 
     #[test]
@@ -885,3 +945,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "redact_json_edges_tests.rs"]
+mod json_edges_tests;

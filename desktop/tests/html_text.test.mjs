@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // QML's edits of sanitized HTML work on its text or on whole tags (Q25
 // audit, release candidate 3 L-5). `node --test desktop/tests/`.
 import { test } from "node:test";

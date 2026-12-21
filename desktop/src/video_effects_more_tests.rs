@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Video effects' small parts: the entry QML gets, Teams' messages for a
 //! picture turned down, removing only real uploads, and the preview's
 //! colour picker.

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """OST's text in Teams' app languages: the developer side.
 
 OST's QML marks its text with qsTr("…") and its Rust (the desktop's and

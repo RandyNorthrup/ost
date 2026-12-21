@@ -43,7 +43,7 @@ Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 | `sites_https` | MUST | Yes | Everything is on github.com (repository, releases, wiki, discussions), HTTPS only |
 | `discussion`: searchable, URL-addressable discussion | MUST | Yes | [Issues](https://github.com/RandyNorthrup/ost/issues), [Discussions](https://github.com/RandyNorthrup/ost/discussions) |
 | `english` | SHOULD | Yes | Documentation and issues in English |
-| `maintained` | MUST | Yes | Commits and releases every week (0.4.0–0.5.0 in November–December 2026) |
+| `maintained` | MUST | Yes | Commits and releases every week (0.4.0–0.6.0 in November–December 2026) |
 
 ### Change control
 
@@ -81,7 +81,7 @@ Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 | `build_floss_tools` | SHOULD | Yes | Rust, Qt, GCC/Clang, CMake: all FLOSS |
 | `test`: an automated test suite, documented | MUST | Yes | `cargo test` (engine, desktop backend, video effects), `node --test desktop/tests/*.test.mjs`; [CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test) |
 | `test_invocation`: the standard way | SHOULD | Yes | `cargo test`, `node --test` |
-| `test_most`: most of the code | SUGGESTED | Partly | The Rust code mostly is: the unit tests cover 87.92% of the Rust lines that can run in CI and 75.27% of all of them (cargo-llvm-cov, the Coverage workflow, 2026-12-05; [coverage.md](../testing/coverage.md)). The QML interface (about 172k lines) is not yet measured: FLOSS QML coverage tools exist ([qoverage](https://github.com/SanderVocke/qoverage)) but are immature, and a qoverage trial is queued. Until then QML is checked with the test harness, much of it by hand rather than in CI, and its JavaScript modules by Node tests. So the code as a whole isn't mostly covered by automated tests yet |
+| `test_most`: most of the code | SUGGESTED | Partly | The Rust code mostly is: the unit tests cover 87.27% of the lines of app code that can run in CI and 69.88% of all of its app code; the tests themselves aren't counted (cargo-llvm-cov, the Coverage workflow, 2026-12-11, Coverage run 48889669143; [coverage.md](../testing/coverage.md)). The QML interface (about 172k lines) is not yet measured: FLOSS QML coverage tools exist ([qoverage](https://github.com/SanderVocke/qoverage)) but are immature, and a qoverage trial found them unable to measure OST's QML ([coverage.md](../testing/coverage.md#qml)). Until then QML is checked with the test harness, much of it by hand rather than in CI, and its JavaScript modules by Node tests. So the code as a whole isn't mostly covered by automated tests yet |
 | `test_continuous_integration` | SUGGESTED | Yes | [.github/workflows/ci.yml](../../.github/workflows/ci.yml): every push and pull request |
 | `test_policy`: tests added with new functionality | MUST | Yes | [CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test): "Tests come with the change" |
 | `tests_are_added`: evidence the policy is followed | MUST | Yes | Changes land with their tests, e.g. TASK-0462 (12b79502: app host hardening, `desktop/tests/media_gate.test.mjs`), TASK-0483 (e451434a), TASK-0470 (420a5663); `git log --diff-filter=A -- desktop/tests` lists more, and the Rust tests sit in each module's `#[cfg(test)]` |
@@ -184,7 +184,7 @@ rows marked **No** below are MUST criteria that don't hold today.
 | `interfaces_current`: no deprecated APIs | SHOULD | Yes | Rust deprecation warnings fail CI (`-D warnings`) |
 | `automated_integration_testing` | MUST | Yes | CI's "Build and test" on every push and pull request, with a pass/fail report per job |
 | `regression_tests_added50`: regression tests for ≥ 50% of bug fixes in 6 months | MUST | Yes | The policy ([CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test)) asks for a test with every bug fix. Merged pull requests titled as fixes (2026-11-25 to 2026-12-03): #164, #181, #185, #191 and #194 added automated tests; #198 (a C++ shutdown crash) and #180 (remote control) were checked live; #2 was a formatting fix |
-| `test_statement_coverage80` | MUST | Yes | Rust statement (line) coverage of the unit tests, measured with cargo-llvm-cov by the [Coverage workflow](../../.github/workflows/coverage.yml) on every push to `main`: **87.92%** of the code that can run in CI, **75.27%** with nothing left out (2026-12-05, main's CI run 47500796279). Left out, by file: the desktop QObject's Qt-thread invokables (`desktop/src/backend_qobject.rs`, 23,005 lines) and 20 camera, audio-device, headset, Bluetooth, portal, live-call, scene-graph and logind files (8,483 lines); [docs/testing/coverage.md](../testing/coverage.md) lists each with its size and reason. The workflow fails below its floor (87%, on the first figure). QML (about 172k lines) is not yet measured: FLOSS QML coverage tools exist (qoverage) but are immature; a qoverage trial is queued |
+| `test_statement_coverage80` | MUST | Yes | Rust statement (line) coverage of app code by the unit tests, measured with cargo-llvm-cov by the [Coverage workflow](../../.github/workflows/coverage.yml) on every push to `main`: **87.27%** of the app code that can run in CI, **69.88%** of all app code (2026-12-11, Coverage run 48889669143). Left out: the tests themselves (every `#[cfg(test)]` item, marked `coverage(off)` and checked by CI's Lint job, the `*_tests.rs` files and the test server); by the glue rule, the desktop's QObject and Qt-thread files whose decisions moved into measured `*_logic.rs` files; and by the hardware rule, the camera, audio-device, headset, Bluetooth, portal, live-call, scene-graph and logind files. [docs/testing/coverage.md](../testing/coverage.md) lists each file with its size and reason. The workflow fails below its floor (87.2%, on the first figure). QML (about 172k lines) is not measured ([coverage.md](../testing/coverage.md#qml)) |
 | `test_policy_mandated` | MUST | Yes | [CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test): "Tests come with the change" |
 | `tests_documented_added` | MUST | Yes | CONTRIBUTING.md "Test" and "Pull requests" |
 | `warnings_strict` | MUST | Yes | `-D warnings` in CI |
@@ -222,8 +222,8 @@ rather than stretched.
 | `achieve_silver` | MUST | No | See [Silver](#silver) |
 | `bus_factor` ≥ 2 | MUST | **No** | One maintainer |
 | `contributors_unassociated`: two unassociated significant contributors in the past year | MUST | Yes, **maintainer confirms**, until February 2027 | Randy Northrup and Mark Ruvald Pedersen (the original eisbaw/ost, about 29,000 lines in February 2026) have no affiliation of any kind (the maintainer confirmed this on 2026-12-03). Mark's contributions fall out of the one-year window in February 2027; unless another unassociated contributor has made significant contributions by then, this becomes **No** |
-| `copyright_per_file` | MUST | **No** | Source files have no copyright line |
-| `license_per_file` | MUST | **No** | Source files have no `SPDX-License-Identifier: MIT` line |
+| `copyright_per_file` | MUST | Yes | Every source file of OST's own starts with `SPDX-FileCopyrightText: Copyright the OST contributors`; CI's Lint job fails on one without it ([tools/ci/spdx_headers.py](../../tools/ci/spdx_headers.py)). Third-party code in `vendor/` and `desktop/vendor/` keeps its own notices |
+| `license_per_file` | MUST | Yes | The same files carry `SPDX-License-Identifier: MIT`, checked by the same job |
 | `repo_distributed` | MUST | Yes | Git |
 | `small_tasks`: small tasks labelled for newcomers | MUST | Yes | Issues labelled [good first issue](https://github.com/RandyNorthrup/ost/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22), each saying what to change, where and how to check it (#321, #322, #323); [CONTRIBUTING.md, "Small tasks for newcomers"](../../CONTRIBUTING.md#small-tasks-for-newcomers) points to them |
 | `require_2FA` | MUST | Yes, **maintainer confirms** | [GOVERNANCE.md](../../GOVERNANCE.md#two-factor-authentication) requires it for write access; the maintainer is the only one with write access |
@@ -233,8 +233,8 @@ rather than stretched.
 | `build_reproducible` | MUST | Yes | As `build_repeatable`: [reproducible-builds.md](reproducible-builds.md), checked weekly by [reproducible.yml](../../.github/workflows/reproducible.yml) |
 | `test_invocation` | MUST | Yes | `cargo test` and `node --test`, the standard runners: https://github.com/RandyNorthrup/ost/blob/main/CONTRIBUTING.md#test |
 | `test_continuous_integration` | MUST | Yes | [ci.yml](../../.github/workflows/ci.yml) |
-| `test_statement_coverage90` | MUST | **No** | 87.55% of the lines with the files in [coverage.md](../testing/coverage.md) left out, 75.01% with nothing left out (2026-12-10, Coverage run 48456006372); TASK-0657 adds tests toward 90% |
-| `test_branch_coverage80` | MUST | **No** | Measured every night with nightly Rust: 72.02% of branches with the same files left out, 60.19% with nothing left out (2026-12-10, Coverage run 48456006372) |
+| `test_statement_coverage90` | MUST | **No** | 87.27% of the lines of app code with the files in [coverage.md](../testing/coverage.md) left out, 69.88% of all app code; the tests themselves aren't counted (2026-12-11, Coverage run 48889669143). With test code counted, as before 2026-12-11, the same code read 90.15%; that figure isn't claimed. TASK-0657 adds tests toward 90% of app code |
+| `test_branch_coverage80` | MUST | **No** | Measured every night with nightly Rust: 76.56% of the branches of app code with the same files left out, 61.41% of all app code; the tests' own branches (their `assert!`s' failure arms) aren't counted (2026-12-11, Coverage run 48889669143) |
 | `crypto_used_network` | MUST | Yes | As silver: no plain-text protocol remains (TASK-0467 removed the `ws://` fallback) |
 | `crypto_tls12` | MUST | Yes | As silver |
 | `hardened_site` | MUST | Yes | The site is github.com (repository, releases, wiki): it sends CSP, HSTS, `X-Content-Type-Options: nosniff` and `X-Frame-Options: deny` (re-checked 2026-12-08 on https://github.com/RandyNorthrup/ost) |
@@ -281,7 +281,7 @@ blocked. Only the repository owner can bypass them.
 | OSPS-QA-02.01 dependency list | Yes | `Cargo.toml` and `Cargo.lock` (Rust), `package.json` and `package-lock.json` (the Loop host and the linters) |
 | OSPS-QA-04.01 list of codebases | Yes | [GOVERNANCE.md, "Codebases"](../../GOVERNANCE.md#codebases): one repository |
 | OSPS-QA-05.01 no generated executables in the repository | Yes | None: packages are built by CI and attached to releases |
-| OSPS-QA-05.02 no unreviewable binaries | Yes | The binary files are media (images, sounds, fonts), fuzzing inputs and one machine-learning model, a data file whose source and SHA-256 are in [vfx/NOTICE.md](../../vfx/NOTICE.md) (byte for byte OpenCV Zoo's) |
+| OSPS-QA-05.02 no unreviewable binaries | Yes | The binary files are media (images, sounds, fonts), fuzzing inputs and one machine-learning model, a data file whose source and SHA-256 are in [vfx/NOTICE.md](../../vfx/NOTICE.md) |
 | OSPS-VM-02.01 security contacts | Yes | [SECURITY.md](../../SECURITY.md#reporting-a-vulnerability) |
 
 ### Level 2
@@ -338,16 +338,16 @@ blocked. Only the repository owner can bypass them.
 
 | Gap | Level | Who can close it |
 |---|---|---|
-| Statement coverage to 80% (`test_statement_coverage80`) | Silver | Done 2026-12-05 (TASK-0529..0537): 87.92% with the files in docs/testing/coverage.md left out, 75.27% with nothing left out; the Coverage workflow's floor keeps it |
+| Statement coverage to 80% (`test_statement_coverage80`) | Silver | Done 2026-12-05 (TASK-0529..0537); on app code only (test code left out since 2026-12-11), 87.27% with the files in docs/testing/coverage.md left out and 69.88% of all app code; the Coverage workflow's floor keeps it |
 | MD5 in TURN and HMAC-SHA1 in STUN (`crypto_weaknesses`) | Silver | Not OST's choice: Teams' relays require them (re-checked 2026-12-08: no RFC 8489 SHA-256 offered). Stays **No** until Microsoft's relays offer SHA-256, and silver stays at 98% with it |
 | A second maintainer (`bus_factor`) | Silver (SHOULD), gold | The maintainer, per [GOVERNANCE.md](../../GOVERNANCE.md#becoming-a-maintainer) |
 | Review by a second person on half of the changes (`two_person_review`) | Gold | Needs a second human reviewer |
 | A non-author human approval of every change (OSPS-QA-07.01) | Baseline 3 | The same |
 | A VEX document (OSPS-VM-04.02) | Baseline 3 | Done 2026-12-09 (TASK-0653): [docs/security/vex](vex/README.md), attached to each release |
 | A human security review (`security_review`) | Gold | A person reviews the security requirements and boundaries (the December 2026 review was done by an AI tool) |
-| Copyright and SPDX lines in every source file | Gold | A repository change (mechanical, best done when no other work is in flight) |
+| Copyright and SPDX lines in every source file | Gold | Done (TASK-0648) |
 | "Good first issue" labels (`small_tasks`) | Gold | Done 2026-12-08: #321, #322, #323 |
-| 90% statement and 80% branch coverage | Gold | Contributors (TASK-0657): 87.55% of lines with the files in docs/testing/coverage.md left out and 75.01% with nothing left out; 72.02% and 60.19% of branches (2026-12-10, Coverage run 48456006372) |
+| 90% statement and 80% branch coverage | Gold | Contributors (TASK-0657), on app code only (test code left out): 87.27% of lines with the files in docs/testing/coverage.md left out and 69.88% of all app code; 76.56% and 61.41% of branches (2026-12-11, Coverage run 48889669143) |
 | Fuzzing as a release gate (`dynamic_analysis`) | Gold | Done 2026-12-09: release.yml needs a fuzzing run on the tagged commit |
 
 ## OpenSSF Scorecard

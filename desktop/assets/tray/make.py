@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Make the tray's images: the OST logo with Teams' presence badge (as
 Teams' tray icon carries it), and coloured presence icons for the tray
 menu (the native menu can't tint), as SVG and the PNGs its DBus menu takes. Colours and glyphs as PresenceBadge.qml.
@@ -36,6 +38,15 @@ for kind in INK:
         f.write(svg)
     subprocess.run(["resvg", "-w", "64", "-h", "64", f.name, f"{OUT}/ost-{kind}.png"], check=True)
     os.unlink(f.name)
+# Signed out (TASK-0839): the logo alone, as Teams' notification-area icon
+# carries no presence badge with no account signed in.
+logo = base64.b64encode(open("desktop/assets/logo.png", "rb").read()).decode()
+svg = f'''<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="64" viewBox="0 0 64 64">
+<image width="64" height="64" xlink:href="data:image/png;base64,{logo}"/></svg>'''
+with tempfile.NamedTemporaryFile("w", suffix=".svg", delete=False) as f:
+    f.write(svg)
+subprocess.run(["resvg", "-w", "64", "-h", "64", f.name, f"{OUT}/ost-signedout.png"], check=True)
+os.unlink(f.name)
 svg = open(f"{ICONS}/arrow-clockwise-20.svg").read().replace("#212121", "#424242")
 open(f"{OUT}/reset-16.svg", "w").write(svg)
 # The DBus tray menu takes PNG icons: the menu's, at 32 px for HiDPI.

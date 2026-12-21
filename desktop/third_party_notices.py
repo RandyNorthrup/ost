@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Write OST's third-party notices, with every licence text they need:
 
 - desktop/THIRD-PARTY-NOTICES.md: OST desktop (ost-desktop). Settings ▸
@@ -301,10 +303,10 @@ def model_section():
     return [
         "## Machine-learning model",
         "",
-        "OST desktop has PP-HumanSeg (`human_segmentation_pphumanseg_2023mar.onnx`,",
-        "the person segmentation for video background effects) compiled in:",
-        "by the PaddlePaddle Authors (PaddleSeg), as packaged in OpenCV Zoo",
-        "(https://github.com/opencv/opencv_zoo/tree/main/models/human_segmentation_pphumanseg),",
+        "OST desktop has MediaPipe Selfie Segmentation, landscape",
+        "(`selfie_segmentation_landscape.onnx`, the person segmentation for video",
+        "background effects) compiled in: by Google (MediaPipe), as exported to",
+        "ONNX in https://huggingface.co/onnx-community/mediapipe_selfie_segmentation_landscape,",
         "under the Apache License 2.0 (its text is with the crates above, under",
         "Apache-2.0). The voice isolation and sign language detection models are",
         "not shipped: OST downloads them on first use (vfx/NOTICE.md).",
@@ -343,8 +345,10 @@ def assets_section():
     for title, path in [
         ("Fluent UI System Icons (icons/LICENSE)", ASSETS / "icons" / "LICENSE"),
         ("Fluent UI, whose Northstar icons are above (icons/LICENSE-fluentui)", ASSETS / "icons" / "LICENSE-fluentui"),
-        ("Selawik (fonts/LICENSE.txt)", ASSETS / "fonts" / "LICENSE.txt"),
+        ("OST Sans, a modified Selawik (fonts/OFL.txt)", ASSETS / "fonts" / "OFL.txt"),
+        ("OST Sans's changes from Selawik (fonts/FONTLOG.txt)", ASSETS / "fonts" / "FONTLOG.txt"),
         ("Cascadia Code (fonts/CASCADIA-LICENSE.txt)", ASSETS / "fonts" / "CASCADIA-LICENSE.txt"),
+        ("FAST, whose colour recipes src/meeting_palette.rs ports (LICENSE-fast)", ASSETS / "LICENSE-fast"),
     ]:
         out += ["", f"### {title}", ""] + fence(path.read_text())
     return out

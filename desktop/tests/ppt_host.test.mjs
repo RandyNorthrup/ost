@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // PowerPoint Live's host (desktop/src/ppt_host.js, TASK-0591): it takes
 // messages only from its slide show frame's window on the pods origin, and
 // posts to that frame only for that origin (a page the frame navigated to

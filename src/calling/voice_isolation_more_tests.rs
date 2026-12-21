@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Voice isolation's voice export (zip) reading and its model download's
 //! refusals, against the local test server.
 

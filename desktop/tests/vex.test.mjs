@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // OST's VEX (docs/security/vex): the committed OpenVEX document and its
 // triage are well formed, tools/vex/build-vex.mjs's triage helpers decide as
 // documented, and the release's copy (desktop/packaging/vex-release.mjs)

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! PipeWire's sink and source nodes as audio endpoints.
 
 use super::*;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! `VideoFrame`: a QML item that draws the newest decoded frame of a
 //! video stream ("remote" for the person you're calling), scaled to fill
 //! the item and cropped, as Teams fills its video tiles (or, with `fit`,
@@ -196,8 +199,68 @@ fn unwatch(id: u64) {
 }
 
 /// calling::frames' listener (on a media thread): wake the items showing
-/// `key`.
+/// `key`. Your camera's preview ("self") goes with the call's other video
+/// while that comes at least as often (video_pace, TASK-0867): one window
+/// render for the two, not one each.
 fn frame_arrived(key: &str) {
+    use crate::video_pace::{Act, Pacer};
+    static PACER: Mutex<Option<Pacer>> = Mutex::new(None);
+    if !crate::video_pace::on() {
+        wake(key);
+        return;
+    }
+    let now = now_ms();
+    if key == SELF {
+        let act = PACER
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_with(Pacer::default)
+            .self_frame(now);
+        if let Act::Hold { flush_at, timer } = act {
+            if timer {
+                let wait = std::time::Duration::from_millis(flush_at.saturating_sub(now));
+                crate::backend::runtime().spawn(async move {
+                    tokio::time::sleep(wait).await;
+                    let late = PACER
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .get_or_insert_with(Pacer::default)
+                        .timeout();
+                    if late {
+                        wake(SELF);
+                    }
+                });
+            }
+            return;
+        }
+        wake(key);
+        return;
+    }
+    let with_self = PACER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Pacer::default)
+        .other_frame(now);
+    wake(key);
+    if with_self {
+        wake(SELF);
+    }
+}
+
+/// Your camera's preview's stream.
+const SELF: &str = "self";
+
+/// Milliseconds on a monotonic clock (from its first read).
+fn now_ms() -> u64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis() as u64
+}
+
+/// Queue a refresh of each item showing `key` (one at a time per item).
+fn wake(key: &str) {
     // Queued after the list's lock is let go: queueing takes cxx-qt's own
     // lock on the item, which an item going away holds while it leaves
     // the list.

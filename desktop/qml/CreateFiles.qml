@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -141,6 +144,9 @@ Item {
     // glyph) 4 under the box; Create (80 x 32) at the bottom right.
     Popup {
         id: nameDialog
+        // (No meeting's people: a new file; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         property string kind: ""
         property string error: ""
         /// The name the error was for (Create stays off until it changes).
@@ -233,6 +239,9 @@ Item {
     // "Name" (the URL's host until one is typed), Add shortcut and Cancel.
     Popup {
         id: linkDialog
+        // (No meeting's people: a link; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         property string error: ""
         property bool nameTyped: false
         parent: Overlay.overlay

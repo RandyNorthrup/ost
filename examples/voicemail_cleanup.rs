@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Your voicemails from one caller since a time (test cleanup): lists
 //! them, and with `--delete` deletes them. Prints subjects and times only.
 //! `cargo run --example voicemail_cleanup -- "<caller name>" <since ISO> [--delete]`

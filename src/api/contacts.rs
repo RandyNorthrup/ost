@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Contacts for the People app, as Teams' People app shows them: your
 //! contacts (All contacts), the ones you marked as favorites, and your
 //! contact categories.
@@ -1025,6 +1028,7 @@ pub async fn delete(client: &TeamsClient, id: &str) -> Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1475,6 +1479,7 @@ pub async fn stop_notify(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tagged_tests {
     use super::*;
 
@@ -1582,6 +1587,7 @@ pub async fn manage_people_list(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod people_list_tests {
     #[test]
     fn mris_as_the_list_sends_them() {
@@ -1594,3 +1600,7 @@ mod people_list_tests {
 #[cfg(test)]
 #[path = "contacts_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "contacts_picked_tests.rs"]
+mod picked_tests;

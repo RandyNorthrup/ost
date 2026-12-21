@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -25,6 +29,11 @@ import QtQuick.Controls.Basic
 // and its link in the body.
 Popup {
     id: dlg
+    // (No meeting's people: a folder; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The event page (its calendarCall).
     property var form: null
     property string path: ""
@@ -34,7 +43,7 @@ Popup {
     x: (parent.width - width) / 2; y: (parent.height - height) / 2
     width: 384; height: browsing ? 521.33 : 236.67
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
     /// Change location's view.
     property bool browsing: false
     /// The folders from Files down to the one shown: [{id, name}]
@@ -78,17 +87,17 @@ Popup {
     Item {
         visible: !dlg.browsing
         anchors.fill: parent
-        Text { x: 22.67; y: 6.67; height: 72; verticalAlignment: Text.AlignVCenter; text: qsTr("Upload to"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading }
+        Text { x: 22.67; y: 6.67; height: 72; verticalAlignment: Text.AlignVCenter; text: qsTr("Upload to"); font.family: dlg.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: dlg.th.text; Accessible.role: Accessible.Heading }
         Rectangle {
-            x: 22.67; y: 78.67; width: 336; height: 56; color: "transparent"; border.width: 0.67; border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
+            x: 22.67; y: 78.67; width: 336; height: 56; color: "transparent"; border.width: 0.67; border.color: dlg.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
             FluentIcon { x: 4; y: 12; name: "onedrive-color"; size: 32 }
-            Text { x: 50; y: 5; width: 274; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: dlg.orgLabel; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textSecondary }
-            FluentIcon { x: 50; y: 31; name: "folder-20"; size: 20; color: theme.textSecondary }
-            Text { x: 74; y: 31; width: 250; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: dlg.here ? dlg.here.name : qsTr("Attachments"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+            Text { x: 50; y: 5; width: 274; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: dlg.orgLabel; font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.textSecondary }
+            FluentIcon { x: 50; y: 31; name: "folder-20"; size: 20; color: dlg.th.textSecondary }
+            Text { x: 74; y: 31; width: 250; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: dlg.here ? dlg.here.name : qsTr("Attachments"); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.textSecondary }
         }
         Text {
             x: 22.67; y: 146.67; height: 20; verticalAlignment: Text.AlignVCenter
-            text: qsTr("Change location"); font.family: theme.font; font.pixelSize: 14; color: theme.brandLink
+            text: qsTr("Change location"); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.brandLink
             font.underline: changeHover.hovered
             HoverHandler { id: changeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: dlg.changeLocation() }
@@ -102,7 +111,7 @@ Popup {
     Item {
         visible: dlg.browsing
         anchors.fill: parent
-        Text { x: 26.67; y: 22.67; width: 328; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Upload to"); font.family: theme.font; font.pixelSize: 21; font.weight: Font.DemiBold; color: theme.textSecondary; Accessible.role: Accessible.Heading }
+        Text { x: 26.67; y: 22.67; width: 328; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Upload to"); font.family: dlg.th.font; font.pixelSize: 21; font.weight: Font.DemiBold; color: dlg.th.textSecondary; Accessible.role: Accessible.Heading }
         // The path.
         Row {
             id: crumbs
@@ -111,8 +120,8 @@ Popup {
             readonly property var shown: dlg.trail.length > 1 ? dlg.trail.slice(-2) : dlg.trail
             Rectangle {
                 visible: dlg.trail.length > 1
-                width: 32; height: 31.33; radius: 4; color: parentsHover.hovered ? theme.rowHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.textStrong }
+                width: 32; height: 31.33; radius: 4; color: parentsHover.hovered ? dlg.th.rowHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: dlg.th.textStrong }
                 HoverHandler { id: parentsHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: parentsMenu.open() }
                 ToolTip.visible: parentsHover.hovered && !parentsMenu.opened
@@ -129,7 +138,7 @@ Popup {
             Text {
                 visible: dlg.trail.length <= 1
                 width: Math.min(implicitWidth, 204); height: 18.67; anchors.verticalCenter: parent.verticalCenter
-                elide: Text.ElideRight; textFormat: Text.PlainText; text: dlg.orgLabel; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                elide: Text.ElideRight; textFormat: Text.PlainText; text: dlg.orgLabel; font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.textSecondary
             }
             Repeater {
                 model: crumbs.shown
@@ -140,17 +149,17 @@ Popup {
                     readonly property bool last: index === crumbs.shown.length - 1
                     anchors.verticalCenter: parent.verticalCenter
                     Item { visible: crumb.index > 0 || dlg.trail.length <= 1; width: 24; height: 20
-                           FluentIcon { x: 10; y: 4; name: "chevron-right-12"; size: 12; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") } }
+                           FluentIcon { x: 10; y: 4; name: "chevron-right-12"; size: 12; color: dlg.th.pick("#8A8A8A", "#ADADAD", "#FFFFFF") } }
                     Text {
-                        height: 18.67; textFormat: Text.PlainText; text: crumb.modelData.name; font.family: theme.font; font.pixelSize: 14
-                        font.weight: crumb.last ? Font.DemiBold : Font.Normal; color: theme.textSecondary
+                        height: 18.67; textFormat: Text.PlainText; text: crumb.modelData.name; font.family: dlg.th.font; font.pixelSize: 14
+                        font.weight: crumb.last ? Font.DemiBold : Font.Normal; color: dlg.th.textSecondary
                         HoverHandler { enabled: !crumb.last; cursorShape: Qt.PointingHandCursor }
                         TapHandler { enabled: !crumb.last; onTapped: dlg.browse(crumb.modelData) }
                     }
                 }
             }
         }
-        Rectangle { x: 26.67; y: 114.67; width: 328; height: 0.67; color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
+        Rectangle { x: 26.67; y: 114.67; width: 328; height: 0.67; color: dlg.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
         readonly property var list: dlg.here ? (dlg.folders[dlg.here.id] || []) : []
         ListView {
             id: folderList
@@ -162,9 +171,9 @@ Popup {
                 id: frow
                 required property var modelData
                 width: 340.67; height: 42
-                color: frowHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#000000") : theme.surface
-                FluentIcon { x: 12; y: 11; name: "folder-20"; size: 20; color: theme.textSecondary }
-                Text { x: 52; width: 270; height: 42; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: frow.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                color: frowHover.hovered ? dlg.th.pick("#F5F5F5", "#2E2E2E", "#000000") : dlg.th.surface
+                FluentIcon { x: 12; y: 11; name: "folder-20"; size: 20; color: dlg.th.textSecondary }
+                Text { x: 52; width: 270; height: 42; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: frow.modelData.name; font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.textSecondary }
                 HoverHandler { id: frowHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: dlg.browse(frow.modelData) }
                 Accessible.role: Accessible.Button
@@ -183,18 +192,18 @@ Popup {
             Text {
                 y: 228.33; width: 328; height: 34; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; wrapMode: Text.Wrap
                 textFormat: Text.PlainText
-                text: qsTr("Upload to your %1 folder").arg(dlg.here ? dlg.here.name : ""); font.family: theme.font; font.pixelSize: 14; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF")
+                text: qsTr("Upload to your %1 folder").arg(dlg.here ? dlg.here.name : ""); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.pick("#8A8A8A", "#ADADAD", "#FFFFFF")
             }
         }
-        Rectangle { x: 26.67; y: 406; width: 328; height: 0.67; color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
+        Rectangle { x: 26.67; y: 406; width: 328; height: 0.67; color: dlg.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
         // Create new folder.
         Item {
             x: 26.67; y: 410.67; width: 329.33; height: 35.33
-            FluentIcon { x: 10.67; y: 9.67; name: "add-16"; size: 16; color: theme.pick("#444791", "#9EA2FF", "#FFFF00") }
+            FluentIcon { x: 10.67; y: 9.67; name: "add-16"; size: 16; color: dlg.th.pick("#444791", "#9EA2FF", "#FFFF00") }
             Text {
                 visible: !dlg.naming
                 x: 51.67; height: 35.33; verticalAlignment: Text.AlignVCenter
-                text: qsTr("Create new folder"); font.family: theme.font; font.pixelSize: 14; color: theme.pick("#444791", "#9EA2FF", "#FFFF00")
+                text: qsTr("Create new folder"); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.pick("#444791", "#9EA2FF", "#FFFF00")
             }
             HoverHandler { enabled: !dlg.naming; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: !dlg.naming; onTapped: { dlg.naming = true; dlg.nameError = ""; nameInput.text = ""; nameInput.forceActiveFocus() } }
@@ -202,32 +211,32 @@ Popup {
             Rectangle {
                 visible: dlg.naming
                 x: 51.67; y: 1.67; width: 269; height: 32; radius: 2
-                color: theme.surface; border.width: 0.67; border.color: theme.pick("#444791", "#9EA2FF", "#FFFF00")
+                color: dlg.th.surface; border.width: 0.67; border.color: dlg.th.pick("#444791", "#9EA2FF", "#FFFF00")
                 TextInput {
                     id: nameInput
                     x: 8; width: 253; height: 32; verticalAlignment: TextInput.AlignVCenter; clip: true; selectByMouse: true
-                    font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                    font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.textSecondary
                     Keys.onReturnPressed: dlg.createFolder(text)
                     Keys.onEnterPressed: dlg.createFolder(text)
                     Keys.onEscapePressed: e => { dlg.naming = false; e.accepted = true }
                     onActiveFocusChanged: if (!activeFocus && dlg.naming && !text.trim()) dlg.naming = false
                     Accessible.name: qsTr("Enter your folder name")
-                    Text { visible: !nameInput.text; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Enter your folder name"); font: nameInput.font; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
+                    Text { visible: !nameInput.text; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Enter your folder name"); font: nameInput.font; color: dlg.th.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
                 }
             }
             Text {
                 visible: !!dlg.nameError
                 x: 51.67; y: 36; width: 269; wrapMode: Text.Wrap
                 textFormat: Text.PlainText
-                text: dlg.nameError; font.family: theme.font; font.pixelSize: 12; color: theme.pick("#C50F1F", "#DC626D", "#FFFF00")
+                text: dlg.nameError; font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.pick("#C50F1F", "#DC626D", "#FFFF00")
             }
         }
         UpButton { x: 148.67; y: 470.67; primary: true; label: qsTr("Upload"); enabledState: !dlg.naming && !!dlg.here; onClicked: dlg.doUpload() }
         UpButton { x: 258.67; y: 470.67; label: qsTr("Cancel"); onClicked: dlg.close() }
     }
     Rectangle {
-        x: 341.33; y: 18.67; width: 32; height: dlg.browsing ? 31.33 : 32; radius: 4; color: closeHover.hovered ? theme.rowHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.textStrong }
+        x: 341.33; y: 18.67; width: 32; height: dlg.browsing ? 31.33 : 32; radius: 4; color: closeHover.hovered ? dlg.th.rowHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: dlg.th.textStrong }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: dlg.close() }
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
@@ -242,9 +251,9 @@ Popup {
         property bool enabledState: true
         signal clicked()
         width: 96; height: 31.33; radius: 4
-        color: !enabledState ? theme.pick("#F0F0F0", "#2E2E2E", "#000000") : primary ? (ubh.hovered ? theme.brandHover : theme.brandFill) : (ubh.hovered ? theme.rowHover : theme.surface)
-        border.width: 0.67; border.color: primary || !enabledState ? "transparent" : theme.stroke
-        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: ub.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: !ub.enabledState ? theme.disabled : ub.primary ? "white" : theme.text }
+        color: !enabledState ? dlg.th.pick("#F0F0F0", "#2E2E2E", "#000000") : primary ? (ubh.hovered ? dlg.th.brandHover : dlg.th.brandFill) : (ubh.hovered ? dlg.th.rowHover : dlg.th.surface)
+        border.width: 0.67; border.color: primary || !enabledState ? "transparent" : dlg.th.stroke
+        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: ub.label; font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: !ub.enabledState ? dlg.th.disabled : ub.primary ? "white" : dlg.th.text }
         HoverHandler { id: ubh; enabled: ub.enabledState; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: ub.enabledState; onTapped: ub.clicked() }
         Accessible.role: Accessible.Button

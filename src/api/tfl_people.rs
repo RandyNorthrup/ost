@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A personal account's People app, as Teams for personal use (Teams free)
 //! keeps it, captured on teams.live.com and Teams 26304 on 2026-11-28
 //! (TASK-0295):
@@ -423,6 +426,7 @@ pub async fn invite_link(client: &TeamsClient) -> Result<String> {
 pub(crate) const TFL_WEB_VERSION: &str = "1415/26101516645";
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

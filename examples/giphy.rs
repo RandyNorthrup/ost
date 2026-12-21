@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Search Teams' GIFs or stickers as the fun picker does (debugging aid):
 //! `cargo run --example giphy -- <query> [gifs|stickers]`; an empty query
 //! is the trending list.

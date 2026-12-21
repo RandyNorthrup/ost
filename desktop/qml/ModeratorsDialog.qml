@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -20,6 +24,11 @@ import QtQuick.Controls.Basic
 //   moderators), Cancel drops them.
 Popup {
     id: dlg
+    // (No meeting's people: a channel's moderators; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string teamId: ""
     property string channelId: ""
     property string ownersLabel: qsTr("Team owners")
@@ -82,36 +91,36 @@ Popup {
     anchors.centerIn: Overlay.overlay
     modal: true; width: 600; height: 600; padding: 24
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-    Overlay.modal: Rectangle { color: theme.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
+    background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
+    Overlay.modal: Rectangle { color: dlg.th.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
 
     Item {
         anchors.fill: parent
         Text {
             x: 0.7; y: 0.7
             text: qsTr("Add or remove moderators")
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold
+            font.family: dlg.th.font; font.pixelSize: 20; font.weight: Font.Bold
             lineHeight: 28; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: dlg.th.text
         }
 
         // The search box.
         Rectangle {
             id: box
             x: 0.7; y: 52.7; width: 546; height: 32; radius: 4
-            color: theme.surface
-            border.color: theme.stroke; border.width: 0.67
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 0.67; color: theme.textSecondary }
+            color: dlg.th.surface
+            border.color: dlg.th.stroke; border.width: 0.67
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 0.67; color: dlg.th.textSecondary }
             Rectangle {
                 visible: search.activeFocus
                 anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1
-                color: theme.brand
+                color: dlg.th.brand
             }
             TextInput {
                 id: search
                 x: 12; width: parent.width - 52; anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
+                font.family: dlg.th.font; font.pixelSize: 14
+                color: dlg.th.text
                 selectByMouse: true
                 clip: true
                 onTextChanged: {
@@ -127,12 +136,12 @@ Popup {
                     anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("Type a name of a person")
                     font: search.font
-                    color: theme.textTertiary
+                    color: dlg.th.textTertiary
                 }
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Type a name of a person")
             }
-            FluentIcon { x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 20; color: theme.textSecondary }
+            FluentIcon { x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 20; color: dlg.th.textSecondary }
         }
 
         // The list.
@@ -173,7 +182,7 @@ Popup {
             visible: search.text.trim().length > 0 && (dlg.searched.length > 0 || dlg.results.length > 0)
             x: box.x; y: box.y + box.height + 2
             width: 546; height: Math.min(529.3, matches.implicitHeight + 8)
-            FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: theme.surface }
+            FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: dlg.th.surface }
             Flickable {
                 anchors.fill: parent; anchors.margins: 4
                 contentHeight: matches.implicitHeight
@@ -189,8 +198,8 @@ Popup {
                         Text {
                             x: 28; anchors.verticalCenter: parent.verticalCenter
                             text: qsTr("We didn't find any matches")
-                            font.family: theme.font; font.pixelSize: 14
-                            color: theme.text
+                            font.family: dlg.th.font; font.pixelSize: 14
+                            color: dlg.th.text
                         }
                     }
                     Repeater {
@@ -199,23 +208,23 @@ Popup {
                             id: match
                             required property var modelData
                             width: matches.width; height: 48; radius: 4
-                            color: matchHover.hovered ? theme.menuHover : "transparent"
+                            color: matchHover.hovered ? dlg.th.menuHover : "transparent"
                             Avatar { x: 8; y: 8; size: 32; name: match.modelData.name || "?"; photoId: match.modelData.mri }
                             Text {
                                 x: 48; y: 6; width: parent.width - 56; elide: Text.ElideRight
                                 textFormat: Text.PlainText
                                 text: match.modelData.name
-                                font.family: theme.font; font.pixelSize: 14
+                                font.family: dlg.th.font; font.pixelSize: 14
                                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                color: theme.onFill(match, theme.text)
+                                color: dlg.th.onFill(match, dlg.th.text)
                             }
                             Text {
                                 x: 48; y: 26; width: parent.width - 56; elide: Text.ElideRight
                                 textFormat: Text.PlainText
                                 text: match.modelData.detail
-                                font.family: theme.font; font.pixelSize: 12
+                                font.family: dlg.th.font; font.pixelSize: 12
                                 lineHeight: 16; lineHeightMode: Text.FixedHeight
-                                color: theme.onFill(match, theme.textSecondary)
+                                color: dlg.th.onFill(match, dlg.th.textSecondary)
                             }
                             HoverHandler { id: matchHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: dlg.pick(match.modelData) }
@@ -231,9 +240,9 @@ Popup {
         Text {
             x: 0.7; y: 524.2
             text: qsTr("Moderator capability is not audited.")
-            font.family: theme.font; font.pixelSize: 12
+            font.family: dlg.th.font; font.pixelSize: 12
             lineHeight: 17.1; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: dlg.th.text
         }
         Row {
             x: 349.3; y: 520
@@ -255,38 +264,38 @@ Popup {
         Rectangle {
             x: 8; y: 8; width: 32; height: 32; radius: 16
             visible: row.group
-            color: theme.pick("#E6E6E6", "#3D3D3D", "#000000")
-            FluentIcon { anchors.centerIn: parent; name: "people-team-20"; size: 20; color: theme.textSecondary }
+            color: dlg.th.pick("#E6E6E6", "#3D3D3D", "#000000")
+            FluentIcon { anchors.centerIn: parent; name: "people-team-20"; size: 20; color: dlg.th.textSecondary }
         }
         Avatar { visible: !row.group; x: 8; y: 8; size: 32; name: row.header || "?"; photoId: row.mri }
         Text {
             x: 48; y: 6; width: parent.width - 48 - (row.removable ? 48 : 8); elide: Text.ElideRight
             textFormat: Text.PlainText
             text: row.header
-            font.family: theme.font; font.pixelSize: 14
+            font.family: dlg.th.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: dlg.th.text
         }
         Text {
             x: 48; y: 26; width: parent.width - 48 - (row.removable ? 48 : 8); elide: Text.ElideRight
             textFormat: Text.PlainText
             text: row.content
-            font.family: theme.font; font.pixelSize: 12
+            font.family: dlg.th.font; font.pixelSize: 12
             lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: dlg.th.text
         }
         Rectangle {
             visible: row.removable
             x: parent.width - 40; anchors.verticalCenter: parent.verticalCenter
             width: 32; height: 32; radius: 4
             color: "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: removeHover.hovered ? theme.brand : theme.textStrong }
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: removeHover.hovered ? dlg.th.brand : dlg.th.textStrong }
             HoverHandler { id: removeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: row.remove() }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Remove %1").arg(row.header)
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: dlg.th.divider }
     }
     component DialogButton: Rectangle {
         id: btn
@@ -294,14 +303,14 @@ Popup {
         property bool primary: false
         signal clicked()
         width: 96; height: 31.3; radius: 4
-        color: primary ? (btnHover.hovered ? theme.brandHover : theme.brandFill) : (btnHover.hovered ? theme.menuHover : theme.surface)
-        border.color: primary ? "transparent" : theme.stroke; border.width: 0.67
+        color: primary ? (btnHover.hovered ? dlg.th.brandHover : dlg.th.brandFill) : (btnHover.hovered ? dlg.th.menuHover : dlg.th.surface)
+        border.color: primary ? "transparent" : dlg.th.stroke; border.width: 0.67
         Text {
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: btn.text
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.onFill(btn, btn.primary ? theme.textOnBrand : theme.text)
+            font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: dlg.th.onFill(btn, btn.primary ? dlg.th.textOnBrand : dlg.th.text)
         }
         HoverHandler { id: btnHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: btn.clicked() }

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Test-only stand-ins for Microsoft's services (docs/testing/coverage.md).
 //!
 //! [`MockServer`] is a local HTTPS server with its own certificate
@@ -133,6 +136,16 @@ impl Reply {
         self.headers.push((name.to_ascii_lowercase(), value.into()));
         self
     }
+
+    /// No answer: the connection closes once the request is read (a lost
+    /// connection, or a timeout, as the client sees it).
+    pub fn hang_up() -> Self {
+        Self {
+            status: 0,
+            headers: Vec::new(),
+            body: Vec::new(),
+        }
+    }
 }
 
 type Handler = Arc<dyn Fn(&Request) -> Reply + Send + Sync>;
@@ -143,10 +156,14 @@ struct Route {
     handler: Handler,
 }
 
+/// What answers WebSockets opened under a URL prefix ([`MockServer::socket`]).
+type SocketHandler = Arc<dyn Fn(WsPeer) + Send + Sync>;
+
 #[derive(Default)]
 struct State {
     routes: Mutex<Vec<Route>>,
     requests: Mutex<Vec<Request>>,
+    sockets: Mutex<Vec<(String, SocketHandler)>>,
 }
 
 impl State {
@@ -175,6 +192,19 @@ struct Authority {
     issued: Mutex<HashMap<String, (X509, PKey<Private>)>>,
 }
 
+/// When a test certificate becomes valid: a day ago, not now. Issued valid
+/// from now (to the second), a certificate is "not yet valid" to the client
+/// if the wall clock steps back a moment between issuing it and the
+/// handshake, as a VM's does when it's kept in step with its host under
+/// load: every test handshaking then failed with a Connect error (TASK-0900).
+pub fn cert_valid_from() -> Asn1Time {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a clock after 1970")
+        .as_secs() as i64;
+    Asn1Time::from_unix(now - 86_400).unwrap()
+}
+
 fn ec_key() -> PKey<Private> {
     let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1).unwrap();
     PKey::from_ec_key(EcKey::generate(&group).unwrap()).unwrap()
@@ -199,8 +229,7 @@ impl Authority {
         b.set_subject_name(&name).unwrap();
         b.set_issuer_name(&name).unwrap();
         b.set_pubkey(&key).unwrap();
-        b.set_not_before(&Asn1Time::days_from_now(0).unwrap())
-            .unwrap();
+        b.set_not_before(&cert_valid_from()).unwrap();
         b.set_not_after(&Asn1Time::days_from_now(2).unwrap())
             .unwrap();
         b.append_extension(BasicConstraints::new().critical().ca().build().unwrap())
@@ -236,8 +265,7 @@ impl Authority {
         b.set_subject_name(&name).unwrap();
         b.set_issuer_name(self.cert.subject_name()).unwrap();
         b.set_pubkey(&key).unwrap();
-        b.set_not_before(&Asn1Time::days_from_now(0).unwrap())
-            .unwrap();
+        b.set_not_before(&cert_valid_from()).unwrap();
         b.set_not_after(&Asn1Time::days_from_now(1).unwrap())
             .unwrap();
         let san = SubjectAlternativeName::new()
@@ -262,6 +290,9 @@ impl Authority {
 /// clients and configuration back.
 pub struct MockServer {
     state: Arc<State>,
+    /// Where it listens (HTTPS), and its certificate authority (PEM).
+    addr: SocketAddr,
+    ca_pem: Vec<u8>,
     /// The listeners' addresses (HTTPS, and WebSockets once asked for),
     /// to wake their accept loops when the server is dropped.
     listeners: Mutex<Vec<SocketAddr>>,
@@ -322,9 +353,22 @@ impl MockServer {
         )));
         Self {
             state,
+            addr,
+            ca_pem,
             listeners: Mutex::new(vec![addr]),
             stopped,
         }
+    }
+
+    /// Where the server listens (HTTPS, every host).
+    pub fn address(&self) -> SocketAddr {
+        self.addr
+    }
+
+    /// The server's certificate authority, PEM: what a client pointed at it
+    /// trusts (and nothing else).
+    pub fn ca_pem(&self) -> &[u8] {
+        &self.ca_pem
     }
 
     /// Answers `method` requests whose URL starts with `prefix` with
@@ -340,6 +384,22 @@ impl MockServer {
             prefix: prefix.to_string(),
             handler: Arc::new(handler),
         });
+        self
+    }
+
+    /// Answers the WebSockets opened at `wss://` addresses under `prefix`
+    /// on this server's own HTTPS port (its certificate authority, a
+    /// certificate for the host asked for) with `handler`, called on the
+    /// connection's thread. For clients that reach the server through the
+    /// mock services route (`trouter::websocket::connect_to_mock_services`);
+    /// a test's own sockets use [`Self::websocket`]. The opening request
+    /// is recorded with the others, its URL `wss://…`.
+    pub fn socket(&self, prefix: &str, handler: impl Fn(WsPeer) + Send + Sync + 'static) -> &Self {
+        self.state
+            .sockets
+            .lock()
+            .unwrap()
+            .push((prefix.to_string(), Arc::new(handler)));
         self
     }
 
@@ -417,7 +477,7 @@ impl MockServer {
         accept_loop(listener, self.stopped.clone(), move |stream| {
             let mut headers = Vec::new();
             let accepted = tokio_tungstenite::tungstenite::accept_hdr(
-                stream,
+                Box::new(stream) as Box<dyn WsIo>,
                 |req: &tokio_tungstenite::tungstenite::handshake::server::Request, resp| {
                     for (k, v) in req.headers() {
                         headers.push((
@@ -459,6 +519,8 @@ impl MockServer {
 
 impl Drop for MockServer {
     fn drop(&mut self) {
+        // (A gate a test closed doesn't outlive its server: issue #671.)
+        crate::api::client::chat_gate::forget_test_server(self.addr);
         crate::auth::token_hosts::test_route::set(None);
         crate::config::test_config::set(None);
         WS_ROUTE.with(|r| r.set(None));
@@ -518,8 +580,27 @@ pub struct WsPeer {
     pub url: String,
     /// Header names in lower case.
     pub headers: Vec<(String, String)>,
-    ws: tokio_tungstenite::tungstenite::WebSocket<TcpStream>,
+    ws: tokio_tungstenite::tungstenite::WebSocket<Box<dyn WsIo>>,
 }
+
+/// How long [`WsPeer::poll`] waits for a frame on a socket
+/// [`MockServer::socket`] answers.
+pub const SOCKET_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// What [`WsPeer::poll`] found.
+#[derive(Debug, PartialEq)]
+pub enum WsPoll {
+    Text(String),
+    /// Nothing yet (or a ping, or a binary frame).
+    Idle,
+    Closed,
+}
+
+/// A WebSocket's transport: plain TCP ([`MockServer::websocket`]) or the
+/// server's TLS ([`MockServer::socket`]).
+trait WsIo: Read + Write + Send {}
+
+impl<T: Read + Write + Send> WsIo for T {}
 
 impl WsPeer {
     pub fn header(&self, name: &str) -> Option<&str> {
@@ -530,15 +611,35 @@ impl WsPeer {
             .map(|(_, v)| v.as_str())
     }
 
+    /// The next text frame, if one comes within [`SOCKET_POLL`], on a socket
+    /// [`MockServer::socket`] answers (one from [`MockServer::websocket`]
+    /// waits for it): for a handler that sends between the client's frames.
+    pub fn poll(&mut self) -> WsPoll {
+        use tokio_tungstenite::tungstenite::{Error, Message};
+        match self.ws.read() {
+            Ok(Message::Text(t)) => WsPoll::Text(t.as_str().to_string()),
+            Ok(Message::Close(_)) => WsPoll::Closed,
+            Ok(_) => WsPoll::Idle,
+            Err(Error::Io(e))
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                WsPoll::Idle
+            }
+            Err(_) => WsPoll::Closed,
+        }
+    }
+
     /// The next text frame (pings and binary frames skipped); `None` once
     /// the client closes the socket.
     pub fn recv_text(&mut self) -> Option<String> {
-        use tokio_tungstenite::tungstenite::Message;
         loop {
-            match self.ws.read() {
-                Ok(Message::Text(t)) => return Some(t.as_str().to_string()),
-                Ok(Message::Close(_)) | Err(_) => return None,
-                Ok(_) => {}
+            match self.poll() {
+                WsPoll::Text(t) => return Some(t),
+                WsPoll::Closed => return None,
+                WsPoll::Idle => {}
             }
         }
     }
@@ -676,6 +777,46 @@ fn serve(acceptor: &SslAcceptor, stream: TcpStream, state: &State) {
             body
         };
         let host = find("host").unwrap_or_else(|| host.clone());
+        if find("upgrade").is_some_and(|v| v.eq_ignore_ascii_case("websocket")) {
+            let url = format!("wss://{host}{target}");
+            let handler = state
+                .sockets
+                .lock()
+                .unwrap()
+                .iter()
+                .rev()
+                .find(|(prefix, _)| url.starts_with(prefix.as_str()))
+                .map(|(_, h)| h.clone());
+            if let (Some(handler), Some(key)) = (handler, find("sec-websocket-key")) {
+                state.requests.lock().unwrap().push(Request {
+                    method,
+                    url: url.clone(),
+                    headers: headers.clone(),
+                    body,
+                });
+                let accept =
+                    tokio_tungstenite::tungstenite::handshake::derive_accept_key(key.as_bytes());
+                let read_ahead = reader.buffer().to_vec();
+                let mut tls = reader.into_inner();
+                let switched = format!(
+                    "HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: {accept}\r\n\r\n"
+                );
+                if tls.write_all(switched.as_bytes()).is_err() || tls.flush().is_err() {
+                    return;
+                }
+                // (A handler can wait for the client and do other things
+                // between: WsPeer::poll.)
+                let _ = tls.get_ref().set_read_timeout(Some(SOCKET_POLL));
+                let ws = tokio_tungstenite::tungstenite::WebSocket::from_partially_read(
+                    Box::new(tls) as Box<dyn WsIo>,
+                    read_ahead,
+                    tokio_tungstenite::tungstenite::protocol::Role::Server,
+                    None,
+                );
+                handler(WsPeer { url, headers, ws });
+                return;
+            }
+        }
         let req = Request {
             method,
             url: format!("https://{host}{target}"),
@@ -690,6 +831,9 @@ fn serve(acceptor: &SslAcceptor, stream: TcpStream, state: &State) {
         } else {
             state.answer(&req)
         };
+        if reply.status == 0 {
+            return;
+        }
         let mut out = format!(
             "HTTP/1.1 {} {}\r\ncontent-length: {}\r\n",
             reply.status,
@@ -755,8 +899,39 @@ fn reason(status: u16) -> &'static str {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// The mock's certificates hold for a clock that steps back (TASK-0900):
+    /// a leaf it issued verifies against its authority at a time ten
+    /// minutes before both were made.
+    #[test]
+    fn the_mocks_certificates_hold_for_a_clock_that_steps_back() {
+        use openssl::stack::Stack;
+        use openssl::x509::X509StoreContext;
+        use openssl::x509::store::X509StoreBuilder;
+        use openssl::x509::verify::X509VerifyParam;
+        let ca = Authority::new();
+        let (leaf, _) = ca.leaf("graph.microsoft.com");
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let mut param = X509VerifyParam::new().unwrap();
+        param.set_time((now - 600) as _);
+        let mut store = X509StoreBuilder::new().unwrap();
+        store.add_cert(ca.cert.clone()).unwrap();
+        store.set_param(&param).unwrap();
+        let store = store.build();
+        let mut ctx = X509StoreContext::new().unwrap();
+        let (ok, why) = ctx
+            .init(&store, &leaf, &Stack::new().unwrap(), |c| {
+                Ok((c.verify_cert()?, c.error().to_string()))
+            })
+            .unwrap();
+        assert!(ok, "verified as of ten minutes ago: {why}");
+    }
 
     #[tokio::test]
     async fn the_shared_client_reaches_the_mock_over_https_for_any_host() {

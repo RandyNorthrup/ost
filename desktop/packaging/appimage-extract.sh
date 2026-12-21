@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Unpack an AppImage's files without running it:
 #
 #   sh desktop/packaging/appimage-extract.sh <file.AppImage> <out dir>

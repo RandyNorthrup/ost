@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # OST's releases: a pushed vX.Y.Z tag (or vX.Y.Z-something, a pre-release),
 # signed by a key in .github/release-tag-signers on main (the version job
 # refuses any other), builds every package in a container of the
@@ -222,13 +225,16 @@ jobs:
           persist-credentials: false
       - name: Build dependencies
         run: |
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          # LayerShellQt for the AppImage; the rest builds the pinned
-          # linuxdeploy-plugin-qt (desktop/packaging/build-appimage.sh); the
-          # last line builds its FFmpeg (desktop/packaging/build-ffmpeg.sh).
-          apt-get install -y -q --no-install-recommends liblayershellqtinterface-dev layer-shell-qt curl file \
+          # The AppImage (desktop/packaging/build-appimage.sh): 7zip unpacks
+          # Qt's binaries (fetch-qt.sh); the next line builds the pinned
+          # linuxdeploy-plugin-qt; the next FFmpeg (build-ffmpeg.sh); the
+          # last LayerShellQt against that Qt.
+          apt-get install -y -q --no-install-recommends curl file 7zip \
             patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev \
-            nasm libx264-dev libdav1d-dev libva-dev libdrm-dev libssl-dev zlib1g-dev libffmpeg-nvenc-dev
+            nasm libx264-dev libdav1d-dev libva-dev libdrm-dev libssl-dev zlib1g-dev libffmpeg-nvenc-dev \
+            libwayland-dev wayland-protocols libxkbcommon-dev libgl-dev libegl-dev
       # The downloaded crates only: cargo unpacks them itself (see above).
       # Dry runs only: a release restores no cache (any run on main can
       # write one, and cargo unpacks a cached .crate without checking it
@@ -252,6 +258,10 @@ jobs:
           mv appimage/OST-"$V"-x86_64.AppImage out/
       - name: Tarball
         run: sh desktop/packaging/build-tarball.sh "$V" out/OST-"$V"-x86_64.AppImage out
+      # No release carries teams-cli's test-support code (the integration
+      # flows' mock-services route): each artifact unpacked and scanned.
+      - name: No test-support code in the .debs, the AppImage and the tarball
+        run: sh tools/ci/no-test-support.sh out/*.deb out/*.AppImage out/*.tar.gz
       - name: Check the AppImage's plugins resolve inside it
         run: |
           cd out && ./OST-"$V"-x86_64.AppImage --appimage-extract >/dev/null
@@ -304,6 +314,7 @@ jobs:
         run: |
           # apt's deb-src entries, so apt-get source fetches from the
           # archive's signed indexes.
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
           apt-get -o Acquire::Retries=3 update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ca-certificates curl jq
@@ -460,7 +471,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sh desktop/packaging/build-deb.sh --deps-only
+      - run: |
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
+          sh desktop/packaging/build-deb.sh --deps-only
       # Dry runs only (see the ubuntu job).
       - if: needs.version.outputs.dry_run == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -470,6 +483,8 @@ jobs:
       - run: sh desktop/packaging/build-deb.sh "$V" out
       - name: Install the .debs and start the app headless
         run: sh desktop/packaging/test-deb-install.sh out
+      - name: No test-support code in the .debs
+        run: sh tools/ci/no-test-support.sh out/*.deb
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.name }}
@@ -514,6 +529,10 @@ jobs:
       - run: mkdir out && cp rpm/RPMS/*/*.rpm out/
       - name: Install the .rpms and start the app headless
         run: sh desktop/packaging/test-rpm-install.sh out
+      - name: No test-support code in the .rpms
+        run: |
+          command -v cpio >/dev/null || { command -v dnf >/dev/null && dnf install -y -q cpio || zypper -n -q install cpio; }
+          sh tools/ci/no-test-support.sh out/*.rpm
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.name }}
@@ -525,6 +544,9 @@ jobs:
     needs: version
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    outputs:
+      qtwebengine: ${{ steps.chromium.outputs.qtwebengine }}
+      chromium: ${{ steps.chromium.outputs.chromium }}
     container:
       # flatpak-builder with the KDE 6.11 runtime, pinned to its digest.
       image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.11@sha256:b0a8a2acb9e420dd0e3e083ff552bea5a817e17e41532f1d2287ff49ef9aae0e
@@ -532,11 +554,6 @@ jobs:
     env:
       V: ${{ needs.version.outputs.version }}
       MANIFEST: desktop/packaging/flatpak/io.github.RandyNorthrup.ost.yml
-      # flatpak-cargo-generator.py at an exact commit of flatpak-builder-tools,
-      # and its SHA-256; its Python dependencies are locked with hashes in
-      # desktop/packaging/flatpak/cargo-generator-requirements.txt.
-      GENERATOR_URL: https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/41c20aa10819cdb2a4f3ca171758a96d1955c018/cargo/flatpak-cargo-generator.py
-      GENERATOR_SHA256: 0a2db6be87d75910facef28ab46d4d6460802e8419ab850d0caa6a364d26b380
       # The SHA-256 of Flathub's repository signing key (fingerprint
       # 6E5C05D979C76DAF93C081354184DD4D907A7CAE, expires 2027-06-14) as
       # flathub.flatpakrepo carries it. The runtimes, the SDK extensions
@@ -551,17 +568,9 @@ jobs:
         run: '[ -f "$MANIFEST" ] && echo "yes=true" >> "$GITHUB_OUTPUT" || echo "::notice::no Flatpak manifest yet: skipped"'
       - if: steps.has.outputs.yes == 'true'
         name: The crates' sources from Cargo.lock
-        run: |
-          G=/tmp/gen
-          mkdir -p "$G/bin"
-          curl -fsSL --retry 3 -o "$G/bin/flatpak-cargo-generator.py" "$GENERATOR_URL"
-          echo "$GENERATOR_SHA256  $G/bin/flatpak-cargo-generator.py" | sha256sum -c -
-          python3 -I -m venv "$G/venv"
-          # -I: the image's PYTHONPATH (its own site-packages) stays out.
-          "$G/venv/bin/python" -I -m pip install -q --require-hashes --only-binary :all: \
-            -r desktop/packaging/flatpak/cargo-generator-requirements.txt
-          "$G/venv/bin/python" -I "$G/bin/flatpak-cargo-generator.py" Cargo.lock -o desktop/packaging/flatpak/cargo-sources.json
-          rm -rf "$G"
+        # (desktop/packaging/flatpak/cargo-sources.sh: the pinned
+        # flatpak-cargo-generator.py; the file is generated, not committed.)
+        run: sh desktop/packaging/flatpak/cargo-sources.sh
       # Dry runs only (see the ubuntu job).
       - if: steps.has.outputs.yes == 'true' && needs.version.outputs.dry_run == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -579,6 +588,22 @@ jobs:
           flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --repo=repo --force-clean build "$MANIFEST"
           flatpak build-bundle repo "OST-$V-x86_64.flatpak" io.github.RandyNorthrup.ost \
             --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+      - if: steps.has.outputs.yes == 'true'
+        id: chromium
+        name: The Chromium security level of the BaseApp's QtWebEngine
+        run: |
+          # Flathub's io.qt.qtwebengine.BaseApp at the moment of the build
+          # (the manifest's base-version takes its newest commit): its
+          # QtWebEngine version, and that version's Chromium security level
+          # from docs/security/vex/triage.json (wiki.qt.io/QtWebEngine/
+          # ChromiumVersions), for the release notes and the VEX.
+          b=$(flatpak info --user --show-location "io.qt.qtwebengine.BaseApp//$(sed -n "s/^base-version: '\(.*\)'/\1/p" "$MANIFEST")")
+          we=$(find "$b/files" -name 'libQt6WebEngineCore.so.6.*' | sed -n 's/.*\.so\.\(6\.[0-9]*\.[0-9]*\)$/\1/p' | head -n 1)
+          [ -n "$we" ] || { echo "::error::no QtWebEngine version in the BaseApp ($b)"; exit 1; }
+          cr=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["chromium"]["levels"].get(sys.argv[2], ""))' docs/security/vex/triage.json "$we")
+          [ -n "$cr" ] || { echo "::error::QtWebEngine $we (the Flatpak's BaseApp) has no Chromium security level in docs/security/vex/triage.json: add it (wiki.qt.io/QtWebEngine/ChromiumVersions) and refresh the VEX"; exit 1; }
+          echo "The Flatpak's QtWebEngine: $we, Chromium security fixes to $cr" >> "$GITHUB_STEP_SUMMARY"
+          { echo "qtwebengine=$we"; echo "chromium=$cr"; } >> "$GITHUB_OUTPUT"
       - if: steps.has.outputs.yes == 'true'
         name: Licence files in the bundle
         run: |
@@ -609,18 +634,37 @@ jobs:
           # (HOME stays: the --user installation is under it. The job's home
           # has no earlier OST data.)
           export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$T}"
+          # Still running after 30 s, then a quit through OST's own teardown
+          # (SIGTERM to ost-desktop, not to the flatpak run pid) that leaves no
+          # process of the run behind (tools/ci/flatpak-quit-check.sh, TASK-0826).
           set +e
-          timeout -k 5 30 flatpak run --user \
+          sh tools/ci/flatpak-quit-check.sh --seconds 30 --log "$log" --app "$app" -- \
             --env=QT_QPA_PLATFORM=offscreen --env=QTWEBENGINE_DISABLE_SANDBOX=1 --env=BROWSER=/bin/true \
-            --no-talk-name=org.freedesktop.portal.Desktop "$app" >"$log" 2>&1
+            --no-talk-name=org.freedesktop.portal.Desktop
           status=$?
           set -e
-          echo "== the Flatpak's ost-desktop, offscreen, 30 s: exit $status; its output:"
+          echo "== the Flatpak's ost-desktop, offscreen, 30 s and quit: exit $status; its output:"
           cat "$log"
-          [ "$status" = 124 ] || { echo "::error::the Flatpak's ost-desktop exited ($status) before 30 s"; exit 1; }
+          [ "$status" != 2 ] || { echo "::error::the Flatpak's ost-desktop didn't start, or exited before 30 s"; exit 1; }
+          [ "$status" = 0 ] || { echo "::error::the Flatpak's ost-desktop left processes behind after its quit"; exit 1; }
           if grep -E -i 'error while loading shared libraries|cannot open shared object|Cannot load library|Could not (load|find) the Qt platform plugin|module "[^"]*" is not installed|plugin cannot be loaded|failed to load component' "$log"; then
             echo "::error::the Flatpak's ost-desktop is missing a library, plugin or QML module"; exit 1
           fi
+          # A local page in Qt WebEngine, with script run in it (ost-desktop
+          # --check-web, TASK-0794): its helper process and resources work.
+          set +e
+          timeout -k 5 120 flatpak run --user --command=ost-desktop \
+            --env=QT_QPA_PLATFORM=offscreen --env=QTWEBENGINE_DISABLE_SANDBOX=1 --env=BROWSER=/bin/true \
+            --no-talk-name=org.freedesktop.portal.Desktop "$app" --check-web >"$T/check-web.log" 2>&1
+          status=$?
+          set -e
+          echo "== the Flatpak's ost-desktop --check-web: exit $status"
+          grep 'check-web:' "$T/check-web.log" || cat "$T/check-web.log"
+          [ "$status" = 0 ] || { echo "::error::the Flatpak's ost-desktop can't show a page in Qt WebEngine (--check-web: exit $status)"; exit 1; }
+      - if: steps.has.outputs.yes == 'true'
+        name: No test-support code in the bundle
+        # (its files as installed from the bundle above)
+        run: sh tools/ci/no-test-support.sh "$(flatpak info --user --show-location io.github.RandyNorthrup.ost)/files"
       - if: steps.has.outputs.yes == 'true' && always()
         name: Uninstall the bundle
         run: flatpak uninstall --user --noninteractive io.github.RandyNorthrup.ost || true
@@ -729,8 +773,10 @@ jobs:
           cp docs/security/keys/ost-release-mldsa87.pub.pem dist/
           # Pinned by digest (see the top of this file): the image that sees
           # the key.
-          docker run --name ost-signer ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd sh -c \
-            'apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends openssl >/dev/null && openssl version'
+          # (Azure's Ubuntu mirror for its one package: tools/ci/apt-mirror.sh.)
+          docker run --name ost-signer -e GITHUB_ACTIONS=true -v "$PWD/tools:/t:ro" \
+            ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd sh -c \
+            '{ [ ! -f /t/ci/apt-mirror.sh ] || sh /t/ci/apt-mirror.sh; } && apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends openssl >/dev/null && openssl version'
           docker commit ost-signer ost-signer >/dev/null
           docker rm ost-signer >/dev/null
           docker run --rm --network none --user "$(id -u):$(id -g)" -v "$k:/k:ro" -v "$PWD/dist:/d" -v "$PWD/tools:/t:ro" \
@@ -810,9 +856,26 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+      - id: web
+        name: The Chromium security level of each package's QtWebEngine (for the release notes)
+        env:
+          FLATPAK_QTWEBENGINE: ${{ needs.flatpak.outputs.qtwebengine }}
+          FLATPAK_CHROMIUM: ${{ needs.flatpak.outputs.chromium }}
+        run: |
+          # SECURITY.md, "Embedded web content". The AppImage's from
+          # fetch-qt.sh and triage.json, the Flatpak's from its job.
+          app_we=$(sh desktop/packaging/fetch-qt.sh --webengine-version)
+          app_cr=$(jq -r --arg v "$app_we" '.chromium.levels[$v] // empty' docs/security/vex/triage.json)
+          [ -n "$app_cr" ] || { echo "::error::QtWebEngine $app_we (the AppImage's) has no Chromium security level in docs/security/vex/triage.json"; exit 1; }
+          [ -n "$FLATPAK_CHROMIUM" ] || { echo "::error::the flatpak job gave no Chromium security level"; exit 1; }
+          web="Embedded web content (sign-in, apps, Loop, Whiteboard, PDF previews) runs in QtWebEngine: the AppImage, the tarball and AUR ost-bin bundle QtWebEngine $app_we (Chromium security fixes up to $app_cr); the Flatpak runs Flathub's QtWebEngine $FLATPAK_QTWEBENGINE (up to $FLATPAK_CHROMIUM); the .deb and .rpm use the distribution's own QtWebEngine, at the level its maintainers ship ([SECURITY.md](https://github.com/RandyNorthrup/ost/blob/main/SECURITY.md#embedded-web-content))."
+          echo "$web" >> "$GITHUB_STEP_SUMMARY"
+          echo "note=$web" >> "$GITHUB_OUTPUT"
       - if: needs.version.outputs.dry_run != 'true'
         id: attach
         name: Attach to the release (created when the tag has none yet)
+        env:
+          WEB_NOTE: ${{ steps.web.outputs.note }}
         run: |
           # A release this job creates starts as a draft and is published
           # only once every file is attached: with immutable releases on,
@@ -828,7 +891,7 @@ jobs:
             pre=""; [ "$PRERELEASE" = true ] && pre=--prerelease
             created=true
             gh release create "$GITHUB_REF_NAME" $pre --draft --verify-tag --title "OST $V" \
-              --notes "OST $V. Packages: see [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation). Checksums are in SHA256SUMS and SHA512SUMS; SHA512SUMS and the CBOM carry post-quantum ML-DSA-87 signatures (\`*.mldsa87.sig\`, key ost-release-mldsa87.pub.pem, fingerprint dec8d6e10c462bd18e7ad2dc7c0d0c4dd1fc56a41af4c9d377ff8a5b9aa36088; check with [tools/verify-release.sh](https://github.com/RandyNorthrup/ost/blob/main/tools/verify-release.sh)); every file has a build-provenance attestation: \`gh attestation verify <file> -R RandyNorthrup/ost\` ([Verifying downloads](https://github.com/RandyNorthrup/ost/wiki/Installation#verifying-downloads)), and ost-$V.intoto.jsonl holds the signed attestations for offline checks. Software bills of materials (CycloneDX): ost-desktop-$V.cdx.json and teams-cli-$V.cdx.json list the crates compiled in, ost-$V-bundled-libraries.cdx.json the libraries the AppImage bundles, and ost-$V.cbom.cdx.json (a CBOM) the cryptography OST uses; ost-$V.openvex.json (OpenVEX) says which known vulnerabilities in the bundled libraries affect OST. The complete source of the libraries the AppImage, the tarball and AUR ost-bin bundle (Ubuntu's source packages and the upstream releases, at the versions in BUNDLED-LIBRARIES.md) is ost-$V-bundled-libraries-source.tar; the FFmpeg they bundle is built with x264 and OpenSSL, so it is GPL-3.0-or-later (THIRD-PARTY-NOTICES.md). ost-$V-source.tar.gz is the tagged source (AUR's ost package builds from it)."
+              --notes "OST $V. Packages: see [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation). Checksums are in SHA256SUMS and SHA512SUMS; SHA512SUMS and the CBOM carry post-quantum ML-DSA-87 signatures (\`*.mldsa87.sig\`, key ost-release-mldsa87.pub.pem, fingerprint dec8d6e10c462bd18e7ad2dc7c0d0c4dd1fc56a41af4c9d377ff8a5b9aa36088; check with [tools/verify-release.sh](https://github.com/RandyNorthrup/ost/blob/main/tools/verify-release.sh)); every file has a build-provenance attestation: \`gh attestation verify <file> -R RandyNorthrup/ost\` ([Verifying downloads](https://github.com/RandyNorthrup/ost/wiki/Installation#verifying-downloads)), and ost-$V.intoto.jsonl holds the signed attestations for offline checks. Software bills of materials (CycloneDX): ost-desktop-$V.cdx.json and teams-cli-$V.cdx.json list the crates compiled in, ost-$V-bundled-libraries.cdx.json the libraries the AppImage bundles, and ost-$V.cbom.cdx.json (a CBOM) the cryptography OST uses; ost-$V.openvex.json (OpenVEX) says which known vulnerabilities in the bundled libraries affect OST. The complete source of the libraries the AppImage, the tarball and AUR ost-bin bundle (Ubuntu's source packages and the upstream releases, at the versions in BUNDLED-LIBRARIES.md) is ost-$V-bundled-libraries-source.tar; the FFmpeg they bundle is built with x264 and OpenSSL, so it is GPL-3.0-or-later (THIRD-PARTY-NOTICES.md). ost-$V-source.tar.gz is the tagged source (AUR's ost package builds from it). $WEB_NOTE"
           fi
           gh release upload "$GITHUB_REF_NAME" --clobber dist/*
           if [ "$created" = true ]; then
@@ -1017,6 +1080,7 @@ jobs:
         name: Its list of bundled libraries
         run: |
           cp rel/squashfs-root/usr/share/doc/ost/BUNDLED-LIBRARIES.md BUNDLED-LIBRARIES.md
+          if [ -f ost/tools/ci/apt-mirror.sh ]; then sh ost/tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree; apt uses the image's own sources"; fi
           apt-get -o Acquire::Retries=3 update -q
           apt-get install -y -q --no-install-recommends ca-certificates curl jq
       - if: needs.backfill-plan.outputs.rebuild == 'true'

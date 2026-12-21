@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 
 // A channel tab's conversation, beside the channel (Teams' end-slot
@@ -17,6 +20,8 @@ import QtQuick
 //   "Reply in thread".
 Rectangle {
     id: tabConversation
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The tab (backend Tab: id, name, conversation, icon…).
     property var tab: null
     property string teamId: ""
@@ -26,7 +31,7 @@ Rectangle {
     property var channelTabs: []
     signal closed()
     signal openTab(string tabId)
-    color: theme.surface
+    color: tabConversation.th.surface
 
     property string startedRoot: ""
     property bool starting: false
@@ -61,7 +66,7 @@ Rectangle {
     function startForTest() { start() }
     function conversationForTest() { return thread }
 
-    Rectangle { width: 0.67; height: parent.height; color: theme.divider; z: 5 }
+    Rectangle { width: 0.67; height: parent.height; color: tabConversation.th.divider; z: 5 }
 
     // Before the conversation starts.
     Item {
@@ -73,36 +78,36 @@ Rectangle {
             Text {
                 x: 20.7; anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Conversation")
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
+                font.family: tabConversation.th.font; font.pixelSize: 16; font.weight: Font.DemiBold
                 lineHeight: 22; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                color: tabConversation.th.text
             }
             Rectangle {
                 id: hcFill1
                 anchors.right: parent.right; anchors.rightMargin: 20
                 anchors.verticalCenter: parent.verticalCenter
                 width: 32; height: 21.3; radius: 4
-                color: closeHover.hovered ? theme.hover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+                color: closeHover.hovered ? tabConversation.th.hover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: tabConversation.th.onFill(hcFill1, tabConversation.th.textStrong) }
                 HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: tabConversation.closed() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: tabConversation.th.divider }
         }
         Column {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: header.height / 2
             width: 340
-            FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "chat-20"; size: 40; color: theme.text }
+            FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "chat-20"; size: 40; color: tabConversation.th.text }
             Item { width: 1; height: 30 }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: tabConversation.failed ? qsTr("We couldn't start the conversation.") : qsTr("Go ahead and start talking!")
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
+                font.family: tabConversation.th.font; font.pixelSize: 16; font.weight: Font.DemiBold
                 lineHeight: 22; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                color: tabConversation.th.text
             }
             Item { width: 1; height: 15 }
             Text {
@@ -110,22 +115,22 @@ Rectangle {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 text: qsTr("Whatever you post here will also show up in the main channel.")
-                font.family: theme.font; font.pixelSize: 14
+                font.family: tabConversation.th.font; font.pixelSize: 14
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                color: tabConversation.th.text
             }
             Item { width: 1; height: 15 }
             Rectangle {
                 id: hcFill2
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: startLabel.implicitWidth + 24 + 2; height: 31.3; radius: 4
-                color: tabConversation.starting ? theme.pick("#F0F0F0", "#141414", "#000000") : startHover.hovered ? theme.brandHover : theme.brandFill
+                color: tabConversation.starting ? tabConversation.th.pick("#F0F0F0", "#141414", "#000000") : startHover.hovered ? tabConversation.th.brandHover : tabConversation.th.brandFill
                 Text {
                     id: startLabel
                     anchors.centerIn: parent
                     text: qsTr("Start conversation")
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                    color: theme.onFill(hcFill2, tabConversation.starting ? theme.disabled : "white")
+                    font.family: tabConversation.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                    color: tabConversation.th.onFill(hcFill2, tabConversation.starting ? tabConversation.th.disabled : "white")
                 }
                 HoverHandler { id: startHover; cursorShape: tabConversation.starting ? Qt.ArrowCursor : Qt.PointingHandCursor }
                 TapHandler { enabled: !tabConversation.starting; onTapped: tabConversation.start() }

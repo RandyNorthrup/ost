@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
+
 import QtQuick
 
 // The chat list's filter-text marks (Teams' "Filter by person, chat or
@@ -9,6 +14,8 @@ import QtQuick
 // letters there and the matched letters again on top.
 Item {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// The lower-cased filter text ("" shows nothing).
     property string query: ""
     readonly property Text label: parent as Text
@@ -31,7 +38,7 @@ Item {
             required property var modelData
             x: modelData.x; width: Math.max(0, Math.min(modelData.w, root.width - modelData.x))
             height: root.height
-            color: theme.pick("#F9E2AE", "#835B00", "#000000")
+            color: root.th.pick("#F9E2AE", "#835B00", "#000000")
         }
     }
     // The matched letters in NeutralForeground1, over the row's own text.
@@ -46,7 +53,7 @@ Item {
                 textFormat: Text.PlainText
                 text: modelData.text
                 font: root.label ? root.label.font : Qt.font({})
-                color: theme.text
+                color: root.th.text
             }
         }
     }

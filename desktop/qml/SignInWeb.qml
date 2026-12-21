@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtWebEngine
 import "sign_in_nav.mjs" as SignInNav
@@ -11,11 +14,8 @@ WebEngineView {
     required property var signIn
     required property var backend
     required property var window_
-    // The page's user scripts (Qt WebEngine doesn't describe their
-    // collection's type to qmllint).
-    // qmllint disable unresolved-type
-    readonly property var scripts: view.userScripts
-    // qmllint enable unresolved-type
+    /// The app's theme (for the WebAuthn dialog).
+    required property Theme theme
     // OST's shared web profile, once it exists (see WebApp).
     property bool ready: false
     Component.onCompleted: Qt.callLater(() => {
@@ -43,7 +43,14 @@ WebEngineView {
             + "    }\n"
             + "  }, 300);\n"
             + "})();"
-        scripts.insert(watch)
+        // Inserted here, not through a property bound to userScripts: that
+        // property has no change signal, so a binding on it warned at start-up
+        // ("depends on non-bindable properties"). The existing suppression
+        // moves with the access: Qt WebEngine doesn't describe the script
+        // collection's type to qmllint.
+        // qmllint disable unresolved-type
+        view.userScripts.insert(watch)
+        // qmllint enable unresolved-type
         ready = true
     })
     onJavaScriptConsoleMessage: (level, message, line, source) => {
@@ -67,6 +74,10 @@ WebEngineView {
             req.reject()
     }
     onPermissionRequested: p => p.deny()
+    // A passkey on a security key (WebAuthn): Qt asks for a dialog and
+    // has none of its own, so OST shows one; its Cancel lets
+    // Microsoft's page offer its other ways to sign in (issue #402).
+    onWebAuthUxRequested: request => webAuth.show(request)
     // --seti-signin --shots=<dir> (TASK-0078): a new profile's sign-in
     // page, logged and pictured once Microsoft's page has loaded.
     onLoadingChanged: info => {
@@ -81,5 +92,23 @@ WebEngineView {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             view.window_.contentItem.grabToImage(r => { r.saveToFile(dir + "si-signin.png"); console.warn("SETI signin shot"); Qt.quit() })
         }
+    }
+
+    // Created with the page, so Qt WebEngine still loads only once a web
+    // page is first shown (TASK-0492).
+    WebAuthDialog {
+        id: webAuth
+        th: view.theme
+        offerBrowser: true
+        onBrowserChosen: view.backend.beginDeviceSignIn()
+    }
+    // The sign-in in the user's own browser (issue #402), over Microsoft's
+    // page while it runs; Sign in here instead uncovers it.
+    DeviceSignInCard {
+        anchors.fill: parent
+        // (Over the page: the view adds the page's own item after this one.)
+        z: 10
+        backend: view.backend
+        th: view.theme
     }
 }

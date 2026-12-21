@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
@@ -25,7 +28,7 @@ Window {
     /// The call window (state and actions).
     property var call
     /// The app's theme (a context property), here by name.
-    readonly property var th: theme
+    readonly property Theme th: theme
     property bool activeSpeakerOnly: false
     signal restore()
     /// While you present: Teams' gallery call monitor (data-cm-mode

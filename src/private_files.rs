@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OST's own short-lived files (the KWin script, developer dumps): in its
 //! runtime folder ([`crate::private_fs::runtime_dir`], `$XDG_RUNTIME_DIR/ost`),
 //! a folder only the user can enter (0700), each file created new (0600),
@@ -135,6 +138,7 @@ pub fn dev_dump_append(name: &str, bytes: &[u8]) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

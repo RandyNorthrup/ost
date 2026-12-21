@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OneDrive and SharePoint requests made fast (TASK-0470): Graph `$batch`
 //! in place of one GET per item, at most a few batches or requests in
 //! flight at once, and debug-level timing lines.
@@ -343,6 +346,7 @@ pub fn signature(v: &Value) -> u64 {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use std::sync::Arc;

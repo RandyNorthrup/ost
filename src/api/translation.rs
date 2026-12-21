@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' automatic translation: your translation settings (Settings ▸
 //! General ▸ Translation) and the rule that decides, from a message's
 //! language stamp, whether Teams offers to translate it ("Translate |
@@ -243,6 +246,7 @@ fn is_known(settings: &Settings, code: &str) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

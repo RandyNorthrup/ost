@@ -171,13 +171,13 @@ Every crate compiled into ost-desktop:
 | crypto-common | 0.2.2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits |
 | ctr | 0.10.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/block-modes |
 | ctutils | 0.4.8 | Apache-2.0 OR MIT | https://github.com/RustCrypto/utils |
-| cxx | 1.0.205 | MIT OR Apache-2.0 | https://github.com/dtolnay/cxx |
-| cxx-gen | 0.7.205 | MIT OR Apache-2.0 | https://github.com/dtolnay/cxx |
+| cxx | 1.0.206 | MIT OR Apache-2.0 | https://github.com/dtolnay/cxx |
+| cxx-gen | 0.7.206 | MIT OR Apache-2.0 | https://github.com/dtolnay/cxx |
 | cxx-qt | 0.10.0 | MIT OR Apache-2.0 | https://github.com/KDAB/cxx-qt/ |
 | cxx-qt-gen | 0.10.0 | MIT OR Apache-2.0 | https://github.com/KDAB/cxx-qt/ |
 | cxx-qt-lib | 0.10.0 | MIT OR Apache-2.0 | https://github.com/KDAB/cxx-qt/ |
 | cxx-qt-macro | 0.10.0 | MIT OR Apache-2.0 | https://github.com/KDAB/cxx-qt/ |
-| cxxbridge-macro | 1.0.205 | MIT OR Apache-2.0 | https://github.com/dtolnay/cxx |
+| cxxbridge-macro | 1.0.206 | MIT OR Apache-2.0 | https://github.com/dtolnay/cxx |
 | darling | 0.24.1 | MIT | https://github.com/TedDriggs/darling |
 | darling_core | 0.24.1 | MIT | https://github.com/TedDriggs/darling |
 | darling_macro | 0.24.1 | MIT | https://github.com/TedDriggs/darling |
@@ -224,7 +224,7 @@ Every crate compiled into ost-desktop:
 | futures-task | 0.3.34 | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
 | futures-util | 0.3.34 | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
 | getrandom | 0.3.4 | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
-| getrandom | 0.4.3 | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
+| getrandom | 0.4.4 | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
 | h2 | 0.4.20 | MIT | https://github.com/hyperium/h2 |
 | half | 2.7.1 | MIT OR Apache-2.0 | https://github.com/VoidStarKat/half-rs |
 | hashbrown | 0.16.1 | MIT OR Apache-2.0 | https://github.com/rust-lang/hashbrown |
@@ -268,8 +268,8 @@ Every crate compiled into ost-desktop:
 | itertools | 0.14.0 | MIT OR Apache-2.0 | https://github.com/rust-itertools/itertools |
 | itertools | 0.15.0 | MIT OR Apache-2.0 | https://github.com/rust-itertools/itertools |
 | itoa | 1.0.18 | MIT OR Apache-2.0 | https://github.com/dtolnay/itoa |
-| jiff | 1.0.3 | Unlicense OR MIT | https://github.com/BurntSushi/jiff |
-| jiff-core | 1.0.2 | Unlicense OR MIT | https://github.com/BurntSushi/jiff |
+| jiff | 1.1.1 | Unlicense OR MIT | https://github.com/BurntSushi/jiff |
+| jiff-core | 1.1.1 | Unlicense OR MIT | https://github.com/BurntSushi/jiff |
 | kasuari | 0.4.13 | MIT OR Apache-2.0 | https://github.com/ratatui/kasuari |
 | keyring | 4.2.0 | MIT OR Apache-2.0 | https://github.com/open-source-cooperative/keyring-rs |
 | keyring-core | 1.0.1 | MIT OR Apache-2.0 | https://github.com/open-source-cooperative/keyring-core.git |
@@ -390,7 +390,7 @@ Every crate compiled into ost-desktop:
 | serde_spanned | 1.1.2 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
 | serde_urlencoded | 0.7.1 | MIT OR Apache-2.0 | https://github.com/nox/serde_urlencoded |
 | sha1 | 0.11.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
-| sha2 | 0.11.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
+| sha2 | 0.11.3 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
 | sharded-slab | 0.1.7 | MIT | https://github.com/hawkw/sharded-slab |
 | signal-hook | 0.3.18 | Apache-2.0 OR MIT | https://github.com/vorner/signal-hook |
 | signal-hook-mio | 0.2.5 | MIT OR Apache-2.0 | https://github.com/vorner/signal-hook |
@@ -461,6 +461,7 @@ Every crate compiled into ost-desktop:
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | https://github.com/dtolnay/unicode-ident |
 | unicode-segmentation | 1.13.3 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-segmentation |
 | unicode-truncate | 2.0.1 | MIT OR Apache-2.0 | https://github.com/Aetf/unicode-truncate |
+| unicode-width | 0.1.14 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-width |
 | unicode-width | 0.2.3 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-width |
 | url | 2.5.9 | MIT OR Apache-2.0 | https://github.com/servo/rust-url |
 | utf8_iter | 1.1.0 | Apache-2.0 OR MIT | https://github.com/hsivonen/utf8_iter |
@@ -478,10 +479,10 @@ Every crate compiled into ost-desktop:
 | xattr | 1.7.0 | MIT OR Apache-2.0 | https://github.com/Stebalien/xattr |
 | yoke | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | yoke-derive | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
-| zbus | 6.5.0 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus | 6.6.0 | MIT | https://github.com/z-galaxy/zbus/ |
 | zbus-secret-service-keyring-store | 1.0.1 | MIT OR Apache-2.0 | https://github.com/distronode-corporation/zbus-secret-service-keyring-store |
 | zbus_macros | 6.6.0 | MIT | https://github.com/z-galaxy/zbus/ |
-| zbus_utils | 6.1.0 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus_utils | 6.2.0 | MIT | https://github.com/z-galaxy/zbus/ |
 | zcheapstr | 1.4.0 | MIT | https://github.com/z-galaxy/zcheapstr/ |
 | zerocopy | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | https://github.com/google/zerocopy |
 | zerocopy-derive | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | https://github.com/google/zerocopy |
@@ -3642,9 +3643,9 @@ https://datatracker.ietf.org/ipr/1526/
 - async-trait 0.1.92 (by David Tolnay)
 - atomic-waker 1.1.2 (by Stjepan Glavina, Contributors to futures-rs)
 - concurrent-queue 2.5.0 (by Stjepan Glavina, Taiki Endo, John Nunley)
-- cxx 1.0.205 (by David Tolnay)
-- cxx-gen 0.7.205 (by Adrian Taylor)
-- cxxbridge-macro 1.0.205 (by David Tolnay)
+- cxx 1.0.206 (by David Tolnay)
+- cxx-gen 0.7.206 (by Adrian Taylor)
+- cxxbridge-macro 1.0.206 (by David Tolnay)
 - displaydoc 0.2.7 (by Jane Lusby)
 - dyn-clone 1.0.20 (by David Tolnay)
 - dyn-hash 1.0.0 (by David Tolnay)
@@ -3756,8 +3757,8 @@ DEALINGS IN THE SOFTWARE.
 
 - aho-corasick 1.1.5 (by Andrew Gallant)
 - byteorder 1.5.0 (by Andrew Gallant)
-- jiff 1.0.3 (by Andrew Gallant)
-- jiff-core 1.0.2 (by Andrew Gallant)
+- jiff 1.1.1 (by Andrew Gallant)
+- jiff-core 1.1.1 (by Andrew Gallant)
 - memchr 2.8.3 (by Andrew Gallant, bluss)
 - termcolor 1.4.1 (by Andrew Gallant)
 - walkdir 2.5.0 (by Andrew Gallant)
@@ -5564,7 +5565,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- getrandom 0.4.3 (by The Rand Project Developers)
+- getrandom 0.4.4 (by The Rand Project Developers)
 
 ````text
 Copyright (c) 2018-2026 The rust-random Project Developers
@@ -5691,6 +5692,7 @@ DEALINGS IN THE SOFTWARE.
 
 - heck 0.5.0
 - unicode-segmentation 1.13.3 (by kwantam, Manish Goregaokar)
+- unicode-width 0.1.14 (by kwantam, Manish Goregaokar)
 - unicode-width 0.2.3 (by kwantam, Manish Goregaokar)
 
 ````text
@@ -6534,7 +6536,7 @@ DEALINGS IN THE SOFTWARE.
 
 - md-5 0.11.0 (by RustCrypto Developers)
 - sha1 0.11.0 (by RustCrypto Developers)
-- sha2 0.11.1 (by RustCrypto Developers)
+- sha2 0.11.3 (by RustCrypto Developers)
 
 ````text
 Copyright (c) 2016-2026 The RustCrypto Project Developers
@@ -8831,9 +8833,9 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- zbus 6.5.0 (by Zeeshan Ali Khan)
+- zbus 6.6.0 (by Zeeshan Ali Khan)
 - zbus_macros 6.6.0 (by Marc-André Lureau, Zeeshan Ali Khan)
-- zbus_utils 6.1.0 (by Zeeshan Ali Khan, turbocooler)
+- zbus_utils 6.2.0 (by Zeeshan Ali Khan, turbocooler)
 
 ````text
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
@@ -10831,10 +10833,10 @@ Copyright (c) 2010 passive.ly LLC
 
 ## Machine-learning model
 
-OST desktop has PP-HumanSeg (`human_segmentation_pphumanseg_2023mar.onnx`,
-the person segmentation for video background effects) compiled in:
-by the PaddlePaddle Authors (PaddleSeg), as packaged in OpenCV Zoo
-(https://github.com/opencv/opencv_zoo/tree/main/models/human_segmentation_pphumanseg),
+OST desktop has MediaPipe Selfie Segmentation, landscape
+(`selfie_segmentation_landscape.onnx`, the person segmentation for video
+background effects) compiled in: by Google (MediaPipe), as exported to
+ONNX in https://huggingface.co/onnx-community/mediapipe_selfie_segmentation_landscape,
 under the Apache License 2.0 (its text is with the crates above, under
 Apache-2.0). The voice isolation and sign language detection models are
 not shipped: OST downloads them on first use (vfx/NOTICE.md).
@@ -10849,13 +10851,17 @@ Paths are relative to desktop/assets.
 | `icons/fmt-discard.svg`, `icons/fmt-rule.svg`, `icons/call-recording-ring.svg`, `icons/flyout-mic-off-16.svg` | [Fluent UI](https://github.com/microsoft/fluentui) Northstar's TrashCan, HorizontalRule, CallRecording and MicOff icons, as Teams draws them in its formatting bar, meeting bar and device flyout: their paths are those of `@fluentui/react-icons-northstar` 0.71.4 (microsoft/fluentui commit 461eb5e4be0dd97b55fec08589048f091a2d67a8). No Fluent UI System Icons file draws them the same | MIT, see `icons/LICENSE-fluentui` (its note on fonts and icons that Fluent UI React references points to Microsoft's Fluent UI assets licence) |
 | `icons/eyedropper-cursor.svg` | Green Screen's colour picker cursor as Teams draws it: an eyedropper like Fluent's, larger and with a white barrel. No Fluent UI System Icons file draws it the same; copied from the Teams client. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `icons/ai-copilot.svg`, `icons/ai-facilitator.svg` | The Copilot and Facilitator glyphs of Teams' "Meeting AI" menu, copied from the Teams client so the menu looks the same. The Copilot mark is Microsoft's. Not covered by an open-source licence; review before redistributing | Microsoft |
+| `icons/slash-status-20.svg`, `icons/slash-meet-now-20.svg` | The status and Meet now glyphs of Teams' compose slash commands (/available, /away, /brb, /busy, /dnd, /offline, /reset and /meetnow), copied from the Teams client so the command list looks the same. No Fluent UI System Icons file draws them the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `icons/window-pop-in-20.svg` | The Pop in glyph of Teams' popped-out live captions window, copied from the Teams client so the window looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `lobby/guest-*.svg` | The eight avatars Teams gives a guest its join shield flagged, copied from the Teams web client so the lobby looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `dialogs/meeting-lock*.svg`, `dialogs/meeting-unlock.svg` | The illustration of Teams' "Lock the meeting?" / "Unlock the meeting" dialog, copied from the Teams client so the dialog looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
-| `fonts/selawk*.ttf` | [Selawik](https://github.com/microsoft/Selawik) 1.01 | SIL Open Font License 1.1, see `fonts/LICENSE.txt` |
+| `fonts/OSTSans-*.ttf` | OST Sans 1.0, a modified [Selawik](https://github.com/microsoft/Selawik) 1.01 (renamed; the Semibold's advance widths scaled: `fonts/FONTLOG.txt`, built by `tools/fonts/build_ost_sans.py`) | SIL Open Font License 1.1, see `fonts/OFL.txt` |
 | `fonts/CascadiaMono-Regular.ttf` | [Cascadia Code](https://github.com/microsoft/cascadia-code) 2407.24 (the code font Teams uses) | SIL Open Font License 1.1, see `fonts/CASCADIA-LICENSE.txt` |
+| `../src/meeting_palette.rs` (code, not an asset) | The adaptive colour recipes of [FAST](https://github.com/microsoft/fast) (its RGB palette, accent fill, accent foreground and foreground-on-accent recipes), ported to Rust so a meeting theme's shades come out as Teams 26304 makes them with FAST. Copyright (c) Microsoft Corporation | MIT, see `LICENSE-fast` |
 | `logo.svg`, `logo.png`, `../packaging/io.github.RandyNorthrup.ost.png`, `../../docs/logo_ost.png` | The OST app icon: a wide, centred "OST" plate in front of three people (one at each side, one in the middle), shaded with soft gradients in Fluent UI's brand purples, the people in pale lavender; drawn for this project by `make_logo.py` (the wordmark is Selawik Bold, outlined). It is OST's own mark, not Microsoft's: no Teams logo artwork, letterform or exact logo colours are used | MIT, as the rest of OST |
 | `../../src/api/app_permission_strings.json`, `../../src/api/app_permission_categories.json`, `../../src/api/app_locales.json` | Teams' app permission sentences (en-us), its permission category map and its locale names table, copied from the Teams client so the app details dialog reads the same. Not covered by an open-source licence; review before redistributing | Microsoft |
+| `illustrations/chat-info-pane-search-keywords.svg`, `illustrations/chat-info-pane-pin.svg`, `illustrations/chat-info-pane-document-add.svg` | The pictures of Teams' chat details pane ("In this chat": Find in chat, Pin messages, Create and share content), downloaded from Teams' public asset store (`evergreen-assets/messaging/`) so the pane looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
+| `illustrations/compose-drop.svg` | The picture of Teams' "Share in this chat" drop zone (files dragged over a chat), copied from the Teams client so the drop zone looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/followed-threads.png`, `illustrations/saved-items.png`, `illustrations/mentions.png` | Teams' Followed threads, Saved and Mentions pictures (shown until an item is picked), copied from the Teams client so those quick views look the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `icons/outlook-logo-20.svg` | The Outlook logo of Teams for personal use's Settings ▸ People ▸ Synced contacts, copied from the Teams client so the page looks the same. Outlook's logo is Microsoft's. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/calendar-clock-l-standard.svg`, `illustrations/calendar-clock-d-standard.svg` | Teams' calendar-and-clock illustration (light and dark), shown by a channel's Meetings pane when it finds none, copied from the Teams client's illustration CDN so the pane looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
@@ -10882,6 +10888,7 @@ Paths are relative to desktop/assets.
 | `icons/mo-copilot.svg`, `icons/mo-copilot-filled.svg` | The Copilot section glyph of Teams' Meeting options dialog (regular and filled), copied from the Teams client so the dialog looks the same. The Copilot mark is Microsoft's. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `icons/ft-*.svg` | Fluent UI's file type icons (Word, Excel, PowerPoint, PDF, OneNote, Loop, text, images, generic), from the Fluent UI CDN's item-types set as Teams shows them in Find in chat's Files and Type menu. Covered by the Fluent UI asset licence, not an open-source licence; review before redistributing | Microsoft |
 | `icons/brand-*-20.svg` | Fluent UI's 20 px product brand icons (Word, Excel, PowerPoint, OneNote, Lists, Loop, Whiteboard, Power BI), from the Fluent UI CDN's brand-icons set as Teams' OneDrive app shows them on its filter pills. Covered by the Fluent UI asset licence, not an open-source licence; review before redistributing | Microsoft |
+| `icons/loop-product-16.svg` | Loop's 16 px product logo (loop_16x1.svg) from the Fluent UI CDN's brand-icons set, as Teams' OneDrive app heads its For you cards of Loop files with it. Covered by the Fluent UI asset licence, not an open-source licence; review before redistributing | Microsoft |
 | `icons/linkedin-logo.svg` | LinkedIn's logo as Teams' profile card draws it (Fabric MDL2 "LinkedInLogo", #1177B3), used only to link to LinkedIn. LinkedIn's trademark, used under LinkedIn's brand guidelines for links to LinkedIn | LinkedIn / Microsoft |
 | `icons/attendance-report-32.svg` | The glyph of Teams' Attendance card (a meeting's attendance report), copied from the Teams client so the card looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `icons/copilot-16.svg`, `icons/copilot-color-48.svg`, `icons/copilot-filled-48.svg`, `icons/echo-mic-speaking.svg`, `icons/funnel-16.svg`, `icons/glimmer-12.svg`, `icons/loop-page-20-filled.svg`, `icons/nmc-bubbles-off.svg`, `icons/onedrive-color.svg`, `icons/scb-optimize.svg`, `icons/whiteboard-logo.svg`, `icons/workflows-20.svg` | The Copilot mark (outline, colour and filled), the test call's speaking microphone, OneDrive's column filter funnel and new-item glimmer, the Loop page mark, the meeting bar's chat bubbles off, the OneDrive and Whiteboard logos, the sharing bar's Optimize glyph and the Workflows glyph. They were under the Fluent UI System Icons row, but no Fluent UI System Icons or Northstar icon draws them; by their use, copied from the Teams client so those views look the same. The Copilot, OneDrive, Loop and Whiteboard marks are Microsoft's. Not covered by an open-source licence; review before redistributing | Microsoft |
@@ -10903,6 +10910,7 @@ Paths are relative to desktop/assets.
 | `icons/loop-page-20.svg`, `icons/lists-new-20.svg` | The glyphs of a channel's Add a tab menu (New page, New list), copied from the Teams client so they look the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/meeting-notes-*-standard.svg`, `illustrations/tag-*-standard.svg`, `illustrations/warning-*-standard.svg`, `illustrations/workspace-*-standard.svg` | The pictures of a chat's Notes and Recap tabs (empty recap, no AI notes, mentions, notes loading and error; light and dark), copied from the Teams client so those tabs look the same. Not covered by an open-source licence; review before redistributing. |
 | `icons/loop-commanding.json` | The glyphs of Loop's formatting toolbar (the commanding surface) by Loop's icon names (FFXCBold, FFXCMore, …), copied from the Teams client's icon map (Fabric MDL2 and Fluent System glyphs) so the toolbar looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
+| `icons/text-bullet-list-indent-20.svg` | The description glyph of Teams' invitation page beside Activity (a bullet list whose second and third rows are indented), drawn for OST from its measured geometry (cal42, Teams 26334): three dots and three rounded bars, not Teams' own paths. No Fluent UI System Icons file draws it (none in release 1.1.347 matches) | MIT (OST's own) |
 | `tray/*` | The tray icons: the OST logo with a presence badge, and the coloured presence glyphs of the tray menu, made by `tray/make.py` from the OST logo and the Fluent UI System Icons presence glyphs in `icons/` | MIT (OST's own, and Fluent UI System Icons' MIT licence) |
 | `help/hero-*.png` | Help's three home cards: screenshots of OST itself | MIT, as the rest of OST |
 | `illustrations/attendance-no-data.png`, `illustrations/channel-layout-*.svg`, `illustrations/content-camera-*.svg`, `illustrations/copilot-history-empty.svg`, `illustrations/discover-caught-up.svg`, `illustrations/drafts-empty.png`, `illustrations/events-insights-empty.svg`, `illustrations/personal-attendant-avatar.svg`, `illustrations/reminders.svg`, `illustrations/share-window.svg` | Teams' pictures for the attendance report without data, the channel layout choices, Content from camera's modes, the empty Copilot history, Discover's "caught up", the empty Drafts, the empty event insights, the personal attendant, Remind me and the share tray's window choice. Their source wasn't recorded when they were added; by their use, copied from the Teams client so those views look the same. Not covered by an open-source licence; review before redistributing | Microsoft |
@@ -11070,6 +11078,7 @@ icons/building-factory-20.svg: 1.1.347 assets/Building Factory/SVG/ic_fluent_bui
 icons/building-home-20.svg: 1.1.347 assets/Building Home/SVG/ic_fluent_building_home_20_regular.svg
 icons/building-multiple-20.svg: 1.1.347 assets/Building Multiple/SVG/ic_fluent_building_multiple_20_regular.svg
 icons/calendar-20.svg: 1.1.347 assets/Calendar/SVG/ic_fluent_calendar_20_regular.svg
+icons/calendar-3-day-20.svg: 1.1.347 assets/Calendar 3 Day/SVG/ic_fluent_calendar_3_day_20_regular.svg
 icons/calendar-add-20.svg: 1.1.347 assets/Calendar Add/SVG/ic_fluent_calendar_add_20_regular.svg
 icons/calendar-agenda-20.svg: 1.1.347 assets/Calendar Agenda/SVG/ic_fluent_calendar_agenda_20_regular.svg
 icons/calendar-arrow-right-20.svg: 1.1.347 assets/Calendar Arrow Right/SVG/ic_fluent_calendar_arrow_right_20_regular.svg
@@ -11129,6 +11138,7 @@ icons/call-mic.svg: 1.1.347 assets/Mic/SVG/ic_fluent_mic_20_regular.svg
 icons/call-missed-16-filled.svg: 1.1.347 assets/Call Missed/SVG/ic_fluent_call_missed_16_filled.svg
 icons/call-missed-16.svg: 1.1.347 assets/Call Missed/SVG/ic_fluent_call_missed_16_regular.svg
 icons/call-missed-20.svg: 1.1.347 assets/Call Missed/SVG/ic_fluent_call_missed_20_regular.svg
+icons/call-missed-24-filled.svg: 1.1.347 assets/Call Missed/SVG/ic_fluent_call_missed_24_filled.svg
 icons/call-monitor-20.svg: 1.1.347 assets/People/SVG/ic_fluent_people_20_filled.svg
 icons/call-more-filled.svg: 1.1.347 assets/More Horizontal/SVG/ic_fluent_more_horizontal_20_filled.svg
 icons/call-more.svg: 1.1.347 assets/More Horizontal/SVG/ic_fluent_more_horizontal_20_regular.svg
@@ -11249,6 +11259,7 @@ icons/comment-16.svg: 1.1.347 assets/Comment/SVG/ic_fluent_comment_16_regular.sv
 icons/compass-northwest-20-filled.svg: 1.1.347 assets/Compass Northwest/SVG/ic_fluent_compass_northwest_20_filled.svg
 icons/compass-northwest-20.svg: 1.1.347 assets/Compass Northwest/SVG/ic_fluent_compass_northwest_20_regular.svg
 icons/compose-20.svg: 1.1.272 assets/Compose/SVG/ic_fluent_compose_20_regular.svg
+icons/conference-room-20-filled.svg: 1.1.347 assets/Conference Room/SVG/ic_fluent_conference_room_20_filled.svg
 icons/conference-room-20.svg: 1.1.347 assets/Conference Room/SVG/ic_fluent_conference_room_20_regular.svg
 icons/conference-room-24.svg: 1.1.347 assets/Conference Room/SVG/ic_fluent_conference_room_24_regular.svg
 icons/consult.svg: 1.1.347 assets/People Call/SVG/ic_fluent_people_call_24_regular.svg
@@ -11411,6 +11422,7 @@ icons/frame-20.svg: 1.1.347 assets/Frame/SVG/ic_fluent_frame_20_regular.svg
 icons/full-screen-maximize-16.svg: 1.1.347 assets/Full Screen Maximize/SVG/ic_fluent_full_screen_maximize_16_regular.svg
 icons/full-screen-maximize-20.svg: 1.1.347 assets/Full Screen Maximize/SVG/ic_fluent_full_screen_maximize_20_regular.svg
 icons/gallery-20.svg: 1.1.347 assets/Grid/SVG/ic_fluent_grid_20_regular.svg
+icons/gif-20.svg: 1.1.347 assets/GIF/SVG/ic_fluent_gif_20_regular.svg
 icons/glance-20.svg: 1.1.347 assets/Glance/SVG/ic_fluent_glance_20_regular.svg
 icons/glance-horizontal-20.svg: 1.1.347 assets/Glance Horizontal/SVG/ic_fluent_glance_horizontal_20_regular.svg
 icons/glasses-20.svg: 1.1.347 assets/Glasses/SVG/ic_fluent_glasses_20_regular.svg
@@ -11548,6 +11560,7 @@ icons/nmc-bubbles.svg: 1.1.347 assets/Chat/SVG/ic_fluent_chat_20_regular.svg
 icons/nmc-callme.svg: 1.1.347 assets/Call/SVG/ic_fluent_call_20_regular.svg
 icons/nmc-camera-off.svg: 1.1.347 assets/Video Off/SVG/ic_fluent_video_off_20_regular.svg
 icons/nmc-camera.svg: 1.1.347 assets/Video/SVG/ic_fluent_video_20_regular.svg
+icons/nmc-captions-filled.svg: 1.1.347 assets/Closed Caption/SVG/ic_fluent_closed_caption_20_filled.svg
 icons/nmc-captions.svg: 1.1.347 assets/Closed Caption/SVG/ic_fluent_closed_caption_20_regular.svg
 icons/nmc-chat.svg: 1.1.347 assets/Chat/SVG/ic_fluent_chat_20_regular.svg
 icons/nmc-controls.svg: 1.1.347 assets/Shield Settings/SVG/ic_fluent_shield_settings_20_regular.svg
@@ -11634,6 +11647,7 @@ icons/people-20-filled.svg: 1.1.347 assets/People/SVG/ic_fluent_people_20_filled
 icons/people-20.svg: 1.1.347 assets/People/SVG/ic_fluent_people_20_regular.svg
 icons/people-add-20-filled.svg: 1.1.347 assets/People Add/SVG/ic_fluent_people_add_20_filled.svg
 icons/people-add-20.svg: 1.1.347 assets/People Add/SVG/ic_fluent_people_add_20_regular.svg
+icons/people-chat-20.svg: 1.1.347 assets/People Chat/SVG/ic_fluent_people_chat_20_regular.svg
 icons/people-checkmark-20.svg: 1.1.347 assets/People Checkmark/SVG/ic_fluent_people_checkmark_20_regular.svg
 icons/people-community-20.svg: 1.1.231 assets/People Community/SVG/ic_fluent_people_community_20_regular.svg
 icons/people-community-24-filled.svg: 1.1.347 assets/People Community/SVG/ic_fluent_people_community_24_filled.svg
@@ -12063,10 +12077,11 @@ SOFTWARE
 NOTE: Usage of the fonts and icons referenced in Fluent UI React is subject to the terms listed at https://aka.ms/fluentui-assets-license
 ````
 
-### Selawik (fonts/LICENSE.txt)
+### OST Sans, a modified Selawik (fonts/OFL.txt)
 
 ````text
 Copyright 2015, Microsoft Corporation (www.microsoft.com), with Reserved Font Name Selawik.  All Rights Reserved.  Selawik is a trademark of Microsoft Corporation in the United States and/or other countries.
+Copyright (c) 2026 Randy Northrup, for the modifications in OST Sans (see FONTLOG.txt). OST Sans uses no Reserved Font Name.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
@@ -12157,6 +12172,56 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+````
+
+### OST Sans's changes from Selawik (fonts/FONTLOG.txt)
+
+````text
+FONTLOG for OST Sans
+====================
+
+OST Sans is OST's user-interface font where Segoe UI (Teams' font, which
+can't be redistributed) isn't installed. It is a modified version of
+Selawik 1.01 by Microsoft Corporation (https://github.com/microsoft/Selawik),
+under the SIL Open Font License 1.1 (OFL.txt). "Selawik" is a Reserved Font
+Name, so the modified fonts carry a new name.
+
+Why
+---
+Measured over 1,200 of OST's own UI strings at 12, 14 and 16 px (TASK-0724),
+Selawik's Regular and Bold advance widths match Segoe UI's to 0.1 %, as
+Teams desktop 26334 lays them out. Selawik Semibold runs 1.6 to 1.9 % wide:
+a 2.3-2.7 px mean difference per string. OST Sans makes that up.
+
+Changes from Selawik 1.01 (TASK-0727)
+-------------------------------------
+- All five files are renamed (name IDs 1, 3, 4, 6, 16): "Selawik" becomes
+  "OST Sans", "Selawik-*" becomes "OSTSans-*", and the files are
+  OSTSans-{Regular,Semibold,Bold,Semilight,Light}.ttf.
+- Name ID 0 keeps Microsoft's copyright notice and adds ours for the
+  modifications. Name ID 5 adds "OST Sans 1.0", and name ID 10 describes the
+  change. Name ID 7 (Selawik's trademark notice) is dropped, because the name
+  isn't used. Name IDs 13 and 14 (the OFL) are unchanged.
+- OSTSans-Semibold only: every advance width is scaled by 1/1.0165 and
+  rounded to whole font units. hhea.advanceWidthMax and OS/2.xAvgCharWidth
+  are recomputed. Glyph outlines, side bearings, kerning (GPOS) and
+  substitutions are untouched.
+- The DSIG table is dropped from every file, because Microsoft's signature
+  doesn't cover modified files.
+- Every other table is as upstream. Regular, Bold, Semilight and Light keep
+  Selawik's advance widths byte for byte (tools/fonts/test_ost_sans.py checks
+  this).
+
+How it's built
+--------------
+tools/fonts/build_ost_sans.py, with fontTools pinned by hash in
+tools/fonts/requirements.txt. It reads the upstream files in
+tools/fonts/upstream/, checks each against its pinned SHA-256, writes the
+five files here, and records their hashes in tools/fonts/ost-sans.sha256. The
+build is reproducible: the same inputs give byte-identical outputs, with
+head.modified kept as upstream's.
+
+1.0 (2026-12-12): first release.
 ````
 
 ### Cascadia Code (fonts/CASCADIA-LICENSE.txt)
@@ -12256,6 +12321,34 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+````
+
+### FAST, whose colour recipes src/meeting_palette.rs ports (LICENSE-fast)
+
+````text
+    FAST - https://www.fast.design/
+
+    MIT License
+
+    Copyright (c) Microsoft Corporation. All rights reserved.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
 ````
 
 ## GNU Lesser General Public License, version 3

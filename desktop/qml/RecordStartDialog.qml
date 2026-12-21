@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
@@ -17,12 +21,14 @@ import QtQuick.Controls
 // The language list is Teams': the current choice first, then all 57.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
 
     /// "transcription", "recordingAndTranscription" or "recording";
@@ -73,8 +79,8 @@ Popup {
         elide: Text.ElideRight
         text: root.languageOnly ? qsTr("What language is everyone speaking?")
             : root.mode === "recording" ? qsTr("Start recording") : qsTr("Start recording and transcription")
-        font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
+        color: root.th.text
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
@@ -82,8 +88,8 @@ Popup {
     Rectangle {
         id: hcFill1
         x: root.width - 24.67 - 32; y: 24.67; width: 32; height: 31.33; radius: 4
-        color: closeHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+        color: closeHover.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.close() }
         Accessible.role: Accessible.Button
@@ -98,17 +104,17 @@ Popup {
             width: parent.width
             wrapMode: Text.Wrap
             text: qsTr("Select the correct language to ensure the accuracy of features that process audio.")
-            font.family: theme.font; font.pixelSize: 14
+            font.family: root.th.font; font.pixelSize: 14
             lineHeight: 19.33; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
         }
         Item { visible: root.withLanguage; width: 1; height: 107 - 64.67 - 38.67 }
         Text {
             visible: root.withLanguage
             height: 20; verticalAlignment: Text.AlignVCenter
             text: qsTr("Spoken language")
-            font.family: theme.font; font.pixelSize: 12
-            color: theme.textSecondary
+            font.family: root.th.font; font.pixelSize: 12
+            color: root.th.textSecondary
         }
         Item { visible: root.withLanguage; width: 1; height: 5.67 }
         Dropdown {
@@ -123,15 +129,15 @@ Popup {
         }
         // "More options" with "Choose what to record".
         Item { visible: root.withLanguage && root.withRecordMode; width: 1; height: 16.67 }
-        Rectangle { visible: root.withLanguage && root.withRecordMode; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { visible: root.withLanguage && root.withRecordMode; width: parent.width; height: 0.67; color: root.th.divider }
         Item {
             visible: root.withLanguage && root.withRecordMode
             width: parent.width; height: 44
             Row {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.text; rotation: root.moreOptions ? 0 : -90 }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("More options"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: root.th.text; rotation: root.moreOptions ? 0 : -90 }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("More options"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.moreOptions = !root.moreOptions }
@@ -141,13 +147,13 @@ Popup {
         Rectangle {
             visible: root.withRecordMode && (root.moreOptions || !root.withLanguage)
             x: 2; width: parent.width - 4; height: 51.33; radius: 6
-            color: theme.surface
-            border.color: theme.dividerSoft; border.width: 0.67
+            color: root.th.surface
+            border.color: root.th.dividerSoft; border.width: 0.67
             Text {
                 x: 10; anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Choose what to record")
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.text
             }
             Dropdown {
                 x: parent.width - 10 - 248.67; anchors.verticalCenter: parent.verticalCenter
@@ -172,15 +178,15 @@ Popup {
             property bool primary: false
             signal clicked()
             width: 96; height: 31.33; radius: 4
-            color: primary ? (dbHover.hovered ? theme.brandHover : theme.brandFill)
-                           : (dbHover.hovered ? theme.menuHover : theme.surface)
-            border.color: primary ? "transparent" : theme.stroke; border.width: 0.67
+            color: primary ? (dbHover.hovered ? root.th.brandHover : root.th.brandFill)
+                           : (dbHover.hovered ? root.th.menuHover : root.th.surface)
+            border.color: primary ? "transparent" : root.th.stroke; border.width: 0.67
             Text {
                 anchors.centerIn: parent
                 textFormat: Text.PlainText
                 text: db.label
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: theme.onFill(db, db.primary ? theme.textOnBrand : theme.text)
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: root.th.onFill(db, db.primary ? root.th.textOnBrand : root.th.text)
             }
             HoverHandler { id: dbHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: db.clicked() }

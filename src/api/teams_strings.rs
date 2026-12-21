@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OST's text in Teams' app languages, built on the device from Teams'
 //! own string resources.
 //!
@@ -1104,6 +1107,7 @@ fn decode_body(b: &[u8]) -> anyhow::Result<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1415,3 +1419,11 @@ mod net_tests;
 #[cfg(test)]
 #[path = "teams_strings_js_tests.rs"]
 mod js_tests;
+
+#[cfg(test)]
+#[path = "teams_strings_esm_tests.rs"]
+mod esm_tests;
+
+#[cfg(test)]
+#[path = "teams_strings_module_id_tests.rs"]
+mod module_id_tests;

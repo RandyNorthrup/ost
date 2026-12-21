@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The meetings Teams' quick-start dialog ("Let's go", the Store's
 //! contextless config picker) offers as places to use an app.
 //!
@@ -268,6 +271,7 @@ pub async fn meeting_search(query: &str, anchor: &str) -> Result<Vec<MeetingHit>
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Settings ▸ App permissions' list (debugging aid):
 //! `cargo run --example permission_apps -- <team thread,team thread>`.
 #[tokio::main]

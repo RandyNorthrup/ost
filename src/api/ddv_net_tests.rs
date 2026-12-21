@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Diagnostic Data Viewer's connection and events, against a viewer
 //! on this device (a plain-HTTP listener on 127.0.0.1, as the real one
 //! is reached), with the viewer's state kept in a test folder.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import "message_date.mjs" as MessageDate
 import "markdown_safe.mjs" as MarkdownSafe
@@ -7,6 +10,13 @@ import "html_text.mjs" as HtmlText
 // Design tokens, read from the Teams desktop client (its Fluent CSS
 // variables and computed colours, light and dark, at 1x).
 QtObject {
+    /// The app's theme setting, as Main.qml sets it on the window's Theme:
+    /// a test run's --theme=<mode> (`forced`), else Settings > Appearance's
+    /// ("system", "light", "dark", "classic" or "highContrast"). A call
+    /// window's own theme leaves them empty. (Declared here, not on Main's
+    /// instance, so a typed read, `root.th.mode`, finds them; TASK-0666.)
+    property string forced: ""
+    property string mode: ""
     /// Dark theme on: chosen in Settings > Appearance, or the system's.
     property bool dark: false
     /// Teams' Classic theme: Light with its purple title bar (measured).
@@ -41,8 +51,9 @@ QtObject {
     /// contrast (the #1AEBFF hover and selection, a white primary button),
     /// else its usual colour.
     /// `fills` is the Rectangle (or a list of them) that may be under it;
-    /// a hidden one doesn't count.
-    function onFill(fills, normal) {
+    /// a hidden one doesn't count. (Typed, as hc is, so the views' compiled
+    /// bindings call it directly: TASK-0782's creation bench.)
+    function onFill(fills: var, normal: color): color {
         if (!highContrast) return normal
         const list = Array.isArray(fills) ? fills : [fills]
         for (let i = 0; i < list.length; i++) {
@@ -87,7 +98,7 @@ QtObject {
         const c = f.shades
         return { "#FFDD57": c[3], "#F7AB40": c[4], "#D48300": c[1], "#C77B00": c[1], "#BA7300": c[2] }
     }
-    function hc(normal, hcValue) { return highContrast ? hcValue : normal }
+    function hc(normal: color, hcValue: color): color { return highContrast ? hcValue : normal }
     readonly property color titleBar: classic ? "#444791" : chrome
     readonly property color titleIcon: classic ? "#FFFFFF" : icon
     readonly property color titleIconDisabled: classic ? "#BDBDBD" : disabled
@@ -195,6 +206,22 @@ QtObject {
     /// "Nov 20, 8:23 PM - 9:02 PM" (the end's date left out on the same
     /// day), <DateRange>, <DateTime>, <Date>; the year only when not this
     /// year's.
+    /// Activity's items from the chat backend (`cb`: its activityJson and
+    /// teamsJson, read here so a binding follows both), a private
+    /// channel's team filled in from your teams: its thread doesn't name
+    /// it, and Teams shows "Team > Channel".
+    function activityItems(cb) {
+        var json = cb ? cb.activityJson : "", teamsJson = cb ? cb.teamsJson : ""
+        var items = json ? JSON.parse(json) : []
+        var lacking = function (i) { return !!i.channel && !i.context && !!i.thread_id }
+        if (!items.some(lacking)) return items
+        var teams = teamsJson ? JSON.parse(teamsJson) : []
+        return items.map(function (i) {
+            if (!lacking(i)) return i
+            var t = teams.find(function (t) { return (t.channels || []).some(function (c) { return c.id === i.thread_id }) })
+            return t ? Object.assign({}, i, { context: t.name }) : i
+        })
+    }
     function activityPlace(s) {
         s = String(s || "")
         if (!/<Dat(.+?)>(.+?)<[/]Dat\1>/.test(s)) return s
@@ -294,6 +321,10 @@ QtObject {
     readonly property color brand: pick("#5B5FC7", "#7F85F5", "#1AEBFF")          // BrandForeground1 / indicators
     readonly property color brandFill: pick("#5B5FC7", "#4F52B2", "#FFFFFF")      // BrandBackground (buttons)
     readonly property color brandHover: pick("#4F52B2", "#5B5FC7", "#1AEBFF")
+    /// A primary button held down: BrandBackgroundPressed, measured in Teams
+    /// web on 2026-12-13 (Post in channel; the profile card's Check your own
+    /// settings): the same in light and dark.
+    readonly property color brandPressed: pick("#383966", "#383966", "#1AEBFF")
     readonly property color brandTint: pick("#E8EBFA", "#2B2B40", "#000000")      // your bubbles
     /// A checked switch, checkbox or radio (brand; High contrast's #1AEBFF).
     readonly property color checkedFill: highContrast ? hcHighlight : brandFill
@@ -330,6 +361,16 @@ QtObject {
     readonly property color input: pick("#FFFFFF", "#292929", "#000000")          // compose box
     readonly property color selected: pick("#FFFFFF", "#242424", "#1AEBFF")       // the open row in a pane
     readonly property color rowHover: pick("#EBEBEB", "#2E2E2E", "#1AEBFF")
+    /// Teams' tree row fills (fui-TreeItemLayout, the chat list's rows):
+    /// hover and pressed lighten the pane in Light (white at 0.7 and 0.5:
+    /// #FCFCFC and #FAFAFA on #F5F5F5; 26334, testpc2 2026-12-12). In Dark
+    /// they are #232323 and #202020 on the #1A1A1A pane, as Teams 26304 (the
+    /// reference build since Teams rolled 26334 back) shows them on screen
+    /// (2026-12-15). High contrast fills them in Highlight. The open row is
+    /// `selected`.
+    readonly property color listRowHover: pick("#B3FFFFFF", "#232323", hcHighlight)
+    readonly property color listRowPressed: pick("#80FFFFFF", "#202020", hcHighlight)
+    function listRowFill(isSelected, hovered, pressed) { return isSelected ? selected : pressed ? listRowPressed : hovered ? listRowHover : "transparent" }
     // Teams' New meeting controls (measured on winpc in light, dark and
     // High contrast, 2026-11-16): a hovered bar button or More grid item,
     // the other half of a hovered split button, and Leave's two halves.
@@ -382,6 +423,11 @@ QtObject {
     readonly property color icon: pick("#424242", "#D6D6D6", "#FFFFFF")
     // High contrast: a white badge with black text (Teams, measured).
     readonly property color badge: highContrast ? "#FFFFFF" : "#C4314B"
+    // The app bar's count badges (Teams 26304's fui-CounterBadge on Chat,
+    // rgb(218,59,1), measured on winpc 2026-12-17; Fluent's
+    // colorPaletteDarkOrangeBackground3, the same in its light and dark
+    // themes). The chat list's own counts and unread dots are brand.
+    readonly property color railBadge: highContrast ? "#FFFFFF" : "#DA3B01"
     readonly property color danger: pick("#C4314B", "#E37D80", "#FFFFFF")
     readonly property color redForeground1: pick("#BC2F32", "#E37D80", "#FFFFFF")  // colorPaletteRedForeground1 (failed sends)
     readonly property color redForeground3: pick("#D13438", "#E37D80", "#FFFFFF")  // colorPaletteRedForeground3 (required marks)
@@ -432,9 +478,11 @@ QtObject {
     readonly property color leaveHover: highContrast ? hcHighlight : "#B12C44"
 
     // Teams' font is Segoe UI. OST can't ship it (it comes with Windows), so
-    // it ships Microsoft's open Selawik, made to match it, and uses Segoe UI
-    // itself when the machine has it installed.
-    readonly property string font: Qt.fontFamilies().indexOf("Segoe UI") >= 0 ? "Segoe UI" : "Selawik"
+    // it ships OST Sans, Microsoft's open Selawik (made to match it) renamed
+    // and with its Semibold's widths brought to Segoe UI's (TASK-0727,
+    // desktop/assets/fonts/FONTLOG.txt), and uses Segoe UI itself when the
+    // machine has it installed.
+    readonly property string font: Qt.fontFamilies().indexOf("Segoe UI") >= 0 ? "Segoe UI" : "OST Sans"
     // Teams' code font (code blocks, inline code).
     readonly property string mono: "Cascadia Mono"
     readonly property int base: 14

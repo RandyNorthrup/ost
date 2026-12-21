@@ -1,3 +1,7 @@
+pragma ComponentBehavior: Bound
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls
 
@@ -13,6 +17,11 @@ import QtQuick.Controls
 // your first name, at most 200 characters (trimmed), saved trimmed.
 Popup {
     id: root
+    // (No meeting's people: a greeting; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
@@ -29,7 +38,7 @@ Popup {
     width: boxWidth + 2 * boxX; height: 264.67
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
     property string initial: ""
     signal saved(string text)
@@ -42,20 +51,20 @@ Popup {
         verticalAlignment: Text.AlignVCenter
         textFormat: Text.PlainText
         text: root.title
-        font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
+        color: root.th.text
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
     Rectangle {
         id: box
         x: root.boxX; y: root.boxY; width: root.boxWidth; height: root.boxHeight; radius: 4
-        color: theme.surface
-        border.color: theme.stroke; border.width: 0.67
+        color: root.th.surface
+        border.color: root.th.stroke; border.width: 0.67
         Rectangle {
             anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
             width: parent.width - 2; height: area.activeFocus ? 2 : 0.67
-            color: area.activeFocus ? theme.brand : theme.textSecondary
+            color: area.activeFocus ? root.th.brand : root.th.textSecondary
         }
         Flickable {
             id: flick
@@ -66,7 +75,7 @@ Popup {
                 id: area
                 width: flick.width
                 wrapMode: TextEdit.Wrap
-                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                 selectByMouse: true
                 onCursorRectangleChanged: {
                     if (cursorRectangle.y < flick.contentY) flick.contentY = cursorRectangle.y
@@ -81,7 +90,7 @@ Popup {
                     wrapMode: Text.Wrap
                     textFormat: Text.PlainText
                     text: root.placeholder
-                    font: area.font; color: theme.textSecondary
+                    font: area.font; color: root.th.textSecondary
                 }
             }
         }
@@ -91,16 +100,16 @@ Popup {
         x: box.x; y: box.y + box.height + 4; width: box.width
         textFormat: Text.PlainText
         text: root.lengthError
-        font.family: theme.font; font.pixelSize: 12; color: theme.danger
+        font.family: root.th.font; font.pixelSize: 12; color: root.th.danger
     }
     Row {
         x: root.width - root.pad - width; y: root.height - root.pad - 31.33; spacing: 8
         Rectangle {
             id: hcFill1
             width: 96; height: 31.33; radius: 4
-            color: cancelHover.hovered ? theme.menuHover : theme.surface
-            border.color: theme.stroke; border.width: 0.67
-            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.text) }
+            color: cancelHover.hovered ? root.th.menuHover : root.th.surface
+            border.color: root.th.stroke; border.width: 0.67
+            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill1, root.th.text) }
             HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.close() }
             Accessible.role: Accessible.Button
@@ -109,8 +118,8 @@ Popup {
         Rectangle {
             id: hcFill2
             width: 96; height: 31.33; radius: 4
-            color: !root.ready ? theme.pick("#F0F0F0", "#141414", "#000000") : saveHover.hovered ? theme.brandHover : theme.brandFill
-            Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, root.ready ? "#FFFFFF" : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
+            color: !root.ready ? root.th.pick("#F0F0F0", "#141414", "#000000") : saveHover.hovered ? root.th.brandHover : root.th.brandFill
+            Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.ready ? "#FFFFFF" : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
             HoverHandler { id: saveHover; cursorShape: root.ready ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { onTapped: if (root.ready) { root.close(); root.saved(root.maxLength > 0 ? area.text.trim() : area.text) } }
             Accessible.role: Accessible.Button

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The calendar's requests against the local test server
 //! ([`crate::test_support::MockServer`]): what Graph, Teams' middle tier,
 //! the chat service and Outlook on the web are sent, and how their answers
@@ -931,6 +934,47 @@ async fn events_by_ical_uid_and_their_bodies() {
 }
 
 #[tokio::test]
+async fn an_invitations_page_names_its_teams_meetings_organizer() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let organizer = "01c4860d-5776-4b16-8736-6a739fcc8b34";
+    let props = json!({"cid": "19:meeting_x@thread.v2", "uid": null, "private": true}).to_string();
+    let event = |is_organizer: bool| {
+        json!({"id": "EV1", "body": {"content": ""}, "isOrganizer": is_organizer,
+               "organizer": {"emailAddress": {"name": "OST Test 3", "address": "ost-test3@x.test"}},
+               "singleValueExtendedProperties": [{"id": "p", "value": props}]})
+    };
+    server.json("GET", &format!("{GRAPH}/me/events/EV1?"), 200, event(false));
+    server.json(
+        "GET",
+        &format!("{GRAPH}/users/ost-test3%40x.test"),
+        200,
+        json!({"id": organizer, "displayName": "OST Test 3", "mail": "ost-test3@x.test"}),
+    );
+    let d = event_detail(&client, "", "EV1").await.unwrap();
+    let r = one(&server, "GET", &format!("{GRAPH}/me/events/EV1?"));
+    assert!(r.query("$select").unwrap().contains("isOrganizer"));
+    let u = one(&server, "GET", &format!("{GRAPH}/users/"));
+    assert_eq!(u.query("$select").as_deref(), Some("id,displayName,mail"));
+    assert_eq!(d["teams_organizer"]["mri"], format!("8:orgid:{organizer}"));
+    assert_eq!(d["teams_organizer"]["name"], "OST Test 3");
+    assert_eq!(d["teams_organizer"]["address"], "ost-test3@x.test");
+    assert_eq!(d["teams_thread"], "19:meeting_x@thread.v2");
+
+    // Your own meeting: no lookup (the page has you).
+    server.json("GET", &format!("{GRAPH}/me/events/EV1?"), 200, event(true));
+    let d = event_detail(&client, "", "EV1").await.unwrap();
+    assert_eq!(d["teams_organizer"], Value::Null);
+    assert_eq!(server.requests_to(&format!("{GRAPH}/users/")).len(), 1);
+
+    // An organizer Graph can't name (another tenant's): none.
+    server.json("GET", &format!("{GRAPH}/me/events/EV1?"), 200, event(false));
+    server.json("GET", &format!("{GRAPH}/users/"), 404, json!({}));
+    let d = event_detail(&client, "", "EV1").await.unwrap();
+    assert_eq!(d["teams_organizer"], Value::Null);
+}
+
+#[tokio::test]
 async fn an_events_page_reads_its_series_and_channel_organizer() {
     let server = MockServer::start();
     let client = server.sign_in();
@@ -980,6 +1024,7 @@ async fn an_events_page_reads_its_series_and_channel_organizer() {
     assert_eq!(d["teams_organizer"]["address"], "olive@x.test");
     assert_eq!(d["teams_organizer"]["mri"], format!("8:orgid:{organizer}"));
     assert_eq!(d["conference_id"], "998877");
+    assert_eq!(d["teams_thread"], "19:chan@thread.tacv2");
     assert_eq!(d["reminder"], -1);
     assert_eq!(d["response_requested"], false);
     assert_eq!(d["hide_attendees"], true);
@@ -1153,6 +1198,156 @@ async fn a_personal_accounts_answer_goes_to_its_middle_tier() {
         err.to_string()
             .contains("(403 Forbidden): ErrorAccountSuspend"),
         "{err}"
+    );
+}
+
+#[tokio::test]
+async fn with_the_browser_sign_in_answers_go_to_teams_calendar_service_first() {
+    let server = MockServer::start();
+    let client = web(&server);
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/mailboxSettings/timeZone"),
+        200,
+        json!({"value": "Pacific Standard Time"}),
+    );
+    server.json(
+        "POST",
+        &format!("{OWA}RespondToCalendarEvent"),
+        200,
+        owa_ok(),
+    );
+    server.on("PUT", &format!("{MT}/v2.0/me/calendars/events/"), |_| {
+        Reply::status(204)
+    });
+    let ev = RsvpTarget {
+        id: "AAkA-b_c".into(),
+        ical_uid: "040000008200E00074C5B7101A82E008".into(),
+        event_type: "singleInstance".into(),
+        start_utc: "2026-12-01T18:00:00Z".into(),
+    };
+    // Teams' calendar service answers: Outlook isn't asked.
+    respond(&client, &ev, "Accept", true, " ok ").await.unwrap();
+    let r = one(&server, "PUT", &format!("{MT}/v2.0/me/calendars/events/"));
+    assert_eq!(
+        r.path(),
+        "/api/mt/amer/v2.0/me/calendars/events/040000008200E00074C5B7101A82E008/respond"
+    );
+    assert_eq!(
+        r.json(),
+        json!({"responseType": "Accept", "sendResponse": true, "comment": "ok", "attendance": "None"})
+    );
+    assert!(
+        server
+            .requests_to(&format!("{OWA}RespondToCalendarEvent"))
+            .is_empty()
+    );
+
+    // The service refusing it: Outlook answers instead.
+    server.on("PUT", &format!("{MT}/v2.0/me/calendars/events/"), |_| {
+        Reply::status(500)
+    });
+    respond(&client, &ev, "Follow", false, "").await.unwrap();
+    let b = owa_json(&one(
+        &server,
+        "POST",
+        &format!("{OWA}RespondToCalendarEvent"),
+    ));
+    assert_eq!(b["Body"]["EventId"]["Id"], "AAkA/b+c");
+    assert_eq!(b["Body"]["Response"], "Tentative");
+    assert_eq!(b["Body"]["Attendance"], 3);
+    assert_eq!(
+        server
+            .requests_to(&format!("{MT}/v2.0/me/calendars/events/"))
+            .last()
+            .unwrap()
+            .json()["attendance"],
+        "Follow"
+    );
+}
+
+#[tokio::test]
+async fn an_answer_the_service_may_have_taken_isnt_sent_again_through_outlook() {
+    let server = MockServer::start();
+    let client = web(&server);
+    server.json(
+        "POST",
+        &format!("{OWA}RespondToCalendarEvent"),
+        200,
+        owa_ok(),
+    );
+    // The request reaches the service and the connection drops before its
+    // answer (a timeout or a lost connection, as OST sees it).
+    server.on("PUT", &format!("{MT}/v2.0/me/calendars/events/"), |_| {
+        Reply::hang_up()
+    });
+    let ev = RsvpTarget {
+        id: "AAkA-b_c".into(),
+        ical_uid: "040000008200E00074C5B7101A82E008".into(),
+        event_type: "singleInstance".into(),
+        start_utc: "2026-12-01T18:00:00Z".into(),
+    };
+    // The event has this answer, given just now: done, and Outlook isn't
+    // asked.
+    let now = crate::clock::format(jiff::Timestamp::now(), "%Y-%m-%dT%H:%M:%SZ");
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/events/"),
+        200,
+        json!({"responseStatus": {"response": "accepted", "time": now}}),
+    );
+    respond(&client, &ev, "Accept", true, "").await.unwrap();
+    let g = one(&server, "GET", &format!("{GRAPH}/me/events/"));
+    assert_eq!(g.path(), "/v1.0/me/events/AAkA-b_c");
+    assert_eq!(g.query("$select").as_deref(), Some("responseStatus"));
+    // The same answer from before (an accepted invitation answered again
+    // with a note): it doesn't say this one went; the error stands.
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/events/"),
+        200,
+        json!({"responseStatus": {"response": "accepted", "time": "2026-12-01T17:00:00Z"}}),
+    );
+    let err = respond(&client, &ev, "Accept", true, "see you")
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("may not have been sent"),
+        "{err:#}"
+    );
+    // It hasn't: the error stands, and Outlook still isn't asked (a second
+    // answer would mail the organizer twice).
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/events/"),
+        200,
+        json!({"responseStatus": {"response": "notResponded"}}),
+    );
+    let err = respond(&client, &ev, "Decline", true, "")
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("may not have been sent"),
+        "{err:#}"
+    );
+    // Follow can't be told from a tentative answer there: the error, no
+    // reading.
+    let reads = server.requests_to(&format!("{GRAPH}/me/events/")).len();
+    assert!(respond(&client, &ev, "Follow", true, "").await.is_err());
+    assert_eq!(
+        server.requests_to(&format!("{GRAPH}/me/events/")).len(),
+        reads
+    );
+    assert_eq!(
+        server
+            .requests_to(&format!("{MT}/v2.0/me/calendars/events/"))
+            .len(),
+        4
+    );
+    assert!(
+        server
+            .requests_to(&format!("{OWA}RespondToCalendarEvent"))
+            .is_empty()
     );
 }
 
@@ -1989,6 +2184,48 @@ async fn a_meet_nows_chat_is_updated_as_teams_does() {
 }
 
 #[tokio::test]
+async fn a_new_work_events_id_is_translated_to_its_immutable_id() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    server.json(
+        "POST",
+        &format!("{GRAPH}/me/translateExchangeIds"),
+        200,
+        json!({"value": [{"targetId": "AAkA/imm+id="}]}),
+    );
+    let mut answer = json!({"objectId": "AAMk-rest_id=", "subject": "New"});
+    with_immutable_id(&client, &mut answer).await;
+    assert_eq!(answer["immutableId"], "AAkA-imm_id=");
+    let t = one(&server, "POST", &format!("{GRAPH}/me/translateExchangeIds")).json();
+    assert_eq!(
+        t,
+        json!({"inputIds": ["AAMk-rest_id="], "sourceIdType": "restId", "targetIdType": "restImmutableEntryId"})
+    );
+}
+
+#[tokio::test]
+async fn a_new_event_keeps_its_answer_when_its_id_cant_be_translated() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    server.json(
+        "POST",
+        &format!("{GRAPH}/me/translateExchangeIds"),
+        400,
+        json!({"error": {"code": "ErrorInvalidIdMalformed"}}),
+    );
+    let mut answer = json!({"objectId": "AAMk-rest_id="});
+    with_immutable_id(&client, &mut answer).await;
+    assert_eq!(answer, json!({"objectId": "AAMk-rest_id="}));
+    // An answer without an objectId asks nothing.
+    let mut graph = json!({"id": "g1"});
+    with_immutable_id(&client, &mut graph).await;
+    assert_eq!(graph, json!({"id": "g1"}));
+    one(&server, "POST", &format!("{GRAPH}/me/translateExchangeIds"));
+}
+
+#[tokio::test]
 async fn a_meetings_update_goes_to_its_rest_id() {
     let server = MockServer::start();
     server.mint_tokens();
@@ -2259,7 +2496,13 @@ async fn a_channel_meeting_is_cancelled_in_its_teams_calendar() {
         format!("{err:#}").contains("Cancel the channel meeting"),
         "{err:#}"
     );
-    // Any other event of yours goes to Outlook (here: no browser sign-in).
+    // Any other event of yours goes to Outlook, which needs a work
+    // account's sign-in that can broker Outlook's token (the browser sign-in
+    // or, issue #402, a work device-code one): a personal device-code
+    // sign-in has none, and Outlook isn't asked.
+    let mut personal = ts::signed_in_config();
+    personal.auth_flow = Some(crate::auth::TEAMS_LIVE_DEVICE_FLOW.into());
+    let client = server.sign_in_with(personal);
     assert!(
         cancel_meeting(&client, &json!({"id": "E1"}), "", "", "")
             .await
@@ -2496,4 +2739,407 @@ async fn a_channel_meetings_update_carries_the_loaded_meeting() {
         .await
         .unwrap_err();
     assert!(err.to_string().contains("Offline to Online"), "{err}");
+}
+
+/// A mailbox never opened in Outlook on the web (OST Test 4 and 6,
+/// TASK-0809): every action answered an empty 204 until Outlook's start-up
+/// saved its language and time zone. The first Outlook request now waits
+/// for the start-up, as Teams' hosted calendar boots: StartupData, its
+/// language/time-zone error, `lang.owa`, StartupData again (`bO=1`), then
+/// the action; once a run.
+#[tokio::test]
+async fn outlooks_start_up_saves_a_new_mailboxs_language_and_time_zone_before_its_first_action() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    const LANG: &str = "https://outlook.office.com/owa/lang.owa";
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.sequence(
+        "POST",
+        STARTUP,
+        vec![
+            Reply::status(500).header(
+                "x-owa-error",
+                "Microsoft.Exchange.Clients.Owa2.Server.Core.OwaInvalidTimezoneException",
+            ),
+            Reply::json(200, json!({"owaUserConfig": {}})),
+        ],
+    );
+    server.on("POST", LANG, |_| Reply::status(204));
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    cancel_event(&json!({"id": "EV_1"}), "", "").await.unwrap();
+
+    let outlook: Vec<String> = server
+        .requests()
+        .into_iter()
+        .map(|r| r.url)
+        .filter(|u| u.starts_with("https://outlook.office.com/"))
+        .collect();
+    assert_eq!(outlook.len(), 4, "{outlook:?}");
+    assert_eq!(outlook[0], format!("{STARTUP}?app=Calendar&n=0"));
+    assert_eq!(outlook[1], format!("{LANG}?app=Calendar"));
+    assert_eq!(outlook[2], format!("{STARTUP}?bO=1&app=Calendar&n=0"));
+    assert!(
+        outlook[3].starts_with(&format!("{OWA}CancelCalendarEvent")),
+        "{outlook:?}"
+    );
+
+    let startup = server.requests_to(STARTUP);
+    let r = &startup[0];
+    assert!(r.header("authorization").unwrap().starts_with("Bearer "));
+    assert_eq!(r.header("action"), Some("StartupData"));
+    assert_eq!(r.header("x-owa-actionsource"), Some("StartupData"));
+    assert_eq!(r.header("x-req-source"), Some("Calendar"));
+    assert_eq!(r.header("x-owa-hosted-ux"), Some("true"));
+    assert_eq!(r.header("x-owa-host-app"), Some("teams_desktop"));
+    assert!(r.header("x-anchormailbox").unwrap().starts_with("OID:"));
+    let lang = &server.requests_to(LANG)[0];
+    assert!(lang.header("authorization").unwrap().starts_with("Bearer "));
+    assert_eq!(
+        lang.header("content-type"),
+        Some("application/x-www-form-urlencoded")
+    );
+    assert_eq!(
+        lang.header("x-owa-canary"),
+        Some("X-OWA-CANARY_cookie_is_null_or_empty")
+    );
+    let body = lang.text();
+    assert!(body.starts_with("localeName=en-US&tzid="), "{body}");
+    assert!(body.ends_with("&saveLanguageAndTimezone=1"), "{body}");
+
+    // Once a run: the next action goes straight to Outlook.
+    cancel_event(&json!({"id": "EV_2"}), "", "").await.unwrap();
+    assert_eq!(server.requests_to(STARTUP).len(), 2);
+    assert_eq!(server.requests_to(LANG).len(), 1);
+}
+
+/// A mailbox Outlook on the web already knows: one StartupData, no
+/// language post; a start-up that keeps failing is logged and the action
+/// still goes (it then fails as Outlook answers it: an empty 204 is no
+/// answer, not a success).
+#[tokio::test]
+async fn outlooks_start_up_is_one_request_for_a_known_mailbox_and_never_blocks_the_action() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.json("POST", STARTUP, 200, json!({"owaUserConfig": {}}));
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    cancel_event(&json!({"id": "EV_1"}), "", "").await.unwrap();
+    assert_eq!(server.requests_to(STARTUP).len(), 1);
+    assert!(
+        server
+            .requests_to("https://outlook.office.com/owa/lang.owa")
+            .is_empty()
+    );
+
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.on("POST", STARTUP, |_| Reply::status(403));
+    server.on("POST", &format!("{OWA}GetCalendarEvent"), |_| {
+        Reply::status(204)
+    });
+    let err = crate::api::event_form::outlook_event("EV_1")
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("no answer (204)"), "{err}");
+    // (A 403 isn't asked again.)
+    assert_eq!(server.requests_to(STARTUP).len(), 1);
+}
+
+/// A start-up that keeps failing: four tries (asked again on its retry
+/// answers, a moment more each time), then the action goes without it;
+/// the next request doesn't try it again so soon (never in a loop).
+#[tokio::test]
+async fn a_start_up_that_keeps_failing_gives_up_after_four_tries_and_is_not_retried_at_once() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.on("POST", STARTUP, |_| Reply::status(503));
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    cancel_event(&json!({"id": "EV_1"}), "", "").await.unwrap();
+    assert_eq!(server.requests_to(STARTUP).len(), 4);
+    assert!(
+        server
+            .requests_to("https://outlook.office.com/owa/lang.owa")
+            .is_empty()
+    );
+    cancel_event(&json!({"id": "EV_2"}), "", "").await.unwrap();
+    assert_eq!(server.requests_to(STARTUP).len(), 4);
+    assert_eq!(
+        server
+            .requests_to(&format!("{OWA}CancelCalendarEvent"))
+            .len(),
+        2
+    );
+}
+
+/// OST Test 5's first run (2026-12-14): StartupData answered 204 with
+/// OwaInvalidUserLanguageException, the language post answered 417, and
+/// the mailbox worked all the same. As the page, the start-up is asked
+/// again after the post however it went.
+#[tokio::test]
+async fn the_start_up_is_asked_again_after_a_language_post_outlook_refuses() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    const LANG: &str = "https://outlook.office.com/owa/lang.owa";
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.sequence(
+        "POST",
+        STARTUP,
+        vec![
+            Reply::status(204).header("x-owa-error", "OwaInvalidUserLanguageException"),
+            Reply::json(200, json!({"owaUserConfig": {}})),
+        ],
+    );
+    server.on("POST", LANG, |_| Reply::status(417));
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    cancel_event(&json!({"id": "EV_1"}), "", "").await.unwrap();
+    let startup = server.requests_to(STARTUP);
+    assert_eq!(startup.len(), 2);
+    assert_eq!(startup[1].url, format!("{STARTUP}?bO=1&app=Calendar&n=0"));
+    assert_eq!(server.requests_to(LANG).len(), 1);
+    // Made: the next request doesn't start Outlook up again.
+    cancel_event(&json!({"id": "EV_2"}), "", "").await.unwrap();
+    assert_eq!(server.requests_to(STARTUP).len(), 2);
+}
+
+/// The language post goes as the page's fetch: with the cookies the
+/// start-up's answers set (its credentials) and the canary from them, the
+/// zone as written (its slash), a browser's Accept and Accept-Language.
+#[tokio::test]
+async fn the_language_post_carries_the_start_ups_cookies_and_canary_as_the_page() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    const LANG: &str = "https://outlook.office.com/owa/lang.owa";
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.sequence(
+        "POST",
+        STARTUP,
+        vec![
+            Reply::status(500)
+                .header("x-owa-error", "OwaInvalidUserLanguageException")
+                .header("set-cookie", "X-OWA-CANARY=canary-1; path=/; secure")
+                .header("set-cookie", "UC=uc-1; path=/; secure; HttpOnly"),
+            Reply::json(200, json!({"owaUserConfig": {}})),
+        ],
+    );
+    server.on("POST", LANG, |_| Reply::status(204));
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    cancel_event(&json!({"id": "EV_1"}), "", "").await.unwrap();
+    let lang = &server.requests_to(LANG)[0];
+    assert_eq!(lang.header("x-owa-canary"), Some("canary-1"));
+    assert_eq!(
+        lang.header("cookie"),
+        Some("X-OWA-CANARY=canary-1; UC=uc-1")
+    );
+    assert_eq!(lang.header("accept"), Some("*/*"));
+    assert_eq!(lang.header("accept-language"), Some("en-US,en;q=0.9"));
+    assert!(lang.header("expect").is_none());
+    let body = lang.text();
+    assert!(body.starts_with("localeName=en-US&tzid="), "{body}");
+    assert!(!body.contains("%2F"), "{body}");
+    // The start-up asked again carries them too.
+    let again = &server.requests_to(STARTUP)[1];
+    assert_eq!(
+        again.header("cookie"),
+        Some("X-OWA-CANARY=canary-1; UC=uc-1")
+    );
+}
+
+/// The language and time zone post on its own (a mailbox Outlook starts up
+/// for but whose language was never saved): one StartupData for its
+/// cookies, then the post with them; a refusal is an error naming it.
+#[tokio::test]
+async fn the_start_ups_language_post_on_its_own_uses_its_cookies_and_names_a_refusal() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    const LANG: &str = "https://outlook.office.com/owa/lang.owa";
+    let server = MockServer::start();
+    let _client = web(&server);
+    server.on("POST", STARTUP, |_| {
+        Reply::json(200, json!({"owaUserConfig": {}})).header("set-cookie", "UC=uc-9; path=/")
+    });
+    server.on("POST", LANG, |_| Reply::status(204));
+    let got = save_outlook_language_and_time_zone().await.unwrap();
+    assert_eq!(got["status"], 204);
+    assert_eq!(got["locale"], "en-US");
+    let lang = &server.requests_to(LANG)[0];
+    assert_eq!(lang.header("cookie"), Some("UC=uc-9"));
+    assert!(lang.text().ends_with("&saveLanguageAndTimezone=1"));
+
+    server.on("POST", LANG, |_| {
+        Reply::text(417, "nope").header("x-owa-error", "SomeOwaException")
+    });
+    let err = save_outlook_language_and_time_zone().await.unwrap_err();
+    let msg = err.to_string();
+    assert!(
+        msg.contains("417") && msg.contains("SomeOwaException"),
+        "{msg}"
+    );
+}
+
+#[tokio::test]
+async fn an_events_people_are_read_for_the_harness_check() {
+    // (TASK-0841: a harness run acts on test accounts' events only.)
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let organizer = json!({ "emailAddress": { "address": "ost-test6@scnetsolutions.com", "name": "OST Test 6" } });
+    let attendees = json!([{ "emailAddress": { "address": "ost-test5@scnetsolutions.com" }, "type": "required" }]);
+    let (o, a) = (organizer.clone(), attendees.clone());
+    server.on("GET", &format!("{GRAPH}/me/events/AAMkOrg"), move |_| {
+        Reply::json(
+            200,
+            json!({ "organizer": o.clone(), "attendees": a.clone() }),
+        )
+    });
+    assert_eq!(
+        event_people(&client, "AAMkOrg").await.unwrap(),
+        json!({ "organizer": organizer, "attendees": attendees })
+    );
+    let r = one(&server, "GET", &format!("{GRAPH}/me/events/AAMkOrg"));
+    assert!(r.url.contains("$select=organizer,attendees"), "{}", r.url);
+    assert_eq!(r.header("prefer"), Some("IdType=\"ImmutableId\""));
+}
+
+#[tokio::test]
+async fn an_event_named_by_its_schedule_results_rest_id_is_read_under_its_immutable_id() {
+    // (TASK-0869: the middle tier's create answers with the event's REST id,
+    // 152 characters with its padding, which Graph won't read under
+    // IdType="ImmutableId": 400 ErrorInvalidIdMalformed. The harness check
+    // read the people of a meeting OST had just made from that id, failed,
+    // and refused the cancel. Now it translates the id and reads again.)
+    let rest = format!("AAMkAGI2NGVh{}AAA=", "Q".repeat(136));
+    assert_eq!(rest.len(), 152);
+    let immutable = "AAkALgAAAAAAHYQDEapmEc2byACqAC-EWg0AOdy1kHPzrkmQ8-8_8yvJmwAAAA";
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let attendees = json!([{ "emailAddress": { "address": "ost-test5@scnetsolutions.com" } }]);
+    let a = attendees.clone();
+    server.on("GET", &format!("{GRAPH}/me/events/{rest}"), |_| {
+        Reply::json(
+            400,
+            json!({ "error": { "code": "ErrorInvalidIdMalformed", "message": "Id is malformed." } }),
+        )
+    });
+    let (r2, i2) = (rest.clone(), immutable.to_string());
+    server.on(
+        "POST",
+        &format!("{GRAPH}/me/translateExchangeIds"),
+        move |_| {
+            Reply::json(
+                200,
+                json!({ "value": [{ "sourceId": r2.clone(), "targetId": i2.clone() }] }),
+            )
+        },
+    );
+    server.on("GET", &format!("{GRAPH}/me/events/{immutable}"), move |_| {
+        Reply::json(200, json!({ "organizer": { "emailAddress": { "address": "ost-test3@scnetsolutions.com" } }, "attendees": a.clone() }))
+    });
+    let people = event_people(&client, &rest).await.unwrap();
+    assert_eq!(people["attendees"], attendees);
+    let t = one(&server, "POST", &format!("{GRAPH}/me/translateExchangeIds"));
+    let body: Value = serde_json::from_str(&t.text()).unwrap();
+    assert_eq!(
+        body,
+        json!({ "inputIds": [rest], "sourceIdType": "restId", "targetIdType": "restImmutableEntryId" })
+    );
+    // The people read so are the check's: a test account's meeting goes
+    // ahead; one with someone else on it is still refused.
+    assert!(crate::api::harness_guard::decide("x", &Value::Null, Ok(&people)).is_ok());
+    let real = json!({ "attendees": [{ "emailAddress": { "address": "someone@example.com" } }] });
+    assert!(crate::api::harness_guard::decide("x", &Value::Null, Ok(&real)).is_err());
+}
+
+#[tokio::test]
+async fn an_event_id_that_cant_be_translated_still_refuses() {
+    // (Fail closed: a 400 whose id doesn't translate is an error, which the
+    // harness check turns into a refusal.)
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.on("GET", &format!("{GRAPH}/me/events/AAMkBad"), |_| {
+        Reply::json(
+            400,
+            json!({ "error": { "code": "ErrorInvalidIdMalformed" } }),
+        )
+    });
+    server.on("POST", &format!("{GRAPH}/me/translateExchangeIds"), |_| {
+        Reply::json(200, json!({ "value": [{ "sourceId": "AAMkBad", "errorDetails": { "code": "ErrorInvalidIdMalformed" } }] }))
+    });
+    let e = event_people(&client, "AAMkBad").await.unwrap_err();
+    assert!(format!("{e:#}").contains("No id for the event"), "{e:#}");
+    // Another failure (403) isn't retried under another id.
+    server.on("GET", &format!("{GRAPH}/me/events/AAMkNo"), |_| {
+        Reply::json(403, json!({ "error": { "code": "ErrorAccessDenied" } }))
+    });
+    assert!(event_people(&client, "AAMkNo").await.is_err());
+    assert_eq!(
+        server
+            .requests_to(&format!("{GRAPH}/me/translateExchangeIds"))
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_teams_members_are_read_from_every_page() {
+    // (TASK-0841: a later page may hold the one who isn't a test account.)
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let team = "11111111-2222-3333-4444-555555555555";
+    let next = format!("{GRAPH}/groups/{team}/members?$skiptoken=p2");
+    let first =
+        json!({ "value": [{ "mail": "ost-test2@scnetsolutions.com" }], "@odata.nextLink": next });
+    server.on("GET", &format!("{GRAPH}/groups/{team}/members"), move |r| {
+        if r.url.contains("skiptoken=p2") {
+            Reply::json(200, json!({ "value": [{ "mail": "someone@example.com" }] }))
+        } else {
+            Reply::json(200, first.clone())
+        }
+    });
+    let members = team_member_addresses(&client, team).await.unwrap();
+    assert_eq!(
+        members,
+        json!([{ "address": "ost-test2@scnetsolutions.com" }, { "address": "someone@example.com" }])
+    );
+}
+
+#[tokio::test]
+async fn an_ical_lookup_that_finds_nothing_is_an_error() {
+    // (TASK-0841: "no event" must never read as "no one to check".)
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.on("GET", &format!("{GRAPH}/me/events"), |_| {
+        Reply::json(200, json!({ "value": [] }))
+    });
+    assert!(
+        event_people_by_ical(&client, "040000008200e00074c5b7101a82e00800000000")
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn a_personal_events_people_by_ical_come_from_the_middle_tier() {
+    // (TASK-0841: Teams for personal use names its event page's event by
+    // iCalUId; its Graph token reaches only OneDrive.)
+    let server = MockServer::start();
+    let client = server.sign_in_with(personal_config());
+    let ical = "040000008200e00074c5b7101a82e00800000000";
+    server.json(
+        "GET",
+        &format!("{MT}/v2.0/me/calendars/events/{ical}"),
+        200,
+        json!({ "value": { "organizerAddress": "someone@outlook.test",
+            "attendees": [{ "type": "Required", "name": "Pat", "address": "pat@outlook.test" }] } }),
+    );
+    let people = event_people_by_ical(&client, ical).await.unwrap();
+    assert_eq!(
+        people[0]["organizer"],
+        json!({ "address": "someone@outlook.test" })
+    );
+    assert!(server.requests_to(GRAPH).is_empty());
 }

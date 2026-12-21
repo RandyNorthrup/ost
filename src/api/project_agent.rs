@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Channel Agent (its "project agent", the StatusReportAgent) as
 //! Create team's "Add Channel Agent" adds it (Teams 26304: the checkbox in
 //! 785683, the installer hook 131175, its worker resolvers in the shared
@@ -240,6 +243,7 @@ pub async fn wait_for_welcome(client: &TeamsClient, channel: &str) -> Result<boo
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

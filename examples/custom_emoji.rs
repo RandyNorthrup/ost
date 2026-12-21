@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! List the org's custom emoji, or delete one (debugging aid):
 //! `cargo run --example custom_emoji -- [delete <name;documentId>]`.
 use teams_cli::api::{client::TeamsClient, custom_emoji};

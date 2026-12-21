@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # Maintainer: Randy Northrup <randy.northrup@gmail.com>
 #
 # Kept in https://github.com/RandyNorthrup/ost as
@@ -11,7 +14,7 @@
 
 pkgname=ost-bin
 _name=ost
-pkgver=0.5.0
+pkgver=0.6.0
 pkgrel=1
 pkgdesc='Native Linux desktop client for Microsoft Teams: chat, channels, calls and meetings, calendar and files (unofficial, prebuilt)'
 arch=('x86_64')
@@ -81,6 +84,11 @@ package() {
     mv "$dir"/share/metainfo/*.xml "$pkgdir/usr/share/metainfo/"
   fi
   rm -rf "$dir/share/applications" "$dir/share/icons" "$dir/share/pixmaps" "$dir/share/metainfo"
+  # Headset call buttons: the logged-in user's access to Telephony HID
+  # devices only (udev reloads its rules itself; replug the headset).
+  install -Dm644 "$dir/share/ost/udev/70-ost-hid-telephony.rules" "$pkgdir/usr/lib/udev/rules.d/70-ost-hid-telephony.rules"
+  install -Dm755 "$dir/share/ost/udev/ost-hid-telephony" "$pkgdir/usr/lib/udev/ost-hid-telephony"
+  rm -rf "$dir/share/ost/udev"
   # Commands. The binaries find their libraries, Qt plugins and QML beside
   # their real path (RUNPATH $ORIGIN/../lib and qt.conf).
   install -d "$pkgdir/usr/bin"

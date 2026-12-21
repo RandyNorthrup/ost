@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Meeting rosters: the `conversation/rosterUpdate` callbacks the
 //! conversation service sends while you're in a group call or meeting.
 //! Each update is a delta of participants by MRI; a participant whose
@@ -54,6 +57,15 @@ pub struct Participant {
     /// Their display name override's sequence number, once they renamed
     /// themselves (Teams sends its own back when it renames again).
     pub rename_seq: Option<u64>,
+    /// Their real name when the meeting hides attendee names (Teams'
+    /// `details.nonMaskedDisplayName`, which organizers and presenters
+    /// get): shown as "Attendee (name)" (TASK-0642).
+    pub unmasked_name: Option<String>,
+    /// The service hid their identity (`isIdentityMasked`, on them or
+    /// their details): with the meeting's maskIdentitiesForRole, Teams
+    /// names them "Attendee" whatever their role (170402's
+    /// `dt(mask,…,self&&attendee,callParticipant.isIdentityMasked)`).
+    pub identity_masked: bool,
     /// Still in the meeting.
     pub active: bool,
     /// Waiting in the meeting's lobby: every endpoint is in the lobby
@@ -451,6 +463,13 @@ fn delta_on(json: &str, prefix: &str) -> Option<Vec<Participant>> {
                     rename_seq: p
                         .pointer("/propertyBag/displayNameOverride/sequenceNumber")
                         .and_then(|n| n.as_u64()),
+                    unmasked_name: Some(s("/details/nonMaskedDisplayName"))
+                        .filter(|n| !n.is_empty())
+                        .or_else(|| Some(s("/nonMaskedDisplayName")).filter(|n| !n.is_empty()))
+                        .map(str::to_string),
+                    identity_masked: ["/isIdentityMasked", "/details/isIdentityMasked"]
+                        .iter()
+                        .any(|k| p.pointer(k).and_then(|v| v.as_bool()) == Some(true)),
                     // Someone waiting in the lobby (endpoints only in the
                     // lobby modality) isn't in the meeting yet.
                     active: s("/state") == "active" && !lobby_only(p),
@@ -976,6 +995,39 @@ pub fn restriction_change(
 }
 
 /// Apply a delta to a roster kept in join order.
+/// Whether `role` may see the people a meeting hides (organizer,
+/// co-organizer or presenter).
+pub fn privileged(role: &str) -> bool {
+    matches!(
+        role.to_ascii_lowercase().as_str(),
+        "organizer" | "coorganizer" | "presenter"
+    )
+}
+
+/// `me`'s role in `roster` ("" when not in it).
+pub fn role_of(roster: &[Participant], me: &str) -> String {
+    roster
+        .iter()
+        .find(|p| p.id.eq_ignore_ascii_case(me))
+        .map(|p| p.role.clone())
+        .unwrap_or_default()
+}
+
+/// After a roster update: if `me` was privileged (`before`) and isn't now,
+/// the real names they were given while they were (`unmasked_name`) go
+/// from everyone, so they show only once the service gives them again
+/// (TASK-0642, Codex). True when any went.
+pub fn drop_unmasked_if_demoted(before: &str, roster: &mut [Participant], me: &str) -> bool {
+    if !privileged(before) || privileged(&role_of(roster, me)) {
+        return false;
+    }
+    let mut any = false;
+    for p in roster.iter_mut().filter(|p| !p.id.eq_ignore_ascii_case(me)) {
+        any |= p.unmasked_name.take().is_some();
+    }
+    any
+}
+
 pub fn apply(roster: &mut Vec<Participant>, delta: Vec<Participant>) {
     for mut p in delta {
         match roster.iter_mut().find(|x| x.id == p.id) {
@@ -1006,7 +1058,12 @@ pub fn apply(roster: &mut Vec<Participant>, delta: Vec<Participant>) {
                 if p.role.is_empty() {
                     p.role = std::mem::take(&mut x.role);
                     p.interpreter = x.interpreter;
-                    // (Nor their name for the meeting.)
+                    // (Nor their real name, nor their name for the
+                    // meeting.)
+                    if p.unmasked_name.is_none() {
+                        p.unmasked_name = x.unmasked_name.take();
+                    }
+                    p.identity_masked |= x.identity_masked;
                     if p.rename_seq.is_none() && x.rename_seq.is_some() {
                         p.name = std::mem::take(&mut x.name);
                         p.rename_seq = x.rename_seq;
@@ -1088,7 +1145,9 @@ pub fn prejoin_people(roster: &[Participant], own_endpoint: Option<&str>) -> ser
         "present": here.len(),
         "organizers": here.iter().filter(|p| p.role.eq_ignore_ascii_case("organizer")).count(),
         "lobby": roster.iter().filter(|p| p.in_lobby).count(),
-        "people": here.iter().map(|p| serde_json::json!({ "id": p.id, "name": p.name, "role": p.role })).collect::<Vec<_>>(),
+        // (Whom the service masks, for the masking the pre-join screen
+        // applies before the meeting's own is known: TASK-0642.)
+        "people": here.iter().map(|p| serde_json::json!({ "id": p.id, "name": p.name, "role": p.role, "identity_masked": p.identity_masked, "unmasked_name": p.unmasked_name })).collect::<Vec<_>>(),
     })
 }
 
@@ -1198,6 +1257,7 @@ pub fn phone_roster_name(mri: &str, shown: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     #[test]
     fn a_phone_number_is_named_as_teams_names_it() {
@@ -1254,6 +1314,34 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_demoted_viewer_loses_the_real_names_they_were_given() {
+        let mut roster = Vec::new();
+        apply(
+            &mut roster,
+            roster_delta(&update("8:orgid:me", "Me", "active", "presenter")).unwrap(),
+        );
+        apply(
+            &mut roster,
+            roster_delta(&update("8:orgid:ann", "Attendee", "active", "attendee")).unwrap(),
+        );
+        roster[1].unmasked_name = Some("Ann Lee".into());
+        let before = role_of(&roster, "8:orgid:ME");
+        assert_eq!(before, "presenter");
+        // Still a presenter: kept.
+        assert!(!drop_unmasked_if_demoted(
+            &before,
+            &mut roster,
+            "8:orgid:me"
+        ));
+        assert_eq!(roster[1].unmasked_name.as_deref(), Some("Ann Lee"));
+        // Demoted to attendee: gone.
+        roster[0].role = "attendee".into();
+        assert!(drop_unmasked_if_demoted(&before, &mut roster, "8:orgid:me"));
+        assert_eq!(roster[1].unmasked_name, None);
+        assert!(privileged("Organizer") && privileged("coorganizer") && !privileged("attendee"));
+    }
 
     #[test]
     fn others_network_is_their_published_client_media_state() {
@@ -1878,6 +1966,35 @@ mod tests {
     }
 
     #[test]
+    fn a_masked_attendees_real_name_is_read_and_kept() {
+        // Hidden attendee names: organizers and presenters get the real
+        // name (details.nonMaskedDisplayName); a later name-only update
+        // keeps it (TASK-0642).
+        let json = r#"{"callAgentPath":"conversation/rosterUpdate/","body":{"participants":{
+            "8:orgid:ann":{"state":"active","meetingRole":"attendee","details":{"displayName":"Attendee",
+                "isIdentityMasked":true,"nonMaskedDisplayName":"Ann Lee"}}}}}"#;
+        let mut r = Vec::new();
+        apply(&mut r, roster_delta(json).unwrap());
+        assert_eq!(r[0].unmasked_name.as_deref(), Some("Ann Lee"));
+        assert!(r[0].identity_masked);
+        let later = r#"{"callAgentPath":"conversation/rosterUpdate/","body":{"participants":{
+            "8:orgid:ann":{"state":"active","details":{"displayName":"Attendee"}}}}}"#;
+        apply(&mut r, roster_delta(later).unwrap());
+        assert_eq!(r[0].unmasked_name.as_deref(), Some("Ann Lee"));
+        assert!(r[0].identity_masked);
+        // The flag on the participant itself counts too, whatever the
+        // role; one the service didn't mask isn't.
+        let json = r#"{"callAgentPath":"conversation/rosterUpdate/","body":{"participants":{
+            "8:orgid:bo":{"state":"active","meetingRole":"presenter","isIdentityMasked":true,"details":{"displayName":"Bo"}},
+            "8:orgid:cy":{"state":"active","meetingRole":"attendee","details":{"displayName":"Cy"}}}}}"#;
+        let mut r = Vec::new();
+        apply(&mut r, roster_delta(json).unwrap());
+        let by = |n: &str| r.iter().find(|p| p.name == n).unwrap().identity_masked;
+        assert!(by("Bo"));
+        assert!(!by("Cy"));
+    }
+
+    #[test]
     fn a_name_given_for_the_meeting_is_shown_and_kept() {
         let json = r#"{"callAgentPath":"conversation/rosterUpdate/","body":{"participants":{
             "8:orgid:ann":{"state":"active","meetingRole":"attendee","details":{"displayName":"Ann Lee"},
@@ -2041,3 +2158,7 @@ mod tests {
         assert_eq!(v["people"].as_array().unwrap().len(), 2);
     }
 }
+
+#[cfg(test)]
+#[path = "roster_counts_tests.rs"]
+mod counts_tests;

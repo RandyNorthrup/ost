@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
@@ -16,13 +19,15 @@ import QtQuick.Controls
 // disturb) until then.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
     width: 600; height: 170
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
     property date until: new Date()
     signal saved(date until)
@@ -41,7 +46,7 @@ Popup {
         const out = []
         for (let i = 0; i < 48; i++) {
             const t = new Date(day.getTime()); t.setMinutes(i * 30)
-            out.push({ label: theme.time(t), time: t, disabled: isToday && t.getTime() <= now })
+            out.push({ label: root.th.time(t), time: t, disabled: isToday && t.getTime() <= now })
         }
         return out
     }
@@ -54,18 +59,18 @@ Popup {
             Item {
                 width: root.availableWidth; height: root.availableHeight
                 Component.onCompleted: root.datePickRef = datePick
-                Text { x: 16.67; y: 16.67; height: 31.33; verticalAlignment: Text.AlignVCenter; text: qsTr("Pause notifications until"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
+                Text { x: 16.67; y: 16.67; height: 31.33; verticalAlignment: Text.AlignVCenter; text: qsTr("Pause notifications until"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
                 Rectangle {
                     id: hcFill1
                     x: 551.33; y: 16.67; width: 32; height: 31.33; radius: 4
-                    color: closeHover.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+                    color: closeHover.hovered ? root.th.menuHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
                     HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.close() }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Close")
                 }
-                Text { x: 16.67; y: 56; height: 24; verticalAlignment: Text.AlignVCenter; text: qsTr("Date"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { x: 16.67; y: 56; height: 24; verticalAlignment: Text.AlignVCenter; text: qsTr("Date"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                 DatePickerField {
                     id: datePick
                     x: 16.67; y: 82; width: 277.33
@@ -76,7 +81,7 @@ Popup {
                         root.until = t.getTime() <= Date.now() ? root.nextSlot(new Date()) : t
                     }
                 }
-                Text { x: 306; y: 56; height: 24; verticalAlignment: Text.AlignVCenter; text: qsTr("Time"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { x: 306; y: 56; height: 24; verticalAlignment: Text.AlignVCenter; text: qsTr("Time"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                 OutlineDropdown {
                     x: 306; y: 82.33; width: 277.33; height: 31.67
                     accessibleName: qsTr("Time")
@@ -89,9 +94,9 @@ Popup {
                     Rectangle {
                         id: hcFill2
                         width: 96; height: 31.33; radius: 4
-                        color: cancelHover.hovered ? theme.menuHover : theme.surface
-                        border.color: theme.stroke; border.width: 0.67
-                        Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
+                        color: cancelHover.hovered ? root.th.menuHover : root.th.surface
+                        border.color: root.th.stroke; border.width: 0.67
+                        Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.th.text) }
                         HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.close() }
                         Accessible.role: Accessible.Button
@@ -100,8 +105,8 @@ Popup {
                     Rectangle {
                         id: hcFill3
                         width: 96; height: 31.33; radius: 4
-                        color: root.past ? theme.bgDisabled : saveHover.hovered ? theme.brandHover : theme.brandFill
-                        Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, root.past ? theme.disabled : "white") }
+                        color: root.past ? root.th.bgDisabled : saveHover.hovered ? root.th.brandHover : root.th.brandFill
+                        Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.past ? root.th.disabled : "white") }
                         HoverHandler { id: saveHover; cursorShape: root.past ? Qt.ArrowCursor : Qt.PointingHandCursor }
                         TapHandler { enabled: !root.past; onTapped: { root.close(); root.saved(root.until) } }
                         Accessible.role: Accessible.Button

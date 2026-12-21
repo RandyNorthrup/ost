@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Runs every committed input through its target on stable Rust: the
 //! seed corpus (`fuzz/seeds/<target>/`) and the minimized inputs of fixed
 //! findings (`fuzz/regressions/<target>/`). Inputs of findings not fixed

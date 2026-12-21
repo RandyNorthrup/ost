@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Your voicemails, as Teams 26304's voicemail service reads them for the
 //! Calls history (precompiled-shared-worker module 90316 and its REST
 //! client; TASK-0630): Outlook's REST API on your mailbox
@@ -176,6 +179,7 @@ pub fn attachment_bytes(reply: &Value) -> Result<(Vec<u8>, String)> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;

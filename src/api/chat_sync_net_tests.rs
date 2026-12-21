@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The chat sync against the local test server: the clean sync, the delta
 //! with its token, refusals and their waits, and the communities.
 //!
@@ -191,13 +194,17 @@ async fn a_changed_meeting_roster_makes_a_sync_due() {
     );
     meeting_kinds(&client, std::slice::from_ref(&m)).await;
     // The chat list's roster version is noted, then it moves on.
-    note_meeting_rosters([(m.clone(), "1".to_string())]);
+    note_meeting_rosters("", crate::auth::session(), [(m.clone(), "1".to_string())]);
     // (A chat no sync named is ignored.)
-    note_meeting_rosters([("19:nobody@thread.v2".to_string(), "9".to_string())]);
+    note_meeting_rosters(
+        "",
+        crate::auth::session(),
+        [("19:nobody@thread.v2".to_string(), "9".to_string())],
+    );
     synced_ago(DELTA_EVERY);
     meeting_kinds(&client, std::slice::from_ref(&m)).await;
     assert!(server.requests_to(DELTA).is_empty());
-    note_meeting_rosters([(m.clone(), "2".to_string())]);
+    note_meeting_rosters("", crate::auth::session(), [(m.clone(), "2".to_string())]);
     server.json(
         "GET",
         DELTA,
@@ -348,4 +355,496 @@ async fn communities_come_with_the_sync_and_are_kept_between() {
         .await
         .unwrap_err();
     assert!(e.to_string().contains("HTTP 500"), "{e}");
+}
+
+/// TASK-0707: what the syncs said is kept with the profile, as Teams keeps
+/// it. A new start knows the kept chats without asking and goes on with a
+/// delta from the kept token (the delta is how a chat made while it was
+/// closed reaches it); a token the service refuses makes the next sync a
+/// clean one.
+#[tokio::test]
+async fn a_new_start_goes_on_from_the_kept_token() {
+    let _turn = turn().await;
+    let dir = std::env::temp_dir().join(format!("ost-chat-sync-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    KEPT_DIR.with(|d| *d.borrow_mut() = Some(dir.clone()));
+    let (server, client) = start();
+    let a = "19:meeting_a@thread.v2".to_string();
+    server.json(
+        "GET",
+        CLEAN,
+        200,
+        json!({
+            "chats": [{"id": a, "chatType": "meeting", "meetingChatType": "backroom",
+                       "meetingInformation": {"subject": "Plan"}}],
+            "engageCommunities": [community("19:c1@EngageCommunity", "Club", "2026-11-01T00:00:00Z")],
+            "metadata": {"syncToken": "token-1"}
+        }),
+    );
+    assert_eq!(
+        meeting_kinds(&client, std::slice::from_ref(&a)).await[&a],
+        "meeting"
+    );
+    assert_eq!(server.requests_to(CLEAN).len(), 1);
+
+    // The next start: a delta from the kept token, as Teams' start-up delta
+    // (the listed meeting chats' RSVPs may have changed: Codex on #767); the
+    // chat's kind is the kept one.
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    server.json(
+        "GET",
+        DELTA,
+        200,
+        json!({ "chats": [], "metadata": {"syncToken": "token-2"} }),
+    );
+    assert_eq!(
+        meeting_kinds(&client, std::slice::from_ref(&a)).await[&a],
+        "meeting"
+    );
+    assert_eq!(server.requests_to(CLEAN).len(), 1);
+    let d = server.requests_to(DELTA);
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].header("x-ms-synctoken"), Some("token-1"));
+    // The communities came with it: the kept ones, not asked again.
+    let names: Vec<String> = engage_communities(&client)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|c| c.name)
+        .collect();
+    assert_eq!(names, ["Club"]);
+    assert_eq!(server.requests_to(DELTA).len(), 1);
+    // Within the start, the chat isn't asked about again.
+    meeting_kinds(&client, std::slice::from_ref(&a)).await;
+    assert_eq!(server.requests_to(DELTA).len(), 1);
+
+    // A start whose kept token the service refuses: the sync after it is
+    // clean.
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    server.json("GET", DELTA, 400, json!({}));
+    assert_eq!(
+        engage_communities(&client)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|c| c.name)
+            .collect::<Vec<_>>(),
+        ["Club"]
+    );
+    assert_eq!(with_state(|s| s.token.clone()), None);
+    with_state(|s| s.retry_at = None);
+    engage_communities(&client).await.unwrap();
+    assert_eq!(server.requests_to(CLEAN).len(), 2);
+
+    // Another account's start keeps nothing of this one's.
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    with_state(|s| load_kept(s, "8:orgid:someone-else"));
+    assert!(with_state(|s| s.kinds.is_empty() && s.token.is_none()));
+
+    forget();
+    assert!(!dir.join("chat-sync.json").exists());
+    KEPT_DIR.with(|d| *d.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// TASK-0707 (Codex on #486): a meeting's roster that changed while OST
+/// was closed is noticed by the first chat list after the start: the kept
+/// syncs are read in before its roster versions, so the version it lists
+/// makes the next sync (a delta from the kept token) due.
+#[tokio::test]
+async fn a_roster_changed_while_closed_is_synced_at_the_next_start() {
+    let _turn = turn().await;
+    let dir = std::env::temp_dir().join(format!("ost-chat-sync-roster-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    KEPT_DIR.with(|d| *d.borrow_mut() = Some(dir.clone()));
+    let (server, client) = start();
+    let me = client.self_mri().unwrap();
+    let m = "19:meeting_r@thread.v2".to_string();
+    server.json(
+        "GET",
+        CLEAN,
+        200,
+        json!({"chats": [{"id": m, "chatType": "meeting", "members": [{"mri": "8:orgid:a"}]}],
+               "metadata": {"syncToken": "kept"}}),
+    );
+    meeting_kinds(&client, std::slice::from_ref(&m)).await;
+    // (Its version, noted from the list, is kept at once.)
+    note_meeting_rosters(&me, crate::auth::session(), [(m.clone(), "1".to_string())]);
+
+    // The next start lists the meeting at roster version 2.
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    note_meeting_rosters(&me, crate::auth::session(), [(m.clone(), "2".to_string())]);
+    server.json(
+        "GET",
+        DELTA,
+        200,
+        json!({"chats": [{"id": m, "chatType": "meeting",
+                          "members": [{"mri": "8:orgid:a"}, {"mri": "8:orgid:b"}]}]}),
+    );
+    meeting_kinds(&client, std::slice::from_ref(&m)).await;
+    let d = server.requests_to(DELTA);
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].header("x-ms-synctoken"), Some("kept"));
+    assert_eq!(synced_members([m.as_str()])[&m], ["8:orgid:a", "8:orgid:b"]);
+    forget();
+    KEPT_DIR.with(|d| *d.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// After a Trouter message loss (TASK-0707): a delta from the kept token,
+/// whatever the timers, naming only the chats that weren't known and have
+/// no message yet (an empty chat made while OST was away); none without a
+/// kept token.
+#[tokio::test]
+async fn a_message_loss_reads_the_delta_for_chats_made_while_away() {
+    let _turn = turn().await;
+    let dir = std::env::temp_dir().join(format!("ost-chat-sync-loss-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    KEPT_DIR.with(|d| *d.borrow_mut() = Some(dir.clone()));
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let (server, client) = start();
+    // No kept token yet: nothing to read a delta from.
+    assert!(new_chats_after_loss(&client).await.is_empty());
+    assert!(server.requests_to(DELTA).is_empty());
+
+    let known = "19:00000000000000000000000000000001@thread.v2";
+    server.json(
+        "GET",
+        CLEAN,
+        200,
+        json!({
+            "chats": [{"id": known, "chatType": "chat", "isEmptyConversation": true,
+                       "lastMessage": {"id": null, "messageType": null}}],
+            "metadata": {"syncToken": "token-1"}
+        }),
+    );
+    engage_communities(&client).await.unwrap();
+
+    let made = "19:00000000000000000000000000000002@thread.v2";
+    let said = "19:00000000000000000000000000000003@thread.v2";
+    server.json(
+        "GET",
+        DELTA,
+        200,
+        json!({
+            "chats": [
+                // Known before: not new, even with its placeholder.
+                {"id": known, "chatType": "chat", "isEmptyConversation": true,
+                 "lastMessage": {"id": null, "messageType": null}},
+                // Made while away, nothing said: read it.
+                {"id": made, "chatType": "chat", "isEmptyConversation": true,
+                 "lastMessage": {"id": null, "messageType": null, "content": null}},
+                // New but with a message the delta names: its push data is there.
+                {"id": said, "chatType": "chat",
+                 "lastMessage": {"id": "1797000000000", "messageType": "RichText/Html"}}
+            ],
+            "metadata": {"syncToken": "token-2"}
+        }),
+    );
+    // (The communities' own timer isn't due: the loss reads anyway.)
+    assert_eq!(new_chats_after_loss(&client).await, [made]);
+    let d = server.requests_to(DELTA);
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].header("x-ms-synctoken"), Some("token-1"));
+    assert_eq!(with_state(|s| s.token.clone()).as_deref(), Some("token-2"));
+    // Its first page read: the next loss finds those known.
+    chat_recovered(&client, made, crate::auth::session());
+    server.json(
+        "GET",
+        DELTA,
+        200,
+        json!({ "chats": [{"id": made, "chatType": "chat", "isEmptyConversation": true,
+                           "lastMessage": {"id": null}}],
+                "metadata": {"syncToken": "token-3"} }),
+    );
+    assert!(new_chats_after_loss(&client).await.is_empty());
+    KEPT_DIR.with(|d| *d.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The start-up's own delta (here the communities') can read a chat made
+/// while away before Trouter's loss report comes: the loss still reads it,
+/// until its page is read, though the chat is known by then (a CI run of the cold-start
+/// flow, 2026-12-17, where the start-up delta came first).
+#[tokio::test]
+async fn a_chat_the_start_up_delta_found_is_read_at_the_loss() {
+    let _turn = turn().await;
+    let dir = std::env::temp_dir().join(format!("ost-chat-sync-early-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    KEPT_DIR.with(|d| *d.borrow_mut() = Some(dir.clone()));
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let (server, client) = start();
+    let known = "19:00000000000000000000000000000011@thread.v2";
+    server.json(
+        "GET",
+        CLEAN,
+        200,
+        json!({
+            "chats": [{"id": known, "chatType": "chat", "isEmptyConversation": true,
+                       "lastMessage": {"id": null, "messageType": null}}],
+            "metadata": {"syncToken": "token-1"}
+        }),
+    );
+    engage_communities(&client).await.unwrap();
+
+    // The next start: its communities read the delta first, which names the
+    // chat made while away.
+    let made = "19:00000000000000000000000000000012@thread.v2";
+    server.json(
+        "GET",
+        DELTA,
+        200,
+        json!({
+            "chats": [{"id": made, "chatType": "chat", "isEmptyConversation": true,
+                       "lastMessage": {"id": null, "messageType": null}}],
+            "metadata": {"syncToken": "token-2"}
+        }),
+    );
+    with_state(|s| s.communities_at = None);
+    engage_communities(&client).await.unwrap();
+    assert_eq!(server.requests_to(DELTA).len(), 1);
+    // Then the loss: its own delta names nothing new, the early one's chat
+    // is read all the same.
+    server.json(
+        "GET",
+        DELTA,
+        200,
+        json!({ "chats": [], "metadata": {"syncToken": "token-3"} }),
+    );
+    assert_eq!(new_chats_after_loss(&client).await, [made]);
+    // Its page read failed: the next loss (here after a restart, from the
+    // profile's file) gives it again (Codex on #486).
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    assert_eq!(new_chats_after_loss(&client).await, [made]);
+    // Read for a sign-in that has ended since: nothing changes (its file
+    // went with the sign-out; Codex on #486).
+    chat_recovered(&client, made, crate::auth::session().wrapping_sub(1));
+    assert_eq!(new_chats_after_loss(&client).await, [made]);
+    // Read: not again.
+    chat_recovered(&client, made, crate::auth::session());
+    assert!(new_chats_after_loss(&client).await.is_empty());
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    assert!(new_chats_after_loss(&client).await.is_empty());
+    KEPT_DIR.with(|d| *d.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// Codex on #486: a sync's answer that comes after a sign-out changes
+// nothing (apply_in_session: an ended sign-in is an earlier session, which
+// never comes back), and the next account starts from none of another
+// account's state (load_kept).
+#[tokio::test]
+async fn an_answer_after_a_sign_out_and_another_accounts_state_are_not_kept() {
+    let _turn = turn().await;
+    let ended = crate::auth::session().wrapping_sub(1);
+    let applied = apply_in_session(ended, |s| {
+        s.token = Some("late".into());
+        s.kinds.insert("19:late@thread.v2".into(), String::new());
+    });
+    assert_eq!(applied, None);
+    with_state(|s| {
+        assert_eq!(s.token, None);
+        assert!(s.kinds.is_empty());
+    });
+    // Account A's synced state, then account B: none of A's is B's.
+    with_state(|s| {
+        s.loaded_for = Some("8:orgid:a".into());
+        s.synced_at = Some(Instant::now());
+        s.token = Some("token-a".into());
+        s.kinds.insert("19:a@thread.v2".into(), String::new());
+        s.pending_new.insert("19:a-new@thread.v2".into());
+    });
+    with_state(|s| load_kept(s, "8:orgid:B"));
+    with_state(|s| {
+        assert_eq!(s.loaded_for.as_deref(), Some("8:orgid:b"));
+        assert_eq!(s.token, None);
+        assert_eq!(s.synced_at, None);
+        assert!(s.kinds.is_empty());
+        assert!(s.pending_new.is_empty());
+    });
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// Signs out on this test's thread as `auth::sign_out` does (the session
+/// moves on; the syncs' and the quiet chats' state and files go).
+fn sign_out_here() {
+    crate::auth::oauth::sign_out_on_this_thread();
+    forget();
+    crate::api::quiet_chats::forget();
+}
+
+/// `path` run with a client of the sign-in that is current, while a
+/// sign-out comes once it is under way (its answers wait 400 ms).
+async fn signed_out_during<T>(path: impl std::future::Future<Output = T>) -> T {
+    let (out, ()) = tokio::join!(path, async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        sign_out_here();
+    });
+    out
+}
+
+/// The sign-out sweep (#486): each of TASK-0707's paths that can finish
+/// after a sign-out keeps nothing of it, and the next account signed in
+/// starts from none of it: the three syncs (communities, meeting kinds, the
+/// loss's delta), the chat list's roster versions, the unread read, a
+/// message loss's read-back (its kept AddMember and the chat's pending
+/// mark) and a push published before the sign-out and taken after it.
+#[tokio::test]
+async fn a_sign_out_midway_through_each_path_carries_nothing_to_the_next_account() {
+    let _turn = turn().await;
+    let dir = std::env::temp_dir().join(format!("ost-chat-sync-signout-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::create_dir_all(&dir);
+    KEPT_DIR.with(|d| *d.borrow_mut() = Some(dir.clone()));
+    crate::api::quiet_chats::DIR.with(|d| *d.borrow_mut() = Some(dir.clone()));
+    let kept = dir.join("chat-sync.json");
+    let quiet = dir.join("quiet-chats.json");
+    let (server, a) = start();
+    let me_a = a.self_mri().unwrap_or_default();
+    let chat = "19:00000000000000000000000000000031@thread.v2";
+    let meeting = "19:meeting_signout@thread.v2".to_string();
+    let added = json!({ "id": "1797309257720", "messagetype": "ThreadActivity/AddMember",
+                        "content": "<addmember><initiator>8:orgid:someone</initiator></addmember>",
+                        "from": format!("x/contacts/{chat}"),
+                        "originalarrivaltime": "2026-12-15T04:34:17.720Z" });
+    let answer = json!({
+        "chats": [
+            {"id": chat, "chatType": "chat", "isEmptyConversation": true,
+             "lastMessage": {"id": null, "messageType": null}},
+            {"id": meeting, "chatType": "meeting", "meetingChatType": "backroom",
+             "members": [{"mri": "8:orgid:someone"}]},
+        ],
+        "metadata": {"syncToken": "token-a2"}
+    });
+    for route in [CLEAN, DELTA] {
+        let answer = answer.clone();
+        server.on("GET", route, move |_| {
+            std::thread::sleep(Duration::from_millis(400));
+            Reply::json(200, answer.clone())
+        });
+    }
+    let list = format!("{}/v1/users/ME/conversations", a.chat_service_url());
+    server.on("GET", &list, move |_| {
+        std::thread::sleep(Duration::from_millis(400));
+        Reply::json(
+            200,
+            json!({ "conversations": [
+                { "id": chat, "lastMessage": {}, "properties": { "isemptyconversation": "True" } },
+            ], "_metadata": {} }),
+        )
+    });
+    // Account A's state before each path: its kept token, a pending chat
+    // and the chat's AddMember.
+    let signed_in_a = || {
+        let a = server.sign_in();
+        with_state(|s| {
+            s.loaded_for = Some(me_a.to_ascii_lowercase());
+            s.token = Some("token-a".into());
+            s.pending_new.insert(chat.into());
+        });
+        crate::api::quiet_chats::note_pushed(chat, &added, &me_a);
+        a
+    };
+    let nothing_kept = |path: &str| {
+        let state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(s) = state.as_ref() {
+            assert!(
+                s.token.is_none() && s.kinds.is_empty() && s.members.is_empty(),
+                "{path}"
+            );
+            assert!(
+                s.pending_new.is_empty() && s.communities.is_none(),
+                "{path}"
+            );
+        }
+        drop(state);
+        assert!(
+            !kept.exists() && !quiet.exists(),
+            "{path}: a file was written"
+        );
+    };
+
+    let a = signed_in_a();
+    let got = signed_out_during(engage_communities(&a)).await;
+    assert!(got.unwrap().is_empty());
+    nothing_kept("communities");
+
+    let a = signed_in_a();
+    let got = signed_out_during(meeting_kinds(&a, std::slice::from_ref(&meeting))).await;
+    assert!(got.is_empty());
+    nothing_kept("meeting kinds");
+
+    let a = signed_in_a();
+    let got = signed_out_during(new_chats_after_loss(&a)).await;
+    assert!(got.is_empty());
+    nothing_kept("the loss's delta");
+
+    let a = signed_in_a();
+    let got = signed_out_during(crate::api::messages::unread_chat_ids(&a)).await;
+    // (The read's rows came back, unfilled; the desktop drops them.)
+    assert!(got.unwrap().is_empty());
+    nothing_kept("the unread read");
+
+    // The chat list read, its roster versions noted as it ends.
+    let a = signed_in_a();
+    sign_out_here();
+    note_meeting_rosters(&me_a, a.session(), [(meeting.clone(), "2".to_string())]);
+    nothing_kept("the chat list's rosters");
+
+    // A message loss's read-back: the chat's page came after the sign-out.
+    let a = signed_in_a();
+    sign_out_here();
+    let pushes = crate::api::messages::recovered_pushes(
+        chat,
+        std::slice::from_ref(&added),
+        &me_a,
+        a.session(),
+    );
+    assert_eq!(pushes.len(), 1);
+    chat_recovered(&a, chat, a.session());
+    nothing_kept("the read-back");
+
+    // A push published before the sign-out, taken after it.
+    let _a = signed_in_a();
+    let mut events = crate::event_hub::subscribe();
+    let body = crate::api::messages::as_new_message_push(chat, &added, 0);
+    crate::event_hub::publish(crate::event_hub::EventKind::Chat, body.clone());
+    sign_out_here();
+    let ev = loop {
+        let ev = events.recv().await.unwrap();
+        if ev.json == body {
+            break ev;
+        }
+    };
+    crate::api::quiet_chats::note_pushed_in(chat, &added, &me_a, ev.session);
+    nothing_kept("a push taken after the sign-out");
+
+    // Account B signs in: none of A's chats, token or AddMember.
+    let mut config_b = crate::test_support::signed_in_config();
+    config_b.set_identity(crate::identity::AccountIdentity::work(
+        "55555555-0000-4000-8000-0000000000bb",
+        Some(crate::test_support::TENANT.into()),
+        Some("Other Test User".into()),
+        Some("other.user@example.test".into()),
+    ));
+    let b = server.sign_in_with(config_b);
+    assert!(new_chats_after_loss(&b).await.is_empty());
+    assert!(
+        crate::api::messages::unread_chat_ids(&b)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    with_state(|s| {
+        assert_ne!(
+            s.loaded_for.as_deref(),
+            Some(me_a.to_ascii_lowercase().as_str())
+        );
+        assert!(s.token.is_none() && s.pending_new.is_empty() && s.kinds.is_empty());
+    });
+    assert!(!kept.exists() && !quiet.exists());
+    KEPT_DIR.with(|d| *d.borrow_mut() = None);
+    crate::api::quiet_chats::DIR.with(|d| *d.borrow_mut() = None);
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let _ = std::fs::remove_dir_all(&dir);
 }

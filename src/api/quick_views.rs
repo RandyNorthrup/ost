@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Quick views ▸ Followed threads and Saved, as Teams fills them: from your
 //! `48:threads` and `48:saved` system conversations (checked on winpc,
 //! 2026-11-09). Each holds activity records naming the source chat or
@@ -516,7 +519,109 @@ pub fn mark_saved(
     }
 }
 
+/// The streams (`48:saved`, `48:threads`, …) that answered 404 this
+/// session, by account: someone who has never saved, followed or been
+/// mentioned has none yet. Read as empty with no request until a push
+/// names the stream (it exists then: [`stream_changed`]). TASK-0893: a
+/// fresh sign-in asked each of four missing streams twice within its first
+/// seconds.
+static MISSING: std::sync::Mutex<Option<std::collections::HashSet<String>>> =
+    std::sync::Mutex::new(None);
+
+/// Whose streams: the account (and, in tests, the test server, so tests at
+/// once don't share what's missing).
+fn account_key(client: &TeamsClient) -> String {
+    let k = client.self_mri().unwrap_or_default();
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some((addr, id)) = crate::auth::token_hosts::test_route::id() {
+        return format!("{k}@{addr}#{id}");
+    }
+    k
+}
+
+/// One account's stream.
+fn missing_key(client: &TeamsClient, conv: &str) -> String {
+    format!("{} {conv}", account_key(client))
+}
+
+/// Saved, followed or reminded here (a reply chain's metadata written):
+/// the account's streams may exist now, so every one is read again, and
+/// for [`STREAM_MADE_IN`] a 404 isn't kept: the service writes the new
+/// stream a second or so later, and the reads that look for it then would
+/// find the first one's 404 (Codex on #764: a first reminder's retry).
+pub fn streams_may_exist(client: &TeamsClient) {
+    let who = account_key(client);
+    let mine = format!("{who} ");
+    if let Some(set) = MISSING.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        set.retain(|k| !k.starts_with(&mine));
+    }
+    MAY_EXIST_SINCE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .insert(who, std::time::Instant::now());
+}
+
+/// `client` is sending a request other than a read of `url`, or its answer
+/// came: a reply chain's metadata written (`…/rcmetadata/…`: a save, a
+/// follow, a reminder) may make a stream, so [`streams_may_exist`] (Codex
+/// on #764: a follow wrote its metadata without the helper that said so).
+pub fn wrote(client: &TeamsClient, method: &reqwest::Method, url: &str) {
+    if method != reqwest::Method::GET && url.contains("/rcmetadata/") {
+        streams_may_exist(client);
+    }
+}
+
+/// When something here last may have made a stream, by account
+/// ([`streams_may_exist`]).
+type MadeAt = std::collections::HashMap<String, std::time::Instant>;
+static MAY_EXIST_SINCE: std::sync::Mutex<Option<MadeAt>> = std::sync::Mutex::new(None);
+
+/// How long after something here may have made a stream its 404 isn't kept.
+const STREAM_MADE_IN: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// How many pushes have named each stream: a 404 asked for before a push
+/// named it is older than the push, and isn't kept (Codex on #764).
+static STREAM_CHANGES: std::sync::Mutex<Option<std::collections::HashMap<String, u64>>> =
+    std::sync::Mutex::new(None);
+
+fn stream_changes(conv: &str) -> u64 {
+    STREAM_CHANGES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(conv).copied())
+        .unwrap_or(0)
+}
+
+/// A push named `conv` (a `48:` stream): it exists now, and the next read
+/// asks the service; a read already on its way that finds it missing
+/// doesn't say so for later ones.
+pub fn stream_changed(conv: &str) {
+    *STREAM_CHANGES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .entry(conv.to_string())
+        .or_insert(0) += 1;
+    if let Some(set) = MISSING.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        let tail = format!(" {conv}");
+        set.retain(|k| !k.ends_with(&tail));
+    }
+}
+
 async fn read(client: &TeamsClient, conv: &str) -> Result<serde_json::Value> {
+    let key = missing_key(client, conv);
+    let empty = || serde_json::json!({ "messages": [] });
+    if MISSING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|s| s.contains(&key))
+    {
+        return Ok(empty());
+    }
+    let changes = stream_changes(conv);
     let url = format!(
         "{}/v1/users/ME/conversations/{conv}/messages?view=msnp24Equivalent&pageSize=100",
         client.chat_service_url()
@@ -524,8 +629,25 @@ async fn read(client: &TeamsClient, conv: &str) -> Result<serde_json::Value> {
     match client.chat_get(&url).await {
         Ok(r) => Ok(r.json().await?),
         // Someone who has never saved (or followed) anything has no such
-        // stream yet: the chat service answers 404, and the list is empty.
-        Err(e) if is_missing(&e) => Ok(serde_json::json!({ "messages": [] })),
+        // stream yet: the chat service answers 404, and the list is empty
+        // (and stays so, unread, until a push names it).
+        Err(e) if is_missing(&e) => {
+            let making = MAY_EXIST_SINCE
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .and_then(|m| m.get(&account_key(client)))
+                .is_some_and(|at| at.elapsed() < STREAM_MADE_IN);
+            // (A push named it while this read was on its way: it exists.)
+            if !making && stream_changes(conv) == changes {
+                MISSING
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get_or_insert_with(Default::default)
+                    .insert(key);
+            }
+            Ok(empty())
+        }
         Err(e) => Err(e),
     }
 }
@@ -545,6 +667,7 @@ pub async fn followed(client: &TeamsClient) -> Result<Vec<QuickItem>> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -896,3 +1019,7 @@ mod tests {
 #[cfg(test)]
 #[path = "quick_views_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "quick_views_records_tests.rs"]
+mod records_tests;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 use super::*;
 use crate::test_support::{ME_OID, MockServer, Reply};
 use serde_json::json;

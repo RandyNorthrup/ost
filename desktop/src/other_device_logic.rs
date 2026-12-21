@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Which calls are this device's (other_device.rs), apart from the
 //! CallBackend QObject's invokables, so it's measured and unit-tested:
 //! the other-device banner and Join's "on another device" check leave
@@ -28,8 +31,52 @@ pub(super) fn own_threads(in_call: bool, thread: impl FnOnce() -> String) -> Vec
     [own].into_iter().filter(|s| !s.is_empty()).collect()
 }
 
+/// One read of the call store at a time; one asked for while it's out
+/// runs once it's done (TASK-0910: with no timer, a push answered by a
+/// read already out, older than the push, would leave the banner stale).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ReadGate {
+    reading: bool,
+    again: bool,
+}
+
+impl ReadGate {
+    /// A read is asked for: whether to start it now (else it follows the
+    /// one out).
+    pub(crate) fn ask(&mut self) -> bool {
+        if self.reading {
+            self.again = true;
+            return false;
+        }
+        self.reading = true;
+        true
+    }
+
+    /// The read is done (answered or failed): whether to read again now.
+    pub(crate) fn done(&mut self) -> bool {
+        self.reading = false;
+        std::mem::take(&mut self.again)
+    }
+}
+
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
+    #[test]
+    fn a_read_asked_for_while_one_is_out_follows_it() {
+        use super::ReadGate;
+        let mut g = ReadGate::default();
+        assert!(g.ask(), "the first read starts");
+        // Two pushes while it's out: one read follows, not two.
+        assert!(!g.ask());
+        assert!(!g.ask());
+        assert!(g.done(), "the asked-for read follows");
+        assert!(g.ask());
+        // Nothing asked meanwhile: nothing follows.
+        assert!(!g.done());
+        assert!(g.ask(), "free again");
+    }
+
     use super::*;
 
     #[test]

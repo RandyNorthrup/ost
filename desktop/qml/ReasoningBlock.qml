@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Shapes
@@ -23,6 +27,8 @@ import QtQuick.Shapes
 // "Step N (Xs):" (bold) with its intents instead.
 Column {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The statement as parsed (api::messages::reasoning_view).
     property var reasoning: ({})
     /// The message's time (ISO), for the "still reasoning" timeout.
@@ -47,7 +53,7 @@ Column {
         : text("reasoning_header_no_duration", qsTr("Reasoning Results", "messaging:kch0t590v"))
     readonly property var steps: natural
         ? (reasoning.steps || [])
-        : (reasoning.iterations || []).map(i => ({ title: "<b>" + theme.esc(text("reasoning_iteration_title", qsTr("Step {{iterationString}}:", "messaging:k77q4cs63"), { iterationString: (i.number + 1) + " (" + i.seconds + "s)" })) + "</b>&nbsp;" + theme.esc(i.intents), active: i.active, substeps: [], rich: true }))
+        : (reasoning.iterations || []).map(i => ({ title: "<b>" + root.th.esc(text("reasoning_iteration_title", qsTr("Step {{iterationString}}:", "messaging:k77q4cs63"), { iterationString: (i.number + 1) + " (" + i.seconds + "s)" })) + "</b>&nbsp;" + root.th.esc(i.intents), active: i.active, substeps: [], rich: true }))
     /// The step being worked on (Teams shows it under the header while
     /// reasoning).
     readonly property string currentStep: { const a = (reasoning.steps || []).filter(s => s.active); return a.length ? a[a.length - 1].title : "" }
@@ -68,13 +74,13 @@ Column {
             text: root.header
             wrapMode: Text.Wrap
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.pick("#707070", "#ADADAD", "#FFFFFF")
+            font.family: root.th.font; font.pixelSize: 14
+            color: root.th.pick("#707070", "#ADADAD", "#FFFFFF")
         }
         FluentIcon {
             x: headText.x + headText.width + 6 + 1.5; anchors.verticalCenter: headText.verticalCenter
             size: 16; name: root.open ? "chevron-up-16" : "chevron-down-16"
-            color: theme.pick("#707070", "#ADADAD", "#FFFFFF")
+            color: root.th.pick("#707070", "#ADADAD", "#FFFFFF")
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.open = !root.open }
@@ -97,8 +103,8 @@ Column {
             text: root.currentStep
             elide: Text.ElideRight
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.pick("#707070", "#ADADAD", "#FFFFFF")
+            font.family: root.th.font; font.pixelSize: 14
+            color: root.th.pick("#707070", "#ADADAD", "#FFFFFF")
         }
     }
     // The steps.
@@ -107,8 +113,8 @@ Column {
         width: root.width
         height: visible ? Math.min(208, stepCol.height + 4) + 32 + 1.33 : 0
         radius: 12
-        color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
-        border.width: 0.67; border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+        color: root.th.pick("#FAFAFA", "#1F1F1F", "#000000")
+        border.width: 0.67; border.color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
         Flickable {
             id: list
             x: 16.67; y: 16.67
@@ -138,7 +144,7 @@ Column {
                             Item {
                                 width: 20; height: 20
                                 anchors.verticalCenter: parent.verticalCenter
-                                FluentIcon { visible: !step.modelData.active || !root.active; size: 20; name: "checkmark-circle-20"; color: theme.text }
+                                FluentIcon { visible: !step.modelData.active || !root.active; size: 20; name: "checkmark-circle-20"; color: root.th.text }
                                 Spinner20 { visible: !!step.modelData.active && root.active; anchors.centerIn: parent; size: 16 }
                             }
                             Text {
@@ -150,14 +156,14 @@ Column {
                                 textFormat: step.modelData.rich ? Text.StyledText : Text.PlainText
                                 wrapMode: Text.Wrap
                                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                font.family: theme.font; font.pixelSize: 14
-                                color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                                font.family: root.th.font; font.pixelSize: 14
+                                color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
                             }
                             FluentIcon {
                                 visible: step.hasSubs
                                 x: parent.width - 14; anchors.verticalCenter: parent.verticalCenter
                                 size: 14; name: step.stepOpen ? "chevron-down-16" : "chevron-right-16"
-                                color: theme.pick("#707070", "#ADADAD", "#FFFFFF")
+                                color: root.th.pick("#707070", "#ADADAD", "#FFFFFF")
                             }
                             HoverHandler { enabled: step.hasSubs; cursorShape: Qt.PointingHandCursor }
                             TapHandler {
@@ -174,25 +180,26 @@ Column {
                             Repeater {
                                 model: step.stepOpen ? step.modelData.substeps : []
                                 Column {
+                                    id: stepItem
                                     required property var modelData
                                     width: parent.width
                                     spacing: 8
                                     Text {
                                         width: parent.width
                                         textFormat: Text.PlainText
-                                        text: modelData.title
+                                        text: stepItem.modelData.title
                                         wrapMode: Text.Wrap
                                         lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                        font.family: theme.font; font.pixelSize: 14
-                                        color: theme.textSecondary
+                                        font.family: root.th.font; font.pixelSize: 14
+                                        color: root.th.textSecondary
                                     }
                                     // A workflow's trigger step: its setup message.
                                     Rectangle {
-                                        visible: !!modelData.link
+                                        visible: !!stepItem.modelData.link
                                         width: Math.min(parent.width, setupRow.implicitWidth + 24); height: 32
                                         radius: 4
-                                        color: setupHover.hovered ? theme.rowHover : theme.surface
-                                        border.width: 0.67; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
+                                        color: setupHover.hovered ? root.th.rowHover : root.th.surface
+                                        border.width: 0.67; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                                         Row {
                                             id: setupRow
                                             anchors.centerIn: parent
@@ -202,12 +209,12 @@ Column {
                                                 textFormat: Text.PlainText
                                                 text: root.text("reasoning_message_link", qsTr("View workflow setup message", "messaging:k4jkg2njx"))
                                                 elide: Text.ElideRight
-                                                font.family: theme.font; font.pixelSize: 14
-                                                color: theme.text
+                                                font.family: root.th.font; font.pixelSize: 14
+                                                color: root.th.text
                                             }
                                         }
                                         HoverHandler { id: setupHover; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { onTapped: backend.openExternal(String(modelData.link)) }
+                                        TapHandler { onTapped: backend.openExternal(String(stepItem.modelData.link)) }
                                         Accessible.role: Accessible.Button
                                         Accessible.name: root.text("reasoning_message_link", qsTr("View workflow setup message", "messaging:k4jkg2njx"))
                                     }
@@ -222,19 +229,20 @@ Column {
 
     // Fluent's small spinner.
     component Spinner20: Item {
+        id: spin
         property real size: 16
         width: size; height: size
         Shape {
             anchors.fill: parent
             preferredRendererType: Shape.CurveRenderer
-            ShapePath { strokeWidth: 2; strokeColor: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); fillColor: "transparent"
-                PathAngleArc { centerX: size / 2; centerY: size / 2; radiusX: size / 2 - 1; radiusY: size / 2 - 1; startAngle: 0; sweepAngle: 360 } }
+            ShapePath { strokeWidth: 2; strokeColor: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); fillColor: "transparent"
+                PathAngleArc { centerX: spin.size / 2; centerY: spin.size / 2; radiusX: spin.size / 2 - 1; radiusY: spin.size / 2 - 1; startAngle: 0; sweepAngle: 360 } }
         }
         Shape {
             anchors.fill: parent
             preferredRendererType: Shape.CurveRenderer
-            ShapePath { strokeWidth: 2; strokeColor: theme.brand; fillColor: "transparent"; capStyle: ShapePath.RoundCap
-                PathAngleArc { centerX: size / 2; centerY: size / 2; radiusX: size / 2 - 1; radiusY: size / 2 - 1; startAngle: -90; sweepAngle: 100 } }
+            ShapePath { strokeWidth: 2; strokeColor: root.th.brand; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+                PathAngleArc { centerX: spin.size / 2; centerY: spin.size / 2; radiusX: spin.size / 2 - 1; radiusY: spin.size / 2 - 1; startAngle: -90; sweepAngle: 100 } }
             RotationAnimator on rotation { from: 0; to: 360; duration: 1500; loops: Animation.Infinite; running: parent.visible }
         }
     }

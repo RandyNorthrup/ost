@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OST's ModemManager objects over a private D-Bus connection (a socket
 //! pair, no bus daemon): what a client that isn't the user's PipeWire
 //! gateway sees and may do.

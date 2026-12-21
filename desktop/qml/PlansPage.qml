@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // Settings ▸ Plans and upgrades for a personal account, as Teams for
@@ -19,6 +23,8 @@ import QtQuick
 // subscription reads the licence again.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The account's consumerLicenseDetails (maxMeetingDurationMinutes,
     /// maxMeetingParticipants, …).
     property var license: ({})
@@ -36,7 +42,7 @@ Item {
         width: parent.width; height: width * 225 / 962
         source: { backend.emoticonsVersion; return backend.picture(root.cdn + "plans/M365Banner.png") }
         fillMode: Image.PreserveAspectCrop; asynchronous: true
-        Rectangle { anchors.fill: parent; visible: parent.status !== Image.Ready; color: theme.pick("#F5EFE6", "#292929", "#000000") }
+        Rectangle { anchors.fill: parent; visible: parent.status !== Image.Ready; color: root.th.pick("#F5EFE6", "#292929", "#000000") }
     }
     Item {
         id: cards
@@ -48,13 +54,13 @@ Item {
         Rectangle {
             id: freeCard
             x: root.narrow ? 0 : 361; y: root.narrow ? planCard.height + 12 : 18; width: 359; height: 520
-            color: theme.pick("#F0F0F0", "#292929", "#000000")
+            color: root.th.pick("#F0F0F0", "#292929", "#000000")
             radius: 12
             // (only the right corners rounded)
             Rectangle { visible: !root.narrow; width: 12; height: parent.height; color: parent.color }
             Image { x: (parent.width - 48) / 2; y: 16; width: 48; height: 48; sourceSize: Qt.size(96, 96); source: { backend.emoticonsVersion; return backend.picture(root.cdn + "plans/Teams2Icon_48.svg") }
                 asynchronous: true }
-            Text { y: 80; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Your free benefits"); font.family: theme.font; font.pixelSize: 16; font.bold: true; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { y: 80; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Your free benefits"); font.family: root.th.font; font.pixelSize: 16; font.bold: true; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: root.th.text }
             Column {
                 x: 60; y: 136
                 spacing: 16
@@ -65,10 +71,11 @@ Item {
                             qsTr("Up to %1 meeting participants").arg(root.participants),
                             qsTr("5 GB OneDrive cloud storage")]
                     Row {
+                        id: featureRow
                         required property string modelData
                         spacing: 5; height: 20
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "checkmark-20"; size: 20; color: theme.brand }
-                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "checkmark-20"; size: 20; color: root.th.brand }
+                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: featureRow.modelData; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                     }
                 }
             }
@@ -76,10 +83,10 @@ Item {
         FluentSurface {
             id: planCard
             width: 359; height: 554
-            depth: 8; radius: 12; color: theme.surface
+            depth: 8; radius: 12; color: root.th.surface
             Image { x: (parent.width - 48) / 2; y: 30; width: 48; height: 48; sourceSize: Qt.size(96, 96); source: { backend.emoticonsVersion; return backend.picture(root.cdn + "plans/MicrosoftSVG.svg") }
                 asynchronous: true }
-            Text { y: 94; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Microsoft 365 plan"); font.family: theme.font; font.pixelSize: 16; font.bold: true; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { y: 94; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Microsoft 365 plan"); font.family: root.th.font; font.pixelSize: 16; font.bold: true; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: root.th.text }
             Column {
                 x: 29; y: 150
                 spacing: 16
@@ -91,31 +98,32 @@ Item {
                             { icon: "record.png", text: qsTr("Record calls and meetings") },
                             { icon: "plans/Microsoft.png", text: qsTr("And more benefits from Microsoft 365") }]
                     Row {
+                        id: benefitRow
                         required property var modelData
                         spacing: 5; height: 20
-                        Image { width: 20; height: 20; sourceSize: Qt.size(40, 40); source: { backend.emoticonsVersion; return backend.picture(root.cdn + modelData.icon) }
+                        Image { width: 20; height: 20; sourceSize: Qt.size(40, 40); source: { backend.emoticonsVersion; return backend.picture(root.cdn + benefitRow.modelData.icon) }
                             asynchronous: true }
-                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData.text; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: benefitRow.modelData.text; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                     }
                 }
             }
             Rectangle {
                 id: upgradeBtn
                 x: 42; y: 408; width: 265; height: 32; radius: 4
-                color: uh.pressed ? theme.pick("#444791", "#444791", "#1AEBFF") : uhh.hovered ? theme.brandHover : theme.brandFill
-                Text { anchors.centerIn: parent; text: qsTr("Upgrade"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(upgradeBtn, "#FFFFFF") }
+                color: uh.pressed ? root.th.brandPressed : uhh.hovered ? root.th.brandHover : root.th.brandFill
+                Text { anchors.centerIn: parent; text: qsTr("Upgrade"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(upgradeBtn, "#FFFFFF") }
                 HoverHandler { id: uhh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { id: uh; onTapped: root.upgrade() }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Upgrade")
                 Accessible.onPressAction: root.upgrade()
             }
-            Text { y: 456; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Already have a subscription?"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { y: 456; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Already have a subscription?"); font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
             Rectangle {
                 id: verifyBtn
                 x: 14; y: 492; width: 331; height: 32; radius: 4
-                color: vh.hovered ? theme.rowHover : "transparent"
-                Text { anchors.centerIn: parent; text: qsTr("Verify subscription"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(verifyBtn, theme.brandForeground1) }
+                color: vh.hovered ? root.th.rowHover : "transparent"
+                Text { anchors.centerIn: parent; text: qsTr("Verify subscription"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(verifyBtn, root.th.brandForeground1) }
                 HoverHandler { id: vh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.verify() }
                 Accessible.role: Accessible.Button

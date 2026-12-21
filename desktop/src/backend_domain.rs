@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Where the Backend's domain QObjects are (docs/desktop-backend.md).
 //!
 //! QML makes each domain object once (Main.qml) and it lives as long as the
@@ -51,6 +54,14 @@ impl<T: Threading + 'static> Slot<T> {
         // thread) the thread-local is that thread's own, already null.
         self.object.with(|c| c.set(std::ptr::null_mut()));
         *self.thread.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// The object's address on the Qt thread; null when it doesn't exist
+    /// (yet, any more, or this isn't the Qt thread). For QML's typed
+    /// reference to it (backends_registry.rs), which Qt only reads on the
+    /// Qt thread.
+    pub(crate) fn ptr(&self) -> *mut T {
+        self.object.with(Cell::get)
     }
 
     /// Run `f` on the object, on the Qt thread; None when it doesn't exist

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Cameras for embedded web pages (every page in OST's web profile, every
 // frame, from document creation, in the page's own world).
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Async backend: bridges the sync TUI event loop with async API calls.
 //!
 //! Uses an mpsc channel pair. The TUI sends `BackendCommand` values, and a
@@ -210,7 +213,8 @@ fn start_push(client: &TeamsClient, resp_tx: mpsc::UnboundedSender<BackendRespon
                 | EventKind::BetterTogether
                 | EventKind::RoomRemote
                 | EventKind::Calendar
-                | EventKind::Presence => continue,
+                | EventKind::Presence
+                | EventKind::MessageLoss => continue,
                 EventKind::Chat => {
                     let changed = event_hub::conversation_ids(&ev.json);
                     if changed.is_empty() {
@@ -245,6 +249,7 @@ fn new_from_others(json: &str, me: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -17,6 +21,11 @@ import QtQuick.Controls.Basic
 // the app), or Close does ("User cancelled/closed the task module.").
 Popup {
     id: dlg
+    // (No meeting's people: a bot's own page (web content the masking doesn't reach); what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property var opener: null
     property string callId: ""
     property var taskInfo: ({})
@@ -50,9 +59,9 @@ Popup {
     width: Math.min(wantWidth, (Overlay.overlay ? Overlay.overlay.width : wantWidth) - 32)
     height: Math.min(header + wantHeight, (Overlay.overlay ? Overlay.overlay.height : header + wantHeight) - 32)
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-    Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
-    function sendToPage(m) { if (page.item) page.item.sendFrameMessage("messageForChild", [m]) }
+    background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
+    Overlay.modal: Rectangle { color: dlg.th.hc("#66000000", "#80000000") }
+    function sendToPage(m) { const w = page.item as WebApp; if (w) w.sendFrameMessage("messageForChild", [m]) }
     function finish(error, result) {
         if (done) return
         done = true
@@ -60,12 +69,12 @@ Popup {
         dlg.close()
     }
     onClosed: if (!done) finish("User cancelled/closed the task module.", null)
-    function stateForTest() { return JSON.stringify({ width: width, height: height, title: title.text, url: page.item ? page.item.view.url.toString() : "", events: page.item ? page.item.hostEvents : [] }) }
+    function stateForTest() { const w = page.item as WebApp; return JSON.stringify({ width: width, height: height, title: title.text, url: w ? w.view.url.toString() : "", events: w ? w.hostEvents : [] }) }
 
     contentItem: Item {
         Rectangle {
             x: 32; y: dlg.subtitleHeader ? 27 : 38.7; width: 32; height: 32; radius: 32 * 0.2856; clip: true
-            color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
+            color: dlg.th.pick("#FAFAFA", "#1F1F1F", "#000000")
             Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(dlg.appIcon) }
                 sourceSize: Qt.size(64, 64); fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true }
             Accessible.role: Accessible.Graphic; Accessible.name: dlg.appName
@@ -77,9 +86,9 @@ Popup {
             textFormat: Text.PlainText
             text: dlg.taskInfo.title || dlg.appName
             elide: Text.ElideRight
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold
+            font.family: dlg.th.font; font.pixelSize: 20; font.weight: Font.Bold
             lineHeight: 28.57; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: dlg.th.text
             Accessible.role: Accessible.Heading; Accessible.name: text
         }
         Column {
@@ -87,19 +96,19 @@ Popup {
             x: 76; y: 27; width: parent.width - 76 - 76
             Text {
                 width: parent.width; textFormat: Text.PlainText; text: dlg.appName; elide: Text.ElideRight
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+                font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.text
                 Accessible.role: Accessible.Heading; Accessible.name: text
             }
             Text {
                 width: parent.width; textFormat: Text.PlainText; text: dlg.taskInfo.title || ""; elide: Text.ElideRight
-                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text
             }
         }
         Rectangle {
             id: closeBtn
             x: parent.width - 64; y: 27; width: 32; height: dlg.subtitleHeader ? 32 : 55.3; radius: 4
-            color: closeHover.hovered ? theme.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(closeBtn, theme.textStrong) }
+            color: closeHover.hovered ? dlg.th.rowHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: dlg.th.onFill(closeBtn, dlg.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: dlg.close() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")

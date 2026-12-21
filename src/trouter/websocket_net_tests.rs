@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Trouter socket against a local WebSocket server.
 
 use super::tests::{WsServer, connect_local, local_server};
@@ -273,4 +276,97 @@ async fn synchronous_replies_carry_their_bodies() {
     let body: serde_json::Value =
         serde_json::from_str(turned_down["body"].as_str().unwrap()).unwrap();
     assert_eq!(body["errorCode"], "DEVICE_NOT_PAIRED");
+}
+
+/// The host the mock services route tests open sockets at: no resolver
+/// knows `.invalid`, so only the route can reach it.
+const UNRESOLVABLE: &str = "wss://ost-route-check.invalid/socket.io/1/websocket/SID?epid=e";
+
+/// The mock services' socket route exists in a `test-support` build only
+/// (docs/testing/coverage.md, "Integration coverage"). With
+/// `OST_MOCK_SERVICES` naming a live mock, a socket to a host nobody
+/// resolves reaches the mock in such a build, and fails in any other, as in
+/// a release. A child process runs the connection: the route is read from
+/// the environment once per process.
+#[test]
+fn the_mock_services_socket_route_is_test_support_only() {
+    let server = MockServer::start();
+    let opened = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = opened.clone();
+    server.socket("wss://ost-route-check.invalid/", move |peer| {
+        seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        peer.close();
+    });
+    let ca = std::env::temp_dir().join(format!("ost-ws-route-{}.pem", std::process::id()));
+    std::fs::write(&ca, server.ca_pem()).unwrap();
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "trouter::websocket::net_tests::mock_services_socket_route_child",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("OST_MOCK_SERVICES", server.address().to_string())
+        .env("OST_MOCK_SERVICES_CA", &ca)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_file(&ca);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{said}");
+    assert!(
+        said.contains("1 passed"),
+        "the child test didn't run: {said}"
+    );
+    assert_eq!(
+        opened.load(std::sync::atomic::Ordering::SeqCst),
+        usize::from(cfg!(feature = "test-support")),
+    );
+}
+
+#[tokio::test]
+#[ignore = "run by the_mock_services_socket_route_is_test_support_only, in a child process"]
+async fn mock_services_socket_route_child() {
+    let opened = connect_with_timeout(UNRESOLVABLE).await;
+    assert_eq!(
+        opened.is_ok(),
+        cfg!(feature = "test-support"),
+        "{:?}",
+        opened.err()
+    );
+}
+
+/// The route's TLS trusts the mock services' authority and nothing else:
+/// the same server, presented with another authority, is refused.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn the_mock_services_route_trusts_only_their_authority() {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let server = MockServer::start();
+    let other = MockServer::start();
+    server.socket("wss://ost-route-check.invalid/", |mut peer| {
+        peer.send_text("1::");
+        peer.close_and_drain();
+    });
+    let request = || UNRESOLVABLE.into_client_request().unwrap();
+
+    let (mut ws, _) = connect_to_mock_services(request(), server.address(), server.ca_pem())
+        .await
+        .unwrap();
+    assert_eq!(
+        ws.next().await.unwrap().unwrap(),
+        Message::text("1::"),
+        "the server's first frame"
+    );
+    let opened = server.requests_to("wss://ost-route-check.invalid/socket.io/1/websocket/");
+    assert_eq!(opened.len(), 1);
+
+    let refused = connect_to_mock_services(request(), server.address(), other.ca_pem()).await;
+    assert!(refused.is_err(), "another authority's server was trusted");
+    assert_eq!(
+        server
+            .requests_to("wss://ost-route-check.invalid/socket.io/1/websocket/")
+            .len(),
+        1,
+        "no socket opened past the refused TLS"
+    );
 }

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' app bar and its "View more apps" flyout as data, and the app
 //! bar menu's Pin / Unpin, Move up / Move down and Uninstall, as Teams
 //! desktop does them (docs/spec/store.md "App bar"; worker `appBarManager`
@@ -398,6 +401,7 @@ pub async fn change(client: &TeamsClient, id: &str, op: &str, target: i64) -> Re
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

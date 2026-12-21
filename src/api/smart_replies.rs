@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' suggested replies (Cortana's "smart replies"): the service writes
 //! them to the conversation's `quickReplyAugmentation` property as
 //! `{suggestedActivities: [{id, timestamp, replyToId, suggestedActions:
@@ -179,14 +182,10 @@ pub fn parse(prop: &str) -> Option<SuggestionSet> {
     parse_with(prop, Features::current())
 }
 
-/// The open chat's suggestions (None when the service has none).
+/// The open chat's suggestions (None when the service has none), from the
+/// conversation's read the open shares (TASK-0916).
 pub async fn for_chat(client: &TeamsClient, chat_id: &str) -> Result<Option<SuggestionSet>> {
-    let url = format!(
-        "{}/v1/users/ME/conversations/{}",
-        client.chat_service_url(),
-        super::path_segment(chat_id)
-    );
-    let v: Value = client.chat_get(&url).await?.json().await?;
+    let v = super::thread_read::conversation_view(client, chat_id).await?;
     Ok(v.pointer("/properties/quickReplyAugmentation")
         .and_then(|p| p.as_str())
         .and_then(parse))
@@ -302,6 +301,7 @@ pub fn feedback_categories(kinds: &[String]) -> Vec<&'static str> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

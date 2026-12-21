@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
+
 import QtQuick
 
 // An agent's Action.ODSL suggested actions as Teams' suggested-action-odsl
@@ -18,6 +23,8 @@ import QtQuick
 // sit with the actions.
 Column {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property var message: ({})
     /// SeeMoreRules (the agent lists).
     property var rules: null
@@ -86,8 +93,8 @@ Column {
                     text: part.modelData.text
                     wrapMode: Text.Wrap
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    font.family: theme.font; font.pixelSize: 14
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14
+                    color: root.th.text
                 }
             }
             Component {

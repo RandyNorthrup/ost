@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Call signaling module — parse incoming call invitations and manage call lifecycle.
 //!
 //! This handles signaling only (no media streaming).
@@ -30,6 +33,8 @@ pub mod camera_node;
 pub mod camera_pw;
 #[cfg(feature = "video")]
 pub mod codec;
+/// Teams' compliance-recording notice (TASK-0642).
+pub mod compliance;
 pub mod consult;
 pub mod consumer;
 #[cfg(feature = "video")]
@@ -57,6 +62,7 @@ pub mod live_roster;
 pub mod live_stream;
 pub mod mcp;
 pub mod media;
+pub mod media_socket;
 pub mod meeting_info;
 pub mod meeting_media;
 pub mod meeting_notes;
@@ -67,6 +73,8 @@ pub mod much;
 pub mod muted_speech;
 pub mod network_quality;
 pub mod outgoing;
+#[cfg(feature = "video")]
+pub mod packet_pacer;
 pub mod phone_audio;
 pub mod phone_lines;
 #[cfg(feature = "video")]
@@ -80,6 +88,7 @@ pub mod quality_survey;
 pub mod recorder;
 pub mod recording;
 pub mod recording_consent;
+pub mod relays;
 #[cfg(feature = "screencast")]
 pub mod remote_input;
 #[cfg(feature = "audio")]

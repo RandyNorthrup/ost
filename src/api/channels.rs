@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A channel's own settings and actions, as Teams' channel menu has them
 //! (More channel options / a channel's row ··· in the chat list; captured
 //! on winpc, 2026-11-09):
@@ -409,13 +412,26 @@ pub async fn set_hidden(
         enc(channel),
         super::path_segment(&me)
     );
-    client
+    let result = client
         .chat_request(
             reqwest::Method::PUT,
             &member,
             &serde_json::json!({ "interest": if hidden { "NotInterested" } else { "Interested" } }),
         )
-        .await?;
+        .await;
+    if let Err(error) = result {
+        // Some topic threads reject permanent NotInterested for inherited
+        // members. The user's conversation favorite still controls the sidebar.
+        let http = error.downcast_ref::<super::client::HttpError>();
+        let rejected = http.filter(|h| hidden && h.status == 400).is_some_and(|h| {
+            h.body
+                .split(|c: char| !c.is_alphanumeric() && c != '-' && c != '_')
+                .any(|code| code == "InvalidMemberUpdateRequest-NotInterested")
+        });
+        if !rejected {
+            return Err(error);
+        }
+    }
     if hidden || !general {
         set_property(client, channel, "favorite", favorite).await?;
     }
@@ -1690,13 +1706,7 @@ pub async fn remove_email(client: &TeamsClient, channel: &str) -> Result<()> {
 /// Whether new posts show at the bottom (Teams' `enableChannelsV2` user
 /// property; the new layout when it isn't set).
 pub async fn new_posts_at_bottom(client: &TeamsClient) -> Result<bool> {
-    let url = format!("{}/v1/users/ME/properties", client.chat_service_url());
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("User properties")?;
+    let v = super::user_props::user_properties(client).await?;
     Ok(v.get("enableChannelsV2").and_then(|x| x.as_str()) != Some("false"))
 }
 
@@ -3419,6 +3429,7 @@ pub async fn invitations(client: &TeamsClient) -> Result<Vec<ChannelInvitation>>
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::super::messages::MessageView;
 
