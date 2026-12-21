@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-18T22:19:00Z'
+updated_date: '2026-12-21T13:49:00Z'
 labels:
   - testing
   - openssf
@@ -98,4 +98,6 @@ Built so far (#660): phase 2b part 1, the chat integration flow (tools/coverage/
 Built so far (#665): call-handler extraction 4, room_incoming. When a room call auto-exits (the invitation's meeting kind, else the chat's meeting type, else the chat's rule), when its meeting ends and whether the room accepts or rings are tested functions (room_auto_exit, room_meeting_end, room_accepts in backend_calling_logic.rs); room_incoming moves verbatim to backend_calling.rs. Live check 2026-12-15 16:50-16:59 UTC on testpc2 (OST Test Room in room mode, Teams 26304 as test2): a 1:1 call rang on the console (no salt), title OST Test 2; a Meet now Request to join connected with title Meeting with OST Test 2 and the chat meeting's end, auto exit off as for a meeting not ad hoc.
 
 Built so far (#748): phase 2b part 2, the cold-start chat flow (tools/coverage/flows/chat-cold), the cold case of #486 end to end: a first start keeps the clean sync's token, a group chat is made while OST is closed (the mock's phase routes), OST restarts on the same profile, the mock Trouter reports message_loss, OST reads the delta from the kept token (x-ms-synctoken header routes) and the new chat's first page, and the chat shows unread, still unread after its read-back; the token advances, a quiet chat's page isn't read, and Trouter's endpoint id stays the same across the restart. run.py gains restart, phase, samequery and log steps; the mock's routes can name a header or a phase; a failed flow's logs are uploaded (flow-logs). Broken-on-purpose run 50390285104 failed on exactly the broken check.
+
+Built so far (2026-12-21 calling-requests PR): main df4d46e60 measured 88.95% of app code with the files left out (16,221 of 146,781 lines missed; 73.78% of all app code; Coverage run 50793101129). The five files with the most missed lines in user-facing paths: desktop/src/backend.rs 6,154, src/calling/outgoing.rs 884, src/calling/incoming.rs 686, src/calling/webrtc_audio.rs 524, desktop/src/room_remote.rs 489. backend.rs's are nearly all Qt-thread closures, so its decisions move out first (a plan task filed with this PR lists each block's counts). This PR: seven behaviour tests of what an answered call asks its conversation for, in incoming.rs and outgoing.rs against the test server (the raw participant list from the call's own Teams link and refused without one or outside the conversation; a held call's people merged with the legs they replace; shared content joined only on a Teams link with Teams' chain headers and forgotten when refused; the recorder invited only through a Teams addParticipant link with our callbacks; a media change refused without a renegotiation link, media or the conversation, nothing sent). COVERAGE_FLOOR 87.2 -> 88.8; coverage.md, CONTRIBUTING.md and the OpenSSF doc quote main's 2026-12-21 figures. Box: calling tests 1,206 run, 0 failed (run 50808958311); clippy clean (run 50808957931).
 <!-- SECTION:NOTES:END -->
