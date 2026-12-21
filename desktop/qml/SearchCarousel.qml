@@ -24,12 +24,14 @@ import "search_layout.mjs" as SearchLayout
 Item {
     id: cr
     required property var row          // {kind: people|groupchats|channels, title, items, first}
-    required property SearchView view
+    // The page: its th, bold(), isMe(), presenceOf(), membersLine(), chatDate()
+    // and openPerson/openChat/openChannel (SearchView; a stand-in in tests).
+    required property var view
     readonly property Theme th: view.th
     readonly property var spec: SearchLayout.CAROUSELS[row.kind]
-    readonly property real top: row.first ? 0 : 8
+    readonly property real topPad: row.first ? 0 : 8
     readonly property var paging: SearchLayout.carouselPage(strip.width, row.items.length, spec, strip.contentX)
-    height: top + 35 + 80 + 15
+    height: topPad + 35 + 80 + 15
 
     // The keyboard focus outline (2 px, black / white / the contrast highlight).
     component KeyRing: Rectangle {
@@ -39,7 +41,7 @@ Item {
     readonly property color ring: th.pick("#000000", "#FFFFFF", th.hcHighlight)
 
     Text {
-        x: 16; y: cr.top; height: 20
+        x: 16; y: cr.topPad; height: 20
         textFormat: Text.PlainText
         text: cr.row.title; font.family: cr.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: cr.th.text
         Accessible.role: Accessible.Heading
@@ -51,9 +53,10 @@ Item {
         Rectangle {
             id: chev
             required property var modelData
+            objectName: "carousel-" + modelData.to
             readonly property bool can: cr.paging[modelData.to] !== null
             function go() { if (can) strip.contentX = cr.paging[modelData.to] }
-            x: cr.width - 16 - modelData.right - 12; y: cr.top - 2
+            x: cr.width - 16 - modelData.right - 12; y: cr.topPad - 2
             width: 24; height: 24; radius: 4
             color: can && chh.hovered ? cr.th.hover : "transparent"
             activeFocusOnTab: true
@@ -71,8 +74,9 @@ Item {
     }
     Flickable {
         id: strip
+        objectName: "carousel-strip"
         // 2 px of room each side and above for the cards' shadow.
-        x: 14; y: cr.top + 35 - 2; width: cr.width - 28; height: 84
+        x: 14; y: cr.topPad + 35 - 2; width: cr.width - 28; height: 84
         clip: true; interactive: false
         contentWidth: 2 * cr.spec.inset + cr.row.items.length * cr.spec.card + Math.max(0, cr.row.items.length - 1) * cr.spec.gap
         contentHeight: height
@@ -129,6 +133,7 @@ Item {
     component Tile: FluentSurface {
         id: t
         signal activated()
+        objectName: "carousel-card"
         width: 294; height: 80; depth: 2; radius: 8; color: cr.th.surface
         activeFocusOnTab: true
         Keys.onReturnPressed: activated()
