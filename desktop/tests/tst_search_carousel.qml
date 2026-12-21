@@ -81,6 +81,19 @@ Item {
             compare(findChild(c, "carousel-prev"), null)
         }
 
+        // Teams 26334's search cards: white, #292929 on the #1F1F1F page in
+        // Dark, black in High contrast (sampled 2026-12-21).
+        function test_card_colour_per_theme() {
+            const c = make({ kind: "people", title: "People", first: true, items: people(2) })
+            const card = findChild(c, "carousel-card")
+            const want = [[false, false, "#ffffff"], [true, false, "#292929"], [true, true, "#000000"]]
+            for (const [dark, hc, colour] of want) {
+                theme.dark = dark; theme.highContrast = hc
+                compare(String(card.color), colour, (hc ? "high contrast" : dark ? "dark" : "light"))
+            }
+            theme.dark = false; theme.highContrast = false
+        }
+
         function test_cards_open_by_click_and_enter() {
             const c = make({ kind: "groupchats", title: "Group chats", first: true, items: [{ name: "a", thread: "19:a@thread.v2" }, { name: "b", thread: "19:b@thread.v2" }] })
             const card = findChild(c, "carousel-card")
