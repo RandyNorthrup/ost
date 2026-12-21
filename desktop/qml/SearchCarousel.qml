@@ -134,7 +134,7 @@ Item {
         id: t
         signal activated()
         objectName: "carousel-card"
-        width: 294; height: 80; depth: 2; radius: 8; color: cr.th.surface
+        width: 294; height: 80; depth: 2; radius: 8; color: cr.th.pick("#FFFFFF", "#292929", "#000000")   // SearchView.cardFill
         activeFocusOnTab: true
         Keys.onReturnPressed: activated()
         Keys.onEnterPressed: activated()
