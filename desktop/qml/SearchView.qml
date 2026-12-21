@@ -912,6 +912,7 @@ Rectangle {
     // page in Dark (sampled 2026-12-21, TASK-0671); black in High contrast.
     readonly property color cardFill: th.pick("#FFFFFF", "#292929", "#000000")
     component Card: FluentSurface {
+        objectName: "search-card"
         x: 16; width: list.width - 32
         depth: 2; radius: 8; color: root.cardFill
     }

@@ -32,8 +32,10 @@ Item {
         for (let i = 0; i < 5; i++) people.push({ name: "OST Test " + i, mri: "8:orgid:" + i, mail: "ost-test" + i + "@example.com" })
         for (let i = 0; i < 3; i++) chats.push({ name: "OST chat " + i, thread: "19:c" + i + "@thread.v2", members: ["OST Test 2", "OST Test 3"], last_message: "2026-12-20T20:40:00Z" })
         for (let i = 0; i < 3; i++) channels.push({ name: "OST channel " + i, team: "OST Test Team", thread: "19:ch" + i + "@thread.tacv2", group: "" })
+        // A meeting card: drawn with the page's Card (one row below the carousels).
+        const events = [{ subject: "OST meeting", start: "2026-12-21T19:00:00Z", end: "2026-12-21T19:30:00Z", id: "e1" }]
         return { order: ["meetings", "people", "messages", "groupchats", "channels", "files"], terms: ["ost"],
-                 people: people, chats: chats, channels: channels, events: [], communities: [],
+                 people: people, chats: chats, channels: channels, events: events, communities: [],
                  messages: { hits: [], total: 0 }, files: { hits: [] }, images: { hits: [] } }
     }
 
@@ -52,10 +54,28 @@ Item {
             verify(v)
             v.query = "ost"
             chatBackend.searchPageJson = JSON.stringify({ key: v.key, loading: false, page: root.page() })
-            compare(v.rowsForTest().map(r => r.t), ["feedback", "carousel", "more", "carousel", "more", "carousel", "more"])
+            compare(v.rowsForTest().map(r => r.t), ["feedback", "carousel", "more", "carousel", "more", "carousel", "more", "heading", "event", "more"])
             compare(v.rowsForTest().filter(r => r.t === "carousel").map(r => r.kind), ["people", "groupchats", "channels"])
             tryVerify(() => findChild(v, "carousel-card") !== null, 3000, "the carousels' cards load")
             verify(findChild(v, "carousel-strip"))
+        }
+
+        // Teams 26334's search cards: white, #292929 on the #1F1F1F page in
+        // Dark, black in High contrast (sampled 2026-12-21): the page's own
+        // cards and the carousels' alike.
+        function test_card_colours_per_theme() {
+            const v = createTemporaryObject(viewC, root, { height: 2400 })
+            v.query = "ost"
+            chatBackend.searchPageJson = JSON.stringify({ key: v.key, loading: false, page: root.page() })
+            tryVerify(() => findChild(v, "search-card") !== null && findChild(v, "carousel-card") !== null, 3000, "a page card and a carousel card")
+            const want = [[false, false, "#ffffff"], [true, false, "#292929"], [true, true, "#000000"]]
+            for (const [dark, hc, colour] of want) {
+                theme.dark = dark; theme.highContrast = hc
+                const name = hc ? "high contrast" : dark ? "dark" : "light"
+                compare(String(findChild(v, "search-card").color), colour, "page card, " + name)
+                compare(String(findChild(v, "carousel-card").color), colour, "carousel card, " + name)
+            }
+            theme.dark = false; theme.highContrast = false
         }
 
         function test_column_starts_at_teams_x() {
