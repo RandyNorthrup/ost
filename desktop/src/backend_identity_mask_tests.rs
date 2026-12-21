@@ -825,7 +825,7 @@ const IDS_ONLY: [&str; 9] = [
 /// attendance views, directory and contact searches (nobody's meeting),
 /// and toasts and status lines (fixed text). The meeting views use none of
 /// the name caches here (`meeting_views_look_up_no_cached_names`).
-const NO_PEOPLE: [&str; 154] = [
+const NO_PEOPLE: [&str; 155] = [
     "agent_search_json",
     "agent_store_json",
     "app_about_json",
@@ -952,6 +952,7 @@ const NO_PEOPLE: [&str; 154] = [
     "room_qr",
     "room_remote_json",
     "room_remote_layout",
+    "rsvp_flags_json",
     "scheduled_json",
     "search_in_json",
     "settings_error",
