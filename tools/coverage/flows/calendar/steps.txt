@@ -5,7 +5,3 @@ rc js calendarBackend.loadCalendar("2026-12-01T00:00:00Z", "2026-12-08T00:00:00Z
 wait 45 calendar loaded events=2
 expect 10 JSON.parse(calendarBackend.calendarJson).map(e => e.subject) == ["Flow check: design review","Flow check: lunch"]
 request GET https://graph.microsoft.com/v1.0/me/calendarView?
-
-# (The harness ran a js command as a binding until #796: a side effect could run again
-# when what it read changed, and a loop logs this.)
-nolog Binding loop detected

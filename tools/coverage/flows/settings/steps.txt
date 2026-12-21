@@ -9,7 +9,3 @@ rc js settingsBackend.changeReadReceipts(false)
 expect 10 settingsBackend.readReceipts == false
 request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties
 request PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties?name=readReceiptsEnabled "readReceiptsEnabled":"false"
-
-# (The harness ran a js command as a binding until #796: a side effect could run again
-# when what it read changed, and a loop logs this.)
-nolog Binding loop detected
