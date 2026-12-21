@@ -250,7 +250,8 @@ pub struct Encoder {
     height: u32,
     fps: u32,
     kbps: u32,
-    /// The stream's level_idc, taking the frame size, rate and PLANNED_KBPS.
+    /// The stream's level_idc, taking the frame size, rate and PLANNED_KBPS
+    /// (LEVEL_1B: level 1b).
     level: u8,
     keyframe_every: u32,
     /// Frames since the last IDR (that frame is 0).
@@ -432,7 +433,7 @@ impl Encoder {
         let (mbw, mbh) = (self.width.div_ceil(16), self.height.div_ceil(16));
         if idr {
             let mut seq = SequenceParameter::zeroed();
-            seq.level_idc = self.level;
+            seq.level_idc = wire_level(self.level).0;
             seq.intra_period = self.keyframe_every;
             seq.intra_idr_period = self.keyframe_every;
             seq.ip_period = 1;
@@ -645,10 +646,25 @@ fn write_nv12(image: &Image, data: &mut [u8], i420: &[u8], w: usize, h: usize) -
     Some(())
 }
 
+/// Level 1b in [`LEVELS`] and an encoder's level: 9, as the High profiles
+/// write it. Baseline writes it as 1.1's level_idc with constraint_set3
+/// ([`wire_level`]).
+const LEVEL_1B: u8 = 9;
+
+/// The level_idc and constraint_set3_flag a Baseline SPS writes for
+/// `level` (A.3.1: level 1b is level_idc 11 with constraint_set3).
+fn wire_level(level: u8) -> (u8, bool) {
+    match level {
+        LEVEL_1B => (11, true),
+        l => (l, false),
+    }
+}
+
 /// The levels (A.3.1, table A-1): MaxFS, MaxMBPS, MaxBR (kbit/s, for the
-/// baseline profiles) and level_idc.
-const LEVELS: [(u32, u32, u32, u8); 16] = [
+/// baseline profiles) and level_idc ([`LEVEL_1B`] for 1b), lowest first.
+const LEVELS: [(u32, u32, u32, u8); 17] = [
     (99, 1485, 64, 10),
+    (99, 1485, 128, LEVEL_1B),
     (396, 3000, 192, 11),
     (396, 6000, 384, 12),
     (396, 11880, 768, 13),
@@ -764,8 +780,10 @@ fn sps(width: u32, height: u32, level_idc: u8) -> Vec<u8> {
     let (mbw, mbh) = (width.div_ceil(16), height.div_ceil(16));
     let mut b = Bits::default();
     b.u(8, 66); // profile_idc: baseline
-    // constraint_set0 and set1: constrained baseline.
-    b.u(8, 0b1100_0000);
+    // constraint_set0 and set1: constrained baseline; set3 with level
+    // 1.1's number: level 1b.
+    let (level_idc, set3) = wire_level(level_idc);
+    b.u(8, 0b1100_0000 | if set3 { 0b0001_0000 } else { 0 });
     b.u(8, u32::from(level_idc));
     b.ue(0); // seq_parameter_set_id
     b.ue(LOG2_MAX_FRAME_NUM - 4);
