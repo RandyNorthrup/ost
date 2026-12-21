@@ -6776,7 +6776,10 @@ fn remute_by_settings(
         if !m.is_object() {
             continue;
         }
-        let muted = muted_by_default(m["madeByYou"].as_bool().unwrap_or(false), m["rsvp"].as_str());
+        let muted = muted_by_default(
+            m["madeByYou"].as_bool().unwrap_or(false),
+            m["rsvp"].as_str(),
+        );
         if c["muted"].as_bool() != Some(muted) {
             c["muted"] = json!(muted);
             changed = true;
@@ -7640,13 +7643,6 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "previewSystem": c.last_message_system,
                 "liveCall": c.live_call,
                 "muted": c.muted,
-                // A meeting chat muted (or not) by your meeting-chat
-                // notification settings: its mute follows them
-                // (remute_by_settings, TASK-0924).
-                "settingsMute": c.settings_mute.as_ref().map(|m| json!({
-                    "madeByYou": m.made_by_you,
-                    "rsvp": m.rsvp,
-                })),
                 "messagingDisabled": c.messaging_disabled,
                 // No call control in a disabled or write-locked thread
                 // (TASK-0613).
@@ -7687,6 +7683,14 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "favorite": fav_rank(&c.id).is_some(),
                 "favoriteRank": fav_rank(&c.id),
             });
+            // A meeting chat muted (or not) by your meeting-chat
+            // notification settings: its mute follows them
+            // (remute_by_settings, TASK-0924). (Set apart: one more key
+            // above passes json!'s recursion limit.)
+            row["settingsMute"] = json!(c.settings_mute.as_ref().map(|m| json!({
+                "madeByYou": m.made_by_you,
+                "rsvp": m.rsvp,
+            })));
             // A meeting chat's RSVP mode, for what decides its mute again
             // later (TASK-0911). (Apart: one more field in the macro passes
             // its recursion limit.)
