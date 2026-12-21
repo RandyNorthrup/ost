@@ -3,9 +3,10 @@ id: TASK-0936
 title: >-
   Add an agenda on an invitation's page beside Activity, as Teams 26334 draws it
   and what it does there
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-21T05:48:00Z'
+updated_date: '2026-12-21T11:53:00Z'
 labels:
   - desktop
   - parity
@@ -31,3 +32,9 @@ What pressing it does for an attendee isn't known yet: an attendee can't change 
 - [ ] #2 An invitation's page beside Activity shows Add an agenda under the description with Teams 26334's icon, size, colours and spacing, and pressing it does what Teams does
 - [ ] #3 Compared side by side with Teams 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Teams 26334's fluid-calendar-meeting-notes bundle (hashed-assets of 26334.1703.5459.7547): the button is the meeting notes toggle (data-tid fluid-toggle-button). It reads Add an agenda (calendar:k9zaqoes6), or Add meeting notes (calendar:kakrraw3h) once the meeting's start time has passed, under ECS calendar enableParticipantAddNotesFromCalendar. It can be pressed while the meeting has no notes (isCompose is useRef(!url ...)), by an attendee too; otherwise only the organizer. Pressing reserves the meeting's collab object, makes the Loop meeting notes from the meeting blueprint (Agenda, Meeting notes, Follow-up tasks), commits their link to the collab object (hostClient TeamsCalendarDetailsPage) and shows them on the page. Its icon is Fluent's notepad_20_regular. cal43 (Teams in Light, 2026-12-21, an invitation of test2's from test3): the button has no aria-disabled and isn't disabled (cursor default), #F5F5F5 / #242424, 605 x 44 at x+74. Teams' Activity has no item for an invitation to a meeting that has already started, so the Add meeting notes page wasn't reached there. OST's row (this branch, three themes in cal43) sits as Teams' and switches its label once the meeting has started; pressing it is still to be built, after one look at what Teams shows once pressed.
+<!-- SECTION:NOTES:END -->
