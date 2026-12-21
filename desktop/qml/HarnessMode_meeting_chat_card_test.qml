@@ -28,7 +28,8 @@ QtObject {
     // handed to the harness (mcSavesToTest: nothing reaches Teams): a
     // dropdown's change saves all eight values with it; the fallback's
     // checkbox sets Tentative and Follow; a Follow that differs from
-    // Tentative under the fallback is saved as Tentative's, once. Last, your
+    // Tentative under the fallback is saved as Tentative's, once, and never
+    // without the fallback flag. Last, your
     // own card ("MCC own <layout> <controls>", mcc-own.png: the live check's
     // read). "MCC-DONE <failures>" and quit.
     Timer {
@@ -103,13 +104,21 @@ QtObject {
                 s.mcValuesForTest = { meetingChatNotificationRSVPv2Tentative: true, meetingChatNotificationRSVPv2Follow: false, meetingChatNotificationRSVPv2Accepted: true }
             } else if (step === 2 * n + 6) {
                 check("fallback-sync", saved.length === 1 && saved[0].meetingChatNotificationRSVPv2Follow === true && saved[0].meetingChatNotificationRSVPv2Tentative === true, JSON.stringify(saved))
+                // Never without the fallback flag: the same differing values
+                // under the four checkboxes, then the two dropdowns.
+                saved = []
+                s.mcFlagsForTest = cases[4][1]
+            } else if (step === 2 * n + 7) {
+                s.mcFlagsForTest = cases[0][1]
+            } else if (step === 2 * n + 8) {
+                check("no-sync-without-fallback", saved.length === 0, JSON.stringify(saved))
                 // Your own card, as it shows for your flags and settings.
                 s.mcValuesForTest = null
                 s.mcFlagsForTest = null
                 s.meetingChatSaveForTest.disconnect(addSave)
                 s.mcSavesToTest = false
                 s.meetingChatScrollForTest()
-            } else if (step === 2 * n + 7) {
+            } else if (step === 2 * n + 9) {
                 const card = s.meetingChatCardForTest()
                 console.warn("MCC own " + card.layout + " " + described(s.meetingChatControlsForTest()) + " flags " + backend.rsvpSettingsJson())
                 shot("own")
