@@ -21,6 +21,8 @@ import QtQuick.Controls.Basic
 // The component itself is Loop's own (LoopPage, docs/spec/loop-host.md).
 Rectangle {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
 
     // Qt WebEngine loaded ahead of this file's first web page, as soon as
     // the intent is known (TASK-0492): loading LoopPageWeb.qml by its address
@@ -78,9 +80,9 @@ Rectangle {
     signal titleChanged(string title)
     width: 616.7; height: 372
     radius: 12
-    color: theme.pick("#FFFFFF", "#292929", "#000000")
+    color: root.th.pick("#FFFFFF", "#292929", "#000000")
     border.width: 0.67
-    border.color: focusInside ? theme.brand : mode === "embed" ? theme.pick("#D1D1D1", "#666666", "#FFFFFF") : theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+    border.color: focusInside ? root.th.brand : mode === "embed" ? root.th.pick("#D1D1D1", "#666666", "#FFFFFF") : root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
     // Teams' Loop glow (loopGlowBorderEnabled) while the component has the
     // keyboard: a brand edge.
     readonly property bool focusInside: loop.item ? loop.item.activeFocus || loopFocus.activeFocus : false
@@ -94,7 +96,7 @@ Rectangle {
             x: 22; y: 12; height: 28
             width: Math.min(nameRow.implicitWidth + 6, header.width - 22 - (root.composeHeader ? 60 : root.mode === "embed" ? headerButtons.width + 26 : 130))
             radius: 4
-            color: nameHover.hovered ? theme.rowHover : "transparent"
+            color: nameHover.hovered ? root.th.rowHover : "transparent"
             Row {
                 id: nameRow
                 x: 2; anchors.verticalCenter: parent.verticalCenter; spacing: 8
@@ -106,8 +108,8 @@ Rectangle {
                     textFormat: Text.PlainText
                     text: root.name || qsTr("Loop paragraph")
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
-                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                    color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                    font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                    color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
                 }
             }
             HoverHandler { id: nameHover; cursorShape: Qt.PointingHandCursor }
@@ -120,7 +122,7 @@ Rectangle {
         Rectangle {
             visible: root.composeHeader && (root.description || root.linking)
             x: nameButton.x + nameButton.width + 8; y: 16; width: 0.67; height: 20
-            color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+            color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
         }
         Text {
             id: desc
@@ -131,8 +133,8 @@ Rectangle {
             textFormat: Text.PlainText
             text: root.linking ? qsTr("Updating link settings...") : root.description
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            font.family: theme.font; font.pixelSize: 12; font.underline: descHover.hovered
-            color: descHover.hovered ? theme.pick("#4F52B2", "#7F85F5", "#FFFF00") : theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+            font.family: root.th.font; font.pixelSize: 12; font.underline: descHover.hovered
+            color: descHover.hovered ? root.th.pick("#4F52B2", "#7F85F5", "#FFFF00") : root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
             HoverHandler { id: descHover; enabled: !!root.description && !root.linking; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: !!root.description && !root.linking; onTapped: root.linkSettingsRequested() }
             Accessible.role: Accessible.Button
@@ -172,8 +174,8 @@ Rectangle {
             id: locations
             x: parent.width - width - 16; y: parent.height
             padding: 12
-            background: Rectangle { radius: 8; color: theme.menu; border.color: theme.dividerSoft }
-            contentItem: Text { text: qsTr("Shared locations"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
+            background: Rectangle { radius: 8; color: root.th.menu; border.color: root.th.dividerSoft }
+            contentItem: Text { text: qsTr("Shared locations"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.text }
         }
     }
     // A sent component in a timeline (a chat, a post, its thread): its web
@@ -230,19 +232,21 @@ Rectangle {
         width: loop.width - 40
         horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
         text: qsTr("This Loop component is temporarily not available.")
-        font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+        font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary
     }
     Accessible.role: Accessible.Grouping
     Accessible.name: qsTr("Loop component")
 
     component HeaderButton: Rectangle {
         id: hb
+        /// The window's theme, typed: read it as hb.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property string icon
         property string tip
         signal clicked()
         width: 32; height: 31.3; radius: 4
-        color: hbh.hovered ? theme.rowHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: hb.icon; size: 20; color: theme.onFill(hb, theme.pick("#616161", "#ADADAD", "#FFFFFF")) }
+        color: hbh.hovered ? hb.th.rowHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: hb.icon; size: 20; color: hb.th.onFill(hb, hb.th.pick("#616161", "#ADADAD", "#FFFFFF")) }
         HoverHandler { id: hbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: hb.clicked() }
         ToolTip.visible: hbh.hovered
