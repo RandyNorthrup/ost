@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-10T14:45:00Z'
-updated_date: '2026-12-21T11:23:00Z'
+updated_date: '2026-12-21T13:02:00Z'
 labels:
   - performance
   - qml
@@ -125,4 +125,6 @@ Scheduling: the change touches nearly every QML file (327 read theme). Run it as
   - qmllint 6.10.2 on the 30 files: 0 above the baseline; the baseline lowered for 29 of them (196 fewer findings, all unqualified).
   - theme-untyped.txt is now 48 files.
 - Left: batch 2's measurement (two builds per arm, warm, cold and instructions), batches 3-4 (48 listed files), then AC #2-#5.
+
+- Batch 2 CI: a Rust test pinned MessageText.qml's stylesheet text (backend_identity_mask_tests.rs, text_styled_unseen_inside_a_name_is_drawn: `theme.link`, `theme.brandForeground1`, `theme.mentionMe`); it reads `root.th.<token>` now. Box test: ghbuild harness-tests identity_mask, 98 passed (run 50803349088). No other Rust test pins `theme.` in a QML file; batches 3-4 should still grep for it.
 <!-- SECTION:NOTES:END -->
