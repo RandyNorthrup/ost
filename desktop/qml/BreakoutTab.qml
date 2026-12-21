@@ -326,6 +326,9 @@ Rectangle {
     // Create rooms: "How many rooms do you need?".
     Popup {
         id: createDialog
+        // (No meeting's people: how many rooms; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         property int count: 2
         function start() { count = 2; countInput.text = "2"; open() }
         anchors.centerIn: Overlay.overlay

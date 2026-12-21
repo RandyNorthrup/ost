@@ -35,6 +35,9 @@ import QtQuick.Controls
 // call held, as Teams.
 Popup {
     id: root
+    // (No meeting's people: a call's transfer target from the directory; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0

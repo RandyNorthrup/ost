@@ -11,6 +11,8 @@ import QtQuick.Window
 // the chat opens in its own chat window.
 Window {
     id: win
+    /// The window's theme, typed: read it as win.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property bool pinned: false
     property var people: []
     signal search(string query)
@@ -21,7 +23,7 @@ Window {
     signal scheduleMeetingWith(string attendees)
     title: qsTr("New Message")
     width: 588; height: 493
-    color: theme.surface
+    color: win.th.surface
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
 
     ChildWindowTitleBar {

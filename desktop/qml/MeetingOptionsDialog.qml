@@ -25,6 +25,9 @@ import QtQuick.Window
 // The labels and value names are Teams' (read from the live dialog).
 Popup {
     id: root
+    // (No meeting's people: the meeting's options, the organizer's (an organizer's masking never tightens); what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     parent: Overlay.overlay
@@ -52,7 +55,9 @@ Popup {
     /// "reply:meetingsOptions" where Teams has it nowhere else).
     readonly property var strings: people.translations || ({})
     function fromReply(key, fallback) { return strings["meetingsOptions_" + key] || fallback }
-    function valueName(option, v) { return fromReply(option + "_" + v, (labels[option] || {})[v] || String(v)) }
+    // (A List can name its values itself: AppliedMeetingTheme's valuesMap,
+    // a theme's id to its name.)
+    function valueName(option, v) { return fromReply(option + "_" + v, (labels[option] || {})[v] || ((options[option] || {}).valuesMap || {})[v] || String(v)) }
     /// What's been changed and not applied yet ({name: value}).
     property var changes: ({})
     signal apply(var changes)
@@ -65,6 +70,8 @@ Popup {
     /// meeting options" banner over the sections and a diamond after each
     /// such option's label; those options are disabled (`isDisabled`).
     readonly property bool freePlan: backend.personalAccount
+    /// A link from the dialog's notes and alerts, in the system browser.
+    function openLink(url) { backend.openExternal(url) }
     readonly property bool premiumBanner: freePlan && Object.keys(options).some(k => !!options[k].isPremium && !!options[k].isDisabled)
     onAboutToShow: changes = ({})
     function isPeople(o) { return !!o && (o.type === "PeopleSelection" || o.type === "PresenterSelection") }
@@ -81,6 +88,10 @@ Popup {
             : !!o && o.currentValue === v
         if (same) delete c[n]; else c[n] = v
         changes = c
+        // Turning on an option that locks others sets them as Teams does.
+        if (v === true) Object.keys(lockRules).forEach(k => lockRules[k].forEach(r => {
+            if (r[0] === n && r[1] !== undefined && options[k] && value(k) !== r[1]) change(k, r[1])
+        }))
     }
     function tryClose() { if (dirty) unsaved.open(); else close() }
     // Teams' pickers (PeopleSelection `Xn`, PeoplePicker `da`): the
@@ -156,12 +167,16 @@ Popup {
         WhoCanManageQna: { OrganizersAndCoorganizers: qsTr("Only organizers and co-organizers"), OrganizersAndPresenters: qsTr("Organizers, co-organizers, and presenters") },
         RecorderOption: { OrganizersAndPresentersOnly: qsTr("Organizers, co-organizers, and presenters"), OrganizerAndCoOrganizersOnly: qsTr("Organizers and co-organizers") },
         WhoCanAccessTranscriptAndRecording: { Default: qsTr("Everyone") },
-        CopilotMode: { EnabledWithTranscript: qsTr("During and after the meeting", "reply:meetingsOptions"), Enabled: qsTr("Only during the meeting", "reply:meetingsOptions"), Disabled: qsTr("Off") }
+        CopilotMode: { EnabledWithTranscript: qsTr("During and after the meeting", "reply:meetingsOptions"), Enabled: qsTr("Only during the meeting", "reply:meetingsOptions"), Disabled: qsTr("Off") },
+        WatermarkForScreenSharingPattern: { tiled: qsTr("Repeated", "reply:meetingsOptions"), single: qsTr("Single", "reply:meetingsOptions") },
+        WatermarkForCameraVideoPattern: { tiled: qsTr("Repeated", "reply:meetingsOptions"), single: qsTr("Single", "reply:meetingsOptions") }
     })
     // The sections and their fields, in Teams' order. kind: "list",
     // "switch", "people", "audio"/"video" (AttendeeRestrictions' bits).
-    readonly property var sections: (freePlan ? freeSections : baseSections).map(sec => Object.assign({}, sec, {
-        title: fromReply(sec.key, sec.title),
+    readonly property var sections: (freePlan ? freeSections : baseSections).filter(sec => sec.fields.some(f => !!options[f.name])).map(sec => Object.assign({}, sec, {
+        // (The reply names a section meetingsOptions_Categories_<KEY>; Teams
+        // 26334, read 2026-12-20.)
+        title: fromReply("Categories_" + sec.key, fromReply(sec.key, sec.title)),
         fields: sec.fields.map(f => Object.assign({}, f, {
             label: f.label && f.kind !== "audio" && f.kind !== "video" ? fromReply(f.name, f.label) : f.label,
             desc: f.desc && f.kind !== "audio" && f.kind !== "video" ? fromReply(f.name + "_Info", f.desc) : f.desc
@@ -173,8 +188,24 @@ Popup {
             { name: "AllowPstnUsersToBypassLobby", kind: "switch", label: qsTr("People dialing in can bypass the lobby") },
             { name: "UsersCanAdmitFromLobby", kind: "list", label: qsTr("Who can admit from the lobby") },
             { name: "AllowedUsersForMeetingDetails", kind: "list", label: qsTr("Show meeting info on join screen"), desc: qsTr("Display details about the meeting like title and start time, number of others joined, and presence of the organizer.", "reply:meetingsOptions") },
+            // (Teams 26334 shows it here when the reply carries it, s45.)
+            { name: "DisableLobby", kind: "switch", label: qsTr("Reject anyone who can't bypass the lobby", "reply:meetingsOptions") },
             { name: "EntryExitAnnouncementsEnabled", kind: "switch", label: qsTr("Announce when people dialing in join or leave") },
             { name: "AllowAnonymousUsersToJoinMeeting", kind: "switch", label: qsTr("Require unverified participants to verify their info before joining", "reply:meetingsOptions"), desc: qsTr("When this is on, unverified participants will need to sign in or verify their emails with a code before joining the meeting. Your license and admin policy also determine how they’ll join.", "reply:meetingsOptions") }] },
+        // Teams Premium's protection (Teams 26334's form: the section after
+        // Meeting access, the Security lock icon; its rows in the reply's
+        // order, s44 2026-12-20). A Meet now carries only the first.
+        { key: "ADVANCED_PROTECTION", title: qsTr("Advanced protection", "reply:meetingsOptions"), icon: "lock-closed-20", fields: [
+            { name: "IsCopyRestrictionEnforced", kind: "switch", label: qsTr("Restrict copying or forwarding of meeting content", "reply:meetingsOptions"), desc: qsTr("Copying or sharing meeting chat messages, live captions, live transcripts, and AI-generated content will be disabled. This also restricts forwarding and sharing messages to Outlook.", "reply:meetingsOptions") },
+            { name: "MeetingEndToEndEncryption", kind: "switch", label: qsTr("End-to-end encryption", "reply:meetingsOptions") },
+            { name: "WatermarkVbssEnabled", kind: "switch", label: qsTr("Apply a watermark to shared content", "reply:meetingsOptions") },
+            { name: "WatermarkForScreenSharingPattern", kind: "pattern", label: qsTr("Pattern", "reply:meetingsOptions"), showWhen: ["WatermarkVbssEnabled", true] },
+            { name: "WatermarkForScreenSharingOpacity", kind: "range", label: qsTr("Transparency level", "reply:meetingsOptions"), showWhen: ["WatermarkVbssEnabled", true] },
+            { name: "WatermarkVideoEnabled", kind: "switch", label: qsTr("Apply a watermark to everyone's video feed", "reply:meetingsOptions") },
+            { name: "WatermarkForCameraVideoPattern", kind: "pattern", label: qsTr("Pattern", "reply:meetingsOptions"), showWhen: ["WatermarkVideoEnabled", true] },
+            { name: "WatermarkForCameraVideoOpacity", kind: "range", label: qsTr("Transparency level", "reply:meetingsOptions"), showWhen: ["WatermarkVideoEnabled", true] },
+            { name: "PreventScreenCapture", kind: "switch", label: qsTr("Prevent screen captures", "reply:meetingsOptions") },
+            { name: "DetectSensitiveContentDuringScreenSharing", kind: "switch", label: qsTr("Detect sensitive content during screen sharing", "reply:meetingsOptions"), desc: qsTr("Organizers and presenters will get a notification when someone is sharing content that contains personal or other sensitive info. One notification will be sent for each piece of sensitive data.", "reply:meetingsOptions") }] },
         { key: "ROLES", title: qsTr("Roles"), icon: "mo-roles", fields: [
             { name: "CoOrganizers", kind: "people", label: qsTr("Choose co-organizers:", "reply:meetingsOptions"), desc: qsTr("In Teams meeting, co-organizer has the same capabilities as the organizer.", "reply:meetingsOptions") },
             { name: "PresenterOption", kind: "list", label: qsTr("Who can present") },
@@ -184,7 +215,11 @@ Popup {
             { name: "ProducerOption", kind: "list", label: qsTr("Who has control of production tools"), desc: qsTr("To give people in the meeting control over what is shown on screen for attendees, add them as co-organizers or presenters.", "reply:meetingsOptions") },
             { name: "SpecifiedProducers", kind: "people", label: "", showWhen: ["ProducerOption", "SpecifiedPeople"] },
             { name: "ManagedMode", kind: "radio", label: qsTr("Manage what attendees see"), desc: qsTr("Choose if you'd like organizers and presenters to manage the content and people attendees see on their screens. Only people you've selected in the setting above can manage the screen.", "reply:meetingsOptions") },
-            { name: "StagingRoomEnabled", kind: "switch", label: qsTr("Enable green room"), desc: qsTr("Lets organizers and presenters check their audio, video, and content sharing before attendees are admitted. To use this feature, make someone a presenter and turn it on before the meeting starts.") }] },
+            { name: "StagingRoomEnabled", kind: "switch", label: qsTr("Enable green room"), desc: qsTr("Lets organizers and presenters check their audio, video, and content sharing before attendees are admitted. To use this feature, make someone a presenter and turn it on before the meeting starts.") },
+            // Teams Premium's meeting theme (its reply puts both here; the
+            // theme's row only while the theme is on: its predicate).
+            { name: "EnableMeetingBranding", kind: "switch", label: qsTr("Meeting Theme", "reply:meetingsOptions"), desc: qsTr("Adds logos, company color schemes, and other branded visuals on meeting screens and surfaces.", "reply:meetingsOptions") },
+            { name: "AppliedMeetingTheme", kind: "list", label: qsTr("Applied meeting theme", "reply:meetingsOptions") }] },
         { key: "PARTICIPATION", title: qsTr("Participation"), icon: "mo-participation", fields: [
             { name: "AttendeeRestrictions", kind: "audio", label: qsTr("Allow mic for attendees"), desc: qsTr("Turn this off to prevent attendees from unmuting. You can allow them to unmute individually as needed.", "reply:meetingsOptions") },
             { name: "AttendeeRestrictions", kind: "video", label: qsTr("Allow camera for attendees"), desc: qsTr("Turn this off to prevent attendees from sharing video. You can allow them to share video individually as needed.", "reply:meetingsOptions") },
@@ -226,8 +261,37 @@ Popup {
         change("AttendeeRestrictions", next.length ? ["DisableAudio", "DisableVideo"].filter(b => next.indexOf(b) >= 0).join(",") : "UnRestricted")
     }
     function shown(f) {
-        if (!options[f.name]) return false
+        const o = options[f.name]
+        if (!o) return false
+        // The reply's own condition (AppliedMeetingTheme only while
+        // EnableMeetingBranding is "true"), as Teams' form applies it.
+        const p = o.predicate
+        if (p && p.operator === "eq" && p.propertyName && String(value(p.propertyName)) !== String(p.value)) return false
         return !f.showWhen || value(f.showWhen[0]) === f.showWhen[1]
+    }
+    // Teams' form locks some options while another is on, and sets them
+    // (Teams 26334's dependency rules, read from its code 2026-12-20):
+    // end-to-end encryption turns off and locks Detect sensitive content,
+    // interpretation, automatic recording and transcription and CART
+    // captions, and locks Who can record. {option: [by, value it takes]}.
+    readonly property var lockRules: ({
+        DetectSensitiveContentDuringScreenSharing: [["MeetingEndToEndEncryption", false]],
+        Interpretation: [["MeetingEndToEndEncryption", false]],
+        AutoRecordAndTranscribeMode: [["MeetingEndToEndEncryption", "Off"]],
+        CARTExternalFeed: [["MeetingEndToEndEncryption", false]],
+        RecorderOption: [["MeetingEndToEndEncryption", undefined]]
+    })
+    /// The option that locks `n` now (its rule's option is on), or "".
+    function lockedBy(n) {
+        const rules = lockRules[n] || []
+        for (let i = 0; i < rules.length; i++) if (value(rules[i][0]) === true) return rules[i][0]
+        return ""
+    }
+    /// Teams' tooltip on a row locked by another option
+    /// (meetingsOptions_<option>_LockedBy_<by>), when the reply has one.
+    function lockedByTip(n) {
+        const by = lockedBy(n)
+        return by ? (strings["meetingsOptions_" + n + "_LockedBy_" + by] || "") : ""
     }
     property int currentSection: 0
     function scrollTo(i) {
@@ -346,8 +410,7 @@ Popup {
                     id: sec
                     required property var modelData
                     required property int index
-                    readonly property var visibleFields: modelData.fields.filter(f => root.shown(f))
-                    visible: visibleFields.length > 0
+                    visible: modelData.fields.some(f => root.shown(f))
                     width: parent.width
                     spacing: 0
                     Rectangle { visible: sec.index > 0; width: parent.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: root.th.divider }
@@ -366,15 +429,23 @@ Popup {
                         }
                     }
                     Item { width: 1; height: 26.5 }
+                    // The section's fields as a fixed model, each row hiding
+                    // itself (a hidden row takes no room in the Column). A
+                    // filtered model is a new array after a change, and a new
+                    // model rebuilds every row: a switch would lose keyboard
+                    // focus as its watermark rows appear, and the slider
+                    // its grab mid-drag.
                     Repeater {
-                        model: sec.visibleFields
+                        model: sec.modelData.fields
                         Item {
                             id: field
                             required property var modelData
                             required property int index
+                            objectName: "row_" + modelData.name
+                            visible: root.shown(modelData)
                             readonly property var opt: root.options[modelData.name] || ({})
                             // Locked by the admin (isLocked) or unavailable (isDisabled).
-                            readonly property bool locked: !!opt.isDisabled || !!opt.isLocked
+                            readonly property bool locked: !!opt.isDisabled || !!opt.isLocked || root.lockedBy(modelData.name) !== ""
                             readonly property bool isSwitch: ["switch", "audio", "video"].indexOf(modelData.kind) >= 0
                             width: sec.width
                             height: fieldCol.implicitHeight + 21.7
@@ -403,7 +474,7 @@ Popup {
                                         font.family: root.th.font; font.pixelSize: 12
                                         lineHeight: 16; lineHeightMode: Text.FixedHeight
                                         color: root.th.text
-                                        onLinkActivated: url => backend.openExternal(url)
+                                        onLinkActivated: url => root.openLink(url)
                                         HoverHandler { cursorShape: noteText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                                     }
                                     Accessible.role: Accessible.AlertMessage
@@ -424,11 +495,12 @@ Popup {
                                         textFormat: Text.PlainText
                                         text: field.modelData.label
                                         wrapMode: Text.Wrap
-                                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                                        // (Bold in Teams 26334: 14/20 700, s45 2026-12-20.)
+                                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold
                                         lineHeight: 20; lineHeightMode: Text.FixedHeight
                                         color: root.th.textSecondary
                                     }
-                                    LabelButton { id: lockBtn; visible: !!field.opt.isLocked; glyph: "lock-closed-16"; tip: qsTr("This option is locked by admin."); label: field.modelData.label }
+                                    LabelButton { id: lockBtn; visible: !!field.opt.isLocked || root.lockedByTip(field.modelData.name) !== ""; glyph: "lock-closed-16"; tip: root.lockedByTip(field.modelData.name) || qsTr("This option is locked by admin."); label: field.modelData.label }
                                     // Teams free: a diamond after an option a
                                     // free plan can't change ("Upgrade to access").
                                     LabelButton {
@@ -448,7 +520,10 @@ Popup {
                                     lineHeight: 16; lineHeightMode: Text.FixedHeight
                                     color: root.th.textSecondary
                                 }
-                                Item { visible: !field.isSwitch; width: 1; height: 8.7 }
+                                // (Under the label: a dropdown 8.7, Pattern's
+                                // cards 8, the Transparency level's slider row
+                                // at once; Teams 26334, s45.)
+                                Item { visible: !field.isSwitch; width: 1; height: field.modelData.kind === "pattern" ? 8 : field.modelData.kind === "range" ? 0.5 : 8.7 }
                                 Dropdown {
                                     visible: field.modelData.kind === "list"
                                     x: 0.67; width: 497.3
@@ -493,6 +568,183 @@ Popup {
                                             Accessible.name: root.valueName(field.modelData.name, radioItem.modelData)
                                         }
                                     }
+                                }
+                                // A watermark's Pattern: Teams' two picture cards
+                                // (217 x 158, 17 apart, 8 under the label): a
+                                // preview over a white strip with the radio and
+                                // the value's name, the chosen card edged in
+                                // brand, the other NeutralStroke1 (Teams 26334,
+                                // read live in s45 2026-12-20). OST draws its
+                                // own previews (Teams' pictures are its own).
+                                Row {
+                                    visible: field.modelData.kind === "pattern"
+                                    spacing: 17
+                                    enabled: !field.locked
+                                    opacity: field.locked ? 0.5 : 1
+                                    Repeater {
+                                        model: field.modelData.kind === "pattern" ? (field.opt.values && field.opt.values.length ? field.opt.values : ["tiled", "single"]) : []
+                                        Rectangle {
+                                            id: card
+                                            required property var modelData
+                                            readonly property bool chosen: root.value(field.modelData.name) === modelData
+                                            width: 217; height: 158; radius: 4
+                                            color: root.th.surface
+                                            border.width: 1; border.color: chosen ? root.th.brand : root.th.stroke
+                                            // The preview: a dark slide under the
+                                            // viewer's address as a watermark,
+                                            // repeated or once.
+                                            Rectangle {
+                                                x: 1; y: 1; width: parent.width - 2; height: 118.6; topLeftRadius: 3; topRightRadius: 3
+                                                color: "#141414"; clip: true
+                                                Column {
+                                                    x: 14; y: 14; spacing: 4
+                                                    Rectangle { width: 70; height: 8; radius: 2; color: "#5C5C5C" }
+                                                    Rectangle { width: 46; height: 8; radius: 2; color: "#5C5C5C" }
+                                                }
+                                                Repeater {
+                                                    model: card.modelData === "single" ? 1 : 9
+                                                    Text {
+                                                        required property int index
+                                                        readonly property bool single: card.modelData === "single"
+                                                        x: single ? 18 : -30 + (index % 3) * 82
+                                                        y: single ? 50 : 12 + Math.floor(index / 3) * 38
+                                                        rotation: -24
+                                                        textFormat: Text.PlainText
+                                                        text: "name@example.com"
+                                                        font.family: root.th.font; font.pixelSize: single ? 20 : 10
+                                                        color: Qt.rgba(1, 1, 1, 0.55)
+                                                    }
+                                                }
+                                            }
+                                            Rectangle {
+                                                x: 8; y: 119.6 + (38.4 - 16) / 2; width: 16; height: 16; radius: 8
+                                                color: "transparent"; border.width: 1
+                                                border.color: card.chosen ? root.th.brand : root.th.textSecondary
+                                                Rectangle { visible: card.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.brand }
+                                            }
+                                            Text {
+                                                x: 33; y: 119.6; height: 38.4; verticalAlignment: Text.AlignVCenter
+                                                textFormat: Text.PlainText
+                                                text: root.valueName(field.modelData.name, card.modelData)
+                                                font.family: root.th.font; font.pixelSize: 14
+                                                color: card.chosen ? root.th.text : root.th.textSecondary
+                                            }
+                                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                            TapHandler { onTapped: root.change(field.modelData.name, card.modelData) }
+                                            // By keyboard too: a Tab stop, Space or
+                                            // Enter picks it, Fluent's 2 px ring.
+                                            activeFocusOnTab: true
+                                            Keys.onSpacePressed: root.change(field.modelData.name, card.modelData)
+                                            Keys.onReturnPressed: root.change(field.modelData.name, card.modelData)
+                                            Keys.onEnterPressed: root.change(field.modelData.name, card.modelData)
+                                            Rectangle {
+                                                visible: card.activeFocus
+                                                anchors.fill: parent; radius: 4
+                                                color: "transparent"; border.width: 2
+                                                border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+                                            }
+                                            Accessible.role: Accessible.RadioButton; Accessible.checked: card.chosen
+                                            Accessible.name: root.valueName(field.modelData.name, card.modelData)
+                                        }
+                                    }
+                                }
+                                // A Range (the watermarks' Transparency level):
+                                // Teams' Fluent Slider (medium: 32 tall, a
+                                // 4 px rail, a 20 px thumb) and the value as
+                                // "30%", 10 apart in a row (Teams 26334's
+                                // RangeOption, read from its code 2026-12-20).
+                                Row {
+                                    id: rangeRow
+                                    visible: field.modelData.kind === "range"
+                                    spacing: 10
+                                    enabled: !field.locked
+                                    opacity: field.locked ? 0.5 : 1
+                                    readonly property real minV: field.opt.minAllowedValue !== undefined ? field.opt.minAllowedValue : 0
+                                    readonly property real maxV: field.opt.maxAllowedValue !== undefined ? field.opt.maxAllowedValue : 100
+                                    readonly property real cur: Number(root.value(field.modelData.name) || minV)
+                                    Item {
+                                        id: slider
+                                        objectName: "slider_" + field.modelData.name
+                                        // (Fluent's slider at its own width, 129;
+                                        // the value in a NeutralBackground3 box
+                                        // 47 x 31 beside it; Teams 26334, s45.)
+                                        width: 129; height: 31
+                                        readonly property real span: width - 20
+                                        readonly property real frac: rangeRow.maxV > rangeRow.minV ? (rangeRow.cur - rangeRow.minV) / (rangeRow.maxV - rangeRow.minV) : 0
+                                        Rectangle { x: 10; anchors.verticalCenter: parent.verticalCenter; width: slider.span; height: 4; radius: 2; color: root.th.pick("#616161", "#ADADAD", "#FFFFFF") }
+                                        Rectangle { x: 10; anchors.verticalCenter: parent.verticalCenter; width: slider.span * slider.frac; height: 4; radius: 2; color: root.th.checkedFill }
+                                        // The thumb: the brand dot in a 4 px ring of
+                                        // the surface, edged NeutralStroke1.
+                                        Rectangle {
+                                            x: slider.span * slider.frac; anchors.verticalCenter: parent.verticalCenter
+                                            width: 20; height: 20; radius: 10
+                                            color: root.th.surface; border.width: 1; border.color: root.th.stroke
+                                            Rectangle { anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: root.th.checkedFill }
+                                        }
+                                        MouseArea {
+                                            id: sliderArea
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            function setFrom(mx: real) {
+                                                const f = Math.max(0, Math.min(1, (mx - 10) / slider.span))
+                                                root.change(field.modelData.name, Math.round(rangeRow.minV + f * (rangeRow.maxV - rangeRow.minV)))
+                                            }
+                                            onPressed: m => sliderArea.setFrom(m.x)
+                                            onPositionChanged: m => { if (sliderArea.pressed) sliderArea.setFrom(m.x) }
+                                        }
+                                        activeFocusOnTab: true
+                                        Keys.onLeftPressed: root.change(field.modelData.name, Math.max(rangeRow.minV, rangeRow.cur - 1))
+                                        Keys.onRightPressed: root.change(field.modelData.name, Math.min(rangeRow.maxV, rangeRow.cur + 1))
+                                        Accessible.role: Accessible.Slider
+                                        Accessible.name: field.modelData.label
+                                    }
+                                    Rectangle {
+                                        width: Math.max(47, pct.implicitWidth + 16); height: 31; radius: 4
+                                        color: root.th.pick("#F5F5F5", "#141414", "#000000")
+                                        border.width: root.th.highContrast ? 1 : 0; border.color: root.th.stroke
+                                        Text {
+                                            id: pct
+                                            x: 8; anchors.verticalCenter: parent.verticalCenter
+                                            textFormat: Text.PlainText
+                                            text: Math.round(rangeRow.cur) + "%"
+                                            font.family: root.th.font; font.pixelSize: 14
+                                            color: root.th.textStrong
+                                        }
+                                    }
+                                }
+                                // Teams' AlertMessage under an option that's on
+                                // and has one (end-to-end encryption, the
+                                // watermarks, Prevent screen captures): a
+                                // NeutralBackground3 alert 3.2 under the label,
+                                // as wide as the description (450 beside a
+                                // switch), radius 8, padding 8, the info glyph,
+                                // 6.4 to the 12/16 text and Learn more (Teams
+                                // 26334, read live in s45 2026-12-20).
+                                Item { visible: alert.visible; width: 1; height: 3.2 }
+                                Rectangle {
+                                    id: alert
+                                    readonly property string msg: field.isSwitch && root.value(field.modelData.name) === true ? (root.strings["meetingsOptions_" + field.modelData.name + "_True_AlertMessage"] || root.strings["meetingsOptions_" + field.modelData.name + "_AlertMessage"] || "") : ""
+                                    readonly property string more: root.strings["meetingsOptions_" + field.modelData.name + "_LearnMore"] || ""
+                                    visible: msg !== ""
+                                    width: field.isSwitch ? 450 : 498.7; height: alertText.implicitHeight + 16; radius: 8
+                                    color: root.th.pick("#F5F5F5", "#141414", "#000000")
+                                    border.width: root.th.highContrast ? 1 : 0; border.color: root.th.stroke
+                                    FluentIcon { x: 8; y: 8.8; name: "info-16"; size: 16; color: root.th.text }
+                                    Text {
+                                        id: alertText
+                                        x: 30.4; y: 8; width: parent.width - 30.4 - 8
+                                        wrapMode: Text.Wrap
+                                        textFormat: Text.StyledText
+                                        text: root.th.esc(alert.msg) + (alert.more ? "&nbsp;<a href=\"https://" + root.th.esc(alert.more) + "\">" + qsTr("Learn more") + "</a>" : "")
+                                        linkColor: root.th.brandForeground1
+                                        font.family: root.th.font; font.pixelSize: 12
+                                        lineHeight: 16; lineHeightMode: Text.FixedHeight
+                                        color: root.th.text
+                                        onLinkActivated: url => root.openLink(url)
+                                        HoverHandler { cursorShape: alertText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                    }
+                                    Accessible.role: Accessible.AlertMessage
+                                    Accessible.name: alert.msg
                                 }
                                 // People pickers (Teams' TagPicker).
                                 MeetingPeoplePicker {

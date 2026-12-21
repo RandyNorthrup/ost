@@ -9,6 +9,8 @@ import QtQuick.Controls
 // to a group chat and choose how much of its history they see.
 Popup {
     id: root
+    // (Closed when a meeting's masking tightens: it lists the meeting's people and suggestions. TASK-0642.)
+    property bool keepOnMasking: false
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     onAboutToShow: inside.active = true

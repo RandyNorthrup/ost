@@ -29,6 +29,8 @@ import QtQuick.Controls.Basic
 // names that one person.
 Popup {
     id: root
+    // (Closed when a meeting's masking tightens: it lists the meeting's people. TASK-0642.)
+    property bool keepOnMasking: false
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     /// {title, start, organizer}

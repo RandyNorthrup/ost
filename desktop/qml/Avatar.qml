@@ -10,6 +10,8 @@ import QtQuick.Window
 // there is none.
 Rectangle {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property string name
     property int size: 32
     /// Whose picture: "me", a user MRI/object id, or "team:<group id>".
@@ -18,7 +20,7 @@ Rectangle {
     /// Teams draw teams as rounded squares, people as circles.
     property bool square: false
     /// A square's corner: 4 in lists, 2 in headers (as measured).
-    property real squareRadius: theme.radius
+    property real squareRadius: root.th.radius
     /// A group chat without a picture: Teams' grey circle with people.
     property bool group: false
     /// A meeting's chat: Teams' #C5CBFA circle with the 16 px calendar
@@ -107,11 +109,11 @@ Rectangle {
     // their picture) at once.
     HoverHandler {
         enabled: root.opensProfile && root.photoId.indexOf("8:orgid:") === 0; cursorShape: Qt.PointingHandCursor
-        onHoveredChanged: if (theme.hoverCard) { if (hovered) { backend.rememberPersonName(root.photoId, root.knownName); theme.hoverCard.hoverEnter(root.photoId, root, root.knownName, root.presence) } else theme.hoverCard.hoverLeave() }
+        onHoveredChanged: if (root.th.hoverCard) { if (hovered) { backend.rememberPersonName(root.photoId, root.knownName); root.th.hoverCard.hoverEnter(root.photoId, root, root.knownName, root.presence) } else root.th.hoverCard.hoverLeave() }
     }
     TapHandler {
         enabled: root.opensProfile && root.photoId.indexOf("8:orgid:") === 0
-        onTapped: { if (theme.hoverCard) theme.hoverCard.close(); backend.requestProfile(root.photoId, root.knownName, root.presence) }
+        onTapped: { if (root.th.hoverCard) root.th.hoverCard.close(); backend.requestProfile(root.photoId, root.knownName, root.presence) }
     }
     width: size
     height: size
@@ -136,7 +138,7 @@ Rectangle {
             h ^= (ch << shift) + (ch >> (8 - shift))
         }
         const pair = fluentPalette[Math.abs(h) % fluentPalette.length]
-        return [theme.pick(pair[0], pair[1]), theme.pick(pair[1], pair[0])]
+        return [root.th.pick(pair[0], pair[1]), root.th.pick(pair[1], pair[0])]
     }
     readonly property var swatches: ["#E8C8CA", "#D6E6F7", "#DFF6DD", "#FCE4D6", "#E9E3F7", "#D4EDEB"]
     readonly property var inks: ["#751D1F", "#0F548C", "#0E700E", "#8A3707", "#5C2E91", "#00666D"]
@@ -151,7 +153,7 @@ Rectangle {
     /// High contrast's white ring (Fluent's avatar); Teams' call stage
     /// draws its large pictures without one.
     property bool ring: true
-    readonly property bool hc: theme.highContrast && !square && ring
+    readonly property bool hc: root.th.highContrast && !square && ring
     readonly property real hcInset: hc && !meeting ? 2 : 0
     // Nothing to draw yet: no name and no picture (Fluent's avatar without a
     // name: its person icon on NeutralBackground6).
@@ -161,7 +163,7 @@ Rectangle {
     /// person glyph) or "glyph" (a group, meeting or phone number).
     readonly property string shows: picShown ? "photo" : photoSettling ? "settling" : (group || meeting || phone) ? "glyph" : unknown ? "unknown" : "initials"
     color: hc ? "#000000" : meeting ? "#C5CBFA" : phone ? "#48D1CC" : picShown || photoSettling ? photoBackground : group ? "#949494"
-        : unknown ? theme.pick("#E6E6E6", "#333333") : colorful ? fluentColors[0] : swatches[hue]
+        : unknown ? root.th.pick("#E6E6E6", "#333333") : colorful ? fluentColors[0] : swatches[hue]
     border.color: hc ? "#FFFFFF" : "transparent"
     border.width: hc ? (meeting ? 0.67 : 2) : 0
 
@@ -321,7 +323,7 @@ Rectangle {
         sourceComponent: FluentIcon {
             name: "person-20"
             size: Math.round(root.size * 20 / 32)
-            color: root.hc ? "#FFFFFF" : theme.pick("#616161", "#ADADAD")
+            color: root.hc ? "#FFFFFF" : root.th.pick("#616161", "#ADADAD")
         }
     }
     Text {
@@ -330,7 +332,7 @@ Rectangle {
         textFormat: Text.PlainText
         text: root.initialsText || (root.colorful && root.size <= 16 ? root.initials(root.knownName).charAt(0) : root.initials(root.knownName))
         color: root.hc ? "#FFFFFF" : root.colorful ? root.fluentColors[1] : root.inks[root.hue]
-        font.family: theme.font
+        font.family: root.th.font
         font.pixelSize: root.colorful ? (root.size <= 24 ? 10 : root.size <= 28 ? 12 : root.size <= 40 ? 14 : Math.round(root.size * 0.38)) : Math.round(root.size * 0.38)
         font.weight: Font.DemiBold
     }

@@ -15,6 +15,9 @@ import QtQuick.Window
 // Enter or Tab, or closing it any way but Escape, opens the chat as a tab.
 Popup {
     id: root
+    // (No meeting's people: meeting chats by their titles; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     /// The meeting's people you can chat with: [{id, name}].

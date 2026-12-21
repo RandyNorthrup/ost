@@ -15,6 +15,9 @@ import QtQuick
 // Main.qml's (its context), which the linter can't see from here:
 // qmllint disable unqualified
 QtObject {
+    id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property list<QtObject> timers: [
 
     // --appearance-test: Settings ▸ Appearance (Theme with "Always use dark
@@ -37,10 +40,10 @@ QtObject {
             case 4: cap("names"); window.appBarAutoCollapse = true; break
             case 5: rail.pick("calendar"); break
             case 6: log("collapsed after pick", rail.collapsed); cap("collapsed"); rail.collapsed = false; rail.current = "chat"; window.appBarAutoCollapse = false; window.appBarNames = false; break
-            case 7: window.darkCallSetting = true; log("light", !theme.dark, "callsDark", window.callsDark); needPreJoin().openMeetNow("", "OST appearance test"); break
+            case 7: window.darkCallSetting = true; log("light", !root.th.dark, "callsDark", window.callsDark); needPreJoin().openMeetNow("", "OST appearance test"); break
             case 10: cap("prejoin-dark", needPreJoin()); break
             case 11: needPreJoin().cancel(); window.appBarNames = before[0]; window.appBarAutoCollapse = before[1]; window.darkCallSetting = before[2]; before.push(settingsBackend.themeMode); settingsBackend.setSetting("theme", "classic"); break
-            case 13: log("classic", theme.classic, String(theme.titleBar)); cap("classic"); break
+            case 13: log("classic", root.th.classic, String(root.th.titleBar)); cap("classic"); break
             case 14: settingsBackend.setSetting("theme", before[3]); log("restored", before); break
             case 15: Qt.quit(); return
             }

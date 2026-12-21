@@ -1243,6 +1243,11 @@ impl qobject::AppHostBackend {
                 }
                 // Share to Outlook: the draft Teams' middle tier makes of
                 // the conversation, and the compose page Teams frames.
+                // Not from a meeting chat that hides attendees' names: the
+                // draft Microsoft makes names everyone in it (TASK-0642).
+                "stoCreate" if crate::backend::identity_mask::for_chat(&thread).is_some() => {
+                    json!({ "error": crate::backend::tr("This meeting hides attendees' names, so its chat can't be shared to Outlook.") }).to_string()
+                }
                 "stoCreate" => {
                     let r = async { api::app_host::share_to_outlook_email(&TeamsClient::new().await?, &thread, &s("messageId"), &s("bodyType")).await }.await;
                     match r {

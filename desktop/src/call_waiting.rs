@@ -62,6 +62,29 @@ pub(super) fn held_calls_mut(slot: &mut CallSlot) -> impl Iterator<Item = &mut H
         .chain(slot.held_more.iter_mut().rev())
 }
 
+/// A recorder lookup's answer (`found`) for held call `call` (its
+/// compliance key: tag, else id): kept with it, filling only what its
+/// roster hasn't said, so it shows when the call comes back (Codex).
+/// Whether `call` is held.
+pub(super) fn compliance_answer_for_held(
+    slot: &mut CallSlot,
+    call: &str,
+    found: &[teams_cli::calling::compliance::ComplianceRecording],
+) -> bool {
+    use teams_cli::calling::compliance;
+    for h in held_calls_mut(slot) {
+        if h.tag().or_else(|| h.call_id()).as_deref() == Some(call) {
+            let kept = compliance::window_json(&compliance::filled(
+                &compliance::bots_from_window_json(&h.ui.compliance.to_string()),
+                found,
+            ));
+            h.ui.compliance = QString::from(kept.as_str());
+            return true;
+        }
+    }
+    false
+}
+
 /// The held calls' ids (the other-device banner isn't for them).
 pub(super) fn held_ids(slot: &CallSlot) -> Vec<String> {
     held_calls(slot).filter_map(Held::call_id).collect()
@@ -600,6 +623,13 @@ pub(super) struct Ui {
     held_for: String,
     /// When it connected: its clock carries on when it comes back.
     connected_at_ms: f64,
+    /// Its compliance recorders (callComplianceJson, TASK-0642): kept with
+    /// it, updated by its own roster while it's held, and back with it.
+    compliance: QString,
+    /// Recorders its roster named only in reduced form while it was held
+    /// (no state): asked about once it's the call shown again, as the
+    /// call shown's are (fetch_compliance_of; Codex).
+    reduced_bots: Vec<String>,
 }
 
 /// A call came while we're busy: ring it as the waiting call (Teams' toast
@@ -918,8 +948,46 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         tracing::info!("call waiting: the held meeting's capability changed");
         kept = true;
     }
+    // Its compliance recorders' newest states, kept with it (TASK-0642).
+    let recorders = teams_cli::calling::compliance::compliance_recordings(&v);
+    if !recorders.is_empty() {
+        use teams_cli::calling::compliance;
+        let kept = compliance::window_json(&compliance::merged(
+            &compliance::bots_from_window_json(&held.ui.compliance.to_string()),
+            &recorders,
+        ));
+        held.ui.compliance = QString::from(kept.as_str());
+    }
+    // Recorders named only in reduced form: asked about when it comes back
+    // (one that has since said its state, or left, no longer). One back
+    // after leaving loses its departure state first, as the call shown's
+    // does (Codex).
+    let reduced = teams_cli::calling::compliance::reduced_bots(&v);
+    if let Some(kept) = held_compliance_rejoins(
+        tag.unwrap_or_default(),
+        &recorders,
+        &reduced,
+        &held.ui.compliance.to_string(),
+    ) {
+        held.ui.compliance = QString::from(kept.as_str());
+    }
+    for b in reduced {
+        if !held.ui.reduced_bots.contains(&b) {
+            held.ui.reduced_bots.push(b);
+        }
+    }
+    held.ui
+        .reduced_bots
+        .retain(|b| !recorders.iter().any(|r| &r.bot == b));
     if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
+        // (This runs on the runtime: the account's MRI from its copy for
+        // any thread, not the Qt thread's core, which is empty here; Codex.)
+        let viewer = crate::backend::user_mri_any_thread();
+        let before = teams_cli::calling::roster::role_of(&held.ui.roster, &viewer);
         teams_cli::calling::roster::apply(&mut held.ui.roster, delta);
+        // Demoted while held: the real names given before go now, before
+        // the role it had is lost (TASK-0642, Codex).
+        teams_cli::calling::roster::drop_unmasked_if_demoted(&before, &mut held.ui.roster, &viewer);
         // Its people's merge legs, kept with it (Merge Calls of it later).
         if let Some(c) = held.active.as_mut() {
             c.note_roster_legs(json);
@@ -1075,7 +1143,18 @@ fn bring_back(
         (None, Some(c)) => c.processing(),
         _ => Default::default(),
     };
-    let _ = qt.queue(move |this| this.restore_held_call(ui));
+    // The recorders it named only in reduced form while held: asked about
+    // once it's the call shown again (from the Qt thread, after every
+    // generation change queued above), the answer filling only what the
+    // roster hasn't said since (Codex).
+    let reduced = std::mem::take(&mut ui.reduced_bots);
+    let _ = qt.queue(move |this| {
+        let qt = this.qt_thread();
+        this.restore_held_call(ui);
+        if !reduced.is_empty() {
+            runtime().spawn(async move { fetch_compliance_of_call(&qt, reduced, None).await });
+        }
+    });
 }
 
 /// What the window shows of the call shown, kept with it while it's held.
@@ -1113,6 +1192,8 @@ fn shown_ui(r: &calling::CallRust) -> Ui {
         share_meeting: calling::call_share_meeting().clone(),
         sharing_server_muted: calling::call_sharing_server_muted(),
         connected_at_ms: calling::call_connected_at_ms(),
+        compliance: calling::call_compliance_json().clone(),
+        reduced_bots: Vec::new(),
     }
 }
 
@@ -1124,9 +1205,17 @@ fn shown_ui(r: &calling::CallRust) -> Ui {
 fn hold_shown(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     slot: &mut CallSlot,
-    ui: Ui,
+    mut ui: Ui,
     first: bool,
 ) -> Ui {
+    // Its recorders whose state is still to come (a lookup out as it goes
+    // on hold, whose answer would be for a call no longer shown): asked
+    // about again on its way back (Codex).
+    for b in unresolved_of_shown(slot) {
+        if !ui.reduced_bots.contains(&b) {
+            ui.reduced_bots.push(b);
+        }
+    }
     // The first call's mic as it is now (before its hold below
     // touches it): it may have been muted or unmuted while the hold
     // was out, after the window's state was saved.
@@ -1148,8 +1237,10 @@ fn hold_shown(
         }
         c.stop_share();
         // A camera or share change still waiting for its answer is
-        // let go (the answer goes nowhere while it's held).
+        // let go (the answer goes nowhere while it's held), and one
+        // dropped by glare doesn't go again (TASK-0906).
         c.cancel_reoffer();
+        let _ = c.take_glare_resend();
     }
     if let Some(c) = slot.outgoing.as_mut() {
         c.set_held(true);
@@ -1159,8 +1250,10 @@ fn hold_shown(
         }
         c.stop_share();
         // A camera or share change still waiting for its answer is
-        // let go (the answer goes nowhere while it's held).
+        // let go (the answer goes nowhere while it's held), and one
+        // dropped by glare doesn't go again (TASK-0906).
         c.cancel_reoffer();
+        let _ = c.take_glare_resend();
         // A meeting lets go of its videos and presentation (asked
         // again from its roster on the way back). A 1:1 call on the
         // mixer keeps its subscriptions (its roster isn't kept to
@@ -1538,6 +1631,17 @@ impl calling::qobject::CallBackend {
             QString::default()
         });
         calling::set_call_sharing_server_muted(ui.meeting && ui.sharing_server_muted);
+        // Its compliance recorders, as they stand now (the second call's
+        // were its own).
+        calling::set_call_compliance_json(ui.compliance.clone());
+        // The other call's meeting capabilities go before this call's
+        // thread and roster come back: a 1:1 call has none, and a meeting's
+        // own are restored with it (show_capability, below). Hidden names
+        // in particular would otherwise be taken as this call's, and its
+        // chat kept masked for the session (Codex).
+        calling::set_call_reactions_off(false);
+        calling::set_call_presenter_limited(false);
+        calling::set_call_identities_masked(false);
         // Its clock, from when it connected (the window stays "connected").
         if ui.connected_at_ms > 0.0 {
             calling::set_call_connected_at_ms(ui.connected_at_ms);

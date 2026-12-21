@@ -43,6 +43,9 @@ import com.ost.desktop
 //   whitened at 95 %.
 Popup {
     id: rec
+    // (No meeting's people: a clip; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     parent: Overlay.overlay

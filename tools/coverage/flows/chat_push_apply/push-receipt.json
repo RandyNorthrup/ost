@@ -1,0 +1,15 @@
+{
+ "path": "messaging",
+ "body": {
+  "time": "2026-12-15T10:00:03.000Z",
+  "type": "EventMessage",
+  "resourceType": "NewMessage",
+  "resourceLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:flowgroup@thread.v2/messages/0",
+  "resource": {
+   "messagetype": "ThreadActivity/MemberConsumptionHorizonUpdate",
+   "conversationLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:flowgroup@thread.v2",
+   "content": "{\"user\": \"8:orgid:55555555-0000-4000-8000-000000000002\", \"consumptionhorizon\": \"1797210000000;1797300000004;c1797210000000\", \"messageVisibilityTime\": 1797000000000, \"version\": 5}",
+   "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/19:flowgroup@thread.v2"
+  }
+ }
+}

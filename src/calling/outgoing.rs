@@ -39,6 +39,14 @@ pub struct OutgoingCall {
     tags: MediaTags,
     /// The join response's roster (people and their streams).
     joined_roster: Vec<super::roster::Participant>,
+    /// The compliance recorders already in the call when we joined (their
+    /// bots' states in the join response's roster; TASK-0642).
+    joined_compliance: Vec<super::compliance::ComplianceRecording>,
+    /// Recorders seen only in reduced form before the call was ours.
+    reduced_bots: Vec<String>,
+    /// Recorders seen leaving before the call was ours, until seen again:
+    /// one back after leaving loses its departure state (Codex).
+    departed_bots: Vec<String>,
     skype_token: String,
     end_url: Option<String>,
     call_leg: Option<String>,
@@ -631,6 +639,62 @@ impl OutgoingCall {
         self.joined_roster.clone()
     }
 
+    /// The compliance recorders' states from the join response, for those
+    /// already in the call (later changes come in roster updates).
+    pub fn joined_compliance(&self) -> Vec<super::compliance::ComplianceRecording> {
+        self.joined_compliance.clone()
+    }
+
+    /// A recorder's newer state from an event that came before the call
+    /// was ours (a preheated pre-join call's): kept with the join
+    /// response's, so the joined call shows the state now, not the one it
+    /// was placed with (TASK-0642, Codex).
+    pub fn note_compliance(&mut self, json: &serde_json::Value) {
+        let update = super::compliance::compliance_recordings(json);
+        if !update.is_empty() {
+            self.joined_compliance = super::compliance::merged(&self.joined_compliance, &update);
+            for u in update.iter().filter(|u| u.state == "Left") {
+                if !self.departed_bots.contains(&u.bot) {
+                    self.departed_bots.push(u.bot.clone());
+                }
+            }
+        }
+        // A recorder back after leaving (named in reduced form again): its
+        // departure's state goes, so the participant list's answer for it
+        // counts once the call is ours, as the call shown's and a held
+        // call's do (Codex).
+        let back: Vec<String> = super::compliance::reduced_bots(json)
+            .into_iter()
+            .filter(|b| self.departed_bots.contains(b))
+            .collect();
+        if !back.is_empty() {
+            self.joined_compliance = super::compliance::rejoined(&self.joined_compliance, &back);
+            self.departed_bots.retain(|b| !back.contains(b));
+        }
+        // A recorder named only in reduced form: kept, to be asked about
+        // once the call is ours (Codex).
+        self.note_reduced_bots(json);
+    }
+
+    /// The recorders an event of this call's names only in reduced form,
+    /// kept to be asked about when the call is the one shown: before it's
+    /// ours (note_compliance) and while it's held (a main meeting held
+    /// during a breakout room; Codex).
+    pub fn note_reduced_bots(&mut self, json: &serde_json::Value) {
+        for b in super::compliance::reduced_bots(json) {
+            if !self.reduced_bots.contains(&b) {
+                self.reduced_bots.push(b);
+            }
+        }
+    }
+
+    /// The recorders named only in reduced form before the call was ours
+    /// (note_compliance): the participant list is asked about them when it
+    /// is.
+    pub fn reduced_bots(&self) -> Vec<String> {
+        self.reduced_bots.clone()
+    }
+
     pub async fn participants(&self) -> Result<Vec<super::roster::Participant>> {
         self.participants_request()?.await
     }
@@ -657,6 +721,22 @@ impl OutgoingCall {
             let reply = cc_post(&http, &token, &link, &body, "Participants").await?;
             Ok(Self::participants_from(&reply))
         })
+    }
+
+    /// The participant list (getAllParticipants) as the service answers it,
+    /// for what roster form leaves out (a compliance recorder's endpoints,
+    /// TASK-0642); prepared as participants_request is.
+    pub fn participants_reply_request(
+        &self,
+    ) -> Result<impl std::future::Future<Output = Result<serde_json::Value>> + Send + 'static + use<>>
+    {
+        let link = self
+            .all_participants
+            .clone()
+            .context("No participant list for this call")?;
+        let body = serde_json::json!({ "from": self.me.0, "scope": "call", "scenario": 0 });
+        let (http, token) = (self.http.clone(), self.skype_token());
+        Ok(async move { cc_post(&http, &token, &link, &body, "Participants").await })
     }
 
     /// A getAllParticipants reply in roster form.
@@ -1301,7 +1381,8 @@ impl OutgoingCall {
         if let Some(c) = controller_link(&body) {
             self.controller = Some(c);
         }
-        if let Some(c) = super::meeting_options::meeting_capability(update) {
+        if let Some(c) = super::meeting_options::meeting_capability_after(update, &self.capability)
+        {
             self.capability = c;
         }
         self.lobby_thread = group_chat_field(&body, "lobbyThreadId").or(self.lobby_thread.take());
@@ -2781,7 +2862,8 @@ impl OutgoingCall {
     }
 
     pub fn apply_capability(&mut self, json: &serde_json::Value) -> bool {
-        match super::meeting_options::meeting_capability(json) {
+        // (An update that leaves Hide attendee names out keeps it.)
+        match super::meeting_options::meeting_capability_after(json, &self.capability) {
             Some(c) if c != self.capability => {
                 self.capability = c;
                 true
@@ -3357,11 +3439,40 @@ impl OutgoingCall {
         })
     }
 
-    /// The other side refused our re-offer.
-    pub fn cancel_reoffer(&self) {
-        if let Some(m) = self.media.as_ref() {
-            m.cancel_reoffer();
+    /// The other side refused our re-offer (or it wasn't sent): what it
+    /// was for.
+    pub fn cancel_reoffer(&self) -> Option<super::webrtc_audio::Reoffer> {
+        self.media.as_ref().and_then(|w| w.cancel_reoffer())
+    }
+
+    /// Our re-offer waiting for its answer: its token and what it changes.
+    pub fn pending_reoffer(&self) -> Option<(u64, super::webrtc_audio::Reoffer)> {
+        self.media.as_ref().and_then(|w| w.pending_reoffer())
+    }
+
+    /// No answer came to our re-offer `token` in time: dropped as
+    /// refused (what it was for), unless answered or replaced meanwhile.
+    pub fn expire_reoffer(&self, token: u64) -> Option<super::webrtc_audio::Reoffer> {
+        self.media.as_ref().and_then(|w| w.expire_reoffer(token))
+    }
+
+    /// The other side refused our re-offer for glare: it goes again once
+    /// theirs is answered.
+    pub fn note_glare(&self, change: super::webrtc_audio::Reoffer) {
+        if let Some(w) = self.media.as_ref() {
+            w.note_glare(change);
         }
+    }
+
+    /// Whether a re-offer of ours dropped by glare waits to go again.
+    pub fn glare_waiting(&self) -> bool {
+        self.media.as_ref().is_some_and(|w| w.glare_waiting())
+    }
+
+    /// Our re-offer dropped by glare: `(change, true)` to send it again now,
+    /// `(change, false)` once given up.
+    pub fn take_glare_resend(&self) -> Option<(super::webrtc_audio::Reoffer, bool)> {
+        self.media.as_ref().and_then(|w| w.take_glare_resend())
     }
 
     /// Start sending a screen capture.
@@ -6438,6 +6549,13 @@ async fn start_tagged(
             .map(|l| (l, std::sync::atomic::AtomicU64::new(1))),
         leg_move: LegMove::default(),
         joined_roster: super::roster::joined(&created.response_body),
+        joined_compliance: serde_json::from_str::<serde_json::Value>(&created.response_body)
+            .ok()
+            .as_ref()
+            .map(super::compliance::compliance_recordings)
+            .unwrap_or_default(),
+        reduced_bots: Vec::new(),
+        departed_bots: Vec::new(),
         call_id: chain_id.clone(),
         call_tag: call_tag.clone(),
         tags: MediaTags::default(),

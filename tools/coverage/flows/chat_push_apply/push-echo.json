@@ -1,0 +1,15 @@
+{
+ "path": "messaging",
+ "body": {
+  "time": "2026-12-15T10:00:04.000Z",
+  "type": "EventMessage",
+  "resourceType": "ConversationUpdate",
+  "resourceLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:flowgroup@thread.v2",
+  "resource": {
+   "id": "19:flowgroup@thread.v2",
+   "properties": {
+    "consumptionhorizon": "1797210000000;1797300000005;c1797210000000"
+   }
+  }
+ }
+}
