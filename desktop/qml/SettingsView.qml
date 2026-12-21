@@ -133,6 +133,7 @@ Rectangle {
         root.saveMeetingChat(change)
     }
     function mcChecked(keys) { return keys.every(k => (root.mcCard.values || {})[k] === true) }
+    function meetingChatRowForTest(i) { return mcCheckRep.itemAt(i) }
     function meetingChatPickForTest(i, j) { root.mcPick(mcDrops.model[i].key, j) }
     function meetingChatToggleForTest(i, on) { root.mcToggle(mcChecks.rows[i].keys, on) }
     function meetingChatScrollForTest() {
