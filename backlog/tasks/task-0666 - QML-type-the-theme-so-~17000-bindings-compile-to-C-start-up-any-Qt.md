@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-10T14:45:00Z'
-updated_date: '2026-12-21T13:30:00Z'
+updated_date: '2026-12-21T14:23:00Z'
 labels:
   - performance
   - qml
@@ -131,5 +131,10 @@ Scheduling: the change touches nearly every QML file (327 read theme). Run it as
   - Medians, main -> batch 2 (A/A main, batch 2): warm to chat list 1421 -> 1423 ms (+4, -6); cold to chat list 1990 -> 1976 ms (-4, -4); cold qml_ready 992 -> 988 (-8, -4); instructions:u to the first frame 7937M -> 7940M (+9M, +26M); task-clock 1474 -> 1475 ms (-10, +9).
   - Cold's -14 ms is beyond that row's A/A, so paired by round: -52 +16 -33 -8 -2 +2 ms (median -5, lower in 4/6; -5 ms mean without round 1, where both main launches were the run's highest). Warm by round: median +2. So batch 2 is speed-neutral, like batch 1; no speed claim.
   - linuxlt after: perf_event_paranoid 4 (revert timer armed at 13:50 UTC as well), the copies removed, no ost-desktop.
-- Left: batches 3-4 (48 listed files), then AC #2-#5.
+- Built so far (step 2, batch 3, on main d96e44fb4, rebased onto batch 2): the next 30 listed files typed by the generator, none by hand: EnrollmentDone, InviteDialog, AiPopover, AutoLocationDialog, NoiseSuppressionChoice, ImageLightbox, ChannelAgentToast, LiveStreamPlayer, RttBox, ListCard, UrlPreviewCard, HoverBar, EventStagePreview, CaptionStylesPane, ChildWindowTitleBar, TestCallReport, ChatNotesTab, CaptionsPopout, RoomAutoExit, RetryScreen, CallAlert, PptLiveStage, TeamActionDialog, CopilotPane, VideoTileMenu, VoiceCaptureDialog, PersonalPhotosTab, LoopPage, LoopCard, SuggestedActionsRow.
+  - remap_rich_text_ids.mjs moved 1 allowlist id (CallAlert).
+  - qmllint: CI's 6.10.2 (ghbuild qmllint, run 50817773387) 0 above the baseline over the tree; the baseline lowered for 28 of the files (26 from the local 6.10.2, 269 fewer findings; EventStagePreview and LoopPage from CI's counts, 12 fewer: the local Qt lacks QtWebChannel/QtWebEngine).
+  - No Rust, JS or QML test pins `theme.` text in these files.
+  - theme-untyped.txt is now 18 files.
+- Left: batch 3's measurement, batch 4 (18 listed files), then AC #2-#5.
 <!-- SECTION:NOTES:END -->
