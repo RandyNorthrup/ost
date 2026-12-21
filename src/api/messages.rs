@@ -2270,6 +2270,20 @@ pub struct TimelinePage {
     /// The newest page's `syncState` (a link): read later, it gives what
     /// changed since ([`read_messages_delta`], TASK-0917).
     pub sync: Option<String>,
+    /// The newest message id the service gave, one the timeline doesn't
+    /// show too (someone else's deleted message): the chat list's row may
+    /// still name it (TASK-0917).
+    pub newest: Option<u64>,
+}
+
+/// The newest numeric message id in a messages reply, shown or not.
+fn newest_raw_id(v: &serde_json::Value) -> Option<u64> {
+    v.get("messages")
+        .and_then(|m| m.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m.get("id").and_then(|i| i.as_str())?.parse::<u64>().ok())
+        .max()
 }
 
 /// One message by id (for a pinned message that isn't loaded).
@@ -2392,6 +2406,7 @@ pub async fn read_timeline_page(
     Ok(TimelinePage {
         messages: out,
         older,
+        newest: sync_state.is_none().then(|| newest_raw_id(&v)).flatten(),
         sync,
     })
 }
@@ -2435,6 +2450,8 @@ pub struct MessagesDelta {
     pub sync: Option<String>,
     /// As many as one answer holds: more may have changed than it says.
     pub full: bool,
+    /// The newest message id among them, shown or not.
+    pub newest: Option<u64>,
 }
 
 /// The delta link `sync` if it is this chat's on this account's chat
@@ -2504,6 +2521,7 @@ pub async fn read_messages_delta(
             .filter(|s| !s.is_empty())
             .map(str::to_string),
         full: raw.len() >= size.max(1),
+        newest: newest_raw_id(&v),
     })
 }
 

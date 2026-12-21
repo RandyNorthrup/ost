@@ -11379,6 +11379,8 @@ async fn delta_open(
         }
     };
     let changed = delta.changed.len();
+    // (Its newest as kept, or a newer one the delta names, shown or not.)
+    let newest = newest_number(&timeline).max(delta.newest);
     api::messages::apply_delta(&mut timeline, delta.changed);
     // (Pins and members change only with the thread's version: the list's,
     // while it is current, as when they were read.)
@@ -11420,6 +11422,7 @@ async fn delta_open(
             messages: timeline,
             older: k.older,
             sync: delta.sync.or(Some(sync)),
+            newest,
         }),
         Ok((
             api::messages::ConversationFacts {
@@ -11585,6 +11588,7 @@ async fn load_messages(
                     messages: timeline,
                     older: k.older,
                     sync: None,
+                    newest: None,
                 }),
                 Ok((
                     api::messages::ConversationFacts {
@@ -11650,6 +11654,8 @@ async fn load_messages(
         },
     };
     let page = page?;
+    // (The newest message the service gave, shown or not.)
+    let page_newest = page.newest;
     let merge_watch = Watch::start();
     let (facts, position) = state.unwrap_or_else(|e| {
         tracing::debug!("conversation unavailable: {}", short_error(&e));
@@ -11677,8 +11683,9 @@ async fn load_messages(
     };
     // (Messages shown from a push while this page was on its way.)
     with_pushed(&chat_id, &mut timeline, asked);
-    // (Its newest as read, a deleted one too, before those go.)
-    if let Some(n) = newest_number(&timeline) {
+    // (Its newest as read, a deleted one too, before those go: one
+    // someone else deleted isn't in the timeline at all.)
+    if let Some(n) = newest_number(&timeline).max(page_newest) {
         newest_seen().lock().unwrap().insert(chat_id.clone(), n);
     }
     api::messages::mark_first_unread(&mut timeline, opened_at);
