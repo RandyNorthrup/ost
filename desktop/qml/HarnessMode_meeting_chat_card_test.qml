@@ -1,0 +1,122 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+// harness-flags: --meeting-chat-card-test
+//
+// A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
+// test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes
+// it when the run has one of the flags above ("always": in every harness
+// run), in its own context: harness.<name>, HarnessTimers.qml's ids and
+// Main.qml's (window, backend, ...) are in scope here as they were there.
+// tools/harness/harness_modes.py check keeps that line in step with the
+// blocks' own running conditions.
+
+import QtQuick
+// The names this file reads unqualified are HarnessTimers.qml's and
+// Main.qml's (its context), which the linter can't see from here:
+// qmllint disable unqualified
+QtObject {
+    property list<QtObject> timers: [
+
+    // --meeting-chat-card-test [--shots=<dir>] (TASK-0931): Settings ▸
+    // Notifications and activity ▸ Meetings' meeting-chat controls for each
+    // set of RSVP flags (the card's mcFlagsForTest) as Teams 26334's
+    // Settings shows them: the two dropdowns (with or without meeting-chat
+    // notifications), the one, none, the four checkboxes, with Declined,
+    // with the Follow fallback (Tentative/Follow), and v2 without
+    // meeting-chat notifications (the dropdowns). "MCC ok|FAIL <case>
+    // <controls>" each and a picture (mcc-<case>.png). Then the saves, each
+    // handed to the harness (mcSaveForTest: nothing reaches Teams): a
+    // dropdown's change saves all eight values with it; the fallback's
+    // checkbox sets Tentative and Follow; a Follow that differs from
+    // Tentative under the fallback is saved as Tentative's, once. Last, your
+    // own card ("MCC own <layout> <controls>", mcc-own.png: the live check's
+    // read). "MCC-DONE <failures>" and quit.
+    Timer {
+        readonly property var args: Qt.application.arguments
+        running: args.indexOf("--meeting-chat-card-test") >= 0 && backend.signedIn && settingsBackend.settingsJson.indexOf("\"loaded\":true") >= 0
+        interval: 1500; repeat: true
+        readonly property string dir: (args.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
+        property int step: 0
+        property int fails: 0
+        property var saved: []
+        readonly property string two1: "Meeting chat notifications for meetings I've accepted"
+        readonly property string two2: "Meeting chat notifications for meetings marked as tentative or no response"
+        // [case, flags, the controls' labels in order ("d:" a dropdown, "c:" a checkbox)]
+        readonly property var cases: [
+            ["two", { chatNotifications: true, rsvpDropdowns: true, v2: false }, ["d:" + two1, "d:" + two2]],
+            ["two-no-notifications", { chatNotifications: false, rsvpDropdowns: true, v2: false }, ["d:" + two1, "d:" + two2]],
+            ["one", { chatNotifications: true, rsvpDropdowns: false, v2: false }, ["d:Meeting chat notifications"]],
+            ["none", { chatNotifications: false, rsvpDropdowns: false, v2: false }, []],
+            ["checkboxes", { chatNotifications: true, rsvpDropdowns: true, v2: true, v2Declined: false, v2FollowFallback: false }, ["c:Accepted", "c:Tentative", "c:Follow", "c:No response"]],
+            ["checkboxes-declined", { chatNotifications: true, v2: true, v2Declined: true, v2FollowFallback: false }, ["c:Accepted", "c:Tentative", "c:Follow", "c:No response", "c:Declined"]],
+            ["checkboxes-fallback", { chatNotifications: true, v2: true, v2Declined: false, v2FollowFallback: true }, ["c:Accepted", "c:Tentative/Follow", "c:No response"]],
+            ["v2-no-notifications", { chatNotifications: false, rsvpDropdowns: true, v2: true }, ["d:" + two1, "d:" + two2]]
+        ]
+        function sv() { return needSettings() }
+        function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(dir + "mcc-" + n + ".png")) }
+        function check(name, ok, what) {
+            if (!ok) fails++
+            console.warn("MCC " + (ok ? "ok  " : "FAIL") + " " + name + " " + what)
+        }
+        function described(cs) { return JSON.stringify(cs.map(c => c.kind === "dropdown" ? "d:" + c.label + "=" + c.value : "c:" + c.label + "=" + c.checked)) }
+        function labels(cs) { return cs.map(c => (c.kind === "dropdown" ? "d:" : "c:") + c.label) }
+        onTriggered: {
+            const s = sv()
+            const n = cases.length
+            if (step === 0) {
+                rail.current = "settings"
+                s.pageForTest("notifications")
+                s.mcSaveForTest = cs => saved.push(cs)
+            } else if (step >= 1 && step <= 2 * n) {
+                // Odd steps set a case's flags, even ones read it.
+                const c = cases[Math.floor((step - 1) / 2)]
+                if (step % 2 === 1) { s.mcFlagsForTest = c[1]; s.meetingChatScrollForTest() }
+                else {
+                    const cs = s.meetingChatControlsForTest()
+                    check(c[0], JSON.stringify(labels(cs)) === JSON.stringify(c[2]), described(cs))
+                    shot(c[0])
+                }
+            } else if (step === 2 * n + 1) {
+                // A dropdown's change: tentative or no response to Unmute.
+                s.mcFlagsForTest = cases[0][1]
+                saved = []
+                s.meetingChatPickForTest(1, 1)
+            } else if (step === 2 * n + 2) {
+                const v = s.meetingChatCardForTest().values
+                const cs = saved.length === 1 ? saved[0] : {}
+                const want = Object.assign({}, v, { meetingChatNotificationForTentativeMeetings: "MeetingsUserIsInvitedTo" })
+                check("save-dropdown", saved.length === 1 && Object.keys(cs).length === 8 && JSON.stringify(Object.keys(want).sort().map(k => [k, cs[k]])) === JSON.stringify(Object.keys(want).sort().map(k => [k, want[k]])), JSON.stringify(saved))
+                // The fallback's checkbox off.
+                s.mcFlagsForTest = cases[6][1]
+                saved = []
+            } else if (step === 2 * n + 3) {
+                s.meetingChatToggleForTest(1, false)
+            } else if (step === 2 * n + 4) {
+                const cs = saved.length === 1 ? saved[0] : {}
+                check("save-fallback", saved.length === 1 && Object.keys(cs).length === 8 && cs.meetingChatNotificationRSVPv2Tentative === false && cs.meetingChatNotificationRSVPv2Follow === false, JSON.stringify(saved))
+                // Follow differing from Tentative under the fallback: synced once.
+                saved = []
+                s.mcValuesForTest = { meetingChatNotificationRSVPv2Tentative: true, meetingChatNotificationRSVPv2Follow: false }
+            } else if (step === 2 * n + 5) {
+                s.mcValuesForTest = { meetingChatNotificationRSVPv2Tentative: true, meetingChatNotificationRSVPv2Follow: false, meetingChatNotificationRSVPv2Accepted: true }
+            } else if (step === 2 * n + 6) {
+                check("fallback-sync", saved.length === 1 && saved[0].meetingChatNotificationRSVPv2Follow === true && saved[0].meetingChatNotificationRSVPv2Tentative === true, JSON.stringify(saved))
+                // Your own card, as it shows for your flags and settings.
+                s.mcValuesForTest = null
+                s.mcFlagsForTest = null
+                s.mcSaveForTest = null
+                s.meetingChatScrollForTest()
+            } else if (step === 2 * n + 7) {
+                const card = s.meetingChatCardForTest()
+                console.warn("MCC own " + card.layout + " " + described(s.meetingChatControlsForTest()) + " flags " + backend.rsvpSettingsJson())
+                shot("own")
+            } else {
+                console.warn("MCC-DONE " + fails)
+                Qt.quit()
+                return
+            }
+            step++
+        }
+    }
+    ]
+}

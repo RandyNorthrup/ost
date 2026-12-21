@@ -52,6 +52,13 @@ pub mod qobject {
         /// Manage spellcheck languages: the new list (JSON, preferred first).
         #[qinvokable]
         fn editor_set_languages(self: Pin<&mut SettingsBackend>, languages_json: &QString);
+        /// Settings ▸ Notifications and activity ▸ Meetings: the meeting-chat
+        /// controls Teams shows for your RSVP flags and what each shows
+        /// (api::meeting_chat_card_json; TASK-0931). `flags_json` ("" for
+        /// your own) overrides flags, for the harness: {chatNotifications,
+        /// rsvpDropdowns, v2, v2Declined, v2FollowFallback}.
+        #[qinvokable]
+        fn meeting_chat_card_json(self: &SettingsBackend, flags_json: &QString) -> QString;
         /// Settings ▸ Find in Settings: what `query` finds, as JSON
         /// [{id, category, section, focus, label, accessible, title,
         /// sectionTitle}] in Teams' order; `context` is the page's
@@ -202,6 +209,26 @@ impl cxx_qt::Constructor<()> for qobject::SettingsBackend {
     }
 }
 
+/// Your RSVP flags (api::rsvp_settings), each one `overrides` (JSON, for
+/// the harness) names replaced: chatNotifications, rsvpDropdowns, v2,
+/// v2Declined, v2FollowFallback.
+fn rsvp_flags(overrides: &str) -> api::RsvpSettings {
+    let mut s = api::rsvp_settings();
+    let o: serde_json::Value = serde_json::from_str(overrides).unwrap_or_default();
+    for (key, flag) in [
+        ("chatNotifications", &mut s.chat_notifications),
+        ("rsvpDropdowns", &mut s.rsvp_dropdowns),
+        ("v2", &mut s.v2),
+        ("v2Declined", &mut s.v2_declined),
+        ("v2FollowFallback", &mut s.v2_follow_fallback),
+    ] {
+        if let Some(b) = o[key].as_bool() {
+            *flag = b;
+        }
+    }
+    s
+}
+
 /// Hand your chatSettings (from the settings JSON's
 /// props.userPersonalSettings) to the chat list's meeting-chat mute; the
 /// rows it mutes follow when they change. None loaded: Teams' defaults.
@@ -213,6 +240,17 @@ fn hand_over_meeting_chat_settings(settings_json: &str) {
 }
 
 impl qobject::SettingsBackend {
+    pub fn meeting_chat_card_json(&self, flags_json: &QString) -> QString {
+        let all: serde_json::Value =
+            serde_json::from_str(&self.settings_json().to_string()).unwrap_or_default();
+        let card = api::meeting_chat_card(&rsvp_flags(&flags_json.to_string()));
+        let v = api::meeting_chat_card_json(
+            card,
+            &all["props"]["userPersonalSettings"]["chatSettings"],
+        );
+        QString::from(v.to_string().as_str())
+    }
+
     pub fn editor_settings_json(self: Pin<&mut Self>) -> QString {
         let s = proofing_settings().lock().unwrap().clone();
         let supported: Vec<_> = api::editor::supported_languages()

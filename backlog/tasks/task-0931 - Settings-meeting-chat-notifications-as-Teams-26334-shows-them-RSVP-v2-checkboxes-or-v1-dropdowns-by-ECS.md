@@ -3,10 +3,11 @@ id: TASK-0931
 title: >-
   Settings: meeting chat notifications as Teams 26334 shows them (RSVP v2
   checkboxes or v1 dropdowns, by ECS)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-20T23:10:00Z'
-updated_date: '2026-12-20T23:14:00Z'
+updated_date: '2026-12-21T07:57:00Z'
 labels:
   - parity
   - desktop
@@ -28,6 +29,16 @@ Teams 26334's Settings > Notifications and activity > Meetings (settings-app, rM
 - [ ] #2 Harness test per layout and for the Follow-fallback checkbox's save; red-drilled
 - [ ] #3 Checked live against Teams 26334 on a test account: the same card and the same saved values
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Engine: meeting_chat_card(&RsvpSettings) -> MeetingChatCard (settings-app's rR/rM: checkboxes with notifications && v2, Declined and the Follow fallback by their flags; else two dropdowns with rsvpBasedDropdowns; else one with notifications; else none); meeting_chat_card_json(card, chatSettings) with the eight values as Teams' merge reads them (TASK-0924's MeetingChatSettings). Unit tests per layout and the prod/personal defaults.
+2. Desktop: SettingsBackend.meetingChatCardJson(flags overrides for the harness) from #823's rsvp_settings.
+3. QML: the Meetings card's rows by layout (one dropdown = meetingChatNotification, replacing the personal branch that read the tentative value); the RSVP v2 checkboxes card with Teams' strings (settings:k9apygxw8 etc.); a change saves all eight values with it (as Teams did in TASK-0924's live check); Follow fallback: one Tentative/Follow box, and a Follow that differs synced once as Teams' useEffect does.
+4. Harness --meeting-chat-card-test: each layout by flags, the saves intercepted (nothing reaches Teams), your own card; red drill.
+5. Live (read-only): OST's own card against Teams' Settings > Notifications and activity on testpc2 (v1 tenant: two dropdowns, same values).
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
