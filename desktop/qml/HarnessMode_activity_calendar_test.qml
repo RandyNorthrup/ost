@@ -73,7 +73,10 @@ QtObject {
     // its meeting's page beside the feed, as Teams shows it (TASK-0635).
     // The newest Calendar item (ACTCAL open: the pane shown, the page in
     // it, its subject; actcal-pane png; an invitation's RSVP popover,
-    // ACTCAL rsvp, actcal-rsvp png), the next one, a chat's item (the
+    // ACTCAL rsvp, actcal-rsvp png; with --activity-calendar-answer=<answer>
+    // that answer pressed, ACTCAL rsvp answered; an invitation's details,
+    // Hide meeting info then Show meeting info, ACTCAL meeting info,
+    // actcal-folded png), the next one, a chat's item (the
     // page leaves), the first again, then the page's Close (Escape's path:
     // the page leaves, the feed stays). Items it opened that were unread
     // are made unread again; nothing else changes.
@@ -92,6 +95,7 @@ QtObject {
                 var c = window.calendarView, f = c ? c.form : null
                 return { shown: activityMeetingPane.visible, hosting: activityMeetingPane.hosting, missing: c ? c.hostedMissing : false,
                          subject: f && activityMeetingPane.hosting ? f.event.subject || "" : "", formVisible: !!f && f.visible,
+                         banner: !!f && activityMeetingPane.hosting && f.timeChanged,
                          feed: activityView.visible, conversation: conversation.visible, paneX: activityMeetingPane.x, feedRight: activityView.x + activityView.width,
                          calendarWeek: c ? c.iso(c.start) : "", calendarFormOpen: c ? c.formOpen : false }
             }
@@ -100,6 +104,21 @@ QtObject {
             if (st === 1) {
                 cal = activityView.items.filter(i => !!window.activityMeetingOf(i))
                 log("calendar items", cal.length, cal.slice(0, 4).map(i => [i.title, i.preview, window.activityMeetingOf(i)]))
+                // (What the service sent with each: an update's old time,
+                // TASK-0863's banner.)
+                cal.slice(0, 4).forEach(i => log("calendar item data", i.activity_subtype || "", i.template_params || null, i.location || null))
+                // (The whole activityContext, and the link's query keys.)
+                cal.slice(0, 2).forEach(i => log("calendar item context", i.activity_subtype || "", i.activity_context || null,
+                    String(i.link || "").replace(/^[^?]*\??/, "").split("&").map(kv => kv.split("=")[0]).filter(k => k)))
+                // (An update's link: its orderBy and context values, decoded.)
+                cal.filter(i => i.activity_subtype === "privateMeetingUpdated").slice(0, 2).forEach(i => {
+                    var q = {}
+                    String(i.link || "").replace(/^[^?]*\??/, "").split("&").forEach(kv => {
+                        var k = kv.split("=")[0], v = kv.slice(k.length + 1)
+                        if (k === "context" || k === "orderBy") { try { q[k] = decodeURIComponent(v.replace(/\+/g, " ")) } catch (e) { q[k] = v } }
+                    })
+                    log("calendar update link", i.preview || "", q)
+                })
                 if (cal.length) {
                     const l = /^https:\/\/([^/?#]+)(\/[^?#]*)/.exec(cal[0].link || "")
                     log("link", l ? l[1] + l[2] : "", "eventId", /[?&]eventId=/.test(cal[0].link || ""))
@@ -121,32 +140,44 @@ QtObject {
             if (st === 5) { if (activityMeetingPane.hosting) shot("rsvp"); return }
             if (st === 6) {
                 const f = window.calendarView ? window.calendarView.form : null
-                if (f && activityMeetingPane.hosting) log("rsvp closed", f.rsvpForTest(false))
+                // (--activity-calendar-answer=Accept|Tentative|Decline: the
+                // popover's button pressed instead, TASK-0899's live check.)
+                const answer = (Qt.application.arguments.find(a => a.startsWith("--activity-calendar-answer=")) || "").slice(27)
+                if (f && activityMeetingPane.hosting && answer) log("rsvp answered", answer, f.rsvpAnswerForTest(answer))
+                else if (f && activityMeetingPane.hosting) log("rsvp closed", f.rsvpForTest(false))
+                // (An invitation's details: Hide meeting info pressed,
+                // TASK-0913.)
+                if (f && activityMeetingPane.hosting) { log("meeting info", f.meetingInfoForTest(true)); log("meeting info hidden", f.meetingInfoForTest(false)); shot("folded") }
+                return
+            }
+            if (st === 7) {
+                const f = window.calendarView ? window.calendarView.form : null
+                if (f && activityMeetingPane.hosting) log("meeting info shown", f.meetingInfoForTest(true))
                 if (cal.length > 1) open(cal[1])
                 return
             }
-            if (st === 8) { log("second", cal.length > 1 ? cal[1].preview : "", pane()); shot("second"); return }
-            if (st === 9) {
+            if (st === 9) { log("second", cal.length > 1 ? cal[1].preview : "", pane()); shot("second"); return }
+            if (st === 10) {
                 const other = activityView.items.find(i => i.thread_id && !i.reply_chain && !window.activityMeetingOf(i) && ["app", "missedCall", "voicemail"].indexOf(i.kind) < 0)
                 log("other item", other ? other.kind + " " + other.title : "none")
                 open(other)
                 return
             }
-            if (st === 11) { log("other", pane()); return }
-            if (st === 12) { open(cal[0]); return }
-            if (st === 15) { log("reopen", pane()); if (window.calendarView && window.calendarView.form) window.calendarView.form.requestClose(); return }
-            if (st === 16) {
+            if (st === 12) { log("other", pane()); return }
+            if (st === 13) { open(cal[0]); return }
+            if (st === 16) { log("reopen", pane()); if (window.calendarView && window.calendarView.form) window.calendarView.form.requestClose(); return }
+            if (st === 17) {
                 const c = window.calendarView
                 log("closed", pane(), "page home", !!c && !c.formHost && c.form.parent !== activityMeetingPane)
                 shot("closed")
                 return
             }
-            if (st === 17) {
+            if (st === 18) {
                 for (const id of unread) chatBackend.setActivityItemUnread(id, true)
                 log("unread again", unread.length)
                 return
             }
-            if (st === 19) { log("done"); Qt.quit() }
+            if (st === 20) { log("done"); Qt.quit() }
         }
     }
     ]

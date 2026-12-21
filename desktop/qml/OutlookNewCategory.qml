@@ -18,6 +18,9 @@ import QtQuick.Controls.Basic
 // Outlook's preset number (-1 None).
 Popup {
     id: dlg
+    // (No meeting's people: a category; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     /// The names already taken.

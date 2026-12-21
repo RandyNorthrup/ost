@@ -682,6 +682,9 @@ Item {
     // via email" (To, Message; Done, or Send once someone is picked).
     Popup {
         id: fileRequest
+        // (No meeting's people: a file request; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         onAboutToShow: fileRequestInside.active = true
         property var target: null
         property int step: 1
@@ -1472,6 +1475,9 @@ Item {
     // and Move here / Copy here with Cancel at the bottom right.
     component MovePicker: Popup {
         id: pk
+        // (No meeting's people: a folder; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         property var target: null
         property bool moving: true
         /// The folder shown: {drive_id, item_id, here, items}; the trail of
@@ -1892,6 +1898,9 @@ Item {
                     Accessible.name: qsTr("Filter by people") + " " + personText.text
                     Popup {
                         id: personMenu
+                        // (No meeting's people: files' people (a filter); what is typed in it stays when a
+                        // meeting's masking tightens. TASK-0642.)
+                        property bool keepOnMasking: true
                         x: 0; y: parent.height + 4
                         width: 320; padding: 0; topPadding: 4
                         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent

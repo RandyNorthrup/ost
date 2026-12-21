@@ -22,6 +22,8 @@ import QtQuick.Window
 // forward; only the window's close closes it.
 Window {
     id: win
+    /// The window's theme, typed: read it as win.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property string chatId: ""
     property string chatName: ""
     property string photoId: ""
@@ -40,7 +42,7 @@ Window {
     }
     title: chatName
     width: 588; height: 493
-    color: theme.surface
+    color: win.th.surface
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
 
     Component.onCompleted: {
@@ -131,7 +133,7 @@ Window {
         target: chat
         function onOpenImageViewer(list, i, m) {
             const d = new Date(m.time)
-            const at = chat.daysAgo(d) === 0 ? qsTr("Today %1").arg(theme.time(d)) : chat.stamp(m.time)
+            const at = chat.daysAgo(d) === 0 ? qsTr("Today %1").arg(win.th.time(d)) : chat.stamp(m.time)
             lightbox.show(list, i, m.sender || "", at, m.id)
         }
     }

@@ -465,6 +465,10 @@ Item {
     signal addMeetingTab(string home, string teamId)
     /// An added tab's Settings on a channel meeting's page.
     signal updateMeetingTab(var tab, string home, string teamThread)
+    /// A picture from the page's tabs (an invitation's Shared).
+    signal openImageViewer(var images, int index, var message)
+    /// A chat at a message (an invitation's Shared item: Go to chat).
+    signal openChatMessage(string thread, string messageId, string subject)
     /// The channel meeting page's added tabs read again (after Settings).
     function reloadMeetingTabs() { if (pageOpen && form) form.loadAddedTabs() }
     signal searchPeople(string query)
@@ -560,6 +564,13 @@ Item {
     function pageForTest(subject, scope) {
         const ch = subject.endsWith("#channel"), t = ch ? subject.slice(0, -8) : subject
         const e = ch ? root.events.find(x => x.subject === t && !!x.channel_id) : eventBySubject(t)
+        if (e) openPage(e, scope || "")
+        return !!e
+    }
+    /// The event page of the event with this id (harness --cal-cancel,
+    /// TASK-0835: by id, not by a subject two events may share).
+    function pageByIdForTest(id, scope) {
+        const e = root.events.find(x => x.id === id)
         if (e) openPage(e, scope || "")
         return !!e
     }
@@ -697,6 +708,8 @@ Item {
         needForm()
         formLayer.visible = true; layerOpen = true
         form.detail = ({})
+        // (Its old time only from the update that opened it: hostEvent.)
+        form.previousTime = null
         form.openEvent(ev, !!ev.is_organizer, scope || "")
         calendarAction("detail", JSON.stringify({ id: ev.id, calendar: ev.calendar_id || "" }))
         // Outlook's form reads the rest from Outlook (GetCalendarEvent) and
@@ -3420,7 +3433,7 @@ Item {
         if (!formFree()) return false
         hostedMissing = false; hostedFailed = null
         var e = hostedEventOf(m)
-        if (e) { hostEvent(host, e); return true }
+        if (e) { hostEvent(host, e, null, m); return true }
         var d = new Date(m.start || "")
         if (isNaN(d)) return false
         // (Not in the loaded events: its week read afresh, as the loaded
@@ -3441,7 +3454,9 @@ Item {
     /// lookup's answer comes.
     property string windowsJson: ""
     onWindowsJsonChanged: settlePendingHosted()
-    function hostEvent(host, e, list) {
+    /// (`m`, Activity's meeting: an update's old time, m.previous, for the
+    /// page's time-change banner.)
+    function hostEvent(host, e, list, m) {
         if (pendingHosted) { lookupDone(pendingHosted.key); pendingHosted = null }
         hostedMissing = false
         // (Activity hosts a work account's meetings only: Main asks for none on a personal one.)
@@ -3451,12 +3466,13 @@ Item {
         // changes discarded.)
         var kept = keepHostedEdits && form && form.event && form.event.id === e.id
         // (Another meeting in place of one left with changes: Discard event first.)
-        if (!kept && guardRetained(function () { hostEvent(host, e) })) return
+        if (!kept && guardRetained(function () { hostEvent(host, e, list, m) })) return
         keepHostedEdits = false
         if (!kept) openPage(e, "")
         if (form) {
             // (That day's events, for the RSVP popover's day view.)
             if (!kept) root.form.dayEvents = root.sameDayEvents(list || root.events, e)
+            if (!kept) root.form.previousTime = m && m.previous ? m.previous : null
             form.parent = host
             formLayer.visible = false; layerOpen = false
             formHost = host
@@ -3476,7 +3492,7 @@ Item {
             return
         }
         var he = hostedEventOf(ph.m, list)
-        if (he) hostEvent(ph.host, he, list)
+        if (he) hostEvent(ph.host, he, list, ph.m)
         else { lookupDone(ph.key); pendingHosted = null; hostedMissing = true }
     }
     /// The form back in the calendar (its pane closed or left).
@@ -3592,6 +3608,9 @@ Item {
     }
     Popup {
         id: details
+        // (No meeting's people: a calendar event as Teams shows it; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         onAboutToShow: detailsInside.active = true
         property var ev: ({})
         property bool confirming: false
@@ -4009,6 +4028,9 @@ Item {
     // (brand) and Discard, 12 apart at the right, 32.67 above the edge.
     Popup {
         id: cancelDialog
+        // (No meeting's people: a cancellation message; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         parent: Overlay.overlay
         modal: true; dim: true; focus: true
         x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
@@ -4280,6 +4302,9 @@ Item {
                 readonly property alias pop: oofDialog
                 Popup {
                     id: oofDialog
+                    // (No meeting's people: your out-of-office; what is typed in it stays when a
+                    // meeting's masking tightens. TASK-0642.)
+                    property bool keepOnMasking: true
                     property date from: new Date()
                     property date to: new Date()
                     property string zone: "UTC"
@@ -5295,6 +5320,9 @@ Item {
     // field 232 x 32 with a 0.67 #8A8A8A edge, Save and Cancel 32 tall) ──
     Popup {
         id: saveViewDialog
+        // (No meeting's people: a view's name; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         onAboutToShow: saveViewInside.active = true
         property var existing: null
         property int charm: 0
@@ -5926,6 +5954,8 @@ Item {
                     // "+" on a channel meeting's page: Teams' Add a tab picker.
                     onAddTabRequested: home => root.addMeetingTab(home, form.channel ? form.channel.teamId || "" : "")
                     onUpdateTabRequested: (t, home) => root.updateMeetingTab(t, home, form.teamThread)
+                    onOpenImages: (list, i, m) => root.openImageViewer(list, i, m)
+                    onOpenChatAt: (thread, id) => root.openChatMessage(thread, id, form.event.subject || qsTr("Meeting"))
                     onAvailabilityWanted: mails => {
                         const s = form.startAt, e = form.endAt
                         root.calendarAction("availability", JSON.stringify({ people: mails.map(m => [m, m]), start: root.isoLocal(s), end: root.isoLocal(e) }))

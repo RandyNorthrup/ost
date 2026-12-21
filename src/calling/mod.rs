@@ -33,6 +33,8 @@ pub mod camera_node;
 pub mod camera_pw;
 #[cfg(feature = "video")]
 pub mod codec;
+/// Teams' compliance-recording notice (TASK-0642).
+pub mod compliance;
 pub mod consult;
 pub mod consumer;
 #[cfg(feature = "video")]
@@ -71,6 +73,8 @@ pub mod much;
 pub mod muted_speech;
 pub mod network_quality;
 pub mod outgoing;
+#[cfg(feature = "video")]
+pub mod packet_pacer;
 pub mod phone_audio;
 pub mod phone_lines;
 #[cfg(feature = "video")]

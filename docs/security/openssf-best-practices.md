@@ -281,7 +281,7 @@ blocked. Only the repository owner can bypass them.
 | OSPS-QA-02.01 dependency list | Yes | `Cargo.toml` and `Cargo.lock` (Rust), `package.json` and `package-lock.json` (the Loop host and the linters) |
 | OSPS-QA-04.01 list of codebases | Yes | [GOVERNANCE.md, "Codebases"](../../GOVERNANCE.md#codebases): one repository |
 | OSPS-QA-05.01 no generated executables in the repository | Yes | None: packages are built by CI and attached to releases |
-| OSPS-QA-05.02 no unreviewable binaries | Yes | The binary files are media (images, sounds, fonts), fuzzing inputs and one machine-learning model, a data file whose source and SHA-256 are in [vfx/NOTICE.md](../../vfx/NOTICE.md) (byte for byte OpenCV Zoo's) |
+| OSPS-QA-05.02 no unreviewable binaries | Yes | The binary files are media (images, sounds, fonts), fuzzing inputs and one machine-learning model, a data file whose source and SHA-256 are in [vfx/NOTICE.md](../../vfx/NOTICE.md) |
 | OSPS-VM-02.01 security contacts | Yes | [SECURITY.md](../../SECURITY.md#reporting-a-vulnerability) |
 
 ### Level 2

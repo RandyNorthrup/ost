@@ -94,6 +94,17 @@ pub struct Card {
 /// The person a bot message was sent for (`properties.onbehalfof`, an
 /// array or its JSON text): the first entry's displayName.
 pub fn on_behalf_of_name(v: Option<&serde_json::Value>) -> String {
+    on_behalf_of_field(v, "displayName")
+}
+
+/// The person a bot message was sent for: the first entry's MRI, which the
+/// views mask their name by (a meeting that hides attendees' names;
+/// TASK-0642, Codex).
+pub fn on_behalf_of_mri(v: Option<&serde_json::Value>) -> String {
+    on_behalf_of_field(v, "mri")
+}
+
+fn on_behalf_of_field(v: Option<&serde_json::Value>, key: &str) -> String {
     let list = match v {
         Some(serde_json::Value::String(t)) => {
             serde_json::from_str::<serde_json::Value>(t).unwrap_or_default()
@@ -103,7 +114,7 @@ pub fn on_behalf_of_name(v: Option<&serde_json::Value>) -> String {
     };
     list.as_array()
         .and_then(|a| a.first())
-        .and_then(|e| e.get("displayName"))
+        .and_then(|e| e.get(key))
         .and_then(|d| d.as_str())
         .unwrap_or_default()
         .to_string()
@@ -687,6 +698,15 @@ pub fn code_language_name(lang: &str) -> &'static str {
 /// A timeline item.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct MessageView {
+    /// The message's version as the chat service gave it (`version`), to
+    /// tell a delayed push of an older copy from the one shown (Codex on
+    /// #726). Not shown, not kept on disk.
+    #[serde(skip)]
+    pub version: Option<u64>,
+    /// Its link preview was removed (`previewenabled: false`): a pushed
+    /// copy doesn't take the preview shown before (Codex on #726).
+    #[serde(skip)]
+    pub preview_removed: bool,
     pub id: String,
     /// The sender's own id for the message (read receipts refer to it).
     pub client_message_id: String,
@@ -827,6 +847,11 @@ pub struct MessageView {
     /// Whether the message @mentions you (Teams marks it with an "@").
     #[serde(default)]
     pub mentions_me: bool,
+    /// The people it mentions (`{mri, name}`, from properties.mentions):
+    /// what the meeting masking reads, so a hidden person's name is known
+    /// and taken out of the text where the mention draws it (TASK-0642).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mentioned_people: Vec<serde_json::Value>,
     /// In a channel, the post this message belongs to: its own id for a
     /// post, the post's id for a reply. Empty in chats.
     #[serde(default)]
@@ -846,6 +871,10 @@ pub struct MessageView {
     /// which Teams shows as "{name} via {bot}".
     #[serde(default)]
     pub on_behalf_of: String,
+    /// Their MRI ("" when the service gave none): the masking's handle on
+    /// `on_behalf_of` (its name key).
+    #[serde(default)]
+    pub on_behalf_of_mri: String,
     /// For system events (kind "event"): what happened, as Teams' control
     /// message renderer reads it; `text` then holds Teams' sentence.
     #[serde(default)]
@@ -3360,6 +3389,10 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         if t.is_empty() { s("/composetime") } else { t }
     };
     let base = MessageView {
+        version: m.get("version").and_then(|v| {
+            v.as_u64()
+                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+        }),
         no_edit: edit_excluded(m),
         importance: s("/properties/importance"),
         subject: s("/properties/subject"),
@@ -3406,6 +3439,7 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         files: Vec::new(),
         root_id: s("/rootMessageId"),
         on_behalf_of: on_behalf_of_name(m.pointer("/properties/onbehalfof")),
+        on_behalf_of_mri: on_behalf_of_mri(m.pointer("/properties/onbehalfof")),
         shared_in_main: matches!(
             m.pointer("/properties/isSharedInMain"),
             Some(serde_json::Value::Bool(true))
@@ -3684,6 +3718,7 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         carousel,
         reader_html,
         mentions_me: !my_mentions.is_empty() && !deleted,
+        mentioned_people: mentioned_people(&mentions),
         mention_kind: if deleted {
             String::new()
         } else {
@@ -3716,6 +3751,7 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         } else {
             super::url_preview::from_message(props, &content)
         },
+        preview_removed: super::url_preview::preview_removed(props),
         ..base
     })
 }
@@ -3987,6 +4023,26 @@ fn mentions_of(props: Option<&serde_json::Value>) -> serde_json::Value {
         Some(v) => v.clone(),
         None => serde_json::Value::Null,
     }
+}
+
+/// The people a message's mentions (`mentions_of`) name, each with its MRI
+/// (a tag or a channel isn't one): `[{mri, name}]`.
+fn mentioned_people(list: &serde_json::Value) -> Vec<serde_json::Value> {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            let mri = m
+                .get("mri")
+                .and_then(|x| x.as_str())
+                .filter(|x| x.starts_with("8:"))?;
+            let name = m
+                .get("displayName")
+                .and_then(|x| x.as_str())
+                .unwrap_or_default();
+            Some(serde_json::json!({ "mri": mri, "name": name }))
+        })
+        .collect()
 }
 
 /// The `itemid`s of a message's mentions that name `me`, from
@@ -6252,24 +6308,128 @@ pub async fn mark_read(
 /// publishes horizons for members who have read receipts on, so a member
 /// without one means "not shared": `None`, as Teams has it.
 pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Option<SeenRule>> {
+    use super::missing::{What, asked, found_missing, known_missing};
+    // (Refused once, "You don't have access to this": no read receipts in
+    // this chat, and not asked again until a push names it; TASK-0916.)
+    if known_missing(client, What::ReadHorizons(chat_id)) {
+        return Ok(None);
+    }
+    let at = asked(What::ReadHorizons(chat_id));
     let url = format!(
         "{}/v1/threads/{}/consumptionhorizons",
         client.chat_service_url(),
         super::path_segment(chat_id)
     );
-    let text = client
-        .chat_get(&url)
-        .await?
-        .text()
-        .await
-        .context("Consumption horizons reply")?;
+    let resp = match client.chat_get(&url).await {
+        Ok(r) => r,
+        Err(e) if format!("{e:#}").contains("HTTP 403") => {
+            tracing::debug!(chat = chat_id, "read horizons refused: none in this chat");
+            found_missing(client, What::ReadHorizons(chat_id), at);
+            return Ok(None);
+        }
+        Err(e) => return Err(e),
+    };
+    let text = resp.text().await.context("Consumption horizons reply")?;
     let me = client.self_mri().unwrap_or_default();
     let members = chat_member_ids(client, chat_id).await?;
     rosters()
         .lock()
         .unwrap()
         .insert(chat_id.to_string(), members.len());
-    Ok(peer_horizon(&text, &me, &members))
+    let rule = peer_horizon(&text, &me, &members);
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+        kept_horizons()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(chat_id.to_string(), (v, me, members));
+    }
+    Ok(rule)
+}
+
+/// Each chat's members' read horizons as last read (the reply, you, its
+/// members): a read receipt pushed later moves one of them (TASK-0849).
+type KeptHorizons = std::collections::HashMap<String, (serde_json::Value, String, Vec<String>)>;
+fn kept_horizons() -> &'static std::sync::Mutex<KeptHorizons> {
+    static KEPT: std::sync::OnceLock<std::sync::Mutex<KeptHorizons>> = std::sync::OnceLock::new();
+    KEPT.get_or_init(Default::default)
+}
+
+/// Keep `chat_id`'s horizons as a read of them would (tests only).
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub fn keep_horizons_for_tests(
+    chat_id: &str,
+    horizons: serde_json::Value,
+    me: &str,
+    members: Vec<String>,
+) {
+    kept_horizons()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(chat_id.to_string(), (horizons, me.to_string(), members));
+}
+
+/// The chat's Seen rule from its horizons as last read, with any read
+/// receipt pushed since (None when they weren't read): what a load applies,
+/// so a receipt that came while it ran isn't lost (Codex on #726).
+pub fn kept_seen_rule(chat_id: &str) -> Option<Option<SeenRule>> {
+    let kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
+    let (v, me, members) = kept.get(chat_id)?;
+    Some(peer_horizon(&v.to_string(), me, members))
+}
+
+/// The chat's Seen rule after a member's pushed read receipt (`user`'s
+/// horizon and visibility time), from its horizons as last read with that
+/// one moved, as Teams applies the push without reading them again
+/// (TASK-0849). None when they weren't read yet (read them then);
+/// Some(None) when receipts don't apply to the chat.
+///
+/// A receipt without a visibility time (Teams free's) keeps the one kept
+/// for the member; a receipt older than the member's kept horizon (its read
+/// time, the horizon's second part, is earlier: an older batch applied
+/// after a newer one) changes nothing (Codex on #726).
+pub fn seen_after_receipt(
+    chat_id: &str,
+    user: &str,
+    horizon: &str,
+    visibility_time: Option<u64>,
+) -> Option<Option<SeenRule>> {
+    let mut kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
+    let (v, me, members) = kept.get_mut(chat_id)?;
+    let list = v
+        .as_object_mut()?
+        .entry("consumptionhorizons")
+        .or_insert_with(|| serde_json::json!([]))
+        .as_array_mut()?;
+    let read_at = |h: &str| h.split(';').nth(1).and_then(|t| t.parse::<u64>().ok());
+    let found = list.iter_mut().find(|h| {
+        h.get("id")
+            .and_then(|i| i.as_str())
+            .is_some_and(|i| i.eq_ignore_ascii_case(user))
+    });
+    let stale = found.as_ref().is_some_and(|h| {
+        let was = h
+            .get("consumptionhorizon")
+            .and_then(|c| c.as_str())
+            .and_then(read_at);
+        matches!((read_at(horizon), was), (Some(new), Some(was)) if new < was)
+    });
+    if !stale {
+        let mut entry = serde_json::json!({ "id": user, "consumptionhorizon": horizon });
+        let visibility = visibility_time.map(serde_json::Value::from).or_else(|| {
+            found
+                .as_ref()
+                .and_then(|h| h.get("messageVisibilityTime").cloned())
+        });
+        if let Some(t) = visibility {
+            entry["messageVisibilityTime"] = t;
+        }
+        match found {
+            Some(h) => *h = entry,
+            None => list.push(entry),
+        }
+    }
+    Some(peer_horizon(&v.to_string(), me, members))
 }
 
 /// A chat's members' MRIs: a 1:1 chat's two from its id, else the ones read
@@ -6445,17 +6605,7 @@ impl ConversationFacts {
 /// `properties.chatModalityType`), which members can read before they've
 /// opened the channel (their own conversation of it doesn't exist yet).
 pub async fn thread_modality(client: &TeamsClient, thread_id: &str) -> Result<Option<String>> {
-    let url = format!(
-        "{}/v1/threads/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        super::path_segment(thread_id)
-    );
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("Thread reply")?;
+    let v = super::thread_read::thread_view(client, thread_id).await?;
     Ok(v.pointer("/properties/chatModalityType")
         .and_then(|m| m.as_str())
         .filter(|m| !m.is_empty())
@@ -6463,17 +6613,7 @@ pub async fn thread_modality(client: &TeamsClient, thread_id: &str) -> Result<Op
 }
 
 pub async fn conversation_facts(client: &TeamsClient, chat_id: &str) -> Result<ConversationFacts> {
-    let url = format!(
-        "{}/v1/users/ME/conversations/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        super::path_segment(chat_id)
-    );
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("Conversation reply")?;
+    let v = super::thread_read::conversation_view(client, chat_id).await?;
     Ok(ConversationFacts::from_reply(&v))
 }
 
@@ -6482,22 +6622,13 @@ pub async fn my_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Opti
 }
 
 /// A conversation's facts and your read position, from one read of it
-/// (the same reply carries both: a chat's open asks once, TASK-0457).
+/// (the same reply carries both: a chat's open asks once, TASK-0457; and
+/// its suggested replies share it, TASK-0916).
 pub async fn conversation_state(
     client: &TeamsClient,
     chat_id: &str,
 ) -> Result<(ConversationFacts, Option<u64>)> {
-    let url = format!(
-        "{}/v1/users/ME/conversations/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        super::path_segment(chat_id)
-    );
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("Conversation reply")?;
+    let v = super::thread_read::conversation_view(client, chat_id).await?;
     let position = read_position(
         v.pointer("/properties/consumptionhorizon")
             .and_then(|h| h.as_str()),
@@ -7267,6 +7398,54 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
         .trim()
         .to_string();
     (html, mentions)
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod pushed_receipt_tests {
+    use super::*;
+
+    /// Codex on #726: a pushed receipt without a visibility time (Teams
+    /// free's) keeps the member's, and an older receipt applied after a
+    /// newer one doesn't move the horizon back.
+    #[test]
+    fn a_pushed_receipt_keeps_visibility_and_never_goes_back() {
+        let chat = "19:receipt-keep@thread.v2";
+        let (me, other) = ("8:orgid:me".to_string(), "8:orgid:other".to_string());
+        kept_horizons().lock().unwrap().insert(
+            chat.into(),
+            (
+                serde_json::json!({"consumptionhorizons": [
+                    {"id": me, "consumptionhorizon": "300;3000;c3", "messageVisibilityTime": 100},
+                    {"id": other, "consumptionhorizon": "100;1000;c1", "messageVisibilityTime": 50}
+                ]}),
+                me.clone(),
+                vec![me.clone(), other.clone()],
+            ),
+        );
+        // No visibility time: the member's 50 stays, the horizon moves.
+        let rule = seen_after_receipt(chat, &other, "200;2000;c2", None);
+        assert_eq!(
+            rule,
+            Some(Some(SeenRule {
+                read_to: 200,
+                visible_from: 50
+            }))
+        );
+        // An older receipt (read at 1500, before 2000): nothing moves back.
+        let rule = seen_after_receipt(chat, &other, "150;1500;c15", Some(60));
+        assert_eq!(rule.unwrap().unwrap().read_to, 200);
+        // A newer one with its own visibility time: taken.
+        let rule = seen_after_receipt(chat, &other, "250;2500;c25", Some(70));
+        assert_eq!(
+            rule,
+            Some(Some(SeenRule {
+                read_to: 250,
+                visible_from: 70
+            }))
+        );
+        kept_horizons().lock().unwrap().remove(chat);
+    }
 }
 
 #[cfg(test)]
@@ -9145,6 +9324,7 @@ mod tests {
         // OST TEST 126: the Polls bot's card, sent for OST Test 1.
         let v = serde_json::json!([{ "displayName": "OST Test 1", "itemid": 0, "mentionType": "person", "mri": "8:orgid:4287e791" }]);
         assert_eq!(super::on_behalf_of_name(Some(&v)), "OST Test 1");
+        assert_eq!(super::on_behalf_of_mri(Some(&v)), "8:orgid:4287e791");
         assert_eq!(
             super::on_behalf_of_name(Some(&serde_json::json!(v.to_string()))),
             "OST Test 1"

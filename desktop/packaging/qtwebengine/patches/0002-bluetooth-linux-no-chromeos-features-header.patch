@@ -1,0 +1,46 @@
+Subject: [PATCH] Bluetooth on Linux: no unused ChromeOS feature header
+
+Qt WebEngine's copy of Chromium ships chromeos/constants without its
+sources (only BUILD.gn). With use_bluez=true on Linux (the WebAuthn
+hybrid transport, 0001), three files built there include
+chromeos/constants/chromeos_features.h, which they don't use (nothing in
+them names chromeos::features), and the build stops:
+
+  device/bluetooth/bluez/bluetooth_adapter_bluez.cc:27:10: fatal error:
+  chromeos/constants/chromeos_features.h: No such file or directory
+
+Their other ChromeOS-only includes (ash/constants/devicetype.h,
+nearby_client_uuids.h) are already under BUILDFLAG(IS_CHROMEOS), and
+device/bluetooth/chromeos/ and device/fido/cros/ are built for ChromeOS
+only.
+
+--- a/src/3rdparty/chromium/device/bluetooth/bluez/bluetooth_adapter_bluez.cc
++++ b/src/3rdparty/chromium/device/bluetooth/bluez/bluetooth_adapter_bluez.cc
+@@ -24,7 +24,6 @@
+ #include "base/task/single_thread_task_runner.h"
+ #include "base/time/time.h"
+ #include "build/build_config.h"
+-#include "chromeos/constants/chromeos_features.h"
+ #include "components/device_event_log/device_event_log.h"
+ #include "device/bluetooth/bluetooth_common.h"
+ #include "device/bluetooth/bluetooth_device.h"
+--- a/src/3rdparty/chromium/device/bluetooth/dbus/bluetooth_dbus_client_bundle.cc
++++ b/src/3rdparty/chromium/device/bluetooth/dbus/bluetooth_dbus_client_bundle.cc
+@@ -11,7 +11,6 @@
+ #include "base/logging.h"
+ #include "base/strings/string_split.h"
+ #include "base/strings/string_util.h"
+-#include "chromeos/constants/chromeos_features.h"
+ #include "device/bluetooth/dbus/bluetooth_adapter_client.h"
+ #include "device/bluetooth/dbus/bluetooth_admin_policy_client.h"
+ #include "device/bluetooth/dbus/bluetooth_advertisement_monitor_manager_client.h"
+--- a/src/3rdparty/chromium/device/bluetooth/dbus/bluez_dbus_manager.cc
++++ b/src/3rdparty/chromium/device/bluetooth/dbus/bluez_dbus_manager.cc
+@@ -15,7 +15,6 @@
+ #include "base/system/sys_info.h"
+ #include "base/threading/thread.h"
+ #include "build/build_config.h"
+-#include "chromeos/constants/chromeos_features.h"
+ #include "dbus/bus.h"
+ #include "dbus/dbus_statistics.h"
+ #include "dbus/message.h"

@@ -9,9 +9,17 @@ import QtQuick.Controls.Basic
 // pressed by Space, Enter or Return, Accessible role Button named "Close",
 // with Fluent's 2 px focus ring for the keyboard's focus only (visualFocus:
 // Tab, Shift+Tab or a shortcut). Its popover keeps Escape.
+// Also a place chip's remove x (OutlookPlaceChip): 20 px, its own glyph
+// colour and name, no hover fill.
 AbstractButton {
     id: cb
     required property Theme th
+    /// The glyph's colour.
+    property color glyph: cb.th.textSecondary
+    /// What it's called (Accessible name).
+    property string label: qsTr("Close")
+    /// Hovered, the button's square filled (the popover's Close).
+    property bool hoverFill: true
     implicitWidth: 32; implicitHeight: 32
     focusPolicy: Qt.TabFocus
     hoverEnabled: true
@@ -19,7 +27,7 @@ AbstractButton {
     Keys.onEnterPressed: cb.clicked()
     background: Rectangle {
         radius: 4
-        color: cb.hovered ? cb.th.rowHover : "transparent"
+        color: cb.hovered && cb.hoverFill ? cb.th.rowHover : "transparent"
         Rectangle {
             objectName: "focusRing"
             visible: cb.visualFocus
@@ -28,9 +36,9 @@ AbstractButton {
         }
     }
     contentItem: Item {
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: cb.th.textSecondary }
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: cb.glyph }
     }
     HoverHandler { cursorShape: Qt.PointingHandCursor }
     Accessible.role: Accessible.Button
-    Accessible.name: qsTr("Close")
+    Accessible.name: cb.label
 }

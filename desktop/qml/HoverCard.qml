@@ -30,6 +30,8 @@ import "profile_card.mjs" as ProfileCardJs
 // Not in OST yet: the LinkedIn button and tab.
 Popup {
     id: root
+    // (Closed when a meeting's masking tightens: it shows a person. TASK-0642.)
+    property bool keepOnMasking: false
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     onAboutToShow: inside.active = true
@@ -118,6 +120,22 @@ Popup {
         x = Math.max(8, Math.min(Overlay.overlay.width - width - 8, p.x))
         y = Math.max(8, Math.min(Overlay.overlay.height - 446 - 8, p.y + 8))
         open()
+    }
+    /// A meeting's masking changed (TASK-0642): what it copied from the
+    /// hovered item (the name, the presence) and the photo it shows may be
+    /// someone now hidden, which its masked card can't overwrite (an empty
+    /// card falls back to them): it closes, and what it kept goes (Codex).
+    function invalidate() {
+        openTimer.stop()
+        closeTimer.stop()
+        root.fallbackName = ""
+        root.fallbackPresence = ""
+        root.pendingName = ""
+        root.pendingPresence = ""
+        root.pendingWho = ""
+        root.pendingItem = null
+        if (root.opened) root.close()
+        root.who = ""
     }
     function full(tab) {
         close()

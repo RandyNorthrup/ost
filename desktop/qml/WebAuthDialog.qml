@@ -19,6 +19,9 @@ import "web_auth.mjs" as WebAuth
 // or the page drops it.
 Popup {
     id: root
+    // (No meeting's people: a sign-in; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme (its creator passes it in).
     property Theme th
     /// The request being shown: Qt's QWebEngineWebAuthUxRequest, or the

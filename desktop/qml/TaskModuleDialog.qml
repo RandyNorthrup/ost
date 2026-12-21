@@ -21,6 +21,9 @@ import QtQuick.Controls.Basic
 // the app), or Close does ("User cancelled/closed the task module.").
 Popup {
     id: dlg
+    // (No meeting's people: a bot's own page (web content the masking doesn't reach); what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     property var opener: null

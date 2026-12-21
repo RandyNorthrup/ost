@@ -590,17 +590,7 @@ pub async fn member_mris(client: &TeamsClient, chat_id: &str) -> Result<Vec<Stri
             .map(crate::identity::user_mri)
             .collect()
     } else {
-        let url = format!(
-            "{}/v1/threads/{}?view=msnp24Equivalent",
-            client.chat_service_url(),
-            super::path_segment(chat_id)
-        );
-        let v: serde_json::Value = client
-            .chat_get(&url)
-            .await?
-            .json()
-            .await
-            .context("Thread reply")?;
+        let v = super::thread_read::thread_view(client, chat_id).await?;
         v.get("members")
             .and_then(|m| m.as_array())
             .into_iter()

@@ -123,6 +123,27 @@ grep -v '^- ' "$pkgs" | cut -d' ' -f1 | sort -u > "$pkgs.names"
     echo "|---|---|---|---|---|---|---|"
     cat "$pkgs.upstream"
   fi
+  # Codecs that patents may cover (TASK-0795): which ones this AppImage
+  # carries, and where the other packages get theirs.
+  echo
+  echo "## Media codecs and patents"
+  echo
+  echo "This AppImage carries decoders, and some encoders, for media formats"
+  echo "that patents may cover in some countries: H.264 (AVC), H.265 (HEVC) and"
+  echo "AAC. They are in its FFmpeg (build-ffmpeg.sh: H.264, HEVC and AAC"
+  echo "decoders, x264 and AAC encoders), in its QtWebEngine (OST's build with"
+  echo "proprietary codecs: H.264 and AAC in web pages' video and audio), and in"
+  echo "ost-desktop itself (OpenH264, built from source for calls' H.264 video;"
+  echo "Cisco's patent licence covers only the binaries Cisco distributes). No"
+  echo "patent licence for them comes with OST; whether one is needed depends on"
+  echo "where and how they are used."
+  echo
+  echo "The other packages get their QtWebEngine and FFmpeg elsewhere: the"
+  echo "Flatpak bundles Flathub's io.qt.qtwebengine.BaseApp, which Flathub builds"
+  echo "with proprietary codecs, and the .deb and .rpm use the distribution's own"
+  echo "packages, whose codecs are the distribution's choice (Debian's"
+  echo "QtWebEngine packaging turns proprietary codecs on; Fedora's leaves H.264"
+  echo "and AAC out). ost-desktop's OpenH264 is in every package."
   # The AppImage runtime (build-appimage.sh's RUNTIME_URL; its source is in
   # the same archive: fetch-bundled-sources.sh). Its rows start with a
   # capital: they aren't Ubuntu packages (check-package-licenses.sh).

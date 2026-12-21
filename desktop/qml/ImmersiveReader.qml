@@ -33,10 +33,19 @@ Popup {
         appHostBackend.appHostRequest("", "", "", "", "irToken", requestId, "{}")
     }
     function stateForTest() { return state_ }
+    /// The message it shows (or is about to) goes: closed (onClosed empties
+    /// its page), and a token still on its way opens nothing. (A meeting's
+    /// masking changed: the message may now name someone hidden; Codex.)
+    function invalidate() {
+        chunks = []
+        state_ = ""
+        pendingToken = ""
+        close()
+    }
     Connections {
         target: appHostBackend
         function onAppHostReply(id, json) {
-            if (id !== root.requestId) return
+            if (id !== root.requestId || root.state_ !== "token") return
             const token = JSON.parse(json).token || "anonymous"
             root.state_ = "loading"
             root.pendingToken = token
