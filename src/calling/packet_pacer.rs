@@ -108,9 +108,16 @@ impl PacketPacer {
     /// longer than [`MAX_QUEUE_DELAY`].
     fn rate(&self, target_bps: u64, now: Instant) -> f64 {
         let paced = target_bps.max(MIN_TARGET_BPS) as f64 * PACING_FACTOR / 8.0;
-        let drain = self.queue.front().map_or(0.0, |(at, _)| {
+        // The oldest packet waiting, retransmission or media: a batch of
+        // retransmissions alone is held to the bound too.
+        let oldest = [self.urgent.front(), self.queue.front()]
+            .into_iter()
+            .flatten()
+            .map(|(at, _)| *at)
+            .min();
+        let drain = oldest.map_or(0.0, |at| {
             let left = MAX_QUEUE_DELAY
-                .saturating_sub(now.saturating_duration_since(*at))
+                .saturating_sub(now.saturating_duration_since(at))
                 .max(MIN_DRAIN);
             self.bytes as f64 / left.as_secs_f64()
         });
@@ -464,6 +471,25 @@ mod tests {
             now += Duration::from_millis(1);
         }
         assert_eq!(order, vec![9, 1, 2, 3, 4]);
+    }
+
+    /// A batch of retransmissions alone (its frame long gone) drains within
+    /// the queue's bound too: 100 packets on the lowest target would take
+    /// over a second at the pacing rate.
+    #[test]
+    fn retransmissions_alone_are_held_to_the_queue_bound() {
+        let t0 = Instant::now();
+        let mut p = PacketPacer::new(true);
+        for _ in 0..100 {
+            p.push_urgent(vec![0; PACKET], t0);
+        }
+        let d = departures(&mut p, 300_000, t0);
+        assert_eq!(d.len(), 100);
+        assert!(
+            d[99] <= MAX_QUEUE_DELAY + Duration::from_millis(15),
+            "last after {:?}",
+            d[99]
+        );
     }
 
     #[test]
