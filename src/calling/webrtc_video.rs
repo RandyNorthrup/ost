@@ -1589,7 +1589,10 @@ pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
         .min(max_fps.unwrap_or(u32::MAX))
         .clamp(1, SEND_FPS);
     (fs < largest_sent || fps < SEND_FPS || br < SEND_KBPS_ESTIMATED).then_some(SendLimits {
-        max_fs: fs,
+        // No larger than we send: a level we don't know (u32::MAX) or a
+        // peer's max-fs far past it would overflow what reckons in pixels
+        // (the overuse steps' cap * 256).
+        max_fs: fs.min(largest_sent),
         max_kbps: br,
         max_fps: fps,
         max_mbps: mbps,
@@ -3527,6 +3530,28 @@ mod overuse_tests {
         assert!(!p.admit(after + ms(10), 25));
     }
 
+    /// A level we don't know, with an explicit frame rate (max-fps), and a
+    /// peer's max-fs far past what we send: the frame size is held to the
+    /// largest we send, so the overuse steps' cap (reckoned in pixels,
+    /// cap * 256) can't overflow and end the camera's thread.
+    #[test]
+    fn an_unknown_level_with_a_frame_rate_cap_keeps_to_what_we_send() {
+        let largest = (SEND_W / 16) * (SEND_H / 16);
+        let l = negotiated_limits("42e03c", "max-fps=1500").expect("15 fps");
+        assert_eq!((l.max_fs, l.max_fps), (largest, 15));
+        let big = negotiated_limits("42e01f", "max-fs=99999999;max-fps=1500").expect("15 fps");
+        assert_eq!(big.max_fs, largest);
+        let (mut o, mut t) = (Overuse::new(), Instant::now());
+        o.camera_size(1280, 720);
+        o.cap(l.max_fs);
+        assert_eq!(
+            run(&mut o, &mut t, 400, Duration::from_millis(30), (1280, 720)),
+            Some(1)
+        );
+        // Each frame after the step reckons a step back up, at the cap.
+        run(&mut o, &mut t, 100, Duration::from_millis(5), (960, 540));
+    }
+
     #[test]
     fn a_peer_level_below_720p30_bounds_the_camera() {
         // Baseline 3.0 with nothing raised: 1620 macroblocks, 40500 a
@@ -3548,14 +3573,15 @@ mod overuse_tests {
         assert_eq!(negotiated_limits("42e01f", "max-fs=8160"), None);
         // An explicit max-fps (hundredths) holds the rate whatever the
         // level takes, as Teams writes it in its fmtp.
+        // Its frame size no larger than we send.
         let teams = negotiated_limits("42e01f", "max-fs=8160;max-mbps=135000;max-fps=1500")
             .expect("15 fps");
-        assert_eq!((teams.max_fs, teams.max_fps), (8160, 15));
+        assert_eq!((teams.max_fs, teams.max_fps), (3600, 15));
         assert_eq!(negotiated_limits("42e01f", "max-fps=3000"), None);
         assert_eq!(negotiated_limits("42e01f", "max-fps=junk"), None);
         // 3.0 raised to 1080p frames: 40500 a second is 11 fps at 720p.
         let wide = negotiated_limits("42e01e", "max-fs=8160").expect("limited");
-        assert_eq!((wide.max_fs, wide.max_fps), (8160, 11));
+        assert_eq!((wide.max_fs, wide.max_fps), (3600, 11));
         let low = negotiated_limits("42e00a", "").expect("1.0");
         assert_eq!((low.max_fs, low.max_fps), (99, 15));
         // Unknown levels and junk limit nothing.
