@@ -28,9 +28,10 @@ What pressing it does for an attendee isn't known yet: an attendee can't change 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 What Add an agenda does on an invitation's page in Teams 26334 for an attendee is recorded here (checked in Teams with test accounts)
-- [ ] #2 An invitation's page beside Activity shows Add an agenda under the description with Teams 26334's icon, size, colours and spacing, and pressing it does what Teams does
-- [ ] #3 Compared side by side with Teams 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh)
+- [ ] #1 What pressing Add an agenda does on an invitation's page in Teams 26334 for an attendee is recorded here: the collab object and Loop requests it makes and what the page shows afterwards (checked in Teams with test accounts)
+- [ ] #2 Pressing Add an agenda (Add meeting notes once the meeting has started) on an invitation's page beside Activity makes or attaches the meeting's Loop notes from the meeting blueprint as Teams does (reserve the collab object, make the Loop page, commit its link as Teams' calendar details page does) through src/api/meeting_notes.rs, with tests for the requests
+- [ ] #3 Once a meeting has notes, its invitation's page shows them inline as Teams 26334 does instead of the button
+- [ ] #4 Compared side by side with Teams 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh)
 <!-- AC:END -->
 
 ## Implementation Notes
