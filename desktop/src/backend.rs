@@ -11194,6 +11194,9 @@ struct OpenFreshness {
     losses: u64,
     list_read_at_losses: Option<u64>,
     rc_pushes: u64,
+    /// How many times pushes had been lost when each chat's last load
+    /// began: a loss since leaves its kept copy behind.
+    loaded_at_losses: HashMap<String, u64>,
 }
 
 fn open_freshness() -> &'static std::sync::Mutex<OpenFreshness> {
@@ -11238,13 +11241,15 @@ pub(crate) fn note_rc_pushed() {
 }
 
 /// Whether a chat's kept timeline, ending with `newest`, is current for an
-/// open from it: its row's newest message is the same, the chat list was
-/// read in this run with no push lost since, and no push named the chat
-/// after its last full load (TASK-0917).
+/// open from it: its row's newest message is the same, and no push was
+/// lost or named the chat since its last load (TASK-0917).
 pub(crate) fn kept_is_current(chat_id: &str, newest: Option<&str>, row_last: Option<&str>) -> bool {
     let f = open_freshness().lock().unwrap();
+    // (No push lost since this copy's own load: one lost before it, as
+    // Trouter's first connect reports after every start's list read, left
+    // nothing behind in it. The live check of 2026-12-21.)
     matches!((newest, row_last), (Some(n), Some(r)) if !r.is_empty() && n == r)
-        && f.list_read_at_losses == Some(f.losses)
+        && f.loaded_at_losses.get(chat_id) == Some(&f.losses)
         && !f.pushed.contains_key(chat_id)
 }
 
@@ -11271,13 +11276,15 @@ fn list_is_current() -> bool {
     f.list_read_at_losses == Some(f.losses)
 }
 
-/// A full load of `chat_id` began when the pushes' number was `seq`: no
-/// push named it since, so its kept copy is current again.
-fn note_loaded(chat_id: &str, seq: u64) {
+/// A full load of `chat_id` began when the pushes' number was `seq` and
+/// they had been lost `losses` times: no push named it since, so its kept
+/// copy is current again, until a push names it or pushes are lost.
+fn note_loaded(chat_id: &str, seq: u64, losses: u64) {
     let mut f = open_freshness().lock().unwrap();
     if f.pushed.get(chat_id).is_some_and(|s| *s <= seq) {
         f.pushed.remove(chat_id);
     }
+    f.loaded_at_losses.insert(chat_id.to_string(), losses);
 }
 
 fn push_seq() -> u64 {
@@ -11362,12 +11369,46 @@ async fn delta_open(
 ) -> Option<OpenReads> {
     use crate::open_timing::timed;
     let sync = k.sync.clone()?;
-    let delta = match timed(
-        "req: messages delta",
-        retry_throttled(|| api::messages::read_messages_delta(client, chat_id, &sync)),
-    )
-    .await
-    {
+    // (Pins and members change only with the thread's version: the list's,
+    // while it is current, as when they were read. Else they're read with
+    // the delta, at once, so the read shares the open's own thread read,
+    // its members'; the 2026-12-21 live check read it twice.)
+    let thread_same =
+        list_is_current() && !k.thread.is_empty() && row_thread.is_some_and(|t| t == k.thread);
+    let horizon = async {
+        let members = thread_same.then(|| k.members.clone());
+        timed(
+            "req: peer read horizon",
+            retry_throttled(|| {
+                api::messages::peer_read_horizon_among(client, chat_id, members.clone())
+            }),
+        )
+        .await
+    };
+    let pinned = async {
+        if thread_same {
+            Ok(k.pinned.clone())
+        } else {
+            timed(
+                "req: pinned ids",
+                retry_throttled(|| api::msgactions::pinned_ids(client, chat_id)),
+            )
+            .await
+        }
+    };
+    let (delta, horizon, rc, pinned) = tokio::join!(
+        timed(
+            "req: messages delta",
+            retry_throttled(|| api::messages::read_messages_delta(client, chat_id, &sync)),
+        ),
+        horizon,
+        timed(
+            "req: rc metadata",
+            retry_throttled(|| api::msgactions::rc_metadata(client, chat_id))
+        ),
+        pinned,
+    );
+    let delta = match delta {
         Ok(d) if !d.full => d,
         Ok(_) => {
             tracing::info!(chat = %chat_id, "more changed than a delta says: read in full");
@@ -11382,41 +11423,7 @@ async fn delta_open(
     // (Its newest as kept, or a newer one the delta names, shown or not.)
     let newest = newest_number(&timeline).max(delta.newest);
     api::messages::apply_delta(&mut timeline, delta.changed);
-    // (Pins and members change only with the thread's version: the list's,
-    // while it is current, as when they were read.)
-    let thread_same =
-        list_is_current() && !k.thread.is_empty() && row_thread.is_some_and(|t| t == k.thread);
     tracing::info!(chat = %chat_id, changed, thread_same, "opened from what was kept, with what changed since");
-    let (horizon, rc, pinned) = if thread_same {
-        tokio::join!(
-            timed(
-                "req: peer read horizon",
-                retry_throttled(|| {
-                    api::messages::peer_read_horizon_among(client, chat_id, Some(k.members.clone()))
-                })
-            ),
-            timed(
-                "req: rc metadata",
-                retry_throttled(|| api::msgactions::rc_metadata(client, chat_id))
-            ),
-            async { Ok::<_, anyhow::Error>(k.pinned.clone()) },
-        )
-    } else {
-        tokio::join!(
-            timed(
-                "req: peer read horizon",
-                retry_throttled(|| api::messages::peer_read_horizon(client, chat_id))
-            ),
-            timed(
-                "req: rc metadata",
-                retry_throttled(|| api::msgactions::rc_metadata(client, chat_id))
-            ),
-            timed(
-                "req: pinned ids",
-                retry_throttled(|| api::msgactions::pinned_ids(client, chat_id))
-            ),
-        )
-    };
     Some((
         Ok(api::messages::TimelinePage {
             messages: timeline,
@@ -11525,6 +11532,7 @@ async fn load_messages(
     // (Pushes so far: one naming the chat after this leaves its kept copy
     // behind again.)
     let seq = push_seq();
+    let losses_at = losses_now();
     // An open whose kept copy is current reads only the read horizons (and
     // the saved marks if they may have changed), as Teams opens a chat from
     // its own store (TASK-0917).
@@ -11844,7 +11852,7 @@ async fn load_messages(
         })
         .flatten();
     keep_on_disk(&client, generation, &chat_id, &timeline, open);
-    note_loaded(&chat_id, seq);
+    note_loaded(&chat_id, seq, losses_at);
     let timeline = with_lies(&chat_id, timeline);
     let json = serde_json::to_string(&timeline)?;
     mark("load: serialize", serialize_watch.ms(), json.len() as i64);

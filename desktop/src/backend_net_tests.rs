@@ -1264,8 +1264,8 @@ async fn a_chat_open_reads_its_thread_once() {
 }
 
 /// TASK-0917: a chat whose kept copy is current (its row's newest message
-/// is the kept timeline's, the list read with no push lost, no push named
-/// it since its last full read) opens from it, as Teams opens a chat from
+/// is the kept timeline's, no push lost or naming it since its last
+/// load) opens from it, as Teams opens a chat from
 /// its own store: only the read horizons are read. Changed while it wasn't
 /// open (the row's newest is another), or named by a push: read in full.
 /// The open tests' turn: they share the timelines' test folder and the
@@ -1410,17 +1410,23 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
         .await
         .unwrap();
     assert_eq!((pages(), reads()), (4, after_full));
-    // Pushes lost: read in full until the chat list is read again.
+    // Pushes lost since the copy's load: read in full; that read is current
+    // until another loss (no list read needed: the loss every start's first
+    // Trouter connect reports came before it, the live check of 2026-12-21).
     note_pushes_lost();
     load_messages(chat.into(), false, false, row(newest.clone()))
         .await
         .unwrap();
     assert_eq!(pages(), 5);
-    note_list_read(losses_now());
-    load_messages(chat.into(), false, false, row(newest))
+    load_messages(chat.into(), false, false, row(newest.clone()))
         .await
         .unwrap();
     assert_eq!(pages(), 5);
+    note_pushes_lost();
+    load_messages(chat.into(), false, false, row(newest))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 6);
 
     *crate::timeline_cache::TEST_DIR.lock().unwrap() = None;
     let _ = std::fs::remove_dir_all(&dir);
