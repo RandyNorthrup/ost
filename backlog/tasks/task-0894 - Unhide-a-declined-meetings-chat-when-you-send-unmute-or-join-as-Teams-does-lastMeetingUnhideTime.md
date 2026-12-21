@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-19T02:32:00Z'
-updated_date: '2026-12-21T05:37:00Z'
+updated_date: '2026-12-21T07:47:00Z'
 labels:
   - parity
   - desktop
@@ -47,3 +47,9 @@ OST hides declined meetings' chats and mutes meeting chats as Teams does, but wr
 4. Tests per rule, flag and path; box clippy + tests; PR once #822 is pushed (stacked on it).
 5. Live check (coordinator OK, 2026-12-21): as OST Test 2, send one test message from OST in one of its declined, hidden meeting chats; Teams desktop and OST both list it again and their Chats badges move alike; then delete the message and hide the chat again with OST's Hide, logging its properties before and after. Slot asked for once #822 is pushed and the PR is green; a chat send only, so test2's video-effects window doesn't apply.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (TASK-0894 PR, stacked on the meeting-chat notification settings PR, #822): api::meeting_wake with Teams 26334's rule per act (send, join, @mention, menu unmute) in each RSVP mode, using the meeting-chat notification settings; Teams' flags from ECS else its defaults (messaging/calling enableMeetingChatAutoUnmute on; meetingConversation.enableMCRSVPMentionUnhidesDeclinedChat on, off for a personal account); each meeting chat's state kept from the chat list read (no extra request); the writes in Teams' order (alerts "true", then lastMeetingUnhideTime now) and kept; hooks on every send path before the post, the call's first connected state and the lobby's admission (not a meeting with live chat: MeetingCapability::live_chat), the feed's mention items and each list read, and the menu's unmute (msgactions::set_chat_muted); the desktop shows each written chat at once (apply_woken: unmuted, listed again unless hidden otherwise). Box on 18a9a9a69: harness-tests 4,749 run, 0 failed (run 50749592478); clippy clean (run 50749592805). AC #1-#4 wait for the live check, AC #5's live part with them.
+<!-- SECTION:NOTES:END -->
