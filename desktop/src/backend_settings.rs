@@ -199,13 +199,14 @@ impl cxx_qt::Constructor<()> for qobject::SettingsBackend {
     }
 
     fn new(_: ()) -> SettingsRust {
-        SettingsRust {
-            rsvp_flags_json: QString::from(api::rsvp_settings_json().to_string().as_str()),
-            ..SettingsRust::default()
-        }
+        SettingsRust::default()
     }
 
     fn initialize(mut self: Pin<&mut Self>, _: ()) {
+        // The RSVP flags as ECS has them now (set again as it loads).
+        self.as_mut().set_rsvp_flags_json(QString::from(
+            api::rsvp_settings_json().to_string().as_str(),
+        ));
         // Your meeting-chat notification settings go to the chat list's
         // mute as they load or change (TASK-0924).
         self.as_mut()

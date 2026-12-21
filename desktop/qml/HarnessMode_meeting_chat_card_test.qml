@@ -19,13 +19,13 @@ QtObject {
 
     // --meeting-chat-card-test [--shots=<dir>] (TASK-0931): Settings ▸
     // Notifications and activity ▸ Meetings' meeting-chat controls for each
-    // set of RSVP flags (the card's mcFlagsForTest) as Teams 26334's
+    // set of RSVP flags (MeetingChatCard's flagsForTest) as Teams 26334's
     // Settings shows them: the two dropdowns (with or without meeting-chat
     // notifications), the one, none, the four checkboxes, with Declined,
     // with the Follow fallback (Tentative/Follow), and v2 without
     // meeting-chat notifications (the dropdowns). "MCC ok|FAIL <case>
     // <controls>" each and a picture (mcc-<case>.png). Then the saves, each
-    // handed to the harness (mcSavesToTest: nothing reaches Teams): a
+    // handed to the harness (savesToTest: nothing reaches Teams): a
     // dropdown's change saves all eight values with it; the fallback's
     // checkbox sets Tentative and Follow; a Follow that differs from
     // Tentative under the fallback is saved as Tentative's, once, and never
@@ -56,6 +56,7 @@ QtObject {
             ["v2-no-notifications", { chatNotifications: false, rsvpDropdowns: true, v2: true }, ["d:" + two1, "d:" + two2]]
         ]
         function sv() { return needSettings() }
+        function mcc() { return needSettings().meetingChatCardItemForTest() }
         function addSave(cs) { saved.push(cs) }
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(dir + "mcc-" + n + ".png")) }
         function check(name, ok, what) {
@@ -66,73 +67,74 @@ QtObject {
         function labels(cs) { return cs.map(c => (c.kind === "dropdown" ? "d:" : "c:") + c.label) }
         onTriggered: {
             const s = sv()
+            const m = mcc()
             const n = cases.length
             if (step === 0) {
                 // (Saves handed to the harness before the page opens: the
                 // page's Follow-fallback sync must not reach Teams either,
                 // Codex on #839.)
-                s.mcSavesToTest = true
-                s.meetingChatSaveForTest.connect(addSave)
+                m.savesToTest = true
+                m.saveForTest.connect(addSave)
                 rail.current = "settings"
                 s.pageForTest("notifications")
             } else if (step >= 1 && step <= 2 * n) {
                 // Odd steps set a case's flags, even ones read it.
                 const c = cases[Math.floor((step - 1) / 2)]
-                if (step % 2 === 1) { s.mcFlagsForTest = c[1]; s.meetingChatScrollForTest() }
+                if (step % 2 === 1) { m.flagsForTest = c[1]; s.meetingChatScrollForTest() }
                 else {
-                    const cs = s.meetingChatControlsForTest()
+                    const cs = m.controlsForTest()
                     check(c[0], JSON.stringify(labels(cs)) === JSON.stringify(c[2]), described(cs))
                     shot(c[0])
                 }
             } else if (step === 2 * n + 1) {
                 // A dropdown's change: tentative or no response to Unmute.
-                s.mcFlagsForTest = cases[0][1]
+                m.flagsForTest = cases[0][1]
                 saved = []
-                s.meetingChatPickForTest(1, 1)
+                m.pickForTest(1, 1)
             } else if (step === 2 * n + 2) {
-                const v = s.meetingChatCardForTest().values
+                const v = m.card.values
                 const cs = saved.length === 1 ? saved[0] : {}
                 const want = Object.assign({}, v, { meetingChatNotificationForTentativeMeetings: "MeetingsUserIsInvitedTo" })
                 check("save-dropdown", saved.length === 1 && Object.keys(cs).length === 8 && JSON.stringify(Object.keys(want).sort().map(k => [k, cs[k]])) === JSON.stringify(Object.keys(want).sort().map(k => [k, want[k]])), JSON.stringify(saved))
                 // The fallback's checkbox off.
-                s.mcFlagsForTest = cases[6][1]
+                m.flagsForTest = cases[6][1]
                 saved = []
             } else if (step === 2 * n + 3) {
-                s.meetingChatToggleForTest(1, false)
+                m.toggleForTest(1, false)
             } else if (step === 2 * n + 4) {
                 const cs = saved.length === 1 ? saved[0] : {}
                 check("save-fallback", saved.length === 1 && Object.keys(cs).length === 8 && cs.meetingChatNotificationRSVPv2Tentative === false && cs.meetingChatNotificationRSVPv2Follow === false, JSON.stringify(saved))
                 // Follow differing from Tentative under the fallback: synced once.
                 saved = []
-                s.mcValuesForTest = { meetingChatNotificationRSVPv2Tentative: true, meetingChatNotificationRSVPv2Follow: false }
+                m.valuesForTest = { meetingChatNotificationRSVPv2Tentative: true, meetingChatNotificationRSVPv2Follow: false }
             } else if (step === 2 * n + 5) {
-                s.mcValuesForTest = { meetingChatNotificationRSVPv2Tentative: true, meetingChatNotificationRSVPv2Follow: false, meetingChatNotificationRSVPv2Accepted: true }
+                m.valuesForTest = { meetingChatNotificationRSVPv2Tentative: true, meetingChatNotificationRSVPv2Follow: false, meetingChatNotificationRSVPv2Accepted: true }
             } else if (step === 2 * n + 6) {
                 check("fallback-sync", saved.length === 1 && saved[0].meetingChatNotificationRSVPv2Follow === true && saved[0].meetingChatNotificationRSVPv2Tentative === true, JSON.stringify(saved))
                 // Never without the fallback flag: the same differing values
                 // under the four checkboxes, then the two dropdowns.
                 saved = []
-                s.mcFlagsForTest = cases[4][1]
+                m.flagsForTest = cases[4][1]
             } else if (step === 2 * n + 7) {
-                s.mcFlagsForTest = cases[0][1]
+                m.flagsForTest = cases[0][1]
             } else if (step === 2 * n + 8) {
                 check("no-sync-without-fallback", saved.length === 0, JSON.stringify(saved))
                 // The checkbox rows stay the same objects while values change
                 // (a toggled one keeps its focus: Codex on #839).
-                s.mcFlagsForTest = cases[4][1]
-                row0 = s.meetingChatRowForTest(0)
-                s.mcValuesForTest = { meetingChatNotificationRSVPv2Accepted: false }
+                m.flagsForTest = cases[4][1]
+                row0 = m.rowForTest(0)
+                m.valuesForTest = { meetingChatNotificationRSVPv2Accepted: false }
             } else if (step === 2 * n + 9) {
-                check("rows-kept", row0 !== null && s.meetingChatRowForTest(0) === row0 && JSON.stringify(labels(s.meetingChatControlsForTest())) === JSON.stringify(cases[4][2]) && s.meetingChatControlsForTest()[0].checked === false, described(s.meetingChatControlsForTest()))
+                check("rows-kept", row0 !== null && m.rowForTest(0) === row0 && JSON.stringify(labels(m.controlsForTest())) === JSON.stringify(cases[4][2]) && m.controlsForTest()[0].checked === false, described(m.controlsForTest()))
                 // Your own card, as it shows for your flags and settings.
-                s.mcValuesForTest = null
-                s.mcFlagsForTest = null
-                s.meetingChatSaveForTest.disconnect(addSave)
-                s.mcSavesToTest = false
+                m.valuesForTest = null
+                m.flagsForTest = null
+                m.saveForTest.disconnect(addSave)
+                m.savesToTest = false
                 s.meetingChatScrollForTest()
             } else if (step === 2 * n + 10) {
-                const card = s.meetingChatCardForTest()
-                console.warn("MCC own " + card.layout + " " + described(s.meetingChatControlsForTest()) + " flags " + backend.rsvpSettingsJson())
+                const card = m.card
+                console.warn("MCC own " + card.layout + " " + described(m.controlsForTest()) + " flags " + backend.rsvpSettingsJson())
                 shot("own")
             } else {
                 console.warn("MCC-DONE " + fails)
