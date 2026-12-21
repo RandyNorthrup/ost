@@ -492,7 +492,7 @@ fn signing_out_leaves_no_kept_endpoint_in_the_profile() {
             .unwrap()
             .clone(),
     };
-    let cache = dir.join(super::super::v4c::CACHE_FILE);
+    let cache = dir.join(super::super::v4c::cache_file_name("synthetic-epid"));
     super::super::v4c::save(&cache, &saved);
     #[cfg(unix)]
     {
@@ -506,6 +506,12 @@ fn signing_out_leaves_no_kept_endpoint_in_the_profile() {
     }
     assert_eq!(super::super::v4c::load(&cache), Some(saved));
     std::fs::write(dir.join("config.json"), "{}").unwrap();
+    // A second instance's (its own endpoint id) goes too.
+    std::fs::write(
+        dir.join(super::super::v4c::cache_file_name("second-instance")),
+        "{}",
+    )
+    .unwrap();
 
     forget_kept_endpoint_in(&dir);
     let left: Vec<String> = std::fs::read_dir(&dir)
