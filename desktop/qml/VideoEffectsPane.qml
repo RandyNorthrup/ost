@@ -212,28 +212,19 @@ Rectangle {
                 }
             }
             SectionHeader { visible: !root.showAll; key: "backgrounds"; title: qsTr("Backgrounds") }
-            // Teams' managed-background banner (TASK-0641): the org sets
-            // Blur, or the policy limits you to its images.
+            // Teams' managed-background banner (TASK-0641; drawn as Teams 26334
+            // draws it, TASK-0939): the org sets Blur, or the policy limits
+            // you to its images. Dismissed, it's back when the pane next
+            // opens. 17 in, the tiles 4 under it (their cells' own 4).
             Item {
-                visible: root.fx.bannerText.length > 0 && (root.expanded.backgrounds || root.showAll)
-                width: 341.3; height: visible ? policyBar.height + 8 : 0
-                Rectangle {
-                    id: policyBar
-                    x: 18.7; y: 0; width: 319.3; height: Math.max(37.3, policyText.implicitHeight + 17.3); radius: 4
-                    color: root.th.pick("#EBEBEB", "#2E2E2E", "#000000")
-                    border.color: root.th.stroke; border.width: 0.67
-                    FluentIcon { x: 12; y: 8.67; name: "info-20-filled"; size: 20; color: root.th.textSecondary }
-                    Text {
-                        id: policyText
-                        x: 40; width: parent.width - 52; anchors.verticalCenter: parent.verticalCenter
-                        wrapMode: Text.Wrap
-                        textFormat: Text.PlainText
-                        text: root.fx.bannerText
-                        font.family: root.th.font; font.pixelSize: 14
-                        color: root.th.text
-                    }
-                    Accessible.role: Accessible.StaticText
-                    Accessible.name: root.fx.bannerText
+                visible: banner.visible && (root.expanded.backgrounds || root.showAll)
+                width: 341.3; height: visible ? banner.height : 0
+                PolicyBanner {
+                    id: banner
+                    x: 15
+                    th: root.th
+                    text: root.fx.bannerText
+                    open: root.visible
                 }
             }
             // Teams' info bar (Fluent MessageBar).

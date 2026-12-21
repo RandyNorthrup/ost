@@ -185,6 +185,7 @@ fn main() {
         "qml/AvatarPanel.qml",
         "qml/NewChatWindow.qml",
         "qml/VideoEffectsPane.qml",
+        "qml/PolicyBanner.qml",
         "qml/NetworkPopover.qml",
         "qml/AiPopover.qml",
         "qml/MeetingInfoPane.qml",
