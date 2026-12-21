@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-19T02:32:00Z'
-updated_date: '2026-12-21T05:25:00Z'
+updated_date: '2026-12-21T05:37:00Z'
 labels:
   - parity
   - desktop
@@ -37,3 +37,13 @@ OST hides declined meetings' chats and mutes meeting chats as Teams does, but wr
 - [ ] #4 Unmuting a declined meeting's chat from its menu resurfaces it when it has no lastMeetingUnhideTime
 - [ ] #5 Tests for each rule and path, and a live check against Teams desktop for a test-account meeting: the chat listed again and the Chats badge moving the same in OST and in Teams
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Read Teams' four paths in the 26334 shared worker (send's w_, join's kX, handleConversationMention, setChatConversationMuteStatus) and their flags; notes in ~/.local/share/ost-remaining/teams26334-send-unmute-notes.txt.
+2. api::meeting_wake: the rule per act and RSVP mode with the meeting-chat notification settings; each meeting chat's state kept from the chat list read; the property writes (alerts, then lastMeetingUnhideTime) and a notice the desktop shows at once.
+3. Hooks: every send path before the post; the call's first connected state (not a meeting with live chat); the feed's mentions and each list read; the menu's unmute.
+4. Tests per rule, flag and path; box clippy + tests; PR once #822 is pushed (stacked on it).
+5. Live check (coordinator OK, 2026-12-21): as OST Test 2, send one test message from OST in one of its declined, hidden meeting chats; Teams desktop and OST both list it again and their Chats badges move alike; then delete the message and hide the chat again with OST's Hide, logging its properties before and after. Slot asked for once #822 is pushed and the PR is green; a chat send only, so test2's video-effects window doesn't apply.
+<!-- SECTION:PLAN:END -->
