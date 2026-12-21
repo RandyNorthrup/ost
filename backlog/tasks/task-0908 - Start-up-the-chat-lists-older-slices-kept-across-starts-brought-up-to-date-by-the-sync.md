@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T10:01:00Z'
-updated_date: '2026-12-20T21:05:00Z'
+updated_date: '2026-12-21T02:06:00Z'
 labels:
   - performance
   - 0.6.1
@@ -61,4 +61,6 @@ Experiment, 2026-12-20 20:10 UTC (linuxlt, ost-test1 through its perf profile; p
 
 - Built so far (2026-12-20): AC #2, #3 and #4. AC #1 in part: a message and a hide are proven live (the experiment). A rename, a member change and a new chat are covered by the first-page rule and the test, not yet live; the OST TEST 908 chat is for that check once it is in an older slice.
 - Checks: ghbuild clippy, the full harness tests (teams-cli 3919 + 1 kept-aside count, fixed: 92 of the "kept" tests pass), desktop 664.
+
+2026-12-21 01:35-01:50 UTC live check against main (linuxlt QUIET, ost-test1 in spatest, release harness builds main e067289cf 117617d2 and main + task-0908 b25fa1ce 58af37da; 3 warm starts each, alternating): main 42 requests per start, 15 overview list reads (3 legs + 12 older slices), the list whole ("chat list read") at 5.02/6.29/6.21 s; branch 30 requests, 3 overview list reads, whole at 4.12/4.67/4.14 s; 486 chats both. Stale case: OST TEST 908 in a kept older slice; ost-test2 posted one message while OST was closed; after the branch's start the chat showed once, second row, unread, its preview the message (PASS); the message deleted after, read back gone; chat-older.json removed from spatest. AC #1: a message and a hide proven live; a rename, a member change and a chat made covered by the first-page rule and the test, not live.
 <!-- SECTION:NOTES:END -->
