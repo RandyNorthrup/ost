@@ -2647,6 +2647,8 @@ fn send_loop(
                 send_fps as f32,
                 kbps,
                 send_fps * 2,
+                // The peer's level's bitrate (or a meeting's layer).
+                limits.map_or(u32::MAX, |l| l.max_kbps),
             ) {
                 Ok(e) => {
                     let fps = send_fps;

@@ -115,18 +115,33 @@ fn the_level_takes_each_side_too() {
 fn the_level_takes_the_bitrate_too() {
     // 320x240 at 10 fps.
     assert_eq!(level(20, 15, 10, 100), 11);
-    assert_eq!(level(20, 15, 10, 1500), 21);
+    assert_eq!(level(20, 15, 10, 1500), 20);
     for kbps in [64, 192, 384, 768, 1500, 4000, 14000, 100_000] {
         assert!(level_kbps(level(20, 15, 10, kbps)) >= kbps, "{kbps}");
     }
     assert_eq!(level_kbps(99), u32::MAX);
 }
 
+/// The level a stream starts at reserves the bitrate the sender may go up
+/// to, but never past what the peer's level takes: a 320x240 camera for a
+/// peer at 1.3 (768 kbit/s) is 1.3, not 2.1 for 4 Mbit/s it won't be sent.
+#[test]
+fn the_planned_level_stays_within_the_peers() {
+    assert_eq!(stream_level(320, 240, 15, 600, 768), 13);
+    assert_eq!(stream_level(320, 240, 15, 600, u32::MAX), 21);
+    // A rate past the peer's is the sender's to fix: the level takes it.
+    assert_eq!(stream_level(320, 240, 15, 1500, 768), 20);
+    // A peer at 2.0 (2 Mbit/s) gets 2.0, not 2.1.
+    assert_eq!(stream_level(320, 240, 15, 600, 2000), 20);
+    // 720p for a peer at 3.1 (14 Mbit/s): the 4 Mbit/s reserve fits.
+    assert_eq!(stream_level(1280, 720, 30, 2500, 14000), 31);
+}
+
 #[test]
 fn the_encoder_keeps_its_bitrate_within_its_level() {
     // A shared window at the share's rate: the level takes what the
     // sender may go up to, and a rate beyond it is held to the level's.
-    let Some(mut enc) = Encoder::new(320, 240, 10, 1500, 20) else {
+    let Some(mut enc) = Encoder::new(320, 240, 10, 1500, 20, u32::MAX) else {
         eprintln!("skipped: no VA-API H.264 encoder");
         return;
     };
@@ -175,7 +190,7 @@ fn types(nals: &[Vec<u8>]) -> Vec<u8> {
 #[test]
 fn the_gpu_encodes_what_openh264_decodes() {
     let (w, h) = (640usize, 360usize);
-    let Some(mut enc) = Encoder::new(w as u32, h as u32, 30, 1500, 20) else {
+    let Some(mut enc) = Encoder::new(w as u32, h as u32, 30, 1500, 20, u32::MAX) else {
         eprintln!("no VA-API H.264 encoder here: skipped");
         return;
     };
@@ -212,10 +227,10 @@ fn the_gpu_encodes_what_openh264_decodes() {
 
 #[test]
 fn odd_or_empty_sizes_are_left_to_openh264() {
-    assert!(Encoder::new(641, 360, 30, 1000, 60).is_none());
-    assert!(Encoder::new(0, 360, 30, 1000, 60).is_none());
+    assert!(Encoder::new(641, 360, 30, 1000, 60, u32::MAX).is_none());
+    assert!(Encoder::new(0, 360, 30, 1000, 60, u32::MAX).is_none());
     // Beyond H.264's largest level (8K and up).
-    assert!(Encoder::new(8192, 4352, 30, 1000, 60).is_none());
+    assert!(Encoder::new(8192, 4352, 30, 1000, 60, u32::MAX).is_none());
 }
 
 /// Reads back bits as the parameter sets were written (no emulation
