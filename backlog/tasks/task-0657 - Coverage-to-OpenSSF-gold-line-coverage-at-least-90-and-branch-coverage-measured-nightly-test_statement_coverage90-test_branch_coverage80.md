@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-21T13:49:00Z'
+updated_date: '2026-12-21T14:39:00Z'
 labels:
   - testing
   - openssf
@@ -100,4 +100,6 @@ Built so far (#665): call-handler extraction 4, room_incoming. When a room call 
 Built so far (#748): phase 2b part 2, the cold-start chat flow (tools/coverage/flows/chat-cold), the cold case of #486 end to end: a first start keeps the clean sync's token, a group chat is made while OST is closed (the mock's phase routes), OST restarts on the same profile, the mock Trouter reports message_loss, OST reads the delta from the kept token (x-ms-synctoken header routes) and the new chat's first page, and the chat shows unread, still unread after its read-back; the token advances, a quiet chat's page isn't read, and Trouter's endpoint id stays the same across the restart. run.py gains restart, phase, samequery and log steps; the mock's routes can name a header or a phase; a failed flow's logs are uploaded (flow-logs). Broken-on-purpose run 50390285104 failed on exactly the broken check.
 
 Built so far (2026-12-21 calling-requests PR): main df4d46e60 measured 88.95% of app code with the files left out (16,221 of 146,781 lines missed; 73.78% of all app code; Coverage run 50793101129). The five files with the most missed lines in user-facing paths: desktop/src/backend.rs 6,154, src/calling/outgoing.rs 884, src/calling/incoming.rs 686, src/calling/webrtc_audio.rs 524, desktop/src/room_remote.rs 489. backend.rs's are nearly all Qt-thread closures, so its decisions move out first (a plan task filed with this PR lists each block's counts). This PR: seven behaviour tests of what an answered call asks its conversation for, in incoming.rs and outgoing.rs against the test server (the raw participant list from the call's own Teams link and refused without one or outside the conversation; a held call's people merged with the legs they replace; shared content joined only on a Teams link with Teams' chain headers and forgotten when refused; the recorder invited only through a Teams addParticipant link with our callbacks; a media change refused without a renegotiation link, media or the conversation, nothing sent). COVERAGE_FLOOR 87.2 -> 88.8; coverage.md, CONTRIBUTING.md and the OpenSSF doc quote main's 2026-12-21 figures. Box: calling tests 1,206 run, 0 failed (run 50808958311); clippy clean (run 50808957931).
+
+After (PR #844's own Coverage run 50815030483, on main d96e44fb4): 89.06% of app code with the files left out (16,090 of 147,020 lines missed), 73.88% of all app code; src/calling/incoming.rs 686 -> 584 missed, outgoing.rs 884 -> 857. COVERAGE_FLOOR 88.9 (89.06 less 0.1, to the 0.1 step); coverage.md's figures table has both rows. Red drill: incoming's content join without its Teams-link check failed shared_content_is_joined_only_on_a_teams_link_and_forgotten_when_refused, as meant (run 50814803715). Codex on f6f0f5b30: no findings.
 <!-- SECTION:NOTES:END -->
