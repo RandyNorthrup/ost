@@ -95,7 +95,7 @@ QtObject {
                 var c = window.calendarView, f = c ? c.form : null
                 return { shown: activityMeetingPane.visible, hosting: activityMeetingPane.hosting, missing: c ? c.hostedMissing : false,
                          subject: f && activityMeetingPane.hosting ? f.event.subject || "" : "", formVisible: !!f && f.visible,
-                         banner: !!f && activityMeetingPane.hosting && f.timeChanged,
+                         banner: !!f && activityMeetingPane.hosting && f.timeChanged, agenda: !!f && activityMeetingPane.hosting ? f.agendaForTest : "",
                          feed: activityView.visible, conversation: conversation.visible, paneX: activityMeetingPane.x, feedRight: activityView.x + activityView.width,
                          calendarWeek: c ? c.iso(c.start) : "", calendarFormOpen: c ? c.formOpen : false }
             }

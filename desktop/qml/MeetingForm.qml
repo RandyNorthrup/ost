@@ -5081,6 +5081,8 @@ Item {
                  button: infoToggle.visible ? [infoToggle.x, infoToggle.width, infoLabel.text] : null,
                  agenda: agendaRow.visible ? [agendaButton.x, agendaButton.y, agendaButton.width, agendaButton.label] : null }
     }
+    /// The invitation's Add an agenda row's label ("" when it isn't shown).
+    readonly property string agendaForTest: inviteLayout && agendaRow.visible ? agendaButton.label : ""
     function meetingTabDialogForTest() { return meetingTabDialog }
     function removePlaceForTest(name) { const i = places.findIndex(p => p.name === name); if (i >= 0) removePlace(i); return i >= 0 }
     /// An answered invitation's response menu (Accepted ▾), opened.
