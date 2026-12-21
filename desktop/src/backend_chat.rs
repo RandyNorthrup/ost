@@ -3784,7 +3784,7 @@ impl qobject::ChatBackend {
                     items
                         .iter()
                         .filter(|i| i.kind == "mention")
-                        .map(|i| i.thread_id.clone()),
+                        .map(|i| (i.id.clone(), i.thread_id.clone())),
                 );
                 api::meeting_wake::wake_mentions(&client).await;
                 // The badge counts what arrived since Activity was last
@@ -7840,6 +7840,9 @@ impl qobject::ChatBackend {
         push_stats().list_reads.fetch_add(1, Ordering::Relaxed);
         note_push_stats();
         let qt = self.qt_thread();
+        // (What Teams' answers to your acts write after this read starts
+        // isn't in its rows: shown on them as it lands, TASK-0894.)
+        let since = teams_cli::clock::now_ms();
         runtime().spawn(async move {
             // (Not while the service has asked OST to wait: after it, the
             // reloads asked for meanwhile folded into this one; issue #671.)
@@ -7861,6 +7864,9 @@ impl qobject::ChatBackend {
                             this.as_mut().reload_chats_soon(false);
                         }
                         this.as_mut().rust_mut().chats = chats;
+                        for w in api::meeting_wake::woken_since(teams_cli::auth::session(), since) {
+                            apply_woken(&mut this.as_mut().rust_mut().chats, &w);
+                        }
                         if this.rust().chats_failed {
                             this.as_mut().set_chats_failed(false);
                         }

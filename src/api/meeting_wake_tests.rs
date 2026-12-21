@@ -367,13 +367,14 @@ async fn the_feeds_mentions_list_a_hidden_declined_meetings_chat_again() {
     );
     note(client.session(), other, chat(Some("Accepted")));
     // A channel's and an unlisted chat's mentions count for nothing.
+    let item = |n: &str, chat: &str| (n.to_string(), chat.to_string());
     mentioned(
         client.session(),
         [
-            hidden.to_string(),
-            other.to_string(),
-            "19:c@thread.tacv2".to_string(),
-            "19:meeting_unlisted@thread.v2".to_string(),
+            item("1", hidden),
+            item("2", other),
+            item("3", "19:c@thread.tacv2"),
+            item("4", "19:meeting_unlisted@thread.v2"),
         ],
     );
     let (flags, s) = (RsvpSettings::DEFAULT, MeetingChatSettings::default());
@@ -396,4 +397,69 @@ async fn the_feeds_mentions_list_a_hidden_declined_meetings_chat_again() {
     // Listed again: the next read writes nothing.
     assert!(wake_mentions_with(&client, &flags, &s).await.is_empty());
     assert_eq!(server.requests().len(), 1);
+}
+
+// Codex on #835: each feed item is answered once a sign-in, and a mention
+// waits for its chat to be listed.
+#[tokio::test]
+async fn a_mention_is_answered_once_and_waits_for_its_chat() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json("PUT", CHAT, 200, json!({}));
+    let (flags, s) = (RsvpSettings::DEFAULT, MeetingChatSettings::default());
+    let id = "19:meeting_later@thread.v2";
+    let item = (String::from("10"), id.to_string());
+    // Mentioned while accepted: answered (nothing to do) and forgotten.
+    note(client.session(), id, chat(Some("Accepted")));
+    mentioned(client.session(), [item.clone()]);
+    assert!(wake_mentions_with(&client, &flags, &s).await.is_empty());
+    // Declined later: the old mention doesn't list it again, read again or
+    // not.
+    note(client.session(), id, chat(Some("Declined")));
+    mentioned(client.session(), [item.clone()]);
+    assert!(wake_mentions_with(&client, &flags, &s).await.is_empty());
+    assert!(server.requests().is_empty());
+    // A mention of a chat no list has named yet waits for it.
+    let early = "19:meeting_early@thread.v2";
+    mentioned(client.session(), [(String::from("11"), early.to_string())]);
+    assert!(wake_mentions_with(&client, &flags, &s).await.is_empty());
+    note(client.session(), early, chat(Some("Declined")));
+    let got = wake_mentions_with(&client, &flags, &s).await;
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].chat_id, early);
+    assert_eq!(server.requests().len(), 1);
+}
+
+// Codex on #835: a list read that started before a write is given it.
+#[tokio::test]
+async fn what_was_written_after_a_list_read_started_is_kept_for_it() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json("PUT", CHAT, 200, json!({}));
+    let id = "19:meeting_since@thread.v2";
+    note(client.session(), id, chat(Some("Tentative")));
+    let before = crate::clock::now_ms();
+    let got = wake_with(
+        &client,
+        id,
+        Act::Send,
+        &RsvpSettings::DEFAULT,
+        &MeetingChatSettings::default(),
+    )
+    .await;
+    assert_eq!(got, w(true, false));
+    let after = crate::clock::now_ms();
+    let since = woken_since(client.session(), before);
+    assert_eq!(
+        since,
+        vec![Woken {
+            chat_id: id.into(),
+            wake: w(true, false),
+            still_hidden: false
+        }]
+    );
+    // A read that started after the write: nothing to add; another
+    // sign-in's: nothing.
+    assert!(woken_since(client.session(), after + 1).is_empty());
+    assert!(woken_since(client.session() + 1, before).is_empty());
 }
