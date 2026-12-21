@@ -2744,34 +2744,22 @@ impl qobject::CallBackend {
         // (ECS loading tells the views to read this again: the call bar and
         // Settings read it before any picker opens.)
         let _ = crate::video_effects::PICKER_QT.set(self.qt_thread());
-        let raw = |k: &str| teams_cli::api::ecs::setting("calling", k);
         let flag = crate::video_effects::ecs_flag;
         // The meeting policy's video filters mode (Teams' setting is
         // policy-backed, meetingPolicy.videoFiltersMode); ECS' key only
         // where the policy has none.
-        let set = crate::video_effects::filters_policy().or_else(|| {
-            raw("customVideoBackgroundsFilterByPolicy")
-                .and_then(|v| v.as_str().map(str::to_string))
-                .filter(|p| !p.is_empty())
-        });
+        let set = crate::video_effects::video_filters_policy();
         let policy_set = set.is_some();
         let policy = set.unwrap_or_else(|| "AllFilters".into());
-        // Teams 26334's own defaults where ECS says nothing (its prod
-        // config, for the desktop app): video backgrounds on, uploads on,
-        // the green screen preference on (Calling's, or Host's own key).
-        let host_green =
-            teams_cli::api::ecs::setting("host", "enableGreenscreenVideoEffectPreference")
-                .is_some_and(|v| {
-                    v.as_bool().unwrap_or_else(|| {
-                        v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true"))
-                    })
-                });
         let v = serde_json::json!({
             "policy": policy,
             "policySet": policy_set,
             "videoBackground": flag("enableVideoBackground", true),
             "userUpload": flag("enableVideoBackgroundUserUpload", true),
-            "greenScreenPref": host_green || flag("enableGreenScreenVideoEffectPreference", true),
+            // Teams 26334's own defaults where ECS says nothing (its prod
+            // config, for the desktop app): video backgrounds on, uploads on,
+            // the green screen preference on.
+            "greenScreenPref": crate::video_effects::green_screen_pref(),
             // Teams' video effects apps (its video extensibility): OST's
             // Custom Filters, unless the organization blocks the app.
             "extensibility": teams_cli::policy::current().app_allowed(crate::video_effects::FILTERS_APP, false),
