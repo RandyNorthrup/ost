@@ -3100,6 +3100,7 @@ dependencies = [
  "ost-vfx",
  "png",
  "qrcode",
+ "regex",
  "reqwest",
  "rquickjs",
  "seccompiler",

@@ -237,9 +237,239 @@ fn alerts_muted(alerts: Option<&str>) -> Option<bool> {
 
 /// Whether a chat is muted as Teams 26334 has it (module 141703's tN): as
 /// its alerts say ([`alerts_muted`], or the sync's isMuted), else, for a
-/// meeting chat, by Teams' default ([`meeting_chat_muted_by_default`]).
-fn chat_muted(alerts: Option<bool>, meeting: bool, made_by_you: bool, rsvp: Option<&str>) -> bool {
-    alerts.unwrap_or_else(|| meeting && meeting_chat_muted_by_default(made_by_you, rsvp))
+/// meeting chat, by Teams' default in the chat's RSVP mode
+/// ([`meeting_chat_muted_in`]).
+fn chat_muted(
+    alerts: Option<bool>,
+    meeting: bool,
+    mode: RsvpMode,
+    made_by_you: bool,
+    rsvp: Option<&str>,
+) -> bool {
+    alerts.unwrap_or_else(|| meeting && meeting_chat_muted_in(mode, made_by_you, rsvp))
+}
+
+// Teams 26334's own values for the RSVP flags (its config-prod chunk,
+// config-prod-f36e33779b121485.js, read 2026-12-20): chat's
+// enableRSVPBasedMeetingChatNotifications and activityNotification's
+// enableMeetingChatNotifications and
+// enableRSVPBasedDropdownsForMeetingChatNotificationSettings are [{value:
+// true}]. That chunk doesn't set meetingConversation's RSVPv2 flags or its
+// threshold, so without ECS they're undefined to Teams: v2 off (p6 then
+// gives v1), and the threshold p6's own default, 0.
+const RSVP_DEFAULT_V2: bool = false;
+const RSVP_DEFAULT_V2_DECLINED: bool = false;
+const RSVP_DEFAULT_THRESHOLD_MS: i64 = 0;
+const RSVP_DEFAULT_RSVP_BASED: bool = true;
+const RSVP_DEFAULT_CHAT_NOTIFICATIONS: bool = true;
+const RSVP_DEFAULT_RSVP_DROPDOWNS: bool = true;
+const RSVP_DEFAULT_V2_FOLLOW_FALLBACK: bool = false;
+
+/// Teams' RSVP flags for meeting chats, as ECS gives them (OST's own ECS
+/// read, the desktop's settings: meetingConversation's
+/// enableMeetingChatNotificationRSVPv2, enableMeetingChatNotificationRSVPv2Declined
+/// and rsvpV2MessageTimeThreshold; chat's enableRSVPBasedMeetingChatNotifications),
+/// else Teams 26334's own values (TASK-0911). What the meeting-chat rules and
+/// the Settings page read ([`rsvp_settings`], [`rsvp_mode`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RsvpSettings {
+    /// enableMeetingChatNotificationRSVPv2.
+    pub v2: bool,
+    /// enableMeetingChatNotificationRSVPv2Declined.
+    pub v2_declined: bool,
+    /// rsvpV2MessageTimeThreshold (ms); None when it isn't a valid time,
+    /// which keeps a chat out of the v2 modes, as Teams' p6 does.
+    pub v2_threshold_ms: Option<i64>,
+    /// enableRSVPBasedMeetingChatNotifications.
+    pub rsvp_based: bool,
+    /// activityNotification's enableMeetingChatNotifications (the Settings
+    /// page's meeting-chat section).
+    pub chat_notifications: bool,
+    /// activityNotification's
+    /// enableRSVPBasedDropdownsForMeetingChatNotificationSettings (Settings'
+    /// two v1 dropdowns).
+    pub rsvp_dropdowns: bool,
+    /// meetingConversation's enableMeetingChatNotificationRSVPv2FollowFallback
+    /// (Settings' v2 boxes: Tentative and Follow as one).
+    pub v2_follow_fallback: bool,
+}
+
+impl RsvpSettings {
+    /// Teams 26334's own values, for a flag ECS doesn't set.
+    pub const DEFAULT: RsvpSettings = RsvpSettings {
+        v2: RSVP_DEFAULT_V2,
+        v2_declined: RSVP_DEFAULT_V2_DECLINED,
+        v2_threshold_ms: Some(RSVP_DEFAULT_THRESHOLD_MS),
+        rsvp_based: RSVP_DEFAULT_RSVP_BASED,
+        chat_notifications: RSVP_DEFAULT_CHAT_NOTIFICATIONS,
+        rsvp_dropdowns: RSVP_DEFAULT_RSVP_DROPDOWNS,
+        v2_follow_fallback: RSVP_DEFAULT_V2_FOLLOW_FALLBACK,
+    };
+    /// A personal account's (Teams free: Teams' config-life chunk, where
+    /// the RSVP-based notifications and dropdowns are off: legacy).
+    pub const DEFAULT_PERSONAL: RsvpSettings = RsvpSettings {
+        rsvp_based: false,
+        rsvp_dropdowns: false,
+        ..RsvpSettings::DEFAULT
+    };
+}
+
+/// Teams' RSVP mode for one meeting chat (module 306743's p6). (v2 for a
+/// row made without one, as OST had it before the mode was read.)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RsvpMode {
+    Legacy,
+    V1,
+    #[default]
+    V2,
+    V2Declined,
+}
+
+/// Teams' RSVP flags from OST's ECS read, each one ECS doesn't set from
+/// [`RsvpSettings::DEFAULT`]. Cheap: no request.
+pub fn rsvp_settings() -> RsvpSettings {
+    let d = if super::ecs::personal() {
+        RsvpSettings::DEFAULT_PERSONAL
+    } else {
+        RsvpSettings::DEFAULT
+    };
+    rsvp_settings_from(&|ns, key| super::ecs::setting(ns, key), d)
+}
+
+fn rsvp_settings_from(
+    get: &dyn Fn(&str, &str) -> Option<serde_json::Value>,
+    d: RsvpSettings,
+) -> RsvpSettings {
+    let flag = |ns: &str, key: &str, default: bool| {
+        get(ns, key)
+            .and_then(|v| {
+                v.as_bool()
+                    .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+            })
+            .unwrap_or(default)
+    };
+    // (A threshold Teams can't read as a whole number of ms from 0 to
+    // 8.64e15 keeps chats out of v2: p6's isValid.)
+    let threshold = match get("meetingConversation", "rsvpV2MessageTimeThreshold") {
+        None => d.v2_threshold_ms,
+        Some(v) => v
+            .as_i64()
+            .or_else(|| v.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64))
+            .filter(|n| (0..=8_640_000_000_000_000).contains(n)),
+    };
+    RsvpSettings {
+        v2: flag(
+            "meetingConversation",
+            "enableMeetingChatNotificationRSVPv2",
+            d.v2,
+        ),
+        v2_declined: flag(
+            "meetingConversation",
+            "enableMeetingChatNotificationRSVPv2Declined",
+            d.v2_declined,
+        ),
+        v2_threshold_ms: threshold,
+        rsvp_based: flag(
+            "chat",
+            "enableRSVPBasedMeetingChatNotifications",
+            d.rsvp_based,
+        ),
+        chat_notifications: flag(
+            "activityNotification",
+            "enableMeetingChatNotifications",
+            d.chat_notifications,
+        ),
+        rsvp_dropdowns: flag(
+            "activityNotification",
+            "enableRSVPBasedDropdownsForMeetingChatNotificationSettings",
+            d.rsvp_dropdowns,
+        ),
+        v2_follow_fallback: flag(
+            "meetingConversation",
+            "enableMeetingChatNotificationRSVPv2FollowFallback",
+            d.v2_follow_fallback,
+        ),
+    }
+}
+
+impl RsvpMode {
+    /// Teams' name for it ("legacy", "v1", "v2", "v2Declined").
+    pub fn name(self) -> &'static str {
+        match self {
+            RsvpMode::Legacy => "legacy",
+            RsvpMode::V1 => "v1",
+            RsvpMode::V2 => "v2",
+            RsvpMode::V2Declined => "v2Declined",
+        }
+    }
+}
+
+/// [`rsvp_settings`] as JSON for the Settings page, with the mode a chat
+/// with a message now would have ("mode").
+pub fn rsvp_settings_json() -> serde_json::Value {
+    let s = rsvp_settings();
+    serde_json::json!({
+        "v2": s.v2,
+        "v2Declined": s.v2_declined,
+        "v2ThresholdMs": s.v2_threshold_ms,
+        "rsvpBased": s.rsvp_based,
+        "chatNotifications": s.chat_notifications,
+        "rsvpDropdowns": s.rsvp_dropdowns,
+        "v2FollowFallback": s.v2_follow_fallback,
+        "mode": rsvp_mode(&s, Some(crate::clock::now_ms())).name(),
+    })
+}
+
+/// Teams' RSVP mode for a meeting chat whose last message came at
+/// `last_message_ms` (module 306743's p6): v2 (v2Declined with its flag)
+/// when v2 is on, the threshold valid and the last message after it; else
+/// v1 when RSVP-based notifications are on; else legacy.
+pub fn rsvp_mode(s: &RsvpSettings, last_message_ms: Option<i64>) -> RsvpMode {
+    match (s.v2, s.v2_threshold_ms, last_message_ms) {
+        (true, Some(t), Some(l)) if l > t => {
+            if s.v2_declined {
+                RsvpMode::V2Declined
+            } else {
+                RsvpMode::V2
+            }
+        }
+        _ if s.rsvp_based => RsvpMode::V1,
+        _ => RsvpMode::Legacy,
+    }
+}
+
+/// Teams' mute for a meeting chat whose alerts say nothing, in its RSVP
+/// mode (module 141703's tD, with the default meeting-chat notification
+/// settings: TASK-0924 reads the user's):
+/// - v2: never one you made; muted unless your RSVP is Accepted, Tentative
+///   or Follow, and always when Declined;
+/// - v2Declined: the same, a Declined RSVP muted only by its own switch
+///   (off by default);
+/// - v1: never one you made; Declined and Follow muted, Accepted not,
+///   anything else (Tentative, None, none) muted;
+/// - legacy: every meeting chat muted, yours too.
+pub fn meeting_chat_muted_in(mode: RsvpMode, made_by_you: bool, rsvp: Option<&str>) -> bool {
+    match mode {
+        RsvpMode::V2 => {
+            !made_by_you && (rsvp == Some("Declined") || meeting_chat_muted_by_default(false, rsvp))
+        }
+        RsvpMode::V2Declined => meeting_chat_muted_by_default(made_by_you, rsvp),
+        RsvpMode::V1 => {
+            !made_by_you
+                && match rsvp {
+                    Some("Declined" | "Follow") => true,
+                    // (meetingChatNotificationForAcceptedMeetings, by default
+                    // MeetingsUserIsInvitedTo: not muted.)
+                    Some("Accepted") => false,
+                    // (meetingChatNotificationForTentativeMeetings, by default
+                    // MeetingsUserParticipatesIn: muted.)
+                    _ => true,
+                }
+        }
+        // (meetingChatNotification, by default MeetingsUserParticipatesIn:
+        // muted; legacy makes no exception for yours.)
+        RsvpMode::Legacy => true,
+    }
 }
 
 /// Teams' mute for a meeting chat whose alerts say nothing (module 141703's
@@ -1038,6 +1268,11 @@ pub fn forget_kept_names() {
     if let Some(p) = kept_names_path() {
         let _ = std::fs::remove_file(p);
     }
+    // (And the chat list's older slices, kept and in this run: TASK-0908.)
+    if let Some(p) = kept_older_path() {
+        let _ = std::fs::remove_file(p);
+    }
+    *OLDER.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// Read the short profiles of these people (one request per 50) into the
@@ -2550,6 +2785,157 @@ mod group_chat_tests {
         assert!(b["properties"].get("uniquerosterthread").is_none());
     }
 
+    // TASK-0911 AC #4: Teams' RSVP flags from ECS, each one ECS doesn't set
+    // from Teams' own value; a threshold it can't read keeps chats out of v2.
+    #[test]
+    fn rsvp_flags_come_from_ecs_else_teams_own_values() {
+        let none = |_: &str, _: &str| None;
+        assert_eq!(
+            rsvp_settings_from(&none, RsvpSettings::DEFAULT),
+            RsvpSettings::DEFAULT
+        );
+        // (A personal account's own values: legacy without ECS.)
+        let personal = rsvp_settings_from(&none, RsvpSettings::DEFAULT_PERSONAL);
+        assert_eq!(rsvp_mode(&personal, Some(1)), RsvpMode::Legacy);
+        assert_eq!(rsvp_mode(&RsvpSettings::DEFAULT, Some(1)), RsvpMode::V1);
+        let set = |ns: &str, key: &str| match (ns, key) {
+            ("meetingConversation", "enableMeetingChatNotificationRSVPv2") => {
+                Some(serde_json::json!(true))
+            }
+            ("meetingConversation", "enableMeetingChatNotificationRSVPv2Declined") => {
+                Some(serde_json::json!("true"))
+            }
+            ("meetingConversation", "rsvpV2MessageTimeThreshold") => {
+                Some(serde_json::json!(1_700_000_000_000_i64))
+            }
+            ("chat", "enableRSVPBasedMeetingChatNotifications") => Some(serde_json::json!(false)),
+            _ => None,
+        };
+        assert_eq!(
+            rsvp_settings_from(&set, RsvpSettings::DEFAULT),
+            RsvpSettings {
+                v2: true,
+                v2_declined: true,
+                v2_threshold_ms: Some(1_700_000_000_000),
+                rsvp_based: false,
+                ..RsvpSettings::DEFAULT
+            }
+        );
+        for bad in [
+            serde_json::json!("soon"),
+            serde_json::json!(-1),
+            serde_json::json!(1.5),
+        ] {
+            let get = |ns: &str, key: &str| {
+                (ns == "meetingConversation" && key == "rsvpV2MessageTimeThreshold")
+                    .then(|| bad.clone())
+            };
+            assert_eq!(
+                rsvp_settings_from(&get, RsvpSettings::DEFAULT).v2_threshold_ms,
+                None,
+                "{bad}"
+            );
+        }
+    }
+
+    // Codex on #823: a list decided before ECS loaded is read again when
+    // ECS's RSVP flags differ from the ones it used; not before any list,
+    // nor when they're the same.
+    #[test]
+    fn a_list_is_read_again_when_ecs_changes_its_rsvp_flags() {
+        let v2 = RsvpSettings {
+            v2: true,
+            ..RsvpSettings::DEFAULT
+        };
+        assert!(rsvp_settings_changed(Some(RsvpSettings::DEFAULT), v2));
+        assert!(!rsvp_settings_changed(Some(v2), v2));
+        assert!(!rsvp_settings_changed(None, v2));
+    }
+
+    // TASK-0911 AC #4: a chat's mode (Teams' p6) from the flags and its last
+    // message's time.
+    #[test]
+    fn a_meeting_chats_rsvp_mode_is_teams_p6() {
+        let s = RsvpSettings {
+            v2: true,
+            v2_declined: false,
+            v2_threshold_ms: Some(1000),
+            rsvp_based: true,
+            ..RsvpSettings::DEFAULT
+        };
+        assert_eq!(rsvp_mode(&s, Some(1001)), RsvpMode::V2);
+        // At or before the threshold, or with no last message: v1.
+        assert_eq!(rsvp_mode(&s, Some(1000)), RsvpMode::V1);
+        assert_eq!(rsvp_mode(&s, None), RsvpMode::V1);
+        let declined = RsvpSettings {
+            v2_declined: true,
+            ..s
+        };
+        assert_eq!(rsvp_mode(&declined, Some(1001)), RsvpMode::V2Declined);
+        // An invalid threshold, or v2 off: v1, or legacy without RSVP-based
+        // notifications.
+        let invalid = RsvpSettings {
+            v2_threshold_ms: None,
+            ..s
+        };
+        assert_eq!(rsvp_mode(&invalid, Some(1001)), RsvpMode::V1);
+        let off = RsvpSettings { v2: false, ..s };
+        assert_eq!(rsvp_mode(&off, Some(1001)), RsvpMode::V1);
+        let legacy = RsvpSettings {
+            rsvp_based: false,
+            ..off
+        };
+        assert_eq!(rsvp_mode(&legacy, Some(1001)), RsvpMode::Legacy);
+    }
+
+    // TASK-0911 AC #4: Teams' meeting-chat mute in each mode (module 141703's
+    // tD, default settings), and its declined rule (lb) in v1 and v2 only.
+    #[test]
+    fn a_meeting_chat_is_muted_as_its_mode_has_it() {
+        use RsvpMode::*;
+        let cases: [(Option<&str>, [bool; 4]); 7] = [
+            //                [V2,    V2Declined, V1,   Legacy] (someone else's chat)
+            (Some("Accepted"), [false, false, false, true]),
+            (Some("Tentative"), [false, false, true, true]),
+            (Some("Follow"), [false, false, true, true]),
+            (Some("None"), [true, true, true, true]),
+            (Some("NotResponded"), [true, true, true, true]),
+            (Some("Declined"), [true, true, true, true]),
+            (None, [true, true, true, true]),
+        ];
+        for (rsvp, want) in cases {
+            for (mode, muted) in [V2, V2Declined, V1, Legacy].into_iter().zip(want) {
+                assert_eq!(
+                    meeting_chat_muted_in(mode, false, rsvp),
+                    muted,
+                    "{mode:?} {rsvp:?}"
+                );
+            }
+            // Yours: never muted in v1 or v2; muted in legacy.
+            for mode in [V2, V2Declined, V1] {
+                assert!(
+                    !meeting_chat_muted_in(mode, true, rsvp),
+                    "{mode:?} {rsvp:?}"
+                );
+            }
+            assert!(meeting_chat_muted_in(Legacy, true, rsvp));
+        }
+        // The alerts property still decides first, in every mode.
+        for mode in [V2, V2Declined, V1, Legacy] {
+            assert!(!chat_muted(Some(false), true, mode, false, None));
+            assert!(chat_muted(Some(true), true, mode, true, Some("Accepted")));
+            assert!(!chat_muted(None, false, mode, false, None));
+        }
+        // A declined meeting's chat is hidden in v1 and v2 only.
+        for (mode, hidden) in [(V2, true), (V1, true), (V2Declined, false), (Legacy, false)] {
+            assert_eq!(
+                declined_meeting_hidden_in(mode, Some("Declined"), 0, 0),
+                hidden,
+                "{mode:?}"
+            );
+        }
+    }
+
     // TASK-0911: Teams 26334 mutes a meeting chat whose alerts say nothing
     // unless you made its thread or answered Accepted, Tentative or Follow
     // (module 141703's tD, v2 mode, default settings), and its badge leaves
@@ -2557,15 +2943,21 @@ mod group_chat_tests {
     #[test]
     fn a_meeting_chat_is_muted_as_teams_has_it() {
         // "Meeting with OST Test 3": made by someone else, no RSVP: muted.
-        assert!(chat_muted(None, true, false, None));
+        assert!(chat_muted(None, true, RsvpMode::V2, false, None));
         // "OST declined meeting check": someone else's, RSVP None: muted.
-        assert!(chat_muted(None, true, false, Some("None")));
+        assert!(chat_muted(None, true, RsvpMode::V2, false, Some("None")));
         // "Quarterly all-hands": yours, no RSVP: not muted.
-        assert!(!chat_muted(None, true, true, None));
+        assert!(!chat_muted(None, true, RsvpMode::V2, true, None));
         // "Meeting with OST Test 2": yours, alerts "true": not muted.
-        assert!(!chat_muted(alerts_muted(Some("true")), true, true, None));
+        assert!(!chat_muted(
+            alerts_muted(Some("true")),
+            true,
+            RsvpMode::V2,
+            true,
+            None
+        ));
         // Yours with RSVP None: not muted.
-        assert!(!chat_muted(None, true, true, Some("None")));
+        assert!(!chat_muted(None, true, RsvpMode::V2, true, Some("None")));
         // Someone else's, answered: Accepted, Tentative, Follow not muted;
         // Declined muted.
         for (rsvp, muted) in [
@@ -2574,32 +2966,45 @@ mod group_chat_tests {
             ("Follow", false),
             ("Declined", true),
         ] {
-            assert_eq!(chat_muted(None, true, false, Some(rsvp)), muted, "{rsvp}");
+            assert_eq!(
+                chat_muted(None, true, RsvpMode::V2, false, Some(rsvp)),
+                muted,
+                "{rsvp}"
+            );
         }
         // The alerts property decides when it says: "true" unmutes
         // someone else's unanswered meeting chat, "false" mutes your own;
         // the sync's isMuted stands in when the list has no alerts.
-        assert!(!chat_muted(alerts_muted(Some("true")), true, false, None));
+        assert!(!chat_muted(
+            alerts_muted(Some("true")),
+            true,
+            RsvpMode::V2,
+            false,
+            None
+        ));
         assert!(chat_muted(
             alerts_muted(Some("false")),
             true,
+            RsvpMode::V2,
             true,
             Some("Accepted")
         ));
         assert!(!chat_muted(
             alerts_muted(None).or(Some(false)),
             true,
+            RsvpMode::V2,
             false,
             None
         ));
         assert!(chat_muted(
             alerts_muted(None).or(Some(true)),
             false,
+            RsvpMode::V2,
             false,
             None
         ));
         // A chat that isn't a meeting chat: only its alerts mute it.
-        assert!(!chat_muted(None, false, false, None));
+        assert!(!chat_muted(None, false, RsvpMode::V2, false, None));
     }
 
     #[test]
@@ -2904,6 +3309,9 @@ pub struct ChatInfo {
     /// Teams' chat list leaves it out for having no last message, until one
     /// comes or you open it (`no_last_message`; TASK-0890).
     pub no_last_message: bool,
+    /// A meeting chat's RSVP mode as Teams would have it ([`rsvp_mode`]),
+    /// for what decides its mute again later (TASK-0911).
+    pub rsvp_mode: RsvpMode,
     /// When it last saw activity, for Teams' Most recent order: its last
     /// message, or when you joined it (an empty chat), whichever is later
     /// (Unix milliseconds).
@@ -3113,6 +3521,59 @@ pub fn declined_meeting_hidden(rsvp: Option<&str>, unhide_ms: i64, history_hidde
     rsvp == Some("Declined") && history_hidden_ms >= unhide_ms
 }
 
+/// [`declined_meeting_hidden`] in a chat's RSVP mode: Teams' hidden check
+/// applies it in v1 and v2 only (module 216480's lb); in v2Declined a
+/// declined meeting's chat is listed, muted by its own switch, and legacy
+/// has no RSVP rule (TASK-0911).
+pub fn declined_meeting_hidden_in(
+    mode: RsvpMode,
+    rsvp: Option<&str>,
+    unhide_ms: i64,
+    history_hidden_ms: i64,
+) -> bool {
+    matches!(mode, RsvpMode::V1 | RsvpMode::V2)
+        && declined_meeting_hidden(rsvp, unhide_ms, history_hidden_ms)
+}
+
+/// The RSVP flags the last chat list read was decided with.
+static RSVP_USED: std::sync::Mutex<Option<RsvpSettings>> = std::sync::Mutex::new(None);
+
+/// Whether the RSVP flags differ from those the last chat list read used
+/// (ECS loaded after it, on a fresh start: Codex on #823), so its rows'
+/// mute and declined state want reading again.
+pub fn rsvp_settings_changed_since_list() -> bool {
+    let used = *RSVP_USED.lock().unwrap_or_else(|e| e.into_inner());
+    rsvp_settings_changed(used, rsvp_settings())
+}
+
+/// Whether a list decided with `used` (None: no list read yet, nothing to
+/// redo) wants reading again under `now`.
+fn rsvp_settings_changed(used: Option<RsvpSettings>, now: RsvpSettings) -> bool {
+    used.is_some_and(|used| used != now)
+}
+
+/// Logs the RSVP flags and the mode a chat with a message now would have,
+/// once a sign-in, so live checks can see which mode OST chose (TASK-0911).
+fn log_rsvp_mode_once(client: &TeamsClient, s: &RsvpSettings) {
+    static DONE: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
+    let session = client.session();
+    let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+    if *done == Some(session) {
+        return;
+    }
+    *done = Some(session);
+    let from_ecs = |ns: &str, key: &str| super::ecs::setting(ns, key).map(|v| v.to_string());
+    tracing::info!(
+        v2 = ?from_ecs("meetingConversation", "enableMeetingChatNotificationRSVPv2"),
+        v2_declined = ?from_ecs("meetingConversation", "enableMeetingChatNotificationRSVPv2Declined"),
+        threshold = ?from_ecs("meetingConversation", "rsvpV2MessageTimeThreshold"),
+        rsvp_based = ?from_ecs("chat", "enableRSVPBasedMeetingChatNotifications"),
+        ecs_loaded = super::ecs::loaded(),
+        "RSVP-MODE {:?} for a chat with a message now ({s:?}; ECS's own values beside, None where it sets none)",
+        rsvp_mode(s, Some(crate::clock::now_ms()))
+    );
+}
+
 /// A meeting chat's RSVP and unhide time from its own properties
 /// (`meetingInfo`'s `rsvpStatus`, `lastMeetingUnhideTime`), else from the
 /// CSA sync, which Teams takes them from (`userMeetingInfo`).
@@ -3173,6 +3634,73 @@ pub struct MessageInfo {
 }
 
 /// List recent chats and return structured data.
+/// The chat list's older slices (its first page's backward links), as last
+/// read for an account: kept for the process, and on disk with the profile
+/// for its next start (`chat-older.json`, owner-only; TASK-0908).
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Older {
+    /// Whose list (the account's MRI).
+    mri: String,
+    /// When the slices were read (seconds since the epoch).
+    read_at: u64,
+    conversations: Vec<serde_json::Value>,
+    /// How many slices.
+    pages: usize,
+    /// Whether every slice was read (the slices' cap not reached).
+    whole: bool,
+    /// The sign-in session they were read or loaded in (not kept on disk):
+    /// a sign-in that ended, even without a sign-out, and began again
+    /// takes them from disk again, where the kept-aside rule applies (Codex
+    /// on #814).
+    #[serde(skip)]
+    session: u64,
+}
+
+impl Older {
+    fn age(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(unix_now().saturating_sub(self.read_at))
+    }
+}
+
+static OLDER: std::sync::Mutex<Option<Older>> = std::sync::Mutex::new(None);
+
+/// How long kept older slices stand before they're read again (in a run,
+/// and from one start to the next).
+const KEPT_OLDER_FOR: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+fn kept_older_path() -> Option<std::path::PathBuf> {
+    kept_names_path().and_then(|p| p.parent().map(|d| d.join("chat-older.json")))
+}
+
+/// The older slices kept on disk for `me`, if they're `me`'s.
+fn load_kept_older(me: &str) -> Option<Older> {
+    let path = kept_older_path()?;
+    let kept: Older = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    (!me.is_empty() && kept.mri.eq_ignore_ascii_case(me)).then_some(kept)
+}
+
+fn save_kept_older(o: &Older) {
+    let Some(path) = kept_older_path() else {
+        return;
+    };
+    match serde_json::to_vec(o) {
+        Ok(bytes) => {
+            if let Err(e) = crate::private_fs::write_private(&path, &bytes) {
+                tracing::debug!("older chat list slices not kept: {e}");
+            }
+        }
+        Err(e) => tracing::debug!("older chat list slices not kept: {e}"),
+    }
+}
+
+/// A new start, for tests: what this run kept of the older slices goes
+/// (what's on disk stays).
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub(crate) fn forget_older_in_run() {
+    *OLDER.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<ChatInfo>> {
     // Strategy 1: CSA AFD endpoint with Bearer auth
     let csa_url = format!(
@@ -3234,14 +3762,30 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     // first page doesn't hold are copied into the list.)
     // (With whether they were all of them, the slices' cap not reached:
     // Codex on #764.)
-    type Older = (std::time::Instant, Vec<serde_json::Value>, usize, bool);
-    static OLDER: std::sync::Mutex<Option<Older>> = std::sync::Mutex::new(None);
-    let kept_whole = OLDER
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_ref()
-        .filter(|(at, ..)| at.elapsed() < std::time::Duration::from_secs(600))
-        .map(|(.., whole)| *whole);
+    // (Kept on disk with the profile for the next start too, the account
+    // named, and brought up to date from each first page as in a run:
+    // TASK-0849's warm start read 9 older slices again. TASK-0908's
+    // experiment: a chat that changed while OST was closed, even one only
+    // its reader changed (a hide), is in the first page with a new version.
+    // Read again after KEPT_OLDER_FOR, which also drops chats gone since.)
+    // (Only this sign-in's: they're taken, kept and saved through the
+    // session the client was made in, so a sign-out meanwhile leaves none
+    // behind, in this run or on disk, and a sign-in that ended (its refresh
+    // token refused) and began again doesn't use this run's: Codex on #814.)
+    let me = client.self_mri().unwrap_or_default();
+    let session = client.session();
+    let mine = |o: &Older| o.session == session && o.mri.eq_ignore_ascii_case(&me);
+    let mut kept_whole = None;
+    crate::auth::save_in_session(session, || {
+        let mut kept = OLDER.lock().unwrap_or_else(|e| e.into_inner());
+        if !kept.as_ref().is_some_and(mine) {
+            *kept = load_kept_older(&me).map(|o| Older { session, ..o });
+        }
+        kept_whole = kept
+            .as_ref()
+            .filter(|o| o.age() < KEPT_OLDER_FOR)
+            .map(|o| o.whole);
+    });
     let fresh = kept_whole.is_some();
     // A slice that failed isn't kept: this list shows what was read, and
     // the next load reads them all again.
@@ -3249,6 +3793,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     // (Whether every slice was read: what the list leaves out is known not
     // to exist only then; TASK-0893's bot chats, Codex on #764.)
     let mut whole_list = kept_whole.unwrap_or(true);
+    let mut unkept = None;
     if !fresh {
         let mut back = raw
             .pointer("/_metadata/backwardLink")
@@ -3288,37 +3833,68 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .to_string();
         }
         whole_list = !failed && back.is_empty();
-        *OLDER.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some((std::time::Instant::now(), older, pages, whole_list));
+        let mut read = Some(Older {
+            mri: me.clone(),
+            read_at: unix_now(),
+            conversations: older,
+            pages,
+            whole: whole_list,
+            session,
+        });
+        // (Not kept when a slice failed, nor once this sign-in ended: then
+        // they make this list only.)
+        if !failed {
+            crate::auth::save_in_session(session, || {
+                *OLDER.lock().unwrap_or_else(|e| e.into_inner()) = read.take();
+            });
+        }
+        unkept = read;
     }
-    let (extra, pages) = {
-        let mut kept = OLDER.lock().unwrap_or_else(|e| e.into_inner());
-        let first: &[serde_json::Value] = raw
-            .get("conversations")
-            .and_then(|c| c.as_array())
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        match kept.as_mut() {
-            Some((_, older, pages, _)) => {
-                refresh_older(older, first);
-                let mut seen: std::collections::HashSet<&str> = first
-                    .iter()
-                    .filter_map(|c| c.get("id").and_then(|i| i.as_str()))
-                    .collect();
-                let extra: Vec<serde_json::Value> = older
-                    .iter()
-                    .filter(|c| {
-                        c.get("id")
-                            .and_then(|i| i.as_str())
-                            .is_some_and(|i| seen.insert(i))
-                    })
-                    .cloned()
-                    .collect();
-                (extra, *pages)
+    let first: &[serde_json::Value] = raw
+        .get("conversations")
+        .and_then(|c| c.as_array())
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    // Each kept chat brought up to date from the first page; the ones it
+    // doesn't hold copied into the list.
+    let with = |o: &mut Older| {
+        let changed = refresh_older(&mut o.conversations, first);
+        let mut seen: std::collections::HashSet<&str> = first
+            .iter()
+            .filter_map(|c| c.get("id").and_then(|i| i.as_str()))
+            .collect();
+        let extra: Vec<serde_json::Value> = o
+            .conversations
+            .iter()
+            .filter(|c| {
+                c.get("id")
+                    .and_then(|i| i.as_str())
+                    .is_some_and(|i| seen.insert(i))
+            })
+            .cloned()
+            .collect();
+        (changed, extra, o.pages)
+    };
+    let (changed, extra, pages) = match unkept.as_mut() {
+        Some(o) => with(o),
+        None => {
+            let mut kept = OLDER.lock().unwrap_or_else(|e| e.into_inner());
+            match kept.as_mut().filter(|o| mine(o)) {
+                Some(o) => with(o),
+                None => (false, Vec::new(), 0),
             }
-            None => (Vec::new(), 0),
         }
     };
+    // (Kept on disk when read, and when a first page changed one; not a
+    // slice that failed; only while this sign-in holds.)
+    if unkept.is_none() && (changed || !fresh) {
+        crate::auth::save_in_session(session, || {
+            let kept = OLDER.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(o) = kept.as_ref().filter(|o| mine(o)) {
+                save_kept_older(o);
+            }
+        });
+    }
     if failed {
         *OLDER.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
@@ -3475,6 +4051,11 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         untitled.iter().map(|(u, _)| u.as_str()).collect();
     let titles = generated_titles(client, &untitled, &named_groups, &me).await;
     let mut chats = Vec::new();
+    // (Teams' RSVP flags, once for the read; each meeting chat's mode from
+    // its last message's time: TASK-0911.)
+    let rsvp_flags = rsvp_settings();
+    *RSVP_USED.lock().unwrap_or_else(|e| e.into_inner()) = Some(rsvp_flags);
+    log_rsvp_mode_once(client, &rsvp_flags);
     for (i, conv) in conversations.iter().enumerate() {
         let id = conv.id.as_deref().unwrap_or("").to_string();
         if id.is_empty() {
@@ -3680,7 +4261,16 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             .as_ref()
             .and_then(|p| p.get("historyHiddenTime"))
             .map_or(0, super::chat_sync::time_ms);
-        let declined_hidden = declined_meeting_hidden(rsvp.as_deref(), unhide, history_hidden);
+        let rsvp_mode = rsvp_mode(
+            &rsvp_flags,
+            conv.last_message
+                .as_ref()
+                .and_then(|m| m.original_arrival_time.as_deref())
+                .and_then(crate::clock::parse_instant)
+                .map(crate::clock::millis),
+        );
+        let declined_hidden =
+            declined_meeting_hidden_in(rsvp_mode, rsvp.as_deref(), unhide, history_hidden);
         // (Teams' list rule: a chat with no last message isn't listed,
         // TASK-0890.)
         let no_last = no_last_message(
@@ -3724,6 +4314,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         let muted = chat_muted(
             alerts_muted(alerts).or(facts.as_ref().and_then(|f| f.muted)),
             id.starts_with("19:meeting_"),
+            rsvp_mode,
             made_by_you,
             rsvp.as_deref(),
         );
@@ -3735,7 +4326,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             let unpinned = conv.properties.as_ref().and_then(|p| p.get("unpinnedTime"));
             let sync_muted = facts.as_ref().and_then(|f| f.muted);
             tracing::info!(
-                "LIST-DEBUG {id} rsvp={rsvp:?} unhide={unhide} history_hidden={history_hidden} unpinned={unpinned:?} declined_hidden={declined_hidden} no_last={no_last} made_by_you={made_by_you} alerts={alerts:?} sync_muted={sync_muted:?} muted={muted}"
+                "LIST-DEBUG {id} rsvp={rsvp:?} unhide={unhide} history_hidden={history_hidden} unpinned={unpinned:?} declined_hidden={declined_hidden} no_last={no_last} made_by_you={made_by_you} alerts={alerts:?} sync_muted={sync_muted:?} mode={rsvp_mode:?} muted={muted}"
             );
         }
         chats.push(ChatInfo {
@@ -3894,6 +4485,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 unlisted(&p.extra, empty, !is_group, is_backroom)
             }),
             no_last_message: no_last,
+            rsvp_mode,
         });
     }
 

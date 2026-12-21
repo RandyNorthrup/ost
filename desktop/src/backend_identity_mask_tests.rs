@@ -3690,16 +3690,22 @@ fn every_people_signals_receiver_lets_go_on_a_masking_change() {
     assert!(SIGNAL_RECEIVERS.iter().all(|(_, why)| !why.is_empty()));
 }
 
-/// How a QML file's own copy of a name (a property or a field it assigns,
-/// not a binding) stays as the meeting allows.
+/// How a QML copy of a person (a property or a field a file assigns, not a
+/// binding) stays as the meeting allows (TASK-0898: by file and property).
 #[derive(Debug)]
 enum QmlCopy {
-    /// The file lets go of it on a masking change (a maskingGeneration
-    /// handler).
-    LetGo(&'static str),
+    /// The file's masking handler (a maskingGeneration handler, or a
+    /// function it calls) lets go of it: the handler holds this code.
+    LetGo(&'static str, &'static str),
+    /// Another file's masking handler does: that file, and the code there.
+    LetGoBy(&'static str, &'static str, &'static str),
     /// It lives in a popup the masking's one path closes when it hides more
-    /// (ost_close_popups_for_masking).
+    /// (ost_close_popups_for_masking): each copy of it is made inside one,
+    /// or into one by its id.
     InPopup(&'static str),
+    /// It is copied into an instance of this popup type the file has (one
+    /// reached through a property or a function, not an id).
+    InPopupOf(&'static str, &'static str),
     /// It is copied again from a view published through the masking.
     Reloaded(&'static str),
     /// Not a meeting's people.
@@ -3707,10 +3713,9 @@ enum QmlCopy {
 }
 use QmlCopy::*;
 
-/// The name-like fields and properties `src` (a QML file) assigns: `x = …`
-/// and `a.b.x = …` where `x` looks like it holds a person's name (not a
-/// binding, a declaration or a comparison).
-fn qml_name_copies(src: &str) -> bool {
+/// Whether a property or field named `k` looks like it holds a person's
+/// name.
+fn qml_name_like(k: &str) -> bool {
     const WORDS: [&str; 41] = [
         "owner",
         "speaker",
@@ -3766,108 +3771,640 @@ fn qml_name_copies(src: &str) -> bool {
         "invitees",
         "roster",
     ];
-    let name_like = |k: &str| {
-        let l = k.to_ascii_lowercase();
-        l.ends_with("name")
-            || l.ends_with("names")
-            || WORDS.contains(&l.as_str())
-            || ENDS.iter().any(|e| l.ends_with(e))
-    };
-    let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
-    for line in src.lines() {
-        let code = line.split("//").next().unwrap_or_default();
-        let b = code.as_bytes();
-        for (e, _) in code.match_indices('=') {
-            if b.get(e + 1) == Some(&b'=')
-                || (e > 0 && matches!(b[e - 1], b'=' | b'!' | b'<' | b'>'))
-            {
-                continue;
-            }
-            let mut t = e + 1;
-            while t < b.len() && (b[t] == b' ' || b[t] == b'\t') {
-                t += 1;
-            }
-            if b.get(t) == Some(&b'>') {
-                continue;
-            }
-            let mut k = e;
-            while k > 0 && (b[k - 1] == b' ' || b[k - 1] == b'\t') {
-                k -= 1;
-            }
-            let end = k;
-            while k > 0 && (word(b[k - 1]) || b[k - 1] == b'.') {
-                k -= 1;
-            }
-            while k < end && (b[k] == b'.' || b[k].is_ascii_digit()) {
-                k += 1;
-            }
-            if k == end || (k > 0 && matches!(b[k - 1], b'=' | b'!' | b'<' | b'>')) {
-                continue;
-            }
-            let last = code[k..end].rsplit('.').next().unwrap_or_default();
-            if last.is_empty() || last.as_bytes()[0].is_ascii_digit() || !name_like(last) {
-                continue;
-            }
-            let pre = code[..k].trim_end();
-            let tokens: Vec<&str> = pre.split_whitespace().collect();
-            let declared = matches!(tokens.last(), Some(&"const" | &"let" | &"var"))
-                && pre.len() < code[..k].len()
-                && pre
-                    .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-                    .next()
-                    .is_some_and(|w| matches!(w, "const" | "let" | "var"));
-            let property = tokens.len() >= 2 && tokens[tokens.len() - 2] == "property";
-            if !declared && !property {
-                return true;
-            }
-        }
-    }
-    false
+    let l = k.to_ascii_lowercase();
+    l.ends_with("name")
+        || l.ends_with("names")
+        || WORDS.contains(&l.as_str())
+        || ENDS.iter().any(|e| l.ends_with(e))
 }
 
-/// Every QML file that copies a name-like value into its own properties or
-/// fields (breakoutNames, a dialog's people, a card's person...) is
-/// classified (QML_NAME_COPIES): it lets go on a masking change, lives in a
-/// popup the one path closes, is copied again from a masked view, or holds
-/// none of a meeting's people. A new one fails here until classified.
+/// `src` (a QML file) with its comments out and its strings emptied (their
+/// quotes kept), each line where it was: a quote or apostrophe string ends
+/// at its line's end (one in a regular expression takes no more). A
+/// template literal keeps its `${…}` expressions, which are code (a
+/// person's field can be copied there: Codex).
+fn qml_code(src: &str) -> String {
+    let b = src.as_bytes();
+    let lines = |from: usize, to: usize| b[from..to].iter().filter(|&&c| c == b'\n').count();
+    let mut out = String::with_capacity(src.len());
+    let mut i = 0;
+    while i < b.len() {
+        if src[i..].starts_with("//") {
+            while i < b.len() && b[i] != b'\n' {
+                i += 1;
+            }
+        } else if src[i..].starts_with("/*") {
+            let end = src[i + 2..].find("*/").map_or(b.len(), |e| i + 2 + e + 2);
+            out.extend(std::iter::repeat_n('\n', lines(i, end)));
+            i = end;
+        } else if b[i] == b'`' {
+            out.push('`');
+            let mut j = i + 1;
+            while j < b.len() && b[j] != b'`' {
+                if b[j] == b'\\' {
+                    j += 2;
+                } else if b[j] == b'\n' {
+                    out.push('\n');
+                    j += 1;
+                } else if b[j] == b'$' && b.get(j + 1) == Some(&b'{') {
+                    let start = j + 2;
+                    let mut depth = 0;
+                    let mut k = start;
+                    while k < b.len() {
+                        match b[k] {
+                            b'{' => depth += 1,
+                            b'}' if depth == 0 => break,
+                            b'}' => depth -= 1,
+                            _ => {}
+                        }
+                        k += 1;
+                    }
+                    out.push_str("${");
+                    out.push_str(&src[start..k]);
+                    out.push('}');
+                    j = k + 1;
+                } else {
+                    j += 1;
+                }
+            }
+            out.push('`');
+            i = (j + 1).min(b.len());
+        } else if matches!(b[i], b'"' | b'\'') {
+            let q = b[i];
+            let mut j = i + 1;
+            while j < b.len() && b[j] != q && (q == b'`' || b[j] != b'\n') {
+                j += if b[j] == b'\\' { 2 } else { 1 };
+            }
+            let j = j.min(b.len());
+            out.push(q as char);
+            out.extend(std::iter::repeat_n('\n', lines(i, j)));
+            out.push(q as char);
+            i = if j < b.len() && b[j] == q { j + 1 } else { j };
+        } else {
+            let c = src[i..].chars().next().unwrap_or(' ');
+            out.push(c);
+            i += c.len_utf8();
+        }
+    }
+    out
+}
+
+/// `v` up to the end of its statement: a `;` outside brackets, the bracket
+/// that closes around it, or a line end where the expression doesn't go on
+/// (before anything, after a line ending in an operator, or before a line
+/// starting with one, it does: `x =\n    p.name`; Codex).
+fn qml_statement(v: &str) -> &str {
+    const ENDS: [char; 17] = [
+        '=', '+', '-', '*', '/', '%', '?', ':', '|', '&', ',', '(', '[', '{', '!', '<', '>',
+    ];
+    const STARTS: [&str; 11] = [".", "?", ":", "||", "&&", "+", "-", "*", "/", "%", ","];
+    let mut depth = 0i32;
+    for (i, c) in v.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' if depth == 0 => return &v[..i],
+            ')' | ']' | '}' => depth -= 1,
+            ';' if depth == 0 => return &v[..i],
+            '\n' if depth == 0 => {
+                let so_far = v[..i].trim();
+                let next = v[i + 1..].trim_start_matches([' ', '\t']);
+                if !so_far.is_empty()
+                    && !so_far.ends_with(ENDS)
+                    && !STARTS.iter().any(|s| next.starts_with(s))
+                {
+                    return &v[..i];
+                }
+            }
+            _ => {}
+        }
+    }
+    v
+}
+
+/// The first identifier of the member chain that ends at byte `end` of
+/// `code` (`rooms` for `.participants` in `rooms[i].participants`).
+fn qml_chain_root(code: &str, end: usize) -> &str {
+    let b = code.as_bytes();
+    let mut i = end;
+    while i > 0 {
+        let c = b[i - 1];
+        if c == b']' {
+            let mut depth = 0;
+            while i > 0 {
+                i -= 1;
+                if b[i] == b']' {
+                    depth += 1;
+                } else if b[i] == b'[' {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+            }
+        } else if c.is_ascii_alphanumeric() || c == b'_' || c == b'.' {
+            i -= 1;
+        } else {
+            break;
+        }
+    }
+    let rest = &code[i..];
+    let len = rest
+        .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .unwrap_or(rest.len());
+    &rest[..len]
+}
+
+/// One QML copy of a person: the property or field (`a.b` as written,
+/// without `root.` or `parent.`), its line, and whether it is made inside a
+/// popup.
+#[derive(Debug)]
+struct QmlSite {
+    key: String,
+    line: usize,
+    in_popup: bool,
+}
+
+/// The patterns QML copies are found with.
+struct QmlScan {
+    decl: regex::Regex,
+    func: regex::Regex,
+    arrow: regex::Regex,
+    assign: regex::Regex,
+    push: regex::Regex,
+    id: regex::Regex,
+    object: regex::Regex,
+    person: regex::Regex,
+    model: regex::Regex,
+    constant: regex::Regex,
+    ident: regex::Regex,
+    declared_too: regex::Regex,
+}
+
+impl QmlScan {
+    fn new() -> Self {
+        let re = |p: &str| regex::Regex::new(p).unwrap();
+        QmlScan {
+            decl: re(r"^(?:const|let|var)\s+(\{[^}]*\}|\[[^\]]*\]|[A-Za-z_]\w*)"),
+            func: re(r"^function\s*\w*\s*\(([^)]*)\)"),
+            arrow: re(r"^(?:\(([\w\s,]*)\)|([A-Za-z_]\w*))\s*=>\s*(\{?)"),
+            assign: re(r"^([A-Za-z_][\w.]*)(\[[^\]\n]*\])?\s*="),
+            push: re(r"^([A-Za-z_][\w.]*)\.push\("),
+            id: re(r"^id\s*:\s*([A-Za-z_]\w*)"),
+            object: re(r"(?:^|[^\w.])([A-Z]\w*(?:\.[A-Z]\w*)*)\s*$"),
+            // A person's own fields, and the models that list people
+            // (value-based: whatever the property is called).
+            person: re(
+                r"\.(name|displayName|display_name|sender_name|senderName|mri|email|upn|user_mri|sender_mri|imageUrl|image_url|photo|photo_url|avatar)\b",
+            ),
+            model: re(
+                r"(?i)\b(roster|rosterJson|roster_json|participants|members|attendees|invitees|people)\b",
+            ),
+            constant: re(
+                r#"^\s*(""|null|undefined|true|false|-?\d[\d.]*|\[\s*\]|\(?\{\s*\}\)?)\s*\)?\s*$"#,
+            ),
+            ident: re(r"[A-Za-z_]\w*"),
+            declared_too: re(r"^\s*([A-Za-z_]\w*)\s*=([^=]|$)"),
+        }
+    }
+
+    /// Every copy of a person `src` (a QML file) makes: an assignment (not
+    /// a binding, a declaration or a comparison) or a `push` into a
+    /// property or field (not a function's own variable) whose name looks
+    /// like a person's, or of a value that reads a person's fields or a
+    /// model of people. `popups`: the popup types.
+    fn sites(&self, src: &str, popups: &std::collections::BTreeSet<String>) -> Vec<QmlSite> {
+        let code = qml_code(src);
+        let b = code.as_bytes();
+        let names = |s: &str| -> Vec<String> {
+            self.ident
+                .find_iter(s)
+                .map(|m| m.as_str().to_string())
+                .collect()
+        };
+        // Each open block's own variables and, for a QML object, its type.
+        let mut scopes: Vec<(std::collections::BTreeSet<String>, Option<String>)> =
+            vec![Default::default()];
+        let mut pending: std::collections::BTreeSet<String> = Default::default();
+        let mut line_locals: std::collections::BTreeSet<String> = Default::default();
+        let mut ids: std::collections::BTreeMap<String, String> = Default::default();
+        let mut found: Vec<(String, usize, bool)> = Vec::new();
+        let breaks: Vec<usize> = code.match_indices('\n').map(|(at, _)| at).collect();
+        let line_of = |at: usize| breaks.partition_point(|&n| n < at) + 1;
+        let mut i = 0;
+        while i < b.len() {
+            let c = b[i];
+            let starts_word = i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_');
+            let rest = &code[i..];
+            if c == b'\n' {
+                line_locals.clear();
+                i += 1;
+                continue;
+            }
+            if c == b'{' {
+                let line_start = code[..i].rfind('\n').map_or(0, |n| n + 1);
+                let object = self
+                    .object
+                    .captures(&code[line_start..i])
+                    .map(|m| m[1].rsplit('.').next().unwrap_or_default().to_string());
+                scopes.push((std::mem::take(&mut pending), object));
+                i += 1;
+                continue;
+            }
+            if c == b'}' {
+                if scopes.len() > 1 {
+                    scopes.pop();
+                }
+                i += 1;
+                continue;
+            }
+            if !starts_word || !(c.is_ascii_alphabetic() || c == b'_' || c == b'(') {
+                i += rest.chars().next().map_or(1, char::len_utf8);
+                continue;
+            }
+            let local =
+                |root: &str, scopes: &[(std::collections::BTreeSet<String>, Option<String>)]| {
+                    scopes.iter().any(|(s, _)| s.contains(root)) || line_locals.contains(root)
+                };
+            if let Some(m) = self.decl.captures(rest)
+                && !code[..i].trim_end().ends_with("property")
+            {
+                let mut declared = names(&m[1]);
+                // (And the names after it in the same declaration: `a = 1, b = 2`.)
+                let tail = qml_statement(&rest[m[0].len()..]);
+                let mut depth = 0;
+                for (j, ch) in tail.char_indices() {
+                    match ch {
+                        '(' | '[' | '{' => depth += 1,
+                        ')' | ']' | '}' => depth -= 1,
+                        ',' if depth == 0 => {
+                            if let Some(n) = self.declared_too.captures(&tail[j + 1..]) {
+                                declared.push(n[1].to_string());
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(top) = scopes.last_mut() {
+                    top.0.extend(declared);
+                }
+                i += m[0].len();
+                continue;
+            }
+            if let Some(m) = self.func.captures(rest) {
+                pending = names(&m[1]).into_iter().collect();
+                i += m[0].len();
+                continue;
+            }
+            if let Some(m) = self.arrow.captures(rest) {
+                let params = names(m.get(1).or(m.get(2)).map_or("", |p| p.as_str()));
+                if m[3].is_empty() {
+                    line_locals.extend(params);
+                    i += m[0].len();
+                } else {
+                    pending = params.into_iter().collect();
+                    i += m[0].len() - 1;
+                }
+                continue;
+            }
+            if let Some(m) = self.id.captures(rest)
+                && let Some((_, Some(object))) = scopes.last()
+                && (i == 0 || b[i - 1] != b'.')
+            {
+                ids.insert(m[1].to_string(), object.clone());
+                i += m[0].len();
+                continue;
+            }
+            let prev = if i > 0 { b[i - 1] } else { b' ' };
+            let in_popup = scopes
+                .iter()
+                .any(|(_, o)| o.as_ref().is_some_and(|o| popups.contains(o)));
+            let key = |target: &str| {
+                target
+                    .strip_prefix("root.")
+                    .or_else(|| target.strip_prefix("parent."))
+                    .unwrap_or(target)
+                    .to_string()
+            };
+            let root_of = |target: &str| -> String {
+                if matches!(prev, b'.' | b']') {
+                    qml_chain_root(&code, i).to_string()
+                } else {
+                    target.split('.').next().unwrap_or_default().to_string()
+                }
+            };
+            if let Some(m) = self.assign.captures(rest)
+                && !matches!(code.as_bytes().get(i + m[0].len()), Some(b'=' | b'>'))
+            {
+                let target = &m[1];
+                let before = &code[code[..i].rfind('\n').map_or(0, |n| n + 1)..i];
+                let declared = {
+                    let t: Vec<&str> = before.split_whitespace().collect();
+                    t.last() == Some(&"property") || (t.len() >= 2 && t[t.len() - 2] == "property")
+                };
+                let last = target.rsplit('.').next().unwrap_or_default();
+                if !matches!(prev, b'=' | b'!' | b'<' | b'>')
+                    && !declared
+                    && !local(&root_of(target), &scopes)
+                    && !last.is_empty()
+                    && !last.as_bytes()[0].is_ascii_digit()
+                {
+                    let value = qml_statement(&rest[m[0].len()..]);
+                    if !self.constant.is_match(value)
+                        && (qml_name_like(last)
+                            || self.person.is_match(value)
+                            || self.model.is_match(value))
+                    {
+                        found.push((key(target), line_of(i), in_popup));
+                    }
+                }
+                i += m[0].len();
+                continue;
+            }
+            if let Some(m) = self.push.captures(rest) {
+                let target = &m[1];
+                if !local(&root_of(target), &scopes) {
+                    let arg = qml_statement(&rest[m[0].len() - 1..]);
+                    if self.person.is_match(arg)
+                        || self.model.is_match(arg)
+                        || qml_name_like(target.rsplit('.').next().unwrap_or_default())
+                    {
+                        found.push((key(target), line_of(i), in_popup));
+                    }
+                }
+                i += m[0].len();
+                continue;
+            }
+            let len = rest
+                .find(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+                .unwrap_or(rest.len());
+            i += len.max(1);
+        }
+        // (A copy into a popup by its id: the id may be declared further
+        // down.)
+        found
+            .into_iter()
+            .map(|(key, line, in_popup)| {
+                let head = key.split('.').next().unwrap_or_default();
+                let by_id = key.contains('.') && ids.get(head).is_some_and(|t| popups.contains(t));
+                QmlSite {
+                    key,
+                    line,
+                    in_popup: in_popup || by_id,
+                }
+            })
+            .collect()
+    }
+}
+
+/// The QML types that are popups: Qt's, and every file whose root object
+/// is one (`files`: each file's type and its source).
+fn qml_popup_types(files: &[(String, String)]) -> std::collections::BTreeSet<String> {
+    let root = regex::Regex::new(r"(?m)^([A-Z][\w.]*)\s*\{").unwrap();
+    let roots: Vec<(String, String)> = files
+        .iter()
+        .filter_map(|(t, src)| {
+            let code = qml_code(src);
+            let r = root.captures(&code)?;
+            Some((
+                t.clone(),
+                r[1].rsplit('.').next().unwrap_or_default().to_string(),
+            ))
+        })
+        .collect();
+    let mut popups: std::collections::BTreeSet<String> =
+        ["Popup", "Menu", "Dialog", "Drawer", "ToolTip"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+    loop {
+        let more: Vec<String> = roots
+            .iter()
+            .filter(|(t, r)| !popups.contains(t) && popups.contains(r))
+            .map(|(t, _)| t.clone())
+            .collect();
+        if more.is_empty() {
+            return popups;
+        }
+        popups.extend(more);
+    }
+}
+
+/// The code a QML file runs on a masking change (comments out): its
+/// maskingGeneration handlers' bodies and the bodies of the functions they
+/// call.
+fn qml_masking_handlers(src: &str) -> String {
+    let code = qml_code(src);
+    let body_at = |open: usize| -> &str {
+        let mut depth = 0;
+        for (j, c) in code[open..].char_indices() {
+            match c {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return &code[open..open + j + 1];
+                    }
+                }
+                _ => {}
+            }
+        }
+        &code[open..]
+    };
+    let mut out = String::new();
+    for (at, _) in code.match_indices("MaskingGenerationChanged") {
+        if let Some(open) = code[at..].find('{') {
+            out.push_str(body_at(at + open));
+        }
+    }
+    let called = regex::Regex::new(r"(\w+)\(").unwrap();
+    let mut more = String::new();
+    for m in called.captures_iter(&out) {
+        let head = format!("function {}(", &m[1]);
+        if let Some(at) = code.find(&head)
+            && let Some(open) = code[at..].find('{')
+        {
+            more.push_str(body_at(at + open));
+        }
+    }
+    out + &more
+}
+
+/// Every QML copy of a person (a property or field it assigns a name, an
+/// MRI, an email or a photo, or a model of people, whatever it's called)
+/// is classified by file and property (QML_NAME_COPIES): it lets go on a
+/// masking change, lives in a popup the one path closes, is copied again
+/// from a masked view, or holds none of a meeting's people. A new one fails
+/// here until classified (TASK-0898).
 #[test]
 fn every_qml_copy_of_names_is_classified() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("qml");
-    let mut found = std::collections::BTreeSet::new();
+    let mut files: Vec<(String, String)> = Vec::new();
     for entry in std::fs::read_dir(&dir).unwrap() {
         let path = entry.unwrap().path();
         let file = path.file_name().unwrap().to_string_lossy().to_string();
-        if !file.ends_with(".qml") || file.starts_with("Harness") {
+        if let Some(t) = file.strip_suffix(".qml") {
+            files.push((t.to_string(), std::fs::read_to_string(&path).unwrap()));
+        }
+    }
+    let popups = qml_popup_types(&files);
+    let scan = QmlScan::new();
+    let mut found: std::collections::BTreeMap<(String, String), Vec<QmlSite>> = Default::default();
+    for (t, src) in &files {
+        if t.starts_with("Harness") {
             continue;
         }
-        if qml_name_copies(&std::fs::read_to_string(&path).unwrap()) {
-            found.insert(file);
+        for site in scan.sites(src, &popups) {
+            found
+                .entry((format!("{t}.qml"), site.key.clone()))
+                .or_default()
+                .push(site);
         }
     }
-    let listed: std::collections::BTreeSet<String> =
-        QML_NAME_COPIES.iter().map(|(f, _)| f.to_string()).collect();
-    let new: Vec<_> = found.difference(&listed).collect();
+    let mut listed: std::collections::BTreeMap<(String, String), &QmlCopy> = Default::default();
+    let source = |f: &str| {
+        &files
+            .iter()
+            .find(|(t, _)| format!("{t}.qml") == f)
+            .unwrap()
+            .1
+    };
+    for (f, keys, class) in &QML_OPAQUE_COPIES {
+        let code = qml_code(source(f));
+        for k in *keys {
+            let assigned =
+                regex::Regex::new(&format!(r"(?:^|[^\w.])(?:\w+\.)?{k}\s*=[^=>]")).unwrap();
+            assert!(
+                assigned.is_match(&code),
+                "{f}: {k} is no longer assigned there"
+            );
+            assert!(
+                !found.contains_key(&(f.to_string(), k.to_string())),
+                "{f}: {k}: the scanner finds it now; move it to QML_NAME_COPIES"
+            );
+            listed.insert((f.to_string(), k.to_string()), class);
+        }
+    }
+    for (f, keys, class) in &QML_NAME_COPIES {
+        for k in *keys {
+            assert!(
+                listed
+                    .insert((f.to_string(), k.to_string()), class)
+                    .is_none(),
+                "{f}: {k} listed twice"
+            );
+        }
+    }
+    let new: Vec<_> = found
+        .iter()
+        .filter(|(k, _)| !listed.contains_key(*k))
+        .map(|((f, k), sites)| format!("{f}:{} {k}", sites[0].line))
+        .collect();
     assert!(
         new.is_empty(),
-        "QML copies of names not classified in QML_NAME_COPIES: {new:?}"
+        "QML copies of people not classified in QML_NAME_COPIES: {new:?}"
     );
-    let gone: Vec<_> = listed.difference(&found).collect();
+    let opaque: std::collections::BTreeSet<(String, String)> = QML_OPAQUE_COPIES
+        .iter()
+        .flat_map(|(f, keys, _)| keys.iter().map(|k| (f.to_string(), k.to_string())))
+        .collect();
+    let gone: Vec<_> = listed
+        .keys()
+        .filter(|k| !found.contains_key(*k) && !opaque.contains(*k))
+        .collect();
     assert!(
         gone.is_empty(),
-        "QML_NAME_COPIES lists files that copy no names now: {gone:?}"
+        "QML_NAME_COPIES lists copies no longer made: {gone:?}"
     );
-    for (f, class) in QML_NAME_COPIES {
+    for ((f, k), class) in &listed {
         match class {
-            LetGo(why) => {
-                let text = std::fs::read_to_string(dir.join(f)).unwrap();
+            LetGo(code, why) => assert!(
+                !why.is_empty() && qml_masking_handlers(source(f)).contains(code),
+                "{f}: {k}: its masking handler doesn't hold {code:?}"
+            ),
+            LetGoBy(other, code, why) => assert!(
+                !why.is_empty() && qml_masking_handlers(source(other)).contains(code),
+                "{f}: {k}: {other}'s masking handler doesn't hold {code:?}"
+            ),
+            InPopup(why) => {
+                let outside: Vec<usize> = found[&(f.clone(), k.clone())]
+                    .iter()
+                    .filter(|s| !s.in_popup)
+                    .map(|s| s.line)
+                    .collect();
                 assert!(
-                    !why.is_empty() && text.contains("MaskingGenerationChanged"),
-                    "{f}: no masking handler"
+                    !why.is_empty() && outside.is_empty(),
+                    "{f}: {k} is copied outside a popup at lines {outside:?}"
                 );
             }
-            InPopup(why) | Reloaded(why) | NotMeeting(why) => assert!(!why.is_empty()),
+            InPopupOf(popup, why) => assert!(
+                !why.is_empty()
+                    && popups.contains(*popup)
+                    && qml_code(source(f)).contains(&format!("{popup} {{")),
+                "{f}: {k}: no {popup} popup there"
+            ),
+            Reloaded(why) | NotMeeting(why) => assert!(!why.is_empty()),
         }
     }
+}
+
+/// The QML copy audit's scanner, red-drilled: a copy made under any name
+/// from a person's fields is found, a function's own variable and a
+/// binding aren't, and a copy inside a popup is known as one (TASK-0898).
+#[test]
+fn the_qml_copy_scanner_finds_copies_by_value_and_scope() {
+    let popups: std::collections::BTreeSet<String> =
+        ["Popup".to_string(), "MenuPopup".to_string()].into();
+    let scan = QmlScan::new();
+    let src = r#"
+Item {
+    id: root
+    property var stash: null
+    property var label: ""
+    // stash = p.name (a comment)
+    function keep(p) {
+        root.stash = { who: p.displayName }
+        const mine = p.name; let a = 1, other = p.mri
+        other = p.name
+        label = "x = p.name"
+        tally.push({ id: p.mri })
+        root.held2 =
+            p.displayName
+        root.joined = others
+            .map(o => o.name)
+        root.labelled = `${p.displayName} (${p.email})`
+    }
+    readonly property string bound: someone.name
+    onPicked: p => box.title = p.name
+    MenuPopup {
+        id: menu
+        property var held: null
+        function show(p) { held = p.email }
+    }
+    function open(p) { menu.who = p }
+}
+"#;
+    let sites: Vec<(String, bool)> = scan
+        .sites(src, &popups)
+        .into_iter()
+        .map(|s| (s.key, s.in_popup))
+        .collect();
+    assert_eq!(
+        sites,
+        [
+            ("stash".to_string(), false),
+            ("tally".to_string(), false),
+            ("held2".to_string(), false),
+            ("joined".to_string(), false),
+            ("labelled".to_string(), false),
+            ("box.title".to_string(), false),
+            ("held".to_string(), true),
+            ("menu.who".to_string(), true),
+        ]
+    );
+    assert!(qml_name_like("organizerName") && qml_name_like("who") && !qml_name_like("count"));
+    let handler = "Item {\n    Connections { function onMaskingGenerationChanged() { root.reset() } }\n    function reset() { cache = [] }\n    function other() { kept = 1 }\n}\n";
+    let code = qml_masking_handlers(handler);
+    assert!(code.contains("cache = []") && !code.contains("kept = 1"));
 }
 
 /// A masking that hides more than before closes every open popup in every
@@ -3904,187 +4441,847 @@ fn a_tightening_closes_every_popup_through_one_path() {
     assert!(native.contains("o->property(\"keepOnMasking\").toBool()"));
 }
 
-/// Every QML file that copies a name-like value, and how it stays as the
-/// meeting allows (every_qml_copy_of_names_is_classified).
-const QML_NAME_COPIES: [(&str, QmlCopy); 78] = [
+/// Every QML copy of a person, by file and property, and how it stays as
+/// the meeting allows (every_qml_copy_of_names_is_classified; TASK-0898).
+const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 129] = [
     (
-        "ActivityView.qml",
-        NotMeeting("a filter's sender you chose"),
+        "AddMembersDialog.qml",
+        &["channelName", "teamName"],
+        NotMeeting("the team or channel you add to"),
     ),
     (
         "AddMembersDialog.qml",
-        NotMeeting("a team's or channel's members"),
-    ),
-    (
-        "Avatar.qml",
-        Reloaded(
-            "a name looked up by the avatar's id from the session's names; a hidden person's id is a token, so none is found",
-        ),
+        &["staged", "dlg.members", "dlg.results", "dlg.staged"],
+        NotMeeting("a team's or channel's members and the directory's people you add"),
     ),
     (
         "AdmitSuspectedDialog.qml",
-        InPopup("a lobby person to admit, in a popup the masking's one path closes"),
+        &["personName"],
+        InPopup("a lobby person to admit"),
     ),
     (
         "AttendanceView.qml",
-        NotMeeting("an attendance count (the report is the organizer's)"),
+        &["minAttendees"],
+        NotMeeting("an attendance filter's number"),
     ),
-    ("AudioFlyout.qml", NotMeeting("an audio device")),
-    ("AudioSettingsPane.qml", NotMeeting("an audio device")),
-    ("AudioTestDialog.qml", NotMeeting("audio devices")),
+    (
+        "AudioFlyout.qml",
+        &["speaker"],
+        NotMeeting("an audio device"),
+    ),
+    (
+        "AudioSettingsPane.qml",
+        &["speaker"],
+        NotMeeting("an audio device"),
+    ),
+    (
+        "AudioTestDialog.qml",
+        &["speaker"],
+        NotMeeting("an audio device"),
+    ),
+    (
+        "Avatar.qml",
+        &["lookedUpName"],
+        Reloaded(
+            "looked up by the avatar's id from the session's names, again when they change (personNameReady); a hidden person's id is a token, so none is found",
+        ),
+    ),
+    (
+        "AvatarHost.qml",
+        &["host.items"],
+        NotMeeting("the Avatars app's avatars"),
+    ),
+    (
+        "BreakoutRoomsPane.qml",
+        &["settingsForm.managers"],
+        Reloaded(
+            "the room managers' ids only; their names are read from the masked roster (nameOf)",
+        ),
+    ),
+    (
+        "BreakoutSettingsDialog.qml",
+        &["managers"],
+        InPopup("the room managers an organizer picks (ids)"),
+    ),
+    (
+        "BreakoutTab.qml",
+        &["roomText.title", "roomText.initial", "deleteRoomAsk.title"],
+        NotMeeting("a breakout room's name"),
+    ),
     (
         "CalendarView.qml",
-        NotMeeting(
-            "the calendar's events and invitees as Teams shows them (Graph), and place names",
+        &[
+            "form.targetCalendars",
+            "groupEdit",
+            "from",
+            "oofDialog.from",
+            "meetNameRef.text",
+        ],
+        NotMeeting("calendars, groups, dates and a meeting's title"),
+    ),
+    (
+        "CallHealthPane.qml",
+        &["page"],
+        NotMeeting("a call health page"),
+    ),
+    (
+        "CallWindow.qml",
+        &["breakoutNames", "win.breakoutNames"],
+        LetGo(
+            "win.breakoutNames = n",
+            "the breakout rooms' names for people, made again from the masked roster",
         ),
     ),
     (
         "CallWindow.qml",
-        LetGo("Report a concern, the breakout names and the role and spotlight asks"),
+        &["privateTabs"],
+        LetGo(
+            "win.closePrivateTab(t.threadId)",
+            "a private chat naming someone now hidden closes",
+        ),
     ),
-    ("CameraSettingsDialog.qml", NotMeeting("a camera")),
-    ("ChannelAgentToast.qml", NotMeeting("a team")),
+    (
+        "CallWindow.qml",
+        &["pendingPrivateChat"],
+        LetGo(
+            "win.pendingPrivateChat = null",
+            "a private chat still being made with someone now hidden doesn't open",
+        ),
+    ),
+    (
+        "CallWindow.qml",
+        &[
+            "meetingReport.people",
+            "meetingReport.organizer",
+            "meetingReport.person",
+        ],
+        LetGo(
+            "meetingReport.people = []; meetingReport.person = null; meetingReport.organizer = \"\"",
+            "Report a concern closes and lets go of its people",
+        ),
+    ),
+    (
+        "CallWindow.qml",
+        &[
+            "spotlightAsk.who",
+            "tileMenu.who",
+            "roleAsk.who",
+            "roleAsk.whoName",
+        ],
+        InPopup("the person a spotlight ask, a tile's menu or a role change is about"),
+    ),
+    (
+        "CallWindow.qml",
+        &["roomText.title", "roomText.initial", "deleteRoomAsk.title"],
+        NotMeeting("a breakout room's name"),
+    ),
+    (
+        "CallWindow.qml",
+        &["win.transferringTo", "transferringTo"],
+        NotMeeting("a 1:1 call's consulted person (a call, not a meeting)"),
+    ),
+    (
+        "CameraSettingsDialog.qml",
+        &["cameraName"],
+        NotMeeting("a camera"),
+    ),
+    (
+        "CaptionsSettingsMenu.qml",
+        &["languageMenu.items"],
+        NotMeeting("caption languages"),
+    ),
+    (
+        "CastWindow.qml",
+        &["room"],
+        NotMeeting("a room device to cast to"),
+    ),
+    ("ChannelAgentToast.qml", &["teamName"], NotMeeting("a team")),
     (
         "ChannelAudiencePopover.qml",
+        &["people"],
         NotMeeting("a channel's audience"),
     ),
-    ("ChannelEditDialog.qml", NotMeeting("a channel")),
+    (
+        "ChannelEditDialog.qml",
+        &["name", "dlg.name"],
+        NotMeeting("a channel"),
+    ),
+    (
+        "ChannelEmailDialog.qml",
+        &["dlg.allowed", "dlg.domains"],
+        NotMeeting("a channel's email settings"),
+    ),
+    ("ChannelFiles.qml", &["trail"], NotMeeting("a folder trail")),
     (
         "ChannelMeetingsPane.qml",
-        NotMeeting("a channel's meeting organizers (a filter)"),
+        &["pane.roster", "pane.organizer", "personList.currentIndex"],
+        NotMeeting("a channel's meeting organizers (a filter you choose)"),
     ),
-    ("ChannelPageTab.qml", NotMeeting("a page")),
-    ("ChannelPosts.qml", NotMeeting("a channel's posts")),
-    ("ChatKeysTest.qml", NotMeeting("a test's team")),
+    (
+        "ChannelMenu.qml",
+        &["leaveDialog.lastOwner"],
+        NotMeeting("whether you're a team's last owner"),
+    ),
+    ("ChannelPageTab.qml", &["pageName"], NotMeeting("a page")),
+    (
+        "ChannelPosts.qml",
+        &["rattach.context"],
+        Reloaded(
+            "the chat's last three messages as it shows them (masked), read again each time the attach menu opens",
+        ),
+    ),
+    (
+        "ChannelWindow.qml",
+        &["compose.quote"],
+        NotMeeting("a channel post's quote (a channel's posts, not a meeting chat)"),
+    ),
+    (
+        "ChatKeysTest.qml",
+        &["community"],
+        NotMeeting("a test's community"),
+    ),
     (
         "ChatList.qml",
-        Reloaded(
-            "a meeting chat's report people, set again from channel_action_result when it is republished from what was read",
+        &["drag"],
+        NotMeeting("a chat row being dragged, as the chat list shows it"),
+    ),
+    (
+        "ChatList.qml",
+        &["chatReport.people"],
+        InPopupOf(
+            "MeetingReportDialog",
+            "a meeting chat's people for Report a concern, as the masking publishes them",
         ),
     ),
-    ("CloudPicker.qml", NotMeeting("files and the directory")),
-    ("ComposeBox.qml", NotMeeting("slash command names")),
+    (
+        "ChatList.qml",
+        &["channelMenu.teamName"],
+        NotMeeting("a team"),
+    ),
+    (
+        "ClipEffectPanels.qml",
+        &["fx.backdrop"],
+        NotMeeting("a video clip's backdrop"),
+    ),
+    (
+        "CloudAttach.qml",
+        &["pending"],
+        NotMeeting("files being attached"),
+    ),
+    (
+        "CloudPicker.qml",
+        &[
+            "trail",
+            "dlg.trail",
+            "dlg.rows",
+            "dlg.people",
+            "dlg.mediaNames",
+            "dlg.openWhenListed",
+        ],
+        NotMeeting("files and the directory"),
+    ),
+    (
+        "ComposeBox.qml",
+        &["rosterFound"],
+        NotMeeting(
+            "a team's or channel's roster for @ suggestions (eventsRequest mentionPeople), not a meeting's",
+        ),
+    ),
+    (
+        "ComposeBox.qml",
+        &["editFiles"],
+        NotMeeting("your own message's files, being edited"),
+    ),
+    (
+        "ComposeBox.qml",
+        &["editLoop", "editLocalFiles"],
+        NotMeeting("a Loop component or files"),
+    ),
+    (
+        "ComposeBox.qml",
+        &["input.cursorPosition", "current"],
+        NotMeeting("a cursor position and a list's index"),
+    ),
+    (
+        "ComposeBox.qml",
+        &["botMenu"],
+        NotMeeting("a bot's commands"),
+    ),
+    (
+        "ConnectorCard.qml",
+        &["factMetrics.text"],
+        NotMeeting("a connector card's facts"),
+    ),
+    (
+        "ContextlessDialog.qml",
+        &["fresh"],
+        NotMeeting("the directory's people and your chats"),
+    ),
     (
         "Conversation.qml",
-        LetGo("the chat window's members, quotes and recap windows"),
+        &["cloudAttach.context"],
+        Reloaded(
+            "the chat's last three messages as it shows them (masked), read again each time the attach menu opens",
+        ),
     ),
-    ("CoreAppWindow.qml", NotMeeting("an app's chat and place")),
-    ("CreateChannelDialog.qml", NotMeeting("a new channel")),
+    (
+        "Conversation.qml",
+        &["participants.visible"],
+        NotMeeting("the participants pane's visibility"),
+    ),
+    (
+        "Conversation.qml",
+        &["windowMembers"],
+        LetGo(
+            "root.loadWindowChat()",
+            "a chat window of its own asks for its members again, through the masking",
+        ),
+    ),
+    (
+        "Conversation.qml",
+        &["quoting"],
+        LetGo(
+            "root.quoting = m ?",
+            "a quote waiting in the compose box, as the message shows now",
+        ),
+    ),
+    (
+        "Conversation.qml",
+        &["msgLoop.name", "embedLoop.name"],
+        NotMeeting("a Loop component"),
+    ),
+    ("Conversation.qml", &["botConfig"], NotMeeting("a bot")),
+    (
+        "Conversation.qml",
+        &["renameField.text", "renameDialog.failure"],
+        NotMeeting("a tab"),
+    ),
+    (
+        "Conversation.qml",
+        &["addPeople.members", "member"],
+        InPopup("the chat's members for Add people and the member being removed"),
+    ),
+    (
+        "CoreAppWindow.qml",
+        &["chatName", "tabConfig.placeName"],
+        NotMeeting("an app's chat and place"),
+    ),
+    (
+        "CreateChannelDialog.qml",
+        &["teamName", "memberStep.pendingName", "dlg.name", "name"],
+        NotMeeting("a new channel and its members"),
+    ),
+    ("CreateFiles.qml", &["lastMade"], NotMeeting("a file")),
     (
         "CreateTeamDialog.qml",
-        NotMeeting("a new team's members you pick"),
+        &[
+            "channelNames",
+            "nameField.text",
+            "lastName",
+            "dlg.pickMembers",
+            "dlg.channelNames",
+        ],
+        NotMeeting("a new team and its members"),
     ),
-    ("CustomEmojiAdd.qml", NotMeeting("an emoji")),
-    ("EditTeamDialog.qml", NotMeeting("a team")),
+    (
+        "CustomEmojiAdd.qml",
+        &["sourceName"],
+        NotMeeting("an emoji's file"),
+    ),
+    (
+        "DiscoverView.qml",
+        &["card.quote"],
+        NotMeeting("a post's quote (Discover's posts, not a meeting chat)"),
+    ),
+    (
+        "EditTeamDialog.qml",
+        &["nameField.text"],
+        NotMeeting("a team"),
+    ),
     (
         "EventsView.qml",
+        &[
+            "uninstallDialog.title",
+            "form.templateName",
+            "allOptions.people",
+            "collection",
+            "collectionPeople",
+            "collName.text",
+            "collAdd.members",
+            "person",
+            "from",
+            "presenters",
+            "attendees",
+            "form.presenters",
+            "form.attendees",
+            "edSender.text",
+            "people",
+        ],
         NotMeeting("the Teams events you organize (their people as you set them)"),
     ),
-    ("FeedbackWindow.qml", NotMeeting("your own contact")),
-    ("FileActions.qml", NotMeeting("files and the directory")),
-    ("FindPane.qml", NotMeeting("a filter you chose")),
-    ("GroupPictureDialog.qml", NotMeeting("a chat's name")),
+    (
+        "FeedbackWindow.qml",
+        &["contact"],
+        NotMeeting("your own contact"),
+    ),
+    (
+        "FileActions.qml",
+        &[
+            "pendingShortcut",
+            "picker.peopleFound",
+            "fileRequest.found",
+            "ext",
+            "nameInput.text",
+            "suggNames",
+            "people",
+            "searchPeople",
+            "shown",
+            "trail",
+            "pk.person",
+            "pk.trail",
+        ],
+        NotMeeting("files and the directory"),
+    ),
+    (
+        "FindPane.qml",
+        &["pane.person"],
+        NotMeeting("a filter you chose"),
+    ),
+    (
+        "GroupPictureDialog.qml",
+        &["chatName"],
+        NotMeeting("a chat's name"),
+    ),
     (
         "HoverCard.qml",
-        InPopup(
-            "a person's hover card, invalidated on every masking change (Main) and closed by the one path",
-        ),
+        &["pendingName", "who", "fallbackName"],
+        InPopup("the hover card's person; Main.qml invalidates it on every masking change too"),
     ),
     (
         "ImageLightbox.qml",
-        Reloaded(
-            "a picture's sender, named again from the message as it shows now (Main's masking handler)",
+        &["sender"],
+        LetGoBy(
+            "Main.qml",
+            "imageLightbox.sender = m ?",
+            "the picture viewer's sender, named again from the message as it shows now",
         ),
     ),
     (
-        "ImmersiveReader.qml",
-        InPopup("the message read aloud, invalidated on a masking change (MessageHost)"),
+        "JoinTeamPage.qml",
+        &["codeError.text"],
+        NotMeeting("a team"),
+    ),
+    (
+        "LoopChromeBar.qml",
+        &["title"],
+        NotMeeting("a Loop component"),
     ),
     (
         "Main.qml",
-        LetGo("the hover card, the picture viewer's sender, and the window's own names"),
+        &["window.newChatAsked", "picked"],
+        NotMeeting("the people you pick for a new chat"),
     ),
-    ("ManageChannel.qml", NotMeeting("a channel's members")),
+    (
+        "Main.qml",
+        &["window.popOutChatName", "chatBackend.currentChatName"],
+        NotMeeting("a chat's name"),
+    ),
+    (
+        "Main.qml",
+        &[
+            "btPairDialog.deviceName",
+            "selectedFile",
+            "window.tenantRoomOnJoin",
+            "addedRoomName",
+        ],
+        NotMeeting("a device, a file or a room device"),
+    ),
+    (
+        "Main.qml",
+        &["imageLightbox.sender"],
+        LetGo(
+            "imageLightbox.sender = m ?",
+            "the picture viewer's sender, named again from the message as it shows now",
+        ),
+    ),
+    (
+        "Main.qml",
+        &[
+            "window.manage",
+            "tabConfig.placeName",
+            "pendingUse",
+            "conversation.tab",
+        ],
+        NotMeeting("a team, an app's place or a tab"),
+    ),
+    (
+        "Main.qml",
+        &["imageLightbox.from"],
+        NotMeeting("a date formatter"),
+    ),
+    (
+        "ManageAppsView.qml",
+        &["title", "body"],
+        NotMeeting("an app"),
+    ),
+    (
+        "ManageChannel.qml",
+        &["page.members"],
+        NotMeeting("a channel's members"),
+    ),
     (
         "MeetingForm.qml",
+        &[
+            "location",
+            "hideAttendees",
+            "required",
+            "optional",
+            "roomsKnown",
+            "removedPlaces",
+            "channel",
+            "forwardDialog.people",
+            "meetingOptions.people",
+        ],
         NotMeeting("the meeting form you fill in (your invitees)"),
     ),
-    ("MeetingRecapsView.qml", LetGo("Meeting Recaps' lists")),
-    ("MeetingTabDialog.qml", NotMeeting("tab names")),
-    ("MembersView.qml", NotMeeting("a team's members")),
+    (
+        "MeetingRecapsView.qml",
+        &["people"],
+        InPopup("a recap's people list"),
+    ),
+    (
+        "MeetingTabDialog.qml",
+        &["names", "field.text", "failure"],
+        NotMeeting("tab names"),
+    ),
+    (
+        "MembersView.qml",
+        &["view.members"],
+        NotMeeting("a team's members"),
+    ),
     (
         "MessageHost.qml",
-        LetGo("who reacted, Read by and Immersive Reader"),
+        &["items"],
+        InPopup("the Read by list's readers; MessageHost's masking handler closes it too"),
     ),
-    ("OdspCopilotPane.qml", NotMeeting("a file")),
-    ("OneDriveShare.qml", NotMeeting("a file's sharing")),
-    ("OneDriveView.qml", NotMeeting("a file's people")),
-    ("OpenPerfTest.qml", NotMeeting("a test object")),
-    ("OutlookUploadTo.qml", NotMeeting("a folder")),
-    ("PaPane.qml", NotMeeting("Power Automate's picks")),
+    (
+        "MessageHost.qml",
+        &["overflowUsers"],
+        InPopupOf(
+            "WhoReacted",
+            "who reacted; MessageHost's masking handler closes it and lets go of its list too",
+        ),
+    ),
+    (
+        "ModeratorsDialog.qml",
+        &["local", "dlg.results", "dlg.local"],
+        NotMeeting("the moderators you pick from the directory"),
+    ),
+    (
+        "NewChat.qml",
+        &["picked"],
+        NotMeeting("the people you pick for a new chat"),
+    ),
+    ("OdspCopilotPane.qml", &["fileName"], NotMeeting("a file")),
+    (
+        "OdspCopilotWeb.qml",
+        &["web.pane.commandsSeen"],
+        NotMeeting("a page's commands"),
+    ),
+    (
+        "OneDriveShare.qml",
+        &["fileName", "suggestions", "person", "ask", "picked"],
+        NotMeeting("a file's sharing"),
+    ),
+    (
+        "OneDriveView.qml",
+        &["details.folder", "person", "selectedIds"],
+        NotMeeting("a file's people"),
+    ),
+    (
+        "OutlookFormPane.qml",
+        &["pane.query"],
+        NotMeeting("a search"),
+    ),
+    (
+        "PaPane.qml",
+        &["pickedNames"],
+        NotMeeting("Power Automate's picks"),
+    ),
     (
         "PeoplePane.qml",
-        InPopup("the participant menu's person, in a menu the masking's one path closes"),
+        &["picker.numberAsked", "picker.results"],
+        NotMeeting("the add-people picker's directory search"),
     ),
-    ("PeopleView.qml", NotMeeting("your contacts")),
+    (
+        "PeoplePane.qml",
+        &["who", "participantMenu.who"],
+        InPopup("the participant menu's person"),
+    ),
+    (
+        "PeopleTagPicker.qml",
+        &["picked"],
+        NotMeeting("the people you pick for a tag"),
+    ),
+    (
+        "PeopleView.qml",
+        &[
+            "view",
+            "catFlyout.contact",
+            "deleteDialog.contact",
+            "addDialog.results",
+            "person",
+            "fFirst.text",
+            "contact",
+            "fEmail.text",
+        ],
+        NotMeeting("your contacts"),
+    ),
+    (
+        "PersonalCloudPicker.qml",
+        &["path"],
+        NotMeeting("a folder trail"),
+    ),
     (
         "PersonalEventPage.qml",
+        &["fPeople", "optionsDialog.people"],
         NotMeeting("your own event's people"),
     ),
-    ("PersonalFilesTab.qml", NotMeeting("a file")),
-    ("PersonalPeopleView.qml", NotMeeting("your contacts")),
-    ("PostBody.qml", NotMeeting("a post's loop")),
-    ("PptLiveStage.qml", NotMeeting("a deck")),
-    ("PptLiveWeb.qml", NotMeeting("a deck's script")),
+    (
+        "PersonalFilesTab.qml",
+        &["conflictDialog.name"],
+        NotMeeting("a file"),
+    ),
+    (
+        "PersonalPeopleView.qml",
+        &["blockDialog.person", "deleteDialog.person"],
+        NotMeeting("your contacts"),
+    ),
+    (
+        "PostBody.qml",
+        &["postLoop.name", "fluidLoop.name"],
+        NotMeeting("a Loop component"),
+    ),
+    (
+        "PostThread.qml",
+        &["cloudAttach.context"],
+        Reloaded(
+            "the chat's last three messages as it shows them (masked), read again each time the attach menu opens",
+        ),
+    ),
+    (
+        "PostThread.qml",
+        &["compose.quote"],
+        NotMeeting("a channel post's quote (a channel's posts, not a meeting chat)"),
+    ),
     (
         "PreJoin.qml",
+        &["prejoinPeople", "win.prejoinPeople"],
         Reloaded(
-            "the pre-join's people, copied from prejoinInfoJson each time it changes (masked by its data)",
+            "the pre-join screen's people, masked as published (scrub_prejoin) and sent again with each update",
         ),
     ),
+    ("PreJoin.qml", &["room"], NotMeeting("a room device nearby")),
     (
         "ProfileCard.qml",
+        &["who"],
         InPopup(
-            "a person's card, made the hidden one on a masking change (profile_card_shown) and closed by the one path",
+            "the profile card's person (a hidden person's profile is refused: request_profile)",
         ),
     ),
-    ("QuantityBox.qml", NotMeeting("typing state")),
     (
-        "RecapTemplateEditor.qml",
-        NotMeeting("your summary templates"),
+        "RecapShareDialog.qml",
+        &["picked", "suggestions"],
+        NotMeeting("the people you share a recap with, from the directory"),
     ),
     (
         "RecapWindow.qml",
+        &["lastName"],
         NotMeeting("your summary templates' names (the recap itself reloads: reloadForMasking)"),
     ),
-    ("SearchView.qml", NotMeeting("filters you chose")),
-    ("SectionDialog.qml", NotMeeting("a section")),
-    ("SettingsView.qml", NotMeeting("settings")),
-    ("ShareFileDialog.qml", NotMeeting("a file")),
-    ("SignInWeb.qml", NotMeeting("a sign-in page's script")),
-    ("TabWindow.qml", NotMeeting("your own name and a team")),
-    ("TagsView.qml", NotMeeting("a tag's members")),
-    ("TeamActionDialog.qml", NotMeeting("a team")),
+    (
+        "SearchView.qml",
+        &[
+            "person",
+            "query",
+            "personKeywords",
+            "inPlace",
+            "from",
+            "personPop.picked",
+            "personPop.from",
+        ],
+        NotMeeting("filters you chose"),
+    ),
+    ("SectionDialog.qml", &["from"], NotMeeting("a section")),
+    (
+        "SettingsView.qml",
+        &[
+            "window.appBarNames",
+            "chanNotifyDialog.teamName",
+            "buildingField.text",
+            "query",
+            "cgPage.full",
+        ],
+        NotMeeting("settings"),
+    ),
+    (
+        "ShareChannelDialog.qml",
+        &["dlg.results"],
+        NotMeeting("the directory's people you share a channel with"),
+    ),
+    (
+        "ShareFileDialog.qml",
+        &["fileName", "noAccess"],
+        NotMeeting("a file"),
+    ),
+    (
+        "StoreView.qml",
+        &["yourApps", "teamsCart"],
+        NotMeeting("apps"),
+    ),
+    (
+        "TabConfigDialog.qml",
+        &["nameField.text", "app", "failure"],
+        NotMeeting("a tab"),
+    ),
+    (
+        "TabWindow.qml",
+        &["item.teamName", "item.myName"],
+        NotMeeting("your own name and a team"),
+    ),
+    (
+        "TagDialog.qml",
+        &[
+            "nameField.text",
+            "picked",
+            "existing",
+            "dlg.picked",
+            "dlg.results",
+        ],
+        NotMeeting("a tag's members"),
+    ),
+    (
+        "TagsView.qml",
+        &["view.people"],
+        NotMeeting("a tag's members"),
+    ),
+    ("TeamActionDialog.qml", &["teamName"], NotMeeting("a team")),
+    (
+        "TeamSettingsView.qml",
+        &["open"],
+        NotMeeting("a team's settings sections"),
+    ),
     (
         "TitleBar.qml",
+        &[
+            "slashCmd",
+            "slashPerson",
+            "topPeople",
+            "field.text",
+            "notePicker.current",
+        ],
         NotMeeting("go-to and search people (the directory)"),
     ),
-    ("VideoClipRecorder.qml", NotMeeting("a clip's source")),
-    ("VideoFilterWeb.qml", NotMeeting("a script")),
+    (
+        "TransferDialog.qml",
+        &["chosen"],
+        NotMeeting("the person you transfer a call to"),
+    ),
+    (
+        "VideoClipRecorder.qml",
+        &["from"],
+        NotMeeting("a clip's source"),
+    ),
     (
         "VideoTileMenu.qml",
-        InPopup("a video tile's person, in a menu the masking's one path closes"),
+        &["who"],
+        InPopup("a video tile's person"),
     ),
-    ("WebAppWeb.qml", NotMeeting("a script")),
-    ("WebAuthDialog.qml", NotMeeting("a sign-in state")),
-    ("WebProfile.qml", NotMeeting("a script")),
+    (
+        "WebAuthDialog.qml",
+        &["stateName"],
+        NotMeeting("a sign-in state"),
+    ),
     (
         "WhoReacted.qml",
-        InPopup(
-            "who reacted, let go on every masking change (MessageHost) and closed by the one path",
+        &["fetched", "metrics.text"],
+        InPopup("who reacted, and the width of their names"),
+    ),
+    (
+        "WorkflowsDialog.qml",
+        &["chatName", "channelName", "teamName"],
+        NotMeeting("a team, channel or chat"),
+    ),
+];
+
+/// QML copies of people the scanner can't know by their name or value (a
+/// backend answer kept whole: `smartReplies = JSON.parse(json)`): #425's
+/// manual sweep found them, and each must still be assigned where it says
+/// (every_qml_copy_of_names_is_classified; TASK-0898).
+const QML_OPAQUE_COPIES: [(&str, &[&str], QmlCopy); 9] = [
+    (
+        "CallWindow.qml",
+        &["controlAlert"],
+        LetGo(
+            "win.controlAlert = null",
+            "a give or take control alert naming someone now hidden goes",
         ),
     ),
-    ("WorkflowsDialog.qml", NotMeeting("a team, channel or chat")),
+    (
+        "CallWindow.qml",
+        &["dropPeer"],
+        NotMeeting("a 1:1 call's other person"),
+    ),
+    (
+        "CallWindow.qml",
+        &["reactions"],
+        Reloaded("reactions by the reacting person's id (no names), sent again with each update"),
+    ),
+    (
+        "Conversation.qml",
+        &["smartReplies"],
+        LetGo(
+            "root.smartReplies = null",
+            "suggested replies, masked as published, go (the next message asks again)",
+        ),
+    ),
+    (
+        "Conversation.qml",
+        &["recapWindows"],
+        LetGo(
+            "w.reloadForMasking()",
+            "every open recap loads again through the masking",
+        ),
+    ),
+    (
+        "MeetingRecapsView.qml",
+        &["podcasts"],
+        LetGo(
+            "root.loadPodcasts()",
+            "an audio recap's list, scrubbed as published (scrub_with_every_mask) and read again",
+        ),
+    ),
+    (
+        "MeetingRecapsView.qml",
+        &["transcriptCues"],
+        LetGo(
+            "root.transcriptCues = []",
+            "an audio recap's captions, read again",
+        ),
+    ),
+    (
+        "Main.qml",
+        &["activityPost", "activityMeeting"],
+        NotMeeting("a channel post and a calendar event Activity opens, not a meeting chat's view"),
+    ),
+    (
+        "MessageHost.qml",
+        &["whoPending"],
+        LetGo(
+            "whoPending = null",
+            "a who-reacted list about to open from a hover doesn't",
+        ),
+    ),
 ];
 
 /// The type a QML file's root object is (its first line at column 0 that

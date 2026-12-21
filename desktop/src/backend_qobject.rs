@@ -1140,6 +1140,10 @@ impl qobject::Backend {
                     Ok(ev) => ev,
                     Err(RecvError::Lagged(n)) => {
                         tracing::warn!("missed {n} push events; reloading");
+                        // A missed call push can't leave the other-device
+                        // banner stale (TASK-0910).
+                        tracing::info!("calls on other devices read again: pushes were missed");
+                        CALL.queue(|mut call| call.as_mut().other_device_calls_changed());
                         // (What answered 404 may exist now: a missed push
                         // can't say so; TASK-0916.)
                         teams_cli::api::missing::forget_all();
@@ -1155,6 +1159,11 @@ impl qobject::Backend {
                 if ev.kind == EventKind::Connected {
                     // Teams replays its offline queue when Trouter connects.
                     outbox().replay();
+                    // Connected again: a call push may have come while away,
+                    // so the other-device banner reads the call store again
+                    // (TASK-0910: no timer reads it any more).
+                    tracing::info!("calls on other devices read again: the push channel connected");
+                    CALL.queue(|mut call| call.as_mut().other_device_calls_changed());
                     continue;
                 }
                 // Pushes lost while away (TASK-0707): each flow read again
@@ -1165,6 +1174,10 @@ impl qobject::Backend {
                     // TASK-0917.)
                     teams_cli::api::missing::forget_all();
                     super::note_pushes_lost();
+                    // A call push may be among the lost ones: the other-device
+                    // banner reads the call store again (TASK-0910).
+                    tracing::info!("calls on other devices read again: pushes may have been lost");
+                    CALL.queue(|mut call| call.as_mut().other_device_calls_changed());
                     let tags: Vec<String> = serde_json::from_str::<serde_json::Value>(&ev.json)
                         .ok()
                         .and_then(|v| v["tags"].as_array().cloned())
@@ -1833,6 +1846,21 @@ impl qobject::Backend {
                                     // What it makes the organization enforce
                                     // on your background (TASK-0641).
                                     crate::video_effects::ecs_loaded();
+                                    // The chat list again when its meeting
+                                    // chats' RSVP flags were decided
+                                    // without these (a first sign-in, or
+                                    // a change since the kept reply: Codex
+                                    // on #823).
+                                    if api::rsvp_settings_changed_since_list()
+                                        && let Some(qt) = QT_THREAD.get()
+                                    {
+                                        tracing::info!(
+                                            "RSVP flags changed with ECS: the chat list again"
+                                        );
+                                        let _ = qt.queue(|_| {
+                                            CHAT.with(|c| c.reload_chats());
+                                        });
+                                    }
                                 }
                                 Err(e) => tracing::warn!("ECS settings: {}", short_error(&e)),
                             }
@@ -2256,6 +2284,10 @@ impl qobject::Backend {
                 QString::default()
             }
         }
+    }
+
+    pub fn rsvp_settings_json(&self) -> QString {
+        QString::from(api::rsvp_settings_json().to_string().as_str())
     }
 
     pub fn ecs_setting(&self, area: &QString, key: &QString) -> QString {

@@ -15,8 +15,5 @@ rc js chatBackend.createGroupChat("55555555-0000-4000-8000-000000000002", "Flow 
 expect 30 [chatBackend.currentChatId, chatList.chats.filter(c => chatList.chatShown(c)).map(c => c.name).indexOf("Flow check made") >= 0] == ["19:flowmade@thread.v2",true]
 request POST https://amer.ng.msg.teams.microsoft.com/v1/threads
 
-# (The harness ran a js command as a binding until #796: a side effect could run again
-# when what it read changed, and a loop logs this.)
-nolog Binding loop detected
 # (One group chat made: a js step run twice would make two.)
 requests POST https://amer.ng.msg.teams.microsoft.com/v1/threads == 1

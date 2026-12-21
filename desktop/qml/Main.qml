@@ -837,10 +837,14 @@ Window {
             backend.trimWorkingSet("away")
         }
     }
-    Timer {
-        interval: 60000; repeat: true; triggeredOnStart: true
-        running: backend.signedIn
-        onTriggered: callBackend.refreshOtherDeviceCalls()
+    // Calls on this account's other devices (TASK-0910): read at sign-in,
+    // when the window is active again, 3 s after a call of ours, and on
+    // pushes (a call starting or ending, a reconnect, lost pushes), as
+    // Teams reads them; no timer.
+    Connections {
+        target: backend
+        function onSignedInChanged() { if (backend.signedIn) callBackend.refreshOtherDeviceCalls() }
+        Component.onCompleted: if (backend.signedIn) callBackend.refreshOtherDeviceCalls()
     }
     Connections {
         target: callBackend

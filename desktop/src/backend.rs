@@ -727,6 +727,11 @@ pub mod qobject {
         /// A Teams ECS setting as JSON ("" when ECS doesn't set it).
         #[qinvokable]
         fn ecs_setting(self: &Backend, area: &QString, key: &QString) -> QString;
+        /// Teams' RSVP flags for meeting chats and the mode a chat with a
+        /// message now would have, as JSON (api::rsvp_settings_json; for the
+        /// Settings page, TASK-0911).
+        #[qinvokable]
+        fn rsvp_settings_json(self: &Backend) -> QString;
         /// Teams' Refresh license and restart (Accounts and orgs): start OST
         /// again, which reads your licence and organisations afresh.
         #[qinvokable]
@@ -7531,6 +7536,9 @@ static UNNAMED_GROUP_CHATS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::ne
 
 async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
     let client = TeamsClient::new().await?;
+    // (This account's kept ECS settings before the list is decided: its
+    // meeting chats' RSVP mode reads them. Codex on #823.)
+    api::ecs::install_cached(&client, &cache_base());
     let my_oid = client.object_id().unwrap_or_default();
     let me = api::whoami_data(&client).await?;
     // A personal account's window opens with its shell while its chats
@@ -7654,6 +7662,10 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "favorite": fav_rank(&c.id).is_some(),
                 "favoriteRank": fav_rank(&c.id),
             });
+            // A meeting chat's RSVP mode, for what decides its mute again
+            // later (TASK-0911). (Apart: one more field in the macro passes
+            // its recursion limit.)
+            row["rsvpMode"] = json!(c.rsvp_mode.name());
             // Its newest message's id: whether the kept timeline is
             // current, for an open from it (TASK-0917). (Apart: one more
             // field in the macro passes its recursion limit.)
@@ -12161,6 +12173,16 @@ async fn answer_lost(refused_as_taken: bool) -> bool {
 
 async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, json: &str) {
     *CALL_QT.lock().unwrap_or_else(|e| e.into_inner()) = Some(qt.clone());
+    // A call started or ended on one of the account's devices (Teams'
+    // ActiveCallStart / ActiveCallEnd, pushed as the call store's entry to
+    // NGCallManagerWin): read the store again for the other-device banner,
+    // as Teams does (TASK-0910). The event goes on as before.
+    if api::active_calls::is_user_call_push(json) {
+        tracing::info!(
+            "a call started or ended on this account: calls on other devices read again"
+        );
+        let _ = qt.queue(|this| this.other_device_calls_changed());
+    }
     // The event's callback tag, parsed once: which of our calls (the
     // consult, one we moved out of, the preheat, the kept or held main
     // meeting, the lobby return) it belongs to.
