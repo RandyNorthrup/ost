@@ -4,11 +4,11 @@ title: >-
   Meeting options: Teams Premium's protection rows (Restrict copying,
   watermarks, end-to-end encryption, Prevent screen capture) and meeting theme,
   as Teams
-status: In Progress
+status: Done
 assignee:
   - '@meetx'
 created_date: '2026-12-17T02:22:00Z'
-updated_date: '2026-12-20T23:59:00Z'
+updated_date: '2026-12-21T01:34:00Z'
 labels:
   - meetings
   - parity
@@ -28,7 +28,7 @@ OST's Meeting options dialog (TASK-0107) draws a fixed list of 30 rows. With Tea
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Teams' Meeting options rows for a Teams Premium scheduled meeting and a Meet now are recorded live: labels, order, descriptions, and the keys and values each sets
-- [ ] #2 OST's Meeting options dialog shows the same rows for the same meetings, and reads and saves them through the meeting's options as Teams does
+- [x] #2 OST's Meeting options dialog shows the same rows for the same meetings, and reads and saves them through the meeting's options as Teams does
 - [x] #3 Rows whose keys a meeting's options don't carry (no Teams Premium, or a Meet now) stay hidden, as in Teams
 <!-- AC:END -->
 
@@ -78,4 +78,31 @@ OST's Meeting options dialog (TASK-0107) draws a fixed list of 30 rows. With Tea
   - Grabs: Meeting access (DisableLobby), Advanced protection, the shared-content watermark turned on (alert, the two pattern cards, the 129 px slider with "30%" in its box), E2EE turned on (its alert; lockedBy MeetingEndToEndEncryption on Detect sensitive content, Interpretation, CART, AutoRecordAndTranscribeMode and RecorderOption), and Production tools. Side by side with s45's Teams shots, the rows, labels (bold), alerts (450 x 64, radius 8) and controls match.
   - The dialog was closed with its changes dropped and no Apply. The options read again matched the baseline ("none" changed, 0 set-options calls). The meeting was cancelled on the first try; its chat wasn't listed. Log: 0 binding loops.
   - Not done live by design: an Apply. Saving goes through the existing setEventOptions path, and the new types' POST shapes (RadioGroup, Range) are covered by the post_body test.
+
+- s48, 2026-12-21 01:16-01:20 UTC, live, OST only (#808's head 479687d70 harness, testpc2's WSL):
+  - Setup: ost-test2 (meetx2) scheduled a fresh throwaway test-only meeting and saved its options as the baseline.
+  - In the calendar's Meeting options it turned the shared-content watermark on, chose Single and set Transparency to 45, then pressed the dialog's own Apply (tryApply, setEventOptions: "ok", 1 call).
+  - Read back through the options API, exactly three options changed: WatermarkVbssEnabled false to true, WatermarkForScreenSharingPattern "tiled" to "single" (the RadioGroup), WatermarkForScreenSharingOpacity 30 to 45 (the Range, stored as a number). Nothing else changed.
+  - The meeting was cancelled on the first try and was gone from the calendar after a reload (0 active copies); its chat wasn't listed. Log: 0 binding loops.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OST's Meeting options shows Teams Premium's protection rows and the meeting theme's rows as Teams 26334.1703.5459.7547 does, and saves them.
+
+The rows come from the meeting's options reply, as Teams' form builds them (read from test2's meeting in s44, and from Teams' form code with only derived values used):
+- Advanced protection, after Meeting access with the lock icon: Restrict copying, end-to-end encryption, the two watermarks, Prevent screen captures and Detect sensitive content. While a watermark is on it shows its Pattern (two picture cards, OST's own previews) and Transparency level (a 129 px slider and the value in a box).
+- Production tools gains Meeting Theme and Applied meeting theme, the latter only while the theme is on (the reply's predicate), named from its valuesMap.
+- An option that's on shows Teams' alert with Learn more.
+- End-to-end encryption turns off and locks the options Teams locks with it, with its LockedBy tooltip.
+- Section titles come from the reply's meetingsOptions_Categories_ strings; Meeting access gains "Reject anyone who can't bypass the lobby".
+- A Meet now shows only Restrict copying; a meeting without these options shows none of it.
+
+Checked live:
+- s45: side by side with Teams, no Apply, options unchanged after.
+- s47: OST after the layout fixes.
+- s48: an Apply of watermark on, Single and 45, read back exactly through the options API, then the meeting cancelled and gone.
+
+Tests: tst_meeting_options_premium.qml (6 cases), a Rust post_body test for the RadioGroup and Range shapes, JS 553/553, the keyboard lint and qmllint_pr_check.
+<!-- SECTION:FINAL_SUMMARY:END -->
