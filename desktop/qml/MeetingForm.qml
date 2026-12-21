@@ -166,20 +166,40 @@ Item {
     property int notesSeq: 0
     /// The backend's notes requests (call_notes_request) and its replies.
     readonly property var notesBackend: backend
+    /// The organizer the meeting's collab object files its notes under:
+    /// the join link's (their own tenant), else the one Graph named in yours.
+    readonly property string notesOrganizer: MeetingJoin.joinOrganizer(event.join_url)
+        || (organizerOid ? organizerOid + "@" + (notesBackend.tenantId() || "") : "")
+    /// Whether the meeting's notes can be read and made (a Teams meeting
+    /// whose chat, organizer and calendar id are known); otherwise no row.
+    readonly property bool notesPossible: online && !!meetingThread && !!notesOrganizer && !!event.ical_uid
+    /// The page made, while its commit is retried.
+    property var notesMade: null
+    property bool notesCommitFailed: false
     function notesMeeting() {
-        return { threadId: meetingThread, organizer: organizerOid ? organizerOid + "@" + (notesBackend.tenantId() || "") : "",
+        return { threadId: meetingThread, organizer: notesOrganizer,
                  title: event.subject || "", joinUrl: event.join_url || "", iCalUid: event.ical_uid || "" }
     }
     function notesRequest(kind, extra) {
         notesBackend.callNotesRequest(kind, "invnotes" + (++notesSeq), JSON.stringify(Object.assign(notesMeeting(), extra || {})))
     }
     /// The notes the meeting has (Teams' page shows them instead of the button).
+    /// No notes shown (another event opens in this form: Codex on #843).
+    function resetNotes() {
+        notesState = ""; notesUrl = ""; notesCreate = false; notesCommitted = false; notesMade = null; notesCommitFailed = false
+        notesPage.source = ""; notesWait.stop()
+    }
     function readNotes() {
-        notesState = ""; notesUrl = ""; notesCreate = false; notesCommitted = false; notesPage.source = ""
-        if (inviteLayout && online && !!meetingThread && !!organizerOid && !!event.ical_uid) { notesState = "reading"; notesRequest("meetingNotes", {}) }
+        resetNotes()
+        if (inviteLayout && notesPossible) { notesState = "reading"; notesRequest("meetingNotes", {}) }
+    }
+    function retryNotesCommit() {
+        if (!notesMade) return
+        notesCommitFailed = false
+        notesRequest("meetingNotesMade", notesMade)
     }
     function addNotes() {
-        if (["reserving", "waiting", "creating", "ready"].indexOf(notesState) >= 0 || !meetingThread || !organizerOid || !event.ical_uid) return
+        if (["reserving", "waiting", "creating", "ready"].indexOf(notesState) >= 0 || !notesPossible) return
         notesState = "reserving"; notesRequest("meetingNotes", { make: "1" })
     }
     /// The notes' Loop page: made here (create) or the one they have.
@@ -194,8 +214,11 @@ Item {
             try { v = JSON.parse(json) } catch (e) {}
             if (v.iCalUid && v.iCalUid !== (root.event.ical_uid || "")) return
             console.info("INVITENOTES", root.notesState, JSON.stringify({ url: !!v.url, source: v.source || "", create: !!v.create, waiting: !!v.waiting, error: v.error || "" }))
+            // (A page made whose commit failed stays, its commit asked
+            // again by Try again: the claim is kept until it succeeds.)
+            if (v.error && root.notesState === "creating" && root.notesMade) { root.notesCommitFailed = true; return }
             if (v.error) { root.notesState = root.notesState === "reading" ? "" : "error"; return }
-            if (v.source === "made") root.notesCommitted = true
+            if (v.source === "made") { root.notesCommitted = true; root.notesCommitFailed = false }
             if (v.url) { root.notesUrl = v.url; if (v.source !== "made") { root.notesCreate = false; root.notesState = "ready"; root.showNotes() } return }
             if (v.create) { root.notesTitle = v.title || ""; root.notesCreate = true; root.notesState = "creating"; root.showNotes(); return }
             if (v.waiting) { root.notesState = "waiting"; notesWait.restart(); return }
@@ -748,6 +771,7 @@ Item {
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
         channelInput.text = ""; locationInput.text = ""; places = []
         addedTabs = []; pendingAddedTab = ""
+        resetNotes()
         loading = false
     }
     function openNew(start, attendees, chan) {
@@ -2030,7 +2054,7 @@ Item {
             // it makes the meeting's Loop notes and shows them here.
             Item {
                 id: agendaRow
-                visible: root.online && root.notesState !== "creating" && root.notesState !== "ready"
+                visible: root.notesPossible && root.notesState !== "creating" && root.notesState !== "ready"
                 width: parent.width; height: visible ? 75 + (notesNote.visible ? notesNote.height + 8 : 0) : 0
                 FluentIcon { x: 38; y: 40; name: "notepad-20"; size: 20; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
                 Rectangle {
@@ -2069,7 +2093,7 @@ Item {
             Item {
                 id: notesRow
                 visible: root.notesState === "creating" || root.notesState === "ready"
-                width: parent.width; height: visible ? 31 + notesPage.height : 0
+                width: parent.width; height: visible ? 31 + notesPage.height + (commitNote.visible ? commitNote.height + 8 : 0) : 0
                 FluentIcon { x: 38; y: 40; name: "notepad-20"; size: 20; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
                 Loader {
                     id: notesPage
@@ -2081,9 +2105,28 @@ Item {
                     function onCreated(u) {
                         const p = notesPage.item as LoopPage
                         root.notesUrl = u
-                        root.notesRequest("meetingNotesMade", { componentUrl: u, driveId: (p.createdInfo || {}).driveId || "", itemId: (p.createdInfo || {}).itemId || "" })
+                        root.notesMade = { componentUrl: u, driveId: (p.createdInfo || {}).driveId || "", itemId: (p.createdInfo || {}).itemId || "" }
+                        root.notesRequest("meetingNotesMade", root.notesMade)
                     }
                     function onFailed(m) { console.info("INVITENOTES page error", m); root.notesState = "error" }
+                }
+                // The page made but not yet given to the meeting: Teams' error
+                // words and Try again (the same page's commit asked again).
+                Row {
+                    id: commitNote
+                    visible: root.notesCommitFailed
+                    x: 74; y: 31 + notesPage.height + 8; spacing: 8
+                    Text { textFormat: Text.PlainText; text: qsTr("We couldn't add an agenda and notes.", "calendar:kbvjrlp4m"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                    Text {
+                        id: commitRetry
+                        textFormat: Text.PlainText; text: qsTr("Try again"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.brandLink
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: root.retryNotesCommit() }
+                        activeFocusOnTab: true
+                        Keys.onSpacePressed: root.retryNotesCommit()
+                        Keys.onReturnPressed: root.retryNotesCommit()
+                        Accessible.role: Accessible.Button; Accessible.name: text; Accessible.onPressAction: root.retryNotesCommit()
+                    }
                 }
             }
         }
