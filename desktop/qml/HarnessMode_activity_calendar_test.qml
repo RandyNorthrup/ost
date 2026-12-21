@@ -76,18 +76,37 @@ QtObject {
     // ACTCAL rsvp, actcal-rsvp png; with --activity-calendar-answer=<answer>
     // that answer pressed, ACTCAL rsvp answered; an invitation's details,
     // Hide meeting info then Show meeting info, ACTCAL meeting info,
-    // actcal-folded png), the next one, a chat's item (the
+    // actcal-folded png; with --activity-calendar-notes, Add an agenda
+    // pressed and the notes followed until committed, ACTCAL notes,
+    // actcal-notes png, TASK-0936), the next one, a chat's item (the
     // page leaves), the first again, then the page's Close (Escape's path:
     // the page leaves, the feed stays). Items it opened that were unread
     // are made unread again; nothing else changes.
+    Connections {
+        enabled: Qt.application.arguments.indexOf("--activity-calendar-test") >= 0
+        target: backend
+        function onCallNotesReply(id, json) { if (id.indexOf("actcalclean") === 0) console.warn("ACTCAL notes cleanup", id, json) }
+    },
     Timer {
         running: Qt.application.arguments.indexOf("--activity-calendar-test") >= 0 && backend.signedIn && chatBackend.activityJson.length > 2
         interval: 2500; repeat: true
         property int step: 0
         property var cal: []
         property var unread: []
+        property int notesWait: 0
+        property bool notesArg: Qt.application.arguments.indexOf("--activity-calendar-notes") >= 0
+        // --activity-calendar-notes-cleanup=<"OST TEST …">: only the
+        // cleanup of the notes pages a test made (yours, in your Meetings
+        // folder, by name), then the same again as the read-back.
+        readonly property string notesCleanup: (Qt.application.arguments.find(a => a.startsWith("--activity-calendar-notes-cleanup=")) || "").slice(34)
         onTriggered: {
             const st = step++
+            if (notesCleanup) {
+                if (st === 0) backend.callNotesRequest("cleanup", "actcalclean1", JSON.stringify({ prefix: notesCleanup }))
+                else if (st === 4) backend.callNotesRequest("cleanup", "actcalclean2", JSON.stringify({ prefix: notesCleanup }))
+                else if (st === 8) { console.warn("ACTCAL done"); Qt.quit() }
+                return
+            }
             const dir = ((Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp/shell").slice(8)) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "actcal-" + n + ".png"))
             const log = (...a) => console.warn("ACTCAL", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
@@ -152,6 +171,16 @@ QtObject {
             }
             if (st === 7) {
                 const f = window.calendarView ? window.calendarView.form : null
+                // (--activity-calendar-notes: Add an agenda pressed, the
+                // notes followed for up to 45 s, until committed.)
+                if (notesArg && f && activityMeetingPane.hosting) {
+                    if (notesWait === 0) log("notes pressed", f.addNotesForTest())
+                    const n = f.notesForTest()
+                    const done = n.committed || n.state === "error" || (n.state === "ready" && !n.create)
+                    if (!done && notesWait < 18) { if (notesWait % 4 === 0) log("notes", n); notesWait++; step = 7; return }
+                    log("notes done", n); shot("notes")
+                    notesArg = false; step = 7; return
+                }
                 if (f && activityMeetingPane.hosting) log("meeting info shown", f.meetingInfoForTest(true))
                 if (cal.length > 1) open(cal[1])
                 return
