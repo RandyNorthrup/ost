@@ -25,7 +25,7 @@ QtObject {
     // with the Follow fallback (Tentative/Follow), and v2 without
     // meeting-chat notifications (the dropdowns). "MCC ok|FAIL <case>
     // <controls>" each and a picture (mcc-<case>.png). Then the saves, each
-    // handed to the harness (mcSaveForTest: nothing reaches Teams): a
+    // handed to the harness (mcSavesToTest: nothing reaches Teams): a
     // dropdown's change saves all eight values with it; the fallback's
     // checkbox sets Tentative and Follow; a Follow that differs from
     // Tentative under the fallback is saved as Tentative's, once. Last, your
@@ -53,6 +53,7 @@ QtObject {
             ["v2-no-notifications", { chatNotifications: false, rsvpDropdowns: true, v2: true }, ["d:" + two1, "d:" + two2]]
         ]
         function sv() { return needSettings() }
+        function addSave(cs) { saved.push(cs) }
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(dir + "mcc-" + n + ".png")) }
         function check(name, ok, what) {
             if (!ok) fails++
@@ -66,7 +67,8 @@ QtObject {
             if (step === 0) {
                 rail.current = "settings"
                 s.pageForTest("notifications")
-                s.mcSaveForTest = cs => saved.push(cs)
+                s.mcSavesToTest = true
+                s.meetingChatSaveForTest.connect(addSave)
             } else if (step >= 1 && step <= 2 * n) {
                 // Odd steps set a case's flags, even ones read it.
                 const c = cases[Math.floor((step - 1) / 2)]
@@ -104,7 +106,8 @@ QtObject {
                 // Your own card, as it shows for your flags and settings.
                 s.mcValuesForTest = null
                 s.mcFlagsForTest = null
-                s.mcSaveForTest = null
+                s.meetingChatSaveForTest.disconnect(addSave)
+                s.mcSavesToTest = false
                 s.meetingChatScrollForTest()
             } else if (step === 2 * n + 7) {
                 const card = s.meetingChatCardForTest()
