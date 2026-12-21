@@ -1854,8 +1854,9 @@ impl qobject::Backend {
                                         tracing::info!(
                                             "RSVP flags changed with ECS: the chat list again"
                                         );
-                                        let _ = qt
-                                            .queue(|_| CHAT.with(|mut c| c.as_mut().retry_chats()));
+                                        let _ = qt.queue(|_| {
+                                            CHAT.with(|c| c.reload_chats());
+                                        });
                                     }
                                 }
                                 Err(e) => tracing::warn!("ECS settings: {}", short_error(&e)),
