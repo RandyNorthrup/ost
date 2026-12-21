@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-10T14:45:00Z'
-updated_date: '2026-12-21T02:25:00Z'
+updated_date: '2026-12-21T03:21:00Z'
 labels:
   - performance
   - qml
@@ -105,4 +105,10 @@ Scheduling: the change touches nearly every QML file (327 read theme). Run it as
   - So the instance-declared properties are not the cause: making the window theme a plain Theme gains nothing.
   - Batch 1's -81 ms is measured but unexplained. Next, if the coordinator wants it: an A/A pair of the same commit for GitHub build-to-build variance, then a bisect of batch 1.
 - Left: batches 2-4 (82 listed files), then AC #2-#5.
+
+- A/A, 2026-12-21 03:13-03:20 UTC, same method: two GitHub release harness builds of one commit, main f520efb52 (build ids a30f27ca20a0 and 756676b24394; the bytes differ).
+  - Chat list 1978 vs 1924 ms (median of pairs -54 ms, one build lower in 8/8). Interactive -54 ms (8/8). qml_ready -38 ms (8/8).
+  - So a rebuild of the same source moves cold start by about 50 ms, consistently. Likely cause: where start-up's code and data land in the 355 MB binary, read cold with the page cache dropped. These builds aren't reproducible.
+  - None of the cold comparisons above can be attributed to the code: step 1's -27 ms (box-built), batch 1's -81 ms, the cause check's +13 ms.
+  - Proposed instead, to the coordinator: warm start as well as cold, 2+ builds per arm with the A/A spread from the same set, and a CPU-side count (perf stat instructions) where allowed.
 <!-- SECTION:NOTES:END -->
