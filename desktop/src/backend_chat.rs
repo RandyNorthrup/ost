@@ -1299,7 +1299,9 @@ pub(crate) fn chats_json() -> QString {
     CHAT.with(|o| o.chats_json().clone()).unwrap_or_default()
 }
 /// Your meeting-chat notification settings changed (TASK-0924): the
-/// meeting chats muted by them follow, with no list read.
+/// meeting chats muted by them follow, with no list read (publish_chats
+/// mutes them again as the settings now are; also any list read in flight
+/// meanwhile, as it's published).
 pub(crate) fn meeting_chat_settings_changed() {
     CHAT.queue(|mut o| {
         let changed = remute_by_settings(
@@ -3622,6 +3624,13 @@ impl qobject::ChatBackend {
 
     /// Hand the chat list, with unread flags, to QML.
     pub(super) fn publish_chats(mut self: Pin<&mut Self>) {
+        // The rows your meeting-chat settings mute, as the settings now
+        // are: a list read in flight when they changed made its rows by
+        // the old ones (TASK-0924; Codex on #822).
+        remute_by_settings(
+            &mut self.as_mut().rust_mut().chats,
+            api::meeting_chat_muted_by_default,
+        );
         let unread = &self.rust().unread;
         let list: Vec<_> = self
             .rust()
