@@ -410,8 +410,7 @@ Popup {
                     id: sec
                     required property var modelData
                     required property int index
-                    readonly property var visibleFields: modelData.fields.filter(f => root.shown(f))
-                    visible: visibleFields.length > 0
+                    visible: modelData.fields.some(f => root.shown(f))
                     width: parent.width
                     spacing: 0
                     Rectangle { visible: sec.index > 0; width: parent.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: root.th.divider }
@@ -430,12 +429,20 @@ Popup {
                         }
                     }
                     Item { width: 1; height: 26.5 }
+                    // The section's fields as a fixed model, each row hiding
+                    // itself (a hidden row takes no room in the Column). A
+                    // filtered model is a new array after a change, and a new
+                    // model rebuilds every row: a switch would lose keyboard
+                    // focus as its watermark rows appear, and the slider
+                    // its grab mid-drag.
                     Repeater {
-                        model: sec.visibleFields
+                        model: sec.modelData.fields
                         Item {
                             id: field
                             required property var modelData
                             required property int index
+                            objectName: "row_" + modelData.name
+                            visible: root.shown(modelData)
                             readonly property var opt: root.options[modelData.name] || ({})
                             // Locked by the admin (isLocked) or unavailable (isDisabled).
                             readonly property bool locked: !!opt.isDisabled || !!opt.isLocked || root.lockedBy(modelData.name) !== ""
@@ -657,6 +664,7 @@ Popup {
                                     readonly property real cur: Number(root.value(field.modelData.name) || minV)
                                     Item {
                                         id: slider
+                                        objectName: "slider_" + field.modelData.name
                                         // (Fluent's slider at its own width, 129;
                                         // the value in a NeutralBackground3 box
                                         // 47 x 31 beside it; Teams 26334, s45.)

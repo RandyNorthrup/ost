@@ -107,6 +107,48 @@ Item {
             dialog.options = root.byName(root.scheduled.filter(o => ["AutoAdmittedUsers", "IsCopyRestrictionEnforced", "EnableMeetingBranding", "AppliedMeetingTheme"].indexOf(o.name) >= 0))
             compare(rows("ADVANCED_PROTECTION"), ["IsCopyRestrictionEnforced"])
         }
+        function find(item, name) {
+            if (!item) return null
+            if (item.objectName === name) return item
+            for (let i = 0; i < item.children.length; i++) {
+                const hit = find(item.children[i], name)
+                if (hit) return hit
+            }
+            return null
+        }
+        // Changing a value keeps the rows: turning a watermark on (which
+        // shows its Pattern and Transparency rows) leaves its own row and
+        // the others in place, so keyboard focus stays on the switch, and a
+        // drag on the Transparency slider keeps its grab past its first step.
+        function test_a_change_keeps_the_rows_and_a_drag_keeps_moving_the_slider() {
+            dialog.open()
+            tryCompare(dialog, "opened", true)
+            const row = find(dialog.contentItem, "row_WatermarkVbssEnabled")
+            const other = find(dialog.contentItem, "row_PreventScreenCapture")
+            verify(row && other)
+            dialog.change("WatermarkVbssEnabled", true)
+            verify(find(dialog.contentItem, "row_WatermarkVbssEnabled") === row, "the switch's row was rebuilt")
+            verify(find(dialog.contentItem, "row_PreventScreenCapture") === other, "the section's rows were rebuilt")
+            const slider = find(dialog.contentItem, "slider_WatermarkForScreenSharingOpacity")
+            verify(slider && slider.visible)
+            // The slider into the list's view, once the rows are laid out.
+            waitForRendering(dialog.contentItem)
+            let list = slider.parent
+            while (list && list.contentY === undefined) list = list.parent
+            list.contentY = slider.mapToItem(list.contentItem, 0, 0).y - 100
+            waitForRendering(dialog.contentItem)
+            const y = slider.height / 2
+            const at = f => 10 + f * (slider.width - 20)
+            mousePress(slider, at(0.2), y)
+            const first = dialog.value("WatermarkForScreenSharingOpacity")
+            verify(first !== 30)
+            mouseMove(slider, at(0.5), y, -1, Qt.LeftButton)
+            mouseMove(slider, at(0.8), y, -1, Qt.LeftButton)
+            mouseRelease(slider, at(0.8), y)
+            verify(find(dialog.contentItem, "slider_WatermarkForScreenSharingOpacity") === slider, "the slider's row was rebuilt")
+            verify(dialog.value("WatermarkForScreenSharingOpacity") > first + 40)
+            dialog.close()
+        }
         function test_no_premium_options_no_advanced_protection_section() {
             dialog.options = root.byName(root.scheduled.filter(o => o.category === "MEETING_ACCESS"))
             compare(keys(), ["MEETING_ACCESS"])
