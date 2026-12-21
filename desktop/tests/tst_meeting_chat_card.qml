@@ -27,10 +27,10 @@ Item {
     // so the card's binding depends on it no more than on the Rust
     // backend's answer (only on settingsJson and rsvpFlagsJson, as in the
     // app).
-    property var state: ({ v2: true, values: {} })
+    property var state: ({ v2: true, fallback: false, failSaves: false, values: {} })
     property var saves: []
     function cardJson() {
-        return JSON.stringify({ layout: root.state.v2 ? "checkboxes" : "two", declined: false, followFallback: false, values: root.state.values })
+        return JSON.stringify({ layout: root.state.v2 ? "checkboxes" : "two", declined: false, followFallback: root.state.fallback, values: root.state.values })
     }
 
     Ost.MeetingChatCard {
@@ -43,8 +43,15 @@ Item {
         // changes, and the card reads the values again).
         onSave: cs => {
             root.saves = root.saves.concat([cs])
+            const before = root.state.values
             root.state.values = cs
             settingsBackend.settingsJson = JSON.stringify({ saves: root.saves.length })
+            // A save that fails: Settings puts the values back
+            // (backend_settings' change_setting).
+            if (root.state.failSaves && root.saves.length < 10) {
+                root.state.values = before
+                settingsBackend.settingsJson = JSON.stringify({ saves: root.saves.length, back: true })
+            }
         }
     }
 
@@ -58,6 +65,9 @@ Item {
             failOnWarning(/^(?![\s\S]*Invalid image provider: image:\/\/fluent)/)
             root.saves = []
             root.state.v2 = true
+            root.state.fallback = false
+            root.state.failSaves = false
+            card.fallbackTried = ({})
             root.state.values = ({
                 meetingChatNotification: "MeetingsUserParticipatesIn",
                 meetingChatNotificationForAcceptedMeetings: "MeetingsUserIsInvitedTo",
@@ -95,6 +105,21 @@ Item {
             compare(root.saves[1].meetingChatNotificationRSVPv2Accepted, true)
             verify(card.rowForTest(0) === row, "the same row after the second save")
             verify(row.activeFocus, "still focused after the second save")
+        }
+
+        function test_the_follow_sync_is_tried_once_even_when_the_save_fails() {
+            // The Follow fallback with Follow off and Tentative on: Teams'
+            // card saves Follow as Tentative's. The save fails (the values
+            // come back): no second try.
+            root.state.fallback = true
+            root.state.failSaves = true
+            root.state.values = Object.assign({}, root.state.values, { meetingChatNotificationRSVPv2Follow: false })
+            settingsBackend.settingsJson = JSON.stringify({ n: Math.random() })
+            compare(card.layout, "checkboxes")
+            tryVerify(() => root.saves.length === 1, 2000, "one save")
+            compare(root.saves[0].meetingChatNotificationRSVPv2Follow, true)
+            wait(100)
+            compare(root.saves.length, 1, "no retry after the failed save")
         }
 
         function test_late_flags_switch_the_layout() {

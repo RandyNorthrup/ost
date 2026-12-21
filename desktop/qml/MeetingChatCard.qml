@@ -73,19 +73,25 @@ Column {
     /// Teams' Follow fallback (settings-app's rM): while the card shows
     /// Tentative and Follow as one checkbox (only under the fallback flag),
     /// a Follow that differs from Tentative is saved as Tentative's, once
-    /// for each pair of values, and logged.
-    property string fallbackSynced: ""
+    /// for each pair of values while the card lives, and logged. (A pair
+    /// once tried isn't tried again: a failed save puts the values back,
+    /// and retrying would loop: Codex on #839.)
+    property var fallbackTried: ({})
     function syncFollow() {
         const v = mc.card.values || {}
-        if (!mc.pageShown || mc.layout !== "checkboxes" || !mc.followFallback) return
+        // (The card's own fields: its change comes before the layout's.)
+        if (!mc.pageShown || mc.card.layout !== "checkboxes" || mc.card.followFallback !== true) return
         const t = v.meetingChatNotificationRSVPv2Tentative, f = v.meetingChatNotificationRSVPv2Follow
-        if (typeof t !== "boolean" || t === f) { mc.fallbackSynced = ""; return }
+        if (typeof t !== "boolean" || t === f) return
         const pair = t + ":" + f
-        if (mc.fallbackSynced === pair) return
-        mc.fallbackSynced = pair
+        if (mc.fallbackTried[pair] === true) return
+        mc.fallbackTried[pair] = true
         console.info("Settings: meeting chat notifications for Follow saved as Tentative's (" + t + "), as Teams' Follow fallback does")
-        mc.saveChange({ meetingChatNotificationRSVPv2Follow: t })
+        // (After this change settles: the save shows at once, which changes
+        // the card again.)
+        Qt.callLater(mc.saveFollowAs, t)
     }
+    function saveFollowAs(t) { mc.saveChange({ meetingChatNotificationRSVPv2Follow: t }) }
     onCardChanged: syncFollow()
     onPageShownChanged: syncFollow()
 
