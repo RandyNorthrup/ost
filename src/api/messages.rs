@@ -2312,7 +2312,11 @@ pub(crate) fn wrote(_client: &TeamsClient, method: &reqwest::Method, url: &str) 
             .nth(1)
             .map(|rest| crate::text::percent_decode(rest.split('/').next().unwrap_or_default()))
     };
-    let chat = if path.contains("/conversations/") && path.contains("/messages") {
+    // (Saved, followed and reminder marks too, `/rcmetadata`: an open from
+    // the kept copy reuses its marks; Codex on #824.)
+    let chat = if path.contains("/conversations/")
+        && (path.contains("/messages") || path.contains("/rcmetadata"))
+    {
         id_after("/conversations/")
     } else if path.contains("/threads/")
         && (path.contains("/properties") || path.contains("/members"))
@@ -11583,5 +11587,12 @@ mod delta_tests {
             &format!("{base}/threads/{seg}/properties?name=pinnedItems"),
         );
         assert_eq!(writes_to(chat), before + 2);
+        // Saved, followed and reminder marks too (Codex on #824).
+        wrote(
+            &client,
+            &reqwest::Method::PUT,
+            &format!("{base}/users/ME/conversations/{seg}/rcmetadata/1"),
+        );
+        assert_eq!(writes_to(chat), before + 3);
     }
 }

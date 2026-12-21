@@ -3174,7 +3174,8 @@ pub async fn send_typing(client: &TeamsClient, chat_id: &str) -> Result<()> {
     // Teams' body exactly (sendTypingIndicator, worker inner_c `DP`;
     // TASK-0616): no display name, contenttype "Application/Message".
     let body = typing_body();
-    client.chat_post(&url, &body).await?;
+    // (It changes nothing kept: TASK-0917.)
+    client.chat_post_ephemeral(&url, &body).await?;
     Ok(())
 }
 

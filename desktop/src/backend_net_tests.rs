@@ -1379,13 +1379,17 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     assert!(kept_on_disk());
 
     // Again in this run (its own copy, kept current by pushes): only the
-    // read horizons.
+    // read horizons. (Its visit takes pushes from then on: the open's
+    // select_chat forgot its page time, and the warm open sets it again to
+    // when the messages were read; Codex on #824.)
+    kept_pages().lock().unwrap().remove(chat);
     let json = load_messages(chat.into(), false, false, row(newest.clone()))
         .await
         .unwrap()
         .0;
     assert_eq!((pages(), horizons(), reads()), (1, 2, after_full));
     assert!(json.contains("m1797800000101"), "{json}");
+    assert!(kept_pages().lock().unwrap().contains_key(chat));
     // The next start: a copy kept on disk without its newest page's
     // syncState (this page gave none) could miss an older message edited
     // or deleted while OST was closed, so it is read in full.

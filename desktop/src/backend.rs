@@ -8593,6 +8593,15 @@ fn kept_pages() -> &'static std::sync::Mutex<HashMap<String, std::time::Instant>
     MAP.get_or_init(Default::default)
 }
 
+/// When each chat's messages were last read from the service (a full, page
+/// or delta read), kept across visits: an open from this run's copy reads
+/// none, and its visit takes this as its page's time (TASK-0917, Codex on
+/// #824: left unset, the visit took no pushes at all).
+fn messages_read_at() -> &'static std::sync::Mutex<HashMap<String, std::time::Instant>> {
+    static MAP: OnceLock<std::sync::Mutex<HashMap<String, std::time::Instant>>> = OnceLock::new();
+    MAP.get_or_init(Default::default)
+}
+
 /// A timeline's newest message's ids (server id, client message id): what
 /// marking it read names.
 fn newest_ids(timeline: &[api::messages::MessageView]) -> Option<(String, String)> {
@@ -11960,12 +11969,28 @@ async fn load_messages(
         let mut timelines = server_timelines().lock().unwrap();
         with_pushed(&chat_id, &mut timeline, asked);
         timelines.insert(chat_id.clone(), timeline.clone());
-        // (An open from this run's copy read no messages: the page read's
-        // time stays, or a push still being made ready for the chat would
-        // be taken as already on the page; Codex on #824.)
-        if !from_kept {
-            kept_pages().lock().unwrap().insert(chat_id.clone(), asked);
-        }
+        // (An open from this run's copy read no messages: its visit takes
+        // the time they were last read, or a push still being made ready
+        // for the chat would be taken as already on the page; Codex on
+        // #824. A read sets it.)
+        let read_at = if from_kept {
+            messages_read_at()
+                .lock()
+                .unwrap()
+                .get(&chat_id)
+                .copied()
+                .unwrap_or(asked)
+        } else {
+            messages_read_at()
+                .lock()
+                .unwrap()
+                .insert(chat_id.clone(), asked);
+            asked
+        };
+        kept_pages()
+            .lock()
+            .unwrap()
+            .insert(chat_id.clone(), read_at);
         crate::timeline_cache::snapshot()
     };
     let last_id = newest_ids(&timeline);

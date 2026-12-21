@@ -750,6 +750,26 @@ impl TeamsClient {
         url: &str,
         body: &serde_json::Value,
     ) -> Result<reqwest::Response> {
+        self.chat_post_as(url, body, true).await
+    }
+
+    /// [`Self::chat_post`] of something that changes nothing kept (a typing
+    /// indicator): the write hook isn't told (TASK-0917, Codex on #824:
+    /// typing left the open chat's kept copy behind).
+    pub async fn chat_post_ephemeral(
+        &self,
+        url: &str,
+        body: &serde_json::Value,
+    ) -> Result<reqwest::Response> {
+        self.chat_post_as(url, body, false).await
+    }
+
+    async fn chat_post_as(
+        &self,
+        url: &str,
+        body: &serde_json::Value,
+        record: bool,
+    ) -> Result<reqwest::Response> {
         let token = self.skype_token()?;
         token_hosts::ensure(url, Audience::Teams)?;
         tracing::debug!("Chat POST {}", url);
@@ -760,9 +780,13 @@ impl TeamsClient {
             .header("Authentication", format!("skypetoken={}", token))
             .json(body);
         // (A thread changed: its next read is a new one; TASK-0881.)
-        self.wrote(&reqwest::Method::POST, url);
+        if record {
+            self.wrote(&reqwest::Method::POST, url);
+        }
         let resp = self.chat_send(url, self.chat_product(resp)).await;
-        self.wrote(&reqwest::Method::POST, url);
+        if record {
+            self.wrote(&reqwest::Method::POST, url);
+        }
         let resp = resp.with_context(|| format!("Chat POST {} failed", url))?;
 
         check_response(resp, url).await

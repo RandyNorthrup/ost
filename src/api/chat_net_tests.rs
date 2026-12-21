@@ -786,7 +786,12 @@ async fn messages_are_sent_as_teams_sends_them() {
         .unwrap();
     // Nothing to send: no request.
     send_html_with_client(&client, chat, "   ").await.unwrap();
+    // (A message sent changes the chat; typing changes nothing kept:
+    // TASK-0917, Codex on #824.)
+    let writes = super::super::messages::writes_to(chat);
+    assert!(writes > 0);
     send_typing(&client, chat).await.unwrap();
+    assert_eq!(super::super::messages::writes_to(chat), writes);
     let sent = server.requests_to(&url);
     assert_eq!(sent.len(), 3);
     let plain = sent[0].json();

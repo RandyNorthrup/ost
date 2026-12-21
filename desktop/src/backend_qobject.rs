@@ -1069,6 +1069,7 @@ impl qobject::Backend {
         server_timelines().lock().unwrap().clear();
         pushed_messages().lock().unwrap().clear();
         kept_pages().lock().unwrap().clear();
+        super::messages_read_at().lock().unwrap().clear();
         older_pages().lock().unwrap().clear();
         read_at_open().lock().unwrap().clear();
         chat::set_current_chat_id(QString::default());
