@@ -585,6 +585,31 @@ fn start_load(full: bool, done: impl FnOnce() + Send + 'static) -> bool {
     true
 }
 
+/// The meeting policy's video filters mode, once the settings have read it
+/// (Teams 26334's customVideoBackgroundsFilterByPolicy is the policy-backed
+/// setting meetingPolicy.videoFiltersMode, not ECS; TASK-0721).
+static FILTERS_POLICY: Mutex<Option<String>> = Mutex::new(None);
+
+/// The meeting policy's video filters mode, if it has one.
+pub fn filters_policy() -> Option<String> {
+    FILTERS_POLICY.lock().unwrap().clone()
+}
+
+/// The settings read the meeting policy: keep its video filters mode and,
+/// when it changed, have the views read the policy again.
+pub fn set_filters_policy(mode: Option<&str>) {
+    let mode = mode.filter(|m| !m.is_empty()).map(str::to_string);
+    let changed = {
+        let mut kept = FILTERS_POLICY.lock().unwrap();
+        let changed = *kept != mode;
+        *kept = mode;
+        changed
+    };
+    if changed {
+        notify_picker();
+    }
+}
+
 /// Tell an open picker to read the organization's backgrounds and the
 /// policy again.
 fn notify_picker() {
