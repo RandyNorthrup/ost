@@ -3232,6 +3232,7 @@ impl WebRtcAudioSession {
                 tracing::info!(%mid, pt, ?rtx, "video retransmission negotiated");
             }
             v.resend.set_payload_type(pt, rtx);
+            v.rtp.set_resending(rtx.is_some());
         }
     }
 
@@ -4158,7 +4159,11 @@ impl WebRtcAudioSession {
                 srtp: srtp_ctx.clone(),
                 pt: std::sync::atomic::AtomicU8::new(v.payload_type),
                 ssrc: local.video_ssrc,
-                rtp: super::webrtc_video::RtpLine::new(local.video_ssrc),
+                rtp: {
+                    let line = super::webrtc_video::RtpLine::new(local.video_ssrc);
+                    line.set_resending(camera_resend.payload_type(v.payload_type).is_some());
+                    line
+                },
                 keyframe_req: keyframe_req.clone(),
                 bwe: bwe.clone(),
                 resend: camera_resend.clone(),
@@ -4172,7 +4177,11 @@ impl WebRtcAudioSession {
             srtp: srtp_ctx.clone(),
             pt: std::sync::atomic::AtomicU8::new(v.payload_type),
             ssrc: local.share_ssrc,
-            rtp: super::webrtc_video::RtpLine::new(local.share_ssrc),
+            rtp: {
+                let line = super::webrtc_video::RtpLine::new(local.share_ssrc);
+                line.set_resending(share_resend.payload_type(v.payload_type).is_some());
+                line
+            },
             keyframe_req: share_keyframe_req.clone(),
             bwe: bwe.clone(),
             resend: share_resend.clone(),

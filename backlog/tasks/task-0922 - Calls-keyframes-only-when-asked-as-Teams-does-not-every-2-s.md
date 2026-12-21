@@ -1,10 +1,10 @@
 ---
 id: TASK-0922
 title: 'Calls: keyframes only when asked, as Teams does, not every 2 s'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-20T17:19:00Z'
-updated_date: '2026-12-21T06:54:00Z'
+updated_date: '2026-12-21T16:56:23Z'
 labels:
   - calls
   - video
@@ -30,3 +30,18 @@ Cases that must keep working without the interval: a meeting's new viewer (the m
 - [ ] #3 Live, Teams desktop 1:1 on testpc2 Wi-Fi: OST's keyframes per leg come down to about the requests (as Teams'), no freeze longer than with the 2 s interval, and the encoder's picture quality at the same bitrate (QP or PSNR) better than with it
 - [ ] #4 Size or rate (from TASK-0921): on a lossy link with RTX and pacing off, 960x540 at 15 fps against 640x360 at 30 fps, two legs each (OST_TEST_VIDEO_SEND), shows which one drives the loss
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. First step, for 1:1 lines with RTX (TASK-0921): the encoder's own keyframe interval is 10 s instead of 2 s; meetings and lines without RTX keep 2 s.\n2. Answer a burst of keyframe requests (Teams sends about five, 200 ms apart) with one keyframe on a 1:1 line; a meeting answers every request.\n3. Tests for both; live checks (AC #2-#4) after.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- AC #1 done for 1:1 lines with RTX: RtpLine knows whether it resends (set when RTX is negotiated); send_loop picks the period and answers requests through KeyframeGate.
+- A meeting keeps 2 s and answers every request: its processor asks once for each new viewer.
+- The period is set when an encoder is made; a line that gets RTX through a later re-offer changes it at the next new encoder.
+- Not done: AC #2 (live, meeting), #3 (live, Wi-Fi), #4 (size against rate); and a longer interval for meetings and lines without RTX.
+<!-- SECTION:NOTES:END -->

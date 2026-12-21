@@ -1291,7 +1291,8 @@ pub fn efficiency() -> bool {
     EFFICIENCY.load(Ordering::Relaxed)
 }
 
-/// What we send: 640x360 at 15 fps, about 600 kbit/s, a keyframe every 2 s.
+/// What we send: 640x360 at 15 fps, about 600 kbit/s, a keyframe every 2 s
+/// (10 s on a 1:1 line that resends).
 pub const SEND_W: u32 = 640;
 pub const SEND_H: u32 = 360;
 const SEND_FPS: u32 = 15;
@@ -1605,6 +1606,8 @@ pub struct RtpLine {
     /// The bitrate its sender encodes at (kbit/s; 0 until one starts): what
     /// the line's packets are paced to.
     target_kbps: std::sync::atomic::AtomicU32,
+    /// Lost packets of this line are resent (RTX is negotiated for it).
+    resending: AtomicBool,
 }
 
 impl RtpLine {
@@ -1614,7 +1617,17 @@ impl RtpLine {
             next_seq: AtomicU16::new((ssrc >> 7) as u16),
             epoch: std::time::Instant::now(),
             target_kbps: std::sync::atomic::AtomicU32::new(0),
+            resending: AtomicBool::new(false),
         })
+    }
+
+    /// Whether lost packets of this line are resent now (RTX negotiated).
+    pub(crate) fn set_resending(&self, on: bool) {
+        self.resending.store(on, Ordering::Relaxed);
+    }
+
+    pub(crate) fn resending(&self) -> bool {
+        self.resending.load(Ordering::Relaxed)
     }
 
     pub fn ssrc(&self) -> u32 {
@@ -1969,6 +1982,43 @@ struct SendStats {
 
 const LOG_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// Frames between the encoder's own keyframes. A 1:1 line that resends
+/// lost packets and answers keyframe requests, as Teams does, needs one
+/// only as a safety net: every 10 s. A meeting's receivers join at any
+/// time and a line without RTX has only keyframes to recover with: every
+/// 2 s.
+fn keyframe_period(fps: u32, one_to_one_resending: bool) -> u32 {
+    fps.max(1) * if one_to_one_resending { 10 } else { 2 }
+}
+
+/// A request for a keyframe within this long after the one made for the
+/// previous request is not answered again.
+const KEYFRAME_WINDOW: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Answers keyframe requests: Teams sends them in bursts (about five, 200
+/// ms apart), and one keyframe answers the burst. Only on a 1:1 line:
+/// there the requests are all the one receiver's. A meeting's processor
+/// asks once for each new viewer, and every request is answered.
+#[derive(Default)]
+struct KeyframeGate {
+    last: Option<std::time::Instant>,
+}
+
+impl KeyframeGate {
+    /// A request is pending at `now`: whether to make the keyframe.
+    fn answer(&mut self, now: std::time::Instant, coalesce: bool) -> bool {
+        if coalesce
+            && self
+                .last
+                .is_some_and(|t| now.saturating_duration_since(t) < KEYFRAME_WINDOW)
+        {
+            return false;
+        }
+        self.last = Some(now);
+        true
+    }
+}
+
 fn send_loop(
     frames: mpsc::Receiver<super::camera::YuvFrame>,
     out: RtpOut,
@@ -2002,6 +2052,8 @@ fn send_loop(
     let mut pacsi = NativePacsi::new(ssrc);
     let mut was_native = false;
     let mut estimate_cap = EstimateCap::for_sender(control.as_deref());
+    let one_to_one = control.as_ref().is_some_and(|c| c.one_to_one);
+    let mut gate = KeyframeGate::default();
     // Test builds: the camera at a size and rate set from outside.
     let forced = if cfg.effects { forced_send() } else { None };
     while !stop.load(Ordering::Relaxed) {
@@ -2151,7 +2203,7 @@ fn send_loop(
                 f.height,
                 fps as f32,
                 kbps,
-                fps * 2,
+                keyframe_period(fps, one_to_one && line.resending()),
             ) {
                 Ok(e) => {
                     line.set_target_kbps(kbps);
@@ -2171,7 +2223,9 @@ fn send_loop(
         // X-H264UC starts with a keyframe: its first PACSI carries the full
         // stream layout.
         let native = cfg.effects && native_camera();
-        if keyframe.swap(false, Ordering::Relaxed) || (native && !was_native) {
+        let asked = keyframe.swap(false, Ordering::Relaxed)
+            && gate.answer(std::time::Instant::now(), one_to_one);
+        if asked || (native && !was_native) {
             enc.force_keyframe();
         }
         was_native = native;
@@ -2297,6 +2351,10 @@ pub fn pli(sender: u32, media: u32) -> Vec<u8> {
     p.extend_from_slice(&media.to_be_bytes());
     p
 }
+
+#[cfg(test)]
+#[path = "webrtc_video_keyframe_tests.rs"]
+mod keyframe_tests;
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
