@@ -438,7 +438,7 @@
   },
   "desktop/qml/EventStagePreview.qml": {
    "missing-property": 5,
-   "unqualified": 14
+   "unqualified": 6
   },
   "desktop/qml/EventsView.qml": {
    "missing-property": 3,
@@ -579,7 +579,7 @@
    "unqualified": 1
   },
   "desktop/qml/LoopPage.qml": {
-   "unqualified": 15
+   "unqualified": 11
   },
   "desktop/qml/Main.qml": {
    "missing-property": 22,
