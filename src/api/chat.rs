@@ -225,13 +225,30 @@ pub fn known_one_on_one_thread(chat_id: &str) -> bool {
         .is_some_and(|s| s.contains(chat_id))
 }
 
-/// Whether you muted the chat: its `alerts` property is "false".
-fn is_muted(conv: &Conversation) -> bool {
-    conv.properties
-        .as_ref()
-        .and_then(|p| p.get("alerts"))
-        .and_then(|a| a.as_str())
-        == Some("false")
+/// What a chat's `alerts` property says of its mute, as Teams reads it
+/// (module 141703's tp): "false" muted, "true" not, anything else nothing.
+fn alerts_muted(alerts: Option<&str>) -> Option<bool> {
+    match alerts.map(|a| a.trim().to_ascii_lowercase()).as_deref() {
+        Some("true") => Some(false),
+        Some("false") => Some(true),
+        _ => None,
+    }
+}
+
+/// Whether a chat is muted as Teams 26334 has it (module 141703's tN): as
+/// its alerts say ([`alerts_muted`], or the sync's isMuted), else, for a
+/// meeting chat, by Teams' default ([`meeting_chat_muted_by_default`]).
+fn chat_muted(alerts: Option<bool>, meeting: bool, made_by_you: bool, rsvp: Option<&str>) -> bool {
+    alerts.unwrap_or_else(|| meeting && meeting_chat_muted_by_default(made_by_you, rsvp))
+}
+
+/// Teams' mute for a meeting chat whose alerts say nothing (module 141703's
+/// tD, in its v2 RSVP mode with the default meeting-chat notification
+/// settings): never one you made; otherwise muted unless your RSVP is
+/// Accepted, Tentative or Follow (None, Declined or no RSVP: muted). Teams'
+/// badge leaves muted chats out (TASK-0911).
+pub fn meeting_chat_muted_by_default(made_by_you: bool, rsvp: Option<&str>) -> bool {
+    !made_by_you && !matches!(rsvp, Some("Accepted" | "Tentative" | "Follow"))
 }
 
 #[derive(Debug, Deserialize)]
@@ -2533,6 +2550,58 @@ mod group_chat_tests {
         assert!(b["properties"].get("uniquerosterthread").is_none());
     }
 
+    // TASK-0911: Teams 26334 mutes a meeting chat whose alerts say nothing
+    // unless you made its thread or answered Accepted, Tentative or Follow
+    // (module 141703's tD, v2 mode, default settings), and its badge leaves
+    // muted chats out. OST Test 2's four chats of 2026-12-20 (thread reads):
+    #[test]
+    fn a_meeting_chat_is_muted_as_teams_has_it() {
+        // "Meeting with OST Test 3": made by someone else, no RSVP: muted.
+        assert!(chat_muted(None, true, false, None));
+        // "OST declined meeting check": someone else's, RSVP None: muted.
+        assert!(chat_muted(None, true, false, Some("None")));
+        // "Quarterly all-hands": yours, no RSVP: not muted.
+        assert!(!chat_muted(None, true, true, None));
+        // "Meeting with OST Test 2": yours, alerts "true": not muted.
+        assert!(!chat_muted(alerts_muted(Some("true")), true, true, None));
+        // Yours with RSVP None: not muted.
+        assert!(!chat_muted(None, true, true, Some("None")));
+        // Someone else's, answered: Accepted, Tentative, Follow not muted;
+        // Declined muted.
+        for (rsvp, muted) in [
+            ("Accepted", false),
+            ("Tentative", false),
+            ("Follow", false),
+            ("Declined", true),
+        ] {
+            assert_eq!(chat_muted(None, true, false, Some(rsvp)), muted, "{rsvp}");
+        }
+        // The alerts property decides when it says: "true" unmutes
+        // someone else's unanswered meeting chat, "false" mutes your own;
+        // the sync's isMuted stands in when the list has no alerts.
+        assert!(!chat_muted(alerts_muted(Some("true")), true, false, None));
+        assert!(chat_muted(
+            alerts_muted(Some("false")),
+            true,
+            true,
+            Some("Accepted")
+        ));
+        assert!(!chat_muted(
+            alerts_muted(None).or(Some(false)),
+            true,
+            false,
+            None
+        ));
+        assert!(chat_muted(
+            alerts_muted(None).or(Some(true)),
+            false,
+            false,
+            None
+        ));
+        // A chat that isn't a meeting chat: only its alerts mute it.
+        assert!(!chat_muted(None, false, false, None));
+    }
+
     #[test]
     fn a_declined_meeting_chat_is_hidden_until_shown_again() {
         let props = |info: &str, unhid: Option<&str>| {
@@ -3623,24 +3692,50 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             super::quiet_chats::newest_of(client, &id).is_some(),
             opened_this_session(&id),
         );
+        // (Teams' mute: the chat's alerts property, from the chat service's
+        // list or else the sync's isMuted; for a meeting chat with neither,
+        // Teams' default by who made it and your RSVP. TASK-0911.)
+        let facts = super::chat_sync::meeting_facts(&id);
+        let alerts = conv
+            .properties
+            .as_ref()
+            .and_then(|p| p.get("alerts"))
+            .and_then(|a| a.as_str());
+        let creator = facts
+            .as_ref()
+            .map(|f| f.creator.as_str())
+            .filter(|c| !c.is_empty())
+            .or_else(|| {
+                conv.thread_properties
+                    .as_ref()
+                    .and_then(|p| p.extra.get("creator"))
+                    .and_then(|c| c.as_str())
+            })
+            .unwrap_or_default();
+        // (The chat service's own isCreator says so too, where the sync
+        // hasn't named the maker: Codex on #806.)
+        let is_creator = conv
+            .thread_properties
+            .as_ref()
+            .and_then(|p| p.extra.get("isCreator"))
+            .and_then(|c| c.as_bool())
+            .unwrap_or(false);
+        let made_by_you = is_creator || (!creator.is_empty() && creator.eq_ignore_ascii_case(&me));
+        let muted = chat_muted(
+            alerts_muted(alerts).or(facts.as_ref().and_then(|f| f.muted)),
+            id.starts_with("19:meeting_"),
+            made_by_you,
+            rsvp.as_deref(),
+        );
         // OST_DEBUG_UNREAD=1: a meeting chat's list decisions (TASK-0890's
-        // live RSVP check).
-        // (With the thread's creator and the chat's alerts property, for
-        // Teams' meeting-chat mute rule: TASK-0890's follow-up.)
+        // live RSVP check; TASK-0911's mute).
         if id.contains("meeting_") && std::env::var_os("OST_DEBUG_UNREAD").is_some() {
-            let creator = conv
-                .thread_properties
-                .as_ref()
-                .and_then(|p| p.extra.get("creator"))
-                .and_then(|c| c.as_str())
-                .unwrap_or_default();
-            let alerts = conv.properties.as_ref().and_then(|p| p.get("alerts"));
             // (Teams takes a chat's hidden time from historyHiddenTime, else
             // unpinnedTime: module 141703's R6.)
             let unpinned = conv.properties.as_ref().and_then(|p| p.get("unpinnedTime"));
+            let sync_muted = facts.as_ref().and_then(|f| f.muted);
             tracing::info!(
-                "LIST-DEBUG {id} rsvp={rsvp:?} unhide={unhide} history_hidden={history_hidden} unpinned={unpinned:?} declined_hidden={declined_hidden} no_last={no_last} creator_is_me={} alerts={alerts:?}",
-                !creator.is_empty() && creator.eq_ignore_ascii_case(&me)
+                "LIST-DEBUG {id} rsvp={rsvp:?} unhide={unhide} history_hidden={history_hidden} unpinned={unpinned:?} declined_hidden={declined_hidden} no_last={no_last} made_by_you={made_by_you} alerts={alerts:?} sync_muted={sync_muted:?} muted={muted}"
             );
         }
         chats.push(ChatInfo {
@@ -3686,7 +3781,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .thread_properties
                 .as_ref()
                 .and_then(|p| live_call(&p.extra, now_secs)),
-            muted: is_muted(conv),
+            muted,
             messaging_disabled: conv
                 .thread_properties
                 .as_ref()
@@ -3741,12 +3836,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 ),
             backroom,
             topic,
-            is_creator: conv
-                .thread_properties
-                .as_ref()
-                .and_then(|p| p.extra.get("isCreator"))
-                .and_then(|c| c.as_bool())
-                .unwrap_or(false),
+            is_creator,
             retention_ms: conv
                 .thread_properties
                 .as_ref()
@@ -3811,6 +3901,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     // now chat joined after a one-on-one's last message lists above it).
     chats.sort_by(|a, b| b.activity_ms.cmp(&a.activity_ms));
     note_listed(client, whole_list.then_some(&chats[..]));
+    debug_threads(client, &me).await;
     Ok(chats)
 }
 
@@ -3849,6 +3940,63 @@ fn note_listed(client: &TeamsClient, chats: Option<&[ChatInfo]>) {
         }
         None => {
             listed.remove(&lister(client));
+        }
+    }
+}
+
+/// OST_DEBUG_THREADS=<id>,<id>,…: each named chat's thread as the chat
+/// service has it, logged once a sign-in (TASK-0911: why Teams leaves some
+/// meeting chats out of its list). Read only: its thread properties (each
+/// value cut to 160 characters) and your own member entry.
+async fn debug_threads(client: &TeamsClient, me: &str) {
+    static DONE: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
+    let Ok(ids) = std::env::var("OST_DEBUG_THREADS") else {
+        return;
+    };
+    let session = client.session();
+    {
+        let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+        if *done == Some(session) {
+            return;
+        }
+        *done = Some(session);
+    }
+    for id in ids
+        .split(',')
+        .map(str::trim)
+        .filter(|id| id.starts_with("19:"))
+    {
+        match super::thread_read::thread_view(client, id).await {
+            Ok(v) => {
+                let cut = |v: &serde_json::Value| {
+                    let s = v.as_str().map_or_else(|| v.to_string(), str::to_string);
+                    s.chars().take(160).collect::<String>()
+                };
+                let mut props: Vec<String> = v
+                    .get("properties")
+                    .and_then(|p| p.as_object())
+                    .map(|o| o.iter().map(|(k, v)| format!("{k}={}", cut(v))).collect())
+                    .unwrap_or_default();
+                props.sort();
+                let mine = v
+                    .get("members")
+                    .and_then(|m| m.as_array())
+                    .and_then(|m| {
+                        m.iter().find(|x| {
+                            x.get("id")
+                                .and_then(|i| i.as_str())
+                                .is_some_and(|i| i.eq_ignore_ascii_case(me))
+                        })
+                    })
+                    .map(cut);
+                let members = v.get("members").and_then(|m| m.as_array()).map(Vec::len);
+                tracing::info!(
+                    "THREAD-DEBUG {id} type={:?} members={members:?} mine={mine:?} props=[{}]",
+                    v.get("type"),
+                    props.join(" | ")
+                );
+            }
+            Err(e) => tracing::info!("THREAD-DEBUG {id} read failed: {e:#}"),
         }
     }
 }

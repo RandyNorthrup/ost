@@ -6,7 +6,8 @@
 # Clippy. Usage: tools/lint/lint.sh [qml|cpp|js|sh|py|cov|spdx|tasks|changelog|all]...
 #
 #   qml  the harness's modes in files of their own (tools/harness/harness_modes.py
-#        check), then qmllint over desktop/qml, against tools/lint/qmllint-baseline.json
+#        check), the typed theme (tools/qml/type_theme.py --check), then qmllint
+#        over desktop/qml, against tools/lint/qmllint-baseline.json
 #   cpp  clang-format (Qt style, .clang-format) and clang-tidy
 #        (desktop/src/.clang-tidy) over desktop/src/*.cpp and *.h;
 #        TIDY_FILES narrows clang-tidy to some of the .cpp files, or "none"
@@ -46,6 +47,13 @@ lint_qml() {
   # tools/harness/harness_modes.py, its tests first).
   python3 -m unittest tools/harness/test_harness_modes.py || return 1
   python3 tools/harness/harness_modes.py check || return 1
+  # The theme read through the root's typed alias (`root.th.<token>`), not a
+  # bare `theme.` qmlcachegen can't compile: only the files
+  # tools/qml/theme-untyped.txt lists still may, and the list only shrinks
+  # (TASK-0666; tools/qml/type_theme.py, its tests first).
+  echo "== typed theme"
+  python3 -m unittest tools/qml/test_type_theme.py || return 1
+  python3 tools/qml/type_theme.py --check || return 1
   echo "== qmllint"
   # The wrapper's own tests first: its check for files qmllint cuts short
   # (tools/lint/test_qmllint.py), against this qmllint.

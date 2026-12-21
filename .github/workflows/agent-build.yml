@@ -24,7 +24,9 @@ on:
         required: false
         default: ""
       release:
-        description: "example: build it in release (tests-bin is always release)"
+        # (harness --release: the release test-harness build that start-up and
+        # memory measurements use, docs/perf/benchmarks.md; TASK-0927)
+        description: "example, harness: build it in release (tests-bin is always release)"
         type: boolean
         default: false
       tag:
@@ -97,8 +99,17 @@ jobs:
           mkdir -p out
           case "$KIND" in
             harness)
-              cargo build --locked -p ost-desktop --features test-harness
-              cp target/debug/ost-desktop out/ ;;
+              # out/profile.txt says which it is: ghbuild.sh harness --release
+              # refuses an artifact that isn't a release build.
+              if [ "$RELEASE" = true ]; then
+                cargo build --locked --release -p ost-desktop --features test-harness
+                cp target/release/ost-desktop out/
+                echo release > out/profile.txt
+              else
+                cargo build --locked -p ost-desktop --features test-harness
+                cp target/debug/ost-desktop out/
+                echo debug > out/profile.txt
+              fi ;;
             harness-tests)
               cargo build --locked -p ost-desktop --features test-harness
               cp target/debug/ost-desktop out/

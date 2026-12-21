@@ -40,6 +40,7 @@ fn main() {
         "qml/chat_page.js",
         "qml/chat_nav.js",
         "qml/discover_ids.js",
+        "qml/keyed_rows.js",
         "qml/MeetView.qml",
         "qml/MeetingForm.qml",
         "qml/PopupCloseButton.qml",

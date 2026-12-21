@@ -168,10 +168,13 @@ fn a_conversation_is_named_by_its_topic_then_sender_then_id() {
     let bare = conv(json!({"id": "19:c@thread.v2", "lastMessage": {"imdisplayname": ""}}));
     assert_eq!(conversation_name(&bare), "19:c@thread.v2");
     assert_eq!(conversation_name(&conv(json!({}))), "[unknown]");
-    // Muted: alerts "false" only.
-    assert!(is_muted(&conv(json!({"properties": {"alerts": "false"}}))));
-    assert!(!is_muted(&conv(json!({"properties": {"alerts": "true"}}))));
-    assert!(!is_muted(&bare));
+    // Muted: alerts "false" (any case, trimmed, as Teams reads it); "true"
+    // is not; anything else says nothing.
+    assert_eq!(alerts_muted(Some("false")), Some(true));
+    assert_eq!(alerts_muted(Some(" False ")), Some(true));
+    assert_eq!(alerts_muted(Some("true")), Some(false));
+    assert_eq!(alerts_muted(Some("")), None);
+    assert_eq!(alerts_muted(None), None);
 }
 
 #[test]
@@ -1890,6 +1893,9 @@ async fn the_chat_list_as_teams_lists_it() {
             Some(("meeting".to_string(), "Weekly".to_string()))
         );
         assert!(meeting.is_creator && meeting.is_group);
+        // Yours by the list's isCreator, no alerts or RSVP: not muted, as
+        // Teams has it (TASK-0911; Codex on #806).
+        assert!(!meeting.muted);
         assert_eq!(meeting.activity_ms, 1900000000000);
         assert_eq!(
             meeting.live_call.as_ref().unwrap().call_id,

@@ -18387,16 +18387,16 @@ mod tests {
     }
 
     // The sweep keeps up with a big cache: 5,000 pictures take no more than
-    // 15 times what 500 take (it reads, sorts and removes; a quadratic step
-    // would take about 100 times), and a few seconds at most even on a busy
-    // runner. (A one-second bound on 5,000 alone failed on a CI runner at
-    // 1.0128 s.)
+    // 25 times what 500 take (it reads, sorts and removes: about 10 times; a
+    // quadratic step measured 42 times), and a few seconds at most even on a
+    // busy runner. (A one-second bound on 5,000 alone failed on a CI runner
+    // at 1.0128 s; the forgetting test's 15 times failed at 15.6, below.)
     #[test]
     fn photo_cache_sweep_time_grows_with_the_cache_not_its_square() {
         let small = best_of(3, || sweep_time(500));
         let big = best_of(2, || sweep_time(5000));
         eprintln!("swept 500 pictures in {small:?}, 5000 in {big:?}");
-        assert!(big <= small * 15, "5000: {big:?}, 500: {small:?}");
+        assert!(big <= small * 25, "5000: {big:?}, 500: {small:?}");
         assert!(big < std::time::Duration::from_secs(5), "{big:?}");
     }
 
@@ -18445,16 +18445,20 @@ mod tests {
         took
     }
 
-    // At the sweep test's scale the Backend's forgetting is a lookup each,
-    // not a scan (Codex on #766: the scan took about 6 s on the Qt thread):
-    // 5,000 pictures take no more than 15 times what 500 take, and well under
-    // a second.
+    // The Backend's forgetting is a lookup each, not a scan (Codex on #766:
+    // the scan took about 6 s on the Qt thread): 10,000 pictures take no
+    // more than 30 times what 1,000 take, and well under a second. Linear
+    // work comes to about 10 times, a little more as the bigger set leaves
+    // the cache (15.6 times at 500 and 5,000 on a CI runner failed the
+    // first bound of 15, #817); the old scan takes about 100 times. The
+    // sizes are large enough that the small run's time (a few ms) isn't
+    // mostly the timer's.
     #[test]
     fn photo_cache_forgetting_time_grows_with_the_cache_not_its_square() {
-        let small = best_of(5, || forgetting_time(500));
-        let big = best_of(5, || forgetting_time(5000));
-        eprintln!("forgot 350 of 500 pictures in {small:?}, 3500 of 5000 in {big:?}");
-        assert!(big <= small * 15, "5000: {big:?}, 500: {small:?}");
+        let small = best_of(7, || forgetting_time(1000));
+        let big = best_of(7, || forgetting_time(10_000));
+        eprintln!("forgot 700 of 1000 pictures in {small:?}, 7000 of 10000 in {big:?}");
+        assert!(big <= small * 30, "10000: {big:?}, 1000: {small:?}");
         assert!(big < std::time::Duration::from_secs(1), "{big:?}");
     }
 

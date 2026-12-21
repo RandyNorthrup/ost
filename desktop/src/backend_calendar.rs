@@ -1065,11 +1065,16 @@ impl qobject::CalendarBackend {
                         api::calendar::cancel_meeting(&client, &args["event"], &s("teamId"), &s("note"), &s("scope")).await?;
                         Ok(json!({}))
                     }
-                    // A channel meeting's added tabs ({home: "<channel>;messageid=<post>"}),
-                    // its post's tab properties, as Teams' meeting page lists them.
+                    // A meeting's added tabs, as Teams' meeting page lists them: a
+                    // channel meeting's ({home: "<channel>;messageid=<post>"}) its
+                    // post's tab properties, another meeting's ({home: its chat,
+                    // "19:meeting_…@thread.v2"}) its chat's.
                     "meetingTabs" => {
                         let home = s("home");
-                        anyhow::ensure!(api::tab_add::meeting_post(&home).is_some(), "Not a channel meeting");
+                        let chat = home.starts_with("19:meeting_")
+                            && home.ends_with("@thread.v2")
+                            && !home.contains([';', '/', '?', '#']);
+                        anyhow::ensure!(api::tab_add::meeting_post(&home).is_some() || chat, "Not a meeting");
                         let tabs = api::tab_add::chat_tabs(&client, &home).await?;
                         Ok(json!({ "home": home, "tabs": tabs }))
                     }

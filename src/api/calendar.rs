@@ -887,6 +887,66 @@ fn parse_mt_events(v: &serde_json::Value) -> Vec<CalendarEvent> {
 /// address is kept as `group_address`.
 /// Whether an event's SkypeTeamsProperties put it in a channel (its `cid`
 /// a channel's thread, not a meeting chat's).
+/// An invitation's organizer as Teams' meeting apps name them: `{mri:
+/// "8:orgid:<id>", name, address}` from Graph's user by the event's
+/// organizer address, or null.
+async fn invitation_organizer(client: &TeamsClient, v: &serde_json::Value) -> serde_json::Value {
+    let address = v
+        .pointer("/organizer/emailAddress/address")
+        .and_then(|a| a.as_str())
+        .unwrap_or_default();
+    if !address.contains('@') || address.contains(['/', '?', '#']) {
+        return serde_json::Value::Null;
+    }
+    let path = format!(
+        "/users/{}?$select=id,displayName,mail",
+        super::tabs::encode_uri_component(address)
+    );
+    let u: serde_json::Value = match client.graph_get(&path).await {
+        Ok(r) => r.json().await.unwrap_or_default(),
+        Err(e) => {
+            tracing::debug!("Invitation organizer: {e:#}");
+            return serde_json::Value::Null;
+        }
+    };
+    match u
+        .get("id")
+        .and_then(|i| i.as_str())
+        .filter(|i| uuid::Uuid::parse_str(i).is_ok())
+    {
+        Some(id) => serde_json::json!({
+            "mri": format!("8:orgid:{id}"),
+            "name": u["displayName"],
+            "address": u.get("mail").filter(|m| m.is_string()).cloned().unwrap_or_else(|| serde_json::json!(address)),
+        }),
+        None => serde_json::Value::Null,
+    }
+}
+
+/// The meeting's chat thread from its SkypeTeamsProperties (`cid`):
+/// "19:…@thread.v2" (a channel's @thread.tacv2 / @thread.skype), or "" when
+/// it has none. An invitation's page reads the meeting's tabs from it
+/// (TASK-0863).
+fn teams_thread(e: &serde_json::Value) -> String {
+    let props: serde_json::Value = e
+        .pointer("/singleValueExtendedProperties/0/value")
+        .and_then(|v| v.as_str())
+        .and_then(|v| serde_json::from_str(v).ok())
+        .unwrap_or_default();
+    props
+        .get("cid")
+        .and_then(|c| c.as_str())
+        .filter(|c| {
+            c.starts_with("19:")
+                && !c.contains(['/', '?', '#', ' '])
+                && ["@thread.v2", "@thread.tacv2", "@thread.skype"]
+                    .iter()
+                    .any(|t| c.ends_with(t))
+        })
+        .unwrap_or_default()
+        .to_string()
+}
+
 fn in_a_channel(e: &serde_json::Value) -> bool {
     let props: serde_json::Value = e
         .pointer("/singleValueExtendedProperties/0/value")
@@ -2246,7 +2306,7 @@ pub async fn event_detail(
     // (Its SkypeTeamsProperties too: a channel meeting's organizer is the
     // person in its `uid`, not the team Graph names.)
     let path = format!(
-        "{}?$select=body,attendees,recurrence,onlineMeeting,type,seriesMasterId,createdDateTime,isReminderOn,reminderMinutesBeforeStart,responseRequested,hideAttendees,isAllDay,showAs&$expand={}",
+        "{}?$select=body,attendees,recurrence,onlineMeeting,type,seriesMasterId,createdDateTime,isReminderOn,reminderMinutesBeforeStart,responseRequested,hideAttendees,isAllDay,showAs,organizer,isOrganizer&$expand={}",
         event_path_in(calendar, id)?,
         super::tabs::encode_uri_component(&format!(
             "singleValueExtendedProperties($filter=id eq '{}')",
@@ -2302,12 +2362,20 @@ pub async fn event_detail(
             }
         };
         serde_json::json!({ "mri": uid, "name": u["displayName"], "address": u["mail"] })
+    } else if !teams_thread(&v).is_empty()
+        && v.get("isOrganizer").and_then(|o| o.as_bool()) == Some(false)
+    {
+        // An invitation's Teams meeting: its organizer by their address (the
+        // meeting's apps, Meeting Whiteboard among them, go by their id;
+        // TASK-0863). None when Graph can't name them (another tenant's).
+        invitation_organizer(client, &v).await
     } else {
         serde_json::Value::Null
     };
     Ok(serde_json::json!({
         "id": id,
         "teams_organizer": organizer,
+        "teams_thread": teams_thread(&v),
         "body_html": crate::html_safe::sanitize(v.pointer("/body/content").and_then(|c| c.as_str()).unwrap_or_default()),
         "attendees": attendees_of(&v),
         "recurrence": recurrence,
@@ -6421,6 +6489,39 @@ pub mod fuzzing {
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
+    #[test]
+    fn a_meetings_chat_thread_comes_from_its_teams_properties() {
+        use serde_json::json;
+        let with = |cid: &str| {
+            let props = json!({ "cid": cid, "private": true, "type": 0 }).to_string();
+            json!({ "singleValueExtendedProperties": [{ "id": "p", "value": props }] })
+        };
+        assert_eq!(
+            super::teams_thread(&with("19:meeting_MmRm@thread.v2")),
+            "19:meeting_MmRm@thread.v2"
+        );
+        assert_eq!(
+            super::teams_thread(&with("19:chan@thread.tacv2")),
+            "19:chan@thread.tacv2"
+        );
+        for bad in [
+            "",
+            "8:orgid:x",
+            "19:x@thread.v2/y",
+            "19:x@example.com",
+            "19:a b@thread.v2",
+        ] {
+            assert_eq!(super::teams_thread(&with(bad)), "", "{bad}");
+        }
+        assert_eq!(super::teams_thread(&json!({})), "");
+        assert_eq!(
+            super::teams_thread(
+                &json!({ "singleValueExtendedProperties": [{ "id": "p", "value": "not json" }] })
+            ),
+            ""
+        );
+    }
+
     #[test]
     fn an_events_people_are_its_organizer_and_attendees() {
         use serde_json::json;
