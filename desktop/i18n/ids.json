@@ -4785,7 +4785,7 @@
 ["This message has been deleted.", "", "messaging:k5j84v0qd", []],
 ["This message has been deleted.", "activity:kcscpvgph", "activity:kcscpvgph", []],
 ["This message has been deleted.", "messaging:k7ybb74l7", "messaging:k7ybb74l7", []],
-["This message was deleted.", "", "messaging:k83wm47r", []],
+["This message was deleted", "messaging:k6g35f73r", "messaging:k6g35f73r", []], ["This message was deleted.", "", "messaging:k83wm47r", []],
 ["This message was scheduled for a time in the past.", "", "messaging:kbg93lwlg", []],
 ["This message will be shared for review. The review process is fully determined by your organization.", "", "meetForWork:k7cmwzpu6", []],
 ["This might take a minute.", "", "premiumBenefits:k1dygxbse", []],

@@ -398,9 +398,7 @@ pub fn list_preview(
     use crate::i18n::tr_id;
     let own = |s: String| (s, true);
     if properties.is_some_and(|p| !p["deletetime"].is_null()) {
-        // The list omits the final period from the catalogued wording.
-        let notice = crate::i18n::tr("This message was deleted.");
-        return own(notice.trim_end_matches('.').to_owned());
+        return own(tr_id("This message was deleted", "messaging:k6g35f73r"));
     }
     let forwarded = content.is_empty()
         && properties
