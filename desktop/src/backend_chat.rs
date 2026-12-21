@@ -1304,10 +1304,8 @@ pub(crate) fn chats_json() -> QString {
 /// meanwhile, as it's published).
 pub(crate) fn meeting_chat_settings_changed() {
     CHAT.queue(|mut o| {
-        let changed = remute_by_settings(
-            &mut o.as_mut().rust_mut().chats,
-            api::meeting_chat_muted_by_default,
-        );
+        let changed =
+            remute_by_settings(&mut o.as_mut().rust_mut().chats, api::meeting_chat_muted_in);
         if changed {
             o.as_mut().publish_chats();
         }
@@ -3629,7 +3627,7 @@ impl qobject::ChatBackend {
         // the old ones (TASK-0924; Codex on #822).
         remute_by_settings(
             &mut self.as_mut().rust_mut().chats,
-            api::meeting_chat_muted_by_default,
+            api::meeting_chat_muted_in,
         );
         let unread = &self.rust().unread;
         let list: Vec<_> = self

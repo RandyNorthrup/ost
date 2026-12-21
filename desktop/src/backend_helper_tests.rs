@@ -2018,30 +2018,37 @@ fn a_second_select_of_a_chat_opening_reads_nothing_more() {
 }
 
 /// TASK-0924: a meeting chat muted by your meeting-chat notification
-/// settings follows them when they change; one whose alerts say (no
-/// settingsMute) or that you muted from the menu (settingsMute null)
-/// doesn't.
+/// settings follows them when they change, in its own RSVP mode (its
+/// rsvpMode; none: v2); one whose alerts say (no settingsMute) or that you
+/// muted from the menu (settingsMute null) doesn't.
 #[test]
 fn meeting_chats_muted_by_your_settings_follow_them() {
     let mut rows = vec![
-        json!({"id": "19:meeting_a@thread.v2", "muted": false, "settingsMute": {"madeByYou": false, "rsvp": "Accepted"}}),
-        json!({"id": "19:meeting_b@thread.v2", "muted": true, "settingsMute": {"madeByYou": false, "rsvp": null}}),
-        json!({"id": "19:meeting_c@thread.v2", "muted": false, "settingsMute": {"madeByYou": true, "rsvp": "Accepted"}}),
-        json!({"id": "19:meeting_d@thread.v2", "muted": false, "settingsMute": null}),
-        json!({"id": "19:meeting_e@thread.v2", "muted": false}),
+        json!({"id": "19:meeting_a@thread.v2", "muted": false, "rsvpMode": "v2", "settingsMute": {"madeByYou": false, "rsvp": "Accepted"}}),
+        json!({"id": "19:meeting_b@thread.v2", "muted": true, "rsvpMode": "v2", "settingsMute": {"madeByYou": false, "rsvp": null}}),
+        json!({"id": "19:meeting_c@thread.v2", "muted": false, "rsvpMode": "v2", "settingsMute": {"madeByYou": true, "rsvp": "Accepted"}}),
+        json!({"id": "19:meeting_d@thread.v2", "muted": false, "rsvpMode": "v2", "settingsMute": null}),
+        json!({"id": "19:meeting_e@thread.v2", "muted": false, "rsvpMode": "v1"}),
+        json!({"id": "19:meeting_f@thread.v2", "muted": true, "rsvpMode": "v1", "settingsMute": {"madeByYou": false, "rsvp": null}}),
+        json!({"id": "19:meeting_g@thread.v2", "muted": true, "rsvpMode": "legacy", "settingsMute": {"madeByYou": true, "rsvp": null}}),
+        json!({"id": "19:meeting_h@thread.v2", "muted": false, "settingsMute": {"madeByYou": false, "rsvp": "Tentative"}}),
     ];
-    // Accepted meetings' chats muted, unanswered ones not, yours never.
-    let rule = |mine: bool, rsvp: Option<&str>| !mine && rsvp == Some("Accepted");
+    // Accepted meetings' chats muted in v2 (yours never), nothing in v1 or
+    // legacy; each row by its own mode.
+    let rule = |mode: api::RsvpMode, mine: bool, rsvp: Option<&str>| {
+        mode == api::RsvpMode::V2 && !mine && rsvp == Some("Accepted")
+    };
     assert!(remute_by_settings(&mut rows, rule));
     let muted: Vec<bool> = rows.iter().map(|c| c["muted"].as_bool().unwrap()).collect();
-    assert_eq!(muted, [true, false, false, false, false]);
+    assert_eq!(
+        muted,
+        [true, false, false, false, false, false, false, false]
+    );
     // The same settings again: nothing changes.
     assert!(!remute_by_settings(&mut rows, rule));
-    // Back to Teams' defaults (api's rule, nothing handed over here).
-    assert!(remute_by_settings(
-        &mut rows,
-        api::meeting_chat_muted_by_default
-    ));
+    // Back to Teams' defaults (api's rule, nothing handed over here): v2
+    // mutes the unanswered one, v1 the unanswered one, legacy yours too.
+    assert!(remute_by_settings(&mut rows, api::meeting_chat_muted_in));
     let muted: Vec<bool> = rows.iter().map(|c| c["muted"].as_bool().unwrap()).collect();
-    assert_eq!(muted, [false, true, false, false, false]);
+    assert_eq!(muted, [false, true, false, false, false, true, true, false]);
 }
