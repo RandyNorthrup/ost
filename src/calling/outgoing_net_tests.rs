@@ -2952,3 +2952,103 @@ fn a_held_meeting_takes_its_capability_updates_and_comes_back_with_them() {
     assert!(c.capability().locked);
     assert_eq!(c.capability().reactions, Some(false));
 }
+
+// --- The participant list as given, the recorder's invitation, re-offers
+// without media (TASK-0657) ------------------------------------------------
+
+#[tokio::test]
+async fn the_participant_list_comes_back_as_the_service_answers_it() {
+    let server = server();
+    // (A compliance recorder's endpoints, which the roster form leaves out,
+    // are what this reply is read for: TASK-0642.)
+    let reply = json!({ "response": { "participants": [
+        { "id": "28:bdd75849-e0a6-4cce-8fc1-d7c0d4da43e5", "endpoints": [{ "id": "e1" }] }
+    ] } });
+    server.json("POST", &l("getAllParticipants"), 200, reply.clone());
+    let c = call();
+    let request = c.participants_reply_request().unwrap();
+    // Sent without the call.
+    drop(c);
+    assert_eq!(request.await.unwrap(), reply);
+    let req = only(&server, &l("getAllParticipants"));
+    assert_eq!(
+        req.json(),
+        json!({ "from": me(), "scope": "call", "scenario": 0 })
+    );
+    let mut c = call();
+    c.all_participants = None;
+    assert!(err_text(c.participants_reply_request()).contains("No participant list"));
+    assert_eq!(server.requests_to(&l("getAllParticipants")).len(), 1);
+}
+
+#[tokio::test]
+async fn the_recorder_is_invited_only_through_a_teams_add_participant_link() {
+    let server = server();
+    server.json(
+        "POST",
+        "https://login.microsoftonline.com/",
+        200,
+        json!({ "access_token": "minted-recorder", "expires_in": 3600, "token_type": "Bearer" }),
+    );
+    let meeting = super::super::recorder::Meeting {
+        title: "Weekly".into(),
+        ical_uid: "ical-1".into(),
+        ..Default::default()
+    };
+    call().add_recorder_request(&meeting).await.unwrap();
+    let req = only(&server, &l("addParticipant"));
+    assert_bearer(&req);
+    assert_eq!(req.header("x-microsoft-skype-chain-id"), Some(CALL_ID));
+    let body = req.json();
+    assert_eq!(
+        body["participants"]["to"][0]["id"],
+        super::super::recorder::RECORDER_BOT_MRI
+    );
+    assert_eq!(body["participants"]["from"]["id"], me_mri());
+    let bot = &body["participantInvitationData"]["botData"];
+    assert_eq!(bot["callId"], CALL_ID);
+    assert_eq!(bot["threadId"], "19:meeting_abc@thread.v2");
+    assert_eq!(bot["iCalUid"], "ical-1");
+    // Its answer comes back on our callbacks.
+    assert_eq!(
+        body["links"]["addParticipantSuccess"],
+        cb("conversation/addParticipantSuccess/")
+    );
+    assert_eq!(
+        body["links"]["addParticipantFailure"],
+        cb("conversation/addParticipantFailure/")
+    );
+
+    // No link, or one that isn't Teams': refused, nothing sent.
+    let mut c = call();
+    c.add_participant_link = Some(NOT_TEAMS.into());
+    assert!(err_text(c.add_recorder_request(&meeting).await).contains("not a Teams service link"));
+    c.add_participant_link = None;
+    assert!(err_text(c.add_recorder_request(&meeting).await).contains("No addParticipant link"));
+    assert_eq!(server.requests_to(&l("addParticipant")).len(), 1);
+    assert!(server.requests_to("https://evil.example.com/").is_empty());
+}
+
+#[tokio::test]
+async fn a_media_change_needs_a_renegotiation_link_and_media() {
+    let server = server();
+    let mut c = call();
+    // (The test call has no media.)
+    assert!(
+        err_text(
+            c.offer_media(super::super::webrtc_audio::Reoffer::Camera(true))
+                .await
+        )
+        .contains("No media to change")
+    );
+    c.renegotiation_link = None;
+    assert!(
+        err_text(
+            c.offer_media(super::super::webrtc_audio::Reoffer::Share(true))
+                .await
+        )
+        .contains("can't renegotiate media")
+    );
+    assert!(!c.reoffer_pending());
+    assert!(server.requests_to(&leg("mediaRenegotiation")).is_empty());
+}
