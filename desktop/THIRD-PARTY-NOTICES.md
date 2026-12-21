@@ -11258,6 +11258,7 @@ icons/comment-16.svg: 1.1.347 assets/Comment/SVG/ic_fluent_comment_16_regular.sv
 icons/compass-northwest-20-filled.svg: 1.1.347 assets/Compass Northwest/SVG/ic_fluent_compass_northwest_20_filled.svg
 icons/compass-northwest-20.svg: 1.1.347 assets/Compass Northwest/SVG/ic_fluent_compass_northwest_20_regular.svg
 icons/compose-20.svg: 1.1.272 assets/Compose/SVG/ic_fluent_compose_20_regular.svg
+icons/conference-room-20-filled.svg: 1.1.347 assets/Conference Room/SVG/ic_fluent_conference_room_20_filled.svg
 icons/conference-room-20.svg: 1.1.347 assets/Conference Room/SVG/ic_fluent_conference_room_20_regular.svg
 icons/conference-room-24.svg: 1.1.347 assets/Conference Room/SVG/ic_fluent_conference_room_24_regular.svg
 icons/consult.svg: 1.1.347 assets/People Call/SVG/ic_fluent_people_call_24_regular.svg

@@ -934,6 +934,47 @@ async fn events_by_ical_uid_and_their_bodies() {
 }
 
 #[tokio::test]
+async fn an_invitations_page_names_its_teams_meetings_organizer() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let organizer = "01c4860d-5776-4b16-8736-6a739fcc8b34";
+    let props = json!({"cid": "19:meeting_x@thread.v2", "uid": null, "private": true}).to_string();
+    let event = |is_organizer: bool| {
+        json!({"id": "EV1", "body": {"content": ""}, "isOrganizer": is_organizer,
+               "organizer": {"emailAddress": {"name": "OST Test 3", "address": "ost-test3@x.test"}},
+               "singleValueExtendedProperties": [{"id": "p", "value": props}]})
+    };
+    server.json("GET", &format!("{GRAPH}/me/events/EV1?"), 200, event(false));
+    server.json(
+        "GET",
+        &format!("{GRAPH}/users/ost-test3%40x.test"),
+        200,
+        json!({"id": organizer, "displayName": "OST Test 3", "mail": "ost-test3@x.test"}),
+    );
+    let d = event_detail(&client, "", "EV1").await.unwrap();
+    let r = one(&server, "GET", &format!("{GRAPH}/me/events/EV1?"));
+    assert!(r.query("$select").unwrap().contains("isOrganizer"));
+    let u = one(&server, "GET", &format!("{GRAPH}/users/"));
+    assert_eq!(u.query("$select").as_deref(), Some("id,displayName,mail"));
+    assert_eq!(d["teams_organizer"]["mri"], format!("8:orgid:{organizer}"));
+    assert_eq!(d["teams_organizer"]["name"], "OST Test 3");
+    assert_eq!(d["teams_organizer"]["address"], "ost-test3@x.test");
+    assert_eq!(d["teams_thread"], "19:meeting_x@thread.v2");
+
+    // Your own meeting: no lookup (the page has you).
+    server.json("GET", &format!("{GRAPH}/me/events/EV1?"), 200, event(true));
+    let d = event_detail(&client, "", "EV1").await.unwrap();
+    assert_eq!(d["teams_organizer"], Value::Null);
+    assert_eq!(server.requests_to(&format!("{GRAPH}/users/")).len(), 1);
+
+    // An organizer Graph can't name (another tenant's): none.
+    server.json("GET", &format!("{GRAPH}/me/events/EV1?"), 200, event(false));
+    server.json("GET", &format!("{GRAPH}/users/"), 404, json!({}));
+    let d = event_detail(&client, "", "EV1").await.unwrap();
+    assert_eq!(d["teams_organizer"], Value::Null);
+}
+
+#[tokio::test]
 async fn an_events_page_reads_its_series_and_channel_organizer() {
     let server = MockServer::start();
     let client = server.sign_in();
@@ -983,6 +1024,7 @@ async fn an_events_page_reads_its_series_and_channel_organizer() {
     assert_eq!(d["teams_organizer"]["address"], "olive@x.test");
     assert_eq!(d["teams_organizer"]["mri"], format!("8:orgid:{organizer}"));
     assert_eq!(d["conference_id"], "998877");
+    assert_eq!(d["teams_thread"], "19:chan@thread.tacv2");
     assert_eq!(d["reminder"], -1);
     assert_eq!(d["response_requested"], false);
     assert_eq!(d["hide_attendees"], true);

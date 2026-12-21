@@ -10,6 +10,7 @@ import "calendar_place.mjs" as CalPlace
 import "collab_pane.mjs" as CollabPane
 import "title_nav.mjs" as TitleNav
 import "activity_menu.mjs" as ActivityMenu
+import "activity_meeting.mjs" as ActivityMeeting
 import "lifecycle.mjs" as Lifecycle
 
 Window {
@@ -3733,6 +3734,8 @@ Window {
                 // (ChannelMeetingSchedulingForm: its channel's apps and its team's,
                 // the meeting apps first); the tab goes on the meeting's post.
                 onAddMeetingTab: (home, teamId) => window.openMeetingTabPicker(home, calendarSelf)
+                onOpenImageViewer: (l, i, m) => conversation.openImageViewer(l, i, m)
+                onOpenChatMessage: (thread, id, subject) => window.calendarChatMessage(thread, id, subject)
                 onUpdateMeetingTab: (t, home, team) => { tabConfig.meetingCalendar = calendarSelf; tabConfig.meetingTeamThread = team; tabConfig.startUpdate(t, home, "", false) }
                 events: calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []
                 teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
@@ -3806,6 +3809,17 @@ Window {
     /// The calendar's Chat (and, with `recap`, the card's Recap: the chat
     /// on its Recap tab once it's open).
     property bool pendingRecapTab: false
+    /// A meeting chat at a message, from the calendar (an invitation's
+    /// Shared item: Go to chat). (Older pages load until it's there.)
+    function calendarChatMessage(thread, id, subject) {
+        rail.current = "chat"; window.composing = false
+        const c = chatList.chats.find(c => c.id === thread)
+        chatBackend.selectChat(thread, c ? c.name : subject)
+        // (The chat may already be open on another tab: the messages come
+        // back first, as Conversation's own Shared does.)
+        conversation.tab = ""
+        if (id) conversation.showFound(id, [], "")
+    }
     function calendarMeetingChat(url, subject, evs, recap) {
         const m = /meetup-join\/([^/?]+)/.exec(url)
         const ev = m ? null : (evs || []).find(e => e.join_url === url && e.chat_id)
@@ -5160,7 +5174,10 @@ Window {
         if (!item || item.kind !== "app" || String(item.app_id || "").toLowerCase() !== window.calendarAppId) return null
         var id = /[?&]eventId=([^&#]+)/.exec(item.link || "")
         var st = /<StartDateTime>([^<]+)<\/StartDateTime>/.exec(item.context || "")
-        return { eventId: id ? decodeURIComponent(id[1]) : "", start: st ? st[1] : "", subject: item.preview || "" }
+        // (An update's old time, from its link: the page's time-change
+        // banner, TASK-0863.)
+        return { eventId: id ? decodeURIComponent(id[1]) : "", start: st ? st[1] : "", subject: item.preview || "",
+                 previous: ActivityMeeting.previousTimeOf(item.link || "") }
     }
     Rectangle {
         id: activityMeetingPane
@@ -5504,8 +5521,11 @@ Window {
     // configuration (Back returns to the picker).
     /// A channel meeting's Add a tab: `home` is its post
     /// ("<channel>;messageid=<post>"), where the tab goes.
+    // (A channel meeting's home is its post; another meeting's its chat,
+    // whose picker is a meeting chat's.)
     function openMeetingTabPicker(home, calendar) {
         tabConfig.meetingCalendar = calendar || needCalendar()
+        if (home.indexOf(";messageid=") < 0) { tabPicker.showTabs(home, "meeting", ""); return }
         const channel = home.split(";")[0]
         const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
         const t = teams.find(t => (t.channels || []).some(c => c.id === channel))
@@ -5538,11 +5558,18 @@ Window {
         }
         // A tab's Settings saved: the tabs read again and the tab's page
         // framed afresh at its new address.
-        onUpdated: tabId => { if (meetingPost) { (meetingCalendar || needCalendar()).reloadMeetingTabs(); return } conversation.tabRevision++; conversation.reloadTabs() }
+        // (A meeting's: its post's, or an invitation's chat, which the open
+        // page's tabs come from.)
+        function forMeeting() {
+            const cal = meetingCalendar || needCalendar()
+            return meetingPost || (!!cal && !!cal.form && cal.form.tabHome === conversationId) ? cal : null
+        }
+        onUpdated: tabId => { const cal = forMeeting(); if (cal) { cal.reloadMeetingTabs(); return } conversation.tabRevision++; conversation.reloadTabs() }
         onAbout: app => tabConfigAbout.start({ app_id: app.id, name: app.name })
         onSaved: tabId => {
             if (eventApp && eventsView.item) eventsView.item.townhallAppAdded()
-            if (meetingPost) (meetingCalendar || needCalendar()).reloadMeetingTabs()
+            const cal = forMeeting()
+            if (cal) cal.reloadMeetingTabs()
         }
     }
     TabAboutDialog { id: tabConfigAbout }
