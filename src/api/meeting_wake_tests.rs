@@ -1,0 +1,396 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! Teams 26334's answers to what you do in a meeting chat (TASK-0894):
+//! the rule for each act in each RSVP mode, its flags, what's kept, and the
+//! property writes against the local test server (src/test_support.rs).
+
+use super::*;
+use crate::api::chat::{MEETINGS_MANUALLY_UNMUTED, MEETINGS_USER_IS_INVITED_TO};
+use crate::test_support::MockServer;
+use serde_json::json;
+
+const CHAT: &str = "https://amer.ng.msg.teams.microsoft.com";
+
+/// A meeting chat whose alerts say nothing, with your RSVP.
+fn chat(rsvp: Option<&str>) -> ChatState {
+    ChatState {
+        rsvp: rsvp.map(str::to_string),
+        ..Default::default()
+    }
+}
+
+const fn w(unmute: bool, unhide: bool) -> Wake {
+    Wake { unmute, unhide }
+}
+
+const MODES: [RsvpMode; 4] = [
+    RsvpMode::Legacy,
+    RsvpMode::V1,
+    RsvpMode::V2,
+    RsvpMode::V2Declined,
+];
+
+#[test]
+fn a_send_unmutes_as_the_chats_mode_and_your_settings_muted_it() {
+    // Teams' defaults: v2's switches Accepted, Tentative and Follow on;
+    // v1's accepted meetings Unmute, tentative ones "Mute until I join or
+    // send a message"; legacy's that too.
+    let s = MeetingChatSettings::default();
+    let send = |mode, rsvp| wake_for(Act::Send, &chat(rsvp), mode, &s);
+    // v2: by your RSVP's switch; a declined meeting's chat not unmuted,
+    // only listed again.
+    assert_eq!(send(RsvpMode::V2, Some("Accepted")), w(false, false));
+    assert_eq!(send(RsvpMode::V2, Some("Tentative")), w(false, false));
+    assert_eq!(send(RsvpMode::V2, Some("Follow")), w(false, false));
+    assert_eq!(send(RsvpMode::V2, Some("None")), w(true, false));
+    assert_eq!(send(RsvpMode::V2, None), w(true, false));
+    assert_eq!(send(RsvpMode::V2, Some("Declined")), w(false, true));
+    // v2Declined: a declined meeting's chat by its own switch (off).
+    assert_eq!(send(RsvpMode::V2Declined, Some("Declined")), w(true, true));
+    assert_eq!(
+        send(RsvpMode::V2Declined, Some("Accepted")),
+        w(false, false)
+    );
+    // v1: Accepted by accepted meetings' value (Unmute: nothing), Declined
+    // and Follow never, anything else by tentative meetings' value.
+    assert_eq!(send(RsvpMode::V1, Some("Accepted")), w(false, false));
+    assert_eq!(send(RsvpMode::V1, Some("Tentative")), w(true, false));
+    assert_eq!(send(RsvpMode::V1, Some("None")), w(true, false));
+    assert_eq!(send(RsvpMode::V1, None), w(true, false));
+    assert_eq!(send(RsvpMode::V1, Some("Follow")), w(false, false));
+    assert_eq!(send(RsvpMode::V1, Some("Declined")), w(false, true));
+    // legacy: by meetingChatNotification, whatever your RSVP.
+    for rsvp in [Some("Accepted"), Some("Follow"), None] {
+        assert_eq!(send(RsvpMode::Legacy, rsvp), w(true, false));
+    }
+    assert_eq!(send(RsvpMode::Legacy, Some("Declined")), w(true, true));
+
+    // Your own settings.
+    let s = MeetingChatSettings {
+        for_accepted: MEETINGS_USER_PARTICIPATES_IN,
+        for_tentative: MEETINGS_USER_IS_INVITED_TO,
+        meeting_chat_notification: MEETINGS_MANUALLY_UNMUTED,
+        accepted: false,
+        no_response: true,
+        declined: true,
+        ..Default::default()
+    };
+    let send = |mode, rsvp| wake_for(Act::Send, &chat(rsvp), mode, &s);
+    assert_eq!(send(RsvpMode::V1, Some("Accepted")), w(true, false));
+    assert_eq!(send(RsvpMode::V1, Some("Tentative")), w(false, false));
+    // ("Mute" isn't "Mute until I join or send a message": still muted.)
+    assert_eq!(send(RsvpMode::Legacy, Some("Accepted")), w(false, false));
+    assert_eq!(send(RsvpMode::V2, Some("Accepted")), w(true, false));
+    assert_eq!(send(RsvpMode::V2, Some("None")), w(false, false));
+    assert_eq!(send(RsvpMode::V2Declined, Some("Declined")), w(false, true));
+}
+
+#[test]
+fn a_chat_whose_alerts_say_something_is_only_listed_again() {
+    let s = MeetingChatSettings::default();
+    for mode in MODES {
+        for act in [Act::Send, Act::Join] {
+            let mut c = chat(Some("Tentative"));
+            c.alerts_set = true;
+            assert_eq!(
+                wake_for(act, &c, mode, &s),
+                w(false, false),
+                "{mode:?} {act:?}"
+            );
+            // A declined meeting's chat with no unhide time: listed again.
+            c.rsvp = Some("Declined".into());
+            assert_eq!(
+                wake_for(act, &c, mode, &s),
+                w(false, true),
+                "{mode:?} {act:?}"
+            );
+            // Once it has one: nothing.
+            c.unhide_ms = 1_797_000_000_000;
+            assert_eq!(
+                wake_for(act, &c, mode, &s),
+                w(false, false),
+                "{mode:?} {act:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_join_also_unmutes_declined_and_follow_in_v1_and_a_live_chat() {
+    let s = MeetingChatSettings::default();
+    let join = |mode, c: &ChatState| wake_for(Act::Join, c, mode, &s);
+    assert_eq!(join(RsvpMode::V1, &chat(Some("Declined"))), w(true, true));
+    assert_eq!(join(RsvpMode::V1, &chat(Some("Follow"))), w(true, false));
+    assert_eq!(join(RsvpMode::V1, &chat(Some("Accepted"))), w(false, false));
+    assert_eq!(join(RsvpMode::V1, &chat(Some("Tentative"))), w(true, false));
+    // (v2 as the send: a declined meeting's chat stays muted.)
+    assert_eq!(join(RsvpMode::V2, &chat(Some("Declined"))), w(false, true));
+    assert_eq!(join(RsvpMode::V2, &chat(Some("Follow"))), w(false, false));
+    // A live chat: the send leaves it alone, the join doesn't.
+    let mut live = chat(Some("Declined"));
+    live.live_chat = true;
+    assert_eq!(
+        wake_for(Act::Send, &live, RsvpMode::V1, &s),
+        w(false, false)
+    );
+    assert_eq!(join(RsvpMode::V1, &live), w(true, true));
+}
+
+#[test]
+fn the_menu_and_a_mention_only_list_a_declined_meetings_chat_again() {
+    let s = MeetingChatSettings::default();
+    for mode in MODES {
+        // The menu's unmute: a declined meeting's chat with no unhide time.
+        let menu = |c: &ChatState| wake_for(Act::MenuUnmute, c, mode, &s);
+        assert_eq!(menu(&chat(Some("Declined"))), w(false, true), "{mode:?}");
+        assert_eq!(menu(&chat(Some("Tentative"))), w(false, false), "{mode:?}");
+        let mut unhidden = chat(Some("Declined"));
+        unhidden.unhide_ms = 5;
+        assert_eq!(menu(&unhidden), w(false, false), "{mode:?}");
+    }
+    // A mention: a chat hidden as a declined meeting's (v1 and v2 only).
+    let mention = |mode, c: &ChatState| wake_for(Act::Mention, c, mode, &s);
+    let declined = chat(Some("Declined"));
+    assert_eq!(mention(RsvpMode::V1, &declined), w(false, true));
+    assert_eq!(mention(RsvpMode::V2, &declined), w(false, true));
+    assert_eq!(mention(RsvpMode::V2Declined, &declined), w(false, false));
+    assert_eq!(mention(RsvpMode::Legacy, &declined), w(false, false));
+    assert_eq!(
+        mention(RsvpMode::V1, &chat(Some("Accepted"))),
+        w(false, false)
+    );
+    // Unhidden after it was hidden: listed already.
+    let shown = ChatState {
+        unhide_ms: 20,
+        history_hidden_ms: 10,
+        ..declined.clone()
+    };
+    assert_eq!(mention(RsvpMode::V1, &shown), w(false, false));
+    // Hidden again after the unhide: listed again.
+    let hidden_again = ChatState {
+        unhide_ms: 10,
+        history_hidden_ms: 20,
+        ..declined
+    };
+    assert_eq!(mention(RsvpMode::V1, &hidden_again), w(false, true));
+}
+
+#[test]
+fn teams_flags_say_whether_it_answers_at_all() {
+    let none = |_: &str, _: &str| None;
+    for act in [Act::Send, Act::Join, Act::MenuUnmute, Act::Mention] {
+        assert!(enabled_from(act, &none, false), "{act:?}");
+    }
+    // The mention's flag is off in Teams' personal build.
+    assert!(!enabled_from(Act::Mention, &none, true));
+    assert!(enabled_from(Act::Send, &none, true));
+    let off = |ns: &str, key: &str| {
+        matches!(
+            (ns, key),
+            ("messaging", "enableMeetingChatAutoUnmute")
+                | ("calling", "enableMeetingChatAutoUnmute")
+                | (
+                    "meetingConversation",
+                    "enableMCRSVPMentionUnhidesDeclinedChat"
+                )
+        )
+        .then(|| json!(false))
+    };
+    for act in [Act::Send, Act::Join, Act::Mention] {
+        assert!(!enabled_from(act, &off, false), "{act:?}");
+    }
+    assert!(enabled_from(Act::MenuUnmute, &off, false));
+    // ECS turning the personal build's mention on.
+    let on =
+        |_: &str, key: &str| (key == "enableMCRSVPMentionUnhidesDeclinedChat").then(|| json!(true));
+    assert!(enabled_from(Act::Mention, &on, true));
+}
+
+#[test]
+fn what_a_list_read_noted_is_kept_for_its_sign_in() {
+    note(7, "19:meeting_a@thread.v2", chat(Some("Declined")));
+    assert_eq!(
+        state(7, "19:meeting_a@thread.v2"),
+        Some(chat(Some("Declined")))
+    );
+    assert_eq!(state(8, "19:meeting_a@thread.v2"), None);
+    assert_eq!(state(7, "19:meeting_b@thread.v2"), None);
+    alerts_written(7, "19:meeting_a@thread.v2");
+    assert!(state(7, "19:meeting_a@thread.v2").unwrap().alerts_set);
+    // Another sign-in's list starts over.
+    note(8, "19:meeting_b@thread.v2", chat(None));
+    assert_eq!(state(7, "19:meeting_a@thread.v2"), None);
+    assert_eq!(state(8, "19:meeting_b@thread.v2"), Some(chat(None)));
+}
+
+/// The woken notice for `id`, among what other tests' wakes sent.
+fn woken_for(rx: &mut tokio::sync::broadcast::Receiver<Woken>, id: &str) -> Option<Woken> {
+    while let Ok(w) = rx.try_recv() {
+        if w.chat_id == id {
+            return Some(w);
+        }
+    }
+    None
+}
+
+#[tokio::test]
+async fn a_join_writes_alerts_then_the_unhide_time_once() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json("PUT", CHAT, 200, json!({}));
+    let id = "19:meeting_join@thread.v2";
+    note(client.session(), id, chat(Some("Declined")));
+    let mut rx = woken();
+
+    // Teams' defaults: v1 (the RSVP-based model on, no v2).
+    let before = crate::clock::now_ms();
+    let got = wake_with(
+        &client,
+        id,
+        Act::Join,
+        &RsvpSettings::DEFAULT,
+        &MeetingChatSettings::default(),
+    )
+    .await;
+    let after = crate::clock::now_ms();
+    assert_eq!(got, w(true, true));
+    let sent = server.requests();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].method, "PUT");
+    assert_eq!(
+        sent[0].url,
+        format!(
+            "{CHAT}/v1/users/ME/conversations/19%3Ameeting_join%40thread.v2/properties?name=alerts"
+        )
+    );
+    assert_eq!(sent[0].json(), json!({ "alerts": "true" }));
+    assert_eq!(
+        sent[1].url,
+        format!(
+            "{CHAT}/v1/users/ME/conversations/19%3Ameeting_join%40thread.v2/properties?name=lastMeetingUnhideTime"
+        )
+    );
+    // (Date.now() as a string.)
+    let at: i64 = sent[1].json()["lastMeetingUnhideTime"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((before..=after).contains(&at));
+    assert_eq!(
+        woken_for(&mut rx, id),
+        Some(Woken {
+            chat_id: id.into(),
+            wake: w(true, true),
+            still_hidden: false
+        })
+    );
+
+    // Kept as written: a second join or a send writes nothing.
+    let again = wake_with(
+        &client,
+        id,
+        Act::Send,
+        &RsvpSettings::DEFAULT,
+        &MeetingChatSettings::default(),
+    )
+    .await;
+    assert_eq!(again, w(false, false));
+    assert_eq!(server.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn nothing_is_written_for_a_chat_no_list_named_or_not_a_meetings() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json("PUT", CHAT, 200, json!({}));
+    note(client.session(), "19:g@thread.v2", chat(Some("Declined")));
+    for id in ["19:meeting_unknown@thread.v2", "19:g@thread.v2"] {
+        for act in [Act::Send, Act::Join, Act::MenuUnmute, Act::Mention] {
+            let got = wake_with(
+                &client,
+                id,
+                act,
+                &RsvpSettings::DEFAULT,
+                &MeetingChatSettings::default(),
+            )
+            .await;
+            assert_eq!(got, w(false, false), "{id} {act:?}");
+        }
+    }
+    assert!(server.requests().is_empty());
+}
+
+#[tokio::test]
+async fn a_failed_unmute_writes_no_unhide_and_keeps_nothing() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json("PUT", CHAT, 403, json!({}));
+    let id = "19:meeting_fail@thread.v2";
+    note(client.session(), id, chat(Some("Declined")));
+    let got = wake_with(
+        &client,
+        id,
+        Act::Join,
+        &RsvpSettings::DEFAULT,
+        &MeetingChatSettings::default(),
+    )
+    .await;
+    assert_eq!(got, w(false, false));
+    assert!(!state(client.session(), id).unwrap().alerts_set);
+    assert!(
+        server
+            .requests()
+            .iter()
+            .all(|r| r.url.ends_with("properties?name=alerts"))
+    );
+}
+
+#[tokio::test]
+async fn the_feeds_mentions_list_a_hidden_declined_meetings_chat_again() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json("PUT", CHAT, 200, json!({}));
+    let hidden = "19:meeting_mentioned@thread.v2";
+    let other = "19:meeting_accepted@thread.v2";
+    note(
+        client.session(),
+        hidden,
+        ChatState {
+            hidden_otherwise: true,
+            ..chat(Some("Declined"))
+        },
+    );
+    note(client.session(), other, chat(Some("Accepted")));
+    // A channel's and an unlisted chat's mentions count for nothing.
+    mentioned(
+        client.session(),
+        [
+            hidden.to_string(),
+            other.to_string(),
+            "19:c@thread.tacv2".to_string(),
+            "19:meeting_unlisted@thread.v2".to_string(),
+        ],
+    );
+    let (flags, s) = (RsvpSettings::DEFAULT, MeetingChatSettings::default());
+    let got = wake_mentions_with(&client, &flags, &s).await;
+    assert_eq!(
+        got,
+        vec![Woken {
+            chat_id: hidden.into(),
+            wake: w(false, true),
+            still_hidden: true
+        }]
+    );
+    let sent = server.requests();
+    assert_eq!(sent.len(), 1);
+    assert!(
+        sent[0]
+            .url
+            .contains("19%3Ameeting_mentioned%40thread.v2/properties?name=lastMeetingUnhideTime")
+    );
+    // Listed again: the next read writes nothing.
+    assert!(wake_mentions_with(&client, &flags, &s).await.is_empty());
+    assert_eq!(server.requests().len(), 1);
+}

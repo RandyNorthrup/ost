@@ -117,8 +117,14 @@ fn conversation_url(client: &TeamsClient, channel: &str) -> String {
     )
 }
 
-/// Set one of your properties on the channel conversation.
-async fn set_property(client: &TeamsClient, channel: &str, name: &str, value: &str) -> Result<()> {
+/// Set one of your properties on a conversation: a channel's, or a chat's
+/// (its alerts and lastMeetingUnhideTime: TASK-0894).
+pub(super) async fn set_property(
+    client: &TeamsClient,
+    channel: &str,
+    name: &str,
+    value: &str,
+) -> Result<()> {
     let url = format!(
         "{}/properties?name={}",
         conversation_url(client, channel),

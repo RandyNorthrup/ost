@@ -693,6 +693,8 @@ pub async fn send_html_with_files_as(
     importance: &str,
     mentions: &str,
 ) -> Result<()> {
+    // (Teams' answer to a send in a meeting chat first: TASK-0894.)
+    super::meeting_wake::wake(client, chat_id, super::meeting_wake::Act::Send).await;
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages",
         client.chat_service_url(),

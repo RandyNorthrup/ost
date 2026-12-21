@@ -73,6 +73,7 @@ pub mod meeting_branding;
 pub mod meeting_copilot;
 pub mod meeting_notes;
 pub mod meeting_options;
+pub mod meeting_wake;
 pub mod messages;
 pub mod missing;
 pub mod msgactions;

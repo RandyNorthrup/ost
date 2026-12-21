@@ -716,6 +716,9 @@ pub async fn post(o: &Outgoing) -> PostResult {
     } else {
         o
     };
+    // Teams unmutes and resurfaces a meeting chat you send in before it
+    // posts the message (TASK-0894).
+    super::meeting_wake::wake(&client, &o.conversation_id, super::meeting_wake::Act::Send).await;
     let body = post_body(o);
     // A post for other channels too (captured 2026-11-24, "OST TEST 265
     // post edit"): Teams' cross-post call with the same message, less its
