@@ -7618,7 +7618,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
     // A personal account's window opens with its shell while its chats
     // aren't read yet (Teams free's chat list comes in TASK-0293).
     let personal = client.identity().is_some_and(|i| i.is_personal());
-    let chats = match api::list_chats_data(&client, CHAT_LIMIT).await {
+    let mut chats = match api::list_chats_data(&client, CHAT_LIMIT).await {
         Ok(c) => chat_logic::recover_cached_titles(c, client.self_mri()).await?,
         Err(e) if personal => {
             tracing::warn!("personal account's chats: {}", short_error(&e));
@@ -7626,6 +7626,13 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
         }
         Err(e) => return Err(e),
     };
+    // The feed's @mentions of you in meeting chats this list now knows:
+    // Teams lists a hidden declined meeting's chat again (TASK-0894).
+    for w in api::meeting_wake::wake_mentions(&client).await {
+        if let Some(c) = chats.iter_mut().find(|c| c.id == w.chat_id) {
+            c.hidden = w.still_hidden;
+        }
+    }
     if let Ok(mut g) = UNNAMED_GROUP_CHATS.lock() {
         *g = chats
             .iter()
@@ -12788,6 +12795,15 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // Joined by the meeting's ID while the lobby held us: its
                 // chat is known now.
                 this.as_mut().adopt_meeting_chat(&thread);
+                // Connected now: Teams' answer to joining (TASK-0894).
+                if !cap.live_chat {
+                    let chat = calling::call_thread_id().to_string();
+                    calling::wake_meeting_chat_on_join(if chat.is_empty() {
+                        &thread
+                    } else {
+                        &chat
+                    });
+                }
                 this.as_mut().show_capability(cap, false);
                 calling::set_call_can_video(can_video);
                 calling::set_call_can_share(can_share);

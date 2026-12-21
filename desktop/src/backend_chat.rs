@@ -3777,6 +3777,16 @@ impl qobject::ChatBackend {
                 client.wait_for_chat_gate().await;
                 let (items, older) =
                     api::activity::feed_page(&client, ACTIVITY_LIMIT, None).await?;
+                // Teams' answer to an @mention of you in a meeting chat
+                // (TASK-0894): a hidden declined meeting's chat listed again.
+                api::meeting_wake::mentioned(
+                    client.session(),
+                    items
+                        .iter()
+                        .filter(|i| i.kind == "mention")
+                        .map(|i| i.thread_id.clone()),
+                );
+                api::meeting_wake::wake_mentions(&client).await;
                 // The badge counts what arrived since Activity was last
                 // opened (the feed's read position), as in Teams; each
                 // item's own bold state is separate.
@@ -9730,6 +9740,35 @@ impl qobject::ChatBackend {
                 }
             });
         });
+    }
+
+    /// A meeting chat Teams' answer to what you did in it unmuted or listed
+    /// again (api::meeting_wake, TASK-0894): its row as Teams' store has
+    /// it now, so the list and its badge count it at once.
+    pub(super) fn show_woken_meeting_chat(mut self: Pin<&mut Self>, w: &api::meeting_wake::Woken) {
+        let found = if let Some(c) = self
+            .as_mut()
+            .rust_mut()
+            .chats
+            .iter_mut()
+            .find(|c| c["id"].as_str() == Some(w.chat_id.as_str()))
+        {
+            if w.wake.unmute {
+                c["muted"] = json!(false);
+                // (Its alerts say something now: your settings no longer
+                // mute it.)
+                c["settingsMute"] = serde_json::Value::Null;
+            }
+            if w.wake.unhide {
+                c["hidden"] = json!(w.still_hidden);
+            }
+            true
+        } else {
+            false
+        };
+        if found {
+            self.as_mut().publish_chats();
+        }
     }
 
     pub fn set_chat_muted(mut self: Pin<&mut Self>, chat_id: &QString, muted: bool) {

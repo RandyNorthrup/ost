@@ -1352,6 +1352,19 @@ fn truthy_prop(v: &serde_json::Value) -> bool {
         .unwrap_or_else(|| v.as_str().is_some_and(|s| s.eq_ignore_ascii_case("true")))
 }
 
+/// A meeting chat's `isLiveChatEnabled` read as Teams reads it (module
+/// 197978's `_5`): true, 1, or "true", "on" or "1" in any case.
+fn live_chat_on(v: &serde_json::Value) -> bool {
+    match v {
+        serde_json::Value::Bool(b) => *b,
+        serde_json::Value::Number(n) => n.as_f64() == Some(1.0),
+        serde_json::Value::String(s) => {
+            matches!(s.to_ascii_lowercase().as_str(), "true" | "on" | "1")
+        }
+        _ => false,
+    }
+}
+
 fn kept_names_path() -> Option<std::path::PathBuf> {
     // (Tests name a folder of their own, never the profile's.)
     #[cfg(test)]
@@ -3759,6 +3772,8 @@ pub async fn send_message_with_client(
     chat_id: &str,
     message: &str,
 ) -> Result<()> {
+    // (Teams' answer to a send in a meeting chat first: TASK-0894.)
+    super::meeting_wake::wake(client, chat_id, super::meeting_wake::Act::Send).await;
     let base = client.chat_service_url();
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages",
@@ -3795,6 +3810,8 @@ pub async fn send_html_with_client(
     if html.trim().is_empty() {
         return Ok(());
     }
+    // (Teams' answer to a send in a meeting chat first: TASK-0894.)
+    super::meeting_wake::wake(client, chat_id, super::meeting_wake::Act::Send).await;
     let base = client.chat_service_url();
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages",
@@ -4987,6 +5004,55 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 "LIST-DEBUG {id} rsvp={rsvp:?} unhide={unhide} history_hidden={history_hidden} unpinned={unpinned:?} declined_hidden={declined_hidden} no_last={no_last} made_by_you={made_by_you} alerts={alerts:?} sync_muted={sync_muted:?} mode={rsvp_mode:?} muted={muted}"
             );
         }
+        // (Hidden until something newer is said: Hide, or Remove chat
+        // history.)
+        let hidden_otherwise = hidden_until_newer(
+            ["historyHiddenTime", "clearHistoryTime"]
+                .iter()
+                .filter_map(|k| {
+                    conv.properties
+                        .as_ref()
+                        .and_then(|p| p.get(*k))
+                        .and_then(|h| {
+                            h.as_str()
+                                .and_then(|s| s.parse().ok())
+                                .or_else(|| h.as_i64())
+                        })
+                })
+                .max(),
+            conv.last_message
+                .as_ref()
+                .and_then(|m| m.original_arrival_time.as_deref())
+                .and_then(crate::clock::parse_instant)
+                .map(crate::clock::millis),
+        );
+        // A meeting chat as Teams' answers to sending, joining, a mention
+        // and the menu's unmute read it (TASK-0894).
+        if id.starts_with("19:meeting_") {
+            super::meeting_wake::note(
+                client.session(),
+                &id,
+                super::meeting_wake::ChatState {
+                    alerts_set: alerts.is_some()
+                        || facts.as_ref().is_some_and(|f| f.muted.is_some()),
+                    rsvp: rsvp.clone(),
+                    unhide_ms: unhide,
+                    history_hidden_ms: history_hidden,
+                    last_message_ms: conv
+                        .last_message
+                        .as_ref()
+                        .and_then(|m| m.original_arrival_time.as_deref())
+                        .and_then(crate::clock::parse_instant)
+                        .map(crate::clock::millis),
+                    live_chat: conv
+                        .thread_properties
+                        .as_ref()
+                        .and_then(|p| p.extra.get("isLiveChatEnabled"))
+                        .is_some_and(live_chat_on),
+                    hidden_otherwise,
+                },
+            );
+        }
         chats.push(ChatInfo {
             horizon_ms: conv
                 .properties
@@ -5054,27 +5120,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .is_some_and(|e| e.eq_ignore_ascii_case("true")),
             // Hidden (Hide) or its history removed (Remove chat history):
             // listed again once something newer is said.
-            hidden: declined_hidden
-                || hidden_until_newer(
-                    ["historyHiddenTime", "clearHistoryTime"]
-                        .iter()
-                        .filter_map(|k| {
-                            conv.properties
-                                .as_ref()
-                                .and_then(|p| p.get(*k))
-                                .and_then(|h| {
-                                    h.as_str()
-                                        .and_then(|s| s.parse().ok())
-                                        .or_else(|| h.as_i64())
-                                })
-                        })
-                        .max(),
-                    conv.last_message
-                        .as_ref()
-                        .and_then(|m| m.original_arrival_time.as_deref())
-                        .and_then(crate::clock::parse_instant)
-                        .map(crate::clock::millis),
-                ),
+            hidden: declined_hidden || hidden_otherwise,
             backroom,
             topic,
             is_creator,
