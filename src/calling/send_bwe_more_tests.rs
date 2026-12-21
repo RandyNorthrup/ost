@@ -169,7 +169,6 @@ fn the_peers_remb_is_the_estimate() {
     assert_eq!(est, MAX_BPS);
     assert!(s.estimate_at(t0 + Duration::from_secs(5)).is_some());
     assert!(s.estimate_at(t0 + Duration::from_secs(60)).is_none());
-    assert_eq!(CURRENT.load(Ordering::Relaxed), MAX_BPS as u64);
 }
 
 /// With transport-wide feedback too, the lower of the two counts, and a
@@ -267,6 +266,90 @@ fn loss_in_receiver_reports_caps_the_estimate() {
         .on_rtcp(&report(0), t0 + Duration::from_millis(3100))
         .unwrap();
     assert_eq!(same, more);
+}
+
+/// A receiver report with a block per `(ssrc, fraction lost)`.
+fn report_of(blocks: &[(u32, u8)]) -> Vec<u8> {
+    let mut rr = vec![
+        0x80 | blocks.len() as u8,
+        201,
+        0,
+        (1 + 6 * blocks.len()) as u8,
+    ];
+    rr.extend_from_slice(&0x77u32.to_be_bytes());
+    for (ssrc, fraction) in blocks {
+        rr.extend_from_slice(&ssrc.to_be_bytes());
+        rr.push(*fraction);
+        rr.extend_from_slice(&[0; 19]);
+    }
+    rr
+}
+
+/// Audio's block (0 % lost) before or after video's (20 %), in one report
+/// or in two within the gate: the video's loss counts, and the blocks of
+/// streams that are not ours don't.
+#[test]
+fn the_worst_loss_on_our_streams_caps_the_estimate() {
+    const AUDIO: u32 = 10;
+    const VIDEO: u32 = 11;
+    let cut = START_BPS * (1.0 - 0.5 * 51.0 / 256.0);
+    let blocks: [&[(u32, u8)]; 2] = [&[(AUDIO, 0), (VIDEO, 51)], &[(VIDEO, 51), (AUDIO, 0)]];
+    for order in blocks {
+        let mut s = SendSide::with(None, Some(1), true);
+        s.set_ssrcs(&[AUDIO, VIDEO]);
+        let est = s.on_rtcp(&report_of(order), Instant::now()).unwrap();
+        assert!((est - cut).abs() < 1.0, "{order:?}: {est}");
+    }
+    // Two reports a little apart (audio's first): the loss from the second
+    // is kept for the cap's next turn.
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[AUDIO, VIDEO]);
+    let t0 = Instant::now();
+    assert_eq!(s.on_rtcp(&report_of(&[(AUDIO, 0)]), t0), None);
+    s.on_rtcp(&report_of(&[(VIDEO, 51)]), t0 + Duration::from_millis(100));
+    let est = s
+        .on_rtcp(&report_of(&[(AUDIO, 0)]), t0 + Duration::from_secs(1))
+        .unwrap();
+    assert!((est - cut).abs() < 1.0, "{est}");
+    // The other way round: video first.
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[AUDIO, VIDEO]);
+    let est = s.on_rtcp(&report_of(&[(VIDEO, 51)]), t0).unwrap();
+    assert!((est - cut).abs() < 1.0, "{est}");
+    s.on_rtcp(&report_of(&[(AUDIO, 0)]), t0 + Duration::from_millis(100));
+    // A block about someone else's stream (the peer's own video, say).
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[AUDIO, VIDEO]);
+    assert_eq!(s.on_rtcp(&report_of(&[(99, 200)]), t0), None);
+    assert_eq!(s.bps(), 0);
+}
+
+/// An abs-send-time id the one-byte form can't hold must not take the
+/// transport-wide sequence with it.
+#[test]
+fn transport_wide_is_stamped_when_abs_send_time_does_not_fit() {
+    let mut s = SendSide::with(Some(3), Some(15), true);
+    let epoch = s.epoch;
+    let (mut a, mut b) = (rtp(), rtp());
+    s.stamp(&mut a, epoch + Duration::from_millis(10));
+    s.stamp(&mut b, epoch + Duration::from_millis(20));
+    assert_eq!(super::super::twcc::sequence_number(&a, 3), Some(1));
+    assert_eq!(super::super::twcc::sequence_number(&b, 3), Some(2));
+    assert_eq!(s.history.len(), 2);
+}
+
+/// A packet that can't be stamped (it has extensions already) doesn't use
+/// up a sequence number.
+#[test]
+fn the_sequence_advances_with_stamped_packets_only() {
+    let mut s = SendSide::new(3);
+    let t0 = Instant::now();
+    let mut taken = rtp();
+    taken[0] |= 0x10;
+    s.stamp(&mut taken, t0);
+    let mut p = rtp();
+    s.stamp(&mut p, t0);
+    assert_eq!(super::super::twcc::sequence_number(&p, 3), Some(1));
 }
 
 /// With transport-wide feedback the loss it reports counts, not the

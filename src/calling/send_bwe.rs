@@ -213,6 +213,10 @@ pub struct SendSide {
     /// none.
     report_loss_cap: f64,
     last_report_loss: Option<Instant>,
+    /// The worst loss reported since the cap last took one.
+    report_loss_worst: f64,
+    /// The SSRCs we send on (whose report blocks count); empty: all.
+    own_ssrcs: Vec<u32>,
 }
 
 /// A send side under our own offers' id (`twcc::EXTENSION_ID`).
@@ -242,13 +246,31 @@ impl SendSide {
             latest_remb: None,
             report_loss_cap: MAX_BPS,
             last_report_loss: None,
+            report_loss_worst: 0.0,
+            own_ssrcs: Vec::new(),
         }
+    }
+
+    /// The SSRCs this call sends on: only report blocks about them count
+    /// for the loss cap (a report also names streams of others).
+    pub fn set_ssrcs(&mut self, ssrcs: &[u32]) {
+        self.own_ssrcs = ssrcs.to_vec();
     }
 
     /// This call's estimate (bit/s): the start rate until feedback comes,
     /// 0 when the call has no feedback to estimate from.
     pub fn bps(&self) -> u64 {
-        self.estimate_at(Instant::now()).map_or(0, |e| e as u64)
+        let now = Instant::now();
+        let bps = self.estimate_at(now).map_or(0, |e| e as u64);
+        // A REMB that ran out leaves the process-wide figure (Call health)
+        // stale until the next feedback: bring it along.
+        if self
+            .latest_remb
+            .is_some_and(|(_, at)| now.saturating_duration_since(at) > REMB_STALE)
+        {
+            CURRENT.store(bps, Ordering::Relaxed);
+        }
+        bps
     }
 
     /// Give an RTP packet (no extensions yet, as ours are built) its
@@ -279,7 +301,11 @@ impl SendSide {
                 super::abs_send_time::timestamp(now.saturating_duration_since(self.epoch)),
             )
         });
-        if super::abs_send_time::add_extensions(rtp, twcc, abs) && self.twcc {
+        // (An abs-send-time id that doesn't fit leaves the sequence alone.)
+        let stamped = super::abs_send_time::add_extensions(rtp, twcc, abs)
+            || (abs.is_some() && super::abs_send_time::add_extensions(rtp, twcc, None));
+        // The sequence advances with the packets that carry it.
+        if stamped && self.twcc {
             self.next_seq += 1;
             self.history.insert(
                 seq,
@@ -343,6 +369,9 @@ impl SendSide {
     /// cuts the cap by half the loss from what we know of the rate, under
     /// 2 % lets it grow back.
     fn report_loss(&mut self, loss: f64, now: Instant) {
+        // Reports come per stream (audio's and video's separately): the
+        // worst since the cap last took one counts.
+        self.report_loss_worst = self.report_loss_worst.max(loss);
         if self
             .last_report_loss
             .is_some_and(|t| now.saturating_duration_since(t) < Duration::from_millis(900))
@@ -350,6 +379,7 @@ impl SendSide {
             return;
         }
         self.last_report_loss = Some(now);
+        let loss = std::mem::take(&mut self.report_loss_worst);
         if loss > 0.10 {
             // (With no estimate yet the encoder is at its own rate.)
             let known = self.estimate_at(now).unwrap_or(START_BPS);
@@ -542,7 +572,14 @@ impl SendSide {
                 heard = true;
             }
             if !self.twcc {
-                for (_, loss) in super::remb::report_losses(rtcp) {
+                // The worst block on a stream of ours (all, when we don't
+                // know them) counts once.
+                let worst = super::remb::report_losses(rtcp)
+                    .into_iter()
+                    .filter(|(ssrc, _)| self.own_ssrcs.is_empty() || self.own_ssrcs.contains(ssrc))
+                    .map(|(_, loss)| loss)
+                    .reduce(f64::max);
+                if let Some(loss) = worst {
                     self.report_loss(loss, now);
                     heard = true;
                 }
