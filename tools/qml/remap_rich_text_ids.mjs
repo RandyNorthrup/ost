@@ -52,15 +52,20 @@ export function pair(stale, oldTexts, fresh) {
 }
 
 /// The allowlist's source with each move applied (the id, and the comment
-/// that quotes the binding's start).
+/// that quotes the binding's start). Plain text matching: a file name is
+/// never read as a pattern.
 export function applyMoves(src, moves) {
-  let out = src;
+  const lines = src.split("\n");
   for (const [file, from, to, text] of moves) {
-    const re = new RegExp(`^(.*\\{ file: "${file.replace(/\./g, "\\.")}", id: ")${from}(".*\\}, // ).*$`, "m");
-    if (!re.test(out)) throw new Error(`no allowlist line for ${file}#${from}`);
-    out = out.replace(re, (_, a, b) => `${a}${to}${b}${text.slice(0, 70)}`);
+    const head = `{ file: "${file}", id: "${from}"`;
+    const i = lines.findIndex((l) => l.trimStart().startsWith(head) && l.includes("}, // ", l.indexOf(head)));
+    if (i < 0) throw new Error(`no allowlist line for ${file}#${from}`);
+    const l = lines[i];
+    const at = l.indexOf(head);
+    const end = l.indexOf("}, // ", at) + "}, // ".length;
+    lines[i] = `${l.slice(0, at)}{ file: "${file}", id: "${to}"${l.slice(at + head.length, end)}${text.slice(0, 70)}`;
   }
-  return out;
+  return lines.join("\n");
 }
 
 function main() {
