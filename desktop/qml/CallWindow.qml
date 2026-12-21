@@ -2578,8 +2578,8 @@ Window {
     /// (TASK-0721): "Video settings" (with avatars "Video settings and
     /// avatar") when the policy leaves no video effects.
     function effectsLabel() {
-        return videoEffects.effectsOn ? qsTr("Video effects and settings")
-            : avatarsOffered ? qsTr("Video settings and avatar") : qsTr("Video settings")
+        return win.effects.effectsOn ? qsTr("Video effects and settings")
+            : win.avatarsOffered ? qsTr("Video settings and avatar") : qsTr("Video settings")
     }
     function moreLabel(n) {
         if (n === "MeetingInfoButton") return { label: qsTr("Meeting info"), icon: "info-20" }
