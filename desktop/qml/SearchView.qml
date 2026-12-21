@@ -908,9 +908,12 @@ Rectangle {
         }
     }
     // A white card (radius 8, Fluent shadow 2).
+    // Teams 26334's cards on its search page: white; #292929 on the #1F1F1F
+    // page in Dark (sampled 2026-12-21, TASK-0671); black in High contrast.
+    readonly property color cardFill: th.pick("#FFFFFF", "#292929", "#000000")
     component Card: FluentSurface {
         x: 16; width: list.width - 32
-        depth: 2; radius: 8; color: root.th.surface
+        depth: 2; radius: 8; color: root.cardFill
     }
     // A 32 px icon button (Copy link, Open chat in new window, Reply).
     component CardAction: Rectangle {
