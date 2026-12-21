@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-10T14:45:00Z'
-updated_date: '2026-12-21T13:02:00Z'
+updated_date: '2026-12-21T13:30:00Z'
 labels:
   - performance
   - qml
@@ -124,7 +124,12 @@ Scheduling: the change touches nearly every QML file (327 read theme). Run it as
   - remap_rich_text_ids.mjs moved 2 allowlist ids (AvailabilityBox, MessageText).
   - qmllint 6.10.2 on the 30 files: 0 above the baseline; the baseline lowered for 29 of them (196 fewer findings, all unqualified).
   - theme-untyped.txt is now 48 files.
-- Left: batch 2's measurement (two builds per arm, warm, cold and instructions), batches 3-4 (48 listed files), then AC #2-#5.
 
 - Batch 2 CI: a Rust test pinned MessageText.qml's stylesheet text (backend_identity_mask_tests.rs, text_styled_unseen_inside_a_name_is_drawn: `theme.link`, `theme.brandForeground1`, `theme.mentionMe`); it reads `root.th.<token>` now. Box test: ghbuild harness-tests identity_mask, 98 passed (run 50803349088). No other Rust test pins `theme.` in a QML file; batches 3-4 should still grep for it.
+
+- Batch 2 measured 2026-12-21 13:15-13:29 UTC, linuxlt QUIET, ost-test1 in spatest, the docs/perf/benchmarks.md method: two GitHub release harness builds per arm, main fda24ed00 (runs 50789848410, 50795650486; build ids cd3e149c, 69e105f4) and batch 2 7b82e6a9d (runs 50789848541, 50795649670; 0f192501, 3f7382a2), 6 rounds rotating, each launch's UTC time logged (the calls agent's slot ran on testpc1/2 at the same time).
+  - Medians, main -> batch 2 (A/A main, batch 2): warm to chat list 1421 -> 1423 ms (+4, -6); cold to chat list 1990 -> 1976 ms (-4, -4); cold qml_ready 992 -> 988 (-8, -4); instructions:u to the first frame 7937M -> 7940M (+9M, +26M); task-clock 1474 -> 1475 ms (-10, +9).
+  - Cold's -14 ms is beyond that row's A/A, so paired by round: -52 +16 -33 -8 -2 +2 ms (median -5, lower in 4/6; -5 ms mean without round 1, where both main launches were the run's highest). Warm by round: median +2. So batch 2 is speed-neutral, like batch 1; no speed claim.
+  - linuxlt after: perf_event_paranoid 4 (revert timer armed at 13:50 UTC as well), the copies removed, no ost-desktop.
+- Left: batches 3-4 (48 listed files), then AC #2-#5.
 <!-- SECTION:NOTES:END -->
