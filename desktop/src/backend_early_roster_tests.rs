@@ -158,4 +158,8 @@ fn a_list_read_overtaken_by_a_push_is_dropped() {
         .unwrap();
     let applied = reread.find("this.as_mut().apply_roster(changes);").unwrap();
     assert!(noted < asked && asked < dropped && dropped < applied);
+    // Its changes are noted for the join-time list still being asked for
+    // (seed_roster's list_additions), before they're applied (Codex).
+    let seeded = reread.find("note_live_roster(&changes);").unwrap();
+    assert!(dropped < seeded && seeded < applied);
 }

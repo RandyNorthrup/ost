@@ -14731,6 +14731,9 @@ async fn reread_call_roster(
             "roster: the participant list read again (no pushes)"
         );
         if !changes.is_empty() {
+            // (Noted as a live update would be: the join-time list still
+            // being asked for doesn't bring back whom this took out; Codex.)
+            note_live_roster(&changes);
             this.as_mut().apply_roster(changes);
         }
     });
