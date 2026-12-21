@@ -152,21 +152,6 @@ Item {
     /// brings it back; the description stays (Teams 26334, cal40).
     property bool meetingInfoShown: true
     // ── An invitation's notes (Add an agenda; TASK-0936) ──
-    /// "", "reading" (its collab object asked), "reserving" (Add an agenda
-    /// pressed), "waiting" (someone else is making them), "creating" (the
-    /// Loop page being made), "ready" (shown) or "error".
-    property string notesState: ""
-    property string notesUrl: ""
-    property string notesTitle: ""
-    /// The page shown was made here (it stays the page made, not reloaded,
-    /// once committed).
-    property bool notesCreate: false
-    /// The page made here was committed to the meeting's collab object.
-    property bool notesCommitted: false
-    property int notesSeq: 0
-    /// This event's requests (their ids carry it): a reset for another
-    /// event drops the answers of the earlier one's (Codex on #843).
-    property int notesGen: 0
     /// The backend's notes requests (call_notes_request) and its replies.
     readonly property var notesBackend: backend
     /// The organizer the meeting's collab object files its notes under:
@@ -176,65 +161,18 @@ Item {
     /// Whether the meeting's notes can be read and made (a Teams meeting
     /// whose chat, organizer and calendar id are known); otherwise no row.
     readonly property bool notesPossible: online && !!meetingThread && !!notesOrganizer && !!event.ical_uid
-    /// The page made, while its commit is retried.
-    property var notesMade: null
-    property bool notesCommitFailed: false
-    function notesMeeting() {
-        return { threadId: meetingThread, organizer: notesOrganizer,
-                 title: event.subject || "", joinUrl: event.join_url || "", iCalUid: event.ical_uid || "" }
+    /// Their state and race rules (InviteNotes.qml, tst_invite_notes.qml).
+    InviteNotes {
+        id: invNotes
+        backend: root.notesBackend
+        meeting: ({ threadId: root.meetingThread, organizer: root.notesOrganizer, title: root.event.subject || "",
+                    joinUrl: root.event.join_url || "", iCalUid: root.event.ical_uid || "" })
+        possible: root.notesPossible
+        active: root.inviteLayout
+        onPageWanted: notesPage.setSource("LoopPage.qml", { kind: "meetingNotes", title: invNotes.title, create: invNotes.create,
+                                                            componentUrl: invNotes.create ? "" : invNotes.url })
+        onPageCleared: notesPage.source = ""
     }
-    function notesRequest(kind, extra) {
-        notesBackend.callNotesRequest(kind, "invnotes" + notesGen + "." + (++notesSeq), JSON.stringify(Object.assign(notesMeeting(), extra || {})))
-    }
-    /// The notes the meeting has (Teams' page shows them instead of the button).
-    /// No notes shown (another event opens in this form: Codex on #843).
-    function resetNotes() {
-        notesGen++
-        notesState = ""; notesUrl = ""; notesCreate = false; notesCommitted = false; notesMade = null; notesCommitFailed = false
-        notesPage.source = ""; notesWait.stop()
-    }
-    /// Once the event's details are in. (The same event: notes already
-    /// being made, shown or asked for stay; another event's reset came
-    /// first.)
-    function readNotes() {
-        if (notesState !== "" || !inviteLayout || !notesPossible) return
-        notesState = "reading"; notesRequest("meetingNotes", {})
-    }
-    function retryNotesCommit() {
-        if (!notesMade) return
-        notesCommitFailed = false
-        notesRequest("meetingNotesMade", notesMade)
-    }
-    function addNotes() {
-        if (["reserving", "waiting", "creating", "ready"].indexOf(notesState) >= 0 || !notesPossible) return
-        notesState = "reserving"; notesRequest("meetingNotes", { make: "1" })
-    }
-    /// The notes' Loop page: made here (create) or the one they have.
-    function showNotes() {
-        notesPage.setSource("LoopPage.qml", { kind: "meetingNotes", title: notesTitle, create: notesCreate, componentUrl: notesCreate ? "" : notesUrl })
-    }
-    Connections {
-        target: root.notesBackend
-        function onCallNotesReply(id, json) {
-            if (id.indexOf("invnotes" + root.notesGen + ".") !== 0) return
-            let v = {}
-            try { v = JSON.parse(json) } catch (e) {}
-            if (v.iCalUid && v.iCalUid !== (root.event.ical_uid || "")) return
-            console.info("INVITENOTES", root.notesState, JSON.stringify({ url: !!v.url, source: v.source || "", create: !!v.create, waiting: !!v.waiting, error: v.error || "" }))
-            // (A page made whose commit failed stays, its commit asked
-            // again by Try again: the claim is kept until it succeeds.)
-            if (v.error && root.notesState === "creating" && root.notesMade) { root.notesCommitFailed = true; return }
-            if (v.error) { root.notesState = root.notesState === "reading" ? "" : "error"; return }
-            if (v.source === "made") { root.notesCommitted = true; root.notesCommitFailed = false }
-            if (v.url) { root.notesUrl = v.url; if (v.source !== "made") { root.notesCreate = false; root.notesState = "ready"; root.showNotes() } return }
-            if (v.create) { root.notesTitle = v.title || ""; root.notesCreate = true; root.notesState = "creating"; root.showNotes(); return }
-            if (v.waiting) { root.notesState = "waiting"; notesWait.restart(); return }
-            if (root.notesState === "reading") root.notesState = ""
-        }
-    }
-    // Someone else is making them: ask again (Teams asks the collab object
-    // again too).
-    Timer { id: notesWait; interval: 10000; onTriggered: if (root.notesState === "waiting") { root.notesState = ""; root.addNotes() } }
     /// Teams' time-change banner (cal34): the new time, then the old one
     /// struck through, while they differ.
     /// (An all-day event's by its days: the page's first and last, the
@@ -612,7 +550,7 @@ Item {
             }
         }
         meetingInfoShown = true
-        Qt.callLater(readNotes)
+        Qt.callLater(invNotes.read)
         setBody(html); bodyAtLoad = bodyHtml()
         // A series' repeat (an occurrence shows its series').
         if (detail.recurrence && !dirty) { recurrence = scopedRecurrence(fromGraph(detail.recurrence, startAt)); recurrenceAtLoad = recurrenceKey(recurrence) }
@@ -778,7 +716,7 @@ Item {
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
         channelInput.text = ""; locationInput.text = ""; places = []
         addedTabs = []; pendingAddedTab = ""
-        resetNotes()
+        invNotes.reset()
         loading = false
     }
     function openNew(start, attendees, chan) {
@@ -2061,13 +1999,13 @@ Item {
             // it makes the meeting's Loop notes and shows them here.
             Item {
                 id: agendaRow
-                visible: root.notesPossible && root.notesState !== "creating" && root.notesState !== "ready"
+                visible: root.notesPossible && invNotes.phase !== "creating" && invNotes.phase !== "ready"
                 width: parent.width; height: visible ? 75 + (notesNote.visible ? notesNote.height + 8 : 0) : 0
                 FluentIcon { x: 38; y: 40; name: "notepad-20"; size: 20; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
                 Rectangle {
                     id: agendaButton
                     readonly property string label: root.startAt.getTime() <= Date.now() ? qsTr("Add meeting notes", "calendar:kakrraw3h") : qsTr("Add an agenda")
-                    readonly property bool busy: root.notesState === "reserving" || root.notesState === "waiting"
+                    readonly property bool busy: invNotes.phase === "reserving" || invNotes.phase === "waiting"
                     x: 74; y: 31; width: Math.min(647.5, parent.width - 32 - 16) - 42; height: 44; radius: 4
                     color: root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF")
                     border.width: root.th.highContrast ? 1 : 0; border.color: "#FFFFFF"
@@ -2078,18 +2016,18 @@ Item {
                         font.family: root.th.font; font.pixelSize: 14; color: root.th.pick("#242424", "#FFFFFF", "#FFFFFF")
                     }
                     HoverHandler { cursorShape: agendaButton.busy ? Qt.ArrowCursor : Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.addNotes() }
+                    TapHandler { onTapped: invNotes.add() }
                     activeFocusOnTab: true
-                    Keys.onSpacePressed: root.addNotes()
-                    Keys.onReturnPressed: root.addNotes()
-                    Keys.onEnterPressed: root.addNotes()
+                    Keys.onSpacePressed: invNotes.add()
+                    Keys.onReturnPressed: invNotes.add()
+                    Keys.onEnterPressed: invNotes.add()
                     Accessible.role: Accessible.Button
                     Accessible.name: label
-                    Accessible.onPressAction: root.addNotes()
+                    Accessible.onPressAction: invNotes.add()
                 }
                 Text {
                     id: notesNote
-                    visible: root.notesState === "error"
+                    visible: invNotes.phase === "error"
                     x: 74; y: 31 + 44 + 8; width: agendaButton.width; wrapMode: Text.Wrap; textFormat: Text.PlainText
                     text: qsTr("We couldn't add an agenda and notes.", "calendar:kbvjrlp4m")
                     font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
@@ -2099,7 +2037,7 @@ Item {
             // (Agenda, Meeting notes, Follow-up tasks) in the button's place.
             Item {
                 id: notesRow
-                visible: root.notesState === "creating" || root.notesState === "ready"
+                visible: invNotes.phase === "creating" || invNotes.phase === "ready"
                 width: parent.width; height: visible ? 31 + notesPage.height + (commitNote.visible ? commitNote.height + 8 : 0) : 0
                 FluentIcon { x: 38; y: 40; name: "notepad-20"; size: 20; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
                 Loader {
@@ -2109,30 +2047,25 @@ Item {
                 Connections {
                     target: notesPage.item
                     ignoreUnknownSignals: true
-                    function onCreated(u) {
-                        const p = notesPage.item as LoopPage
-                        root.notesUrl = u
-                        root.notesMade = { componentUrl: u, driveId: (p.createdInfo || {}).driveId || "", itemId: (p.createdInfo || {}).itemId || "" }
-                        root.notesRequest("meetingNotesMade", root.notesMade)
-                    }
-                    function onFailed(m) { console.info("INVITENOTES page error", m); root.notesState = "error" }
+                    function onCreated(u) { invNotes.created(u, (notesPage.item as LoopPage).createdInfo) }
+                    function onFailed(m) { console.info("INVITENOTES page error", m); invNotes.phase = "error" }
                 }
                 // The page made but not yet given to the meeting: Teams' error
                 // words and Try again (the same page's commit asked again).
                 Row {
                     id: commitNote
-                    visible: root.notesCommitFailed
+                    visible: invNotes.commitFailed
                     x: 74; y: 31 + notesPage.height + 8; spacing: 8
                     Text { textFormat: Text.PlainText; text: qsTr("We couldn't add an agenda and notes.", "calendar:kbvjrlp4m"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                     Text {
                         id: commitRetry
                         textFormat: Text.PlainText; text: qsTr("Try again"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.brandLink
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.retryNotesCommit() }
+                        TapHandler { onTapped: invNotes.retryCommit() }
                         activeFocusOnTab: true
-                        Keys.onSpacePressed: root.retryNotesCommit()
-                        Keys.onReturnPressed: root.retryNotesCommit()
-                        Accessible.role: Accessible.Button; Accessible.name: text; Accessible.onPressAction: root.retryNotesCommit()
+                        Keys.onSpacePressed: invNotes.retryCommit()
+                        Keys.onReturnPressed: invNotes.retryCommit()
+                        Accessible.role: Accessible.Button; Accessible.name: text; Accessible.onPressAction: invNotes.retryCommit()
                     }
                 }
             }
@@ -5226,10 +5159,10 @@ Item {
     /// The invitation's Add an agenda row's label ("" when it isn't shown).
     readonly property string agendaForTest: inviteLayout && agendaRow.visible ? agendaButton.label : ""
     /// Add an agenda pressed (--activity-calendar-notes); the notes' state.
-    function addNotesForTest() { addNotes(); return notesForTest() }
+    function addNotesForTest() { invNotes.add(); return notesForTest() }
     function notesForTest() {
         const p = notesPage.item as LoopPage
-        return { state: notesState, url: notesUrl.split("?")[0], create: notesCreate, committed: notesCommitted, page: p ? JSON.parse(p.stateForTest()) : null }
+        return { state: invNotes.phase, url: invNotes.url.split("?")[0], create: invNotes.create, committed: invNotes.committed, page: p ? JSON.parse(p.stateForTest()) : null }
     }
     function meetingTabDialogForTest() { return meetingTabDialog }
     function removePlaceForTest(name) { const i = places.findIndex(p => p.name === name); if (i >= 0) removePlace(i); return i >= 0 }
