@@ -3,11 +3,11 @@ id: TASK-0931
 title: >-
   Settings: meeting chat notifications as Teams 26334 shows them (RSVP v2
   checkboxes or v1 dropdowns, by ECS)
-status: In Progress
+status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-20T23:10:00Z'
-updated_date: '2026-12-21T10:27:00Z'
+updated_date: '2026-12-21T11:18:00Z'
 labels:
   - parity
   - desktop
@@ -25,9 +25,9 @@ Teams 26334's Settings > Notifications and activity > Meetings (settings-app, rM
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 OST's Meetings card shows the v2 checkboxes, the one dropdown or the two dropdowns as Teams 26334 does for the same ECS flags, with Declined and the Follow fallback as Teams shows them, each checkbox's state as Teams reads it (TASK-0924's MeetingChatSettings) and saved as Teams saves it
-- [ ] #2 Harness test per layout and for the Follow-fallback checkbox's save; red-drilled
-- [ ] #3 Checked live against Teams 26334 on a test account: the same card and the same saved values
+- [x] #1 OST's Meetings card shows the v2 checkboxes, the one dropdown or the two dropdowns as Teams 26334 does for the same ECS flags, with Declined and the Follow fallback as Teams shows them, each checkbox's state as Teams reads it (TASK-0924's MeetingChatSettings) and saved as Teams saves it
+- [x] #2 Harness test per layout and for the Follow-fallback checkbox's save; red-drilled
+- [x] #3 Checked live against Teams 26334 on a test account: the same card and the same saved values
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -50,4 +50,17 @@ Live check, 2026-12-21 10:22-10:27 UTC (testpc2, OST Test 2, v1 tenant; the buil
 - OST Test 2's own card: the two dropdowns, Unmute / Mute until I join or send a message; Teams 26334's Settings > Notifications and activity (read over CDP, clicks only): the same two labels and values. SAME card.
 - Cleanup: OST signed out, profile and audio modules gone, Teams' debugging port off, Teams signed in as OST Test 2, Light.
 - Codex on #839 (after this run): ECS loading after Settings, checkbox rows recreated on a value change, the harness's interception after the page opened: fixed (rsvpFlagsJson, layout-only row models, interception first); the harness now also checks the rows stay (rows-kept), not yet run live.
+
+Codex on #839 (3 findings) fixed after the live run: rsvpFlagsJson set again as ECS loads; rows following the layout alone; the harness intercepting saves before the page opens. CI tests for each (coordinator, no live re-run): tst_meeting_chat_card.qml (Space keeps the row, its focus and the rows' model; late rsvpFlagsJson switches the layout) and meeting_chat_card_harness.test.mjs (interception before the page opens), each red-drilled. The card moved to MeetingChatCard.qml for the QML test.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Settings > Notifications and activity > Meetings now shows meeting chat notifications as Teams 26334 does for your RSVP flags (ECS, through #823's rsvp_settings): the RSVP v2 checkboxes (Declined with its flag; Tentative/Follow under the Follow fallback), else the two RSVP dropdowns, else the one meetingChatNotification dropdown (Teams free; OST's old one read the tentative value), else none.
+
+- Engine: meeting_chat_card / meeting_chat_card_json (layout and the eight values as Teams' merge reads them).
+- Desktop: SettingsBackend.meetingChatCardJson and rsvpFlagsJson (set again as ECS loads); MeetingChatCard.qml shows the layout, saves all eight values with a change as Teams does, and syncs Follow under the fallback as Teams' card does (only with the flag, when they differ, once per pair, logged).
+- Tests: unit tests per layout and the values; tst_meeting_chat_card.qml (rows and focus kept, late flags); meeting_chat_card_harness.test.mjs; harness --meeting-chat-card-test. Red drills for each.
+- Live (testpc2, OST Test 2, read-only, build 2e94ea98): the harness passed all 8 layouts and the save checks (MCC-DONE 0); OST's own card matched Teams' Settings (two dropdowns, Unmute / Mute until I join or send a message).
+<!-- SECTION:FINAL_SUMMARY:END -->
