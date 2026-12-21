@@ -572,6 +572,9 @@ pub async fn open(
     go_host: &str,
     epid: &str,
 ) -> std::result::Result<Opened, OpenError> {
+    // (The sign-in this connect is for: a sign-out while it waits keeps
+    // nothing it brings; Codex.)
+    let session = crate::auth::session();
     let (cor_id, con_num, ccid, saved) = {
         let mut a = attempts();
         let saved = a.saved(go_host, epid);
@@ -595,7 +598,13 @@ pub async fn open(
     .await
     {
         Ok(Ok((ws, connected, early))) => {
-            attempts().connected(go_host, epid, &connected);
+            if !crate::auth::save_in_session(session, || {
+                attempts().connected(go_host, epid, &connected)
+            }) {
+                tracing::info!(
+                    "signed out while connecting: the connection parameters aren't kept"
+                );
+            }
             tracing::info!(
                 saved = saved.is_some(),
                 early = early.len(),
