@@ -309,6 +309,7 @@ fn main() {
         "qml/SearchCombobox.qml",
         "qml/PauseNotificationsDialog.qml",
         "qml/SettingsParts.qml",
+        "qml/MeetingChatCard.qml",
         "qml/OofPage.qml",
         "qml/ProfileCard.qml",
         "qml/HoverCard.qml",
