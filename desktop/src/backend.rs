@@ -7599,7 +7599,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
         // team, not with the chats.
         .filter(|c| !c.id.ends_with("@thread.tacv2") && !c.id.ends_with("@thread.skype"))
         .map(|c| {
-            json!({
+            let mut row = json!({
                 "id": c.id,
                 "name": c.name,
                 "isGroup": c.is_group,
@@ -7623,7 +7623,6 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "empty": c.empty,
                 "unlisted": c.unlisted,
                 "noLastMessage": c.no_last_message,
-                "rsvpMode": c.rsvp_mode.name(),
                 "hidden": c.hidden,
                 "isCreator": c.is_creator,
                 // The org's retention horizon (ms, 0 for none): Teams'
@@ -7653,7 +7652,12 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "external": c.external,
                 "favorite": fav_rank(&c.id).is_some(),
                 "favoriteRank": fav_rank(&c.id),
-            })
+            });
+            // A meeting chat's RSVP mode, for what decides its mute again
+            // later (TASK-0911). (Apart: one more field in the macro passes
+            // its recursion limit.)
+            row["rsvpMode"] = json!(c.rsvp_mode.name());
+            row
         })
         .collect();
     list.extend(rest);
