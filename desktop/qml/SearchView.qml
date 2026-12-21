@@ -4,10 +4,16 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Window
+import "search_layout.mjs" as SearchLayout
 
 // Teams' search results page (Enter in the title bar's search; measured on
-// winpc 2026-11-10), right of the app bar on white:
-// - tab pills 16 down from 12 in on the 692 column (32 tall, radius 16,
+// winpc 2026-11-10), right of the app bar on white. Since Teams 26334
+// (TASK-0671, search_layout.mjs): the column is 816 at most, centred left
+// of the 14 px scrollbar gutter, padding 30 left (tabs and results start at
+// 141 at 984); All's results are 778 wide, the other tabs' cards 760; All
+// lists People, Messages, Group chats, Channels, Files and Meetings, People,
+// Group chats and Channels as carousels; Meetings is a main tab (+2).
+// - tab pills 16 down from 12 in on the column (32 tall, radius 16,
 //   padding 0 12, 12 apart; #F5F5F5, the chosen one #E8EBFA with a brand
 //   0.67 border): All, Messages, Files, People, Channels, Group chats, +3
 //   (Meetings, Images); a #EBEBEB line under them;
@@ -118,6 +124,9 @@ Rectangle {
     }
     onPreviewChanged: if (preview) copilotOpen = false
     readonly property real resultsWidth: width - previewWidth
+    // The results column: where the tabs and results start and how wide the
+    // results are on this tab (search_layout.mjs, TASK-0671).
+    readonly property var col: SearchLayout.column(resultsWidth, tab)
     readonly property string key: tab + "#" + query + "#" + generation
     readonly property var result: { try { const r = JSON.parse(chatBackend.searchPageJson || "{}"); return r.key === key ? r : null } catch (e) { return null } }
     readonly property var page: result && result.page ? result.page : null
@@ -125,11 +134,11 @@ Rectangle {
     readonly property bool hasFilters: !!kind || !!inPlace || !!person || !!dateKey || mentions || attachment || hideBots || !!fileType
 
     readonly property var tabNames: ({ all: qsTr("All"), messages: qsTr("Messages"), files: qsTr("Files"), people: qsTr("People"), channels: qsTr("Channels"), groupchats: qsTr("Group chats"), meetings: qsTr("Meetings"), images: qsTr("Images"), communities: qsTr("Communities") })
-    readonly property var mainTabs: ["all", "messages", "files", "people", "channels", "groupchats"]
-    readonly property var moreTabs: ["meetings", "images", "communities"]
-    // An overflow tab picked takes the last slot before +3, as in Teams.
-    readonly property var shownTabs: moreTabs.indexOf(tab) >= 0 ? mainTabs.slice(0, 5).concat([tab]) : mainTabs
-    readonly property var hiddenTabs: mainTabs.concat(moreTabs).filter(t => shownTabs.indexOf(t) < 0)
+    readonly property var mainTabs: SearchLayout.MAIN_TABS
+    readonly property var moreTabs: SearchLayout.MORE_TABS
+    // An overflow tab picked takes the last slot before +2, as in Teams.
+    readonly property var shownTabs: SearchLayout.shownTabs(tab)
+    readonly property var hiddenTabs: SearchLayout.hiddenTabs(tab)
     readonly property var filterKeys: ({ all: ["in", "person", "date"], messages: ["type", "in", "person", "date", "more"], files: ["filetype", "in", "person", "date"],
                                          people: [], channels: [], groupchats: ["person"], meetings: ["person", "date"], images: ["in", "person", "date"] })[tab] || []
 
@@ -252,7 +261,7 @@ Rectangle {
     // Tabs.
     Row {
         id: tabRow
-        x: Math.max(16, (root.resultsWidth - 692) / 2); y: 16.2; spacing: 12
+        x: root.col.x - (root.tab === "files" ? 2 : 0); y: 16.2; spacing: 12
         Repeater {
             model: root.shownTabs.concat(root.hiddenTabs.length ? ["+"] : [])
             Rectangle {
@@ -714,38 +723,46 @@ Rectangle {
     }
 
     // The results.
-    readonly property real columnWidth: tab === "files" ? 760 : 692
     // Teams' file grid (760, centred past a 62 margin and the same 112
     // padding, then 54 left) starts at width / 2 - 323: 34 right of the list.
     readonly property real gridShift: fileGrid ? Math.max(0, Math.min(34, resultsWidth - column.x - column.width - 16)) : 0
     Item {
         id: column
-        // Files: Teams centres its 816 list (760 + 32 / 24 padding) in the
-        // page past a 112 left padding and the 14 px scrollbar, then moves
-        // it 30 left: the cards start at width / 2 - 357.
-        x: root.tab === "files" ? Math.max(16, root.resultsWidth / 2 - 357) : Math.max(16, (root.resultsWidth - root.columnWidth) / 2)
-        width: Math.min(root.columnWidth, root.resultsWidth - 32)
+        // Teams' 816 column (TASK-0671): the cards start at 141 at 984,
+        // Files' at 143; All's are 778 wide, the other tabs' 760.
+        x: root.col.x
+        width: root.col.width
         y: filterRow.visible ? 101.7 : 61.4; height: root.height - y
     }
     // Messages without apps' and bots' (Hide apps & bots: the service
     // leaves them out of the page it sends; this keeps any it missed off).
     function visibleMessages(hits) { return hideBots ? (hits || []).filter(h => !String(h.sender_mri || "").startsWith("28:")) : (hits || []) }
-    // What the list shows: [{t: "heading"|"message"|"chat"|"channel"|"file"|"person"|"event"|"image-row"|"more"|"none"|"chatrow"|"channelrow", …}].
+    // What the list shows: [{t: "heading"|"message"|"chat"|"channel"|"file"|"person"|"event"|"image-row"|"more"|"none"|"feedback"|"carousel", …}].
     readonly property var rows: {
         const out = []
         if (!page) return out
         const msgs = visibleMessages(page.messages ? page.messages.hits : [])
         const heading = (title, feedbackToo) => out.push({ t: "heading", title: title, feedback: feedbackToo })
         if (tab === "all") {
+            // Teams 26334 (TASK-0671): "Send feedback" on a row of its own,
+            // then the sections in Teams' order, whatever order the service
+            // sends; People, Group chats and Channels as carousels.
             let first = true
-            for (const s of (page.order && page.order.length ? page.order : ["messages", "groupchats", "channels", "files", "meetings", "people"])) {
-                if (s === "messages" && msgs.length) { heading(qsTr("Messages"), first); for (const h of msgs.slice(0, 8)) out.push({ t: "message", h: h }); out.push({ t: "more", label: qsTr("More messages"), tab: "messages" }); first = false }
-                else if (s === "groupchats" && page.chats.length) { heading(qsTr("Group chats"), first); out.push({ t: "chatrow", items: page.chats.slice(0, 2) }); out.push({ t: "more", label: qsTr("More group chats"), tab: "groupchats" }); first = false }
-                else if (s === "channels" && page.channels.length) { heading(qsTr("Channels"), first); out.push({ t: "channelrow", items: page.channels.slice(0, 3) }); out.push({ t: "more", label: qsTr("More channels"), tab: "channels" }); first = false }
-                else if (s === "files" && page.files && page.files.hits.length) { heading(qsTr("Files"), first); for (const f of page.files.hits.slice(0, 3)) out.push({ t: "file", h: f }); out.push({ t: "more", label: qsTr("More files"), tab: "files" }); first = false }
-                else if (s === "meetings" && page.events.length) { heading(qsTr("Meetings"), first); for (const e of page.events.slice(0, 3)) out.push({ t: "event", e: e }); out.push({ t: "more", label: qsTr("More meetings"), tab: "meetings" }); first = false }
-                else if (s === "people" && page.people.length) { heading(qsTr("People"), first); for (const p of page.people.slice(0, 3)) out.push({ t: "person", p: p }); out.push({ t: "more", label: qsTr("More people"), tab: "people" }); first = false }
+            const more = (label, t) => out.push({ t: "more", label: label, tab: t })
+            const carousel = (kind, title, items) => out.push({ t: "carousel", kind: kind, title: title, first: first,
+                                                                 items: items.slice(0, SearchLayout.CAROUSELS[kind].max) })
+            for (const s of SearchLayout.ALL_ORDER) {
+                if (first && out.length === 0) out.push({ t: "feedback" })
+                const before = out.length
+                if (s === "people" && page.people.length) { carousel("people", qsTr("People"), page.people); more(qsTr("More people"), "people") }
+                else if (s === "messages" && msgs.length) { heading(qsTr("Messages"), false); for (const h of msgs.slice(0, 5)) out.push({ t: "message", h: h }); more(qsTr("More messages"), "messages") }
+                else if (s === "groupchats" && page.chats.length) { carousel("groupchats", qsTr("Group chats"), page.chats); more(qsTr("More group chats"), "groupchats") }
+                else if (s === "channels" && page.channels.length) { carousel("channels", qsTr("Channels"), page.channels); more(qsTr("More channels"), "channels") }
+                else if (s === "files" && page.files && page.files.hits.length) { heading(qsTr("Files"), false); for (const f of page.files.hits.slice(0, 3)) out.push({ t: "file", h: f }); more(qsTr("More files"), "files") }
+                else if (s === "meetings" && page.events.length) { heading(qsTr("Meetings"), false); for (const e of page.events.slice(0, 5)) out.push({ t: "event", e: e }); more(qsTr("More meetings"), "meetings") }
+                if (out.length > before) first = false
             }
+            if (first) out.length = 0   // no section: no feedback row either
         } else if (tab === "messages") {
             if (msgs.length) heading(qsTr("Top results"), true)
             for (const h of msgs) out.push({ t: "message", h: h })
@@ -801,9 +818,11 @@ Rectangle {
             required property var modelData
             width: list.width
             sourceComponent: ({ heading: headingRow, message: messageCard, chat: chatCard, channel: channelCard, file: fileCard, person: personCard,
-                                event: eventCard, more: moreLink, none: noneRow, chatrow: chatRowCards, channelrow: channelRowCards, "image-row": imageRow,
-                                "grid-heading": gridHeading, "file-grid": fileGridRow, community: communityCard })[modelData.t]
+                                event: eventCard, more: moreLink, none: noneRow, feedback: feedbackRow, "image-row": imageRow,
+                                "grid-heading": gridHeading, "file-grid": fileGridRow, community: communityCard })[modelData.t] || null
             property var row: modelData
+            // All's People, Group chats and Channels (SearchCarousel.qml).
+            Component.onCompleted: if (modelData.t === "carousel") setSource("SearchCarousel.qml", { row: modelData, view: root })
         }
     }
 
@@ -912,8 +931,9 @@ Rectangle {
     Component {
         id: headingRow
         Item {
-            // Files' feedback row is 28 (20 + 8), the cards right under it.
-            height: !row.title && root.tab === "files" ? 28 : 48
+            // 28 (20 + 8): the cards, or a tab's results, right under it
+            // (Teams 26334, TASK-0671).
+            height: 28
             Text {
                 visible: !!row.title
                 x: 16; y: 0; height: 20
@@ -927,9 +947,10 @@ Rectangle {
     Component {
         id: moreLink
         Item {
-            height: 56
+            // "More …" 16 under the last card; the next heading 48 under it.
+            height: 48
             Text {
-                x: 16; y: 4
+                x: 16; y: 0
                 textFormat: Text.PlainText
                 text: row.label; font.family: root.th.font; font.pixelSize: 14; color: root.th.brandLink
                 font.underline: mlh.hovered
@@ -938,6 +959,15 @@ Rectangle {
                 Accessible.role: Accessible.Link
                 Accessible.name: row.label
             }
+        }
+    }
+    // "Send feedback 👍 👎" on a row of its own above All's first section
+    // (Teams 26334, TASK-0671): 28, the first heading right under it.
+    Component {
+        id: feedbackRow
+        Item {
+            height: 28
+            FeedbackThumbs { anchors.right: parent.right; anchors.rightMargin: 16 }
         }
     }
     Component {
@@ -1126,53 +1156,6 @@ Rectangle {
         }
     }
     // All: group chats and channels side by side (294 x 82, 8 apart).
-    Component {
-        id: chatRowCards
-        Item {
-            height: 82 + 14
-            Row {
-                x: 16; spacing: 8
-                Repeater {
-                    model: row.items
-                    FluentSurface {
-                        required property var modelData
-                        width: 294; height: 82; depth: 2; radius: 8; color: root.th.surface
-                        Avatar { x: 16; y: 16; size: 32; name: parent.modelData.name; group: true; meeting: String(parent.modelData.thread).indexOf("meeting_") >= 0 }
-                        Text { x: 60; y: 16; width: parent.width - 60 - 50; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.modelData.name); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                        Text { x: 60; y: 40; width: parent.width - 60 - 50; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.membersLine(parent.modelData); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
-                        Text { anchors.right: parent.right; anchors.rightMargin: 16; y: 42; textFormat: Text.PlainText; text: root.chatDate(parent.modelData.last_message); font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
-                        TapHandler { onTapped: root.openChat(parent.modelData.thread, parent.modelData.name, "", []) }
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        Accessible.role: Accessible.ListItem
-                        Accessible.name: qsTr("Group chat %1").arg(modelData.name)
-                    }
-                }
-            }
-        }
-    }
-    Component {
-        id: channelRowCards
-        Item {
-            height: 82 + 14
-            Row {
-                x: 16; spacing: 8
-                Repeater {
-                    model: row.items
-                    FluentSurface {
-                        required property var modelData
-                        width: (list.width - 32 - 16) / 3; height: 82; depth: 2; radius: 8; color: root.th.surface
-                        Avatar { x: 16; y: 16; size: 32; square: true; squareRadius: 4; name: parent.modelData.team; photoId: parent.modelData.group ? "team:" + parent.modelData.group : "" }
-                        Text { x: 60; y: 16; width: parent.width - 76; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.modelData.name); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                        Text { x: 60; y: 40; width: parent.width - 76; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.modelData.team; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
-                        TapHandler { onTapped: root.openChannel(parent.modelData.thread, parent.modelData.name, "", "", []) }
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        Accessible.role: Accessible.ListItem
-                        Accessible.name: qsTr("%1 channel in %2 team. Press enter to select the card.").arg(modelData.name).arg(modelData.team)
-                    }
-                }
-            }
-        }
-    }
     // A file (Files tab, measured on winpc 2026-11-11): 760 wide, padding
     // 16; the 32 px type icon at 16, 20; at 60 the name (14/20, terms
     // bold) at 16, the place at 42, "Shared by OST Test 1 6 days ago" at 62
@@ -1517,6 +1500,11 @@ Rectangle {
 
     // Test hooks.
     function rowsForTest() { return rows }
+    // Where the tabs and the results sit in the window (TASK-0671 side by side).
+    function geometryForTest() {
+        const c = column.mapToItem(null, 0, 0), t = tabRow.mapToItem(null, 0, 0)
+        return { tabsX: Math.round(t.x * 10) / 10, resultsX: Math.round(c.x * 10) / 10, resultsWidth: column.width, window: Window.width }
+    }
     function shareFileForTest() { return shareFile }
     property Item gridMenuOwner: null
     function openGridMenuForTest() {
