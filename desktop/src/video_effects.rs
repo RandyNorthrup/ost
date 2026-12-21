@@ -360,14 +360,36 @@ pub fn ecs_flag(key: &str, default: bool) -> bool {
     })
 }
 
+/// The meeting branding policy's requireBackgroundEffect, once the settings
+/// have read it (Teams 26334's enableMandatoryBackgroundPolicy is that
+/// policy-backed setting, not ECS; TASK-0934).
+static REQUIRE_BACKGROUND_EFFECT: AtomicBool = AtomicBool::new(false);
+
+/// The settings read the meeting branding policy: keep whether it requires
+/// a background effect and, when that changed, apply what's enforced again
+/// and have the views read the policy again.
+pub fn set_require_background_effect(on: bool) {
+    if REQUIRE_BACKGROUND_EFFECT.swap(on, Ordering::SeqCst) != on {
+        reapply_if_enforcement_changed();
+        notify_picker();
+    }
+}
+
+/// Blur is mandatory (None is Blur): ECS enableMandatoryBackground (on by
+/// default) and the branding policy's requireBackgroundEffect, as Teams'
+/// enableMandatoryBackground && enableMandatoryBackgroundPolicy.
+pub fn mandatory_blur() -> bool {
+    ecs_flag("enableMandatoryBackground", true) && REQUIRE_BACKGROUND_EFFECT.load(Ordering::SeqCst)
+}
+
 /// What your organization enforces on the background, as Teams'
 /// useGetBackgroundEffect (26304) applies it: a required organization
 /// image (ECS enableRequiredTenantBackground) whatever was chosen; Blur for
-/// None while blur is mandatory (ECS enableMandatoryBackground and
-/// enableMandatoryBackgroundPolicy); Blur for an organization image the
-/// organization no longer offers. And what the video filters policy allows
-/// ([`policy_allows`]; TASK-0721): a background it doesn't allow isn't sent,
-/// even one chosen before the policy changed (its controls are hidden then).
+/// None while blur is mandatory ([`mandatory_blur`]); Blur for an
+/// organization image the organization no longer offers. And what the video
+/// filters policy allows ([`policy_allows`]; TASK-0721): a background it
+/// doesn't allow isn't sent, even one chosen before the policy changed (its
+/// controls are hidden then).
 #[derive(Debug, Default, PartialEq)]
 pub struct Enforcement {
     pub required: Option<String>,
@@ -412,8 +434,7 @@ impl Enforcement {
         };
         Enforcement {
             required,
-            mandatory_blur: ecs_flag("enableMandatoryBackground", true)
-                && ecs_flag("enableMandatoryBackgroundPolicy", false),
+            mandatory_blur: mandatory_blur(),
             offered: list.map(|l| l.into_iter().map(|e| e.id).collect()),
             filters: video_filters_policy(),
             org_images: ecs_flag("enableMandatoryTenantBackground", true)

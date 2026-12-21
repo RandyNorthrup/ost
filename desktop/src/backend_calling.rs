@@ -2770,9 +2770,9 @@ impl qobject::CallBackend {
             "mandatoryTenant": flag("enableMandatoryTenantBackground", true),
             "requiredOn": flag("enableRequiredTenantBackground", true),
             "bannerOn": flag("enableManagedBackgroundEffectsBanner", true),
-            // Teams: enableMandatoryBackground and the tenant's
-            // enableMandatoryBackgroundPolicy.
-            "mandatoryBlur": flag("enableMandatoryBackground", true) && flag("enableMandatoryBackgroundPolicy", false),
+            // Teams: ECS enableMandatoryBackground and the branding
+            // policy's requireBackgroundEffect (TASK-0934).
+            "mandatoryBlur": crate::video_effects::mandatory_blur(),
         });
         QString::from(v.to_string().as_str())
     }
