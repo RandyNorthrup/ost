@@ -363,6 +363,7 @@ Line counts are llvm-cov's (lines with code) when the file was left out.
 | 2026-12-10 (main 860e977 after TASK-0589's split, with PR #366's workflow; CI run 48456006372) | 75.01% (51,114 of 204,568 lines missed) | 87.55% (21,337 of 171,365 lines missed) | 87% |
 | 2026-12-11 (main e37ded6 after TASK-0657's tests through #397, test code counted; CI run 48853376941) | 76.04% (50,734 of 211,782 lines missed) | 90.15% (17,206 of 174,680 lines missed) | 87% |
 | **2026-12-11, app code only** (test code left out, PR #415 on main e37ded6; Coverage run 48889669143) | **69.88%** (50,102 of 166,330 lines missed) | **87.27%** (16,623 of 130,588 lines missed) | 87.2% |
+| 2026-12-21 (main df4d46e60, before TASK-0657's calling tests; Coverage run 50793101129) | 73.78% (48,817 of 186,189 lines missed) | 88.95% (16,221 of 146,781 lines missed) | 87.2% |
 
 Until 2026-12-11 the figures counted test code too (cargo-llvm-cov's
 default); from the row in bold on, only app code is counted ("How it's
