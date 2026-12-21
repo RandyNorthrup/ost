@@ -6195,7 +6195,10 @@ impl qobject::ChatBackend {
                 x.seen = Some(rule);
             }
             let _ = qt.queue(move |mut this| {
+                // (Not applied, the chat left meanwhile: its kept copy is
+                // behind the push after all, TASK-0917; Codex on #824.)
                 if this.rust().current_chat_id.to_string() != chat_id {
+                    super::note_chats_pushed(std::slice::from_ref(&chat_id));
                     return;
                 }
                 let Some(views) = views else {
@@ -6212,6 +6215,7 @@ impl qobject::ChatBackend {
                 };
                 let Some((changed, newest)) = apply_pushed_to_open(&chat_id, &views, seen, arrived)
                 else {
+                    super::note_chats_pushed(std::slice::from_ref(&chat_id));
                     return;
                 };
                 if changed {

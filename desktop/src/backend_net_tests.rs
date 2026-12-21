@@ -1666,6 +1666,12 @@ async fn a_first_open_after_a_start_reads_what_changed_since_the_kept_copy() {
         "{json}"
     );
     assert!(kept_with("syncState=dC").await, "{:?}", kept_sync());
+    // ... and again in that run: the deleted newest one the row names was
+    // kept with the copy, so it's current (Codex on #824).
+    let before = reads();
+    open(row(m101, "5/7")).await.unwrap();
+    let after = reads();
+    assert_eq!((after.0, after.5), (before.0, before.5), "{after:?}");
 
     // The thread changed (pinned, members) while closed: its pins and
     // members read, the messages still from the delta.

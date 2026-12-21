@@ -11192,6 +11192,11 @@ struct KeptOpen {
     /// older than the oldest shown one is taken in (Codex on #824).
     #[serde(default)]
     from: Option<u64>,
+    /// The newest message id its read saw, shown or not (a deleted newest
+    /// one the chat list's row may still name), for the next start's
+    /// in-run reopens (Codex on #824).
+    #[serde(default)]
+    newest: Option<u64>,
 }
 
 /// How long a copy kept on disk opens with what changed since (TASK-0917).
@@ -11390,6 +11395,7 @@ fn kept_open(
         thread: x.thread,
         at: 0,
         from: x.from,
+        newest: seen,
     };
     Some((timeline, open))
 }
@@ -11504,7 +11510,7 @@ async fn delta_open(
     };
     let changed = delta.changed.len();
     // (Its newest as kept, or a newer one the delta names, shown or not.)
-    let newest = newest_number(&timeline).max(delta.newest);
+    let newest = newest_number(&timeline).max(delta.newest).max(k.newest);
     // (A copy cut to what the disk keeps no longer reaches its older link:
     // older messages come from the newest page again, then its link; Codex
     // on #824.)
@@ -11957,6 +11963,7 @@ async fn load_messages(
                 sync: x.sync,
                 thread: x.thread,
                 from: x.from,
+                newest: newest_seen().lock().unwrap().get(&chat_id).copied(),
                 at: std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_secs())

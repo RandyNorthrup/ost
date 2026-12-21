@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T15:42:00Z'
-updated_date: '2026-12-21T01:18:00Z'
+updated_date: '2026-12-21T08:20:00Z'
 labels:
   - performance
   - 0.6.1
@@ -50,5 +50,5 @@ Teams 26334 opens a chat from its own store: in TASK-0849's re-run it read read 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-20 23:12-23:21 UTC probe (examples/msg_delta.rs on probe-0917, not for merge; test5 posting, test6 reading; linuxlt, throwaway profiles signed out and removed, keyring entries checked gone): the newest page's _metadata.syncState (a URL) read later answers 200 with each message changed since at its latest version: a new message, an older one edited (edittime, new version), deleted (deletetime, no content, new version) and reacted to (emotions, new version); one syncState read after all four gave 3 (edit and reaction folded in). Each answer has the next syncState. A changed syncState answers HTTP 400; one older than 45 s untried. Test chat: "OST TEST 917 delta" (test5, test6), 19:8e36c7dce3a74d11969c82a22a73dd76@thread.v2, left empty (the probe's messages deleted and read back gone). Option B (approved): a first open after a start reads this delta instead of the full open.
 
-2026-12-21: option B built (a chat's first open after a start reads the messages delta from the syncState kept with its copy on disk; pins and members kept while the list's thread version holds), option A kept (in-run opens from this run's copy). PR #824. ghbuild: clippy; full harness tests 666 passed, one unrelated flake (TASK-0919's sweep scaling at 16.6x, raised to 25x by #819). Live check against main on linuxlt to come (5 chats cold and warm, 3 rounds; staleness in OST TEST 908: a message, an edit, a delete, a pin while closed; own read marks keep the thread version).
+2026-12-21: option B built (a chat's first open after a start reads the messages delta from the syncState kept with its copy on disk; pins and members kept while the list's thread version holds), option A kept (in-run opens from this run's copy). PR #824. ghbuild: clippy; full harness tests 666 passed, one unrelated flake (the picture cache's sweep-scaling test at 16.6x, its bound raised to 25x by #819). Live check against main on linuxlt to come (5 chats cold and warm, 3 rounds; staleness in OST TEST 908: a message, an edit, a delete, a pin while closed; own read marks keep the thread version).
 <!-- SECTION:NOTES:END -->
