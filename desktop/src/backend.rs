@@ -4040,12 +4040,18 @@ async fn preheat_for_prejoin(
                         // /meet/ link names none; Codex. One that stopped
                         // hiding names lets go of what was kept.)
                         let thread = call.thread().to_string();
+                        // (Only an answer that names the masking either way
+                        // changes what was kept: silence keeps it; Codex.)
                         if !thread.is_empty() {
-                            if call.capability().mask_identities {
-                                let roster = serde_json::to_value(call.joined_roster()).unwrap_or_default();
-                                let _ = qt.queue(move |_| calling::keep_prejoin_mask(&thread, roster));
-                            } else {
-                                let _ = qt.queue(move |_| calling::forget_prejoin_mask(&thread));
+                            match call.masking_named() {
+                                Some(true) => {
+                                    let roster = serde_json::to_value(call.joined_roster()).unwrap_or_default();
+                                    let _ = qt.queue(move |_| calling::keep_prejoin_mask(&thread, roster));
+                                }
+                                Some(false) => {
+                                    let _ = qt.queue(move |_| calling::forget_prejoin_mask(&thread));
+                                }
+                                None => {}
                             }
                         }
                         if let Some(p) = slot.preheat.as_mut() {

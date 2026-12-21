@@ -4751,5 +4751,8 @@ fn a_hidden_name_meetings_chat_is_masked_before_joining() {
     let backend = include_str!("backend.rs");
     assert!(backend.contains("let thread = call.thread().to_string();"));
     assert!(backend.contains("calling::forget_prejoin_mask(&thread)"));
+    // Only an answer that names the masking either way changes what was
+    // kept (Codex).
+    assert!(backend.contains("match call.masking_named() {"));
     assert!(!mask(true, "presenter").viewer_attendee);
 }

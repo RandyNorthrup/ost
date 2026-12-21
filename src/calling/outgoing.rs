@@ -101,6 +101,9 @@ pub struct OutgoingCall {
     /// What the meeting last said about itself (locked, attendee
     /// restrictions).
     capability: super::meeting_options::MeetingCapability,
+    /// What the join's answer said about hiding names (meeting_options::
+    /// masking_named): None when it said nothing (TASK-0901).
+    masking_named: Option<bool>,
     /// The meeting's call recorder: its command URL (Record and
     /// transcribe) and what it does (transcript, recording, captions,
     /// Copilot).
@@ -1403,6 +1406,12 @@ impl OutgoingCall {
     }
 
     /// The meeting's lock and attendee restrictions, as last reported.
+    /// Whether the join's answer said the meeting hides attendee names:
+    /// None when it said nothing about it (TASK-0901).
+    pub fn masking_named(&self) -> Option<bool> {
+        self.masking_named
+    }
+
     pub fn capability(&self) -> super::meeting_options::MeetingCapability {
         self.capability
     }
@@ -6610,6 +6619,9 @@ async fn start_tagged(
             .and_then(|v| super::ai_interpreter::meeting_state(&v))
             .unwrap_or_default(),
         capability: capability.unwrap_or_default(),
+        masking_named: serde_json::from_str::<serde_json::Value>(&created.response_body)
+            .ok()
+            .and_then(|v| super::meeting_options::masking_named(&v)),
         recorder: serde_json::from_str::<serde_json::Value>(&created.response_body)
             .map(|v| super::recorder::Tracker::from_join(&v))
             .unwrap_or_default(),

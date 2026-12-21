@@ -127,6 +127,15 @@ pub fn meeting_capability_after(
     Some(c)
 }
 
+/// Whether a response or an update says the meeting hides attendee names
+/// (`maskIdentitiesForRole`): Some when it names the key, None when it
+/// says nothing about it (TASK-0901, Codex: a saved masking isn't dropped
+/// on silence).
+pub fn masking_named(json: &Value) -> Option<bool> {
+    let (_, cap) = capability_object(json)?;
+    cap.get("maskIdentitiesForRole").map(truthy)
+}
+
 /// The meeting details and their `meetingCapability`, where a response or
 /// an update carries them.
 fn capability_object(json: &Value) -> Option<(&Value, &Value)> {
@@ -571,6 +580,20 @@ pub fn utf16le_with_bom(text: &str) -> Vec<u8> {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// TASK-0901: whether an answer names the masking either way, or says
+    /// nothing about it.
+    #[test]
+    fn the_masking_is_named_or_not() {
+        let on = serde_json::json!({"meetingDetails": {"meetingCapability": {"maskIdentitiesForRole": "Attendee"}}});
+        let off = serde_json::json!({"meetingDetails": {"meetingCapability": {"maskIdentitiesForRole": null}}});
+        let silent =
+            serde_json::json!({"meetingDetails": {"meetingCapability": {"lockMeeting": true}}});
+        assert_eq!(masking_named(&on), Some(true));
+        assert_eq!(masking_named(&off), Some(false));
+        assert_eq!(masking_named(&silent), None);
+        assert_eq!(masking_named(&serde_json::json!({})), None);
+    }
 
     #[test]
     fn reads_the_meeting_capability_in_either_form() {

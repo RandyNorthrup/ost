@@ -92,6 +92,7 @@ fn call() -> OutgoingCall {
         group_links: (Some(l("joinMeetingGroup")), Some(l("leaveMeetingGroup"))),
         interpretation: Default::default(),
         capability: Default::default(),
+        masking_named: None,
         recorder: Default::default(),
         ai_indicator: false,
         recording_consent: Default::default(),
