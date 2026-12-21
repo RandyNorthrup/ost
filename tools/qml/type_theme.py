@@ -281,9 +281,11 @@ def type_scope(text, first, last, opening, label, themed_types, own_id=None, new
 
 
 def own_theme_property(code):
-    """Raises Skip if a `theme.` may read a property named theme rather than
-    the window's: one on the root, or on a nested object that reads `theme.`
-    inside itself (LoopPage's WebChannel object has one, and reads none)."""
+    """Raises Skip if a `theme.` or a `theme` passed on may read a property
+    named theme rather than the window's: one on the root, or on a nested
+    object that reads `theme.` or passes `theme` on inside itself, which the
+    rewrite would turn into the window's (LoopPage's WebChannel object has
+    one, and reads neither)."""
     code_lines = code.split("\n")
     for i, ln in enumerate(code_lines):
         m = re.match(r"^(\s*)(readonly\s+)?(required\s+)?property\s+\S+\s+theme\b", ln)
@@ -295,8 +297,11 @@ def own_theme_property(code):
         outer = d[:-4]
         opening = next((j for j in range(i - 1, -1, -1) if re.match(rf"^{outer}\S.*\{{\s*$", code_lines[j])), None)
         close = next((j for j in range(i + 1, len(code_lines)) if re.match(rf"^{outer}\}}", code_lines[j])), None)
-        if opening is None or close is None or BARE.search("\n".join(code_lines[opening:close + 1])):
-            raise Skip(f"a property is named theme (line {i + 1}), and its object reads a `theme.`")
+        if opening is None or close is None:
+            raise Skip(f"a property is named theme (line {i + 1}), and its object's extent isn't clear")
+        body = "\n".join("" if j == i else code_lines[j] for j in range(opening, close + 1))
+        if BARE.search(body) or VALUE.search(body):
+            raise Skip(f"a property is named theme (line {i + 1}), and its object reads `theme`")
 
 
 def transform(text, themed_types=None):
