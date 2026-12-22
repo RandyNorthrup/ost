@@ -14,12 +14,11 @@ import QtQuick
 // desktop/tests/tst_quick_message_sender.qml.)
 QtObject {
     id: root
-    // chatBackend: sendQuickMessage(target, text), openChatWith(oid, name)
+    // chatBackend: sendQuickMessage(target, text), openChatWith(oid, name),
+    // quickMessageDone(target, text, ok): each send's own answer
     required property var chats
-    // callBackend: callActionDone(op, ok), "quick" for this send's answer
-    required property var calls
-    // The send waiting for its answer: {mri, name, text}.
-    property var sending: null
+    // The sends waiting for their answers: [{mri, name, text}], in order.
+    property var sending: []
     signal failed(string mri, string name, string text)
 
     function send(mri, name, text) {
@@ -28,16 +27,18 @@ QtObject {
         // (Shown in their chat, as the card did; the message itself goes by
         // person, so an open that's refused or slow can't redirect it.)
         if (String(mri).startsWith("8:orgid:")) root.chats.openChatWith(String(mri).slice(8), name)
-        root.sending = { mri: mri, name: name, text: t }
+        root.sending = root.sending.concat([{ mri: mri, name: name, text: t }])
         root.chats.sendQuickMessage(mri, t)
     }
 
+    // (Only this send's answer: another send, a second card message or the
+    // Calls app's, answers for itself.)
     property Connections answers: Connections {
-        target: root.calls
-        function onCallActionDone(op, ok) {
-            if (op !== "quick" || !root.sending) return
-            const s = root.sending
-            root.sending = null
+        target: root.chats
+        function onQuickMessageDone(target, text, ok) {
+            const s = root.sending.find(x => x.mri === target && x.text === text)
+            if (!s) return
+            root.sending = root.sending.filter(x => x !== s)
             if (!ok) root.failed(s.mri, s.name, s.text)
         }
     }

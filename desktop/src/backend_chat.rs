@@ -659,6 +659,16 @@ pub mod qobject {
         /// its draft alone.
         #[qinvokable]
         fn send_quick_message(self: Pin<&mut ChatBackend>, target: &QString, text: &QString);
+        /// A send_quick_message finished: named by what was asked (`target`
+        /// as given, `text` trimmed), so each sender takes only its own
+        /// send's answer (TASK-0951; callActionDone("quick", ok) names none).
+        #[qsignal]
+        fn quick_message_done(
+            self: Pin<&mut ChatBackend>,
+            target: QString,
+            text: QString,
+            ok: bool,
+        );
         /// Add or remove our reaction on a message in the open chat.
         #[qinvokable]
         fn toggle_reaction(
@@ -4994,6 +5004,8 @@ impl qobject::ChatBackend {
             return;
         }
         let current = self.rust().current_chat_id.to_string();
+        // (Named back with its answer.)
+        let asked = (target.clone(), text.clone());
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -5013,18 +5025,26 @@ impl qobject::ChatBackend {
                 anyhow::Ok(chat)
             }
             .await;
-            let _ = qt.queue(move |mut this| match result {
-                Ok(chat) => {
-                    // The open chat shows it (the compose box is untouched).
-                    if chat == current && this.rust().current_chat_id.to_string() == chat {
-                        this.as_mut().reload_messages();
+            let _ = qt.queue(move |mut this| {
+                let ok = match result {
+                    Ok(chat) => {
+                        // The open chat shows it (the compose box is untouched).
+                        if chat == current && this.rust().current_chat_id.to_string() == chat {
+                            this.as_mut().reload_messages();
+                        }
+                        true
                     }
-                    CALL.with(|call| call.call_action_done(QString::from("quick"), true));
-                }
-                Err(e) => {
-                    tracing::warn!("quick message failed: {}", short_error(&e));
-                    CALL.with(|call| call.call_action_done(QString::from("quick"), false));
-                }
+                    Err(e) => {
+                        tracing::warn!("quick message failed: {}", short_error(&e));
+                        false
+                    }
+                };
+                CALL.with(|call| call.call_action_done(QString::from("quick"), ok));
+                this.as_mut().quick_message_done(
+                    QString::from(asked.0.as_str()),
+                    QString::from(asked.1.as_str()),
+                    ok,
+                );
             });
         });
     }

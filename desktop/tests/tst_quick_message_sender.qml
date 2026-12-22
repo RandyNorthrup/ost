@@ -23,22 +23,19 @@ Item {
         function select(id) { currentChatId = id }
         function sendQuickMessage(target, text) { sent = sent.concat([[target, text]]) }
         function sendMessage(text) { sent = sent.concat([["open chat", currentChatId, text]]) }
-    }
-    QtObject {
-        id: calls
-        signal callActionDone(string op, bool ok)
+        // ChatBackend's answer for one send (target as given, text trimmed).
+        signal quickMessageDone(string target, string text, bool ok)
     }
     Ost.QuickMessageSender {
         id: sender
         chats: chats
-        calls: calls
         property var gaveBack: []
         onFailed: (mri, name, text) => gaveBack = gaveBack.concat([[mri, text]])
     }
 
     TestCase {
         name: "QuickMessageSender"
-        function init() { chats.currentChatId = ""; chats.refuse = false; chats.sent = []; sender.sending = null; sender.gaveBack = [] }
+        function init() { chats.currentChatId = ""; chats.refuse = false; chats.sent = []; sender.sending = []; sender.gaveBack = [] }
 
         function test_sent_to_that_person_and_their_chat_shown() {
             chats.select(chats.oneOnOneChatId("t1"))
@@ -64,15 +61,33 @@ Item {
         }
         function test_a_failed_send_gives_the_text_back() {
             sender.send("8:orgid:t2", "OST Test 2", "keep me")
-            calls.callActionDone("quick", false)
+            chats.quickMessageDone("8:orgid:t2", "keep me", false)
             compare(sender.gaveBack, [["8:orgid:t2", "keep me"]])
-            compare(sender.sending, null)
+            compare(sender.sending, [])
         }
         function test_a_sent_message_gives_nothing_back() {
             sender.send("8:orgid:t2", "OST Test 2", "fine")
-            calls.callActionDone("other", false)
-            calls.callActionDone("quick", true)
+            chats.quickMessageDone("8:orgid:t2", "fine", true)
             compare(sender.gaveBack, [])
+            compare(sender.sending, [])
+        }
+        // Two quick messages in flight (Codex on #848): each answer is its
+        // own send's; the first's failure gives back the first's text only.
+        function test_overlapping_sends_each_take_their_own_answer() {
+            sender.send("8:orgid:t1", "OST Test 1", "for test1")
+            sender.send("8:orgid:t2", "OST Test 2", "for test2")
+            chats.quickMessageDone("8:orgid:t1", "for test1", false)
+            compare(sender.gaveBack, [["8:orgid:t1", "for test1"]])
+            chats.quickMessageDone("8:orgid:t2", "for test2", false)
+            compare(sender.gaveBack, [["8:orgid:t1", "for test1"], ["8:orgid:t2", "for test2"]])
+            compare(sender.sending, [])
+        }
+        // Another sender's answer (the Calls app's quick message) isn't this one's.
+        function test_another_senders_answer_is_left_alone() {
+            sender.send("8:orgid:t2", "OST Test 2", "mine")
+            chats.quickMessageDone("19:call-thread@thread.v2", "theirs", false)
+            compare(sender.gaveBack, [])
+            compare(sender.sending.length, 1)
         }
         function test_a_personal_contact_is_sent_by_person_without_an_open() {
             chats.select(chats.oneOnOneChatId("t1"))

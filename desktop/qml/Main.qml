@@ -5329,7 +5329,6 @@ Window {
     QuickMessageSender {
         id: quickSender
         chats: chatBackend
-        calls: callBackend
         onFailed: (mri, name, text) => {
             window.needProfileCard().giveBackQuick(mri, text)
             window.showToast({ text: qsTr("Message didn't send. Check your connection or try again later.", "messaging:k15klm2m"), intent: "error", duration: 8000 })
