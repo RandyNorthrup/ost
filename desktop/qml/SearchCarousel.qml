@@ -19,7 +19,8 @@ import "search_layout.mjs" as SearchLayout
 //   team picture, 32 px square, the channel and its team);
 // - 15 under them, the row ends ("More …" follows). A carousel after
 //   another section starts 8 lower.
-// Previous and Next page by whole cards. The cards open as Teams': a person's
+// Previous and Next page by whole cards; a card the keyboard focus lands on
+// scrolls into view (carouselReveal). The cards open as Teams': a person's
 // profile chat, the group chat, the channel.
 Item {
     id: cr
@@ -133,8 +134,8 @@ Item {
         }
     }
 
-    // A card: white, radius 8, Fluent shadow 2; Tab reaches it, and a click,
-    // Enter or Space opens it.
+    // A card: white, radius 8, Fluent shadow 2; Tab reaches it (and scrolls
+    // it into view), and a click, Enter or Space opens it.
     component Tile: FluentSurface {
         id: t
         signal activated()
@@ -144,6 +145,8 @@ Item {
         Keys.onReturnPressed: activated()
         Keys.onEnterPressed: activated()
         Keys.onSpacePressed: activated()
+        // Tab onto a card the strip clips: scroll it into view first.
+        onActiveFocusChanged: if (activeFocus) strip.contentX = SearchLayout.carouselReveal(strip.width, cr.row.items.length, cr.spec, strip.contentX, Math.round(x / (cr.spec.card + cr.spec.gap)))
         KeyRing { visible: t.activeFocus; radius: 10; ringColor: cr.ring }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: t.activated() }
