@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-21T05:48:00Z'
-updated_date: '2026-12-22T04:35:00Z'
+updated_date: '2026-12-22T06:42:00Z'
 labels:
   - desktop
   - parity
@@ -47,4 +47,14 @@ cal45 (2026-12-22 03:52-04:13 UTC, testpc2, Teams 26334.1703.5459.7547, OST buil
 - The cause is in OST's log: after each "LOOPHOST meetingNotes framed" comes "Failed to get native pixmap due to dma_buf acquisition failure. Backend texture is not a Vulkan texture. Compositor returned null texture", 19 to 35 times a run. Qt WebEngine gets no texture for Chromium's frames, so the view draws nothing.
 - The pattern is environmental. The message first appears in testpc2's logs on 2026-12-17, the day test-infra switched the test PCs' WSLg to Mesa's d3d12 driver (~/.config/environment.d/90-wslg-d3d12.conf, GALLIUM_DRIVER=d3d12). Compose Loop cards drawn on testpc2 before then, on 12-11 and 12-15 under llvmpipe, logged none.
 - Teams' card, measured in all three themes: outer 605.5 x 533, radius 12. Its edge is 1 px #616161 / #ADADAD / #FFFFFF, with an inner layer of radius 11 at +1. The header is 48 tall. "Main actions" starts at +18,+12 and is (width - 52) / 2 wide. The name is 12/600/16 at +52, elided at 208.8 px, coloured #424242 / #D6D6D6 / #FFFF00 (High contrast is yellow). The three buttons are 32 x 32 with radius 6 at y +10, 18 from the right, their icons #616161 / #ADADAD / #FFFFFF. Loop's frame is at +2,+50, width - 4, 481 tall. OST's notes card now draws these.
+
+cal46 (2026-12-22 06:07-06:29 UTC, testpc2, Teams 26334.1703.5459.7547, OST build of a6ce7cec9, GALLIUM_DRIVER set in every run):
+- llvmpipe (4 runs: press, reopen, Dark, High contrast): 0 null textures. Loop's page is drawn in the card (Agenda, "Topic, @name, time allotted", Meeting notes, Follow-up tasks). The page's text read "Agenda / Meeting notes / Follow-up tasks / Add task".
+- d3d12 (reopen): 20 null textures and an empty card, but the same page text. The page is there; only the drawing is lost.
+- Teams' card at rest (after a click elsewhere): a 1 px #616161 / #ADADAD / #FFFFFF edge; its conic brand glow layer at opacity 0. OST's edge pixels match (97,97,97). Right after Add an agenda, Teams shows the glow even with the page body focused.
+- Still different:
+  - Loop's content is at +42,+66 in OST's card and +28,+56 in Teams'.
+  - In Dark, OST's Loop surface is darker than the card; Teams' matches it (#292929).
+  - Teams' Shared locations and Copy component glyphs, and its coloured Loop logo.
+  - Loop's text is about 1.2x wider in OST (no Segoe UI on Linux).
 <!-- SECTION:NOTES:END -->
