@@ -87,8 +87,9 @@ QtObject {
     // actcal-folded png; with --activity-calendar-notes, Add an agenda
     // pressed and the notes followed until committed, or with
     // --activity-calendar-notes-view the notes it has, then their card
-    // pictured, ACTCAL notes, actcal-notes and actcal-notes2 png,
-    // TASK-0936), the next one, a chat's item (the
+    // pictured, ACTCAL notes, actcal-notes and actcal-notes2 png, then
+    // with the keyboard in its page and out again, actcal-notes-focus and
+    // actcal-notes-unfocus png, TASK-0936), the next one, a chat's item (the
     // page leaves), the first again, then the page's Close (Escape's path:
     // the page leaves, the feed stays). Items it opened that were unread
     // are made unread again; nothing else changes.
@@ -225,7 +226,22 @@ QtObject {
                         shot("notes-glyphs"); f.grabNotesForTest(dir + "actcal-notes-glyphs-card.png")
                         notesHalf = 6; step = 7; return
                     }
-                    if (notesHalf === 6) { f.notesRunForTest(t367.glyphsShow, r => log("glyphs", r)); notesHalf = 1; step = 7; return }
+                    if (notesHalf === 6) { f.notesRunForTest(t367.glyphsShow, r => log("glyphs", r)); notesHalf = 7; step = 7; return }
+                    // (TASK-0936: the keyboard into the card's page, as a
+                    // click in Agenda puts it; the glow pictured, then the
+                    // keyboard out again and the card at rest.)
+                    if (notesHalf === 7) { f.focusNotesForTest(true, ok => log("notes focus in", ok)); notesHalf = 8; step = 7; return }
+                    if (notesHalf === 8) {
+                        log("notes focus", f.notesFocusForTest(), String(window.activeFocusItem || "").slice(0, 80))
+                        shot("notes-focus"); f.grabNotesForTest(dir + "actcal-notes-focus-card.png")
+                        notesHalf = 9; step = 7; return
+                    }
+                    if (notesHalf === 9) { f.focusNotesForTest(false, ok => log("notes focus out", ok)); notesHalf = 10; step = 7; return }
+                    if (notesHalf === 10) {
+                        log("notes focus", f.notesFocusForTest(), String(window.activeFocusItem || "").slice(0, 80))
+                        shot("notes-unfocus"); f.grabNotesForTest(dir + "actcal-notes-unfocus-card.png")
+                        notesHalf = 1; step = 7; return
+                    }
                     // (Then about half the card below the window's edge, as
                     // people may open the page: pictured a moment later, with
                     // its place against the window and every clipping item.)
