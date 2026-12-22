@@ -269,24 +269,14 @@ pub struct WebRtcOffer {
 
 /// Whether an SDP is a media processor's (a meeting's or a group call's
 /// mixer) and not a peer's: a line names its stream
-/// (`a=x-source-streamid`), or a video line is given a range of SSRCs
-/// (a processor numbers 100 for each; a peer gives one SSRC, two with
-/// RTX). A 1:1 call that
-/// escalates to a group call is moved to the processor with a new offer
-/// that need not say `fromMixer`.
+/// (`a=x-source-streamid`), as every processor offer does (meetings, the
+/// `fromMixer` move, a 1:1 escalated to a group call whose new offer need
+/// not say `fromMixer`). A range of SSRCs tells nothing: Teams desktop's
+/// own 1:1 offer gives its video line 100 (RTX at +50).
 pub(crate) fn looks_like_media_processor(sdp: &str) -> bool {
-    sections(sdp).iter().any(|(_, body)| {
-        let video = body.starts_with("m=video");
-        body.lines().any(|l| l.starts_with("a=x-source-streamid:"))
-            || (video
-                && body
-                    .lines()
-                    .find_map(|l| l.trim_end().strip_prefix("a=x-ssrc-range:"))
-                    .and_then(|r| r.split_once('-'))
-                    .is_some_and(|(lo, hi)| {
-                        matches!((lo.parse::<u64>(), hi.parse::<u64>()), (Ok(lo), Ok(hi)) if hi > lo + 50)
-                    }))
-    })
+    sections(sdp)
+        .iter()
+        .any(|(_, body)| body.lines().any(|l| l.starts_with("a=x-source-streamid:")))
 }
 
 /// The payload type of `telephone-event/8000` in an audio section.

@@ -72,12 +72,29 @@ fn a_request_is_answered_at_once_and_a_second_in_the_window_when_it_is_over() {
 }
 
 #[test]
-fn a_teams_burst_of_five_requests_gets_two_keyframes() {
-    // Requests at 0, 200 … 800: the start's keyframe answers the first.
+fn a_teams_burst_of_five_requests_gets_three_keyframes() {
+    // Requests at 0, 200 … 800: the start's keyframe answers the first,
+    // one at the end of its window the next two, one at the end of that
+    // window the last two.
     let ev = frames_and_requests(20, 3000, &[200, 400, 600, 800]);
     let made = replay(&ev, true, LONG);
-    assert_eq!(made.len(), 2, "{made:?}");
+    assert_eq!(made.len(), 3, "{made:?}");
     assert!((500..=520).contains(&made[1]), "{made:?}");
+    assert!((1000..=1040).contains(&made[2]), "{made:?}");
+}
+
+#[test]
+fn a_request_just_after_a_held_keyframe_is_held_not_dropped() {
+    // A request at 400 is held to ~500; one 100 ms after that keyframe (it
+    // may have been lost) gets the next at the end of its window.
+    let ev = frames_and_requests(20, 3000, &[400, 620]);
+    let made = replay(&ev, true, LONG);
+    assert_eq!(made.len(), 3, "{made:?}");
+    assert!((500..=520).contains(&made[1]), "{made:?}");
+    assert!(
+        made[2] >= made[1] + 500 && made[2] <= made[1] + 520,
+        "{made:?}"
+    );
 }
 
 #[test]
@@ -145,20 +162,22 @@ fn the_interval_follows_the_line_when_rtx_comes_or_goes() {
     assert!(g.due(t0 + ms(12_500), keyframe_interval(true)));
 }
 
-const PROCESSOR: &str = "v=0\r\na=group:BUNDLE audio_0 video_1 data_2\r\nm=audio 5 RTP/SAVP 102\r\na=x-ssrc-range:20725-20725\r\na=mid:audio_0\r\nm=video 5 RTP/SAVP 107\r\na=x-ssrc-range:20726-20825\r\na=mid:video_1\r\nm=x-data 5 RTP/SAVP 127\r\na=x-ssrc-range:20826-20925\r\na=mid:data_2\r\n";
-const PEER: &str = "v=0\r\nm=audio 5 RTP/SAVP 102\r\na=x-ssrc-range:7-7\r\na=mid:audio_0\r\nm=video 5 RTP/SAVP 107\r\na=x-ssrc-range:8-8\r\na=mid:video_1\r\nm=x-data 5 RTP/SAVP 127\r\na=x-ssrc-range:60926-61025\r\na=mid:data_2\r\n";
+const PROCESSOR: &str = "v=0\r\na=group:BUNDLE audio_0 video_1 data_2\r\nm=audio 5 RTP/SAVP 102\r\na=x-ssrc-range:20725-20725\r\na=x-source-streamid:1\r\na=mid:audio_0\r\nm=video 5 RTP/SAVP 107\r\na=x-ssrc-range:20726-20825\r\na=x-source-streamid:2\r\na=mid:video_1\r\nm=x-data 5 RTP/SAVP 127\r\na=x-ssrc-range:20826-20925\r\na=mid:data_2\r\n";
+/// Teams desktop's peer-to-peer 1:1 offer (trimmed): 100 SSRCs for its
+/// video line, RTX at +50, no stream ids.
+const PEER: &str = "v=0\r\nm=audio 3480 RTP/SAVP 109\r\na=x-ssrc-range:40829-40829\r\na=mid:audio_0\r\nm=video 3480 RTP/SAVP 119 100\r\na=x-ssrc-range:40830-40929\r\na=ssrc-group:FID 40830 40880\r\na=rtpmap:100 rtx/90000\r\na=mid:video_1\r\nm=x-data 5 RTP/SAVP 127\r\na=x-ssrc-range:60926-61025\r\na=mid:data_2\r\n";
 
 #[test]
 fn a_media_processors_offer_is_told_from_a_peers() {
     use super::super::webrtc_audio::looks_like_media_processor as looks;
-    assert!(looks(PROCESSOR), "100 SSRCs for the video line");
+    assert!(looks(PROCESSOR), "its lines name their streams");
     assert!(looks(&PEER.replace(
         "a=mid:video_1",
         "a=x-source-streamid:5\r\na=mid:video_1"
     )));
-    assert!(!looks(PEER), "a peer's data line has a range too");
+    assert!(!looks(PEER), "Teams desktop's 1:1 offer, 100 SSRCs and all");
     assert!(
-        !looks(&PEER.replace("a=x-ssrc-range:8-8", "a=x-ssrc-range:8-9")),
+        !looks(&PEER.replace("a=x-ssrc-range:40830-40929", "a=x-ssrc-range:8-9")),
         "a peer's video line with its RTX stream"
     );
     assert!(!looks(""));

@@ -2014,18 +2014,17 @@ const KEYFRAME_WINDOW: std::time::Duration = std::time::Duration::from_millis(50
 /// Requests are coalesced only on a line with one receiver that resends
 /// (`coalesce`: a peer-to-peer 1:1 call with RTX). Teams sends them in
 /// bursts (about five, 200 ms apart) and the one receiver's repair is
-/// the resending; one keyframe answers a burst. A request in the window
-/// after a keyframe is answered when the window is over (a second
-/// keyframe at most), and those that come in the window after that one
-/// are covered by it. Everywhere else (a meeting, whose processor asks
-/// once for each new viewer; a line without RTX, where a keyframe is the
-/// only repair) every request is answered at once.
+/// the resending. A request in the window after a keyframe is held back
+/// and answered when the window is over, so a line makes at most one
+/// keyframe each `KEYFRAME_WINDOW` (three for Teams' burst of five) and no
+/// request goes unanswered: the keyframe it was held for may itself have
+/// been lost. Everywhere else (a meeting, whose processor asks once for
+/// each new viewer; a line without RTX, where a keyframe is the only
+/// repair) every request is answered at once.
 #[derive(Default)]
 struct KeyframeGate {
     /// When the last keyframe was made.
     last: Option<std::time::Instant>,
-    /// That one answered a request that was held back.
-    last_was_held: bool,
     /// A request is waiting for a keyframe.
     pending: bool,
     /// … and is held back until then.
@@ -2037,8 +2036,6 @@ impl KeyframeGate {
     fn request(&mut self, now: std::time::Instant, coalesce: bool) {
         let in_window = |t: std::time::Instant| now.saturating_duration_since(t) < KEYFRAME_WINDOW;
         match self.last.filter(|&t| coalesce && in_window(t)) {
-            // The tail of a burst, the keyframe it was held for just made.
-            Some(_) if self.last_was_held => {}
             Some(t) => {
                 self.pending = true;
                 self.hold_until = Some(self.hold_until.unwrap_or(t + KEYFRAME_WINDOW));
@@ -2063,7 +2060,6 @@ impl KeyframeGate {
     /// A keyframe went out at `now` (made for a request, the interval, or
     /// the encoder's start): the requests waiting are answered by it.
     fn made(&mut self, now: std::time::Instant) {
-        self.last_was_held = self.pending && self.hold_until.is_some();
         self.last = Some(now);
         self.pending = false;
         self.hold_until = None;
