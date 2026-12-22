@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-22T07:10:00Z'
-updated_date: '2026-12-22T07:12:00Z'
+updated_date: '2026-12-22T07:15:00Z'
 labels:
   - desktop
   - fonts
@@ -59,4 +59,14 @@ macOS (Core Text) and Windows (Segoe UI installed) are out of scope; note what m
 
 <!-- SECTION:NOTES:BEGIN -->
 Code reading before the change (2026-12-22): Chromium's GlobalFontConfig (ui/gfx/linux/fontconfig_util.cc, main) takes FcConfigGetCurrent() and DCHECKs later that it is still current, so it shares the process's config; Skia's direct fontconfig interface accepts a substitute only when it is the config's first family after substitution (or a metric-compatible pair), which is why an alias with <prefer> works and the plain fallback was refused (the page then fell to its next family and finally sans-serif). Qt's FontLoader faces sit in the same config's application set with a resource path as FC_FILE; the cached files are added before QML loads, so for an equal match fontconfig takes them first (to confirm live: no failed font opens in Chromium's log). clang-format and clang-tidy (desktop/src/.clang-tidy) clean on webengine.cpp locally; rustfmt clean.
+
+Coordinator's review points (2026-12-22):
+- Theme.qml's Segoe UI test (Qt.fontFamilies()) lists real families: a fontconfig alias adds none, and Qt registers only its own generic aliases. To confirm live: the TASK-0936 harness logs whether Qt.fontFamilies() has Segoe UI, with the alias on and off.
+- Non-Latin text: the harness shows and measures fixed Chinese, Arabic and emoji strings in 14px "Segoe UI", with the alias on and off. Fontconfig's fallback for glyphs OST Sans lacks is the same list as before, after OST Sans.
+- Failures: each case is one log line and OST starts as before: no fontconfig (-1), cache folder not writable (-2), fontconfig refused the faces or the alias (-3).
+- A before and after in one build: test-harness builds take --no-web-segoe-alias, which leaves the change off. Release builds refuse it, like every harness flag (release_argument_error).
+- Same fontconfig in the packages: Qt WebEngine's build sets use_bundled_fontconfig=false (its src/core/CMakeLists.txt, visible in desktop/packaging/qtwebengine/patches/0001), so Chromium uses the libfontconfig.so.1 that Qt uses.
+  - AppImage: the pinned pkg2appimage exclude list has libfontconfig.so.1 and libfreetype.so.6, so the system's copy serves both.
+  - Flatpak: the KDE 6.11 runtime's single copy serves both the runtime's Qt and the qtwebengine BaseApp.
+  - To confirm on a running package: one libfontconfig in /proc/<pid>/maps.
 <!-- SECTION:NOTES:END -->
