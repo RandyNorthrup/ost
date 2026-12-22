@@ -33,6 +33,13 @@ Usage:
       section in Keep a Changelog's order; entries already in Unreleased
       first, then the fragments by pull request number, then by task;
       duplicates once), empty Unreleased, and delete the fragments
+  tools/ci/changelog.py released [--warn]
+      release.yml's version job: a tag's tree has no fragments left (its
+      release assembled them all). Names each file left in changelog.d/
+      and fails; with --warn (a dry run on a branch) only warns. (check
+      lets a version whose section already exists keep fragments, for a
+      release branch merged back into main; a fragment that reached a
+      release's tree after its bump was assembled is caught here instead.)
 """
 
 import argparse
@@ -136,6 +143,16 @@ def read_fragments(folder):
             continue
         found[m.group("section")].extend((m.group("id"), e) for e in items)
     return found, problems
+
+
+def left_over(folder):
+    """The files in the folder a release should have assembled: every
+    fragment, and any file that isn't a well-formed one (read_fragments'
+    definition), by name."""
+    found, problems = read_fragments(folder)
+    names = {f"{i}.{section}.md" for section, items in found.items() for i, _ in items}
+    names |= {p.split(": ", 1)[0].split("/", 1)[1] for p in problems}
+    return sorted(names)
 
 
 def split_changelog(text):
@@ -302,6 +319,8 @@ def main(argv=None):
     a = sub.add_parser("assemble", parents=[common])
     a.add_argument("version")
     a.add_argument("--date", default=datetime.date.today().isoformat())
+    r = sub.add_parser("released", parents=[common])
+    r.add_argument("--warn", action="store_true", help="only warn (a dry run on a branch)")
     args = ap.parse_args(argv)
     try:
         if args.cmd == "check":
@@ -311,6 +330,18 @@ def main(argv=None):
             if problems:
                 return 1
             print(f"changelog: fine ({sum(1 for _ in Path(args.root, FRAGMENTS).glob('*.*.md'))} fragments)")
+        elif args.cmd == "released":
+            left = left_over(Path(args.root, FRAGMENTS))
+            kind = "warning" if args.warn else "error"
+            if left:
+                msg = (
+                    f"{len(left)} changelog fragment{'' if len(left) == 1 else 's'} left in {FRAGMENTS}/, "
+                    f"not in any release's section: {', '.join(left)}. Run tools/ci/changelog.py assemble "
+                    "VERSION on the release's bump and commit it"
+                )
+                print(f"::{kind}::{msg}" if os.environ.get("GITHUB_ACTIONS") == "true" else f"{kind}: {msg}")
+                return 0 if args.warn else 1
+            print(f"changelog: no fragments left in {FRAGMENTS}/")
         elif args.cmd == "preview":
             print(assemble(args.root, args.version, datetime.date.today().isoformat(), write=False))
         else:

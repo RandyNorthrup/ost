@@ -7,10 +7,14 @@ reads, the section it assembles, and what its CI check refuses.
     python3 -m unittest tools/ci/test_changelog.py
 """
 
+import contextlib
+import io
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -254,6 +258,46 @@ class Check(unittest.TestCase):
     def test_bad_fragments_are_reported(self):
         self.repo.fragment("x.y.md", "- x\n")
         self.assertEqual(len(self.problems()), 1)
+
+
+class Released(unittest.TestCase):
+    """release.yml's version job: no fragment left in a tag's tree."""
+
+    def setUp(self):
+        self.repo = Repo(unreleased="")
+
+    def tearDown(self):
+        self.repo.close()
+
+    def run_released(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), unittest.mock.patch.dict(os.environ, {"GITHUB_ACTIONS": ""}):
+            code = cl.main(["released", "--root", str(self.repo.root), *args])
+        return code, out.getvalue()
+
+    def test_none_left_is_fine(self):
+        self.assertEqual(cl.left_over(self.repo.root / "changelog.d"), [])
+        self.assertEqual(self.run_released()[0], 0)
+
+    def test_a_fragment_left_fails_a_tag_and_warns_a_dry_run(self):
+        self.repo.fragment("123.fixed.md", "- A fix.\n")
+        self.repo.fragment("TASK-0001.added.md", "- A thing.\n- Another.\n")
+        self.repo.fragment("bad name.md", "- x\n")
+        self.assertEqual(
+            cl.left_over(self.repo.root / "changelog.d"), ["123.fixed.md", "TASK-0001.added.md", "bad name.md"]
+        )
+        code, out = self.run_released()
+        self.assertEqual(code, 1)
+        self.assertIn("error: 3 changelog fragments left", out)
+        self.assertIn("123.fixed.md, TASK-0001.added.md, bad name.md", out)
+        code, out = self.run_released("--warn")
+        self.assertEqual(code, 0)
+        self.assertIn("warning: 3 changelog fragments left", out)
+
+    def test_the_readme_isnt_left_over(self):
+        (self.repo.root / "changelog.d").mkdir(exist_ok=True)
+        (self.repo.root / "changelog.d" / "README.md").write_text("# Fragments\n")
+        self.assertEqual(self.run_released()[0], 0)
 
 
 if __name__ == "__main__":
