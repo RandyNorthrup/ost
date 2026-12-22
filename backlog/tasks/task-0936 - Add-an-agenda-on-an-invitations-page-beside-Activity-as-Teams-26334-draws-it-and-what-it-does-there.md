@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-21T05:48:00Z'
-updated_date: '2026-12-22T06:42:00Z'
+updated_date: '2026-12-22T07:22:00Z'
 labels:
   - desktop
   - parity
@@ -57,4 +57,11 @@ cal46 (2026-12-22 06:07-06:29 UTC, testpc2, Teams 26334.1703.5459.7547, OST buil
   - In Dark, OST's Loop surface is darker than the card; Teams' matches it (#292929).
   - Teams' Shared locations and Copy component glyphs, and its coloured Loop logo.
   - Loop's text is about 1.2x wider in OST (no Segoe UI on Linux).
+
+Gaps after cal46, from Teams 26334's bundles (2026-12-22):
+- Inset: Teams' calendar card uses settings category "calendar". Its fluid settings are messaging's with the calendar's on top (useFluidSettings, async-entry module 94508: {...messaging.fluid, ...calendar.fluid}), and config-prod has no calendar entry. So Loop gets messaging's view properties (compact margins, no top spacing), not fluidThread's (no compact margins, 12 px top). That fluidThread spacing accounts for the +14/+10 offset. Fix: a new Loop kind, calendarNotes, for the card.
+- Header: Fluent's Clover 20 and Copy Select 20 (release 1.1.347) for Shared locations and Copy component. The logo is the page's own icon (ComponentProperties.iconUrl) through backend.cardImage, with brand-loop-20.svg until it is known.
+- Glow: Teams' Loop container (module 765384) shows its outer layer's conic gradient (ComponentGlowBorder1-5, from 180deg) only while the pointer is on the card or it has focus (loopGlowBorderEnabled, on in messaging's settings). OST draws it with a Shape ConicalGradient in the 1 px edge.
+- Dark surface: not settled from the bundle. The calendar takes the v9 Loop theme path (fluentV9LoopThemeEnabled is on in messaging's settings). The harness now dumps the notes frame's tokens, backgrounds, Agenda's place and font, and fixed strings' widths. teams_loopinner_dump.js dumps the same in Teams.
+- Rebased on main for TASK-0666's typed theme (LoopCard: root.th / hb.th, and a root be property for the backend).
 <!-- SECTION:NOTES:END -->
