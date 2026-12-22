@@ -5360,7 +5360,7 @@ fn split_srtp_keys(
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
-mod tests {
+pub(in crate::calling) mod tests {
     use super::*;
 
     const OFFER: &str = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0 1 2\r\n\
@@ -6325,7 +6325,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
     /// came live (2026-11-16): the lines of our first offer under its own
     /// mids (audio 1, camera 2, slots 5–13, sharing 3, data 4), Teams'
     /// RTP/AVP dialect, no setup or directions, H.265 first.
-    fn processor_move_offer() -> String {
+    pub(in crate::calling) fn processor_move_offer() -> String {
         let video = |mid: &str, label: &str, stream: u32, range: (u32, u32)| {
             format!(
                 "m=video 3478 RTP/AVP 114 122 107 123 115 125 99\r\nc=IN IP4 52.113.222.85\r\n\
