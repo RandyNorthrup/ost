@@ -2154,22 +2154,29 @@ Item {
         // "Cancel scheduled time". With Important or Urgent set it follows
         // the header in the same row, 12 after it (Teams 26334 lays the
         // importance label and this line out in one flex row, the line
-        // padded 5px 12px 0; TASK-0993).
+        // padded 5px 12px 0; TASK-0993). In a narrow box the line takes the
+        // room left after the label and ends in "…", its chevron kept, the
+        // whole line in a tooltip after a second (Teams' label: max-width
+        // 100%, truncate, no wrap; its tooltip's showDelay 1000).
         Item {
             id: scheduleRow
             visible: root.scheduleAt > 0 && !root.sendTo
             x: importanceHeader.visible ? importanceHeader.x + importanceHeader.implicitWidth + 12 : 12
             y: 5; height: 20
-            width: scheduleLabel.implicitWidth + 4 + 12
+            width: Math.max(0, Math.min(scheduleLabel.implicitWidth + 4 + 12, parent.width - x - 12))
             Text {
                 id: scheduleLabel
                 anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(0, Math.min(implicitWidth, scheduleRow.width - 4 - 12))
+                elide: Text.ElideRight
                 textFormat: Text.StyledText
                 text: root.scheduleText(root.editing ? qsTr("Select <strong>Done</strong> to deliver on %1 at %2") : root.post ? qsTr("Select <strong>Post</strong> to deliver on %1 at %2") : qsTr("Select <strong>Send</strong> to deliver on %1 at %2"), root.scheduleAt)
                 font.family: root.th.font; font.pixelSize: 12; color: root.th.brandForeground1
             }
-            FluentIcon { x: scheduleLabel.implicitWidth + 4; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.th.brandForeground1 }
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            FluentIcon { x: scheduleLabel.width + 4; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.th.brandForeground1 }
+            HoverHandler { id: scheduleHover; cursorShape: Qt.PointingHandCursor }
+            ToolTip.visible: scheduleLabel.truncated && scheduleHover.hovered; ToolTip.delay: 1000
+            ToolTip.text: scheduleLabel.text.replace(/<[^>]+>/g, "")
             TapHandler { onTapped: schedulePopup.openFor(scheduleRow, !root.editing) }
             Accessible.role: Accessible.ButtonMenu
             Accessible.name: scheduleLabel.text.replace(/<[^>]+>/g, "")

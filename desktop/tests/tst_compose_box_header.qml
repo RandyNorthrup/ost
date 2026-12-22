@@ -35,7 +35,7 @@ Item {
         name: "ComposeBoxHeader"
         when: windowShown
         function init() {
-            box.clear(); box.importance = ""; box.scheduleAt = 0
+            box.width = 640; box.clear(); box.importance = ""; box.scheduleAt = 0
             box.setDraftState({ text: "C4 A text" })
         }
         // The visible Text showing `label`, and the visible schedule line
@@ -73,6 +73,45 @@ Item {
             verify(Math.abs((s.y + s.height / 2) - (l.y + l.height / 2)) <= 2, "same row")
             // Still inside the box.
             verify(s.x + s.width <= box.width, "the line fits the box")
+        }
+        // The narrowest box a conversation gives: the search preview, 40 %
+        // of the search view in an 800-wide window (800 - the 68 app bar),
+        // less the pane's 14 on each side: 265 (the meeting chat pane's,
+        // 320 less 28, is 292). With the longest weekday, a two-digit day
+        // and 12:45 PM, the line ends in "…" in the room left after the
+        // label, its chevron after it and inside the box, as Teams' label
+        // (max-width 100%, truncate, no wrap). Not cut at the usual width.
+        function test_a_narrow_box_elides_the_line_data() {
+            return [{ tag: "urgent 265", importance: "urgent", label: "URGENT!", w: 265 },
+                    { tag: "important 265", importance: "high", label: "IMPORTANT!", w: 265 },
+                    { tag: "important 292", importance: "high", label: "IMPORTANT!", w: 292 },
+                    { tag: "none 265", importance: "", label: "", w: 265 }]
+        }
+        function test_a_narrow_box_elides_the_line(data) {
+            box.width = data.w
+            box.importance = data.importance
+            box.scheduleAt = new Date(2026, 11, 30, 12, 45).getTime()
+            waitForRendering(box)
+            const line = scheduleLine()
+            verify(line, "the schedule line shows")
+            const text = find(line, i => i instanceof Text && /deliver on/.test(i.text))
+            verify(/Wednesday/.test(text.text), text.text)
+            const chevron = find(line, i => i.visible && i.name === "chevron-down-12")
+            verify(chevron, "the chevron shows")
+            const s = rect(line), c = rect(chevron)
+            verify(s.x + s.width <= box.width - 12 + 0.5, "the line " + JSON.stringify(s) + " ends 12 inside the " + box.width + " box")
+            verify(c.x >= s.x && c.x + c.width <= box.width - 12 + 0.5, "the chevron " + JSON.stringify(c) + " is inside the box")
+            verify(text.truncated, "the line ends in an ellipsis")
+            fuzzyCompare(c.x, rect(text).x + text.width + 4, 0.5)
+            if (data.label) {
+                const l = textRect(header(data.label))
+                verify(!overlaps(l, s), "the label isn't drawn over the line")
+            }
+            // At the usual width, the whole line.
+            box.width = 640
+            waitForRendering(box)
+            verify(!text.truncated, "the line is whole at 640")
+            fuzzyCompare(text.width, text.implicitWidth, 0.5)
         }
         // Without a label, the line keeps its place 12 in.
         function test_schedule_alone_keeps_its_place() {
