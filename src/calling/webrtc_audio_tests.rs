@@ -693,7 +693,7 @@ async fn a_one_to_one_calls_senders_keep_their_rate_while_the_estimate_is_at_its
             assert_eq!(cap.apply(1500, 608_000), 1500, "a share's rate");
         }
     }
-    let mut meeting = EstimateCap::for_sender(Some(&SendControl::for_call(true)));
+    let mut meeting = EstimateCap::for_sender(Some(&SendControl::for_call(true, false)));
     assert_eq!(meeting.apply(600, 608_000), 462);
 }
 

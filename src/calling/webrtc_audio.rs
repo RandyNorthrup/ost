@@ -262,6 +262,30 @@ pub struct WebRtcOffer {
     pub e2ee: bool,
     /// The transport-wide sequence extension's id, when offered.
     pub twcc_id: Option<u8>,
+    /// The SDP is a media processor's (see [`looks_like_media_processor`]),
+    /// whatever kind of call we think this is.
+    pub media_processor: bool,
+}
+
+/// Whether an SDP is a media processor's (a meeting's or a group call's
+/// mixer) and not a peer's: a line names its stream
+/// (`a=x-source-streamid`), or a video line is given a range of SSRCs
+/// (a processor numbers 100 for each; a peer, one). A 1:1 call that
+/// escalates to a group call is moved to the processor with a new offer
+/// that need not say `fromMixer`.
+pub(crate) fn looks_like_media_processor(sdp: &str) -> bool {
+    sections(sdp).iter().any(|(_, body)| {
+        let video = body.starts_with("m=video");
+        body.lines().any(|l| l.starts_with("a=x-source-streamid:"))
+            || (video
+                && body
+                    .lines()
+                    .find_map(|l| l.trim_end().strip_prefix("a=x-ssrc-range:"))
+                    .and_then(|r| r.split_once('-'))
+                    .is_some_and(|(lo, hi)| {
+                        matches!((lo.parse::<u64>(), hi.parse::<u64>()), (Ok(lo), Ok(hi)) if hi > lo)
+                    }))
+    })
 }
 
 /// The payload type of `telephone-event/8000` in an audio section.
@@ -1380,6 +1404,7 @@ impl WebRtcOffer {
             setup: in_audio("a=setup:").unwrap_or_else(|| "actpass".into()),
             e2ee: sdp.lines().any(|l| l.trim_end() == E2EE_ATTRIBUTE),
             twcc_id: super::twcc::offered_extension_id(sdp),
+            media_processor: looks_like_media_processor(sdp),
         })
     }
 
@@ -3601,9 +3626,11 @@ impl WebRtcAudioSession {
         let keyframe_req: KeyframeSlot = Default::default();
         // What a meeting's processor asks our camera for.
         #[cfg(feature = "video")]
-        let send_control = super::webrtc_video::SendControl::for_call(local.meeting);
+        let send_control =
+            super::webrtc_video::SendControl::for_call(local.meeting, offer.media_processor);
         #[cfg(feature = "video")]
-        let share_control = super::webrtc_video::SendControl::for_call(local.meeting);
+        let share_control =
+            super::webrtc_video::SendControl::for_call(local.meeting, offer.media_processor);
         #[cfg(feature = "video")]
         let share_keyframe_req: KeyframeSlot = Default::default();
         // Retransmission for the camera and the screen, with the RTX payload

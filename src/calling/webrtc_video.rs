@@ -1292,7 +1292,7 @@ pub fn efficiency() -> bool {
 }
 
 /// What we send: 640x360 at 15 fps, about 600 kbit/s, a keyframe every 2 s
-/// (10 s on a 1:1 line that resends).
+/// (10 s on a peer-to-peer 1:1 line that resends).
 pub const SEND_W: u32 = 640;
 pub const SEND_H: u32 = 360;
 const SEND_FPS: u32 = 15;
@@ -1428,16 +1428,21 @@ pub struct SendLimits {
 #[derive(Default)]
 pub struct SendControl {
     limits: std::sync::Mutex<Option<SendLimits>>,
-    /// A 1:1 call (no media processor): the sender keeps its own rate
-    /// until the send-side estimate has been above it (`EstimateCap`).
+    /// A peer-to-peer 1:1 call (no media processor): the sender keeps its
+    /// own rate until the send-side estimate has been above it
+    /// (`EstimateCap`), and its keyframes are the one receiver's
+    /// (`KeyframeGate`).
     one_to_one: bool,
 }
 
 impl SendControl {
     /// A call's control for one of its senders; `meeting` as the call is.
-    pub fn for_call(meeting: bool) -> std::sync::Arc<Self> {
+    /// `processor`: the offer it was made from is a media processor's
+    /// (a 1:1 call escalated to a group call is not marked a meeting), and
+    /// then the call is not one with a single receiver.
+    pub fn for_call(meeting: bool, processor: bool) -> std::sync::Arc<Self> {
         std::sync::Arc::new(Self {
-            one_to_one: !meeting,
+            one_to_one: !meeting && !processor,
             ..Self::default()
         })
     }
@@ -1982,40 +1987,86 @@ struct SendStats {
 
 const LOG_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// Frames between the encoder's own keyframes. A 1:1 line that resends
-/// lost packets and answers keyframe requests, as Teams does, needs one
-/// only as a safety net: every 10 s. A meeting's receivers join at any
-/// time and a line without RTX has only keyframes to recover with: every
-/// 2 s.
-fn keyframe_period(fps: u32, one_to_one_resending: bool) -> u32 {
-    fps.max(1) * if one_to_one_resending { 10 } else { 2 }
+/// How long a sender goes without a keyframe of its own. A 1:1 line that
+/// resends lost packets and answers keyframe requests, as Teams does,
+/// needs one only as a safety net: every 10 s. A meeting's receivers join
+/// at any time and a line without RTX has only keyframes to recover with:
+/// every 2 s.
+fn keyframe_interval(one_to_one_resending: bool) -> std::time::Duration {
+    std::time::Duration::from_secs(if one_to_one_resending { 10 } else { 2 })
 }
 
-/// A request for a keyframe within this long after the one made for the
-/// previous request is not answered again.
+/// Whether keyframe requests of a line are coalesced: only when its one
+/// receiver has the lost packets resent. Without RTX a keyframe is the
+/// only repair there is.
+fn coalesces(peer_to_peer: bool, resending: bool) -> bool {
+    peer_to_peer && resending
+}
+
+/// A request for a keyframe within this long after the last keyframe is
+/// held back until the window is over, and then answered by one.
 const KEYFRAME_WINDOW: std::time::Duration = std::time::Duration::from_millis(500);
 
-/// Answers keyframe requests: Teams sends them in bursts (about five, 200
-/// ms apart), and one keyframe answers the burst. Only on a 1:1 line:
-/// there the requests are all the one receiver's. A meeting's processor
-/// asks once for each new viewer, and every request is answered.
+/// When a sender makes a keyframe: for a request, and at the safety
+/// interval after the last one (by the clock, so a still screen that is
+/// repeated once a second gets one as well).
+///
+/// Requests are coalesced only on a line with one receiver that resends
+/// (`coalesce`: a peer-to-peer 1:1 call with RTX). Teams sends them in
+/// bursts (about five, 200 ms apart) and the one receiver's repair is
+/// the resending; one keyframe answers a burst. A request in the window
+/// after a keyframe is answered when the window is over (a second
+/// keyframe at most), and those that come in the window after that one
+/// are covered by it. Everywhere else (a meeting, whose processor asks
+/// once for each new viewer; a line without RTX, where a keyframe is the
+/// only repair) every request is answered at once.
 #[derive(Default)]
 struct KeyframeGate {
+    /// When the last keyframe was made.
     last: Option<std::time::Instant>,
+    /// That one answered a request that was held back.
+    last_was_held: bool,
+    /// A request is waiting for a keyframe.
+    pending: bool,
+    /// … and is held back until then.
+    hold_until: Option<std::time::Instant>,
 }
 
 impl KeyframeGate {
-    /// A request is pending at `now`: whether to make the keyframe.
-    fn answer(&mut self, now: std::time::Instant, coalesce: bool) -> bool {
-        if coalesce
-            && self
-                .last
-                .is_some_and(|t| now.saturating_duration_since(t) < KEYFRAME_WINDOW)
-        {
-            return false;
+    /// A request for a keyframe came in at `now`.
+    fn request(&mut self, now: std::time::Instant, coalesce: bool) {
+        let in_window = |t: std::time::Instant| now.saturating_duration_since(t) < KEYFRAME_WINDOW;
+        match self.last.filter(|&t| coalesce && in_window(t)) {
+            // The tail of a burst, the keyframe it was held for just made.
+            Some(_) if self.last_was_held => {}
+            Some(t) => {
+                self.pending = true;
+                self.hold_until = Some(self.hold_until.unwrap_or(t + KEYFRAME_WINDOW));
+            }
+            None => {
+                self.pending = true;
+                self.hold_until = None;
+            }
         }
+    }
+
+    /// Whether a keyframe is to be made at `now`, `interval` being the
+    /// safety interval.
+    fn due(&self, now: std::time::Instant, interval: std::time::Duration) -> bool {
+        let wanted = self.pending && self.hold_until.is_none_or(|t| now >= t);
+        wanted
+            || self
+                .last
+                .is_some_and(|t| now.saturating_duration_since(t) >= interval)
+    }
+
+    /// A keyframe went out at `now` (made for a request, the interval, or
+    /// the encoder's start): the requests waiting are answered by it.
+    fn made(&mut self, now: std::time::Instant) {
+        self.last_was_held = self.pending && self.hold_until.is_some();
         self.last = Some(now);
-        true
+        self.pending = false;
+        self.hold_until = None;
     }
 }
 
@@ -2052,7 +2103,7 @@ fn send_loop(
     let mut pacsi = NativePacsi::new(ssrc);
     let mut was_native = false;
     let mut estimate_cap = EstimateCap::for_sender(control.as_deref());
-    let one_to_one = control.as_ref().is_some_and(|c| c.one_to_one);
+    let peer_to_peer = control.as_ref().is_some_and(|c| c.one_to_one);
     let mut gate = KeyframeGate::default();
     // Test builds: the camera at a size and rate set from outside.
     let forced = if cfg.effects { forced_send() } else { None };
@@ -2199,11 +2250,9 @@ fn send_loop(
         let made_for = (f.width, f.height, kbps, fps);
         if encoder.as_ref().is_none_or(|(m, _)| *m != made_for) {
             match super::codec::H264Encoder::new_realtime(
-                f.width,
-                f.height,
-                fps as f32,
-                kbps,
-                keyframe_period(fps, one_to_one && line.resending()),
+                f.width, f.height, fps as f32, kbps,
+                // No periodic keyframes of the encoder's own: `gate` makes them.
+                0,
             ) {
                 Ok(e) => {
                     line.set_target_kbps(kbps);
@@ -2223,9 +2272,14 @@ fn send_loop(
         // X-H264UC starts with a keyframe: its first PACSI carries the full
         // stream layout.
         let native = cfg.effects && native_camera();
-        let asked = keyframe.swap(false, Ordering::Relaxed)
-            && gate.answer(std::time::Instant::now(), one_to_one);
-        if asked || (native && !was_native) {
+        // Whether the line has one receiver that resends (checked as RTX
+        // may come and go with a re-offer).
+        let one_receiver = coalesces(peer_to_peer, line.resending());
+        let at = std::time::Instant::now();
+        if keyframe.swap(false, Ordering::Relaxed) {
+            gate.request(at, one_receiver);
+        }
+        if gate.due(at, keyframe_interval(one_receiver)) || (native && !was_native) {
             enc.force_keyframe();
         }
         was_native = native;
@@ -2238,6 +2292,14 @@ fn send_loop(
             }
         };
         let done = std::time::Instant::now();
+        // Only a keyframe that was made counts (a failed encode above
+        // leaves the request waiting).
+        if nals
+            .iter()
+            .any(|n| n.first().is_some_and(|b| b & 0x1f == 5))
+        {
+            gate.made(done);
+        }
         stats.encode += done - encoding;
         stats.frames += 1;
         // (Every camera, effects or not; not a shared screen.)
