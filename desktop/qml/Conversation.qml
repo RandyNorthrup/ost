@@ -1569,7 +1569,7 @@ Rectangle {
         // A new chat's first message still waiting for its clip stays with
         // its chat: the clip is held for it (sent there once stored, its
         // text with it), never sent from this chat's box (TASK-0953).
-        if (draftChat && firstClip.leaving(draftChat, compose.videoClip)) { clips.clipDone(compose); compose.videoClip = null; root.sendAfterClip = false }
+        if (draftChat && firstClip.leaving(draftChat, compose.videoClip, compose.editorHtml(), compose.mediaInUse())) { clips.clipDone(compose); compose.videoClip = null; root.sendAfterClip = false }
         if (draftChat) root.saveDraft(draftChat)
         draftChat = root.threadRoot ? root.threadChannel + ";messageid=" + root.threadRoot : chatId
         root.loadDraft()

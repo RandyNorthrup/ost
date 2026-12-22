@@ -26,8 +26,10 @@ QtObject {
     required property var renderer
     // The chat whose first message waits in its box for the clip ("" none).
     property string waitingIn: ""
-    // The first message as it was adopted ({html, media}): sent if its
-    // chat has no draft to send instead.
+    // The first message as its box last held it ({html, media}): as
+    // adopted, then as it was each time you left its chat. Sent if its
+    // chat has no draft to send instead (text and pictures removed there
+    // stay removed: empty, the clip goes alone).
     property var written: null
     // A clip held for its chat while you're in another: {chat, clip}.
     property var held: null
@@ -46,10 +48,11 @@ QtObject {
         root.waitingIn = ""
         return true
     }
-    // Leaving `chat` with `clip` in its box: true when it's held for that
-    // chat (the box lets go of it).
-    function leaving(chat, clip) {
+    // Leaving `chat` with `clip` in its box, which holds `html` and `media`
+    // now: true when it's held for that chat (the box lets go of it).
+    function leaving(chat, clip, html, media) {
         if (!root.waitingIn || root.waitingIn !== chat || !clip) return false
+        root.written = { html: html || "", media: media || [] }
         root.held = { chat: chat, clip: clip }
         root.waitingIn = ""
         return true

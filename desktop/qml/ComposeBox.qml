@@ -1031,6 +1031,8 @@ Item {
         input.insert(input.cursorPosition, "<img src=\"" + theme.esc(m.src) + "\" width=\"" + w + "\" height=\"" + h + "\">")
         input.forceActiveFocus()
     }
+    /// The box's own document (QTextDocument HTML), as Send reads it.
+    function editorHtml() { return input.getFormattedText(0, input.length) }
     // The picked items still in the text.
     function mediaInUse() {
         const html = input.getFormattedText(0, input.length)
