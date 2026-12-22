@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-21T09:54:00Z'
-updated_date: '2026-12-21T12:40:00Z'
+updated_date: '2026-12-22T03:41:00Z'
 labels:
   - calls
   - video-effects
@@ -36,4 +36,12 @@ The Snapchat and Maybelline filters are third-party content that Teams loads und
 
 <!-- SECTION:NOTES:BEGIN -->
 - 2026-12-21 12:39 UTC (TASK-0721's BlurOnly side by side, Teams 26334.1703.5459.7547, ost-test2, testpc2): Teams' own pane showed the Filters accordion with None and the chips Frames, Styles, Snapchat and Maybelline, and an empty Frames grid. That is what OST showed at 09:51, when Teams' grid was full. Teams had just restarted, rejoined as an added device, and had its camera off ("Waiting for others to join..."). So the empty grid may be a loading or camera-off state in both apps, not an OST bug. Re-check AC #1's premise before building: compare both apps' Frames grid with the camera on, after the filters app has loaded, at the same moment.
+
+- 2026-12-22, from Teams 26334's bundle (read offline; not yet confirmed live). Teams' own empty Frames grid comes from load order, not from policy or licence:
+  - VideoEffectsGridWithCategoriesContainer keeps the selected category in useState. Its first value is the applied filter's category, else the first of the filter list's categories. It is only updated later when a filter app is applied.
+  - The grid shows filters.filter(f => order.includes(cat) ? f.category === cat : !order.includes(f.category)), with order from ECS videoEffectsCategoriesOrder.
+  - So when the pane opens before the filter list has loaded, the category stays undefined. The grid then shows only the filters outside the known categories: none, since Frames and Styles are in the order.
+  - That fits the two sessions. At 09:51 Teams had been running a while and its grid was full. At 12:39 it had just been restarted with its policy cache cleared, and its grid was empty while the chips showed.
+  - Neither licence nor meeting policy appears in that path. The only gates are the filter apps' availability and the category order.
+- So AC #1's premise needs restating: Teams' empty grid is its own race, not something to match. OST's empty grid (09:51, WSL, no camera) needs its own diagnosis: open OST's pane after the filters have loaded, and read what OST's Custom Filters list holds there.
 <!-- SECTION:NOTES:END -->
