@@ -197,6 +197,7 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           apt-get update -q
+          if [ -f tools/ci/apt-prefetch.sh ]; then sh tools/ci/apt-prefetch.sh install -y -q --no-install-recommends cargo rustfmt; fi
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends cargo rustfmt
       - run: cargo fmt --all --check
 
@@ -269,8 +270,11 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-            clang-format clang-tidy shellcheck nodejs npm python3-venv qml6-module-qttest
+          linters="clang-format clang-tidy shellcheck nodejs npm python3-venv qml6-module-qttest"
+          # shellcheck disable=SC2086  # one package per word
+          if [ -f tools/ci/apt-prefetch.sh ]; then sh tools/ci/apt-prefetch.sh install -y -q --no-install-recommends $linters; fi
+          # shellcheck disable=SC2086  # one package per word
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends $linters
           npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund
           python3 -m venv "$RUNNER_TEMP/lint-venv"
           # No pip cache: it would live in the container's HOME, which isn't
