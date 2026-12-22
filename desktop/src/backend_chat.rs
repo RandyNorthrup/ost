@@ -3948,7 +3948,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn send_with_clip(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         clip_json: &QString,
         editor_html: &QString,
         media_json: &QString,
