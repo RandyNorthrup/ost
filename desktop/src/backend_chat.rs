@@ -614,13 +614,13 @@ pub mod qobject {
             editor_html: &QString,
             media_json: &QString,
         );
-        /// send_with_clip into `chat`, open or not (a new chat's first
-        /// message whose clip was stored after you'd moved to another chat,
-        /// TASK-0953): with what the box set when `chat` is the open one,
-        /// else with its saved draft's quote, delivery option and schedule,
-        /// never another chat's. False when it didn't go (as its box's Send
-        /// refuses: a schedule in the past, too large); its draft is then
-        /// untouched.
+        /// A new chat's first message whose clip was stored after you'd
+        /// moved to another chat (TASK-0953): that message as its box held
+        /// it when you left (its HTML, pictures and `options_json`: {quote,
+        /// importance, scheduleAt}) with the clip, into `chat`; nothing of
+        /// the open chat's box, and its draft left to the caller (only the
+        /// draft that is this message goes). False when it didn't go (as
+        /// its box's Send refuses: a schedule in the past, too large).
         #[qinvokable]
         fn send_with_clip_to(
             self: Pin<&mut ChatBackend>,
@@ -628,6 +628,7 @@ pub mod qobject {
             clip_json: &QString,
             editor_html: &QString,
             media_json: &QString,
+            options_json: &QString,
         ) -> bool;
         #[qinvokable]
         fn card_invoke(
@@ -1749,30 +1750,19 @@ impl ChatRust {
     }
 }
 
-impl ChatRust {
-    /// What a clip message to `chat` takes: all the compose box set when
-    /// `chat` is the one shown (its box set it), else what its box had set
-    /// when you left it, kept with its saved draft: its quote, delivery
-    /// option and schedule, as its box's Send would take them (TASK-0953:
-    /// a new chat's first message whose clip is stored after you've moved
-    /// to another chat takes none of that chat's quote, delivery option,
-    /// schedule or preview, and leaves them to it).
-    pub(super) fn clip_compose(&mut self, chat: &str) -> Compose {
-        if chat.is_empty() {
-            return Compose::default();
-        }
-        if self.current_chat_id.to_string() == chat {
-            return self.take_compose();
-        }
-        let Some(d) = self.drafts.as_ref().and_then(|all| all.get(chat)) else {
-            return Compose::default();
-        };
-        Compose {
-            schedule_ms: (d.schedule_ms > 0).then_some(d.schedule_ms),
-            quote: d.quote.clone(),
-            importance: d.importance.clone(),
-            ..Compose::default()
-        }
+/// What a held first message's box had set (TASK-0953), from its
+/// `options` ({quote, importance, scheduleAt}, as the box gives them to
+/// setReplyQuote, setNextImportance and setNextSchedule): its quote,
+/// delivery option and schedule, as its box's Send would take them.
+pub(super) fn options_compose(options: &serde_json::Value) -> Compose {
+    Compose {
+        quote: serde_json::from_value(options["quote"].clone()).ok(),
+        importance: chat_logic::delivery_option(options["importance"].as_str().unwrap_or_default()),
+        schedule_ms: options["scheduleAt"]
+            .as_f64()
+            .map(|ms| ms.round() as i64)
+            .filter(|ms| *ms > 0),
+        ..Compose::default()
     }
 }
 
@@ -3963,17 +3953,44 @@ impl qobject::ChatBackend {
         editor_html: &QString,
         media_json: &QString,
     ) {
-        let chat = QString::from(self.rust().current_chat_id.to_string().as_str());
+        let chat = self.rust().current_chat_id.to_string();
+        // (What the box set, for this chat.)
+        let compose = self.as_mut().rust_mut().take_compose();
         // (A refusal is shown by send_composed.)
-        let _ = self.send_with_clip_to(&chat, clip_json, editor_html, media_json);
+        let _ = self.send_clip(chat, clip_json, editor_html, media_json, compose, true);
     }
 
     pub fn send_with_clip_to(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         chat: &QString,
         clip_json: &QString,
         editor_html: &QString,
         media_json: &QString,
+        options_json: &QString,
+    ) -> bool {
+        let options: serde_json::Value =
+            serde_json::from_str(&options_json.to_string()).unwrap_or_default();
+        // (Its own box's settings as you left it; its draft is the caller's.)
+        self.send_clip(
+            chat.to_string(),
+            clip_json,
+            editor_html,
+            media_json,
+            options_compose(&options),
+            false,
+        )
+    }
+
+    /// A clip message into `chat` with what its box set (`compose`);
+    /// `clears_draft` when the chat's draft is done once it goes.
+    fn send_clip(
+        self: Pin<&mut Self>,
+        chat_id: String,
+        clip_json: &QString,
+        editor_html: &QString,
+        media_json: &QString,
+        mut compose: Compose,
+        clears_draft: bool,
     ) -> bool {
         let clip: serde_json::Value =
             serde_json::from_str(&clip_json.to_string()).unwrap_or_default();
@@ -3985,7 +4002,6 @@ impl qobject::ChatBackend {
         let (text, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
         let html = clip_html + &text;
-        let chat_id = chat.to_string();
         if chat_id.is_empty() {
             return false;
         }
@@ -3994,12 +4010,16 @@ impl qobject::ChatBackend {
         } else {
             serde_json::to_string(&mentions).unwrap_or_default()
         };
-        // (What the box set when it's the open chat, else what its saved
-        // draft kept of it, never another chat's; the clip's recording.)
-        self.as_mut().drafts_mut();
-        let mut compose = self.as_mut().rust_mut().clip_compose(&chat_id);
+        // (The clip's recording.)
         compose.ams_refs = vec![id];
-        self.send_composed(chat_id.clone(), chat_id, html, mentions, compose)
+        self.send_composed(
+            chat_id.clone(),
+            chat_id,
+            html,
+            mentions,
+            compose,
+            clears_draft,
+        )
     }
 
     pub fn video_clip_download(self: Pin<&mut Self>, url: &QString) {
@@ -7034,6 +7054,7 @@ impl qobject::ChatBackend {
             api::outbox::plain_html(&body),
             String::new(),
             compose,
+            true,
         );
     }
 
@@ -7654,6 +7675,7 @@ impl qobject::ChatBackend {
         content: String,
         mentions: String,
         mut compose: Compose,
+        clears_draft: bool,
     ) -> bool {
         let schedule = compose.schedule_ms.take();
         if content.len() > api::outbox::MAX_MESSAGE_CONTENT_SIZE {
@@ -7674,8 +7696,10 @@ impl qobject::ChatBackend {
         }
         let o = compose_outgoing(&chat, conversation, content, mentions, compose);
         // Sent: the draft for this chat is done.
-        self.as_mut()
-            .set_draft(&QString::from(chat.as_str()), &QString::default());
+        if clears_draft {
+            self.as_mut()
+                .set_draft(&QString::from(chat.as_str()), &QString::default());
+        }
         match schedule {
             Some(ms) => self.schedule_outgoing(o, ms),
             None => self.submit_outgoing(o),

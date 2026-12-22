@@ -5,40 +5,39 @@ import QtQuick
 
 // A new chat's first message with a recorded clip (TASK-0953): it waits in
 // its chat's compose box until the clip is stored, then goes from that box.
-// Leave that chat meanwhile and the clip is held for it (the box lets go):
-// stored, it's sent into that chat with that chat's text (its saved draft,
-// which it then clears) and the quote, delivery option and schedule saved
-// with it, by ChatBackend::send_with_clip_to. If that send refuses it, as
-// its box's Send would (a schedule in the past, too large), the draft stays
-// as it was and the stored clip goes back in its box with it when you're
-// back, to send from there. It can't be stored: it stays with that chat and
-// goes back in its box, with its text, when you're back. The chat you moved to is never sent to and its draft
-// never touched. (Before, the clip was sent when stored from whichever
-// chat's box was open: that chat's own unsent draft went with someone
-// else's clip. Conversation.qml; desktop/tests/tst_first_message_clip.qml.)
+// Leave that chat meanwhile and the message is held for it, as its box held
+// it when you left (clip, text, pictures, quote, delivery option and
+// schedule; the box lets go of the clip). Each chat's is its own: several
+// can wait at once, and each goes to its own chat whichever is stored first.
+// Stored, exactly that message is sent into its chat by
+// ChatBackend::send_with_clip_to; nothing is read from the draft. Its chat's
+// draft (this message, saved when you left) is cleared then only if it's
+// still that one: a draft that came from another device meanwhile stays,
+// and isn't sent. Back in its chat before then, the held message is back in
+// the box (ahead of a newer draft from another device) and goes from there.
+// If the send is refused, as its box's Send would refuse it (a schedule in
+// the past, too large), or the clip can't be stored, it stays held and is
+// back in the box when you return. The chat you moved to is never sent to
+// and its draft never touched. (Before, the clip was sent when stored from
+// whichever chat's box was open: that chat's own unsent draft went with
+// someone else's clip. Conversation.qml; tst_first_message_clip.qml.)
 QtObject {
     id: root
     // chatBackend: videoClipUpload(chat, path, thumb), sendWithClipTo(chat,
-    // clipJson, html, mediaJson), draftJson(chat), setDraft(chat, text),
-    // videoClipUploaded(path, json)
+    // clipJson, html, mediaJson, optionsJson), draftJson(chat),
+    // setDraft(chat, text), videoClipUploaded(path, json)
     required property var chats
     // backend: clipRendered(json), removeRecorderFile(path)
     required property var renderer
     // The chat whose first message waits in its box for the clip ("" none).
     property string waitingIn: ""
-    // The first message as its box last held it ({html, media}): as
-    // adopted, then as it was each time you left its chat. Sent if its
-    // chat has no draft to send instead (text and pictures removed there
-    // stay removed: empty, the clip goes alone).
-    property var written: null
-    // A clip held for its chat while you're in another: {chat, clip}.
-    property var held: null
+    // Messages held for their chats while you're elsewhere, by chat id:
+    // {clip, html, media, quote, importance, scheduleAt, draft (its chat's
+    // draft as saved when you left, draftJson's form)}.
+    property var held: ({})
 
     // A first message with a clip waits in `chat`'s box.
-    function started(chat, html, media) {
-        root.waitingIn = chat || ""
-        root.written = { html: html || "", media: media || [] }
-    }
+    function started(chat) { root.waitingIn = chat || "" }
     // Nothing waits any more (the clip was removed from the box).
     function cancel() { root.waitingIn = "" }
     // The box's clip was stored in `chat`: true when it's the first
@@ -48,68 +47,88 @@ QtObject {
         root.waitingIn = ""
         return true
     }
-    // Leaving `chat` with `clip` in its box, which holds `html` and `media`
-    // now: true when it's held for that chat (the box lets go of it).
-    function leaving(chat, clip, html, media) {
+    function heldFor(chat) { return root.held[chat] || null }
+    function hold(chat, message) {
+        const h = Object.assign({}, root.held)
+        if (message) h[chat] = message
+        else delete h[chat]
+        root.held = h
+    }
+    // Leaving `chat` (its draft just saved) with `box` (a ComposeBox:
+    // videoClip, editorHtml(), mediaInUse(), importance, scheduleAt) and
+    // its `quote`: true when its first message is held for it (the box lets
+    // go of the clip).
+    function leaving(chat, box, quote) {
+        const clip = box.videoClip
         if (!root.waitingIn || root.waitingIn !== chat || !clip) return false
-        root.written = { html: html || "", media: media || [] }
-        root.held = { chat: chat, clip: clip }
+        root.hold(chat, {
+            clip: clip, html: box.editorHtml(), media: box.mediaInUse(),
+            quote: quote || null, importance: box.importance || "", scheduleAt: box.scheduleAt || 0,
+            draft: root.chats.draftJson(chat) || ""
+        })
         root.waitingIn = ""
         return true
     }
-    // Back in `chat`: its held clip, for the box (null for none). One still
-    // being stored waits to be sent from the box again (waitingIn); one that
-    // couldn't be stored is there to send again or remove; one stored but
-    // not sent is there to send.
+    // Back in `chat`: its held message for the box (null for none), with
+    // `draftKept` when its chat's draft is still the one saved when you left
+    // (the box loaded this same message: put it in its place), else a newer
+    // one from another device is in the box (put it ahead of that). A clip
+    // still being stored waits to be sent from the box again (waitingIn).
     function arriving(chat) {
-        if (!root.held || root.held.chat !== chat) return null
-        const clip = root.held.clip
-        root.held = null
-        if (!clip.error && (clip.uploading || clip.rendering)) root.waitingIn = chat
-        return clip
+        const m = root.heldFor(chat)
+        if (!m) return null
+        root.hold(chat, null)
+        const c = m.clip
+        if (!c.error && (c.uploading || c.rendering)) root.waitingIn = chat
+        return Object.assign({}, m, { draftKept: (root.chats.draftJson(chat) || "") === m.draft })
     }
 
-    function failed(error) {
-        root.held = { chat: root.held.chat, clip: Object.assign({}, root.held.clip, { uploading: false, rendering: false, error: error }) }
+    function failed(chat, error) {
+        const m = root.heldFor(chat)
+        root.hold(chat, Object.assign({}, m, { clip: Object.assign({}, m.clip, { uploading: false, rendering: false, error: error }) }))
     }
-    function sendHeld(r) {
-        const h = root.held
-        root.held = null
-        const c = Object.assign({}, h.clip, { uploading: false, id: r.id, url: r.url })
-        let d = null
-        try { d = JSON.parse(root.chats.draftJson(h.chat) || "null") } catch (e) { d = null }
-        const html = d ? (d.html || "") : root.written.html
-        const media = d ? (d.media || []) : root.written.media
-        const sent = root.chats.sendWithClipTo(h.chat, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), html, JSON.stringify(media))
-        // (Its text went with it.)
-        if (sent) root.chats.setDraft(h.chat, "")
-        // (Refused: its draft untouched, the stored clip held for its box.)
-        else root.held = { chat: h.chat, clip: c }
+    function sendHeld(chat, r) {
+        const m = root.heldFor(chat)
+        const c = Object.assign({}, m.clip, { uploading: false, id: r.id, url: r.url })
+        const options = { quote: m.quote, importance: m.importance, scheduleAt: m.scheduleAt }
+        const sent = root.chats.sendWithClipTo(chat, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), m.html, JSON.stringify(m.media), JSON.stringify(options))
+        // (Refused: held, its clip stored, for its box.)
+        if (!sent) { root.hold(chat, Object.assign({}, m, { clip: c })); return }
+        root.hold(chat, null)
+        // (This message's own draft goes; a newer one from elsewhere stays.)
+        if ((root.chats.draftJson(chat) || "") === m.draft) root.chats.setDraft(chat, "")
+    }
+    // The chat whose held clip is `test(clip)`'s ("" none).
+    function chatOf(test) {
+        for (const chat in root.held)
+            if (test(root.held[chat].clip)) return chat
+        return ""
     }
 
     property Connections uploads: Connections {
         target: root.chats
         function onVideoClipUploaded(path, json) {
-            if (!root.held || root.held.clip.path !== path) return
+            const chat = root.chatOf(c => !c.rendering && c.path === path)
+            if (!chat) return
             const r = JSON.parse(json)
-            if (r.error) root.failed(r.error)
-            else root.sendHeld(r)
+            if (r.error) root.failed(chat, r.error)
+            else root.sendHeld(chat, r)
         }
     }
     property Connections renders: Connections {
         target: root.renderer
         function onClipRendered(json) {
-            if (!root.held || !root.held.clip.rendering) return
             const r = JSON.parse(json)
-            const c = root.held.clip
-            const first = c.spec && c.spec.segments && c.spec.segments.length ? String(c.spec.segments[0].path) : ""
-            if (r.source && first !== r.source) return
-            if (r.error) { root.failed(r.error); return }
+            const first = c => c.spec && c.spec.segments && c.spec.segments.length ? String(c.spec.segments[0].path) : ""
+            const chat = root.chatOf(c => c.rendering && (!r.source || first(c) === r.source))
+            if (!chat) return
+            const c = root.heldFor(chat).clip
+            if (r.error) { root.failed(chat, r.error); return }
             // (The parts' recordings are no longer needed.)
             for (const sg of c.spec.segments) root.renderer.removeRecorderFile(sg.path)
-            root.held = { chat: root.held.chat, clip: Object.assign({}, c, { rendering: false, path: r.path, duration: r.duration }) }
+            root.hold(chat, Object.assign({}, root.heldFor(chat), { clip: Object.assign({}, c, { rendering: false, path: r.path, duration: r.duration }) }))
             // (Stored for its own chat.)
-            root.chats.videoClipUpload(root.held.chat, r.path, c.thumb)
+            root.chats.videoClipUpload(chat, r.path, c.thumb)
         }
     }
 }
