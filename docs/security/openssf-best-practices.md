@@ -17,11 +17,13 @@ MD5 for TURN authentication ([below](#security-and-analysis)); whether a
 protocol-mandated use like this one counts is an open question to the
 badge team ([ossf/best-practices-badge#3181](https://github.com/ossf/best-practices-badge/issues/3181)).
 **Gold** stands at 74% on the form (2026-12-22). Of its 6 unmet MUSTs:
-- **3 can't be met by a one-person project**, and stay **No**: a second
-  maintainer (`bus_factor`), review by a person other than the author on
-  half of the changes (`two_person_review`), and a human security review
-  (`security_review`). Automated reviews aren't people, so they aren't
-  stretched to count.
+- **2 can't be met by a one-person project**, and stay **No**: a second
+  maintainer (`bus_factor`) and review by a person other than the author on
+  half of the changes (`two_person_review`). Automated reviews aren't
+  people, so they aren't stretched to count.
+- **1 hasn't been done yet**: `security_review`. No human security review
+  has been done; the December 2026 review was by an AI tool, which doesn't
+  count. The criterion allows the project's own members to do it.
 - **1 waits on the badge team**: `achieve_silver`, through
   `crypto_weaknesses` (#3181 above).
 - **2 are work in progress**: 90% of lines (`test_statement_coverage90`, at
@@ -226,9 +228,12 @@ rows marked **No** below are MUST criteria that don't hold today.
 Gold needs silver plus these. **Not reachable today**: the form reads 74%
 (2026-12-22), with 6 MUSTs unmet.
 - **Not possible for a one-person project**: a second maintainer
-  (`bus_factor`), review by a second person (`two_person_review`) and a
-  human security review (`security_review`). Automated tools can't stand
-  in for a person, so they're marked **No** rather than stretched.
+  (`bus_factor`) and review by a second person (`two_person_review`).
+  Automated tools can't stand in for a person, so they're marked **No**
+  rather than stretched.
+- **Not done yet**: a human security review (`security_review`). It may be
+  done by the project's own members; the December 2026 review was by an AI
+  tool, which doesn't count.
 - **Waiting on the badge team**: `achieve_silver`, blocked by `crypto_weaknesses`
   ([ossf/best-practices-badge#3181](https://github.com/ossf/best-practices-badge/issues/3181)).
 - **In progress**: 90% of lines and 80% of branches (TASK-0657).
@@ -254,7 +259,7 @@ Gold needs silver plus these. **Not reachable today**: the form reads 74%
 | `crypto_used_network` | MUST | Yes | As silver: no plain-text protocol remains (TASK-0467 removed the `ws://` fallback) |
 | `crypto_tls12` | MUST | Yes | As silver |
 | `hardened_site` | MUST | Yes | The site is github.com (repository, releases, wiki): it sends CSP, HSTS, `X-Content-Type-Options: nosniff` and `X-Frame-Options: deny` (re-checked 2026-12-08 on https://github.com/RandyNorthrup/ost) |
-| `security_review` within 5 years | MUST | **No** | The criterion needs human review that finds problems tools can't. In December 2026 an independent AI review (Google Antigravity CLI, Gemini) covered security, performance and the code overall; every finding was verified against the code, the confirmed ones were fixed (#159 to #213) and the [threat model](threat-model.md) was updated. That review was done by a tool, not a person, so it doesn't count |
+| `security_review` within 5 years | MUST | **No** | The criterion needs human review that finds problems tools can't. In December 2026 an independent AI review (Google Antigravity CLI, Gemini) covered security, performance and the code overall; every finding was verified against the code, the confirmed ones were fixed (#159 to #213) and the [threat model](threat-model.md) was updated. No human security review has been done; that review was by an AI tool, which doesn't count. The criterion allows the project's members to do it, so a human review by the maintainer would meet it |
 | `hardening` | MUST | Yes | As silver |
 | `dynamic_analysis` before every major release | MUST | Yes | release.yml fuzzes every target on the tagged commit (two minutes each, no cache) and publishes nothing unless that passes ([fuzzing.md](../fuzzing.md#in-ci)); fuzzing and sanitizers also run weekly. The gate exists since 2026-12-09; v0.5.0 was covered by the weekly fuzzing run on `main` the day before its tag |
 | `dynamic_analysis_enable_assertions` | SHOULD | Yes | Tests and fuzzing run with debug assertions |
@@ -360,7 +365,7 @@ blocked. Only the repository owner can bypass them.
 | Review by a second person on half of the changes (`two_person_review`) | Gold | Needs a second human reviewer |
 | A non-author human approval of every change (OSPS-QA-07.01) | Baseline 3 | The same |
 | A VEX document (OSPS-VM-04.02) | Baseline 3 | Done 2026-12-09 (TASK-0653): [docs/security/vex](vex/README.md), attached to each release |
-| A human security review (`security_review`) | Gold | A person reviews the security requirements and boundaries (the December 2026 review was done by an AI tool) |
+| A human security review (`security_review`) | Gold | The maintainer (project members may do it) reviews the security requirements and boundaries; no human review has been done yet (the December 2026 review was by an AI tool, which doesn't count) |
 | Copyright and SPDX lines in every source file | Gold | Done (TASK-0648) |
 | "Good first issue" labels (`small_tasks`) | Gold | Done 2026-12-08: #321, #322, #323 |
 | 90% statement and 80% branch coverage | Gold | Contributors (TASK-0657), on app code only (test code left out): 89.04% of lines with the files in docs/testing/coverage.md left out and 73.93% of all app code (Coverage run 50943343108); 78.06% and 63.03% of branches (Coverage run 50944804516), 2026-12-22, main 38f7350fc. About 1,400 lines and 535 branches to go |
