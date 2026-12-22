@@ -1057,8 +1057,10 @@ Rectangle {
                     readonly property string variant: theme.classic ? "classic" : theme.pick("default", "dark", "contrast")
                     icon: "chat-multiple-20"; title: texts[modelData][0]
                     subtitle: texts[modelData][1]
-                    // (Fluent's RadioGroup: Tab reaches the chosen tile,
-                    // Left and Right choose the other and move to it.)
+                    // (Fluent's RadioGroup, native radios: Tab reaches the
+                    // chosen tile; Right/Down and Left/Up choose the next
+                    // or previous one and move to it, wrapping, so with
+                    // two tiles any arrow goes to the other.)
                     Row {
                         spacing: 12.7
                         SettingsParts.ImageRadio {
@@ -1067,7 +1069,9 @@ Rectangle {
                             image: "../assets/settings/new-chat-mainwindow-" + windowCard.variant + ".svg"
                             checked: !windowCard.popout; onPicked: root.chooseWindow(windowCard.modelData, false)
                             activeFocusOnTab: checked
-                            Keys.onRightPressed: { newTile.forceActiveFocus(); newTile.picked() }
+                            function other() { newTile.forceActiveFocus(); newTile.picked() }
+                            Keys.onRightPressed: other(); Keys.onDownPressed: other()
+                            Keys.onLeftPressed: other(); Keys.onUpPressed: other()
                             Accessible.description: windowCard.subtitle
                         }
                         SettingsParts.ImageRadio {
@@ -1076,7 +1080,9 @@ Rectangle {
                             image: "../assets/settings/new-chat-popout-" + windowCard.variant + ".svg"
                             checked: windowCard.popout; onPicked: root.chooseWindow(windowCard.modelData, true)
                             activeFocusOnTab: checked
-                            Keys.onLeftPressed: { mainTile.forceActiveFocus(); mainTile.picked() }
+                            function other() { mainTile.forceActiveFocus(); mainTile.picked() }
+                            Keys.onRightPressed: other(); Keys.onDownPressed: other()
+                            Keys.onLeftPressed: other(); Keys.onUpPressed: other()
                             Accessible.description: windowCard.subtitle
                         }
                     }
