@@ -12804,7 +12804,7 @@ fn watch_meeting_pushes(
                         pushes = roster_pushes_of(&tag),
                         "roster: this meeting's updates aren't reaching OST (who joins or leaves, mutes, recording); the call window says so"
                     ),
-                    None => tracing::info!("roster: the meeting's updates reach OST again"),
+                    None => tracing::info!("roster: the updates notice is off (an update came, the call left the screen or it ended)"),
                 }
                 if PUSH_WATCHES.is_latest(watch) {
                     let on = missing.is_some();
