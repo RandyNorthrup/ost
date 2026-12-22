@@ -1815,6 +1815,19 @@ pub(crate) fn scrub_chat_json(chat_id: &str, json: &str) -> String {
     serde_json::to_string(&v).unwrap_or_else(|_| json.to_string())
 }
 
+/// A quote going back into a compose box (a message that couldn't go, or
+/// a kept draft's: 0.6.1), as chat `chat_id`'s meeting allows: it was
+/// rebuilt from the stored message, so its author is the real one. The box
+/// only shows it; Send rebuilds it from the stored message by its id
+/// (set_reply_quote). The draft's own text, the user's, isn't touched.
+pub(crate) fn shown_quote(chat_id: &str, quote: &Value) -> Value {
+    let mut q = quote.clone();
+    if let Some(mask) = for_chat(chat_id).filter(|_| !q.is_null()) {
+        mask.scrub(&mut q, false);
+    }
+    q
+}
+
 /// `json` (one of the call's views) as the meeting allows.
 pub(crate) fn scrub_call_json(json: &str, keep_ids: bool) -> String {
     let mask = current();

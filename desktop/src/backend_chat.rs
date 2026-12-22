@@ -10768,7 +10768,8 @@ impl qobject::ChatBackend {
                     j["qtHtml"] = true.into();
                 }
                 if d.quote.is_some() || d.schedule_ms > 0 || !d.importance.is_empty() {
-                    j["quote"] = json!(d.quote);
+                    // (As the chat's meeting allows: the box shows it.)
+                    j["quote"] = identity_mask::shown_quote(&id, &json!(d.quote));
                     j["scheduleAt"] = d.schedule_ms.into();
                     j["importance"] = d.importance.clone().into();
                 }
@@ -13434,7 +13435,10 @@ impl qobject::ChatBackend {
             )));
         }
         if back.open {
-            let json = back.draft.to_string();
+            let mut draft = back.draft;
+            draft["quote"] = identity_mask::shown_quote(&back.chat, &draft["quote"]);
+            let json = draft.to_string();
+            // identity_mask: its quote as the chat's meeting allows (above)
             self.compose_returned(
                 QString::from(back.chat.as_str()),
                 QString::from(json.as_str()),
