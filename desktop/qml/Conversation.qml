@@ -1621,7 +1621,11 @@ Rectangle {
         if (draftChat) composeSend.keepOptions(draftChat, root.composeState())
         root.quoting = null; compose.importance = ""; compose.scheduleAt = 0; root.sendOptionsFromDraft = false
         if (draftChat) root.leaveBox(draftChat, leftEdit)
-        draftChat = root.threadRoot ? root.threadChannel + ";messageid=" + root.threadRoot : chatId
+        // (A thread view's chatId is its thread's key already: threadRoot,
+        // bound to the same root, may not have followed it yet, and taken
+        // from it a pane opening another thread showed and kept the last
+        // one's reply there, 0.6.0 and 0.6.1.)
+        draftChat = !chatId || String(chatId).indexOf(";messageid=") >= 0 || !root.threadRoot ? chatId : root.threadChannel + ";messageid=" + root.threadRoot
         root.loadDraft()
         root.arriveBox(draftChat)
         // Back in it before then: that message back in its box.
