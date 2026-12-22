@@ -28,6 +28,15 @@ job builds them (the same scripts, container and steps; installing the
 .debs between them brings the Qt plugins the AppImage bundles), on two different
 runners, from two checkouts in folders of different names and depths, the
 second with every file's time changed. Nothing is cached between the two.
+Both install the same Ubuntu packages: apt is pinned to one past state of
+the archive, [snapshot.ubuntu.com](https://snapshot.ubuntu.com/) as of an
+hour before the run started, by
+[`tools/ci/apt-snapshot.sh`](../../tools/ci/apt-snapshot.sh), which stops the
+build rather than fall back to the live archive. Before that (TASK-0948),
+each build installed from the live archive, and an Ubuntu update that landed
+between the two made them bundle different packages (#843: krb5
+1.22.1-2ubuntu4.3 in one, 4.4 in the other), so the comparison failed on
+apt's timing, not on the build.
 [`compare-builds.sh`](../../desktop/packaging/compare-builds.sh) then
 compares every file by SHA-256 and fails the run unless all are the same;
 on a difference it runs [diffoscope](https://diffoscope.org/) and keeps its
@@ -68,8 +77,7 @@ git clone https://github.com/RandyNorthrup/ost && cd ost && git checkout "v$V"
 export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
 docker run --rm -it -v "$PWD:/src" -w /src -e V -e SOURCE_DATE_EPOCH -e SNAPSHOT \
   --tmpfs /cargo:exec,size=4g -e CARGO_HOME=/cargo ubuntu:26.04 sh -c '
-  apt-get update --snapshot "$SNAPSHOT" &&
-  echo "APT::Snapshot \"$SNAPSHOT\";" > /etc/apt/apt.conf.d/50snapshot &&
+  sh tools/ci/apt-snapshot.sh "$SNAPSHOT" &&
   sh desktop/packaging/build-deb.sh --deps-only &&
   apt-get install -y -q --no-install-recommends curl file 7zip \
     patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev \

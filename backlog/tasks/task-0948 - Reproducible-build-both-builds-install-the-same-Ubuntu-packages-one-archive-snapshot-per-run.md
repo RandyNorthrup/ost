@@ -3,9 +3,11 @@ id: TASK-0948
 title: >-
   Reproducible build: both builds install the same Ubuntu packages (one archive
   snapshot per run)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@ci-agent'
 created_date: '2026-12-22T00:26:00Z'
+updated_date: '2026-12-22T00:29:00Z'
 labels:
   - ci
   - security

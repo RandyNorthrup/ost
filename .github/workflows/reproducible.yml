@@ -35,6 +35,8 @@ on:
       # and plugins the AppImage bundles.
       - desktop/packaging/test-deb-install.sh
       - desktop/packaging/test-installed-app.sh
+      # Which Ubuntu packages both builds install (TASK-0948).
+      - tools/ci/apt-snapshot.sh
       # How the binaries are compiled and linked (profiles, build scripts,
       # linker flags): a change there can break a packaging step, as packed
       # relocations broke linuxdeploy's strip (TASK-0492).
@@ -64,7 +66,25 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  # The Ubuntu archive both builds install from: one time for the run, an
+  # hour back, so every snapshot.ubuntu.com snapshot up to it is published
+  # whichever build asks first (tools/ci/apt-snapshot.sh, TASK-0948). Each
+  # build installing from the live archive bundled different packages when
+  # an update landed between them (#843: krb5 4.3 against 4.4).
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      time: ${{ steps.t.outputs.time }}
+    steps:
+      - id: t
+        run: |
+          t=$(date -u -d '1 hour ago' +%Y%m%dT%H%M%SZ)
+          echo "time=$t" >> "$GITHUB_OUTPUT"
+          echo "Both builds install Ubuntu's archive as of $t (snapshot.ubuntu.com)" >> "$GITHUB_STEP_SUMMARY"
+
   build:
+    needs: snapshot
     runs-on: ubuntu-latest
     container:
       image: ubuntu:26.04
@@ -89,6 +109,7 @@ jobs:
     env:
       CARGO_HOME: /cargo
       CARGO_TARGET_DIR: ${{ github.workspace }}/${{ matrix.dir }}/target
+      SNAPSHOT: ${{ needs.snapshot.outputs.time }}
     defaults:
       run:
         working-directory: ${{ matrix.dir }}
@@ -104,7 +125,10 @@ jobs:
         run: find . -exec touch -h -d '2001-02-03 04:05:06' {} +
       - name: Build dependencies (as release.yml's ubuntu job)
         run: |
-          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
+          # (Azure's mirror only serves ca-certificates, which apt needs for
+          # snapshot.ubuntu.com; every package after it comes from the snapshot.)
+          sh tools/ci/apt-mirror.sh
+          sh tools/ci/apt-snapshot.sh "$SNAPSHOT"
           sh desktop/packaging/build-deb.sh --deps-only
           apt-get install -y -q --no-install-recommends curl file 7zip \
             patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev \
