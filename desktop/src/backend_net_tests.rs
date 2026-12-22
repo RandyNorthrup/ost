@@ -1034,3 +1034,148 @@ async fn teams_free_people_are_contacts_and_blocked_names() {
     );
     assert!(personal_people_json(&client, String::new()).await.is_err());
 }
+
+/// 0.6.1 (S4): a rich message goes to the chat it was sent in, with what
+/// its box set then (quote, delivery option, schedule), though another
+/// chat is clicked while its pictures upload. (Before: the upload's end
+/// read the chat shown and the box again: the message went to the other
+/// chat, and a scheduled one at once.)
+#[tokio::test]
+async fn a_rich_message_goes_to_the_chat_it_was_sent_in() {
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let a = "19:rich-a-net061@thread.v2";
+    let b = "19:rich-b-net061@thread.v2";
+    let url = |c: &str| {
+        format!(
+            "{CHAT_SVC}/v1/users/ME/conversations/{}/messages",
+            c.replace(':', "%3A").replace('@', "%40")
+        )
+    };
+    for c in [a, b] {
+        server.json("POST", &url(c), 201, json!({ "OriginalArrivalTime": 1 }));
+    }
+    let later = teams_cli::clock::now_ms() + 3_600_000;
+    let quote = api::messages::Quote {
+        message_id: "1797900000001".into(),
+        sender_mri: "8:orgid:bbbb".into(),
+        sender_name: "Bee".into(),
+        preview: "the question".into(),
+    };
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    chat.reply_quote = Some(quote.clone());
+    chat.next_importance = "urgent".into();
+    chat.next_schedule_ms = Some(later);
+    // Send, in chat A: a pasted picture starts uploading...
+    let send = chat.rich_send("<p>hello A</p>".into()).unwrap();
+    // ... chat B is clicked meanwhile ...
+    chat.select_for_tests(b);
+    // ... and the upload ends (its references set for the message).
+    chat.next_ams_refs = vec!["0-pic-net061".into()];
+    let (o, schedule) = chat.finish_rich(send, &[]).unwrap();
+    assert_eq!(o.conversation_id, a);
+    assert_eq!(schedule, Some(later), "its schedule kept");
+    let _ = api::outbox::post(&o).await;
+    assert!(server.requests_to(&url(b)).is_empty(), "nothing to B");
+    let sent = server.requests_to(&url(a));
+    assert_eq!(sent.len(), 1);
+    let body = sent[0].json();
+    assert_eq!(
+        body["content"],
+        format!("{}<p>hello A</p>", api::messages::quote_html(&quote))
+    );
+    assert_eq!(body["properties"]["importance"], "urgent");
+    assert_eq!(body["amsreferences"], json!(["0-pic-net061"]));
+}
+
+/// 0.6.1 (S5, S6): a notification banner's quick reply to another chat
+/// takes nothing the compose box set for the open one (its quote, delivery
+/// option, schedule, Loop component, link preview, app card, post fields):
+/// its text alone, to that chat; and the box keeps what it set. (Before:
+/// enqueue took them all, and outgoing() cloned the preview and card.)
+#[tokio::test]
+async fn a_banner_reply_takes_nothing_the_compose_box_set() {
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let a = "19:banner-a-net061@thread.v2";
+    let x = "19:banner-x-net061@thread.v2";
+    let url = |c: &str| {
+        format!(
+            "{CHAT_SVC}/v1/users/ME/conversations/{}/messages",
+            c.replace(':', "%3A").replace('@', "%40")
+        )
+    };
+    for c in [a, x] {
+        server.json("POST", &url(c), 201, json!({ "OriginalArrivalTime": 1 }));
+    }
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    chat.reply_quote = Some(api::messages::Quote {
+        message_id: "1797900000002".into(),
+        sender_mri: "8:orgid:bbbb".into(),
+        sender_name: "Bee".into(),
+        preview: "for A".into(),
+    });
+    chat.next_importance = "urgent".into();
+    chat.next_schedule_ms = Some(teams_cli::clock::now_ms() + 3_600_000);
+    chat.next_url_preview = Some(teams_cli::api::url_preview::UrlPreview {
+        url: "https://example.com/for-a".into(),
+        title: "For A".into(),
+        enabled: true,
+        ..Default::default()
+    });
+    chat.next_app_card = Some(teams_cli::api::link_unfurl::AppCard {
+        url: "https://example.com/card-for-a".into(),
+        app_id: "app-for-a".into(),
+        ..Default::default()
+    });
+    let o = chat.banner_outgoing(x, "on my way").unwrap();
+    assert_eq!(o.conversation_id, x);
+    assert!(o.quote.is_none() && o.importance.is_empty() && o.loop_component.is_none());
+    assert!(o.url_preview.is_none() && !o.url_preview_on_send && o.app_card.is_none());
+    let _ = api::outbox::post(&o).await;
+    assert!(server.requests_to(&url(a)).is_empty(), "nothing to A");
+    let sent = server.requests_to(&url(x));
+    assert_eq!(sent.len(), 1);
+    let body = sent[0].json();
+    assert_eq!(body["content"], api::outbox::plain_html("on my way"));
+    assert_eq!(body["properties"]["importance"], "");
+    assert_eq!(body["properties"]["links"], "[]");
+    // The box keeps what it set for its own chat.
+    let kept = chat.take_compose();
+    assert!(kept.quote.is_some() && kept.importance == "urgent" && kept.schedule_ms.is_some());
+    assert!(kept.url_preview.is_some() && kept.app_card.is_some());
+}
+
+/// 0.6.1 (S5): a channel window's new post takes the post fields its
+/// composer set, and no link preview or app card of the main window's.
+#[tokio::test]
+async fn a_channel_window_post_takes_no_preview_of_the_main_window() {
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let channel = "19:post-net061@thread.tacv2";
+    let url = format!(
+        "{CHAT_SVC}/v1/users/ME/conversations/{}/messages",
+        channel.replace(':', "%3A").replace('@', "%40")
+    );
+    server.json("POST", &url, 201, json!({ "OriginalArrivalTime": 1 }));
+    let mut chat = super::super::chat::ChatRust::showing_for_tests("19:main-net061@thread.v2");
+    chat.next_url_preview = Some(teams_cli::api::url_preview::UrlPreview {
+        url: "https://example.com/main".into(),
+        title: "Main".into(),
+        enabled: true,
+        ..Default::default()
+    });
+    chat.next_app_card = Some(teams_cli::api::link_unfurl::AppCard {
+        url: "https://example.com/main-card".into(),
+        app_id: "app-main".into(),
+        ..Default::default()
+    });
+    let o = chat.channel_post_outgoing(channel, "<p>news</p>".into(), String::new(), None);
+    assert!(o.url_preview.is_none() && !o.url_preview_on_send && o.app_card.is_none());
+    let _ = api::outbox::post(&o).await;
+    let sent = server.requests_to(&url);
+    assert_eq!(sent.len(), 1);
+    let body = sent[0].json();
+    assert_eq!(body["content"], "<p>news</p>");
+    assert_eq!(body["properties"]["links"], "[]");
+}
