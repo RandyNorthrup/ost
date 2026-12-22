@@ -169,6 +169,34 @@ test("in a file whose components are Bound the outer id wins: nothing to find", 
   assert.deepEqual(outerIdShadows("pragma ComponentBehavior: Bound\n" + shadowFixture), []);
 });
 
+// 0.6.1's case (#848): Main.qml's QuickMessageSender, named in a
+// ProfileCard made by a LazyObject's component, where ProfileCard's own
+// quickSender property hid it.
+const profileCardFixture = `
+import QtQuick
+Item {
+    QuickMessageSender { id: quickSender }
+    LazyObject {
+        component: Component {
+            ProfileCard {
+                quickSender: quickSender
+                onQuickMessage: (mri, name, text) => quickSender.send(mri, name, text)
+            }
+        }
+    }
+}
+`;
+
+test("a ProfileCard's quickSender hides Main's QuickMessageSender id in a nested component (#848)", () => {
+  assert.deepEqual(
+    outerIdShadows(profileCardFixture).map((f) => [f.line, f.name, f.type]),
+    [
+      [8, "quickSender", "ProfileCard"],
+      [9, "quickSender", "ProfileCard"],
+    ],
+  );
+});
+
 test("no QML file uses an outer id its object shadows", () => {
   const found = [];
   for (const f of readdirSync(qmlDir).filter((n) => n.endsWith(".qml"))) {
