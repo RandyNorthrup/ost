@@ -112,10 +112,12 @@ QtObject {
         root.hold(chat, null)
         root.removeRecordings(m.clip)
     }
-    // OST quits (its box's text already saved as its draft): every held
-    // clip's recordings go; their text stays in their chats' drafts.
+    // OST quits (its box's text already saved as its draft): the held
+    // clips' recordings go, except a first message's you pressed Send on
+    // (its recording stays for the next start: TASK-0973); their text
+    // stays in their chats' drafts.
     function discardAll() {
-        for (const chat in root.held) root.removeRecordings(root.held[chat].clip)
+        for (const chat in root.held) if (!root.held[chat].send) root.removeRecordings(root.held[chat].clip)
         root.held = ({})
         root.waitingIn = ""
     }

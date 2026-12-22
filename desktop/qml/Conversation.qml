@@ -1045,16 +1045,18 @@ Rectangle {
         onStored: box => { if (box === compose && root.sendAfterClip && firstClip.storedIn(root.clipChat)) { root.sendAfterClip = false; root.sendCompose() } }
         onRecordedElsewhere: (chat, clip) => firstClip.holdRecorded(chat, clip)
     }
-    // A normal quit: the recordings no longer needed go (the box's, a
-    // recording under way, the held clips'). Their text is already each
-    // chat's draft (saved as you type and as you leave a chat; a held
-    // message's draft stays until it's sent) and comes back at the next
-    // start. (Not saved again here: a sign-out quits after removing the
-    // account's drafts, and this would write the box's back.)
+    // A normal quit: the recordings no longer needed go (the boxes', a
+    // recording under way, the held clips'). A clip you pressed Send on
+    // while it was still being stored keeps its recording, for the next
+    // start (TASK-0973). Their text is already each chat's draft (saved as
+    // you type and as you leave a chat; a held message's draft stays until
+    // it's sent) and comes back at the next start. (Not saved again here: a
+    // sign-out quits after removing the account's drafts, and this would
+    // write the box's back.)
     Connections {
         target: Qt.application
         function onAboutToQuit() {
-            clips.discardAll()
+            clips.discardAll(root.sendAfterClip ? compose : null)
             firstClip.discardAll()
         }
     }

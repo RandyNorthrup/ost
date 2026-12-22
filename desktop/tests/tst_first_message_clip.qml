@@ -453,16 +453,20 @@ Item {
             root.stored()
             compare(chats.sentTo, [[root.t2, "clip-1", "<p>hi test2</p>"]])
         }
-        // OST quits: the held clips' recordings go, their text stays the
-        // chats' drafts (for the next start).
-        function test_quitting_removes_held_recordings_and_keeps_the_text() {
+        // OST quits: a held clip's recordings go, except a first message's
+        // you pressed Send on (kept for the next start, TASK-0973); the
+        // text stays each chat's draft.
+        function test_quitting_removes_held_recordings_but_a_sent_ones() {
             conv.adopt(root.t2, "hi test2", root.clip())
             conv.switchTo(root.t1)
+            conv.text = "for test1"; conv.videoClip = root.clip(3)
+            conv.switchTo(root.t3)
             first.discardAll()
             compare(first.held, ({}))
             compare(first.waitingIn, "")
-            compare(renderer.removed, ["/rec/clip1.mp4"])
+            compare(renderer.removed, ["/rec/clip3.mp4"])
             compare(chats.drafts[root.t2].text, "hi test2")
+            compare(chats.drafts[root.t1].text, "for test1")
             root.stored()
             compare(chats.sentTo, [])
         }
