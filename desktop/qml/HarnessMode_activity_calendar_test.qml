@@ -77,8 +77,10 @@ QtObject {
     // that answer pressed, ACTCAL rsvp answered; an invitation's details,
     // Hide meeting info then Show meeting info, ACTCAL meeting info,
     // actcal-folded png; with --activity-calendar-notes, Add an agenda
-    // pressed and the notes followed until committed, ACTCAL notes,
-    // actcal-notes png, TASK-0936), the next one, a chat's item (the
+    // pressed and the notes followed until committed, or with
+    // --activity-calendar-notes-view the notes it has, then their card
+    // pictured, ACTCAL notes, actcal-notes and actcal-notes2 png,
+    // TASK-0936), the next one, a chat's item (the
     // page leaves), the first again, then the page's Close (Escape's path:
     // the page leaves, the feed stays). Items it opened that were unread
     // are made unread again; nothing else changes.
@@ -94,7 +96,9 @@ QtObject {
         property var cal: []
         property var unread: []
         property int notesWait: 0
-        property int notesLater: 0
+        property real notesT0: 0
+        property string notesSeen: ""
+        property bool notesViewArg: Qt.application.arguments.indexOf("--activity-calendar-notes-view") >= 0
         property bool notesArg: Qt.application.arguments.indexOf("--activity-calendar-notes") >= 0
         // --activity-calendar-notes-cleanup=<"OST TEST …">: only the
         // cleanup of the notes pages a test made (yours, in your Meetings
@@ -172,18 +176,31 @@ QtObject {
             }
             if (st === 7) {
                 const f = window.calendarView ? window.calendarView.form : null
-                // (--activity-calendar-notes: Add an agenda pressed, the
-                // notes followed for up to 45 s, until committed.)
-                if (notesArg && f && activityMeetingPane.hosting) {
-                    if (notesWait === 0) log("notes pressed", f.addNotesForTest())
+                // (--activity-calendar-notes: Add an agenda pressed and the
+                // notes followed until committed; --activity-calendar-notes-view:
+                // the notes the meeting has, until shown. Then the card in
+                // view and pictured, its page's state logged with the time at
+                // each change, and pictured again once the page is ready, or
+                // at 60 s with what its cover still waits for: TASK-0936.)
+                if ((notesArg || notesViewArg) && f && activityMeetingPane.hosting) {
+                    if (notesArg && notesWait === 0 && notesT0 === 0) log("notes pressed", f.addNotesForTest())
                     const n = f.notesForTest()
-                    const done = n.committed || n.state === "error" || (n.state === "ready" && !n.create)
-                    if (!done && notesWait < 18) { if (notesWait % 4 === 0) log("notes", n); notesWait++; step = 7; return }
-                    // (Then the card in view, pictured at once and 10 s on.)
-                    if (notesLater === 0) { log("notes done", n, "scrolled", f.showNotesForTest()); shot("notes"); notesLater = 1; step = 7; return }
-                    if (notesLater < 5) { notesLater++; step = 7; return }
-                    log("notes later", f.notesForTest()); shot("notes2")
-                    notesArg = false; step = 7; return
+                    if (notesT0 === 0) {
+                        const shown = notesArg ? (n.committed || n.state === "error") : (n.state === "ready" || n.state === "error")
+                        if (!shown && notesWait < 24) { if (notesWait % 4 === 0) log("notes", n); notesWait++; step = 7; return }
+                        log("notes shown", n, "scrolled", f.showNotesForTest()); shot("notes"); f.grabNotesForTest(dir + "actcal-notes-card.png")
+                        notesT0 = Date.now(); notesSeen = ""; step = 7; return
+                    }
+                    const pg = n.page || {}
+                    const key = (pg.state || "") + "|" + (pg.events || []).join(",")
+                    const ms = Date.now() - notesT0
+                    if (key !== notesSeen) { notesSeen = key; log("notes page", ms, new Date().toISOString(), pg) }
+                    if (pg.state === "ready" || ms >= 60000) {
+                        log(pg.state === "ready" ? "notes ready" : "notes never ready", ms, n)
+                        shot("notes2"); f.grabNotesForTest(dir + "actcal-notes2-card.png")
+                        notesArg = false; notesViewArg = false; step = 7; return
+                    }
+                    step = 7; return
                 }
                 if (f && activityMeetingPane.hosting) log("meeting info shown", f.meetingInfoForTest(true))
                 if (cal.length > 1) open(cal[1])
