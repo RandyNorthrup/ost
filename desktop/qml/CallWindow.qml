@@ -3808,7 +3808,10 @@ Window {
         z: 50
         x: stage.x + (stage.width - width) / 2
         y: (captionsWindow.visible && win.captionsAtTop ? captionsWindow.y + captionsWindow.height : win.belowBar) + 10.67
-        onOpenChat: win.side = "chat"
+        // Opens the meeting chat (its Everyone tab) as Teams does: the pane
+        // shows chatBackend's current chat, so openChat() selects the
+        // call's thread (TASK-0781).
+        onOpenChat: { win.chatTab = "everyone"; win.side = "chat"; win.openChat() }
         onMuteBubbles: win.setChatBubblesSuppressed(true)
     }
 

@@ -565,7 +565,7 @@ only holds what is left (Merge, Park, Lock).
     - Name: 12/20 #242424, then a guest's unverified glyph.
     - "Mute these notifications" (the bell-snooze glyph) and Close, both 20 px.
     - Message: 14/20 #616161, at most two lines, at x 56.67 and 40.67 down. Teams previews 200 characters.
-  - Clicking the bubble opens the chat. "Mute these notifications" turns bubbles off for the call, the same as Settings ▸ "Don't show chat bubbles", which then reads "Show chat bubbles".
+  - Clicking the bubble opens the call's chat (a meeting's Everyone tab), whatever chat the main window shows. "Mute these notifications" turns bubbles off for the call, the same as Settings ▸ "Don't show chat bubbles", which then reads "Show chat bubbles".
 - **Mute notifications.** Per call (`muteNotificationsDuringMeetings` for the teamsCallId).
   - While muted, message notifications don't show; calls and meetings still ring.
   - The row reads "Allow notifications" with the bell glyph. Screen readers hear "Notifications muted" / "Notifications allowed".
