@@ -1611,8 +1611,20 @@ Rectangle {
         // other clip in the box stays its chat's too, for its box there.
         if (draftChat) root.saveDraft(draftChat)
         if (draftChat && firstClip.leaving(draftChat, compose, root.quoting)) { clips.clipDone(compose); compose.videoClip = null; root.sendAfterClip = false }
-        draftChat = root.threadRoot ? root.threadChannel + ";messageid=" + root.threadRoot : chatId
+        // The box's quote, delivery option and schedule are its chat's, as
+        // Teams' draft keeps them: kept in its draft (back when you return,
+        // and after a restart), never carried into the next chat's message
+        // (0.6.0 and 0.6.1 left them in the box for it) (TASK-0978).
+        if (draftChat) composeSend.keepOptions(draftChat, root.composeState())
+        root.quoting = null; compose.importance = ""; compose.scheduleAt = 0; root.sendOptionsFromDraft = false
+        if (draftChat) root.leaveBox(draftChat)
+        // (A thread view's chatId is its thread's key already: threadRoot,
+        // bound to the same root, may not have followed it yet, and taken
+        // from it a pane opening another thread showed and kept the last
+        // one's reply there, 0.6.0 and 0.6.1.)
+        draftChat = !chatId || String(chatId).indexOf(";messageid=") >= 0 || !root.threadRoot ? chatId : root.threadChannel + ";messageid=" + root.threadRoot
         root.loadDraft()
+        root.arriveBox(draftChat)
         // Back in it before then: that message back in its box.
         const heldMessage = firstClip.arriving(draftChat)
         if (heldMessage) root.restoreFirstMessage(heldMessage)
@@ -6968,6 +6980,36 @@ Rectangle {
     function wrapSelection(tag) { compose.wrapSelection(tag) }
     // Files picked to send with the next message (local paths).
     property var pendingFiles: []
+    // The box's files are its chat's (TASK-0978): kept for it while another
+    // chat is open, back when you return (KeptBoxes, CloudAttach.kept: a
+    // cloud file still being read is finished there), never sent with the
+    // next chat's message as 0.6.0 and 0.6.1 did. (The same backends as the
+    // clip's.)
+    KeptBoxes {
+        id: keptBoxes
+        chats: firstClip.chats
+        session: firstClip.renderer
+        onForgotten: chat => cloudAttach.forget(chat)
+        // (Deleted or left while it's open: what its box holds goes now,
+        // so the box it leaves next is empty and the chat keeps nothing.)
+        onRemoved: chat => { if (root.draftChat && keptBoxes.belongs(String(root.draftChat), chat)) root.dropBox() }
+    }
+    /// What the box holds besides its draft, gone: its files.
+    function dropBox() { root.clearAttachments() }
+    function leaveBox(chat) {
+        const k = { files: root.pendingFiles, conflicts: root.fileConflicts, reshared: root.reshared, keptCopies: root.keptCopies }
+        if (cloudAttach.leave(chat) || k.files.length) keptBoxes.keep(chat, k)
+        else keptBoxes.take(chat)
+        root.pendingFiles = []
+    }
+    function arriveBox(chat) {
+        cloudAttach.arrive(chat)
+        const k = keptBoxes.take(chat)
+        if (!k || !k.files.length) return
+        root.fileConflicts = k.conflicts; root.reshared = k.reshared; root.keptCopies = k.keptCopies
+        root.pendingFiles = k.files
+        root.nextConflict()
+    }
     /// Drop what is attached but not sent (local files and cloud files).
     function clearAttachments() { pendingFiles = []; cloudAttach.clear(); dropLinked() }
     /// A pasted file link still being read when the message went: its card
@@ -7199,6 +7241,10 @@ Rectangle {
             if (op.startsWith(root.conflictTag)) {
                 const v = result ? JSON.parse(result) : {}
                 if (error) console.warn("compose file conflict:", error)
+                // (A file kept with its chat while another is open: its answer
+                // is kept with it.)
+                const away = v.older && v.chat !== root.chatId ? keptBoxes.boxes[v.chat] : null
+                if (away && away.files.indexOf(v.path) >= 0) away.conflicts = Object.assign({}, away.conflicts, { [v.path]: { copy: v.copy, older: v.older } })
                 if (!v.older || v.chat !== root.chatId || root.pendingFiles.indexOf(v.path) < 0) return
                 const c = Object.assign({}, root.fileConflicts); c[v.path] = { copy: v.copy, older: v.older }; root.fileConflicts = c
                 // (The newest conflict shows; the others follow it.)
@@ -7355,7 +7401,11 @@ Rectangle {
             // pane with its delivery option, Loop component, scheduled time
             // and clip, as Teams' (TASK-0420). (The box asks the backend's
             // check before it lets go, as below.)
-            if (!compose.sendAsReply(root.threadChannel, root.threadRoot, root.hasFiles ? root.fileLines().split("\n") : [], compose.sendTo === "channel")) return
+            if (!compose.sendAsReply(root.threadChannel, root.threadRoot, root.hasFiles ? root.fileLines().split("\n") : [], compose.sendTo === "channel")) {
+                // (Kept in the box: its options in its draft too, TASK-0978.)
+                if (root.draftChat) { root.saveDraft(root.draftChat); composeSend.keepOptions(root.draftChat, root.composeState()) }
+                return
+            }
             root.clearFiles()
             root.dropInflightLinks()
             // Teams goes back to "thread only" after each reply.
@@ -7369,7 +7419,13 @@ Rectangle {
         // Refused (the backend's check, asked before anything goes), the
         // box keeps it all, with why (0.6.2).
         const refused = composeSend.sendFrom({ current: root.composeState, sent: root.composeWent })
-        if (refused) compose.showBanner(refused, false, 3000, false)
+        if (!refused) return
+        // Its quote, delivery option and schedule in its chat's draft too
+        // (saved first), or the box says the schedule stays only while the
+        // chat is open (TASK-0978).
+        if (!root.popout && root.draftChat) root.saveDraft(root.draftChat)
+        const lost = root.popout ? "" : composeSend.keepOptions(root.draftChat, root.composeState())
+        compose.showBanner(lost ? refused + " " + lost : refused, false, lost ? 6000 : 3000, false)
     }
     /// The box's message went: the box is emptied for the next.
     function composeWent() {

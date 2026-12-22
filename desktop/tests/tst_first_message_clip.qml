@@ -44,6 +44,15 @@ Item {
             return true
         }
         function videoClipUpload(chat, path, thumb) { uploads = uploads.concat([[chat, path]]) }
+        // keepDraftOptions: the options into the chat's draft, if it has one;
+        // [chat, options] for each.
+        property var keptOptions: []
+        function keepDraftOptions(chat, json) {
+            keptOptions = keptOptions.concat([[chat, JSON.parse(json)]])
+            if (!drafts[chat]) return false
+            const d = Object.assign({}, drafts); d[chat] = Object.assign({}, d[chat], JSON.parse(json)); drafts = d
+            return true
+        }
     }
     QtObject {
         id: renderer
@@ -130,7 +139,7 @@ Item {
     TestCase {
         name: "FirstMessageClip"
         function init() {
-            chats.drafts = ({}); chats.sentTo = []; chats.sentMedia = []; chats.sentOptions = []; chats.uploads = []; chats.accepts = true; renderer.removed = []; renderer.renders = []; renderer.signedIn = true; renderer.userMri = "8:orgid:me"
+            chats.drafts = ({}); chats.keptOptions = []; chats.sentTo = []; chats.sentMedia = []; chats.sentOptions = []; chats.uploads = []; chats.accepts = true; renderer.removed = []; renderer.renders = []; renderer.signedIn = true; renderer.userMri = "8:orgid:me"
             first.waitingIn = ""; first.held = ({})
             conv.chat = ""; conv.text = ""; conv.media = []; conv.videoClip = null; conv.sendAfterClip = false; conv.boxWaits = false; conv.sentFromBox = []
             conv.importance = ""; conv.scheduleAt = 0; conv.quoting = null
@@ -169,6 +178,24 @@ Item {
             compare(chats.sentOptions, [{ quote: root.quote, importance: "urgent", scheduleAt: 1900000000000 }])
             compare(conv.importance, "high")
             compare(conv.scheduleAt, 1950000000000)
+        }
+        // TASK-0978: a held message's quote, delivery option and schedule go
+        // into its chat's draft as you leave (after a restart they come back
+        // with its text); once it's sent, that draft goes, as before. One
+        // that set none keeps nothing.
+        function test_a_held_messages_options_are_kept_in_its_draft() {
+            conv.adopt(root.t2, "hi test2", root.clip())
+            conv.quoting = root.quote; conv.importance = "urgent"; conv.scheduleAt = 1900000000000
+            conv.switchTo(root.t1)
+            compare(chats.keptOptions, [[root.t2, { quote: root.quote, importance: "urgent", scheduleAt: 1900000000000 }]])
+            compare(chats.drafts[root.t2].scheduleAt, 1900000000000)
+            compare(chats.drafts[root.t2].quote, root.quote)
+            root.stored()
+            compare(chats.sentTo.length, 1)
+            compare(chats.drafts[root.t2], undefined)
+            conv.chat = root.t3; conv.text = "plain"; conv.videoClip = root.clip(3)
+            conv.switchTo(root.t1)
+            compare(chats.keptOptions.length, 1)
         }
         // Two new chats' first messages waiting at once: each goes to its own
         // chat with its own text and settings, whichever is stored first.

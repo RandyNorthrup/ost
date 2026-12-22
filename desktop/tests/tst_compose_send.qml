@@ -44,6 +44,11 @@ Item {
         function sendRichMedia() { rec("sendRichMedia", arguments) }
         function sendChatWindowFiles() { rec("sendChatWindowFiles", arguments) }
         function sendChatWindowMessage() { rec("sendChatWindowMessage", arguments) }
+        // keepDraftOptions: [chat, options] kept; false when the chat has
+        // no draft (`hasDraft`).
+        property bool hasDraft: true
+        property var kept: []
+        function keepDraftOptions(chat, json) { kept = kept.concat([[chat, JSON.parse(json)]]); return hasDraft }
     }
     Ost.ComposeSend {
         id: sender
@@ -75,7 +80,7 @@ Item {
 
     TestCase {
         name: "ComposeSend"
-        function init() { chats.refuse = ({}); chats.clipGoes = true; chats.calls = []; chats.asked = []; sender.texts = []; box.emptied = 0 }
+        function init() { chats.refuse = ({}); chats.clipGoes = true; chats.calls = []; chats.asked = []; chats.kept = []; chats.hasDraft = true; sender.texts = []; box.emptied = 0 }
 
         // Refused: nothing sent or staged, the reason given back.
         function refusedKeepsAll(st, kind, why) {
@@ -188,6 +193,28 @@ Item {
             compare(d.text, "all of it"); compare(d.media.length, 1); compare(d.quote.message_id, root.quote.message_id)
             compare(d.importance, "urgent"); compare(d.scheduleAt, at)
             compare(chats.calls, [])
+        }
+
+        // TASK-0978: a refused message's quote, delivery option and schedule
+        // go into its chat's draft, so switching chats or a restart keeps
+        // them; one with none sets nothing; a chat window's isn't kept here.
+        function test_a_refused_messages_options_are_kept_in_its_draft() {
+            const q = { message_id: "1797900000008", sender_mri: "8:orgid:bbbb", sender_name: "Bee", preview: "q" }
+            compare(sender.keepOptions("19:a@thread.v2", boxState({ quoting: q, importance: "urgent", scheduleAt: 1900000000000 })), "")
+            compare(chats.kept, [["19:a@thread.v2", { quote: q, importance: "urgent", scheduleAt: 1900000000000 }]])
+            chats.kept = []
+            compare(sender.keepOptions("19:a@thread.v2", boxState()), "")
+            compare(sender.keepOptions("19:a@thread.v2", boxState({ popout: true, scheduleAt: 1900000000000 })), "")
+            compare(sender.keepOptions("", boxState({ scheduleAt: 1900000000000 })), "")
+            compare(chats.kept, [])
+        }
+        // With no draft to keep it in, a schedule can't be kept: the box
+        // says so (it's never sent at once without you seeing it); a quote
+        // or delivery option alone says nothing.
+        function test_a_schedule_with_no_draft_to_keep_it_is_said() {
+            chats.hasDraft = false
+            verify(sender.keepOptions("19:a@thread.v2", boxState({ scheduleAt: 1900000000000 })).length > 0)
+            compare(sender.keepOptions("19:a@thread.v2", boxState({ importance: "urgent" })), "")
         }
     }
 }

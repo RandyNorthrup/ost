@@ -778,6 +778,17 @@ pub mod qobject {
             chat_id: &QString,
             options_json: &QString,
         );
+        /// A message kept in its box (refused at Send, or held with its
+        /// clip): its quote, delivery option and schedule (JSON {quote,
+        /// importance, scheduleAt}) into its chat's draft, whatever it
+        /// carried, so switching chats or a restart keeps them
+        /// (TASK-0978). False when the chat has no draft to keep them in.
+        #[qinvokable]
+        fn keep_draft_options(
+            self: Pin<&mut ChatBackend>,
+            chat_id: &QString,
+            options_json: &QString,
+        ) -> bool;
         /// The unsent text kept for a chat, or "".
         #[qinvokable]
         fn draft_for(self: Pin<&mut ChatBackend>, chat_id: &QString) -> QString;
@@ -1172,6 +1183,10 @@ pub mod qobject {
         /// FirstMessageClip).
         #[qsignal]
         fn chat_left(self: Pin<&mut ChatBackend>, chat_id: QString);
+        /// remove_chat_history deleted `chat_id` for you (what a compose box
+        /// kept for it goes with it: KeptBoxes).
+        #[qsignal]
+        fn chat_removed(self: Pin<&mut ChatBackend>, chat_id: QString);
         /// create_group_chat made the chat and opened it.
         #[qsignal]
         fn group_chat_created(self: Pin<&mut ChatBackend>, id: QString);
@@ -1285,6 +1300,15 @@ pub(crate) fn current_chat_id() -> QString {
 }
 pub(crate) fn set_current_chat_id(v: QString) {
     CHAT.with(|o| o.set_current_chat_id(v));
+}
+/// Sign-out: the drafts kept in memory go, none written until the next
+/// sign-in (`seal_drafts`).
+pub(crate) fn seal_signed_out_drafts() {
+    CHAT.with(|mut o| seal_drafts(&mut o.as_mut().rust_mut().drafts));
+}
+/// Signed in: drafts written again (`unseal_drafts`).
+pub(crate) fn unseal_drafts_signed_in() {
+    CHAT.with(|mut o| unseal_drafts(&mut o.as_mut().rust_mut().drafts));
 }
 pub(crate) fn current_chat_name() -> QString {
     CHAT.with(|o| o.current_chat_name().clone())
@@ -2105,9 +2129,19 @@ pub(super) fn draft_options_from_box(d: &mut Draft, box_options: &serde_json::Va
     if d.quote.is_none() && d.schedule_ms == 0 && d.importance.is_empty() {
         return false;
     }
-    let quote = serde_json::from_value(box_options["quote"].clone()).ok();
-    let schedule_ms = box_options["scheduleAt"].as_f64().map_or(0, |v| v as i64);
-    let importance = box_options["importance"]
+    keep_options_in_draft(d, box_options)
+}
+
+/// A message back in (or kept in) its box: its quote, delivery option and
+/// schedule (`options`: {quote, importance, scheduleAt}) into its chat's
+/// draft `d`, whatever it carried before. The box's own saves then keep
+/// them (saved_draft, draft_options_from_box), so switching chats or a
+/// restart doesn't lose them: a lost schedule would send it at once
+/// (TASK-0978). Whether it changed.
+pub(super) fn keep_options_in_draft(d: &mut Draft, options: &serde_json::Value) -> bool {
+    let quote = serde_json::from_value(options["quote"].clone()).ok();
+    let schedule_ms = options["scheduleAt"].as_f64().map_or(0, |v| v as i64);
+    let importance = options["importance"]
         .as_str()
         .unwrap_or_default()
         .to_string();
@@ -2116,6 +2150,35 @@ pub(super) fn draft_options_from_box(d: &mut Draft, box_options: &serde_json::Va
     d.schedule_ms = schedule_ms;
     d.importance = importance;
     changed
+}
+
+/// A message whose pictures couldn't upload, back in its open chat's box
+/// (`back`: rich_back's draft): its quote, delivery option and schedule
+/// kept in `chat`'s draft as the closed chat's path keeps them, or a draft
+/// of the message itself when the chat has none (its box emptied at Send,
+/// and that save removed it). Nothing when it set none (TASK-0978). Whether
+/// the drafts changed.
+pub(super) fn returned_options_kept(
+    drafts: &mut HashMap<String, Draft>,
+    chat: &str,
+    back: &serde_json::Value,
+) -> bool {
+    let set = !back["quote"].is_null()
+        || back["scheduleAt"].as_f64().unwrap_or(0.0) > 0.0
+        || !back["importance"].as_str().unwrap_or_default().is_empty();
+    if !set {
+        return false;
+    }
+    match drafts.get_mut(chat) {
+        Some(d) => keep_options_in_draft(d, back),
+        None => {
+            drafts.insert(
+                chat.to_string(),
+                returned_draft(back.clone(), Draft::default()),
+            );
+            true
+        }
+    }
 }
 
 /// The inside of an HTML document's `<body>`, or the HTML as it is.
@@ -9077,6 +9140,25 @@ impl qobject::ChatBackend {
         );
     }
 
+    pub fn keep_draft_options(
+        mut self: Pin<&mut Self>,
+        chat_id: &QString,
+        options_json: &QString,
+    ) -> bool {
+        let options: serde_json::Value =
+            serde_json::from_str(&options_json.to_string()).unwrap_or_default();
+        let id = chat_id.to_string();
+        let Some(d) = self.as_mut().drafts_mut().get_mut(&id) else {
+            return false;
+        };
+        if keep_options_in_draft(d, &options)
+            && let Err(e) = save_drafts(self.as_mut().drafts_mut())
+        {
+            tracing::warn!("saving drafts failed: {}", short_error(&e));
+        }
+        true
+    }
+
     pub fn set_draft_options(mut self: Pin<&mut Self>, chat_id: &QString, options_json: &QString) {
         let box_options: serde_json::Value =
             serde_json::from_str(&options_json.to_string()).unwrap_or_default();
@@ -9762,6 +9844,7 @@ impl qobject::ChatBackend {
 
     pub fn remove_chat_history(mut self: Pin<&mut Self>, chat_id: &QString) {
         let id = chat_id.to_string();
+        self.as_mut().chat_removed(chat_id.clone());
         if let Some(c) = self
             .as_mut()
             .rust_mut()
@@ -12028,6 +12111,14 @@ impl qobject::ChatBackend {
             )));
         }
         if back.open {
+            // Its quote, delivery option and schedule in its chat's draft
+            // too: the box's saves keep them from there (TASK-0978).
+            if returned_options_kept(self.as_mut().drafts_mut(), &back.chat, &back.draft) {
+                if let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
+                    tracing::warn!("saving drafts failed: {}", short_error(&e));
+                }
+                self.as_mut().publish_drafts();
+            }
             let json = back.draft.to_string();
             self.compose_returned(
                 QString::from(back.chat.as_str()),
