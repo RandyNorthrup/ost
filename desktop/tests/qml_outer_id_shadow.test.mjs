@@ -6,8 +6,10 @@
 // sourceComponent the object's own properties are looked up before the outer
 // component's ids, so `quickSender: quickSender` binds the property to itself
 // (null) and a handler's `quickSender.send()` calls null (Codex on #848,
-// Main.qml's ProfileCard). In the same component the id wins, so `pg: pg`
-// there is fine. `node --test desktop/tests/`.
+// Main.qml's ProfileCard). On main, ComposeBox's own `win` (Main's
+// window) hid PostThread's `id: win` in its reply edit box (TASK-0972). In
+// the same component, or in a file whose components are Bound, the id wins,
+// so `pg: pg` there is fine. `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
@@ -55,6 +57,10 @@ const DELEGATE_HOLDERS = new Set(["Repeater", "Instantiator", "ListView", "GridV
  * [{ line, name, type }].
  */
 export function outerIdShadows(text, dir = qmlDir) {
+  // A file with `pragma ComponentBehavior: Bound` binds its components to
+  // its own context: there its ids win, as in one component (CallWindow's
+  // and PreJoin's id: win reached their panes; PostThread, unbound, didn't).
+  if (/^\s*pragma\s+ComponentBehavior\s*:\s*Bound\b/m.test(text)) return [];
   const t = strip(text);
   const frames = [{ ctx: 0, type: "", own: new Set() }];
   let contexts = 0;
@@ -117,12 +123,13 @@ export function outerIdShadows(text, dir = qmlDir) {
 const shadowFixture = `
 import QtQuick
 Item {
-    QuickMessageSender { id: quickSender }
-    LazyObject {
-        component: Component {
-            ProfileCard {
-                quickSender: quickSender
-                onQuickMessage: (mri, name, text) => quickSender.send(mri, name, text)
+    id: mainWindow
+    property var paneMessages: []
+    Loader {
+        sourceComponent: Component {
+            Conversation {
+                messages: mainWindow.paneMessages
+                onSend: text => mainWindow.sendFromPane(text)
             }
         }
     }
@@ -131,16 +138,16 @@ Item {
 const sameComponentFixture = `
 import QtQuick
 Item {
-    QuickMessageSender { id: quickSender }
-    ProfileCard {
-        quickSender: quickSender
-        onQuickMessage: (mri, name, text) => quickSender.send(mri, name, text)
+    id: mainWindow
+    Conversation {
+        messages: mainWindow.paneMessages
+        onSend: text => mainWindow.sendFromPane(text)
     }
     Repeater {
         model: 2
-        ProfileCard { quickSender: cardSender }
+        ComposeBox { chatId: callWindow.chatId }
     }
-    QuickMessageSender { id: cardSender }
+    Item { id: callWindow; property string chatId: "" }
 }
 `;
 
@@ -148,14 +155,18 @@ test("an outer id a nested component's object shadows is found, in its binding a
   assert.deepEqual(
     outerIdShadows(shadowFixture).map((f) => [f.line, f.name, f.type]),
     [
-      [8, "quickSender", "ProfileCard"],
-      [9, "quickSender", "ProfileCard"],
+      [9, "mainWindow", "Conversation"],
+      [10, "mainWindow", "Conversation"],
     ],
   );
 });
 
 test("the same id in the same component, or an outer id by another name, is fine", () => {
   assert.deepEqual(outerIdShadows(sameComponentFixture), []);
+});
+
+test("in a file whose components are Bound the outer id wins: nothing to find", () => {
+  assert.deepEqual(outerIdShadows("pragma ComponentBehavior: Bound\n" + shadowFixture), []);
 });
 
 test("no QML file uses an outer id its object shadows", () => {

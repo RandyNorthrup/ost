@@ -254,6 +254,7 @@ QtObject {
         ["HarnessMode_open_file_test.qml", ["--open-file-test"]],
         ["HarnessMode_open_in_app_test.qml", ["--open-in-app-test"]],
         ["HarnessMode_other_device_test.qml", ["--other-device-test"]],
+        ["HarnessMode_outer_win_test.qml", ["--outer-win-test"]],
         ["HarnessMode_owners_bots_mention_test.qml", ["--owners-bots-mention-test"]],
         ["HarnessMode_park_test.qml", []],
         ["HarnessMode_paste_html_test.qml", ["--paste-html-test"]],

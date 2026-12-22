@@ -295,7 +295,9 @@ Rectangle {
     readonly property var chats: chatBackend
     readonly property var filesApi: filesBackend
     readonly property var callApi: callBackend
-    readonly property var win: window
+    // (Not win, as in ComposeBox: a window that is id: win and makes this in
+    // an unbound Component would reach this instead of its own, TASK-0972.)
+    readonly property var mainWindow: window
     function focusCompose() { if (compose.visible) input.forceActiveFocus() }
     /// Teams' Move focus to message pane (Ctrl+M): the newest messages.
     function focusMessages() {
@@ -1284,10 +1286,10 @@ Rectangle {
         case "removehistory": removeHistoryAsk.open(); break
         case "leavechat": leaveAsk.get().open(); break
         case "meetnow": if (!root.callsDisabled && root.callApi.callState === "") root.callApi.meetNow(); break
-        case "workflows": if (root.isChannel || root.threadChannel) root.win.openWorkflows(root.threadChannel || root.chatId); else root.win.chatWorkflowsFor(root.chatId, root.chatName); break
+        case "workflows": if (root.isChannel || root.threadChannel) root.mainWindow.openWorkflows(root.threadChannel || root.chatId); else root.mainWindow.chatWorkflowsFor(root.chatId, root.chatName); break
         case "notifications": if (root.isChannel) channelMenu.needNotifyDialog().start(channelMenu.channel); break
-        case "settings": root.win.launchSettingsGeneral(); break
-        case "shortcuts": root.win.needShortcutsDialog().open(); break
+        case "settings": root.mainWindow.launchSettingsGeneral(); break
+        case "shortcuts": root.mainWindow.needShortcutsDialog().open(); break
         }
     }
     // Go to a message (a quote card's target), if it is loaded.
