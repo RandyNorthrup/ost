@@ -23,7 +23,8 @@ QtObject {
     // only), the consolidated card with two and three rows, a card each,
     // chat off by policy, and a consolidated card with no row. "WCC ok|FAIL
     // <case> <cards>" each (the window cards' titles, and the consolidated
-    // card's rows) and a picture (wcc-<case>.png). Then ECS loading with the
+    // card's rows, and the cards Find in Settings finds and opens) and a
+    // picture (wcc-<case>.png). Then ECS loading with the
     // General page open (late-ecs: a first sign-in's, where the page showed
     // Teams' defaults until it was opened again). No account needed: it
     // runs signed out too. Signed in, last your own ("WCC own <cards> flags
@@ -63,9 +64,20 @@ QtObject {
         // (Signed out, the sign-in page covers the window: Settings itself
         // then, which renders under it.)
         function shot(n) { (backend.hasCredentials ? window.contentItem : sv()).grabToImage(r => r.saveToFile(dir + "wcc-" + n + ".png")) }
+        // Find in Settings' "new window" (Teams' wording in every window
+        // card's subtitle): each window card it finds, by title, and each
+        // result opening a card shown with that title (searchTargetItem, as
+        // a picked result finds it), or "<title>: nowhere".
+        readonly property var windowIds: ["window-mode-section", "new-window-section", "new-fcm-window-section", "new-chat-section"]
+        function found() {
+            const s = sv()
+            const hits = JSON.parse(settingsBackend.settingsSearch("new window", JSON.stringify(s.searchContext()))).filter(h => windowIds.indexOf(h.id) >= 0)
+            return hits.map(h => { const t = s.searchTargetItem(h.sectionTitle, h.title); return t && t.visible && t.radius === 8 && t.title === h.title ? h.title : h.title + ": nowhere" })
+        }
         function check(name, want) {
             const got = shown()
-            const w = { cards: want[0], rows: want[1].map(r => r.slice(0, 40)) }
+            got.found = found()
+            const w = { cards: want[0], rows: want[1].map(r => r.slice(0, 40)), found: want[0] }
             const ok = JSON.stringify(got) === JSON.stringify(w)
             if (!ok) fails++
             console.warn("WCC " + (ok ? "ok  " : "FAIL") + " " + name + " " + JSON.stringify(got) + (ok ? "" : " want " + JSON.stringify(w)))

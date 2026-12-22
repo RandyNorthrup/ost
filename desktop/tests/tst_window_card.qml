@@ -11,7 +11,8 @@ import "../qml" as Ost
 // content's on this device, pages' and new chats' synced: window_cards.mjs'
 // STORES), the card shows it, and so does a fresh one made afterwards (the
 // page opened again, or OST started again). Then the tiles as a radio
-// group: their names, role and description, Tab to the chosen one, and the
+// group as Teams' (named Main window and New window, no description, the
+// group unnamed), Tab to the chosen one, and the
 // arrows choosing the other. Settings' backend is the com.ost.desktop
 // stand-in, keeping what is saved in `store`. Offscreen
 // (tools/ci/qml-tests.sh).
@@ -116,15 +117,15 @@ Item {
             const c = root.make("chats")
             const t = c.tilesForTest()
             waitForRendering(c)
-            // Names, role, state and the card's subtitle as the description;
-            // the two in a group named by the card.
+            // Names, role and state.
             compare(t.map(x => x.Accessible.name), ["Main window", "New window"])
             compare(t.map(x => x.Accessible.role), [Accessible.RadioButton, Accessible.RadioButton])
             compare(t.map(x => x.Accessible.checked), [true, false])
-            compare(t[0].Accessible.description, "Create new chats in the main window or a new window. This will only apply to this account.")
-            compare(t[1].Accessible.description, t[0].Accessible.description)
+            // (Teams 26334, testpc2 2026-12-22: no description, and the
+            // group has no name.)
+            compare(t.map(x => x.Accessible.description), ["", ""])
             compare(t[0].parent.Accessible.role, Accessible.Grouping)
-            compare(t[0].parent.Accessible.name, "Starting chats")
+            compare(t[0].parent.Accessible.name, "")
             // Tab reaches the chosen tile only.
             compare(t.map(x => x.activeFocusOnTab), [true, false])
             t[0].forceActiveFocus()

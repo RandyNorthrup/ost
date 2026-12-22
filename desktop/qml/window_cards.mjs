@@ -69,6 +69,20 @@ export function windowCards(flags) {
     return { consolidated: v.consolidated && rows.length > 0, rows };
 }
 
+/** Each separate card's Find in Settings flag (desktop/src/settings_search.rs). */
+const SEARCH_FLAGS = { content: "windowContent", pages: "windowPages", chats: "windowChats" };
+
+/**
+ * The cards' Find in Settings flags: "windowConsolidated" for the one card,
+ * else a flag each for the separate cards shown, so Find in Settings finds
+ * the cards General shows and no other (Teams' index has the cards its page
+ * renders).
+ */
+export function windowSearchFlags(cards) {
+    if (cards.consolidated) return ["windowConsolidated"];
+    return cards.rows.map((r) => SEARCH_FLAGS[r]);
+}
+
 /**
  * Where each window choice is kept: the content's on this device (OST's
  * openContentIn, Teams' client preference

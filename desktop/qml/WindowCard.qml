@@ -48,11 +48,14 @@ SettingsParts.Card {
     subtitle: texts[key][1]
     // (Fluent's RadioGroup, native radios: Tab reaches the chosen tile;
     // Right/Down and Left/Up choose the next or previous one and move to it,
-    // wrapping, so with two tiles any arrow goes to the other.)
+    // wrapping, so with two tiles any arrow goes to the other. As Teams
+    // 26334's accessibility tree has them, read on testpc2 2026-12-22: the
+    // group a radiogroup with no name, each radio named Main window or New
+    // window with no description; the card's title and subtitle are read
+    // as its text.)
     Row {
         spacing: 12.7
         Accessible.role: Accessible.Grouping
-        Accessible.name: wc.title
         SettingsParts.ImageRadio {
             id: mainTile
             imageHeight: 80; label: qsTr("Main window")
@@ -62,7 +65,6 @@ SettingsParts.Card {
             function other() { newTile.forceActiveFocus(); newTile.picked() }
             Keys.onRightPressed: other(); Keys.onDownPressed: other()
             Keys.onLeftPressed: other(); Keys.onUpPressed: other()
-            Accessible.description: wc.subtitle
         }
         SettingsParts.ImageRadio {
             id: newTile
@@ -73,7 +75,6 @@ SettingsParts.Card {
             function other() { mainTile.forceActiveFocus(); mainTile.picked() }
             Keys.onRightPressed: other(); Keys.onDownPressed: other()
             Keys.onLeftPressed: other(); Keys.onUpPressed: other()
-            Accessible.description: wc.subtitle
         }
     }
 }

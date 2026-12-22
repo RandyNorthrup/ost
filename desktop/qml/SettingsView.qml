@@ -160,7 +160,8 @@ Rectangle {
         }
         return {
             personal: personal,
-            flags: Object.keys(shownFlags).filter(k => shownFlags[k]),
+            // (General's window cards as ECS picks them: window_cards.mjs.)
+            flags: Object.keys(shownFlags).filter(k => shownFlags[k]).concat(WindowCards.windowSearchFlags(root.windowCards)),
             downloadDir: filesBackend.downloadLocation(),
             apps: (mt.appNotifications || []).map(a => ({ id: a.id, name: a.name }))
         }
