@@ -12,6 +12,8 @@ import QtQuick.Controls.Basic
 // workflows in its modal mode), 544 tall.
 Popup {
     id: dlg
+    /// The window's theme, typed: read it as dlg.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     // (No meeting's people: workflows; what is typed in it stays when a
     // meeting's masking tightens. TASK-0642.)
     property bool keepOnMasking: true
@@ -35,7 +37,7 @@ Popup {
             ["channelName", channelName], ["channelId", channelId],
             ["teamId", teamId], ["teamName", teamName]
         ]).concat([
-            ["theme", theme.dark ? "dark" : "default"], ["locale", "en-us"], ["ringId", callBackend.clientRing()],
+            ["theme", dlg.th.dark ? "dark" : "default"], ["locale", "en-us"], ["ringId", callBackend.clientRing()],
             ["userId", backend.userOid], ["tenantId", backend.tenantId()],
             ["clientType", "desktop"]
         ]).map(p => p[0] + "=" + encodeURIComponent(p[1])).join("&")
@@ -61,7 +63,7 @@ Popup {
 
     anchors.centerIn: Overlay.overlay
     modal: true; width: 900; height: 634.4; padding: 0
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
     onClosed: page.active = false
     onOpened: page.active = true
     contentItem: Item {
@@ -72,15 +74,15 @@ Popup {
         Text {
             x: 76; y: 40.4
             text: qsTr("Workflows")
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold
+            font.family: dlg.th.font; font.pixelSize: 20; font.weight: Font.Bold
             lineHeight: 28.6; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: dlg.th.text
         }
         Rectangle {
             id: hcFill1
             x: 836; y: 27; width: 32; height: 55.4; radius: 4
-            color: closeHover.hovered ? theme.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+            color: closeHover.hovered ? dlg.th.rowHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: dlg.th.onFill(hcFill1, dlg.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: dlg.close() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")

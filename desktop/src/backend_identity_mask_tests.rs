@@ -205,6 +205,25 @@ fn whole_words_only_ignoring_case_and_html_escapes() {
     assert_eq!(v["html"], "<p>Attendee</p>");
 }
 
+/// A quote back in a compose box (0.6.1's returned message and kept
+/// draft) shows its author as the meeting chat allows; another chat's, and
+/// no quote, are as they are.
+#[test]
+fn a_quote_back_in_the_box_is_masked_as_its_chat_is() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    assert!(set(mask(true, "attendee")));
+    let quote = json!({ "message_id": "1797900000001", "sender_mri": ANN,
+        "sender_name": "Ann Lee", "preview": "Ann Lee's plan" });
+    let shown = shown_quote(THREAD, &quote);
+    assert_eq!(shown["message_id"], "1797900000001");
+    assert!(!shown.to_string().contains("Ann Lee"), "{shown}");
+    assert_eq!(shown_quote("19:other@thread.v2", &quote), quote);
+    assert_eq!(shown_quote(THREAD, &Value::Null), Value::Null);
+    forget();
+    assert_eq!(shown_quote(THREAD, &quote), quote);
+}
+
 #[test]
 fn the_meeting_chat_keeps_its_masking_after_the_call() {
     let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
@@ -964,7 +983,7 @@ const NO_PEOPLE: [&str; 154] = [
 ];
 
 /// Signals that can name a meeting's people: masked where they're emitted.
-const PEOPLE_SIGNALS: [&str; 9] = [
+const PEOPLE_SIGNALS: [&str; 10] = [
     // Suggested replies (one can name someone the meeting hides).
     "smart_replies_ready",
     // An avatar's name looked up by its id (person_name refuses a hidden
@@ -978,10 +997,13 @@ const PEOPLE_SIGNALS: [&str; 9] = [
     "banner_requested",
     "events_reply",
     "card_invoke_done",
+    // A message that couldn't go, back in its box with its quote (0.6.1;
+    // shown_quote).
+    "compose_returned",
 ];
 
 /// Signals that name nobody (requests, results, ids, progress).
-const NO_PEOPLE_SIGNALS: [&str; 87] = [
+const NO_PEOPLE_SIGNALS: [&str; 89] = [
     "activate_requested",
     "activity_item_requested",
     "app_host_reply",
@@ -1029,6 +1051,7 @@ const NO_PEOPLE_SIGNALS: [&str; 87] = [
     "meeting_private_chat_created",
     "meeting_reaction",
     "music_ready",
+    "new_chat_answered",
     "new_chat_refused",
     "open_chat_requested",
     "open_chat_window_requested",
@@ -1036,6 +1059,7 @@ const NO_PEOPLE_SIGNALS: [&str; 87] = [
     "photo_ready",
     "prejoin_requested",
     "profile_requested",
+    "quick_message_done",
     "recorded",
     "recording_consent_asked",
     "recording_consent_failed",
@@ -4443,7 +4467,7 @@ fn a_tightening_closes_every_popup_through_one_path() {
 
 /// Every QML copy of a person, by file and property, and how it stays as
 /// the meeting allows (every_qml_copy_of_names_is_classified; TASK-0898).
-const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 129] = [
+const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 130] = [
     (
         "AddMembersDialog.qml",
         &["channelName", "teamName"],
@@ -4579,6 +4603,11 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 129] = [
         "CallWindow.qml",
         &["win.transferringTo", "transferringTo"],
         NotMeeting("a 1:1 call's consulted person (a call, not a meeting)"),
+    ),
+    (
+        "CallsView.qml",
+        &["sending"],
+        NotMeeting("your own quick message to a call history row's person or chat (0.6.1)"),
     ),
     (
         "CameraSettingsDialog.qml",
@@ -4878,7 +4907,7 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 129] = [
     ),
     (
         "Main.qml",
-        &["window.newChatAsked", "picked"],
+        &["picked"],
         NotMeeting("the people you pick for a new chat"),
     ),
     (
@@ -5810,10 +5839,12 @@ fn text_styled_unseen_inside_a_name_is_drawn() {
         v[0]["html"],
         "<p><span><span class=\"mention\">Pat Presenter</span></span> see <a href=\"https://contoso.com/x\"><span>this</span></a> <span class=\"mention\">Attendee</span></p>"
     );
+    // (MessageText reads the window's theme through its root's typed
+    // alias, `root.th`: TASK-0666.)
     let text = include_str!("../qml/MessageText.qml");
-    assert!(text.contains("<style>a { color: \" + theme.link"));
-    assert!(text.contains(".mention { color: \" + theme.brandForeground1"));
-    assert!(text.contains(".mention-me { color: \" + theme.mentionMe"));
+    assert!(text.contains("<style>a { color: \" + root.th.link"));
+    assert!(text.contains(".mention { color: \" + root.th.brandForeground1"));
+    assert!(text.contains(".mention-me { color: \" + root.th.mentionMe"));
     forget();
     // Only tags' attributes change: text that reads like one stays.
     let text = "<p><code>style=\"color:red\"</code></p>";

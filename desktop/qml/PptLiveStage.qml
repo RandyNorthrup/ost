@@ -11,6 +11,8 @@ import QtWebChannel
 // out as the session's state ("Nav"); attendees follow them.
 Item {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property var session: null
     property string presenterName: ""
     property int attendees: 1
@@ -139,7 +141,7 @@ Item {
     function next() { bridge.command(JSON.stringify({ m_type: 5 })) }
     function start() {
         if (!session || !channelJs || !web) return
-        const cfg = callBackend.contentPptConfig(JSON.stringify(session), presenterName, attendees, theme.dark)
+        const cfg = callBackend.contentPptConfig(JSON.stringify(session), presenterName, attendees, root.th.dark)
         try { bridge.participantId = JSON.parse(cfg).participantId || "" } catch (e) {}
         bridge.config = cfg
         web.hostLoading = true

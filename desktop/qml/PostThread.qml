@@ -136,7 +136,10 @@ Item {
     signal openAttendance(string organizer, string message, string call)
     readonly property string threadKey: channelId + ";messageid=" + rootId
     /// The post and its replies, oldest first.
+    // A thread the harness gives (--outer-win-test, TASK-0972) instead of the backend's.
+    property var threadForTest: null
     readonly property var thread: {
+        if (win.threadForTest) return win.threadForTest
         const all = win.chatApi.threadWindowsJson ? JSON.parse(win.chatApi.threadWindowsJson) : {}
         return all[threadKey] || []
     }

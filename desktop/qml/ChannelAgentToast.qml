@@ -18,6 +18,8 @@ import QtQuick.Controls.Basic
 // When the tenant doesn't offer the agent Teams says nothing.
 Rectangle {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     signal goToChannel(string thread, string name)
     property string channel: ""
     property string thread: ""
@@ -26,9 +28,9 @@ Rectangle {
     property string state_: ""
     visible: state_ !== ""
     width: 288; height: col.implicitHeight + 24; radius: 4
-    color: theme.surface
-    border.width: theme.highContrast ? 1 : 0; border.color: theme.text
-    FluentSurface { z: -1; anchors.fill: parent; depth: 8; radius: 4; color: theme.surface }
+    color: root.th.surface
+    border.width: root.th.highContrast ? 1 : 0; border.color: root.th.text
+    FluentSurface { z: -1; anchors.fill: parent; depth: 8; radius: 4; color: root.th.surface }
 
     /// The new team's name, to find its thread once it is listed (Create
     /// team's answer can come before the team has one).
@@ -77,8 +79,8 @@ Rectangle {
             width: parent.width; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.channel
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: root.th.text
         }
         Text {
             width: parent.width; wrapMode: Text.Wrap
@@ -86,16 +88,16 @@ Rectangle {
             text: root.state_ === "done" ? qsTr("Channel Agent has been added to this channel.")
                 : root.state_ === "error" ? qsTr("Couldn't create %1 agent.").arg(root.channel)
                 : qsTr("Channel Agent is being added.")
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: root.th.text
         }
         Item { width: 1; height: 11 }
         Text {
             id: goLink
             visible: root.state_ !== "error"
             text: qsTr("Go to channel")
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.pick("#4F52B2", "#7F85F5", "#FFFF00")
+            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: root.th.pick("#4F52B2", "#7F85F5", "#FFFF00")
             HoverHandler { id: goHover; cursorShape: Qt.PointingHandCursor }
             font.underline: goHover.hovered
             TapHandler { onTapped: { root.goToChannel(root.thread, root.channel); root.state_ = "" } }
@@ -110,13 +112,13 @@ Rectangle {
         visible: root.state_ === "done" || root.state_ === "error"
         x: 12.7; y: 12.6; size: 20
         name: root.state_ === "error" ? "error-circle-20-filled" : "checkmark-circle-20-filled"
-        color: root.state_ === "error" ? theme.redForeground1 : theme.successFg
+        color: root.state_ === "error" ? root.th.redForeground1 : root.th.successFg
     }
     Rectangle {
         id: dismiss
         x: 253.3; y: 12.6; width: 20; height: 20; radius: 4
-        color: dismissHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: theme.onFill(dismiss, theme.textStrong) }
+        color: dismissHover.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: root.th.onFill(dismiss, root.th.textStrong) }
         HoverHandler { id: dismissHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.state_ = "" }
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Dismiss")

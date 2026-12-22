@@ -1123,15 +1123,17 @@ Item {
                             const t = quick.text.trim()
                             if (!t || !details.c || sending) return
                             const target = root.chatTarget(details.c)
-                            sending = { id: root.selectedId, text: quick.text }
+                            sending = { id: root.selectedId, text: quick.text, target: target.thread || target.mri, sent: t }
                             quick.text = ""
                             root.quickMessage(target.mri, target.name, target.thread, t)
                         }
+                        // (This send's own answer only: a profile card's
+                        // quick message answers for itself, TASK-0951.)
                         Connections {
-                            target: callBackend
-                            function onCallActionDone(op, ok) {
-                                if (op !== "quick" || !quickSend.sending) return
+                            target: chatBackend
+                            function onQuickMessageDone(target, text, ok) {
                                 const s = quickSend.sending
+                                if (!s || target !== s.target || text !== s.sent) return
                                 quickSend.sending = null
                                 if (ok) return
                                 if (root.selectedId === s.id && !quick.text) quick.text = s.text
