@@ -64,7 +64,7 @@ QtObject {
     /// Another event opens in the form: nothing of the last one's stays.
     function reset() {
         gen++; ops = Object.create(null)
-        phase = ""; url = ""; create = false; committed = false; made = null; commitFailed = false
+        phase = ""; url = ""; title = ""; create = false; committed = false; made = null; commitFailed = false
         waitTimer.stop()
         notes.pageCleared()
     }
