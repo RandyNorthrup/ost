@@ -418,8 +418,7 @@ Window {
             // (Someone on Teams free: their chat is made with the first message.)
             var existing = Mri.isConsumer(oid) || backend.personalAccount ? needNewChat().chatWith(oid) : ""
             if ((Mri.isConsumer(oid) || backend.personalAccount) && !existing) { if (message) newChatMessages.request(oid, people, "", message, () => chatBackend.startExternalChat(oid, name)); return }
-            if (existing) chatBackend.selectChat(existing, name); else chatBackend.openChatWith(oid, name)
-            if (message) window.sendFirstMessages(message)
+            newChatMessages.sendInChatWith(oid, name, existing, people, message)
         })
         w.group.connect((oids, topic, message) => { var people = w.pickedPeople(); window.popOutChatName = topic || qsTr("Group chat"); w.close(); newChatMessages.request(oids, people, topic, message, () => chatBackend.createGroupChat(oids, topic, "")) })
         w.scheduleMeetingWith.connect(attendees => { w.close(); rail.current = "calendar"; needCalendar().newMeetingWith(attendees, "", "") })
@@ -3359,9 +3358,8 @@ Window {
                         return
                     }
                     const existing = Mri.isConsumer(oid) || backend.personalAccount ? newChatSelf.chatWith(oid) : ""
-                    if (existing) chatBackend.selectChat(existing, name)
-                    else chatBackend.openChatWith(oid, name)
-                    if (message) window.sendFirstMessages(message)
+                    // Only into their chat; a refused open gives the message back (TASK-0954).
+                    newChatMessages.sendInChatWith(oid, name, existing, newChatSelf.picked.slice(), message)
                 }
                 onGroup: (oids, topic, message) => { window.composing = false; newChatMessages.request(oids, newChatSelf.picked.slice(), topic, message, () => chatBackend.createGroupChat(oids, topic, "")) }
                 onScheduleMeetingWith: attendees => { window.composing = false; rail.current = "calendar"; needCalendar().newMeetingWith(attendees, "", "") }
