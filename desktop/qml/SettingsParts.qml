@@ -400,10 +400,9 @@ Item {
             fillMode: Image.PreserveAspectFit
         }
         Text { x: 12.7; y: ir.imageHeight + 18.7; textFormat: Text.PlainText; text: ir.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: ir.checked ? theme.text : theme.textSecondary }
-        // (The chosen radio is BrandForeground1: white in High contrast,
-        // as Teams 26334's General tiles measured on testpc2, 2026-12-22;
-        // TASK-0675.)
-        FluentIcon { x: 132.7; y: ir.imageHeight + 18.7; name: ir.checked ? "radio-button-20-filled" : "circle-20"; size: 20; color: ir.checked ? (theme.highContrast ? theme.text : theme.brand) : theme.textSecondary }
+        // (The chosen radio: Theme.radioChosen, white in High contrast as
+        // Teams 26334's General tiles; TASK-0675.)
+        FluentIcon { x: 132.7; y: ir.imageHeight + 18.7; name: ir.checked ? "radio-button-20-filled" : "circle-20"; size: 20; color: ir.checked ? theme.radioChosen : theme.textSecondary }
         HoverHandler { id: ih; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ir.picked() }
         // Keyboard: Tab reaches it, Space picks; Fluent's 2 px focus outline
