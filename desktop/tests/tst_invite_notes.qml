@@ -12,6 +12,9 @@ import "../qml" as Ost
 //   has moved to another event.
 // - The event's details arriving (read()) while Add an agenda's notes are
 //   being made don't reset them.
+// - A read that Add an agenda overtook can't undo what the reservation found.
+// - Another window's form (the same invitation, the same generation) doesn't
+//   take this one's replies.
 Item {
     id: root
 
@@ -31,6 +34,14 @@ Item {
     }
     SignalSpy { id: wanted; target: notes; signalName: "pageWanted" }
     SignalSpy { id: cleared; target: notes; signalName: "pageCleared" }
+    // The same invitation in another window's form.
+    Ost.InviteNotes {
+        id: other
+        backend: fakeBackend
+        possible: true
+        active: true
+    }
+    SignalSpy { id: otherWanted; target: other; signalName: "pageWanted" }
 
     TestCase {
         name: "InviteNotes"
@@ -40,9 +51,11 @@ Item {
         }
         function init() {
             fakeBackend.sent = []
-            notes.meeting = meeting("A")
-            notes.reset()
-            wanted.clear(); cleared.clear()
+            notes.meeting = meeting("A"); other.meeting = meeting("A")
+            notes.reset(); other.reset()
+            while (other.gen < notes.gen) other.reset()
+            while (notes.gen < other.gen) notes.reset()
+            wanted.clear(); cleared.clear(); otherWanted.clear()
         }
 
         function test_an_earlier_events_late_answer_changes_nothing() {
@@ -110,6 +123,36 @@ Item {
             compare(fakeBackend.sent[2].kind, "meetingNotesMade")
             compare(fakeBackend.sent[2].payload.componentUrl, "https://x/:fl:/made")
             verify(!notes.commitFailed)
+        }
+
+        function test_a_read_add_an_agenda_overtook_cant_undo_its_notes() {
+            // The details are in (a read asked), then Add an agenda before it
+            // answers: the reservation finds notes made already.
+            notes.read()
+            const read = fakeBackend.sent[0].id
+            notes.add()
+            compare(notes.phase, "reserving")
+            const reserve = fakeBackend.sent[1].id
+            fakeBackend.callNotesReply(reserve, JSON.stringify({ url: "https://x/:fl:/n", source: "collab", iCalUid: "A" }))
+            compare(notes.phase, "ready")
+            // The read's late failure, then a late "none": the notes stay.
+            fakeBackend.callNotesReply(read, JSON.stringify({ error: "The collab object service answered 503" }))
+            compare(notes.phase, "ready")
+            fakeBackend.callNotesReply(read, JSON.stringify({ url: "", source: "collab", iCalUid: "A" }))
+            compare(notes.phase, "ready")
+            compare(notes.url, "https://x/:fl:/n")
+        }
+
+        function test_another_windows_form_takes_none_of_this_ones_replies() {
+            compare(other.gen, notes.gen)
+            notes.add()
+            compare(fakeBackend.sent.length, 1)
+            fakeBackend.callNotesReply(fakeBackend.sent[0].id, JSON.stringify({ create: true, title: "OST TEST A", iCalUid: "A" }))
+            compare(notes.phase, "creating")
+            compare(wanted.count, 1)
+            // The other form made no request: no page, no second notes file.
+            compare(other.phase, "")
+            compare(otherWanted.count, 0)
         }
     }
 }
