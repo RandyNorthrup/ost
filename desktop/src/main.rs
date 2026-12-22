@@ -1577,6 +1577,13 @@ fn main() {
     // can be checked to quit through the teardown below (TASK-0864).
     #[cfg(feature = "test-harness")]
     let quit_signal_test = args.iter().any(|a| a == "--quit-signal-test");
+    // --style-my-room-preview: Teams' Style my room tile under its usual
+    // gates, while OST's isn't built (TASK-0778; test-harness builds).
+    #[cfg(feature = "test-harness")]
+    video_effects::set_style_my_room_preview(
+        args.iter()
+            .any(|a| a == video_effects::STYLE_MY_ROOM_PREVIEW_FLAG),
+    );
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         // OST_QML_DIR (development, test-harness builds only): QML from a

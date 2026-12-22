@@ -6927,6 +6927,7 @@ Window {
                     // Teams opens its Video effects and settings pane.
                     onMoreVideoSettings: { videoEffectsPaneHolder.made = true; win.videoEffectsPaneRef.tab = "effects"; win.side = "video" }
                     onMoreAvatarSettings: { videoEffectsPaneHolder.made = true; win.videoEffectsPaneRef.tab = "avatars"; win.side = "video" }
+                    onStyleMyRoom: { videoEffectsPaneHolder.made = true; win.videoEffectsPaneRef.tab = "effects"; win.videoEffectsPaneRef.styleMyRoomOpen = true; win.side = "video" }
                     onTurnOnVideo: if (!win.cameraOn) win.pressCamera()
                     onTurnOffVideo: if (win.cameraOn) win.pressCamera()
                 }

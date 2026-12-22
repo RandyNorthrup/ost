@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Shapes
 
 // One of Teams' video effect tiles (the Backgrounds grids of Camera ▾, the
 // pre-join picker and the Video effects pane; measured on winpc,
@@ -15,12 +16,17 @@ import QtQuick.Controls
 // 16 px chevron that opens the blur menu. The chosen tile has a 2 px brand
 // ring outside it (hovering shows the same ring) and Teams' Checkmark12 at
 // its top right. Add new shows the ArrowUpload glyph; your own uploads get
-// a ··· menu with Remove.
+// a ··· menu with Remove. Decorate (Teams 26334.1708, testpc2, 2026-12-22)
+// lies under a 135° gradient #E7F2DA, #F3D6D8, #C5CBFA (at half strength
+// over the dark tile; none in high contrast). In high contrast every tile
+// but a picture has a 1 px white ring.
 Item {
     id: tile
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
-    /// "none", "blur", "add", "showall" or "image".
+    /// "none", "blur", "add", "decorate" (Teams' Style my room entry,
+    /// TASK-0778: its ImageEdit glyph over "Decorate"), "showall" or
+    /// "image".
     property string kind: "image"
     property string label: ""
     property string thumb: ""
@@ -53,6 +59,34 @@ Item {
         anchors.fill: parent; radius: 2
         color: tile.th.effectTile
     }
+    // Decorate's gradient: CSS linear-gradient(135deg, ...) across the
+    // tile, its line through the centre (length (w + h) / sqrt 2).
+    Shape {
+        id: decorateFill
+        visible: tile.kind === "decorate" && !tile.th.highContrast
+        anchors.fill: parent
+        preferredRendererType: Shape.CurveRenderer
+        readonly property real half: (tile.width + tile.height) / 4
+        readonly property real a: tile.th.dark ? 0.5 : 1
+        ShapePath {
+            strokeWidth: -1
+            fillGradient: LinearGradient {
+                x1: tile.width / 2 - decorateFill.half; y1: tile.height / 2 - decorateFill.half
+                x2: tile.width / 2 + decorateFill.half; y2: tile.height / 2 + decorateFill.half
+                GradientStop { position: 0; color: Qt.rgba(231 / 255, 242 / 255, 218 / 255, decorateFill.a) }
+                GradientStop { position: 0.5; color: Qt.rgba(243 / 255, 214 / 255, 216 / 255, decorateFill.a) }
+                GradientStop { position: 1; color: Qt.rgba(197 / 255, 203 / 255, 250 / 255, decorateFill.a) }
+            }
+            PathRectangle { width: tile.width; height: tile.height; radius: 2 }
+        }
+    }
+    // High contrast: Teams' 1 px white ring (a box-shadow outside the tile).
+    Rectangle {
+        visible: tile.th.highContrast && tile.kind !== "image" && !tile.selected && !hover.hovered
+        x: -1; y: -1; width: tile.width + 2; height: tile.height + 2; radius: 3
+        color: "transparent"
+        border.color: "#FFFFFF"; border.width: 1
+    }
     Image {
         visible: tile.kind === "image"
         anchors.fill: parent
@@ -68,9 +102,10 @@ Item {
         name: "video-clip-20"; size: 20; color: "white"
     }
     FluentIcon {
-        visible: tile.kind === "none" || tile.kind === "showall" || tile.kind === "add"
+        visible: tile.kind === "none" || tile.kind === "showall" || tile.kind === "add" || tile.kind === "decorate"
         x: (tile.width - 16) / 2; y: tile.glyphY
-        name: tile.kind === "none" ? "prohibited-20" : tile.kind === "add" ? "arrow-upload-20" : "more-horizontal-20-filled"
+        name: tile.kind === "none" ? "prohibited-20" : tile.kind === "add" ? "arrow-upload-20"
+            : tile.kind === "decorate" ? "image-edit-20" : "more-horizontal-20-filled"
         size: 16; color: tile.th.text
     }
     FluentIcon {

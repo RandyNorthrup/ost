@@ -360,6 +360,99 @@ pub fn ecs_flag(key: &str, default: bool) -> bool {
     })
 }
 
+/// Style my room (Teams' "Decorate" tile, TASK-0778) is built only as far
+/// as its static pane: generating backgrounds isn't. Until it is, the tile
+/// stays off whatever ECS and the licence say, so a newer ECS answer can't
+/// offer a pane that does nothing. Turn this on in the change that makes
+/// generation work.
+pub const STYLE_MY_ROOM_BUILT: bool = false;
+
+/// The test harness's `--style-my-room-preview`: the tile under its usual
+/// gates while [`STYLE_MY_ROOM_BUILT`] is off (release builds refuse the
+/// flag).
+static STYLE_MY_ROOM_PREVIEW: AtomicBool = AtomicBool::new(false);
+
+/// The harness flag that shows the unfinished Style my room tile.
+#[cfg(feature = "test-harness")]
+pub const STYLE_MY_ROOM_PREVIEW_FLAG: &str = "--style-my-room-preview";
+
+/// Take the harness's [`STYLE_MY_ROOM_PREVIEW_FLAG`] (harness builds only).
+#[cfg(feature = "test-harness")]
+pub fn set_style_my_room_preview(on: bool) {
+    STYLE_MY_ROOM_PREVIEW.store(on, Ordering::SeqCst);
+}
+
+/// Your licence has Teams Premium's isTPManagement, once read (Style my
+/// room's licence check).
+static TP_MANAGEMENT: AtomicBool = AtomicBool::new(false);
+/// The licence has been asked for the Style my room gate.
+static TP_MANAGEMENT_ASKED: AtomicBool = AtomicBool::new(false);
+
+/// Teams 26334's Style my room gate (module 824728, read 2026-12-22): ECS
+/// Calling enableStyleMyRoom, and, while ECS Host
+/// enableLicenseCheckForTeamsPremium is on, the licence's isTPManagement.
+/// Teams' other way to the same tile, Decorate
+/// (enableDecorateMeetingBackground with its AI access check), is off in
+/// Teams' prod config and isn't followed. `built` is OST's own switch
+/// ([`STYLE_MY_ROOM_BUILT`] or the harness's preview). The tile then shows
+/// only under the AllFilters video filters policy or none
+/// (video_backgrounds.mjs styleMyRoom).
+pub fn style_my_room_rule(
+    built: bool,
+    ecs_on: bool,
+    licence_check: bool,
+    tp_management: bool,
+) -> bool {
+    built && ecs_on && (!licence_check || tp_management)
+}
+
+/// Whether Style my room is offered to you (before the video filters
+/// policy): [`style_my_room_rule`] with this account's ECS and licence.
+pub fn style_my_room_offered() -> bool {
+    let built = STYLE_MY_ROOM_BUILT || STYLE_MY_ROOM_PREVIEW.load(Ordering::SeqCst);
+    if !built {
+        return false;
+    }
+    let check = teams_cli::api::ecs::setting("host", "enableLicenseCheckForTeamsPremium")
+        .or_else(|| teams_cli::api::ecs::setting("Host", "enableLicenseCheckForTeamsPremium"))
+        .is_some_and(|v| {
+            v.as_bool() == Some(true) || v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true"))
+        });
+    if check {
+        ask_tp_management();
+    }
+    style_my_room_rule(
+        built,
+        ecs_flag("enableStyleMyRoom", false),
+        check,
+        TP_MANAGEMENT.load(Ordering::SeqCst),
+    )
+}
+
+/// Read the licence's isTPManagement once, then have the views read the
+/// policy again.
+fn ask_tp_management() {
+    if TP_MANAGEMENT_ASKED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    crate::backend::runtime().spawn(async {
+        let seat = async {
+            let client = teams_cli::api::client::TeamsClient::new().await.ok()?;
+            teams_cli::api::ecs::license(&client).await
+        }
+        .await
+        .and_then(|l| l.get("isTPManagement").and_then(serde_json::Value::as_bool));
+        match seat {
+            Some(on) => {
+                TP_MANAGEMENT.store(on, Ordering::SeqCst);
+                notify_picker();
+            }
+            // (No licence details yet: ask again next time.)
+            None => TP_MANAGEMENT_ASKED.store(false, Ordering::SeqCst),
+        }
+    });
+}
+
 /// The meeting branding policy's requireBackgroundEffect, once the settings
 /// have read it (Teams 26334's enableMandatoryBackgroundPolicy is that
 /// policy-backed setting, not ECS; TASK-0934).
@@ -726,6 +819,10 @@ fn notify_picker() {
 /// what it now enforces, and have an open picker read the policy again.
 pub fn ecs_loaded() {
     reapply_if_enforcement_changed();
+    // (After a sign-in the licence may be another account's: Style my
+    // room's gate reads it again.)
+    TP_MANAGEMENT.store(false, Ordering::SeqCst);
+    TP_MANAGEMENT_ASKED.store(false, Ordering::SeqCst);
     // (A list read before ECS loaded used Teams' defaults for its gates,
     // enableTenantMeetingBackgroundImages and the licence check: read it
     // again with ECS' settings.)
@@ -1767,6 +1864,31 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(enforce(cat("Microsoft_x"), &req), cat("tenant:b"));
+    }
+
+    /// Style my room's gate as Teams 26334's (TASK-0778): ECS
+    /// enableStyleMyRoom, and the Premium seat while the licence check is
+    /// on; never while OST hasn't built it.
+    #[test]
+    fn style_my_room_follows_teams_gate_and_ost_switch() {
+        // OST's switch off: never, whatever ECS and the licence say.
+        assert!(!style_my_room_rule(false, true, false, true));
+        assert!(!style_my_room_rule(false, true, true, true));
+        // ECS off: never.
+        assert!(!style_my_room_rule(true, false, false, true));
+        // Licence check off: ECS alone.
+        assert!(style_my_room_rule(true, true, false, false));
+        // Licence check on: the Premium seat.
+        assert!(style_my_room_rule(true, true, true, true));
+        assert!(!style_my_room_rule(true, true, true, false));
+    }
+
+    /// Generation isn't built: the tile stays pinned off outside the
+    /// harness's preview (the ECS identity task counts on this pin).
+    #[test]
+    fn style_my_room_is_pinned_off_until_generation_is_built() {
+        assert!(!std::hint::black_box(STYLE_MY_ROOM_BUILT));
+        assert!(!style_my_room_offered());
     }
 }
 

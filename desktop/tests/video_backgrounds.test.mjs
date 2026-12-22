@@ -5,7 +5,7 @@
 // (TASK-0641). `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tiles, banner, offeredTenant, NO_FILTERS, BLUR_ONLY, BLUR_AND_DEFAULT, ALL_FILTERS, applied, quickImages, backgroundsPart, effectsOn, greenScreen, addNew, policyAllows } from "../qml/video_backgrounds.mjs";
+import { tiles, banner, offeredTenant, NO_FILTERS, BLUR_ONLY, BLUR_AND_DEFAULT, ALL_FILTERS, applied, quickImages, backgroundsPart, effectsOn, greenScreen, addNew, policyAllows, styleMyRoom } from "../qml/video_backgrounds.mjs";
 
 const img = id => ({ id });
 const kinds = list => list.map(x => x.type + (x.data ? ":" + x.data.id : ""));
@@ -114,6 +114,15 @@ test("Add new: All filters (or no policy) with ECS allowing uploads, never in a 
     assert.equal(addNew({ policy: "", userUpload: true }), true);
     assert.equal(addNew({ policy: ALL_FILTERS, userUpload: false }), false);
     assert.equal(addNew({ policy: ALL_FILTERS, userUpload: true, quickPicker: true }), false);
+});
+
+test("Style my room's Decorate tile: the backend's gate, then All filters or no policy (TASK-0778)", () => {
+    for (const policy of ALL) assert.equal(styleMyRoom({ styleMyRoom: true, policy }), policy === ALL_FILTERS, policy);
+    assert.equal(styleMyRoom({ styleMyRoom: true, policy: "" }), true);
+    assert.equal(styleMyRoom({ styleMyRoom: true }), true);
+    // The backend's gate (OST's switch, ECS, the Premium seat) off: never.
+    for (const policy of [...ALL, ""]) assert.equal(styleMyRoom({ styleMyRoom: false, policy }), false, policy);
+    assert.equal(styleMyRoom({ policy: ALL_FILTERS }), false);
 });
 
 test("Animated backgrounds are Microsoft's: offered under All filters and Blur and default backgrounds only", () => {

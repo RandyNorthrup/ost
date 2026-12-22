@@ -201,6 +201,7 @@ fn main() {
         "qml/RoleChangeDialog.qml",
         "qml/VideoFlyout.qml",
         "qml/EffectTile.qml",
+        "qml/StyleMyRoomView.qml",
         "qml/VideoEffectsState.qml",
         "qml/VideoFilterHost.qml",
         "qml/VideoFilterWeb.qml",

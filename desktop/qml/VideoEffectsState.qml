@@ -31,7 +31,8 @@ QtObject {
     property var tenantAll: []
     property bool tenantLoaded: false
     property var policy: ({ policy: "AllFilters", tenantOn: true, mandatoryTenant: true, requiredOn: true, bannerOn: true, mandatoryBlur: false,
-                            policySet: true, videoBackground: true, userUpload: true, greenScreenPref: true, extensibility: true, tenantCount: 0 })
+                            policySet: true, videoBackground: true, userUpload: true, greenScreenPref: true, extensibility: true, tenantCount: 0,
+                            styleMyRoom: false })
     /// The organization's images Teams offers: all, or only the required
     /// ones when one is required (then it is the only tile).
     readonly property var tenantOffer: VideoBackgrounds.offeredTenant(tenantAll, policy.requiredOn)
@@ -48,6 +49,9 @@ QtObject {
     /// Add new: under All filters with ECS allowing your uploads (Teams'
     /// operation items; never in the quick pickers).
     readonly property bool showAdd: showOps && VideoBackgrounds.addNew({ policy: policy.policy, userUpload: policy.userUpload })
+    /// Style my room's "Decorate" tile (TASK-0778): after Blur in every
+    /// picker, under the backend's gate and the video filters policy.
+    readonly property bool showStyleMyRoom: showOps && VideoBackgrounds.styleMyRoom({ styleMyRoom: policy.styleMyRoom, policy: policy.policy })
     /// What the policy offers at all (video_backgrounds.mjs, TASK-0721):
     /// the quick pickers' Backgrounds part; video effects in a call ("Video
     /// effects and settings" and the pane's Video effects tab, else "Video

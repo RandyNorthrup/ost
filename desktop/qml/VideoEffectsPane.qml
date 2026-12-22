@@ -69,6 +69,10 @@ Rectangle {
     readonly property string shownTab: tab === "effects" && !effectsTab ? "settings" : tab
     /// Teams' Show all view (the Backgrounds list with your uploads).
     property bool showAll: false
+    /// Style my room's view, opened by the Decorate tile (TASK-0778);
+    /// shown while the tile is offered.
+    property bool styleMyRoomOpen: false
+    readonly property bool styleMyRoomShown: styleMyRoomOpen && fx.showStyleMyRoom
     /// The info bar's text ("" hides it).
     property string notice: ""
     property bool previewing: false
@@ -91,7 +95,7 @@ Rectangle {
     }
     onVisibleChanged: {
         if (visible) { reload(); flick.contentY = 0 }
-        else { setPreview(false); showAll = false; notice = "" }
+        else { setPreview(false); showAll = false; styleMyRoomOpen = false; notice = "" }
     }
     // Turning the camera on ends the private preview (the call's video
     // shows the effects now).
@@ -180,15 +184,23 @@ Rectangle {
         id: flick
         visible: !avatarPanel.visible
         anchors { top: tabs.visible ? tabs.bottom : header.bottom; topMargin: 10; left: parent.left; right: parent.right; bottom: foot.top }
-        contentHeight: (root.shownTab === "effects" || !root.inCall ? effectsCol.implicitHeight : settingsCol.implicitHeight) + 10
+        contentHeight: (smrView.visible ? smrView.implicitHeight : root.shownTab === "effects" || !root.inCall ? effectsCol.implicitHeight : settingsCol.implicitHeight) + 10
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
+        // Style my room, in place of the effects.
+        StyleMyRoomView {
+            id: smrView
+            visible: root.styleMyRoomShown && (root.shownTab === "effects" || !root.inCall)
+            x: 2
+            th: root.th
+            onBack: { root.styleMyRoomOpen = false; flick.contentY = 0 }
+        }
         // Video effects.
         Column {
             id: effectsCol
-            visible: root.shownTab === "effects" || !root.inCall
+            visible: !root.styleMyRoomShown && (root.shownTab === "effects" || !root.inCall)
             x: 2; width: 341.3
             // Show all: back to the main view.
             Item {
@@ -292,6 +304,16 @@ Rectangle {
                         selected: root.fx.applied === "blur"
                         onPicked: videoEffects.setBackground("blur")
                         onBlurPicked: kind => videoEffects.setBlur(kind)
+                    }
+                }
+                // Teams' Style my room entry, after Blur (TASK-0778).
+                Cell {
+                    visible: root.fx.showStyleMyRoom
+                    EffectTile {
+                        objectName: "styleMyRoomTile"
+                        x: 4; y: 4
+                        kind: "decorate"; label: qsTr("Decorate", "calling:kap897t9e")
+                        onPicked: root.styleMyRoomOpen = true
                     }
                 }
                 Cell {
