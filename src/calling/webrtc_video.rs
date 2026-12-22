@@ -1685,6 +1685,20 @@ pub fn parse_layer(layer: &str) -> Option<(SendLimits, bool)> {
     ))
 }
 
+/// The largest frame the sender will send (macroblocks; 0: any): what it
+/// holds frames to itself (efficiency mode, the bitrate scaler's step, CPU
+/// overuse's step) and the camera's own size, which nothing enlarges. The
+/// level's frame rate is taken there: a 640x480 camera (1200 macroblocks)
+/// for a peer whose level takes 720p at 11 fps goes at 30.
+fn held_fs(efficient: bool, scaler_fs: u32, overuse_fs: u32, capture_fs: u32) -> u32 {
+    smallest_fs([
+        if efficient { EFFICIENT_FS } else { 0 },
+        scaler_fs,
+        overuse_fs,
+        capture_fs,
+    ])
+}
+
 /// The most a camera is sent at for a frame whose shorter side is
 /// `short` (kbit/s): Teams' send table's maxBr for that size (26334's web
 /// calling, RES_TABLE.SEND_240P: 320x180 175, 426x240 500, 640x360 575,
@@ -2568,6 +2582,8 @@ fn send_loop(
     let mut pacer = Pacer::default();
     let mut effects = cfg.effects.then(ost_vfx::Processor::new);
     let mut overuse = Overuse::new();
+    // The camera's frame size (macroblocks; 0 until its first frame).
+    let mut capture_fs = 0u32;
     let mut cadence = Cadence::default();
     // This call's estimate (bit/s, settled), if it has one.
     let estimate_now = || {
@@ -2598,13 +2614,9 @@ fn send_loop(
         // Efficiency mode: the camera at a lower resolution and bitrate.
         let efficient = cfg.effects && efficiency();
         // What the sender holds frames to itself (efficiency mode, the
-        // bitrate scaler, CPU overuse): the level's frame rate is taken at
-        // that size.
-        let local_fs = smallest_fs([
-            if efficient { EFFICIENT_FS } else { 0 },
-            scaler.max_fs(),
-            overuse.max_fs(),
-        ]);
+        // bitrate scaler, CPU overuse) and the camera's own size: the
+        // level's frame rate is taken at that size.
+        let local_fs = held_fs(efficient, scaler.max_fs(), overuse.max_fs(), capture_fs);
         // A meeting's processor may ask for less (Teams' vdclc).
         let limits = control.as_ref().and_then(|c| c.get_at(local_fs));
         let level_kbps = control.as_ref().map_or(u32::MAX, |c| c.level_kbps());
@@ -2662,6 +2674,7 @@ fn send_loop(
         if f.data.len() < (f.width * f.height * 3 / 2) as usize {
             continue;
         }
+        capture_fs = f.width.div_ceil(16) * f.height.div_ceil(16);
         // Cameras may ignore the frame rate asked for, and a peer's level or
         // a processor may ask for less than the camera gives: pace to the
         // rate frames go out at. That is the camera's own where it delivers
@@ -3772,6 +3785,22 @@ mod overuse_tests {
     /// A processor's layer with max-fs=0 or max-br=0 (which parse_layer
     /// takes) never lifts the peer's ceiling: a level-3.0 peer's 1620
     /// macroblocks hold, whatever the bitrate scaler's step.
+    /// The level's rate is taken at the camera's own size too: a 640x480
+    /// camera for a peer at Baseline 3.0 raised to 720p frames (11 fps at
+    /// 720p) goes at 30, its 1200 macroblocks well within 40500 a second.
+    #[test]
+    fn the_level_rate_takes_the_cameras_own_size() {
+        assert_eq!(held_fs(false, 0, 0, 1200), 1200);
+        assert_eq!(held_fs(false, 2040, 0, 3600), 2040);
+        assert_eq!(held_fs(true, 0, 0, 3600), EFFICIENT_FS);
+        assert_eq!(held_fs(false, 0, 0, 0), 0);
+        let c = SendControl::for_call(false);
+        c.set_ceiling(negotiated_limits("42c01e", "max-fs=3600"));
+        let fs = held_fs(false, 0, 0, 40 * 30);
+        assert_eq!(c.get_at(fs).unwrap().max_fps, 30);
+        assert_eq!(c.get_at(held_fs(false, 0, 0, 3600)).unwrap().max_fps, 11);
+    }
+
     #[test]
     fn a_layers_zero_never_lifts_the_peers_ceiling() {
         let c = SendControl::for_call(true);
