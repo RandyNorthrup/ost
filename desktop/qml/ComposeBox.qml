@@ -1004,6 +1004,9 @@ Item {
         setHtml(m.edit_html ? theme.messageHtml(tokens) : (m.html || escapeHtml(m.text || "")))
     }
     function insertText(t) { input.insert(input.cursorPosition, t); input.forceActiveFocus() }
+    /// Rich text (the box's own HTML) put in at `pos` (a returned message
+    /// ahead of what was typed since, 0.6.1).
+    function insertHtmlAt(pos, html) { input.insert(pos, html) }
     // What the fun picker put in: [{src, kind, id, title, unicode, url, width,
     // height}], each shown as an <img> with that src and sent in Teams' form.
     property var media: []

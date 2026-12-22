@@ -1275,7 +1275,7 @@ Rectangle {
             return
         }
         const kept = compose.media
-        root.input.insert(0, d.html || "")
+        compose.insertHtmlAt(0, d.html || "")
         compose.media = (d.media || []).concat(kept)
         root.restoreSendOptions(d, true)
     }

@@ -1504,6 +1504,10 @@ pub(super) struct RichSend {
     /// The sign-in session at Send: nothing of it goes out, or back into a
     /// draft, under another account.
     pub(super) session: u64,
+    /// Its chat's draft at Send (when it was saved), if it had one: the
+    /// draft its sending is done with, cleared once it goes unless written
+    /// again since (0.6.1).
+    pub(super) draft_at_send: Option<u64>,
 }
 
 /// A rich message that couldn't go, back to its chat (0.6.1): `draft` is
@@ -1514,6 +1518,8 @@ pub(super) struct RichBack {
     pub(super) chat: String,
     pub(super) open: bool,
     pub(super) draft: serde_json::Value,
+    /// Its Loop component came back as its link in the text.
+    pub(super) loop_as_link: bool,
 }
 
 impl ChatRust {
@@ -1560,13 +1566,33 @@ impl ChatRust {
             return None;
         }
         let compose = self.take_compose();
+        let draft_at_send = self
+            .drafts
+            .as_ref()
+            .and_then(|all| all.get(&chat))
+            .map(|d| d.time);
         Some(RichSend {
             chat,
             html,
             compose,
             box_media,
             session: teams_cli::auth::session(),
+            draft_at_send,
         })
+    }
+
+    /// Whether its chat's draft goes once a rich message is sent: only the
+    /// draft it had at Send, as it was then. One written since (newer text
+    /// typed there while the pictures uploaded, saved when you left the
+    /// chat) stays (0.6.1: the finished send cleared it).
+    pub(super) fn sent_draft_is_done(&self, send: &RichSend) -> bool {
+        send.draft_at_send.is_some()
+            && self
+                .drafts
+                .as_ref()
+                .and_then(|all| all.get(&send.chat))
+                .map(|d| d.time)
+                == send.draft_at_send
     }
 
     /// A rich message whose pictures couldn't upload, back to the chat it
@@ -1579,10 +1605,19 @@ impl ChatRust {
         }
         let open = self.current_chat_id.to_string() == send.chat;
         let c = send.compose;
+        // Its Loop component can't go back in the box as a component (the
+        // box makes a new one): its link, after the text on its own line,
+        // so nothing of it is dropped (the link is the component's shared
+        // link: whoever it was shared with can open it).
+        let html = match &c.loop_component {
+            Some(l) => with_link_after(&send.html, &l.component_url),
+            None => send.html,
+        };
         Some(RichBack {
+            loop_as_link: c.loop_component.is_some(),
             draft: json!({
-                "text": api::strip_html(&send.html),
-                "html": send.html,
+                "text": api::strip_html(&html),
+                "html": html,
                 "qtHtml": true,
                 "media": send.box_media,
                 "quote": c.quote,
@@ -1936,6 +1971,22 @@ pub(super) fn draft_options_from_box(d: &mut Draft, box_options: &serde_json::Va
 }
 
 /// The inside of an HTML document's `<body>`, or the HTML as it is.
+/// `html` (a compose box's document or a fragment) with `url` as a link
+/// after it, in a paragraph of its own.
+pub(super) fn with_link_after(html: &str, url: &str) -> String {
+    let esc = |t: &str| {
+        t.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    let link = format!("<p><a href=\"{0}\">{0}</a></p>", esc(url));
+    match html.rfind("</body>") {
+        Some(end) => format!("{}{link}{}", &html[..end], &html[end..]),
+        None => format!("{html}{link}"),
+    }
+}
+
 fn body_of(html: &str) -> &str {
     let Some(open) = html.find("<body") else {
         return html;
@@ -11648,6 +11699,8 @@ impl qobject::ChatBackend {
         // the pictures' upload (0.6.1).
         let box_media: Vec<serde_json::Value> =
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        // (Its chat's draft as at Send: loaded.)
+        self.as_mut().drafts_mut();
         let Some(send) = self
             .as_mut()
             .rust_mut()
@@ -11675,6 +11728,7 @@ impl qobject::ChatBackend {
             return;
         }
         let chat = send.chat.clone();
+        let draft_done = self.rust().sent_draft_is_done(&send);
         let Some((o, schedule)) = self.as_mut().rust_mut().finish_rich(send, &media) else {
             return;
         };
@@ -11694,9 +11748,11 @@ impl qobject::ChatBackend {
             )));
             return;
         }
-        // Sent: the draft for its chat is done.
-        self.as_mut()
-            .set_draft(&QString::from(chat.as_str()), &QString::default());
+        // Sent: the draft for its chat is done, unless written since.
+        if draft_done {
+            self.as_mut()
+                .set_draft(&QString::from(chat.as_str()), &QString::default());
+        }
         match schedule {
             Some(ms) => self.schedule_outgoing(o, ms),
             None => self.submit_outgoing(o),
@@ -11710,6 +11766,11 @@ impl qobject::ChatBackend {
         let Some(back) = self.rust().rich_back(send) else {
             return;
         };
+        if back.loop_as_link {
+            core_status(QString::from(tr(
+                "Couldn't send the picture. Your Loop component is in the message as a link.",
+            )));
+        }
         if back.open {
             let json = back.draft.to_string();
             self.compose_returned(

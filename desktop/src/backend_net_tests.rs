@@ -1415,3 +1415,88 @@ fn a_returned_drafts_options_cleared_in_the_box_stay_cleared() {
     assert!(!draft_options_from_box(&mut plain, &shown));
     assert!(plain.quote.is_none() && plain.importance.is_empty() && plain.schedule_ms == 0);
 }
+
+/// 0.6.1: a rich message's finished send clears only the draft its chat had
+/// at Send, as it was then. A newer message typed there while its pictures
+/// uploaded, saved when you left the chat, stays (Codex on #851: the
+/// finished send cleared it, and with it that newer message).
+#[test]
+fn a_finished_rich_send_leaves_a_draft_written_since() {
+    let a = "19:since-a-net061@thread.v2";
+    let b = "19:since-b-net061@thread.v2";
+    let picture = json!({ "src": "file:///tmp/since-net061.png", "kind": "pasted" });
+    let draft = |text: &str, time: u64| Draft {
+        text: text.into(),
+        html: format!("<p>{text}</p>"),
+        time,
+        ..Default::default()
+    };
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    // The message as the box's typing kept it, then sent.
+    chat.drafts = Some(std::collections::HashMap::from([(
+        a.to_string(),
+        draft("see this", 5),
+    )]));
+    let send = chat
+        .rich_send("<p>see this</p>".into(), vec![picture.clone()])
+        .unwrap();
+    // Still that draft when it goes: done with it.
+    assert!(chat.sent_draft_is_done(&send));
+    // The box's save after Send dropped it, a newer message was typed and
+    // the chat left (its save) before the picture was up: it stays.
+    chat.drafts.as_mut().unwrap().remove(a);
+    chat.drafts
+        .as_mut()
+        .unwrap()
+        .insert(a.to_string(), draft("and another thing", 9));
+    chat.select_for_tests(b);
+    assert!(!chat.sent_draft_is_done(&send));
+    // Nothing kept at Send, one written since: it stays too.
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    chat.drafts = Some(std::collections::HashMap::new());
+    let send = chat
+        .rich_send("<p>see this</p>".into(), vec![picture])
+        .unwrap();
+    chat.drafts
+        .as_mut()
+        .unwrap()
+        .insert(a.to_string(), draft("and another thing", 9));
+    assert!(!chat.sent_draft_is_done(&send));
+}
+
+/// 0.6.1: a rich message with a Loop component whose pictures can't upload
+/// comes back with the component's link after its text, on its own line
+/// (the box can't take the component back: it would make a new one), so
+/// sending it again doesn't silently drop it (Codex on #851).
+#[test]
+fn a_returned_messages_loop_component_comes_back_as_its_link() {
+    let a = "19:loopback-a-net061@thread.v2";
+    let picture = json!({ "src": "file:///tmp/loopback-net061.png", "kind": "pasted" });
+    let html = "<html><body><p>see this</p></body></html>";
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    chat.next_loop = Some(api::outbox::LoopEmbed {
+        component_url: "https://contoso.sharepoint.com/:fl:/g/x?a=1&b=2".into(),
+        card_client_id: "card-loopback-net061".into(),
+    });
+    let send = chat.rich_send(html.into(), vec![picture]).unwrap();
+    let back = chat.rich_back(send).unwrap();
+    assert!(back.loop_as_link);
+    assert_eq!(
+        back.draft["html"],
+        "<html><body><p>see this</p>\
+         <p><a href=\"https://contoso.sharepoint.com/:fl:/g/x?a=1&amp;b=2\">\
+         https://contoso.sharepoint.com/:fl:/g/x?a=1&amp;b=2</a></p></body></html>"
+    );
+    let text = back.draft["text"].as_str().unwrap_or_default();
+    assert!(text.contains("see this"), "{text}");
+    assert!(
+        text.contains("https://contoso.sharepoint.com/:fl:/g/x?a=1&b=2"),
+        "{text}"
+    );
+    // Without one, the message as it was.
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    let send = chat.rich_send(html.into(), Vec::new()).unwrap();
+    let back = chat.rich_back(send).unwrap();
+    assert!(!back.loop_as_link);
+    assert_eq!(back.draft["html"], html);
+}
