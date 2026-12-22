@@ -70,6 +70,7 @@ QtObject {
         ["HarnessMode_camera_on.qml", ["--call-out", "--call-panes", "--call-person", "--call-test", "--hold-test", "--transfer-test"]],
         ["HarnessMode_camera_privacy_test.qml", ["--camera-privacy-test"]],
         ["HarnessMode_card_action_test.qml", ["--card-action-test"]],
+        ["HarnessMode_card_quick_test.qml", ["--card-quick-test"]],
         ["HarnessMode_cards_test.qml", ["--cards-test"]],
         ["HarnessMode_cast_test.qml", ["--cast-test", "--room-remote-test"]],
         ["HarnessMode_channel_actions_test.qml", ["--channel-actions-test"]],

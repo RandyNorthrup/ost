@@ -44,6 +44,7 @@ mod presence_watch;
 mod qml_cache_key;
 #[cfg(test)]
 mod qml_list;
+mod qt_env;
 mod rich_text;
 mod room_ble;
 mod room_host;
@@ -554,6 +555,117 @@ mod no_depth_buffer_tests {
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
+mod qt_env_tests {
+    use crate::qt_env::{SYSTEM_QT_VARS, restore, take};
+    use std::collections::HashMap;
+    use std::ffi::OsString;
+
+    /// Every variable that's set is taken out and kept with its value; the
+    /// rest, and the ones not set, stay as they are.
+    #[test]
+    fn the_system_qt_variables_are_taken_out_and_kept() {
+        let mut env: HashMap<String, OsString> = [
+            ("QT_PLUGIN_PATH", "/usr/lib/x86_64-linux-gnu/qt6/plugins"),
+            ("QML2_IMPORT_PATH", "/usr/lib/x86_64-linux-gnu/qt6/qml"),
+            (
+                "QTWEBENGINEPROCESS_PATH",
+                "/usr/lib/qt6/libexec/QtWebEngineProcess",
+            ),
+            ("QT_QPA_PLATFORMTHEME", "kde"),
+            ("LD_LIBRARY_PATH", "/opt/x"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), OsString::from(v)))
+        .collect();
+        let before = env.clone();
+        let removed = std::cell::RefCell::new(Vec::new());
+        let kept = take(
+            |k| env.get(k).cloned(),
+            |k| removed.borrow_mut().push(k.to_string()),
+        );
+        for k in removed.borrow().iter() {
+            env.remove(k);
+        }
+        assert_eq!(
+            kept.iter().map(|(k, _)| *k).collect::<Vec<_>>(),
+            [
+                "QT_PLUGIN_PATH",
+                "QML2_IMPORT_PATH",
+                "QTWEBENGINEPROCESS_PATH"
+            ]
+        );
+        assert_eq!(kept[0].1, before["QT_PLUGIN_PATH"]);
+        for k in SYSTEM_QT_VARS {
+            assert!(!env.contains_key(k), "{k} is still set");
+        }
+        assert_eq!(env["QT_QPA_PLATFORMTHEME"], "kde");
+        assert_eq!(env["LD_LIBRARY_PATH"], "/opt/x");
+    }
+
+    /// The covered set: every variable that points a Qt at another Qt's
+    /// plugins, QML or Qt WebEngine, and not LD_LIBRARY_PATH.
+    #[test]
+    fn the_covered_variables() {
+        for k in [
+            "QT_PLUGIN_PATH",
+            "QT_QPA_PLATFORM_PLUGIN_PATH",
+            "QML_IMPORT_PATH",
+            "QML2_IMPORT_PATH",
+            "QTWEBENGINEPROCESS_PATH",
+            "QTWEBENGINE_RESOURCES_PATH",
+            "QTWEBENGINE_LOCALES_PATH",
+        ] {
+            assert!(SYSTEM_QT_VARS.contains(&k), "{k}");
+        }
+        assert!(!SYSTEM_QT_VARS.contains(&"LD_LIBRARY_PATH"));
+    }
+
+    /// Save and restart starts OST again with the user's values back (its
+    /// shield keeps them again), without the link or --autostart.
+    #[test]
+    fn a_restart_gets_the_users_values_back() {
+        let kept = vec![
+            ("QT_PLUGIN_PATH", OsString::from("/usr/lib/qt6/plugins")),
+            ("QML_IMPORT_PATH", OsString::from("/usr/lib/qt6/qml")),
+        ];
+        let link = "msteams:/l/chat/0/0";
+        let args: Vec<String> = ["--x", link, super::AUTOSTART_FLAG]
+            .map(String::from)
+            .to_vec();
+        let cmd = super::restart_command("/opt/ost/ost".into(), &args, Some(link), &kept);
+        assert_eq!(cmd.get_program(), "/opt/ost/ost");
+        assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["--x"]);
+        let envs: HashMap<_, _> = cmd.get_envs().collect();
+        assert_eq!(envs.len(), 2);
+        assert_eq!(
+            envs[std::ffi::OsStr::new("QT_PLUGIN_PATH")],
+            Some(std::ffi::OsStr::new("/usr/lib/qt6/plugins"))
+        );
+        assert_eq!(
+            envs[std::ffi::OsStr::new("QML_IMPORT_PATH")],
+            Some(std::ffi::OsStr::new("/usr/lib/qt6/qml"))
+        );
+    }
+
+    /// A program OST starts gets the user's values back.
+    #[test]
+    fn a_child_gets_the_users_values_back() {
+        let kept = vec![("QT_PLUGIN_PATH", OsString::from("/usr/lib/qt6/plugins"))];
+        let mut cmd = std::process::Command::new("xdg-open");
+        restore(&mut cmd, &kept);
+        let envs: Vec<_> = cmd.get_envs().collect();
+        assert_eq!(
+            envs,
+            [(
+                std::ffi::OsStr::new("QT_PLUGIN_PATH"),
+                Some(std::ffi::OsStr::new("/usr/lib/qt6/plugins"))
+            )]
+        );
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod qml_cache_key_tests {
     use crate::qml_cache_key::{key, sources};
 
@@ -1049,12 +1161,36 @@ fn video_filter_in_use(settings: &serde_json::Map<String, serde_json::Value>) ->
         .is_some_and(|f| !f.trim().is_empty())
 }
 
+/// What Save and restart (and Sign out) exec: the same arguments, but not
+/// the link (it was opened already) nor --autostart (a restart you asked
+/// for shows the window), and the user's Qt variables that `qt_env::shield`
+/// took out (`kept`) put back, so the new run's shield keeps them again for
+/// the programs it starts.
+fn restart_command(
+    exe: std::path::PathBuf,
+    args: &[String],
+    link: Option<&str>,
+    kept: &[(&'static str, std::ffi::OsString)],
+) -> std::process::Command {
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(
+        args.iter()
+            .filter(|a| Some(a.as_str()) != link && a.as_str() != AUTOSTART_FLAG),
+    );
+    qt_env::restore(&mut cmd, kept);
+    cmd
+}
+
 fn main() {
     // Copilot's code-mode sandbox (TASK-0379): before anything else starts
     // (no logging, settings, tokens or Qt), so the process holds nothing.
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(ka_sandbox::CHILD_FLAG)) {
         ka_sandbox::child_main();
     }
+    // The bundled Qt (AppImage, tarball, ost-bin): no variable may point it
+    // at the system's Qt, which crashed it at start; their values go back
+    // to the programs OST starts. Before any thread exists (qt_env.rs).
+    qt_env::shield();
     // The allocator's limits, before any thread exists (TASK-0492).
     mem_trim::tune();
     // Sign-in errors in the desktop app's words: it signs in in its own
@@ -1464,14 +1600,7 @@ fn main() {
         if single {
             release_instance_socket();
         }
-        // The same arguments, but not the link: it was opened already.
-        let err =
-            std::process::Command::new(exe)
-                // (Nor --autostart: a restart you asked for shows the window.)
-                .args(args.iter().filter(|a| {
-                    Some(a.as_str()) != link.as_deref() && a.as_str() != AUTOSTART_FLAG
-                }))
-                .exec();
+        let err = restart_command(exe, &args, link.as_deref(), qt_env::kept()).exec();
         tracing::warn!("restart failed: {err}");
     }
     // Tear down our own Qt objects while the application still exists: the
