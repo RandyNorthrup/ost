@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-19T02:32:00Z'
-updated_date: '2026-12-21T07:47:00Z'
+updated_date: '2026-12-22T01:47:00Z'
 labels:
   - parity
   - desktop
@@ -31,11 +31,11 @@ OST hides declined meetings' chats and mutes meeting chats as Teams does, but wr
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Sending in a meeting chat unmutes it by its RSVP mode and your meeting-chat notification settings when its alerts say nothing, and resurfaces a declined meeting's chat (lastMeetingUnhideTime, only when not set), before the message is posted, as Teams does; OST lists and counts the chat at once
-- [ ] #2 Joining a meeting does the same for its chat, with Teams' join rules (v1 also unmutes Declined and Follow meetings' chats; the unhide whatever alerts says)
-- [ ] #3 An @mention of you (mentionInChat) in a hidden declined meeting's chat resurfaces it, when Teams' flag for it is on
-- [ ] #4 Unmuting a declined meeting's chat from its menu resurfaces it when it has no lastMeetingUnhideTime
-- [ ] #5 Tests for each rule and path, and a live check against Teams desktop for a test-account meeting: the chat listed again and the Chats badge moving the same in OST and in Teams
+- [x] #1 Sending in a meeting chat unmutes it by its RSVP mode and your meeting-chat notification settings when its alerts say nothing, and resurfaces a declined meeting's chat (lastMeetingUnhideTime, only when not set), before the message is posted, as Teams does; OST lists and counts the chat at once
+- [x] #2 Joining a meeting does the same for its chat, with Teams' join rules (v1 also unmutes Declined and Follow meetings' chats; the unhide whatever alerts says)
+- [x] #3 An @mention of you (mentionInChat) in a hidden declined meeting's chat resurfaces it, when Teams' flag for it is on
+- [x] #4 Unmuting a declined meeting's chat from its menu resurfaces it when it has no lastMeetingUnhideTime
+- [x] #5 Tests for each rule and path, and a live check against Teams desktop for a test-account meeting: the chat listed again and the Chats badge moving the same in OST and in Teams
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -52,4 +52,6 @@ OST hides declined meetings' chats and mutes meeting chats as Teams does, but wr
 
 <!-- SECTION:NOTES:BEGIN -->
 Built so far (TASK-0894 PR, stacked on the meeting-chat notification settings PR, #822): api::meeting_wake with Teams 26334's rule per act (send, join, @mention, menu unmute) in each RSVP mode, using the meeting-chat notification settings; Teams' flags from ECS else its defaults (messaging/calling enableMeetingChatAutoUnmute on; meetingConversation.enableMCRSVPMentionUnhidesDeclinedChat on, off for a personal account); each meeting chat's state kept from the chat list read (no extra request); the writes in Teams' order (alerts "true", then lastMeetingUnhideTime now) and kept; hooks on every send path before the post, the call's first connected state and the lobby's admission (not a meeting with live chat: MeetingCapability::live_chat), the feed's mention items and each list read, and the menu's unmute (msgactions::set_chat_muted); the desktop shows each written chat at once (apply_woken: unmuted, listed again unless hidden otherwise). Box on 18a9a9a69: harness-tests 4,749 run, 0 failed (run 50749592478); clippy clean (run 50749592805). AC #1-#4 wait for the live check, AC #5's live part with them.
+
+Live check (2026-12-22 01:15–01:55 UTC, testpc2 + winpc, OST Test 2, build of 260e39738; run folder c0707/out/c894w-20261222T011542Z on the laptop): target 19:meeting_MjM5…@thread.v2, Declined, hidden as such (unhide=0, declined_hidden=true, mode V1), absent from Teams desktop's and fresh Teams web's lists. OST sent "OST TEST 894 send" in it: its log has "meeting chat Send: unmute=false unhide=true (mode v1)" (v1 doesn't unmute a declined meeting's chat on send, as Teams), and after a restart the list read unhide=1797902803475, declined_hidden=false. Teams desktop and fresh Teams web then listed it (a muted-chat row, not bold: our own message). Chats badges: OST 26 -> 26, Teams desktop 34 -> 34 (its 8 extra kept chats as before), fresh Teams web 26 -> 25 (OST TEST 908 read in Teams web after its reload, unrelated to this chat). Put back: the runner ended at the undo (an ssh exit 255 while writing its rc lines); its cleanup (backstop_0894.sh) deleted the message (1797902803794, no failure) and hid the chat with OST's Hide, and its own start read the chat declined_hidden=true again (state file: DELETED, HIDDEN_AGAIN). Join, mention and menu unmute weren't run live (AC #2-#4: their tests only).
 <!-- SECTION:NOTES:END -->
