@@ -44,13 +44,6 @@ Item {
             return true
         }
         function videoClipUpload(chat, path, thumb) { uploads = uploads.concat([[chat, path]]) }
-        // The open chat's box Send with its clip: [clip id, html].
-        property var sentFromBoxClip: []
-        function sendWithClip(clip, html, media) {
-            if (!accepts) return false
-            sentFromBoxClip = sentFromBoxClip.concat([[JSON.parse(clip).id, html]])
-            return true
-        }
     }
     QtObject {
         id: renderer
@@ -137,7 +130,7 @@ Item {
     TestCase {
         name: "FirstMessageClip"
         function init() {
-            chats.drafts = ({}); chats.sentTo = []; chats.sentMedia = []; chats.sentOptions = []; chats.uploads = []; chats.accepts = true; renderer.removed = []; renderer.renders = []; chats.sentFromBoxClip = []; renderer.signedIn = true; renderer.userMri = "8:orgid:me"
+            chats.drafts = ({}); chats.sentTo = []; chats.sentMedia = []; chats.sentOptions = []; chats.uploads = []; chats.accepts = true; renderer.removed = []; renderer.renders = []; renderer.signedIn = true; renderer.userMri = "8:orgid:me"
             first.waitingIn = ""; first.held = ({})
             conv.chat = ""; conv.text = ""; conv.media = []; conv.videoClip = null; conv.sendAfterClip = false; conv.boxWaits = false; conv.sentFromBox = []
             conv.importance = ""; conv.scheduleAt = 0; conv.quoting = null
@@ -462,19 +455,6 @@ Item {
             conv.switchTo(root.t2)
             compare(conv.boxWaits, true)
             compare(conv.sendAfterClip, true)
-        }
-        // A refused Send from the box (its schedule has passed): the box
-        // keeps its stored clip; sent, the box lets go of it.
-        function test_a_refused_box_send_keeps_its_clip() {
-            conv.chat = root.t1; conv.text = "for test1"; conv.videoClip = Object.assign(root.clip(), { uploading: false, id: "clip-1" })
-            chats.accepts = false
-            compare(first.sendFromBox(conv, "<p>for test1</p>"), false)
-            compare(conv.videoClip.id, "clip-1")
-            compare(chats.sentFromBoxClip, [])
-            chats.accepts = true
-            compare(first.sendFromBox(conv, "<p>for test1</p>"), true)
-            compare(conv.videoClip, null)
-            compare(chats.sentFromBoxClip, [["clip-1", "<p>for test1</p>"]])
         }
         // A chat left while its first message waits elsewhere: it never
         // goes (there or anywhere), and its recordings go.

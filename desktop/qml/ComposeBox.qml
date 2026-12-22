@@ -2663,6 +2663,10 @@ Item {
         const media = root.mediaInUse()
         const html = text || media.length ? root.formattedText() : ""
         const quote = root.quote ? JSON.stringify(root.quote) : ""
+        // Asked before anything goes (0.6.2): refused, the box keeps it all,
+        // with why. (A reply measures its HTML; files take no schedule.)
+        const refused = root.sendRefusal({ kind: "reply", body: html, media: media, quote: null, scheduleAt: files.length ? 0 : root.scheduleAt, clip: root.clipForCheck() })
+        if (refused) { root.showBanner(refused, false, 3000, false); return false }
         const loopJson = root.loopForSend()
         const plain = !files.length && !root.videoClip
         chatBackend.setNextUrlPreview(plain ? root.previewForSend() : "")
@@ -2720,8 +2724,28 @@ Item {
     // 198077, run in this order; the first that fails names the problem in
     // a compose banner and the message stays in the box). Teams for life
     // invitations (11) don't apply in OST.
-    /// Teams' maxMessageContentSize (live 90112 bytes of the sent HTML).
-    property var sizeCheck: html => chatBackend.composeTooLarge(html, JSON.stringify(root.mediaInUse()))
+    /// What Send sends from this box and down which send path, for the
+    /// backend's check (sendRefusal): {kind, body, media, quote,
+    /// scheduleAt}. A box whose owner sends otherwise than a reply's
+    /// editor HTML (Conversation's) gives its own.
+    property var sendPlan: null
+    function replyPlan() {
+        return { kind: "reply", body: root.formattedText(), media: root.mediaInUse(), quote: root.quote, scheduleAt: root.scheduleAt, clip: root.clipForCheck() }
+    }
+    /// The box's recorded clip as the check counts its card ({id, url,
+    /// duration, width, height}), or null.
+    function clipForCheck() {
+        const c = root.videoClip
+        return c && c.id ? { id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height } : null
+    }
+    /// Why Send would refuse `plan` (this box's by default): Teams' words
+    /// (maxMessageContentSize, a time in the past), or "" when it goes. The
+    /// backend's own check, the one its send paths make, asked before the
+    /// box lets go of anything (0.6.2: a refusal after it cleared lost it).
+    function sendRefusal(plan) {
+        const p = plan || (root.sendPlan ? root.sendPlan() : root.replyPlan())
+        return chatBackend.sendRefusal(p.kind, p.body || "", JSON.stringify(p.media || []), p.quote ? JSON.stringify(p.quote) : "", p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "", p.clip ? JSON.stringify(p.clip) : "")
+    }
     /// The new chat form's checks (Teams' 6, 7 and 12): "" when the
     /// recipients are fine, else the problem, in Teams' order.
     property var recipientCheck: null
@@ -2764,10 +2788,11 @@ Item {
         // 6, 7 noRecipientEvaluator, notEnoughGroupParticipantsEvaluator.
         const who = root.recipientCheck ? root.recipientCheck("before-size") : ""
         if (who) return who
-        // 8 exceedsMaxSizeEvaluator.
-        if (root.sizeCheck(html)) return qsTr("Message is too large to send.")
-        // 9 scheduledSendTimeInThePastEvaluator (10 s of grace).
-        if (root.scheduleAt > 0 && Date.now() > root.scheduleAt + 10000) return qsTr("This message was scheduled for a time in the past.")
+        // 8 exceedsMaxSizeEvaluator, 9 scheduledSendTimeInThePastEvaluator:
+        // the backend's check, the one its send paths make (0.6.2; Teams'
+        // 10 s of grace went, as the send paths never had it).
+        const refused = root.sendRefusal()
+        if (refused) return refused
         // 10 scheduledMessageWithNearbyMentionEvaluator: only with Teams'
         // @Nearby mention (People.enableAtNearbyMention, which this
         // tenant's ECS leaves off, so Teams offers neither); OST's mention

@@ -5316,6 +5316,12 @@ Window {
             if (!c.visible) c.show(mri)
             window.showToast({ text: qsTr("Message didn't send. Check your connection or try again later.", "messaging:k15klm2m"), intent: "error", duration: 8000 })
         }
+        // Refused before it went: kept the same way, with why.
+        onRefused: (mri, name, text, why) => {
+            const c = window.needProfileCard()
+            if (!c.visible) c.show(mri)
+            window.showToast({ text: why, intent: "error", duration: 8000 })
+        }
     }
     // Teams' app details and Share form for apps shared in chats.
     LazyObject {

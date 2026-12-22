@@ -146,15 +146,6 @@ QtObject {
     // ClipBoxes stores a thread pane's (clipChat): its AMS read permission
     // is the conversation's, never the reply chain's.
     function storedFor(chat) { return String(chat).split(";messageid=")[0] }
-    // Send from `box` (its message, `html`, with its stored clip): true
-    // when it went; refused (shown, as Send refuses: a schedule in the
-    // past, too large), the box keeps its clip.
-    function sendFromBox(box, html) {
-        const c = box.videoClip
-        const sent = root.chats.sendWithClip(JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), html, JSON.stringify(box.mediaInUse()))
-        if (sent) box.videoClip = null
-        return !!sent
-    }
 
     function failed(chat, error) {
         const m = root.heldFor(chat)
