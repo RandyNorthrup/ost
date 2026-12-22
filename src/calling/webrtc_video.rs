@@ -2082,6 +2082,9 @@ pub struct Overuse {
     /// What the sent picture is capped at after the step (a meeting's
     /// layer request, efficiency mode; macroblocks, 0: none).
     cap_fs: u32,
+    /// The time a frame has at the next larger step (None: as now): a
+    /// peer's level takes a larger frame at a lower rate.
+    up_interval: Option<std::time::Duration>,
 }
 
 /// The steps (16x16 macroblocks a frame): as it is, 960x540, 640x360.
@@ -2108,6 +2111,7 @@ impl Overuse {
             room: None,
             camera_px: SEND_W * SEND_H,
             cap_fs: 0,
+            up_interval: None,
         }
     }
 
@@ -2121,6 +2125,19 @@ impl Overuse {
     /// none): a step up costs at most that, whatever its own size.
     pub fn cap(&mut self, max_fs: u32) {
         self.cap_fs = max_fs;
+    }
+
+    /// The time a frame would have at the next larger step (the peer's
+    /// level may take that size only at a lower rate): a step up is judged
+    /// at the rate it would be sent at, not at this step's.
+    pub fn up_interval(&mut self, interval: std::time::Duration) {
+        self.up_interval = Some(interval);
+    }
+
+    /// The next larger step's frame size (macroblocks, 0: the camera's
+    /// own), if there is one.
+    pub fn up_fs(&self) -> Option<u32> {
+        self.level.checked_sub(1).map(|up| OVERUSE_FS[up])
     }
 
     /// The largest frame size now (0: any).
@@ -2171,7 +2188,11 @@ impl Overuse {
                 0 => up,
                 cap => up.min((cap * 256) as f64),
             };
-            self.busy * up / ((w * h).max(1) as f64) < OVERUSE_LOW
+            // At the rate it would be sent at there (never faster than now).
+            let rate = self.up_interval.map_or(1.0, |u| {
+                (interval.as_secs_f64() / u.as_secs_f64().max(1e-3)).min(1.0)
+            });
+            self.busy * up / ((w * h).max(1) as f64) * rate < OVERUSE_LOW
         };
         let next = if held(&mut self.over, over) >= OVERUSE_DOWN {
             self.level + 1
@@ -2891,6 +2912,16 @@ fn send_loop(
                     "camera: bitrate, sent at another size"
                 );
             }
+            // The next larger CPU step's frame time: at the rate the peer's
+            // level takes at its size (never shorter than now).
+            if let Some(up) = overuse.up_fs() {
+                let fs = held_fs(efficient, scaler.max_fs(), up, capture_fs);
+                let up_fps = control
+                    .as_ref()
+                    .and_then(|c| c.get_at(fs))
+                    .map_or(fps, |l| fps.min(l.max_fps.clamp(1, 30)));
+                overuse.up_interval(cadence.interval(up_fps));
+            }
             if let Some(level) = overuse.note(spent, interval, (f.width, f.height)) {
                 tracing::info!(
                     level,
@@ -3571,6 +3602,43 @@ mod overuse_tests {
     /// A meeting caps the picture between the 360p and 540p steps (1600
     /// macroblocks): a step up costs what is sent then, so with room for
     /// that the camera comes back up from 360p.
+    /// A step up is judged at the rate the larger size would be sent at: a
+    /// 30 fps camera held to 540p by the CPU, for a peer whose level takes
+    /// 540p at 19 fps and 720p at 11, spending 24 ms a frame is 46 % busy;
+    /// 720p's 1.78 times the pixels at 19 fps would be 81 %, at 11 fps 47 %,
+    /// under OVERUSE_LOW: it steps back up. Projected at this step's rate
+    /// it never would.
+    #[test]
+    fn a_step_up_is_judged_at_the_larger_sizes_rate() {
+        let at_19 = Duration::from_secs_f64(1.0 / 19.0);
+        let at_11 = Duration::from_secs_f64(1.0 / 11.0);
+        let steady = |o: &mut Overuse| {
+            let mut t = Instant::now();
+            (0..2000).find_map(|_| {
+                t += at_19;
+                o.note_at(t, Duration::from_millis(24), at_19, (960, 540))
+            })
+        };
+        let mut o = Overuse::new();
+        o.level = 1;
+        o.camera_size(1280, 720);
+        o.up_interval(at_11);
+        assert_eq!(o.up_fs(), Some(0));
+        assert_eq!(steady(&mut o), Some(0));
+        // Without the slower rate there: stays at 540p.
+        let mut o = Overuse::new();
+        o.level = 1;
+        o.camera_size(1280, 720);
+        assert_eq!(steady(&mut o), None);
+        // A faster rate there counts as no faster than now.
+        let mut o = Overuse::new();
+        o.level = 1;
+        o.camera_size(1280, 720);
+        o.up_interval(Duration::from_millis(10));
+        assert_eq!(steady(&mut o), None);
+        assert_eq!(Overuse::new().up_fs(), None);
+    }
+
     #[test]
     fn a_step_up_is_judged_at_the_capped_size() {
         let (mut o, mut t) = (Overuse::new(), Instant::now());
