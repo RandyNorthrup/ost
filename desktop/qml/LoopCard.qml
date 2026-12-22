@@ -41,9 +41,19 @@ Rectangle {
     /// the page's name, then Pin for everyone and the message's three
     /// buttons, which fold into "More actions" ··· when the card is narrow).
     property string mode: "message"
+    /// A meeting's notes being made here (mode "notes").
+    property bool notesCreate: false
+    /// The frame's height: 320 (Teams' messaging maxHeight 20rem), 481 for a
+    /// meeting's notes.
+    property real frameHeight: mode === "notes" ? 481 : 320
+    readonly property bool makesPage: mode === "compose" || (mode === "notes" && notesCreate)
     /// "edit": a message's own component in its edit box (measured
     /// 2026-11-24): the compose header (the link's description, Discard)
     /// over the component as it is.
+    /// "notes": a meeting's notes on its invitation's page (Teams 26334,
+    /// cal44: the message's header and buttons over the meeting's Loop page,
+    /// its frame 481 tall, the card 605.5 x 533; TASK-0936). `notesCreate`
+    /// makes the page (Loop's meeting blueprint) instead of loading one.
     readonly property bool composeHeader: mode === "compose" || mode === "edit"
     signal pinRequested()
     signal copyLinkRequested()
@@ -78,7 +88,7 @@ Rectangle {
     signal linkSettingsRequested()
     signal created(var info)
     signal titleChanged(string title)
-    width: 616.7; height: 372
+    width: 616.7; height: 50.7 + frameHeight + 1.3
     radius: 12
     color: root.th.pick("#FFFFFF", "#292929", "#000000")
     border.width: 0.67
@@ -144,7 +154,7 @@ Rectangle {
             id: headerButtons
             anchors { right: parent.right; rightMargin: root.mode === "embed" ? 16 : 18 }
             y: root.composeHeader ? 10.4 : 10.3
-            readonly property bool full: root.mode === "message" || (root.mode === "embed" && !root.narrow)
+            readonly property bool full: root.mode === "message" || root.mode === "notes" || (root.mode === "embed" && !root.narrow)
             HeaderButton { visible: root.composeHeader; icon: "delete-20"; tip: qsTr("Discard"); onClicked: root.discardRequested() }
             HeaderButton { visible: root.mode === "embed"; icon: "pin-20"; tip: qsTr("Pin for everyone", "messaging:k4e5qoudc"); onClicked: root.pinRequested() }
             HeaderButton { visible: headerButtons.full; icon: "apps"; tip: qsTr("Shared locations"); onClicked: locations.open() }
@@ -203,17 +213,19 @@ Rectangle {
     Loader {
         id: loop
         x: 2.67; y: 50.7
-        width: parent.width - 5.33; height: 320
+        width: parent.width - 5.33; height: root.frameHeight
         // Only while shown (a compose box keeps its card hidden until a
         // component is inserted).
-        active: root.live && !root.resetting && root.framed && (root.mode === "compose" || root.componentUrl.length > 0)
+        active: root.live && !root.resetting && root.framed && (root.makesPage || root.componentUrl.length > 0)
         asynchronous: root.inTimeline
         sourceComponent: LoopPage {
-            kind: root.mode === "embed" || root.mode === "edit" ? "message" : root.mode
-            create: root.mode === "compose"
+            kind: root.mode === "embed" || root.mode === "edit" ? "message" : root.mode === "notes" ? "meetingNotes" : root.mode
+            create: root.makesPage
+            // (A meeting's notes are named after the meeting, as Teams names them.)
+            title: root.mode === "notes" ? root.name : ""
             createCode: root.createCode
             channel: root.conversation
-            componentUrl: root.mode === "compose" ? "" : root.componentUrl
+            componentUrl: root.makesPage ? "" : root.componentUrl
             onCreated: url => root.created(createdInfo)
             onComponentTitleChanged: root.titleChanged(componentTitle)
             onTitleText: t => root.titleRead(t)

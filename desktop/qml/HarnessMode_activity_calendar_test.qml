@@ -94,6 +94,7 @@ QtObject {
         property var cal: []
         property var unread: []
         property int notesWait: 0
+        property int notesLater: 0
         property bool notesArg: Qt.application.arguments.indexOf("--activity-calendar-notes") >= 0
         // --activity-calendar-notes-cleanup=<"OST TEST …">: only the
         // cleanup of the notes pages a test made (yours, in your Meetings
@@ -178,7 +179,10 @@ QtObject {
                     const n = f.notesForTest()
                     const done = n.committed || n.state === "error" || (n.state === "ready" && !n.create)
                     if (!done && notesWait < 18) { if (notesWait % 4 === 0) log("notes", n); notesWait++; step = 7; return }
-                    log("notes done", n); shot("notes")
+                    // (Then the card in view, pictured at once and 10 s on.)
+                    if (notesLater === 0) { log("notes done", n, "scrolled", f.showNotesForTest()); shot("notes"); notesLater = 1; step = 7; return }
+                    if (notesLater < 5) { notesLater++; step = 7; return }
+                    log("notes later", f.notesForTest()); shot("notes2")
                     notesArg = false; step = 7; return
                 }
                 if (f && activityMeetingPane.hosting) log("meeting info shown", f.meetingInfoForTest(true))
