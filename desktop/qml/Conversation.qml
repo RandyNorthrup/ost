@@ -1066,7 +1066,7 @@ Rectangle {
         if (p.clip && files) {
             compose.videoClip = Object.assign({}, p.clip, { uploading: true, id: "", url: "", rendering: !!p.clip.spec && !p.clip.path })
             root.sendAfterClip = true
-            firstClip.started(root.clipChat, input.getFormattedText(0, input.length), compose.mediaInUse())
+            firstClip.started(root.clipChat, compose.editorHtml(), compose.mediaInUse())
             // (Its result finds this box even after a recording for another.)
             clips.clipWaitingFor(compose)
             if (compose.videoClip.rendering) backend.renderClip(JSON.stringify(compose.videoClip.spec))
@@ -7744,7 +7744,8 @@ Rectangle {
         readonly property var atTeam: {
             const id = mentionChannel
             if (!id) return null
-            return (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => (t.channels || []).some(c => c.id === id)) || null
+            const teamsJson = chatBackend.teamsJson
+            return (teamsJson ? JSON.parse(teamsJson) : []).find(t => (t.channels || []).some(c => c.id === id)) || null
         }
         channelMention: {
             if (!mentionChannel) return null
@@ -7771,7 +7772,8 @@ Rectangle {
             return general ? { id: general.id, name: t.name, groupId: t.id } : null
         }
         tagMentions: {
-            const all = chatBackend.teamTagsJson ? JSON.parse(chatBackend.teamTagsJson) : {}
+            const tagsJson = chatBackend.teamTagsJson
+            const all = tagsJson ? JSON.parse(tagsJson) : {}
             return teamMention ? (all[teamMention.id] || []) : []
         }
         readonly property var roster: root.chatMembers
