@@ -5,6 +5,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-22T16:48:00Z'
+updated_date: '2026-12-22T18:38:00Z'
 labels:
   - calendar
   - bug
@@ -22,9 +23,19 @@ Affects 0.6.0 to 0.6.2. Fixed for 0.6.3: such events go in the form's own time z
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A new event on another calendar is sent with local times in the form's time zone (Windows zone name), timed or all day, repeating or not
-- [ ] #2 A weekly repeat keeps its weekday in that zone and its range's start and end dates are local dates that match the first meeting
-- [ ] #3 When the form has no zone, the calendar's own zone is used; a zone OST can't name fails with a message, never UTC
-- [ ] #4 Tests cover a Wednesday 17:00 Pacific weekly, an early morning in Asia/Tokyo, a daily repeat across the March and November changes, an all-day event and a half-hour zone (Asia/Kolkata), red-drilled against the old code
-- [ ] #5 Other requests that send a repeat or an all-day event are checked for the same mistake
+- [x] #1 A new event on another calendar is sent with local times in the form's time zone (Windows zone name), timed or all day, repeating or not
+- [x] #2 A weekly repeat keeps its weekday in that zone and its range's start and end dates are local dates that match the first meeting
+- [x] #3 When the form has no zone, the calendar's own zone is used; a zone OST can't name fails with a message, never UTC
+- [x] #4 Tests cover a Wednesday 17:00 Pacific weekly, an early morning in Asia/Tokyo, a daily repeat across the March and November changes, an all-day event and a half-hour zone (Asia/Kolkata), red-drilled against the old code
+- [x] #5 Other requests that send a repeat or an all-day event are checked for the same mistake
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far: graph_event_from_form sends timed events as local times in the form's zone and all-day events as midnight to midnight of their days, under the zone's Windows name (events_tz::windows_id: CLDR's Windows-to-IANA list, checked against the zone's offsets over two years). The repeat's range has recurrenceTimeZone and starts on the first meeting's local date; its endDate is the form's last day, inclusive, as Graph's recurrenceRange documents and as the form reads it back. With no zone on the form, schedule() uses the mailbox's zone, or the system's when the mailbox says UTC; a zone with no Windows name fails with "Outlook has no time zone for ..." and nothing is posted.
+
+Same mistake elsewhere: the middle tier's create (mt_event) fell back to UTC when the form had no zone, so a repeat or all-day event made there drifted the same way. It now goes in the system's zone (its Teams key and wall clock); a repeat or all-day event with no nameable zone is refused, and only a single event, or a system that is on UTC, still goes as UTC. Checked and fine: new_event_body and propose_new_time (single instants), update_event_request (offsets and the series' zone), find_meeting_times (sets recurrenceTimeZone), addToMyCalendar (a server-side copy), project_agent (deliberately as Teams does).
+
+Box check on linuxlt (tree 7fbe87844): both workspace clippy runs clean; teams-cli 3746 passed, ost-desktop 513, ost-vfx 119, 9. Red drills: with the old graph_event_from_form, 7 of the Graph tests fail (Pacific weekly, Tokyo, daily across March and November, all day, Kolkata, the schedule() net test, the updated older test); with mt_event's old UTC fallback, 5 of its 6 tests fail.
+<!-- SECTION:NOTES:END -->
