@@ -97,6 +97,7 @@ QtObject {
         property var unread: []
         property int notesWait: 0
         property real notesT0: 0
+        property int notesHalf: 0
         property string notesSeen: ""
         property bool notesViewArg: Qt.application.arguments.indexOf("--activity-calendar-notes-view") >= 0
         property bool notesArg: Qt.application.arguments.indexOf("--activity-calendar-notes") >= 0
@@ -195,9 +196,18 @@ QtObject {
                     const key = (pg.state || "") + "|" + (pg.events || []).join(",")
                     const ms = Date.now() - notesT0
                     if (key !== notesSeen) { notesSeen = key; log("notes page", ms, new Date().toISOString(), pg) }
-                    if (pg.state === "ready" || ms >= 60000) {
-                        log(pg.state === "ready" ? "notes ready" : "notes never ready", ms, n)
+                    if (notesHalf === 0 && (pg.state === "ready" || ms >= 60000)) {
+                        log(pg.state === "ready" ? "notes ready" : "notes never ready", ms, n, f.notesClipForTest())
                         shot("notes2"); f.grabNotesForTest(dir + "actcal-notes2-card.png")
+                        notesHalf = 1; step = 7; return
+                    }
+                    // (Then about half the card below the window's edge, as
+                    // people may open the page: pictured a moment later, with
+                    // its place against the window and every clipping item.)
+                    if (notesHalf === 1) { log("notes half", f.halfNotesForTest()); notesHalf = 2; step = 7; return }
+                    if (notesHalf === 2) {
+                        log("notes half drawn", f.notesClipForTest(), f.notesForTest().page)
+                        shot("notes-half"); f.grabNotesForTest(dir + "actcal-notes-half-card.png")
                         notesArg = false; notesViewArg = false; step = 7; return
                     }
                     step = 7; return
