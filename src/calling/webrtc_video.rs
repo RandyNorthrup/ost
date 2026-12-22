@@ -1686,6 +1686,38 @@ pub fn parse_layer(layer: &str) -> Option<(SendLimits, bool)> {
     ))
 }
 
+/// What a camera encoder is made for: width, height, kbit/s, frame rate,
+/// and the bitrate of the peer's negotiated level (kbit/s, as
+/// `SendControl::level_kbps` has it).
+type EncoderKey = (u32, u32, u32, u32, u32);
+
+/// What a frame needs of the camera's encoder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EncoderChange {
+    /// The one it has.
+    Keep,
+    /// A new bitrate, set in place (no keyframe).
+    Bitrate,
+    /// A new encoder (and a keyframe).
+    New,
+}
+
+/// What the encoder made for `made` (none yet: None) needs to send as
+/// `want`. A new size, frame rate or negotiated level takes a new encoder:
+/// the GPU encoder chooses its level, and so its SPS, for the negotiated
+/// level when it's made, so a peer that renegotiates a lower level gets a
+/// stream at it, and one that renegotiates a higher one isn't held to the
+/// lower.
+fn encoder_change(made: Option<EncoderKey>, want: EncoderKey) -> EncoderChange {
+    match made {
+        Some(m) if m == want => EncoderChange::Keep,
+        Some(m) if (m.0, m.1, m.3, m.4) == (want.0, want.1, want.3, want.4) => {
+            EncoderChange::Bitrate
+        }
+        _ => EncoderChange::New,
+    }
+}
+
 /// The largest frame the sender will send (macroblocks; 0: any): what it
 /// holds frames to itself (efficiency mode, the bitrate scaler's step, CPU
 /// overuse's step) and the camera's own size, which nothing enlarges. The
@@ -2626,8 +2658,8 @@ fn send_loop(
     cfg: SendConfig,
     control: Option<Arc<SendControl>>,
 ) {
-    // The encoder and what it was made for: (width, height, kbps, fps).
-    let mut encoder: Option<((u32, u32, u32, u32), super::codec::H264Encoder)> = None;
+    // The encoder and what it was made for.
+    let mut encoder: Option<(EncoderKey, super::codec::H264Encoder)> = None;
     let mut last: Option<super::camera::YuvFrame> = None;
     let mut last_sent = std::time::Instant::now();
     let RtpOut {
@@ -2650,9 +2682,11 @@ fn send_loop(
         bwe: bwe.clone(),
         ssrc,
     };
-    // Call health: OpenH264 encodes in software.
+    // Call health: "H264 hw" while the GPU encodes, "H264 sw" (OpenH264)
+    // otherwise.
     let media = super::call_health::current();
     media.set_codec(cfg.health, "H264 sw");
+    let mut shown_hw = false;
     let health = media.stream(cfg.health, ssrc);
     let mut sent = 0u64;
     let mut pacer = Pacer::default();
@@ -2858,30 +2892,39 @@ fn send_loop(
             (f.width, f.height),
             cfg.effects && control.as_ref().is_some_and(|c| c.one_to_one),
         );
-        // A new encoder for a new size or frame rate; a new bitrate is set
-        // in place (no keyframe).
-        if let Some(((w, h, k, r), enc)) = encoder.as_mut()
-            && (*w, *h, *r) == (f.width, f.height, send_fps)
-            && *k != kbps
+        // The encoder is made for the peer's negotiated level (its
+        // bitrate), not a meeting processor's request, which moves every
+        // second or so: a new level is a new encoder, a new request isn't.
+        let made_for = (f.width, f.height, kbps, send_fps, level_kbps);
+        let change = encoder_change(encoder.as_ref().map(|(m, _)| *m), made_for);
+        if change == EncoderChange::Bitrate
+            && let Some((m, enc)) = encoder.as_mut()
         {
             enc.set_bitrate(kbps);
             line.set_target_kbps(kbps);
-            tracing::info!(from = *k, kbps, "video bitrate");
-            *k = kbps;
+            tracing::info!(from = m.2, kbps, "video bitrate");
+            *m = made_for;
         }
-        let made_for = (f.width, f.height, kbps, send_fps);
-        if encoder.as_ref().is_none_or(|(m, _)| *m != made_for) {
+        if change == EncoderChange::New {
             match super::codec::H264Encoder::new_realtime(
                 f.width,
                 f.height,
                 send_fps as f32,
                 kbps,
                 send_fps * 2,
+                level_kbps,
             ) {
                 Ok(e) => {
                     let fps = send_fps;
                     line.set_target_kbps(kbps);
-                    tracing::info!(w = f.width, h = f.height, kbps, fps, "video encoder");
+                    tracing::info!(
+                        w = f.width,
+                        h = f.height,
+                        kbps,
+                        fps,
+                        gpu = e.is_hardware(),
+                        "video encoder"
+                    );
                     encoder = Some((made_for, e));
                     // A new encoder starts with a keyframe anyway.
                 }
@@ -2910,6 +2953,10 @@ fn send_loop(
             }
         };
         let done = std::time::Instant::now();
+        if enc.is_hardware() != shown_hw {
+            shown_hw = enc.is_hardware();
+            media.set_codec(cfg.health, if shown_hw { "H264 hw" } else { "H264 sw" });
+        }
         stats.encode += done - encoding;
         stats.frames += 1;
         // (Every camera, effects or not; not a shared screen.)
@@ -3056,6 +3103,26 @@ pub fn pli(sender: u32, media: u32) -> Vec<u8> {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// A new bitrate is set in place; a new negotiated level takes a new
+    /// encoder, whose level is chosen for it (a 320x240 camera at 600
+    /// kbit/s whose peer renegotiates from level 3.1 down to 1.3).
+    #[test]
+    fn a_new_negotiated_level_takes_a_new_encoder() {
+        let made = (320, 240, 600, 30, 14_000);
+        assert_eq!(encoder_change(None, made), EncoderChange::New);
+        assert_eq!(encoder_change(Some(made), made), EncoderChange::Keep);
+        let slower = (320, 240, 500, 30, 14_000);
+        assert_eq!(encoder_change(Some(made), slower), EncoderChange::Bitrate);
+        let lower = (320, 240, 600, 30, 768);
+        assert_eq!(encoder_change(Some(made), lower), EncoderChange::New);
+        let both = (320, 240, 500, 30, 768);
+        assert_eq!(encoder_change(Some(made), both), EncoderChange::New);
+        let bigger = (640, 360, 600, 30, 14_000);
+        assert_eq!(encoder_change(Some(made), bigger), EncoderChange::New);
+        let faster = (320, 240, 600, 15, 14_000);
+        assert_eq!(encoder_change(Some(made), faster), EncoderChange::New);
+    }
 
     #[test]
     fn frame_stats_split_background_edge_and_person() {
