@@ -69,12 +69,14 @@ QtObject {
         return scheduleAt ? qsTr("Its scheduled time stays only while this chat is open.") : ""
     }
 
-    /// Send from `box` ({current(), sent()}): emptied (`sent`) only once its
-    /// message went; refused, it keeps everything, its autosaved draft too.
-    /// "" when it went, else why.
+    /// Send from `box` ({current(), sent(path)}): emptied (`sent`) only once
+    /// its message went, told which way it went (plan's `path`: a clip's
+    /// message carries no files, so the box keeps them); refused, it keeps
+    /// everything, its autosaved draft too. "" when it went, else why.
     function sendFrom(box) {
-        const why = root.go(box.current())
-        if (!why) box.sent()
+        const st = box.current()
+        const why = root.go(st)
+        if (!why) box.sent(root.plan(st).path)
         return why
     }
 

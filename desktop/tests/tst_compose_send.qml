@@ -63,8 +63,10 @@ Item {
         id: box
         property var st: ({})
         property int emptied: 0
+        // The path each send went by, as the box is told it.
+        property var paths: []
         function current() { return st }
-        function sent() { emptied += 1; st = ({ text: "" }) }
+        function sent(path) { emptied += 1; paths = paths.concat([path]); st = ({ text: "" }) }
         function draft() { return JSON.stringify({ text: st.text, html: st.formatted, media: st.media, quote: st.quoting, importance: st.importance, scheduleAt: st.scheduleAt }) }
     }
 
@@ -80,7 +82,7 @@ Item {
 
     TestCase {
         name: "ComposeSend"
-        function init() { chats.refuse = ({}); chats.clipGoes = true; chats.calls = []; chats.asked = []; chats.kept = []; chats.hasDraft = true; sender.texts = []; box.emptied = 0 }
+        function init() { chats.refuse = ({}); chats.clipGoes = true; chats.calls = []; chats.asked = []; chats.kept = []; chats.hasDraft = true; sender.texts = []; box.emptied = 0; box.paths = [] }
 
         // Refused: nothing sent or staged, the reason given back.
         function refusedKeepsAll(st, kind, why) {
@@ -177,6 +179,18 @@ Item {
             chats.refuse = ({})
             compare(sender.sendFrom(box), "")
             compare(names().filter(n => n.startsWith("send")), ["sendWithClip"])
+            compare(box.paths, ["clip"])
+        }
+        // A clip's message carries no files: the box is told the clip went,
+        // so it keeps its attached files (Conversation.composeWent).
+        function test_a_clip_with_files_sends_only_the_clip_and_says_so() {
+            box.st = boxState({ clip: { id: "c1", url: "u", duration: 3, width: 1, height: 1 }, hasFiles: true, fileLines: "/tmp/a.pdf" })
+            compare(sender.sendFrom(box), "")
+            compare(names().filter(n => n.startsWith("send")), ["sendWithClip"])
+            compare(box.paths, ["clip"])
+            box.st = boxState({ hasFiles: true, fileLines: "/tmp/a.pdf" })
+            compare(sender.sendFrom(box), "")
+            compare(box.paths, ["clip", "files"])
         }
         // What the autosave stores (Conversation.saveDraft) is all still
         // there after a refusal: text, HTML, pictures, quote, delivery

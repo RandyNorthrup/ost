@@ -7438,9 +7438,11 @@ Rectangle {
         const lost = root.popout ? "" : composeSend.keepOptions(root.draftChat, root.composeState())
         compose.showBanner(lost ? refused + " " + lost : refused, false, lost ? 6000 : 3000, false)
     }
-    /// The box's message went: the box is emptied for the next.
-    function composeWent() {
-        if (root.hasFiles) root.clearFiles()
+    /// The box's message went (`path`, ComposeSend.plan's): the box is
+    /// emptied for the next. A clip's message carries no files, so the box
+    /// keeps its attached files for the next message (as main kept them).
+    function composeWent(path) {
+        if (root.hasFiles && path !== "clip") root.clearFiles()
         // (The clip is the message's now.)
         if (!root.popout) compose.videoClip = null
         // The component is the message's now: Teams names its file.
