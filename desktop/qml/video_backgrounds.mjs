@@ -146,3 +146,10 @@ export function greenScreen(o) { return !!o.policySet && o.policy !== NO_FILTERS
 /// (or no policy) with ECS allowing your uploads (Teams'
 /// _getBackgroundsOperationItemsMetaDataBasedOnPolicy).
 export function addNew(o) { return !o.quickPicker && (!o.policy || o.policy === ALL_FILTERS) && !!o.userUpload; }
+
+/// Teams' Style my room entry ("Decorate", TASK-0778): offered (the
+/// backend's gate: OST's switch, ECS enableStyleMyRoom and the Premium
+/// seat) and the video filters policy AllFilters or none
+/// (`_shouldShowStyleMyRoomButtons`). It sits after Blur, in the quick
+/// pickers too.
+export function styleMyRoom(o) { return !!o.styleMyRoom && (!o.policy || o.policy === ALL_FILTERS); }

@@ -34,6 +34,9 @@ Popup {
     /// The call's camera is on (the preview is then the call's own video).
     property bool cameraOn: false
     signal moreVideoSettings()
+    /// Style my room's "Decorate" tile: the pane on Style my room
+    /// (TASK-0778).
+    signal styleMyRoom()
     /// "More avatar settings": the pane on its Avatars tab.
     signal moreAvatarSettings()
     signal turnOnVideo()
@@ -322,8 +325,18 @@ Popup {
                     onPicked: root.fx.setBackground("blur")
                     onBlurPicked: kind => root.fx.setBlur(kind)
                 }
+                // Teams' Style my room entry, after Blur (TASK-0778); the
+                // row keeps its four places until Teams' own quick picker
+                // with the tile is measured.
+                EffectTile {
+                    objectName: "styleMyRoomTile"
+                    visible: root.fx.showStyleMyRoom
+                    width: 77; height: 48
+                    kind: "decorate"; label: qsTr("Decorate", "calling:kap897t9e")
+                    onPicked: { root.close(); root.styleMyRoom() }
+                }
                 Repeater {
-                    model: root.fx.quickImages(2)
+                    model: root.fx.quickImages(root.fx.showStyleMyRoom ? 1 : 2)
                     EffectTile {
                         required property var modelData
                         width: 77; height: 48

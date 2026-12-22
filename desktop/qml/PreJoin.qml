@@ -1630,8 +1630,20 @@ Window {
                                 onBlurPicked: kind => win.fx.setBlur(kind)
                             }
                         }
+                        // Teams' Style my room entry, after Blur (TASK-0778);
+                        // the row keeps its six places until Teams' own
+                        // quick picker with the tile is measured.
+                        Cell {
+                            visible: win.fx.showStyleMyRoom
+                            EffectTile {
+                                objectName: "styleMyRoomTile"
+                                x: 4; y: 4; width: 74; height: 42
+                                kind: "decorate"; label: qsTr("Decorate", "calling:kap897t9e")
+                                onPicked: { win.effectsPaneKind = "effects"; effectsPane.styleMyRoomOpen = true; win.effectsPaneOpen = true }
+                            }
+                        }
                         Repeater {
-                            model: win.fx.quickImages(4)
+                            model: win.fx.quickImages(win.fx.showStyleMyRoom ? 3 : 4)
                             Cell {
                                 required property var modelData
                                 EffectTile {
@@ -2472,6 +2484,7 @@ Window {
     }
     // Teams' "More video effects" pane before joining.
     VideoEffectsPane {
+        id: effectsPane
         visible: win.effectsPaneOpen && win.lobbyPaneW === 0
         anchors { top: titleRow.bottom; bottom: parent.bottom; right: parent.right }
         width: 360
