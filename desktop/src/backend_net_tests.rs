@@ -1067,7 +1067,7 @@ async fn a_rich_message_goes_to_the_chat_it_was_sent_in() {
     chat.next_importance = "urgent".into();
     chat.next_schedule_ms = Some(later);
     // Send, in chat A: a pasted picture starts uploading...
-    let send = chat.rich_send("<p>hello A</p>".into()).unwrap();
+    let send = chat.rich_send("<p>hello A</p>".into(), Vec::new()).unwrap();
     // ... chat B is clicked meanwhile ...
     chat.select_for_tests(b);
     // ... and the upload ends (its references set for the message).

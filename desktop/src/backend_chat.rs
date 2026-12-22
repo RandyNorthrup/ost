@@ -1558,7 +1558,7 @@ impl ChatRust {
         let c = send.compose;
         Some(RichBack {
             draft: json!({
-                "text": api::chat::strip_html(&send.html),
+                "text": api::strip_html(&send.html),
                 "html": send.html,
                 "qtHtml": true,
                 "media": send.box_media,
@@ -1660,11 +1660,12 @@ impl ChatRust {
 #[cfg_attr(ost_coverage, coverage(off))]
 impl ChatRust {
     /// A chat backend's state showing `chat` (tests of what a send takes).
+    #[allow(clippy::field_reassign_with_default)]
     pub(super) fn showing_for_tests(chat: &str) -> Self {
-        Self {
-            current_chat_id: QString::from(chat),
-            ..Default::default()
-        }
+        // (ChatRust has a Drop: no struct update from a default.)
+        let mut c = Self::default();
+        c.current_chat_id = QString::from(chat);
+        c
     }
 
     /// Another chat clicked: shown, and what the box set dropped, as
@@ -1818,7 +1819,7 @@ pub(super) fn returned_draft(back: serde_json::Value, kept: Draft) -> Draft {
     let since = if kept.edit_html.is_empty() {
         kept.text.trim().to_string()
     } else {
-        api::chat::strip_html(&kept.edit_html).trim().to_string()
+        api::strip_html(&kept.edit_html).trim().to_string()
     };
     if !since.is_empty() {
         let p = api::outbox::plain_html(&since);
