@@ -35,3 +35,15 @@ What OST should do, as a real WSLg user would need it: notice the case before th
 - [ ] #4 Checked live on a test PC under d3d12 (a grab with the page's picture, measured) and under llvmpipe, with the release package (AppImage) as well as a harness build
 - [ ] #5 docs/desktop.md's troubleshooting says what OST does under WSLg and how to override it
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-22 (test-infra), measured on testpc1 (WSLg, Mesa 26.0.8, Intel UHD 630), 05:22–05:30 UTC: Microsoft's sign-in page with a fresh profile and no account, one window grab per variant (testinfra/wv936/run.sh and measure.py in the shared test folder; picture share = pixels differing from the grab's main colour, below OST's title bar). A Windows firewall dialog sat over the middle of every grab, so the shares include it; the null-texture count is the sure sign.
+- Harness build of main's tree (Ubuntu's Qt 6.10.2): d3d12 31 % (blank page around the dialog), 6 null textures; llvmpipe 83 %, none; d3d12 + `QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu-compositing` 83 %, none, Qt Quick still on D3D12; d3d12 + `--disable-gpu` the same.
+- d3d12 + `QTWEBENGINE_FORCE_USE_GBM=0`: Qt WebEngine falls back to Vulkan ("GBM is not supported ... Fallback to Vulkan rendering in Chromium") and OST crashes inside Mesa's libgallium. Not a fix.
+- v0.6.0's AppImage (its own Qt 6.10.2, Chromium 134): d3d12 blank with 6 null textures, llvmpipe 83 %, d3d12 + --disable-gpu-compositing 83 %. So 0.6.0 has it too.
+- OST's own title bar (native Qt Quick) under d3d12 with and without --disable-gpu-compositing: the same but for one pixel one level apart.
+- So the likely fix is to add `--disable-gpu-compositing` (already in RELEASE_CHROMIUM_FLAGS) to QTWEBENGINE_CHROMIUM_FLAGS when Qt Quick's renderer is Mesa's D3D12 driver (WSLg) and the user set no flags of their own.
+- The test PCs carry it in ~/.config/environment.d/90-wslg-d3d12.conf (testpc1 since 05:42 UTC).
+<!-- SECTION:NOTES:END -->
