@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-22T07:10:00Z'
-updated_date: '2026-12-22T09:23:00Z'
+updated_date: '2026-12-22T10:05:00Z'
 labels:
   - desktop
   - fonts
@@ -85,4 +85,11 @@ cal47 (testpc2, 2026-12-22, Teams 26334.1703.5459.7547):
 - Unwritable cache (XDG_CACHE_HOME=/proc/...): OST starts and logs "the cache folder can't be written; pages fall back as before".
 - The cache folder was removed afterwards (it wasn't there before).
 - Open: run the Chinese check again with a CJK font installed (fonts-noto-cjk), to show that fallback picks it with the alias on. Also decide whether blank instead of boxes for a missing glyph is acceptable.
+
+cal48 (testpc2, 2026-12-22 09:49-10:04 UTC, Teams 26334.1708.5530.6563, updated since cal47; build sha256 cbdae2eb, integ + e91f06db2; fonts-noto-cjk installed in the WSL):
+- With the alias on, Chinese falls back to Noto CJK: 126 px, exactly Teams' 126. The picture shows the characters.
+- Code points no font has (U+0378 U+0379 U+E0FF) draw as OST Sans' new box: 150.4 px, the same as Teams' 150.4.
+- Latin is 272.8 px and Arabic 79.5 px (Teams 76.3), the same as cal47. Start-up: faces=5 in 59 ms.
+- fc-match "Segoe UI" outside OST is unchanged (DejaVu Sans). The cache folder was removed afterwards.
+- tools/fonts/test_ost_sans.py: 7 tests OK. test_missing_glyph_is_a_visible_box checks two contours, the baseline to the cap height, inside the advance and head's bbox; every other glyph and advance is still Selawik's.
 <!-- SECTION:NOTES:END -->
