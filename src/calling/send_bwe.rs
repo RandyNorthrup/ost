@@ -27,7 +27,9 @@
 //! desktop's 1:1 offers carry abs-send-time and `goog-remb` instead, and the
 //! peer's receive-side estimator reports what it measures as REMB (see
 //! `remb`; `recv_bwe` is ours). Then the estimate is also bounded by:
-//! - the peer's latest REMB, while it is fresh;
+//! - the peer's latest REMB (kept until the next one replaces it, as
+//!   libwebrtc does: a missing REMB stream on a congested link is no
+//!   reason to send at full rate);
 //! - without transport-wide feedback, a cap from the loss in the peer's
 //!   receiver reports (the same rule as the loss-based estimate above).
 //!
@@ -188,10 +190,6 @@ struct Prober {
     drop: Option<(f64, Instant)>,
 }
 
-/// A REMB older than this no longer bounds the estimate (they come about
-/// once a second).
-const REMB_STALE: Duration = Duration::from_secs(10);
-
 pub struct SendSide {
     /// The call's transport-wide sequence extension id.
     id: u8,
@@ -207,7 +205,7 @@ pub struct SendSide {
     epoch: Instant,
     /// The peer's REMB and receiver reports bound the estimate.
     remb: bool,
-    latest_remb: Option<(f64, Instant)>,
+    latest_remb: Option<f64>,
     /// A cap from the loss in the peer's receiver reports, used without
     /// transport-wide feedback (which counts loss itself): MAX_BPS for
     /// none.
@@ -260,17 +258,7 @@ impl SendSide {
     /// This call's estimate (bit/s): the start rate until feedback comes,
     /// 0 when the call has no feedback to estimate from.
     pub fn bps(&self) -> u64 {
-        let now = Instant::now();
-        let bps = self.estimate_at(now).map_or(0, |e| e as u64);
-        // A REMB that ran out leaves the process-wide figure (Call health)
-        // stale until the next feedback: bring it along.
-        if self
-            .latest_remb
-            .is_some_and(|(_, at)| now.saturating_duration_since(at) > REMB_STALE)
-        {
-            CURRENT.store(bps, Ordering::Relaxed);
-        }
-        bps
+        self.estimate_at(Instant::now()).map_or(0, |e| e as u64)
     }
 
     /// Give an RTP packet (no extensions yet, as ours are built) its
@@ -345,16 +333,14 @@ impl SendSide {
     }
 
     /// The estimate at `now`: the lowest of the transport-wide one (the
-    /// delay- and loss-based), the peer's fresh REMB and the cap from its
+    /// delay- and loss-based), the peer's latest REMB and the cap from its
     /// receiver reports. None when the call has none of them.
     fn estimate_at(&self, now: Instant) -> Option<f64> {
         let mut est = self
             .twcc
             .then(|| self.estimator.delay_bps.min(self.estimator.loss_bps));
         if self.remb {
-            if let Some((r, at)) = self.latest_remb
-                && now.saturating_duration_since(at) <= REMB_STALE
-            {
+            if let Some(r) = self.latest_remb {
                 est = Some(est.map_or(r, |e| e.min(r)));
             }
             if self.report_loss_cap < MAX_BPS {
@@ -568,7 +554,7 @@ impl SendSide {
         let mut heard = updated.is_some();
         if self.remb {
             if let Some(r) = super::remb::parse(rtcp).last() {
-                self.latest_remb = Some((r.bitrate_bps as f64, now));
+                self.latest_remb = Some(r.bitrate_bps as f64);
                 heard = true;
             }
             if !self.twcc {

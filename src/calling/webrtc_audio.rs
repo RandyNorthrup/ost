@@ -496,10 +496,11 @@ pub(crate) fn offer_to_keep(offer: &str, twcc: bool, abs: bool, remb: bool) -> S
 }
 
 /// The abs-send-time id an offer or answer gives, when we can write it: in
-/// the one-byte form (1 to 14) and not the transport-wide extension's.
-fn usable_abs_id(sdp: &WebRtcOffer) -> Option<u8> {
+/// the one-byte form (1 to 14) and not the id we stamp transport-wide
+/// sequence numbers with (`twcc`, when that is on).
+fn usable_abs_id(sdp: &WebRtcOffer, twcc: Option<u8>) -> Option<u8> {
     sdp.abs_send_time_id
-        .filter(|id| (1..=14).contains(id) && Some(*id) != sdp.twcc_id)
+        .filter(|id| (1..=14).contains(id) && Some(*id) != twcc)
 }
 
 /// The abs-send-time id a call estimates its downlink on: only with REMB
@@ -1380,6 +1381,9 @@ pub struct LocalAudio {
     /// when it has none), and REMB feedback (we send ours and read theirs).
     /// Meetings use neither (their processor runs transport-wide feedback).
     pub abs_send_time_id: Option<u8>,
+    /// The URI the peer spelled it with (offer or answer), for every line
+    /// we write later; ours when we have not seen one.
+    pub abs_send_time_uri: Option<String>,
     pub remb: bool,
     /// When we answered a meeting processor's own offer: the payload types
     /// it then sends others' video and the presenter's screen with (slots,
@@ -1455,6 +1459,7 @@ impl LocalAudio {
             twcc_id: super::twcc::EXTENSION_ID,
             twcc: true,
             abs_send_time_id: Some(super::abs_send_time::EXTENSION_ID),
+            abs_send_time_uri: None,
             remb: true,
             answered_pts: None,
             start_muted: false,
@@ -1472,7 +1477,8 @@ impl LocalAudio {
         self.twcc_id = id.unwrap_or(super::twcc::EXTENSION_ID);
         // An answer adds neither of the others: abs-send-time with the
         // offer's id (when the one-byte form holds it), REMB when offered.
-        self.abs_send_time_id = usable_abs_id(offer);
+        self.abs_send_time_id = usable_abs_id(offer, self.twcc.then_some(self.twcc_id));
+        self.abs_send_time_uri = offer.abs_send_time_uri.clone();
         self.remb = offer.remb;
     }
 
@@ -1485,7 +1491,8 @@ impl LocalAudio {
             self.twcc = answer.twcc_id.is_some();
             // (Teams' answer to our offer: abs-send-time as it takes it,
             // REMB as it lists it.)
-            self.abs_send_time_id = usable_abs_id(answer);
+            self.abs_send_time_id = usable_abs_id(answer, self.twcc.then_some(self.twcc_id));
+            self.abs_send_time_uri = answer.abs_send_time_uri.clone();
             self.remb = answer.remb;
         }
     }
@@ -1506,10 +1513,17 @@ impl LocalAudio {
     fn bandwidth(&self, answering: Option<&WebRtcOffer>) -> Bandwidth {
         let (abs, remb) = (self.abs_id(), self.remb_on());
         match answering {
-            // (Teams desktop's spelling of the URI: it is the one that
-            // takes it.)
+            // (The peer's spelling of the URI once we have seen it, so one
+            // id never has two URIs in a BUNDLE; before that Teams
+            // desktop's, which is the one that takes it.)
             None => Bandwidth {
-                abs: abs.map(|id| (id, super::abs_send_time::EXTENSION_URI.to_string())),
+                abs: abs.map(|id| {
+                    let uri = self.abs_send_time_uri.clone();
+                    (
+                        id,
+                        uri.unwrap_or_else(|| super::abs_send_time::EXTENSION_URI.to_string()),
+                    )
+                }),
                 remb,
             },
             Some(o) => Bandwidth {
@@ -4424,9 +4438,12 @@ async fn recv_loop(ctx: RecvCtx) {
                 if rtcp_plain.is_some() && !consent_seen {
                     note_alive(std::time::Instant::now());
                 }
-                // Transport-wide feedback on what we send: the send-side
-                // estimate (Teams' send limit).
+                // Transport-wide feedback on what we send, REMB and the
+                // receiver reports: the send-side estimate (Teams' send
+                // limit). Only the peer's address counts, as for the
+                // receive estimate below.
                 if let (Some(p), Some(b)) = (&rtcp_plain, &ctx.bwe)
+                    && *ctx.remote.lock().await == Some(from)
                     && let Some(bps) = b
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
@@ -6046,8 +6063,67 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
             let want = format!("a=extmap:{id} {uri}");
             assert_eq!(lines, [want.as_str(), want.as_str()], "{a}");
         }
-        // Our offers: Teams desktop's spelling.
-        assert!(local.offer_sdp().contains(abs::EXTENSION_URI));
+        // Our offers before any other's: Teams desktop's spelling.
+        let fresh = rt.block_on(LocalAudio::prepare()).unwrap();
+        assert!(fresh.offer_sdp().contains(abs::EXTENSION_URI));
+    }
+
+    /// What we write later in a call (a share line added to an offer
+    /// without one, re-offers) spells abs-send-time as the peer did, with
+    /// its id: one id never has two URIs in one BUNDLE.
+    #[test]
+    fn later_lines_keep_the_peers_abs_send_time_uri() {
+        use super::super::abs_send_time as abs;
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+        let standard = "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time";
+        let offer = format!(
+            "v=0\r\na=group:BUNDLE 0\r\n\
+            m=audio 9 RTP/SAVP 0\r\na=ice-ufrag:u\r\na=ice-pwd:pppppppppppppppppppppp\r\n\
+            a=fingerprint:sha-256 AA:BB\r\na=setup:actpass\r\na=mid:0\r\na=sendrecv\r\n\
+            a=rtpmap:0 PCMU/8000\r\na=extmap:4 {standard}\r\na=label:main-audio\r\n"
+        );
+        let o = WebRtcOffer::parse(&offer).unwrap();
+        assert!(o.sharing.is_none());
+        local.take_offered_twcc(&o);
+        let later = local.bandwidth(None).lines();
+        assert!(
+            later.contains(&format!("a=extmap:4 {standard}\r\n")),
+            "{later}"
+        );
+        assert!(!later.contains(abs::EXTENSION_URI), "{later}");
+        // Our own offers keep Teams desktop's spelling until we have seen
+        // another.
+        let fresh = rt.block_on(LocalAudio::prepare()).unwrap();
+        assert!(fresh.bandwidth(None).lines().contains(abs::EXTENSION_URI));
+    }
+
+    /// Our offer answered with abs-send-time on the id we stamp
+    /// transport-wide sequence numbers with: abs-send-time is not used (two
+    /// elements would share the id on every packet).
+    #[test]
+    fn an_answer_cannot_put_abs_send_time_on_our_twcc_id() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+        assert_eq!(local.twcc_id, super::super::twcc::EXTENSION_ID);
+        let answer = |abs_id: u8, twcc_id: u8| {
+            WebRtcOffer::parse(&format!(
+                "v=0\r\na=group:BUNDLE 0\r\n\
+                m=audio 9 RTP/SAVP 0\r\na=ice-ufrag:u\r\na=ice-pwd:pppppppppppppppppppppp\r\n\
+                a=fingerprint:sha-256 AA:BB\r\na=setup:active\r\na=mid:0\r\na=sendrecv\r\n\
+                a=rtpmap:0 PCMU/8000\r\na=extmap:{abs_id} http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\n\
+                a=extmap:{twcc_id} {}\r\na=rtcp-fb:* transport-cc\r\n",
+                super::super::twcc::EXTENSION_URI
+            ))
+            .unwrap()
+        };
+        // Its transport-wide id is another, ours is 3: abs on 3 clashes.
+        local.take_answered_twcc(&answer(3, 7));
+        assert!(local.twcc);
+        assert_eq!(local.twcc_id, 3);
+        assert_eq!(local.abs_id(), None);
+        local.take_answered_twcc(&answer(5, 7));
+        assert_eq!(local.abs_id(), Some(5));
     }
 
     /// A call whose offer was answered without abs-send-time or REMB
@@ -6668,6 +6744,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
                 twcc_id: super::super::twcc::EXTENSION_ID,
                 twcc: true,
                 abs_send_time_id: None,
+                abs_send_time_uri: None,
                 remb: false,
                 answered_pts: None,
                 start_muted: false,
@@ -6712,6 +6789,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
                 twcc_id: super::super::twcc::EXTENSION_ID,
                 twcc: true,
                 abs_send_time_id: None,
+                abs_send_time_uri: None,
                 remb: false,
                 answered_pts: None,
                 start_muted: false,

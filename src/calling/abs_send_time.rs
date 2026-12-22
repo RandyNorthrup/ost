@@ -82,12 +82,13 @@ pub fn delta_seconds(from: u32, to: u32) -> f64 {
 /// header (RFC 8285 4.2): the transport-wide sequence number (id, number)
 /// and/or the absolute send time (id, timestamp). False (the packet
 /// untouched) when there is nothing to add, an id doesn't fit the one-byte
-/// form, or the packet already has extensions.
+/// form, both have the same id, or the packet already has extensions.
 pub fn add_extensions(rtp: &mut Vec<u8>, twcc: Option<(u8, u16)>, abs: Option<(u8, u32)>) -> bool {
     let fits = |id: u8| (1..=14).contains(&id);
     if twcc.is_none() && abs.is_none()
         || twcc.is_some_and(|(id, _)| !fits(id))
         || abs.is_some_and(|(id, _)| !fits(id))
+        || twcc.zip(abs).is_some_and(|((a, _), (b, _))| a == b)
         || rtp.len() < 12
         || rtp[0] & 0x10 != 0
     {
@@ -245,6 +246,14 @@ mod tests {
         assert!(add_extensions(&mut p, None, Some((1, 1))));
         // Already has extensions.
         assert!(!add_extensions(&mut p, None, Some((1, 2))));
+    }
+
+    #[test]
+    fn refuses_two_elements_with_one_id() {
+        let mut p = rtp();
+        assert!(!add_extensions(&mut p, Some((3, 1)), Some((3, 2))));
+        assert_eq!(p, rtp());
+        assert!(add_extensions(&mut p, Some((3, 1)), Some((4, 2))));
     }
 
     #[test]

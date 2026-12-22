@@ -79,6 +79,18 @@ fn feedback_on_what_was_sent_updates_the_estimate() {
     assert_eq!(s.history.len(), 1);
 }
 
+/// Both on one id: the sequence number goes on, abs-send-time does not
+/// (one id never names two elements).
+#[test]
+fn one_id_for_both_stamps_transport_wide_only() {
+    let mut s = SendSide::with(Some(3), Some(3), true);
+    let mut p = rtp();
+    s.stamp(&mut p, s.epoch + Duration::from_millis(500));
+    assert_eq!(crate::calling::twcc::sequence_number(&p, 3), Some(1));
+    assert_eq!(crate::calling::abs_send_time::read(&p, 3), None);
+    assert_eq!(s.history.len(), 1);
+}
+
 /// abs-send-time alone: stamped on every packet, no sequence history.
 #[test]
 fn abs_send_time_is_stamped_without_transport_wide() {
@@ -136,7 +148,8 @@ fn abs_send_time_is_the_time_of_the_stamp() {
 }
 
 /// REMB from the peer bounds the estimate (without transport-wide
-/// feedback); it follows each new one, and an old one is let go.
+/// feedback); it follows each new one, and the last one stands until the
+/// next (no REMB is not "no limit").
 #[test]
 fn the_peers_remb_is_the_estimate() {
     let mut s = SendSide::with(None, Some(1), true);
@@ -168,11 +181,20 @@ fn the_peers_remb_is_the_estimate() {
         .unwrap();
     assert_eq!(est, MAX_BPS);
     assert!(s.estimate_at(t0 + Duration::from_secs(5)).is_some());
-    assert!(s.estimate_at(t0 + Duration::from_secs(60)).is_none());
+    // The last one still bounds it a minute on: a congested link must not
+    // go back to full rate because the REMBs stopped.
+    assert_eq!(s.estimate_at(t0 + Duration::from_secs(60)), Some(MAX_BPS));
+    s.on_rtcp(
+        &crate::calling::remb::build(5, 300_000, &[9]),
+        t0 + Duration::from_secs(4),
+    );
+    let late = s.estimate_at(t0 + Duration::from_secs(600)).unwrap();
+    assert!((late - 300_000.0).abs() < 8.0, "{late}");
+    assert!(s.bps() > 0);
 }
 
 /// With transport-wide feedback too, the lower of the two counts, and a
-/// REMB that ran out leaves the transport-wide estimate.
+/// REMB stays a bound until the next one replaces it.
 #[test]
 fn remb_bounds_the_transport_wide_estimate() {
     let mut s = SendSide::with(Some(3), Some(1), true);
@@ -192,15 +214,13 @@ fn remb_bounds_the_transport_wide_estimate() {
         )
         .unwrap();
     assert_eq!(est, START_BPS);
-    // Stale: the transport-wide one again.
+    // No newer one for a long time: the last still bounds it.
     s.on_rtcp(
         &crate::calling::remb::build(5, 300_000, &[9]),
         t0 + Duration::from_secs(2),
     );
-    assert_eq!(
-        s.estimate_at(t0 + Duration::from_secs(2) + REMB_STALE + Duration::from_secs(1)),
-        Some(START_BPS)
-    );
+    let later = s.estimate_at(t0 + Duration::from_secs(120)).unwrap();
+    assert!((later - 300_000.0).abs() < 8.0, "{later}");
 }
 
 /// Without REMB negotiated, a REMB (or a report) is not an estimate: the

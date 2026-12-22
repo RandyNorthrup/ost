@@ -74,6 +74,7 @@ pub(in crate::calling) async fn local(n: u32, receive_video: bool) -> LocalAudio
         twcc_id: super::super::twcc::EXTENSION_ID,
         twcc: true,
         abs_send_time_id: None,
+        abs_send_time_uri: None,
         remb: false,
         answered_pts: None,
         start_muted: false,
@@ -926,6 +927,15 @@ async fn start_rx_full(
     twcc_id: u8,
     recv_bwe: Option<(Arc<std::sync::Mutex<super::super::recv_bwe::RecvBwe>>, u8)>,
 ) -> Rx {
+    start_rx_bwe(twcc_id, recv_bwe, super::super::send_bwe::shared(twcc_id)).await
+}
+
+/// [`start_rx_full`] with the call's send-side estimate given.
+async fn start_rx_bwe(
+    twcc_id: u8,
+    recv_bwe: Option<(Arc<std::sync::Mutex<super::super::recv_bwe::RecvBwe>>, u8)>,
+    bwe: super::super::send_bwe::Shared,
+) -> Rx {
     let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let peer = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let to = socket.local_addr().unwrap();
@@ -980,7 +990,7 @@ async fn start_rx_full(
         twcc: Some(twcc.clone()),
         twcc_id,
         recv_bwe,
-        bwe: Some(super::super::send_bwe::shared(twcc_id)),
+        bwe: Some(bwe),
         speakers: Some(speakers.clone()),
         #[cfg(feature = "video")]
         video: vec![video.clone()],
@@ -1827,4 +1837,42 @@ async fn only_the_peers_packets_feed_the_receive_estimate() {
     rx.send(&sealed).await;
     rx.stats_when(|s| s.packets_received >= 7).await;
     assert_eq!(seen(), 4);
+}
+
+/// Only the peer's RTCP feeds the send-side estimate (REMB, receiver
+/// reports): what decrypts from another address does not.
+#[tokio::test]
+async fn only_the_peers_rtcp_feeds_the_send_estimate() {
+    let bwe = super::super::send_bwe::shared_with(None, Some(1), true);
+    let mut rx = start_rx_bwe(super::super::twcc::EXTENSION_ID, None, bwe.clone()).await;
+    let bps = || bwe.lock().unwrap().bps();
+    let remb = |rate: u64| super::super::remb::build(PEER_SSRC, rate, &[OUR_AUDIO]);
+    let sealed = rx.peer_srtp.protect_rtcp(&remb(300_000)).unwrap();
+    rx.send(&sealed).await;
+    for _ in 0..250 {
+        if bps() != 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let first = bps();
+    assert!((first as f64 - 300_000.0).abs() < 1000.0, "{first}");
+    // From another address: not ours to read.
+    let other = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let sealed = rx.peer_srtp.protect_rtcp(&remb(1_500_000)).unwrap();
+    other.send_to(&sealed, rx.to).await.unwrap();
+    // A packet of the peer's after it, so the first was surely handled.
+    rx.rtp(0, 1, &[0u8; 160]).await;
+    rx.stats_when(|s| s.packets_received >= 1).await;
+    assert_eq!(bps(), first);
+    // And the peer again.
+    let sealed = rx.peer_srtp.protect_rtcp(&remb(1_500_000)).unwrap();
+    rx.send(&sealed).await;
+    for _ in 0..250 {
+        if bps() != first {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!((bps() as f64 - 1_500_000.0).abs() < 1000.0, "{}", bps());
 }
