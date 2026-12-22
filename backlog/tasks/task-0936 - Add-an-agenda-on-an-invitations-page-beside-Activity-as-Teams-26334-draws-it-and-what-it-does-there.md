@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-21T05:48:00Z'
-updated_date: '2026-12-22T10:05:00Z'
+updated_date: '2026-12-22T14:31:00Z'
 labels:
   - desktop
   - parity
@@ -79,4 +79,10 @@ cal48 (testpc2, 2026-12-22 09:49-10:04 UTC, Teams 26334.1708.5530.6563):
 - Gap 4, Dark. Loop's page background is --colorNeutralBackground1 (scriptor-pageContainer). In Teams' calendar card, Dark Background1/2/3 = #292929/#242424/#1f1f1f. OST hands #1f1f1f/#242424/#292929 (loop_theme_dark.json, dumped from a chat's Loop frame): 1 and 3 are swapped. Light: Teams' Background3 is #f5f5f5, OST's #ffffff; 1 and 2 match.
   Fix: calendar-card overrides of those tokens in loop_host's themeFor for calendarNotes. Not built or checked live yet.
 - Gap 5, glow. Teams shows it when hovered (pixels at the card edge #4D0AA9 / #5D15C2 / #7628EC; #616161 at rest) and while focus is inside after Add an agenda. OST's pictures after Add an agenda show #616161: focusInside isn't set there. OST hover isn't driven by the harness, so it isn't compared.
+
+cal49 (2026-12-22 14:05-14:28 UTC, testpc2 llvmpipe, Teams 26334.1708.5530.6563, build c29108f74 = this branch's code, sha256 5700b28e...a5fb):
+- Colours: OST's Loop frame now has Teams' calendar values exactly. Light Bg1/Bg2/Bg3 = #ffffff/#fafafa/#f5f5f5 and Dark #292929/#242424/#1f1f1f, in both OST and Teams; before this, Dark was #1f1f1f/#242424/#292929. The Dark card picture's surface is #292929.
+- Inset: still 40 px in OST against 24 px in Teams (--scriptor-canvasLeftMargin read in the frame). Taking the dumped scriptor values out of the theme OST hands Loop changed nothing, so Loop sets 40 px itself from something the host gives it, not from appThemeProperties. Still open: find what (Loop's own script, from its CDN, where it computes the margin).
+- Glow while focus is inside: not checked live. The harness never moves focus into the card, so 'notes focus' logged false at rest, as it should. The binding is covered by focus_within.test.mjs and tst_focus_within.qml. Teams' hover glow was pictured again (cal49_teams_hover.png).
+- Cleanup read back: meetings left=0 for test2 and test3, both pages deleted, Teams Light, muted, released 14:28:12. NOT SET BACK: the collab notes records.
 <!-- SECTION:NOTES:END -->
