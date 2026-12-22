@@ -51,6 +51,11 @@ Take the .deb named for your release: each is built against that
 release's own Qt, so one built for another release doesn't install (the
 Ubuntu 26.04 one needs Qt 6.10, Ubuntu 26.10 has Qt 6.11).
 
+On Fedora 45 and Ubuntu 26.10, take the .rpm or .deb. Those systems moved
+to OpenSSL 4, and the AppImage and tarball need OpenSSL 3: to use them
+there, first run `sudo dnf install openssl3-libs` (Fedora) or
+`sudo apt install libssl3t64` (Ubuntu 26.10).
+
 Arch Linux packages for the AUR are ready, but the AUR has closed new
 account registration, so they aren't published yet; on Arch, use the
 AppImage or the tarball. OST runs on 64-bit x86 Linux

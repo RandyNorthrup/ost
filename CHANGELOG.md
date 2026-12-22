@@ -7,6 +7,128 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-22
+
+A security release. If you use the AppImage, the tarball or AUR `ost-bin`,
+update: their web engine gets a large set of security fixes. Every package
+also stops leaving your unsent drafts behind when you sign out, and fixes
+messages and clips that could reach the wrong chat, and a meeting link that
+led to an empty meeting.
+
+- **A newer web engine in the AppImage, tarball and AUR `ost-bin`.** They now
+  bundle OST's build of QtWebEngine 6.140.1, a security update of 6.140.0
+  that brings 26 critical and about 90 high-severity fixes from Chromium
+  (Chromium's security fixes up to 158.0.8127.89). The web engine shows Teams'
+  sign-in, Loop, meeting notes, recordings and the other web pages inside
+  OST.
+  - The Flatpak takes its web engine from Flathub (`io.qt.qtwebengine.BaseApp`
+    6.11: 6.11.3 plus the fixes Flathub backports), and this release doesn't
+    change it. Google reports CVE-2026-125350 (XML) as exploited in the wild.
+    The Flatpak doesn't have that fix yet; the AppImage has had it since
+    0.6.1 (QtWebEngine 6.140.0). We recommend the AppImage until the Flatpak
+    gets it ([proposed to Flathub](https://github.com/flathub/io.qt.qtwebengine.BaseApp/pull/413));
+    on Fedora 45 and Ubuntu 26.10 it needs OpenSSL 3 first (below).
+  - The .deb, .rpm and AUR `ost` use your distribution's QtWebEngine, which
+    your distribution updates. On 2026-12-22: Fedora 45 has 6.140.1,
+    Debian testing and openSUSE Tumbleweed 6.140.0, and Ubuntu 26.10
+    6.11.2. Ubuntu 26.04's own (6.10.2, unchanged since February) doesn't
+    have the CVE-2026-125350 fix either. On Ubuntu 26.04 we recommend the
+    AppImage.
+  - SECURITY.md's "Embedded web content" says how current each package's is.
+- **Your unsent drafts no longer stay behind when you sign out.** A draft
+  changed just before signing out could be saved again, and the next person
+  to sign in to OST on the same computer login could see it in Drafts (#870,
+  TASK-0978).
+- **Fedora 45 and Ubuntu 26.10: take the .rpm or .deb.** Both systems
+  moved to OpenSSL 4, and the AppImage and tarball need OpenSSL 3 (0.6.1's
+  too). To use them there, first run `sudo dnf install openssl3-libs`
+  (Fedora) or `sudo apt install libssl3t64` (Ubuntu 26.10). The AppImage
+  and tarball now say this themselves when started without it, in a
+  notification too when started from the desktop (#875).
+- **Attached files, quotes and thread replies stay where you put them.**
+  Attached files, a quote, the Urgent flag or a schedule could go along to
+  the next chat you opened and be sent with its message, and a reply
+  written in one thread could go to the next thread you opened. Each chat
+  and thread now keeps its own, also when an upload finishes after you've
+  moved on (#870, TASK-0978).
+- **A recorded clip goes only to its own chat.** If you switched chats
+  before a clip was stored, it could be sent into the chat you were now in,
+  together with that chat's own unsent text. Each chat now keeps its own
+  message, clip included, and it goes only there (#857, TASK-0953).
+- **A New chat message goes only to the person you wrote to.** If their chat
+  couldn't be opened (for example after the sign-in was lost), a message
+  written in New chat to one person was sent into the chat that was open,
+  with someone else. It now comes back in New chat to send again (#874,
+  TASK-0954).
+- **Share screen opens only in the call it started.** When a chat's Share
+  screen couldn't start a call (for example, another call was ringing), the
+  next call to connect, even with someone else, opened the share picker
+  (#858, TASK-0955). Nothing was shared without a choice in the picker.
+- **A message refused at Send stays in its box.** A message refused as too
+  large, or scheduled for a time already past, used to clear the box and
+  its draft. It now stays there, with its pictures, quote, options and
+  schedule, and the reason is shown (#863).
+- **Meet now: Start joins the meeting whose link you shared.** In Calendar ›
+  Meet now, "Get a link to share" and then "Start meeting" made a second
+  meeting, so people who opened the link waited in an empty one. Start now
+  joins the meeting the link is for (#865, TASK-0976).
+
+Known limitations:
+
+- OST 0.6.x doesn't follow Teams' "hide attendee names" meeting setting;
+  the next feature release does.
+- An edit you haven't saved is lost when you switch chats; a fix is
+  planned (TASK-0988).
+
+### Security
+
+- AppImage, tarball and AUR `ost-bin`: QtWebEngine 6.140.1 (from 6.140.0),
+  Chromium's security fixes up to 158.0.8127.89 (#871).
+- Your unsent drafts no longer stay behind when you sign out: a draft
+  changed just before signing out could be saved again, and the next person
+  to sign in to OST on the same computer login could see it in Drafts. In
+  0.5.0 to 0.6.1 (#870, TASK-0978; advisory GHSA-x626-p43c-rhw3).
+
+### Fixed
+
+- Chat: a recorded clip goes only to the chat it was recorded for, also
+  when you switch chats before it's stored or several chats wait for
+  theirs; the chat you move to is never sent to and its draft isn't touched.
+  A waiting message belongs to the account that wrote it. In 0.6.0 and
+  0.6.1 (#857, TASK-0953).
+- Chat: a message written in New chat to one person is sent only once
+  that person's chat is the open one; if it can't be opened, the message
+  comes back in New chat to send again. Before, it was sent into the chat
+  that was open, with someone else. In 0.6.0 and 0.6.1 (#874, TASK-0954).
+- Calls: a chat's Share screen arms the share only when it actually places
+  a call, and only for that call; before, a refused call left it armed for
+  the next call to connect. In every release with Share screen in chats
+  (#858, TASK-0955).
+- Chat: a message refused at Send (too large, or scheduled in the past)
+  stays in its box with its pictures, quote, options and schedule, and the
+  reason is shown; one check decides for every send path, so the box no
+  longer lets through what the send then refuses (#863).
+- Chat: a compose box's quote, Urgent flag, schedule and attached files
+  (local and cloud) stay with the chat they were set in, whichever way you
+  open another chat (list, keyboard, notification, search); before, they
+  went with the next chat's message, in every release up to 0.6.1. A cloud
+  file still being read when you switch is filled in its own chat, not the
+  open one (every release up to 0.6.1). A recorded clip, and its upload,
+  stay with their chat too (0.6.0 and 0.6.1). A reply in a thread stays in
+  that thread when you open another one in the pane; before, it showed in,
+  and was posted to, the next thread (0.2.0 to 0.6.1). A message whose
+  pictures failed to upload keeps its quote, Urgent flag and schedule in its
+  chat's draft, also after a chat switch or a restart; before, Send then
+  sent it at once (0.6.1) (#870, TASK-0978).
+- Calendar: Meet now's Start meeting, after Get a link to share, joins the
+  meeting the link is for instead of making a second one; a reopened panel
+  starts afresh, and the buttons wait for an answer (#865, TASK-0976).
+
+### Changed
+
+- CI: apt's packages are fetched in parallel before each install, so one
+  slow mirror connection no longer stalls a build (#866).
+
 ## [0.6.1] - 2026-12-22
 
 A security and hotfix release. If you use 0.6.0, update: several actions
