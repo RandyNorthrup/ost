@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-22T00:32:00Z'
-updated_date: '2026-12-22T00:36:00Z'
+updated_date: '2026-12-22T04:58:00Z'
 labels:
   - calls
   - video
@@ -32,3 +32,9 @@ Built so far: OST's 1:1 data channel (meeting_media, the peer session); the came
 - [ ] #3 Input checked: a capped message length, missing, zero or absurd values rejected, stale or repeated sequence numbers ignored, unknown types ignored; tests for each, red drill
 - [ ] #4 Live, OST with Teams desktop and with Teams web on one link, window and test pattern: size, fps and bitrate each way against Teams desktop to Teams desktop, and no re-offer fallback in OST's log
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Live (cb652, 2026-12-22): both sides exchanged the capability and the ack within 2 ms of the data channel opening. Teams web sent its first p2p-video-sub about 31 s later, and its fallback SDP re-offer in the #652 leg also came about 30 s after connect. So the wait before the first subscription is Teams web's own. OST sends what the first offer allows (960x540 from the bitrate scaler) until then. Starting smaller is a separate task. The real message is pinned in the unit test: {"type":"p2p-video-sub","sequenceNumber":1,"fmtParams":{"max-fs":920,"max-mbps":33750,"max-fps":3000,"profile-level-id":"64001f"}}
+<!-- SECTION:NOTES:END -->
