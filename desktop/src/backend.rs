@@ -13299,6 +13299,21 @@ struct Draft {
     /// Another device's different draft for this chat (Teams' conflict).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     conflict: Option<RemoteDraft>,
+    /// A message that couldn't go, back as at Send (0.6.1): `html` is the
+    /// box's own document (not RichText's export), with its quote,
+    /// schedule (Unix ms, 0 for none) and delivery option.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    qt_html: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    quote: Option<api::messages::Quote>,
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    schedule_ms: i64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    importance: String,
+}
+
+fn is_zero_i64(v: &i64) -> bool {
+    *v == 0
 }
 
 /// A draft's place in the chat service's drafts.
