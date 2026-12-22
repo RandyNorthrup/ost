@@ -1637,6 +1637,12 @@ impl RtpLine {
         self.next_seq.fetch_add(1, Ordering::Relaxed)
     }
 
+    /// Whether nothing has been numbered since `last` (a probe on the RTX
+    /// stream goes only while no media waits behind it).
+    pub(crate) fn numbered_last(&self, last: u16) -> bool {
+        self.next_seq.load(Ordering::Acquire) == last.wrapping_add(1)
+    }
+
     /// The sequence number after `last`, if nothing has taken it yet: a
     /// probe numbers on from the last packet sent only while no other
     /// packet has been numbered, so it never overtakes media waiting to go.

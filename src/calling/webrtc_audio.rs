@@ -5078,6 +5078,7 @@ async fn forward_video(
                     peer,
                     &srtp,
                     b,
+                    resend.as_deref(),
                 )
                 .await;
             }
@@ -5205,6 +5206,7 @@ async fn send_probe(
     peer: Route,
     srtp: &Mutex<Option<srtp::SrtpStreams>>,
     bwe: &super::send_bwe::Shared,
+    rtx: Option<&super::rtx::Resender>,
 ) -> u16 {
     let (mut last, timestamp) = after;
     let size = super::send_bwe::PROBE_PADDING + 12 + 8 + 16;
@@ -5212,17 +5214,29 @@ async fn send_probe(
     let start = tokio::time::Instant::now();
     let mut sent = 0;
     for i in 0..cluster.packets {
-        let Some(seq) = line.take_seq_after(last) else {
-            break;
+        // On the RTX stream when the line resends (nothing in the media
+        // numbering that a NACK could ask for and never get); else numbered
+        // on after the media, never past media numbered since.
+        let padding = rtx
+            .filter(|_| line.numbered_last(last))
+            .and_then(|r| r.padding(pt, timestamp, super::send_bwe::PROBE_PADDING));
+        let mut p = match padding {
+            Some(p) => p,
+            None if rtx.is_some_and(|r| r.payload_type(pt).is_some()) => break,
+            None => {
+                let Some(seq) = line.take_seq_after(last) else {
+                    break;
+                };
+                last = seq;
+                super::webrtc_video::padding_packet(
+                    pt,
+                    seq,
+                    timestamp,
+                    line.ssrc(),
+                    super::send_bwe::PROBE_PADDING,
+                )
+            }
         };
-        last = seq;
-        let mut p = super::webrtc_video::padding_packet(
-            pt,
-            seq,
-            timestamp,
-            line.ssrc(),
-            super::send_bwe::PROBE_PADDING,
-        );
         bwe.lock().unwrap_or_else(|e| e.into_inner()).stamp_probe(
             &mut p,
             std::time::Instant::now(),

@@ -262,3 +262,31 @@ async fn a_nack_wakes_the_forwarder_even_if_it_was_not_waiting() {
         .expect("woken");
     assert_eq!(osns(&r.take(Instant::now(), RESEND_GAP)), vec![5]);
 }
+
+/// A probe's padding on a resending line goes on the RTX stream: its SSRC
+/// and payload type, numbered with the resent packets (no number twice),
+/// padding only. None for a payload type without RTX.
+#[cfg(feature = "video")]
+#[test]
+fn padding_goes_on_the_rtx_stream_numbered_with_the_resends() {
+    let r = resender();
+    let t0 = Instant::now();
+    let a = r.padding(H264, 90_000, 200).expect("RTX negotiated");
+    let b = r.padding(H264, 90_000, 200).unwrap();
+    for p in [&a, &b] {
+        let d = super::super::rtp::decode(p).unwrap();
+        assert_eq!((d.ssrc, d.payload_type), (r.ssrc(), RTX));
+        assert!(d.padding && d.payload.is_empty(), "padding only");
+    }
+    let seq = |p: &Vec<u8>| u16::from_be_bytes([p[2], p[3]]);
+    assert_eq!(seq(&b), seq(&a).wrapping_add(1));
+    for n in 0..8 {
+        r.record(&packet(n, 1100), t0);
+    }
+    r.ask(&[7]);
+    let resent = r.take(t0, RESEND_GAP);
+    assert_eq!(resent.len(), 1);
+    assert_eq!(seq(&resent[0]), seq(&b).wrapping_add(1));
+    assert!(r.padding(122, 90_000, 200).is_none(), "no RTX for 122");
+    assert!(Resender::new(MEDIA).padding(H264, 0, 200).is_none());
+}

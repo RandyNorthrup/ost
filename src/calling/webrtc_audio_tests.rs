@@ -1706,6 +1706,83 @@ async fn the_camera_line_sends_a_padding_probe_after_the_first_frame() {
         .unwrap();
 }
 
+/// On a line that resends (RTX negotiated), a probe's padding goes on the
+/// RTX stream, not numbered as media: the media numbering stays without
+/// gaps, so a receiver has nothing to ask for that was never kept. A media
+/// processor asked for such numbers about 290 times a second after a 1:1
+/// moved to it, none of which could be resent (cb860 K4, 2026-12-22).
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_resending_lines_probe_pads_on_the_rtx_stream() {
+    let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let (ours, theirs) = (material(21), material(22));
+    let srtp = Arc::new(Mutex::new(Some(
+        srtp::SrtpStreams::new(&ours, &theirs).unwrap(),
+    )));
+    let mut peer_srtp = srtp::SrtpStreams::new(&theirs, &ours).unwrap();
+    let line = super::super::webrtc_video::RtpLine::new(OUR_VIDEO);
+    let resend = super::super::rtx::Resender::new(OUR_VIDEO);
+    resend.set_payload_type(PT_H264_OFFER, Some(PT_RTX_OFFER));
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let fwd = tokio::spawn(forward_video(
+        rx,
+        Arc::new(MediaSocket::from(socket)),
+        peer.local_addr().unwrap().into(),
+        srtp,
+        super::super::call_health::Kind::VideoSend,
+        OUR_VIDEO,
+        Some(super::super::send_bwe::shared(
+            super::super::twcc::EXTENSION_ID,
+        )),
+        Some(line.clone()),
+        Some(resend.clone()),
+    ));
+    // A one-packet frame: the probe follows it.
+    let first = line.take_seq();
+    let mut frame = rtp::encode(PT_H264_OFFER, first, 90_000, OUR_VIDEO, &[0x7c; 50]);
+    frame[1] |= 0x80;
+    tx.send(frame).unwrap();
+    let mut buf = [0u8; 1500];
+    let (mut media, mut padding) = (Vec::new(), Vec::new());
+    while let Ok(Ok((n, _))) =
+        tokio::time::timeout(Duration::from_millis(400), peer.recv_from(&mut buf)).await
+    {
+        let data = &buf[..n];
+        if data[1] == 200 {
+            continue;
+        }
+        let p = rtp::decode(&peer_srtp.unprotect(data).unwrap()).unwrap();
+        assert!(p.extension, "stamped for feedback");
+        if p.padding {
+            assert!(p.payload.is_empty(), "padding only");
+            padding.push((p.ssrc, p.payload_type, p.sequence_number));
+        } else {
+            media.push((p.ssrc, p.sequence_number));
+        }
+    }
+    assert_eq!(media, vec![(OUR_VIDEO, first)]);
+    assert!(padding.len() >= 5, "probe packets {}", padding.len());
+    assert!(
+        padding
+            .iter()
+            .all(|&(ssrc, pt, _)| (ssrc, pt) == (resend.ssrc(), PT_RTX_OFFER)),
+        "on the RTX stream: {padding:?}"
+    );
+    let seqs: Vec<u16> = padding.iter().map(|p| p.2).collect();
+    let want: Vec<u16> = (0..seqs.len() as u16)
+        .map(|i| seqs[0].wrapping_add(i))
+        .collect();
+    assert_eq!(seqs, want, "numbered on the RTX stream");
+    // The camera's next packet follows its last with no number between.
+    assert_eq!(line.take_seq(), first.wrapping_add(1));
+    drop(tx);
+    tokio::time::timeout(Duration::from_secs(5), fwd)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
 /// The camera's packets are paced (TASK-0921): a large keyframe's first
 /// 20 kB leave at once and the rest spread at 2.5 times the line's
 /// target, not as one burst, while a small frame after it goes out at
