@@ -44,6 +44,7 @@ fn main() {
         "qml/hover_bar.js",
         "qml/chat_page.js",
         "qml/chat_nav.js",
+        "qml/FirstMessageClip.qml",
         "qml/call_after_open.js",
         "qml/CallInOneOnOne.qml",
         "qml/NewChatFirstMessages.qml",

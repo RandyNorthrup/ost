@@ -7,6 +7,147 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-22
+
+A security and hotfix release. If you use 0.6.0, update: several actions
+could send a call or a message to the wrong person or chat, and the
+AppImage's web engine was missing fixes for flaws already exploited.
+
+- **Calls go to the person you chose.** Call back, Call on a person and a
+  profile card's Call now call that person in their chat, also when it's
+  already open. Before, no call was placed then, and the next chat you
+  opened, with anyone, got the call (#848, TASK-0946).
+- **A quick message goes only to that person.** A profile or hover card's
+  quick message now goes only to that person. Before, if their chat couldn't
+  be opened or opened slowly, it was sent into the next chat you opened
+  (#848, TASK-0951).
+- **A new chat's first message goes to the people you wrote to.** If making
+  a new chat failed, its first message used to wait and go into the next new
+  chat made, with someone else; it now comes back in New chat to send again
+  (#849, TASK-0952).
+- **A meeting reply stays in the meeting.** In a call, the chat bubble now
+  opens the meeting's chat. Before, it showed whatever chat the main window
+  had open, so a reply meant for the meeting went to that chat (TASK-0781).
+- **Another account no longer sends your queued messages.** If your session
+  ended and a different account signed in on the same profile, messages you
+  had queued could be sent, and your drafts shown, under that account.
+  They're now removed when a different account signs in, as signing out
+  does (#850, TASK-0967).
+- **A pasted picture's message stays in its chat.** A message with pasted
+  pictures now goes to the chat it was sent in. Before, if you opened
+  another chat while its pictures uploaded, it went to whichever chat was
+  open when the upload ended, and a scheduled one went at once (#851,
+  TASK-0964). A notification's quick reply also goes as its text alone,
+  without a link card, quote, Urgent flag or schedule meant for another chat
+  (#851, TASK-0965, TASK-0966).
+- **A newer web engine in the AppImage, tarball and AUR `ost-bin`.** They now
+  bundle Qt 6.12.1 and OST's build of QtWebEngine 6.140.0, which takes in
+  Chromium's security fixes up to 157.0.8103.50, a range in which Google
+  reported eight flaws as already exploited: CVE-2026-2441 (CSS),
+  CVE-2026-3909 (Skia), CVE-2026-3910 (V8), CVE-2026-5281 (Dawn),
+  CVE-2026-11645 (V8), CVE-2026-85046 (V8), CVE-2026-87491 (V8) and
+  CVE-2026-125350 (XML). 0.6.0 bundled Ubuntu's QtWebEngine 6.10.2, with
+  fixes up to 144.0.7559.96. Their QtWebEngine also plays H.264 and AAC now.
+  - The Flatpak keeps Flathub's QtWebEngine for its KDE runtime (Chromium's
+    fixes up to 155.0.8059.85, plus the ones Flathub backports). It doesn't
+    have the fix for CVE-2026-125350 yet; it's
+    [proposed to Flathub](https://github.com/flathub/io.qt.qtwebengine.BaseApp/pull/413),
+    and the Flatpak is rebuilt when Flathub publishes it. Use the AppImage
+    meanwhile.
+  - The .deb, .rpm and AUR `ost` use your distribution's QtWebEngine, which
+    your distribution updates.
+  - SECURITY.md's "Embedded web content" says how current each package's is.
+- **No crash at start with `QT_PLUGIN_PATH` set.** The AppImage, tarball and
+  `ost-bin` no longer let variables such as `QT_PLUGIN_PATH` point their
+  bundled Qt at your distribution's Qt, which crashed them at start on
+  Wayland; programs OST opens, and OST itself after Save and restart, still
+  get your values (#856).
+- **Fewer secrets in debug logs.** A push connection's signed connection
+  parameters and a socket.io session id are taken out of every log line
+  (TASK-0937).
+
+Known limitations:
+
+- OST 0.6.x doesn't follow Teams' "hide attendee names" meeting setting;
+  the next feature release does.
+- If you record a clip as the first message of a new chat and open another
+  chat before the clip has finished processing and uploading, the clip is
+  sent to the chat that's open when it finishes, together with that chat's
+  own unsent text; the new chat's text stays there as a draft. Stay in the
+  new chat until the clip is sent. A fix is planned for 0.6.2.
+
+### Fixed
+
+- Calls: Call back (on a toast, a missed call or Activity), Call on a person
+  and a profile card's Call now call that person in their chat, also when
+  it's already open. Before, no call was placed then, and the next chat you
+  opened, with anyone, got the call. A call whose chat couldn't be opened, or
+  opened slowly, could also ring someone else. A call that can't be placed
+  now says so. In every release from 0.1.0 to 0.6.0 (#848, TASK-0946).
+- Chat: a profile or hover card's quick message now goes only to that
+  person, whatever chat is open or opens next. Before, when their chat wasn't
+  the open one and couldn't be opened, or opened slowly, the message was sent
+  into the next chat you opened, to someone else. A quick message that
+  doesn't send now stays in their card, marked "Failed to send.", with Retry
+  and Delete, on work and personal accounts; before, its text was cleared
+  with no error. A quick message to yourself goes to your notes; before, if
+  your notes weren't open, it went into a chat with yourself that isn't
+  your notes, so it didn't reach them. In every release from 0.1.0 to 0.6.0
+  (#848, TASK-0951).
+- Chat: a new chat's first message, with its files, now goes only
+  into the chat made for the people you wrote it to. Before, if making that
+  chat failed, the message was kept and sent into the next new chat made,
+  with someone else; two new chats asked for at once could swap messages. A
+  chat that's refused or fails now gives the message back in New chat, to
+  send again. In v0.6.0 and earlier (#849, TASK-0952).
+- Meetings: in a call, the chat bubble opens the meeting's chat, not
+  whatever chat the main window shows, so a reply goes to the meeting
+  (TASK-0781).
+- Sending: a message with pasted pictures goes to the chat it was sent in,
+  with its quote, delivery option and schedule, though another chat is
+  opened while its pictures upload; it used to go to the chat open when the
+  upload ended, and a scheduled one went at once. If its pictures can't
+  upload, it goes back to that chat's message box (or its draft) as it was,
+  with its quote, Urgent flag and schedule, instead of being lost; a Loop
+  component in it comes back as the component's link, after the text, and
+  the status says "Couldn't send the picture. Your Loop component is in the
+  message as a link." (the same sharing link, so the same people can open
+  it; the live component returns in a later release). Text typed in that
+  chat after Send stays its draft: a message that finishes sending no
+  longer clears it (#851, TASK-0964).
+- Sending: a quick reply from a notification banner, and a post from a
+  channel window, no longer carry the link preview or app card of a link
+  last sent in the main window's compose box (#851, TASK-0965).
+- Sending: a quick reply from a notification banner goes as its text alone;
+  it used to take the quote, Urgent or Important flag, schedule or Loop
+  component set in the compose box for another chat. A message with files
+  takes its own quote and delivery option instead of leaving them for the
+  next message (#851, TASK-0966).
+- Accounts: after a session ended and another account signed in on the
+  same profile, the first account's queued or failed messages could be sent,
+  and its drafts kept, under the new account. They're now removed when a
+  different account signs in, as signing out does, while the same account
+  signing in again keeps and sends them (#850, TASK-0967).
+- AppImage, tarball and AUR `ost-bin`: they start with `QT_PLUGIN_PATH` and
+  the like pointing at the distribution's Qt; the bundled Qt 6.12 loaded the
+  system's plugins and crashed (on Wayland) before. Programs OST starts, and
+  OST itself after Save and restart or Sign out, get the user's values back
+  (#856).
+
+### Security
+
+- AppImage, tarball and AUR `ost-bin`: Qt 6.12.1 and QtWebEngine 6.140.0
+  (Chromium's security fixes up to 157.0.8103.50, a range with eight flaws
+  Google reported as exploited), from Qt's own release and OST's QtWebEngine
+  build, in place of Ubuntu's Qt 6.10.2 and QtWebEngine (144.0.7559.96)
+  (TASK-0654, TASK-0795). The Flatpak doesn't have the CVE-2026-125350 fix
+  yet (see above).
+- Logs: a Trouter socket's signed connection parameters (`sr` with
+  `sig`, `connectparams`, `reconnectUrl`) and a socket.io socket's session
+  id in its address are taken out of every log line, as the Skype token
+  already is; the debug log of the push connection used to keep `sr`
+  (TASK-0937).
+
 ## [0.6.0] - 2026-12-15
 
 The first release after 0.5.0: 274 pull requests. The ones users notice first:
