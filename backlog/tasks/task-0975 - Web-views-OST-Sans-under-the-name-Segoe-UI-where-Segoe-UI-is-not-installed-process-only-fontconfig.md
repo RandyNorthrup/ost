@@ -3,9 +3,11 @@ id: TASK-0975
 title: >-
   Web views: OST Sans under the name Segoe UI where Segoe UI is not installed
   (process-only fontconfig)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-22T07:10:00Z'
+updated_date: '2026-12-22T07:12:00Z'
 labels:
   - desktop
   - fonts
@@ -44,3 +46,17 @@ macOS (Core Text) and Windows (Segoe UI installed) are out of scope; note what m
 - [ ] #4 Nothing outside OST changes: no file under ~/.config/fontconfig or /etc/fonts, no FONTCONFIG_FILE or FONTCONFIG_PATH in child processes, fc-match "Segoe UI" in a shell unchanged before and after an OST run
 - [ ] #5 Start-up cost measured before and after (the font files written once, the cache folder reused)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. In-process fontconfig (route a): webengine.cpp's ost_webengine_fonts(), called from main.rs right after the QGuiApplication, Linux only: Segoe UI installed -> nothing; else OST Sans's five faces copied from the resources to $XDG_CACHE_HOME/ost/fonts (atomic, only when changed), FcConfigAppFontAddFile, and a binding=same alias preferring OST Sans for "Segoe UI" and "Segoe UI Web (West European)". Fontconfig looked up with dlsym (the copy Qt loaded), never linked; the config added to, never replaced.
+2. Live check on a test box with llvmpipe: a data page and Loop, computed font and measured width of a fixed string; document.fonts / @font-face for Loop's own web font; fc-match "Segoe UI" in a shell before and after; the child processes' environment; the start-up line's ms.
+3. Route (b) only if (a) fails.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Code reading before the change (2026-12-22): Chromium's GlobalFontConfig (ui/gfx/linux/fontconfig_util.cc, main) takes FcConfigGetCurrent() and DCHECKs later that it is still current, so it shares the process's config; Skia's direct fontconfig interface accepts a substitute only when it is the config's first family after substitution (or a metric-compatible pair), which is why an alias with <prefer> works and the plain fallback was refused (the page then fell to its next family and finally sans-serif). Qt's FontLoader faces sit in the same config's application set with a resource path as FC_FILE; the cached files are added before QML loads, so for an equal match fontconfig takes them first (to confirm live: no failed font opens in Chromium's log). clang-format and clang-tidy (desktop/src/.clang-tidy) clean on webengine.cpp locally; rustfmt clean.
+<!-- SECTION:NOTES:END -->
