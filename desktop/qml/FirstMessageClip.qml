@@ -25,8 +25,8 @@ import QtQuick
 // went with someone else's clip. Conversation.qml; tst_first_message_clip.qml.)
 QtObject {
     id: root
-    // chatBackend: videoClipUpload(chat, path, thumb), sendWithClip(clipJson,
-    // html, mediaJson), sendWithClipTo(chat, clipJson, html, mediaJson,
+    // chatBackend: videoClipUpload(chat, path, thumb), sendWithClipTo(chat,
+    // clipJson, html, mediaJson, optionsJson), keepDraftOptions(chat,
     // optionsJson), draftJson(chat), setDraft(chat, text),
     // videoClipUploaded(path, json), chatLeft(chat)
     required property var chats
@@ -73,6 +73,11 @@ QtObject {
         const clip = box.videoClip
         if (!chat || !clip) return false
         const send = root.waitingIn === chat
+        // (Its quote, delivery option and schedule in its chat's draft too,
+        // before the draft is noted: after a restart they come back with
+        // its text, TASK-0978.)
+        if (quote || box.importance || box.scheduleAt > 0)
+            root.chats.keepDraftOptions(chat, JSON.stringify({ quote: quote || null, importance: box.importance || "", scheduleAt: box.scheduleAt > 0 ? box.scheduleAt : 0 }))
         root.hold(chat, {
             send: send,
             clip: clip, html: box.editorHtml(), media: box.mediaInUse(),

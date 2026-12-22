@@ -1416,6 +1416,99 @@ fn a_returned_drafts_options_cleared_in_the_box_stay_cleared() {
     assert!(plain.quote.is_none() && plain.importance.is_empty() && plain.schedule_ms == 0);
 }
 
+/// TASK-0978: a message whose pictures couldn't upload while its chat is
+/// open comes back in the box, and its quote, delivery option and schedule
+/// go into its chat's draft too (as the closed chat's path keeps them):
+/// the box's text saves keep them, so switching chats or a restart brings
+/// them back. Before, only the box had them, and a scheduled retry sent at
+/// once after switching chats.
+#[test]
+fn an_open_chats_returned_message_keeps_its_options_in_its_draft() {
+    use super::super::chat::{draft_options_from_box, returned_options_kept, saved_draft};
+    use std::collections::HashMap;
+    let quote = api::messages::Quote {
+        message_id: "1797900000007".into(),
+        sender_mri: "8:orgid:bbbb".into(),
+        sender_name: "Bee".into(),
+        preview: "q".into(),
+    };
+    let back = json!({
+        "text": "with a picture", "html": "<p>with a picture</p>", "qtHtml": true, "media": [],
+        "quote": quote, "scheduleAt": 1_900_000_000_000_i64, "importance": "urgent",
+    });
+    let has_all = |d: &Draft| {
+        d.quote.as_ref().map(|q| q.message_id.as_str()) == Some("1797900000007")
+            && d.schedule_ms == 1_900_000_000_000
+            && d.importance == "urgent"
+    };
+    // Its draft went when the box emptied at Send: a draft of the message.
+    let mut drafts = HashMap::new();
+    assert!(returned_options_kept(&mut drafts, "19:a@thread.v2", &back));
+    assert!(has_all(&drafts["19:a@thread.v2"]));
+    assert_eq!(drafts["19:a@thread.v2"].text, "with a picture");
+    // The box's saves as you leave and come back: the options stay, and
+    // one cleared in the box goes.
+    let d = drafts.remove("19:a@thread.v2").unwrap();
+    let mut d = saved_draft(
+        d,
+        "with a picture".into(),
+        "<p>with a picture</p>".into(),
+        Vec::new(),
+        9,
+    );
+    assert!(has_all(&d));
+    let shown = json!({ "quote": quote, "importance": "urgent", "scheduleAt": 0 });
+    assert!(draft_options_from_box(&mut d, &shown));
+    assert_eq!(d.schedule_ms, 0);
+    // Text typed there since, saved: it stays, and takes the options.
+    let mut drafts = HashMap::from([(
+        "19:a@thread.v2".to_string(),
+        Draft {
+            text: "typed since".into(),
+            ..Default::default()
+        },
+    )]);
+    assert!(returned_options_kept(&mut drafts, "19:a@thread.v2", &back));
+    assert_eq!(drafts["19:a@thread.v2"].text, "typed since");
+    assert!(has_all(&drafts["19:a@thread.v2"]));
+    // A message that set none: no draft made, none changed.
+    let plain = json!({ "text": "x", "html": "<p>x</p>", "media": [], "quote": null, "scheduleAt": 0, "importance": "" });
+    let mut drafts = HashMap::new();
+    assert!(!returned_options_kept(
+        &mut drafts,
+        "19:a@thread.v2",
+        &plain
+    ));
+    assert!(drafts.is_empty());
+}
+
+/// TASK-0978: a message kept in its box (refused at Send, or held with its
+/// clip) has its quote, delivery option and schedule kept in its chat's
+/// draft, which carried none before (keep_draft_options): the box's saves
+/// keep them from then on, and clear what the box clears.
+#[test]
+fn a_kept_messages_options_go_into_a_plain_draft() {
+    use super::super::chat::{draft_options_from_box, keep_options_in_draft, saved_draft};
+    let mut d = Draft {
+        text: "too long".into(),
+        ..Default::default()
+    };
+    let options =
+        json!({ "quote": null, "importance": "important", "scheduleAt": 1_900_000_000_000_i64 });
+    assert!(keep_options_in_draft(&mut d, &options));
+    assert!(!keep_options_in_draft(&mut d, &options));
+    let mut d = saved_draft(d, "shorter".into(), String::new(), Vec::new(), 9);
+    assert_eq!(
+        (d.schedule_ms, d.importance.as_str()),
+        (1_900_000_000_000, "important")
+    );
+    assert!(draft_options_from_box(
+        &mut d,
+        &json!({ "quote": null, "importance": "", "scheduleAt": 1_900_000_000_000_i64 })
+    ));
+    assert!(d.importance.is_empty() && d.schedule_ms == 1_900_000_000_000);
+}
+
 /// 0.6.1: a rich message's finished send clears only the draft its chat had
 /// at Send, as it was then. A newer message typed there while its pictures
 /// uploaded, saved when you left the chat, stays (Codex on #851: the

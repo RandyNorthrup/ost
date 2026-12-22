@@ -53,6 +53,22 @@ QtObject {
         return root.chats.sendRefusal(p.kind, p.body || "", JSON.stringify(p.media || []), p.quote ? JSON.stringify(p.quote) : "", p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "", p.clip ? JSON.stringify(p.clip) : "")
     }
 
+    /// A message kept in its box (refused at Send): its quote, delivery
+    /// option and schedule (`box`: Conversation.composeState) kept in its
+    /// chat's draft (`chat`, saved first), so switching chats or a restart
+    /// doesn't lose them: a lost schedule would send it at once
+    /// (TASK-0978). "" when kept, or it set none; else what the box says,
+    /// for a schedule the draft can't keep.
+    function keepOptions(chat, box) {
+        if (!chat || box.popout) return ""
+        const quote = box.quoting || null
+        const importance = box.importance || ""
+        const scheduleAt = box.scheduleAt > 0 ? box.scheduleAt : 0
+        if (!quote && !importance && !scheduleAt) return ""
+        if (root.chats.keepDraftOptions(chat, JSON.stringify({ quote: quote, importance: importance, scheduleAt: scheduleAt }))) return ""
+        return scheduleAt ? qsTr("Its scheduled time stays only while this chat is open.") : ""
+    }
+
     /// Send from `box` ({current(), sent()}): emptied (`sent`) only once its
     /// message went; refused, it keeps everything, its autosaved draft too.
     /// "" when it went, else why.

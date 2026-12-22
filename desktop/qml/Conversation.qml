@@ -7355,7 +7355,11 @@ Rectangle {
             // pane with its delivery option, Loop component, scheduled time
             // and clip, as Teams' (TASK-0420). (The box asks the backend's
             // check before it lets go, as below.)
-            if (!compose.sendAsReply(root.threadChannel, root.threadRoot, root.hasFiles ? root.fileLines().split("\n") : [], compose.sendTo === "channel")) return
+            if (!compose.sendAsReply(root.threadChannel, root.threadRoot, root.hasFiles ? root.fileLines().split("\n") : [], compose.sendTo === "channel")) {
+                // (Kept in the box: its options in its draft too, TASK-0978.)
+                if (root.draftChat) { root.saveDraft(root.draftChat); composeSend.keepOptions(root.draftChat, root.composeState()) }
+                return
+            }
             root.clearFiles()
             root.dropInflightLinks()
             // Teams goes back to "thread only" after each reply.
@@ -7369,7 +7373,13 @@ Rectangle {
         // Refused (the backend's check, asked before anything goes), the
         // box keeps it all, with why (0.6.2).
         const refused = composeSend.sendFrom({ current: root.composeState, sent: root.composeWent })
-        if (refused) compose.showBanner(refused, false, 3000, false)
+        if (!refused) return
+        // Its quote, delivery option and schedule in its chat's draft too
+        // (saved first), or the box says the schedule stays only while the
+        // chat is open (TASK-0978).
+        if (!root.popout && root.draftChat) root.saveDraft(root.draftChat)
+        const lost = root.popout ? "" : composeSend.keepOptions(root.draftChat, root.composeState())
+        compose.showBanner(lost ? refused + " " + lost : refused, false, lost ? 6000 : 3000, false)
     }
     /// The box's message went: the box is emptied for the next.
     function composeWent() {
