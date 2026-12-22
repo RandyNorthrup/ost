@@ -72,7 +72,7 @@ QtObject {
         function found() {
             const s = sv()
             const hits = JSON.parse(settingsBackend.settingsSearch("new window", JSON.stringify(s.searchContext()))).filter(h => windowIds.indexOf(h.id) >= 0)
-            return hits.map(h => { const t = s.searchTargetItem(h.sectionTitle, h.title); return t && t.visible && t.radius === 8 && t.title === h.title ? h.title : h.title + ": nowhere" })
+            return hits.map(h => { var t = s.searchTargetItem(h.sectionTitle, h.title); return t && t.visible && t.radius === 8 && t.title === h.title ? h.title : h.title + ": nowhere" })
         }
         function check(name, want) {
             const got = shown()
