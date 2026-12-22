@@ -805,6 +805,9 @@ pub struct OfferedVideo {
     /// That payload type's profile-level-id (echoed in our answer, so the
     /// formats match).
     pub profile: String,
+    /// That payload type's fmtp parameters (lower case), for the limits its
+    /// level and `max-fs` / `max-mbps` set.
+    pub fmtp: String,
     pub ssrc: Option<u32>,
     /// The peer sends video (`sendrecv` or `sendonly`).
     pub sends: bool,
@@ -941,7 +944,8 @@ fn video_line(sdp: &str, mid: &str, avoid: Option<u8>) -> Option<OfferedVideo> {
                 .and_then(|r| r.split_whitespace().next()?.parse().ok())
         });
     let dir = section_direction(text);
-    let profile = fmtp(payload_type)
+    let params = fmtp(payload_type);
+    let profile = params
         .split(';')
         .find_map(|p| p.trim().strip_prefix("profile-level-id="))
         .unwrap_or("42e01f")
@@ -950,6 +954,7 @@ fn video_line(sdp: &str, mid: &str, avoid: Option<u8>) -> Option<OfferedVideo> {
         mid: mid.to_string(),
         payload_type,
         profile,
+        fmtp: params,
         ssrc,
         sends: matches!(dir, "sendrecv" | "sendonly"),
         receives: matches!(dir, "sendrecv" | "recvonly"),
@@ -1059,13 +1064,46 @@ fn restore_section(ours: &str, base: &str, mid: &str) -> String {
         .collect()
 }
 
-/// Whether an answer receives what we send on line `mid` (not rejected,
-/// and receiving).
+/// Whether an answer (or a peer's re-offer) receives what we send on line
+/// `mid` (not rejected, and receiving).
 pub fn answer_receives(answer: &str, mid: &str) -> bool {
     sections(answer).iter().any(|(m, text)| {
         m.as_deref() == Some(mid)
             && text.split_whitespace().nth(1) != Some("0")
             && matches!(section_direction(text), "recvonly" | "sendrecv")
+    })
+}
+
+/// What the peer's level in `sdp` takes on our camera's line `mid` for
+/// payload type `pt`, the one the camera is sent on (see
+/// [`super::webrtc_video::negotiated_limits`]; Some(None): all we send).
+/// None when that line doesn't carry `pt` as H.264: the ceiling stays as
+/// it is. (Not the line's best-ranked payload type: a re-offer may add
+/// another, at another level, while the camera keeps its own.)
+#[cfg(feature = "video")]
+fn camera_ceiling(
+    sdp: &str,
+    mid: &str,
+    pt: u8,
+    subscribed: bool,
+) -> Option<Option<super::webrtc_video::SendLimits>> {
+    let text = section_with_mid(sdp, mid)?;
+    let attr = |name: &str| {
+        let prefix = format!("a={name}:{pt} ");
+        text.lines()
+            .find_map(|l| l.trim_end().strip_prefix(&prefix).map(str::to_string))
+    };
+    if !attr("rtpmap")?.to_ascii_uppercase().starts_with("H264/") {
+        return None;
+    }
+    let fmtp = attr("fmtp").unwrap_or_default().to_ascii_lowercase();
+    let profile = fmtp
+        .split(';')
+        .find_map(|p| p.trim().strip_prefix("profile-level-id="))
+        .unwrap_or("42e01f");
+    Some(match subscribed {
+        true => super::webrtc_video::subscribed_limits(profile, &fmtp),
+        false => super::webrtc_video::negotiated_limits(profile, &fmtp),
     })
 }
 
@@ -2349,6 +2387,23 @@ impl WebRtcAudioSession {
             .as_ref()
             .map(|m| m.to_ours(offer));
         let offer = mapped.as_deref().unwrap_or(offer);
+        // A re-offer that receives our camera says what the peer's level
+        // takes now, as an answer to ours does. A 1:1 peer's re-offer may
+        // be Teams' P2P video subscription fallback: its max-fs is the
+        // tile's size (`subscribed_limits`). A meeting processor's isn't
+        // (it asks by vdclc), and keeps the level's reading.
+        #[cfg(feature = "video")]
+        if let Some(ceiling) = self
+            .video_mid
+            .as_deref()
+            .filter(|mid| answer_receives(offer, mid))
+            .zip(self.video_out.as_ref())
+            .and_then(|(mid, v)| {
+                camera_ceiling(offer, mid, v.pt.load(Ordering::Relaxed), !self.meeting)
+            })
+        {
+            self.send_control.set_ceiling(ceiling);
+        }
         *self.current_sdp.lock().unwrap_or_else(|e| e.into_inner()) = sdp.clone();
         self.held_by_peer
             .store(offer_holds(offer), Ordering::Relaxed);
@@ -2975,6 +3030,20 @@ impl WebRtcAudioSession {
             let mut n = self.negotiated.lock().unwrap_or_else(|e| e.into_inner());
             *n = change.apply(*n);
         }
+        // An answer that takes our camera says again what the peer's level
+        // takes: a call whose first answer had no video (or a lower or
+        // higher level) is held to this one's. Whatever the re-offer was
+        // for: an answer refusing our screen can still lower the camera's.
+        #[cfg(feature = "video")]
+        if let Some(ceiling) = self
+            .video_mid
+            .as_deref()
+            .filter(|mid| answer_receives(answer, mid))
+            .zip(self.video_out.as_ref())
+            .and_then(|(mid, v)| camera_ceiling(answer, mid, v.pt.load(Ordering::Relaxed), false))
+        {
+            self.send_control.set_ceiling(ceiling);
+        }
         // The sharing line we added (TASK-0523), taken: it's ours from now
         // on, in what later re-offers are answered from.
         #[cfg(feature = "video")]
@@ -3197,6 +3266,7 @@ impl WebRtcAudioSession {
                 mid: ADDED_SHARE_MID.into(),
                 payload_type: PT_H264_SHARE_OFFER,
                 profile: "42e01f".into(),
+                fmtp: String::new(),
                 ssrc: None,
                 sends: false,
                 receives: false,
@@ -3248,6 +3318,7 @@ impl WebRtcAudioSession {
                 mid: video_mid.into(),
                 payload_type: PT_H264_OFFER,
                 profile: "42e01f".into(),
+                fmtp: String::new(),
                 ssrc: None,
                 sends: false,
                 receives: false,
@@ -3258,6 +3329,7 @@ impl WebRtcAudioSession {
                 mid: share_mid.into(),
                 payload_type: PT_H264_SHARE_OFFER,
                 profile: "42e01f".into(),
+                fmtp: String::new(),
                 ssrc: None,
                 sends: false,
                 receives: false,
@@ -3370,6 +3442,16 @@ impl WebRtcAudioSession {
         // What a meeting's processor asks our camera for.
         #[cfg(feature = "video")]
         let send_control = super::webrtc_video::SendControl::for_call(local.meeting);
+        // A peer whose level takes less than 720p30 gets less than that,
+        // with no processor to ask (and again from each answer that takes
+        // our camera, see `take_reoffer_answer`).
+        #[cfg(feature = "video")]
+        send_control.set_ceiling(
+            offer
+                .video
+                .as_ref()
+                .and_then(|v| super::webrtc_video::negotiated_limits(&v.profile, &v.fmtp)),
+        );
         #[cfg(feature = "video")]
         let share_control = super::webrtc_video::SendControl::for_call(local.meeting);
         #[cfg(feature = "video")]
@@ -5447,6 +5529,50 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         assert_eq!((share.mid.as_str(), share.payload_type), ("11", 107));
     }
 
+    #[cfg(feature = "video")]
+    #[test]
+    fn the_ceiling_follows_the_payload_type_the_camera_is_sent_on() {
+        // A re-offer whose camera line adds PT 107 at 3.1, ranked first,
+        // while the camera keeps sending on PT 108 at 3.0.
+        let sdp = "v=0\r\nm=video 9 RTP/SAVP 107 108\r\na=mid:1\r\na=sendrecv\r\n\
+                   a=rtpmap:107 H264/90000\r\n\
+                   a=fmtp:107 packetization-mode=1;profile-level-id=42e01f\r\n\
+                   a=rtpmap:108 H264/90000\r\n\
+                   a=fmtp:108 packetization-mode=1;profile-level-id=42E01E\r\n";
+        let held = camera_ceiling(sdp, "1", 108, false).expect("PT 108 is there");
+        let held = held.expect("3.0 holds the camera");
+        assert_eq!((held.max_fs, held.max_fps), (1620, 25));
+        // On PT 107 nothing would hold it.
+        assert_eq!(camera_ceiling(sdp, "1", 107, false), Some(None));
+        // A payload type the line doesn't carry, or another line: the
+        // ceiling is left as it is.
+        assert_eq!(camera_ceiling(sdp, "1", 99, false), None);
+        assert_eq!(camera_ceiling(sdp, "2", 108, false), None);
+    }
+
+    #[test]
+    fn a_peers_level_reaches_the_camera_limits() {
+        let line = |fmtp: &str| {
+            format!(
+                "v=0\r\nm=video 9 RTP/SAVP 107\r\na=mid:1\r\na=sendrecv\r\n\
+                 a=rtpmap:107 H264/90000\r\na=fmtp:107 {fmtp}\r\n"
+            )
+        };
+        let limits = |fmtp: &str| {
+            let v = video_line(&line(fmtp), "1", None).unwrap();
+            super::super::webrtc_video::negotiated_limits(&v.profile, &v.fmtp)
+        };
+        // Baseline 3.0 and nothing raised: less than 720p30.
+        let l = limits("profile-level-id=42C01E;packetization-mode=1").unwrap();
+        assert_eq!((l.max_fs, l.max_fps), (1620, 25));
+        // Raised by max-fs and max-mbps, or a higher level: no limit.
+        assert!(
+            limits("profile-level-id=42C01E;packetization-mode=1;max-fs=3600;max-mbps=108000")
+                .is_none()
+        );
+        assert!(limits("profile-level-id=42C02A;packetization-mode=1").is_none());
+    }
+
     #[test]
     fn identity_fingerprint_is_sha256_hex() {
         let id = DtlsIdentity::generate().unwrap();
@@ -5730,6 +5856,8 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
                 mid: "1".into(),
                 payload_type: 108,
                 profile: "42e01f".into(),
+                fmtp: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"
+                    .into(),
                 ssrc: Some(3236),
                 sends: true,
                 receives: true
