@@ -35,7 +35,9 @@ Item {
         function setNextImportance() { rec("setNextImportance", arguments) }
         function setNextSchedule() { rec("setNextSchedule", arguments) }
         function setNextPost() { rec("setNextPost", arguments) }
-        function sendWithClip() { rec("sendWithClip", arguments) }
+        // false: refused at the send itself (its time passed since the check).
+        property bool clipGoes: true
+        function sendWithClip() { rec("sendWithClip", arguments); return clipGoes }
         function sendFiles() { rec("sendFiles", arguments) }
         function sendFilesHtml() { rec("sendFilesHtml", arguments) }
         function sendRich() { rec("sendRich", arguments) }
@@ -78,7 +80,7 @@ Item {
 
     TestCase {
         name: "ComposeSend"
-        function init() { chats.refuse = ({}); chats.calls = []; chats.asked = []; chats.kept = []; chats.hasDraft = true; sender.texts = []; box.emptied = 0 }
+        function init() { chats.refuse = ({}); chats.clipGoes = true; chats.calls = []; chats.asked = []; chats.kept = []; chats.hasDraft = true; sender.texts = []; box.emptied = 0 }
 
         // Refused: nothing sent or staged, the reason given back.
         function refusedKeepsAll(st, kind, why) {
@@ -155,6 +157,17 @@ Item {
             compare(sender.sendFrom(box), "")
             compare(chats.calls.find(c => c[0] === "sendFiles"), ["sendFiles", "/tmp/a.txt", "hello"])
             compare(chats.calls.find(c => c[0] === "setNextSchedule"), ["setNextSchedule", ""])
+        }
+        // Its schedule passed between the check and the send: the send
+        // refuses it, and the box keeps it all with the reason.
+        function test_a_clip_message_refused_at_its_send_is_kept() {
+            const st = boxState({ clip: { id: "c1", url: "u", duration: 3, width: 1, height: 1 }, scheduleAt: Date.now() + 1000 })
+            box.st = st
+            chats.clipGoes = false
+            compare(sender.sendFrom(box), root.past)
+            verify(names().indexOf("sendWithClip") >= 0)
+            compare(box.emptied, 0)
+            compare(box.st, st)
         }
         function test_a_clip_message_is_checked_and_kept_when_refused() {
             const st = boxState({ clip: { id: "c1", url: "u", duration: 3, width: 1, height: 1 } })
