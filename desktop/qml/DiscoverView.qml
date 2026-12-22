@@ -871,7 +871,7 @@ Rectangle {
                                 chatBackend.setNextUrlPreview(""); chatBackend.setNextAppCard(""); chatBackend.setNextLoop("")
                                 // The backend's check, the one the reply's send makes
                                 // (maxMessageContentSize): refused, the reply stays.
-                                const refused = chatBackend.sendRefusal("reply", "<p>" + esc + "</p>", "[]", "", "")
+                                const refused = chatBackend.sendRefusal("reply", "<p>" + esc + "</p>", "[]", "", "", "")
                                 if (refused) { backend.showToast(refused, "error"); return }
                                 chatBackend.sendThreadReply(card.item.channel_id, card.item.post_id, "<p>" + esc + "</p>", "[]", card.quote ? JSON.stringify(card.quote) : "", false)
                                 text = ""

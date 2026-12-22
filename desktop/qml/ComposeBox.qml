@@ -2663,7 +2663,7 @@ Item {
         const quote = root.quote ? JSON.stringify(root.quote) : ""
         // Asked before anything goes (0.6.2): refused, the box keeps it all,
         // with why. (A reply measures its HTML; files take no schedule.)
-        const refused = root.sendRefusal({ kind: "reply", body: html, media: media, quote: null, scheduleAt: files.length ? 0 : root.scheduleAt })
+        const refused = root.sendRefusal({ kind: "reply", body: html, media: media, quote: null, scheduleAt: files.length ? 0 : root.scheduleAt, clip: root.clipForCheck() })
         if (refused) { root.showBanner(refused, false, 3000, false); return false }
         const loopJson = root.loopForSend()
         const plain = !files.length && !root.videoClip
@@ -2728,7 +2728,13 @@ Item {
     /// editor HTML (Conversation's) gives its own.
     property var sendPlan: null
     function replyPlan() {
-        return { kind: "reply", body: root.formattedText(), media: root.mediaInUse(), quote: root.quote, scheduleAt: root.scheduleAt }
+        return { kind: "reply", body: root.formattedText(), media: root.mediaInUse(), quote: root.quote, scheduleAt: root.scheduleAt, clip: root.clipForCheck() }
+    }
+    /// The box's recorded clip as the check counts its card ({id, url,
+    /// duration, width, height}), or null.
+    function clipForCheck() {
+        const c = root.videoClip
+        return c && c.id ? { id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height } : null
     }
     /// Why Send would refuse `plan` (this box's by default): Teams' words
     /// (maxMessageContentSize, a time in the past), or "" when it goes. The
@@ -2736,7 +2742,7 @@ Item {
     /// box lets go of anything (0.6.2: a refusal after it cleared lost it).
     function sendRefusal(plan) {
         const p = plan || (root.sendPlan ? root.sendPlan() : root.replyPlan())
-        return chatBackend.sendRefusal(p.kind, p.body || "", JSON.stringify(p.media || []), p.quote ? JSON.stringify(p.quote) : "", p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "")
+        return chatBackend.sendRefusal(p.kind, p.body || "", JSON.stringify(p.media || []), p.quote ? JSON.stringify(p.quote) : "", p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "", p.clip ? JSON.stringify(p.clip) : "")
     }
     /// The new chat form's checks (Teams' 6, 7 and 12): "" when the
     /// recipients are fine, else the problem, in Teams' order.

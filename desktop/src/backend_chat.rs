@@ -789,8 +789,11 @@ pub mod qobject {
         /// a quick message: the text), "rich" (sendRich, sendRichMedia: the
         /// quote and the editor HTML with its pictures), else ("reply",
         /// "post", "window" and the rest) the editor HTML with its pictures.
-        /// `schedule_ms` is the time it's scheduled for ("" for none). The
-        /// same check those paths make (`refusal` over `sent_len`).
+        /// `schedule_ms` is the time it's scheduled for ("" for none), and
+        /// `clip_json` a recorded clip that goes with it (the recorder's
+        /// `{id, url, duration, width, height}`, "" for none): its card
+        /// counts. The same check those paths make (`refusal` over
+        /// `sent_len`).
         #[qinvokable]
         fn send_refusal(
             self: &ChatBackend,
@@ -799,6 +802,7 @@ pub mod qobject {
             media_json: &QString,
             quote_json: &QString,
             schedule_ms: &QString,
+            clip_json: &QString,
         ) -> QString;
         /// Read which message actions you used (messageActionUsageJson).
         #[qinvokable]
@@ -1899,13 +1903,16 @@ const PICTURE_LINK_ROOM: usize = 160;
 /// What `kind`'s send path measures against maxMessageContentSize for
 /// `body` with `media` (and, for "rich", the quote set for it): "message"
 /// the text as Teams' plain HTML; "rich" the quote and the editor HTML in
-/// Teams' form; "reply" and "post" the editor HTML in Teams' form.
-/// Pictures not uploaded yet count with the longest link they can get.
+/// Teams' form; the rest ("reply", "post", "window", a clip's message) the
+/// editor HTML in Teams' form, after a recorded `clip`'s card (its card id
+/// is always 32 digits, so its length is the card that goes). Pictures not
+/// uploaded yet count with the longest link they can get.
 pub(super) fn sent_len(
     kind: &str,
     body: &str,
     media: &[api::messages::ComposeMedia],
     quote: Option<&api::messages::Quote>,
+    clip: Option<&serde_json::Value>,
 ) -> usize {
     if kind == "message" {
         return api::outbox::plain_html(body).len();
@@ -1926,9 +1933,12 @@ pub(super) fn sent_len(
         })
         .collect();
     let (html, _) = api::messages::teams_html_with_media(body, &longest);
+    let card = clip
+        .and_then(clip_message_html)
+        .map_or(0, |(card, _)| card.len());
     match (kind, quote) {
         ("rich", Some(q)) => api::messages::quote_html(q).len() + html.len(),
-        _ => html.len(),
+        _ => card + html.len(),
     }
 }
 
@@ -5625,7 +5635,7 @@ impl qobject::ChatBackend {
         }
         // Too large: refused before it goes, and given back as one that
         // didn't send (the card's unsent list, the Calls box), with why.
-        let len = sent_len("message", &text, &[], None);
+        let len = sent_len("message", &text, &[], None, None);
         if let Some(why) = refusal(len, None, teams_cli::clock::now_ms()) {
             core_status(QString::from(why.as_str()));
             CALL.with(|call| call.call_action_done(QString::from("quick"), false));
@@ -9425,13 +9435,21 @@ impl qobject::ChatBackend {
         media_json: &QString,
         quote_json: &QString,
         schedule_ms: &QString,
+        clip_json: &QString,
     ) -> QString {
         let media: Vec<api::messages::ComposeMedia> =
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
         let quote: Option<api::messages::Quote> =
             serde_json::from_str(&quote_json.to_string()).ok();
         let schedule = schedule_ms.to_string().trim().parse::<i64>().ok();
-        let len = sent_len(&kind.to_string(), &body.to_string(), &media, quote.as_ref());
+        let clip: Option<serde_json::Value> = serde_json::from_str(&clip_json.to_string()).ok();
+        let len = sent_len(
+            &kind.to_string(),
+            &body.to_string(),
+            &media,
+            quote.as_ref(),
+            clip.as_ref(),
+        );
         QString::from(
             refusal(len, schedule, teams_cli::clock::now_ms())
                 .unwrap_or_default()

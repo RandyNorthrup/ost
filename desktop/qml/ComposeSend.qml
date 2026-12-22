@@ -35,8 +35,9 @@ QtObject {
             return { path: "window", kind: "window", body: text || media.length > 0 ? box.formatted : "", media: media, quote: null, scheduleAt: 0 }
         // (A scheduled message goes to Teams' drafts; not with files.)
         const scheduleAt = box.hasFiles ? 0 : (box.scheduleAt || 0)
-        const p = (path, kind, body, m) => ({ path: path, kind: kind, body: body, media: m, quote: box.quoting || null, scheduleAt: scheduleAt })
-        if (box.clip) return p("clip", "html", box.editorHtml, media)
+        const p = (path, kind, body, m) => ({ path: path, kind: kind, body: body, media: m, quote: box.quoting || null, scheduleAt: scheduleAt, clip: null })
+        // (Its card counts: the clip's message is its card, then the text.)
+        if (box.clip) return Object.assign(p("clip", "html", box.editorHtml, media), { clip: box.clip })
         if (box.hasFiles) return p(text && root.formattedHtml.test(box.formatted) ? "filesHtml" : "files", "html", box.formatted, media)
         // Picked emoticons, GIFs and stickers go in Teams' own form.
         if (media.length > 0) return p("rich", "rich", box.editorHtml, media)
@@ -49,7 +50,7 @@ QtObject {
 
     /// Why the backend would refuse `p` (Teams' words), or "".
     function refusal(p) {
-        return root.chats.sendRefusal(p.kind, p.body || "", JSON.stringify(p.media || []), p.quote ? JSON.stringify(p.quote) : "", p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "")
+        return root.chats.sendRefusal(p.kind, p.body || "", JSON.stringify(p.media || []), p.quote ? JSON.stringify(p.quote) : "", p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "", p.clip ? JSON.stringify(p.clip) : "")
     }
 
     /// Send from `box` ({current(), sent()}): emptied (`sent`) only once its

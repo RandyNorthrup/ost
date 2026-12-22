@@ -20,11 +20,12 @@ Item {
         property var refuse: ({})
         // [name, args...] for every call but the check.
         property var calls: []
-        // [kind, body, media, quote, schedule] for each check.
+        // [kind, body, media, quote, schedule] for each check (and the
+        // clip, when there is one).
         property var asked: []
         function rec(name, args) { calls = calls.concat([[name].concat(Array.from(args))]) }
-        function sendRefusal(kind, body, media, quote, schedule) {
-            asked = asked.concat([[kind, body, media, quote, schedule]])
+        function sendRefusal(kind, body, media, quote, schedule, clip) {
+            asked = asked.concat([clip ? [kind, body, media, quote, schedule, clip] : [kind, body, media, quote, schedule]])
             return refuse["*"] || refuse[kind] || ""
         }
         function setNextUrlPreview() { rec("setNextUrlPreview", arguments) }
@@ -153,6 +154,8 @@ Item {
         function test_a_clip_message_is_checked_and_kept_when_refused() {
             const st = boxState({ clip: { id: "c1", url: "u", duration: 3, width: 1, height: 1 } })
             refusedKeepsAll(st, "html", root.tooLarge)
+            // (Its card counts: the clip goes to the check.)
+            compare(chats.asked, [["html", st.editorHtml, "[]", "", "", JSON.stringify(st.clip)]])
             chats.refuse = ({})
             compare(sender.sendFrom(box), "")
             compare(names().filter(n => n.startsWith("send")), ["sendWithClip"])

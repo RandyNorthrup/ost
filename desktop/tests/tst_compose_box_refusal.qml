@@ -23,7 +23,7 @@ Item {
         property var calls: []
         property var asked: []
         function rec(name, args) { calls = calls.concat([[name].concat(Array.from(args))]) }
-        function sendRefusal(kind, body, media, quote, schedule) { asked = asked.concat([[kind, body, media, quote, schedule]]); return refuse }
+        function sendRefusal(kind, body, media, quote, schedule, clip) { asked = asked.concat([[kind, body, media, quote, schedule, clip]]); return refuse }
         function editorClose() {}
         function editorSetText() {}
         function setNextUrlPreview() { rec("setNextUrlPreview", arguments) }
@@ -51,7 +51,7 @@ Item {
         when: windowShown
         function init() {
             chatBackend.refuse = ""; chatBackend.calls = []; chatBackend.asked = []
-            box.clear(); box.quote = null; box.importance = ""; box.scheduleAt = 0; box.sendPlan = null; box.submits = 0; box.bannerText = ""
+            box.clear(); box.videoClip = null; box.quote = null; box.importance = ""; box.scheduleAt = 0; box.sendPlan = null; box.submits = 0; box.bannerText = ""
             box.setDraftState({ text: "my reply" })
         }
         function kept(at) {
@@ -109,7 +109,18 @@ Item {
         function test_the_owners_plan_is_what_is_checked() {
             box.sendPlan = () => ({ kind: "post", body: "<p>post</p>", media: [], quote: null, scheduleAt: 0 })
             box.preSendCheck()
-            compare(chatBackend.asked, [["post", "<p>post</p>", "[]", "", ""]])
+            compare(chatBackend.asked, [["post", "<p>post</p>", "[]", "", "", ""]])
+        }
+        // A reply with a stored clip: its card counts.
+        function test_a_replys_clip_goes_to_the_check() {
+            const c = { id: "0-wus-d10-0123", url: "https://us-api.asm.skype.com/v1/objects/0-wus-d10-0123/views/video", duration: 3000, width: 1280, height: 720 }
+            box.videoClip = c
+            chatBackend.refuse = root.tooLarge
+            compare(box.sendAsReply(root.channel, "1797900000000", [], false), false)
+            compare(chatBackend.asked[0][5], JSON.stringify(c))
+            compare(box.videoClip, c)
+            compare(chatBackend.calls, [])
+            box.videoClip = null
         }
     }
 }

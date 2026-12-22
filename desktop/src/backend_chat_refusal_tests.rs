@@ -6,7 +6,7 @@
 //! refuses (0.6.2): whatever the check allows the path takes, and the
 //! other way round, at maxMessageContentSize and around now.
 
-use super::{Compose, compose_outgoing, refusal, sent_len};
+use super::{Compose, clip_message_html, compose_outgoing, refusal, sent_len};
 use teams_cli::api;
 use teams_cli::api::outbox::MAX_MESSAGE_CONTENT_SIZE as MAX;
 
@@ -25,12 +25,12 @@ fn quote() -> api::messages::Quote {
 /// Editor HTML whose Teams form is exactly `len` bytes for `kind` (with
 /// `quote` for "rich").
 fn body_of(kind: &str, len: usize, quote: Option<&api::messages::Quote>) -> String {
-    let empty = sent_len(kind, "", &[], quote);
+    let empty = sent_len(kind, "", &[], quote, None);
     let pad = |n: usize| "a".repeat(n);
     if kind == "message" {
         return pad(len - empty);
     }
-    let base = sent_len(kind, "<p>a</p>", &[], quote);
+    let base = sent_len(kind, "<p>a</p>", &[], quote, None);
     format!("<p>{}</p>", pad(len - base + 1))
 }
 
@@ -67,22 +67,28 @@ fn the_check_measures_what_each_path_measures() {
     let q = quote();
     for len in [MAX - 1, MAX, MAX + 1] {
         let b = body_of("message", len, None);
-        assert_eq!(sent_len("message", &b, &[], None), message_path_len(&b));
+        assert_eq!(
+            sent_len("message", &b, &[], None, None),
+            message_path_len(&b)
+        );
         let b = body_of("rich", len, Some(&q));
         assert_eq!(
-            sent_len("rich", &b, &[], Some(&q)),
+            sent_len("rich", &b, &[], Some(&q), None),
             rich_path_len(&b, &[], Some(q.clone()))
         );
         let b = body_of("rich", len, None);
         assert_eq!(
-            sent_len("rich", &b, &[], None),
+            sent_len("rich", &b, &[], None, None),
             rich_path_len(&b, &[], None)
         );
         for kind in ["reply", "post", "window", "html"] {
             let b = body_of(kind, len, None);
             // (A reply's, a post's and a window's quote isn't in what they
             // measure.)
-            assert_eq!(sent_len(kind, &b, &[], Some(&q)), html_path_len(&b, &[]));
+            assert_eq!(
+                sent_len(kind, &b, &[], Some(&q), None),
+                html_path_len(&b, &[])
+            );
         }
     }
 }
@@ -94,7 +100,7 @@ fn the_check_allows_exactly_what_each_path_takes_at_the_size_limit() {
         let quote = (kind == "rich").then_some(&q);
         for (len, goes) in [(MAX - 1, true), (MAX, true), (MAX + 1, false)] {
             let b = body_of(kind, len, quote);
-            let checked = refusal(sent_len(kind, &b, &[], quote), None, NOW);
+            let checked = refusal(sent_len(kind, &b, &[], quote, None), None, NOW);
             let path = match kind {
                 "message" => message_path_len(&b),
                 "rich" => rich_path_len(&b, &[], quote.cloned()),
@@ -158,8 +164,47 @@ fn pasted(uploaded: bool) -> api::messages::ComposeMedia {
 fn a_picture_not_up_yet_counts_with_room_for_its_link() {
     let body = "<p>see this</p>";
     for kind in ["rich", "reply", "post", "window", "html"] {
-        let before = sent_len(kind, body, &[pasted(false)], None);
+        let before = sent_len(kind, body, &[pasted(false)], None, None);
         let after = html_path_len(body, &[pasted(true)]);
         assert!(before >= after, "{kind}: {before} < {after}");
+    }
+}
+
+/// A stored clip as the recorder gives it.
+fn clip() -> serde_json::Value {
+    serde_json::json!({
+        "id": "0-wus-d10-0123456789abcdef0123456789abcdef",
+        "url": "https://us-api.asm.skype.com/v1/objects/0-wus-d10-0123456789abcdef0123456789abcdef/views/video",
+        "duration": 12345, "width": 1280, "height": 720
+    })
+}
+
+/// What a clip's message measures (send_with_clip, a reply's and a post's
+/// clip: the clip's card, then the editor HTML in Teams' form), and what
+/// the check counts for it: the card's length is the one that goes (its
+/// card id is new each time, always 32 digits), so a clip message the
+/// check allows is never refused after Send for its size.
+#[test]
+fn a_clips_card_counts_as_its_message_measures_it() {
+    let c = clip();
+    for kind in ["html", "reply", "post"] {
+        for len in [MAX - 1, MAX, MAX + 1] {
+            let card = clip_message_html(&c).unwrap().0.len();
+            let b = body_of(kind, len - card, None);
+            let path =
+                clip_message_html(&c).unwrap().0 + &api::messages::teams_html_with_media(&b, &[]).0;
+            let checked = sent_len(kind, &b, &[], None, Some(&c));
+            assert_eq!(checked, path.len(), "{kind} at {len}");
+            assert_eq!(
+                refusal(checked, None, NOW),
+                refusal(path.len(), None, NOW),
+                "{kind} at {len}"
+            );
+            assert_eq!(
+                refusal(checked, None, NOW).is_none(),
+                len <= MAX,
+                "{kind} at {len}"
+            );
+        }
     }
 }

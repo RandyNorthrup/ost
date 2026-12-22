@@ -1122,6 +1122,10 @@ Item {
                         function go() {
                             const t = quick.text.trim()
                             if (!t || !details.c || sending) return
+                            // Refused before it goes (too large): it stays in
+                            // the box, with why (0.6.2).
+                            const why = chatBackend.sendRefusal("message", t, "[]", "", "", "")
+                            if (why) { root.toastError(why); return }
                             const target = root.chatTarget(details.c)
                             sending = { id: root.selectedId, text: quick.text, target: target.thread || target.mri, sent: t }
                             quick.text = ""
