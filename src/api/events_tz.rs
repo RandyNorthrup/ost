@@ -8,10 +8,14 @@
 //!
 //! Two tables come from elsewhere. WINDOWS_IDS is CLDR's windowsZones list
 //! as jiff 1.0.3 carries it (src/tz/system/windows/windows_zones.rs,
-//! Unlicense OR MIT). OLD_NAMES is tzdata 2026d's links (public domain),
-//! regenerated from a tzdata.zi with
-//! `awk '$1 == "L" { print $3, $2 }' /usr/share/zoneinfo/tzdata.zi | sort`
-//! (old name, then the zone it links to).
+//! Unlicense OR MIT). OLD_NAMES is upstream tzdata's (eggert/tz 2026f,
+//! public domain): every Link of its `backward` file, regenerated with
+//! `awk '$1 == "Link" { print $3, $2 }' backward | sort`; the Link GMT ->
+//! Etc/GMT of its `etcetera` file; and the four System V zones `backward`
+//! keeps as zones of their own (EST5EDT, CST6CDT, MST7MDT, PST8PDT), read
+//! as America/New_York, Chicago, Denver and Los_Angeles, which follow the
+//! same US rules as those zones since 1967. Debian and Ubuntu ship
+//! `backward` only in tzdata-legacy: without it, these names are missing.
 
 pub const ZONES: [(&str, &str, &str); 140] = [
     (
@@ -451,12 +455,10 @@ const LEGACY: [(&str, &str); 18] = [
     ("Australia/Canberra", "Australia/Sydney"),
 ];
 
-/// Every name tzdata 2026d links to another zone (old and merged names:
-/// "Asia/Calcutta", "Japan", "CET", "GMT", "US/Pacific"), with the zone it
-/// links to, from its tzdata.zi (public domain). Debian and Ubuntu ship
-/// most of these links only in tzdata-legacy: a name read where it is
-/// missing is read as its zone.
-const OLD_NAMES: [(&str, &str); 253] = [
+/// The names upstream tzdata's `backward` file keeps for old and merged
+/// zones ("Asia/Calcutta", "Japan", "CET", "US/Pacific", "EST5EDT"), and
+/// GMT, with the zone each is read as (see the module's header).
+const OLD_NAMES: [(&str, &str); 257] = [
     ("Africa/Accra", "Africa/Abidjan"),
     ("Africa/Addis_Ababa", "Africa/Nairobi"),
     ("Africa/Asmara", "Africa/Nairobi"),
@@ -594,6 +596,7 @@ const OLD_NAMES: [(&str, &str); 253] = [
     ("Brazil/East", "America/Sao_Paulo"),
     ("Brazil/West", "America/Manaus"),
     ("CET", "Europe/Brussels"),
+    ("CST6CDT", "America/Chicago"),
     ("Canada/Atlantic", "America/Halifax"),
     ("Canada/Central", "America/Winnipeg"),
     ("Canada/Eastern", "America/Toronto"),
@@ -607,6 +610,7 @@ const OLD_NAMES: [(&str, &str); 253] = [
     ("Cuba", "America/Havana"),
     ("EET", "Europe/Athens"),
     ("EST", "America/Panama"),
+    ("EST5EDT", "America/New_York"),
     ("Egypt", "Africa/Cairo"),
     ("Eire", "Europe/Dublin"),
     ("Etc/GMT+0", "Etc/GMT"),
@@ -668,6 +672,7 @@ const OLD_NAMES: [(&str, &str); 253] = [
     ("Libya", "Africa/Tripoli"),
     ("MET", "Europe/Brussels"),
     ("MST", "America/Phoenix"),
+    ("MST7MDT", "America/Denver"),
     ("Mexico/BajaNorte", "America/Tijuana"),
     ("Mexico/BajaSur", "America/Mazatlan"),
     ("Mexico/General", "America/Mexico_City"),
@@ -675,6 +680,7 @@ const OLD_NAMES: [(&str, &str); 253] = [
     ("NZ-CHAT", "Pacific/Chatham"),
     ("Navajo", "America/Denver"),
     ("PRC", "Asia/Shanghai"),
+    ("PST8PDT", "America/Los_Angeles"),
     ("Pacific/Chuuk", "Pacific/Port_Moresby"),
     ("Pacific/Enderbury", "Pacific/Kanton"),
     ("Pacific/Funafuti", "Pacific/Tarawa"),
