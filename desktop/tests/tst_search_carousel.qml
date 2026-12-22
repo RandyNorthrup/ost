@@ -75,6 +75,24 @@ Item {
             compare(findChild(c, "carousel-next").can, false)
         }
 
+        // Codex on #841: the chevrons outlive a page's scroll, so Next keeps
+        // the keyboard focus and Enter pages again. (Qt 6.11's Repeater
+        // already keeps its delegates when the new array equals the old;
+        // SearchCarousel's model no longer relies on that.)
+        function test_keyboard_pages_on_with_the_same_button() {
+            const c = make({ kind: "people", title: "People", first: true, items: people(8) })
+            const strip = findChild(c, "carousel-strip")
+            const next = findChild(c, "carousel-next")
+            next.forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            tryCompare(strip, "contentX", 768, 2000)
+            compare(findChild(c, "carousel-next"), next, "the same Next after the scroll")
+            verify(next.activeFocus, "Next keeps the focus")
+            keyClick(Qt.Key_Space)
+            tryCompare(strip, "contentX", 3 + 8 * 246 + 7 * 10 + 3 - strip.width, 2000)
+            verify(next.activeFocus)
+        }
+
         function test_no_chevrons_when_all_fit() {
             const c = make({ kind: "groupchats", title: "Group chats", first: false, items: [{ name: "a", thread: "19:a" }, { name: "b", thread: "19:b" }] })
             compare(findChild(c, "carousel-next"), null)

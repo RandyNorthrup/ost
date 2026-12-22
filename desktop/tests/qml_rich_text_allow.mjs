@@ -238,12 +238,15 @@ export const RICH_TEXT_ALLOW = [
   { file: "SearchSuggest.qml", id: "8586d5c39d", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(mr.it.topic || "")
   { file: "SearchSuggest.qml", id: "42f62f1931", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(parent.place)
   { file: "SearchSuggest.qml", id: "cd75be8662", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // qsTr("Ask Copilot about") + " <b>" + root.th.esc(cr.it.title) + "</b>"
+  // SearchCarousel.qml
+  { file: "SearchCarousel.qml", id: "05ed62ca5a", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // cr.view.isMe(pt.modelData.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y")).arg(cr.view.bold(pt.
+  { file: "SearchCarousel.qml", id: "a9788698c0", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // cr.view.bold(ct.modelData.name)
+  { file: "SearchCarousel.qml", id: "26ed157a0c", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // cr.view.bold(cht.modelData.name)
   // SearchView.qml
   { file: "SearchView.qml", id: "05c9d71eca", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // mc.place ? root.bold(mc.place.team.name) + " &nbsp;›&nbsp; " + root.bo
   { file: "SearchView.qml", id: "2fd8cc6152", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // (root.isMe(mc.h.sender_mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m8
   { file: "SearchView.qml", id: "83bcf2ce18", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.marked(mc.h.text || "")
   { file: "SearchView.qml", id: "e79e1895ad", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(parent.parent.c.name)
-  { file: "SearchView.qml", id: "196c93e7f7", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(parent.modelData.name)
   { file: "SearchView.qml", id: "e15741641f", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(parent.parent.parent.parent.f.file_name)
   { file: "SearchView.qml", id: "06939b491a", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.marked(parent.parent.parent.f.text)
   { file: "SearchView.qml", id: "a1194392e4", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // (root.isMe(parent.parent.p.mri) ? ("%1 " + qsTr("(You)", "autosuggest:

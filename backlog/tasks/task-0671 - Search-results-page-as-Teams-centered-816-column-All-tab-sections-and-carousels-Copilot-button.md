@@ -29,7 +29,7 @@ OST: the column starts at x 180 and is about 690 wide; no Copilot button; All sh
 <!-- AC:BEGIN -->
 - [x] #1 The results column is positioned and sized as Teams (816 max, centered, 141 at 984) on every tab
 - [x] #2 All shows Teams' sections in Teams' order with People, Group chats and Channels as carousels (Previous/Next, More ... links) and opens each as Teams
-- [x] #3 Without Copilot (ost-test1), no Open Copilot button at the tab row, as in Teams (the licensed case moved to TASK-0941)
+- [x] #3 Without Copilot (ost-test1), no Open Copilot button at the tab row, as in Teams (the licensed case moved to its own task, split from this one)
 - [x] #4 Checked side by side with Teams desktop in Light, Dark and High contrast
 <!-- AC:END -->
 
@@ -45,7 +45,7 @@ OST: the column starts at x 180 and is about 690 wide; no Copilot button; All sh
 - AC #4: Light, Dark and High contrast compared. In Dark, OST's search cards are now Teams' #292929, set from a colour sampled out of Teams' screenshot after the run, not seen on OST's screen.
 - Seen but outside this task: Teams keeps the query in the title bar's search box on the results page; OST shows its placeholder.
 
-2026-12-21 (coordinator): AC #3 split. The unlicensed case is checked: Teams desktop 26334 for ost-test1 (no Copilot licence) shows no Open Copilot button at the tab row, in all three themes (testinfra/search671/out2/*/teams-*.json: the only Copilot control is the app bar's Copilot app at x 0), and OST shows none (out3). The licensed case moved to TASK-0941, blocked on a Copilot-licensed test account: a cost decision for Randy, and no trial is to be started for it.
+2026-12-21 (coordinator): AC #3 split. The unlicensed case is checked: Teams desktop 26334 for ost-test1 (no Copilot licence) shows no Open Copilot button at the tab row, in all three themes (testinfra/search671/out2/*/teams-*.json: the only Copilot control is the app bar's Copilot app at x 0), and OST shows none (out3). The licensed case moved to its own task (split from TASK-0671), blocked on a Copilot-licensed test account: a cost decision for Randy, and no trial is to be started for it.
 
 2026-12-21: AC #4 unchecked until a Dark re-shot shows OST's #292929 cards (booked 15:00–15:12 UTC). They were set from Teams' sampled colour after the side by side. tst_search_view_all.qml and tst_search_carousel.qml now assert the card and tile colours per theme.
 2026-12-22 (test-infra): Dark re-shot on testpc1, 03:54–03:56 UTC, harness build of 3fa02979e (snapshot 10bb87dd04, the same tree; vetted by ghbuild run 50932725937; testinfra/search671/out4/dark). The People cards and the message cards are #292929 on the #1F1F1F page, sampled from OST's own screenshots (ost-sp-all.png, ost-sp-messages.png), as in Teams. AC #4 checked; the task is done.
