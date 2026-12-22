@@ -217,7 +217,7 @@ Rectangle {
             // you to its images. Dismissed, it's back when the pane next
             // opens. 17 in, the tiles 4 under it (their cells' own 4).
             Item {
-                visible: banner.visible && (root.expanded.backgrounds || root.showAll)
+                visible: banner.shown && (root.expanded.backgrounds || root.showAll)
                 width: 341.3; height: visible ? banner.height : 0
                 PolicyBanner {
                     id: banner

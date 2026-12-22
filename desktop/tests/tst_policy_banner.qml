@@ -19,11 +19,18 @@ Item {
     Ost.Theme { id: theme }
 
     property bool paneOpen: true
-    Ost.PolicyBanner {
-        id: banner
-        th: theme
-        text: "Some settings are managed by your organization."
-        open: root.paneOpen
+    // Held as the effects pane holds it: the holder's visibility follows
+    // the banner's `shown`.
+    Item {
+        id: holder
+        visible: banner.shown
+        width: 400; height: visible ? banner.height : 0
+        Ost.PolicyBanner {
+            id: banner
+            th: theme
+            text: "Some settings are managed by your organization."
+            open: root.paneOpen
+        }
     }
 
     TestCase {
@@ -49,12 +56,22 @@ Item {
             compare(banner.width, 323)
             compare(banner.radius, 4)
             compare(banner.border.width, 1)
-            compare(banner.color, theme.inputFilled)
+            verify(Qt.colorEqual(banner.color, theme.pick("#F5F5F5", "#1F1F1F", "#000000")))
             compare(banner.border.color, theme.stroke)
             // Two lines of 14/20 text: Teams' 72.
             verify(banner.height === 72 || banner.height === 52, "height " + banner.height)
             const x = find(banner, "policyBannerDismiss")
             compare([x.x, x.width, x.height], [286, 24, 24])
+        }
+        function test_shown_in_its_holder() {
+            // (A holder bound to the banner's `visible` never showed it.)
+            verify(banner.shown)
+            verify(holder.visible)
+            verify(banner.visible)
+            mouseClick(find(banner, "policyBannerDismiss"))
+            verify(!holder.visible)
+            root.paneOpen = false; root.paneOpen = true
+            verify(holder.visible && banner.visible)
         }
         function test_no_text_no_banner() {
             banner.text = ""
