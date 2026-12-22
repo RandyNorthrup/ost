@@ -13,8 +13,10 @@
 // always made a new one, so whoever had the shared link waited in an empty
 // meeting.
 //
-// `panel` is the panel's state: {link, linkSubject, busy}. Each function
-// returns the calendar action to send ({op, args}), or {} for none.
+// `panel` is the panel's state: {link, linkSubject, busy, panel, sentIn}
+// (`panel` counts its openings; `sentIn` is the opening that sent the
+// request on its way). start and getLink return the calendar action to
+// send ({op, args}), or {} for none; answer says what an answer does.
 
 /// "Start meeting" with `typed` in the name field.
 function start(panel, typed) {
@@ -29,6 +31,19 @@ function getLink(panel, typed) {
     if (panel.link) return { copy: panel.link };
     if (panel.busy) return {};
     return { op: "meetNow", args: { subject: name(typed), start: false } };
+}
+
+/// The answer to meetNow or meetNowStart: {link, linkSubject} to show (a
+/// link asked for by this opening of the panel), {join: {url, subject}} to
+/// start (the meeting made or joined), or {} (an error, or a link for an
+/// opening since closed: the panel opened after it starts afresh, as
+/// Teams' flyout does). meetNow's answer says whether it started: Present's
+/// own Meet now, from the main window, starts too.
+function answer(panel, op, r, error) {
+    if (error || !r || !r.joinUrl) return {};
+    if (op === "meetNow" && r.start === false)
+        return panel.sentIn === panel.panel ? { link: r.joinUrl, linkSubject: r.subject || "" } : {};
+    return { join: { url: r.joinUrl, subject: r.subject || "" } };
 }
 
 /// The meeting's name as sent: what was typed, else "Meeting".

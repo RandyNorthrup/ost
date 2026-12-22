@@ -781,13 +781,10 @@ Item {
             // opened after it, which starts afresh as Teams' does.)
             // (The answer says which it was: Present's own Meet now, from
             // the main window, starts too.)
-            const linkAnswer = op === "meetNow" && r.start === false
-            const samePanel = meetNowDialog.sentIn === meetNowDialog.panel
+            const a = MeetNow.answer(meetNowDialog, op, r, error)
             meetNowDialog.busy = false
-            if (!error && r.joinUrl) {
-                if (linkAnswer) { if (samePanel) { meetNowDialog.link = r.joinUrl; meetNowDialog.linkSubject = r.subject || "" } }
-                else { meetNowDialog.close(); root.startMeetNow(r.joinUrl, r.subject || qsTr("Meeting")) }
-            }
+            if (a.link) { meetNowDialog.link = a.link; meetNowDialog.linkSubject = a.linkSubject }
+            else if (a.join) { meetNowDialog.close(); root.startMeetNow(a.join.url, a.join.subject || qsTr("Meeting")) }
         }
     }
 
