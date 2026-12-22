@@ -1611,6 +1611,12 @@ Rectangle {
         // other clip in the box stays its chat's too, for its box there.
         if (draftChat) root.saveDraft(draftChat)
         if (draftChat && firstClip.leaving(draftChat, compose, root.quoting)) { clips.clipDone(compose); compose.videoClip = null; root.sendAfterClip = false }
+        // The box's quote, delivery option and schedule are its chat's, as
+        // Teams' draft keeps them: kept in its draft (back when you return,
+        // and after a restart), never carried into the next chat's message
+        // (0.6.0 and 0.6.1 left them in the box for it) (TASK-0978).
+        if (draftChat) composeSend.keepOptions(draftChat, root.composeState())
+        root.quoting = null; compose.importance = ""; compose.scheduleAt = 0; root.sendOptionsFromDraft = false
         draftChat = root.threadRoot ? root.threadChannel + ";messageid=" + root.threadRoot : chatId
         root.loadDraft()
         // Back in it before then: that message back in its box.
