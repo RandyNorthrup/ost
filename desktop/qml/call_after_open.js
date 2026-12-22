@@ -46,9 +46,9 @@ function requestNew(mri, now) {
 /// ChatBackend's new_chat_answered(`asked`, `id`, `outcome`) at `now`, with
 /// `currentChatId` open, while `pending` waits: "" when it's not this call's
 /// answer (another person's, or nothing waits); else "place" (their chat was
-/// made and is open), "refused" (Teams refused the chat; the refusal is
-/// shown already) or "fail" (no chat, the user had moved to another chat,
-/// or too late): the call is used up either way.
+/// made and is open), "refused" (Teams refused the chat) or "fail" (no
+/// chat, the user had moved to another chat, or too late): the call is used
+/// up either way, and only "place" places it.
 function answered(pending, asked, id, outcome, currentChatId, now) {
     if (!pending || !pending.mri || asked !== pending.mri) return "";
     if (outcome === "refused") return "refused";
