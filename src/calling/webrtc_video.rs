@@ -1722,6 +1722,43 @@ fn camera_kbps(kbps: u32, size: (u32, u32), one_to_one: bool) -> u32 {
     }
 }
 
+/// What a camera publishes as its demand (kbit/s), which the call's other
+/// video senders' shares are worked out from: `want` held, like the rate
+/// it is sent at ([`camera_kbps`]), to Teams' rate for the size its frames
+/// (`capture`, (0, 0) before the first) are held to by the peer's request
+/// and efficiency mode (`held_fs`, macroblocks, 0: none). A 1:1 camera a
+/// peer asks for at 640x360 is sent at 575 kbit/s at most, and a screen
+/// shared beside it may have the rest. The bitrate and CPU steps don't
+/// count: they recover by the share the camera is given, not by what it
+/// asks for.
+fn demand_kbps(want: u32, capture: (u32, u32), held_fs: u32, one_to_one: bool) -> u32 {
+    if capture.0 == 0 || capture.1 == 0 {
+        return want;
+    }
+    camera_kbps(want, fit_to_fs(capture.0, capture.1, held_fs), one_to_one)
+}
+
+/// What a camera is sent at without an estimate (kbit/s): `kbps` (its
+/// rate as [`rates`] has it without one) under efficiency mode's cap and,
+/// in a 1:1 call, Teams' rate for the size it is held to
+/// ([`demand_kbps`]). A 1:1 call's estimate must have been above this,
+/// not the rate before those caps, before the camera follows it
+/// ([`EstimateCap`]).
+fn own_kbps(
+    kbps: u32,
+    efficient: bool,
+    capture: (u32, u32),
+    held_fs: u32,
+    one_to_one: bool,
+) -> u32 {
+    let kbps = if efficient {
+        kbps.min(EFFICIENT_KBPS)
+    } else {
+        kbps
+    };
+    demand_kbps(kbps, capture, held_fs, one_to_one)
+}
+
 /// The largest even size with the picture's shape that fits `max_fs`
 /// 16x16 macroblocks (never larger than it is).
 pub fn fit_to_fs(w: u32, h: u32, max_fs: u32) -> (u32, u32) {
@@ -2066,6 +2103,9 @@ pub struct Overuse {
     /// What the sent picture is capped at after the step (a meeting's
     /// layer request, efficiency mode; macroblocks, 0: none).
     cap_fs: u32,
+    /// The time a frame has at the next larger step (None: as now): a
+    /// peer's level takes a larger frame at a lower rate.
+    up_interval: Option<std::time::Duration>,
 }
 
 /// The steps (16x16 macroblocks a frame): as it is, 960x540, 640x360.
@@ -2092,6 +2132,7 @@ impl Overuse {
             room: None,
             camera_px: SEND_W * SEND_H,
             cap_fs: 0,
+            up_interval: None,
         }
     }
 
@@ -2105,6 +2146,19 @@ impl Overuse {
     /// none): a step up costs at most that, whatever its own size.
     pub fn cap(&mut self, max_fs: u32) {
         self.cap_fs = max_fs;
+    }
+
+    /// The time a frame would have at the next larger step (the peer's
+    /// level may take that size only at a lower rate): a step up is judged
+    /// at the rate it would be sent at, not at this step's.
+    pub fn up_interval(&mut self, interval: std::time::Duration) {
+        self.up_interval = Some(interval);
+    }
+
+    /// The next larger step's frame size (macroblocks, 0: the camera's
+    /// own), if there is one.
+    pub fn up_fs(&self) -> Option<u32> {
+        self.level.checked_sub(1).map(|up| OVERUSE_FS[up])
     }
 
     /// The largest frame size now (0: any).
@@ -2155,7 +2209,11 @@ impl Overuse {
                 0 => up,
                 cap => up.min((cap * 256) as f64),
             };
-            self.busy * up / ((w * h).max(1) as f64) < OVERUSE_LOW
+            // At the rate it would be sent at there (never faster than now).
+            let rate = self.up_interval.map_or(1.0, |u| {
+                (interval.as_secs_f64() / u.as_secs_f64().max(1e-3)).min(1.0)
+            });
+            self.busy * up / ((w * h).max(1) as f64) * rate < OVERUSE_LOW
         };
         let next = if held(&mut self.over, over) >= OVERUSE_DOWN {
             self.level + 1
@@ -2602,6 +2660,8 @@ fn send_loop(
     let mut overuse = Overuse::new();
     // The camera's frame size (macroblocks; 0 until its first frame).
     let mut capture_fs = 0u32;
+    // The camera's frame size as it comes ((0, 0) until its first frame).
+    let mut capture_size = (0u32, 0u32);
     let mut cadence = Cadence::default();
     // This call's estimate (bit/s, settled), if it has one.
     let estimate_now = || {
@@ -2639,14 +2699,22 @@ fn send_loop(
         let limits = control.as_ref().and_then(|c| c.get_at(local_fs));
         let level_kbps = control.as_ref().map_or(u32::MAX, |c| c.level_kbps());
         let motion = cfg.health == super::call_health::Kind::ShareSend && screen_motion();
+        // The size the peer's request and efficiency mode hold the camera
+        // to, and whether Teams' rate for its size holds it (1:1).
+        let held = smallest_fs([
+            limits.map_or(0, |l| l.max_fs),
+            if efficient { EFFICIENT_FS } else { 0 },
+        ]);
+        let one_to_one = cfg.effects && control.as_ref().is_some_and(|c| c.one_to_one);
         // A 1:1 call goes without its estimate until the estimate has been
-        // above what this sender sends without one (#640): until then the
-        // camera keeps main's rate, and the scaler sizes it to that.
+        // above what this sender sends without one (#640), with every cap
+        // it is sent under (efficiency mode's, Teams' rate for its size):
+        // until then the camera keeps main's rate, and the scaler sizes it
+        // to that.
         let estimate = estimate_now().filter(|(bps, _)| {
-            estimate_cap.follows(
-                rates(&cfg, motion, None, limits, level_kbps, &[]).kbps,
-                *bps,
-            )
+            let own = rates(&cfg, motion, None, limits, level_kbps, &[]).kbps;
+            let own = own_kbps(own, efficient, capture_size, held, one_to_one);
+            estimate_cap.follows(own, *bps)
         });
         let Rates {
             fps,
@@ -2660,6 +2728,9 @@ fn send_loop(
         } else {
             (kbps, want)
         };
+        // A 1:1 camera asks for no more than Teams' rate for the size the
+        // peer and efficiency mode hold it to, as it is sent.
+        let want = demand_kbps(want, capture_size, held, one_to_one);
         if let Some(b) = &bwe {
             b.lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -2693,6 +2764,7 @@ fn send_loop(
             continue;
         }
         capture_fs = f.width.div_ceil(16) * f.height.div_ceil(16);
+        capture_size = (f.width, f.height);
         // Cameras may ignore the frame rate asked for, and a peer's level or
         // a processor may ask for less than the camera gives: pace to the
         // rate frames go out at. That is the camera's own where it delivers
@@ -2860,6 +2932,16 @@ fn send_loop(
                     max_fs = BITRATE_FS[level],
                     "camera: bitrate, sent at another size"
                 );
+            }
+            // The next larger CPU step's frame time: at the rate the peer's
+            // level takes at its size (never shorter than now).
+            if let Some(up) = overuse.up_fs() {
+                let fs = held_fs(efficient, scaler.max_fs(), up, capture_fs);
+                let up_fps = control
+                    .as_ref()
+                    .and_then(|c| c.get_at(fs))
+                    .map_or(fps, |l| fps.min(l.max_fps.clamp(1, 30)));
+                overuse.up_interval(cadence.interval(up_fps));
             }
             if let Some(level) = overuse.note(spent, interval, (f.width, f.height)) {
                 tracing::info!(
@@ -3541,6 +3623,43 @@ mod overuse_tests {
     /// A meeting caps the picture between the 360p and 540p steps (1600
     /// macroblocks): a step up costs what is sent then, so with room for
     /// that the camera comes back up from 360p.
+    /// A step up is judged at the rate the larger size would be sent at: a
+    /// 30 fps camera held to 540p by the CPU, for a peer whose level takes
+    /// 540p at 19 fps and 720p at 11, spending 24 ms a frame is 46 % busy;
+    /// 720p's 1.78 times the pixels at 19 fps would be 81 %, at 11 fps 47 %,
+    /// under OVERUSE_LOW: it steps back up. Projected at this step's rate
+    /// it never would.
+    #[test]
+    fn a_step_up_is_judged_at_the_larger_sizes_rate() {
+        let at_19 = Duration::from_secs_f64(1.0 / 19.0);
+        let at_11 = Duration::from_secs_f64(1.0 / 11.0);
+        let steady = |o: &mut Overuse| {
+            let mut t = Instant::now();
+            (0..2000).find_map(|_| {
+                t += at_19;
+                o.note_at(t, Duration::from_millis(24), at_19, (960, 540))
+            })
+        };
+        let mut o = Overuse::new();
+        o.level = 1;
+        o.camera_size(1280, 720);
+        o.up_interval(at_11);
+        assert_eq!(o.up_fs(), Some(0));
+        assert_eq!(steady(&mut o), Some(0));
+        // Without the slower rate there: stays at 540p.
+        let mut o = Overuse::new();
+        o.level = 1;
+        o.camera_size(1280, 720);
+        assert_eq!(steady(&mut o), None);
+        // A faster rate there counts as no faster than now.
+        let mut o = Overuse::new();
+        o.level = 1;
+        o.camera_size(1280, 720);
+        o.up_interval(Duration::from_millis(10));
+        assert_eq!(steady(&mut o), None);
+        assert_eq!(Overuse::new().up_fs(), None);
+    }
+
     #[test]
     fn a_step_up_is_judged_at_the_capped_size() {
         let (mut o, mut t) = (Overuse::new(), Instant::now());
@@ -4091,6 +4210,55 @@ mod bitrate_tests {
             rates(&CAMERA, false, None, None, u32::MAX, &[1500]).kbps,
             600
         );
+    }
+
+    /// A 1:1 camera a peer asks for at 640x360 is sent at 575 kbit/s at
+    /// most, and asks for no more: a screen shared beside it gets the rest
+    /// of what a settled 2 Mbit/s estimate leaves (1645 - 575 = 1070), not
+    /// half (822). The size held is the peer's and efficiency mode's, from
+    /// the camera's own frame; before its first frame, the rate as it is; a
+    /// meeting's camera keeps what the processor asks.
+    #[test]
+    fn a_one_to_one_cameras_demand_is_held_to_its_size() {
+        let estimate = Some((2_000_000, true));
+        let share = SendConfig {
+            fps: 10,
+            kbps: 1500,
+            estimated_kbps: 1500,
+            preview: None,
+            repeat: None,
+            health: super::super::call_health::Kind::ShareSend,
+            effects: false,
+        };
+        let camera = rates(&CAMERA, false, estimate, None, u32::MAX, &[1500]);
+        let want = demand_kbps(camera.want, (1280, 720), 920, true);
+        assert_eq!(want, 575);
+        let screen = rates(&share, false, estimate, None, u32::MAX, &[want]);
+        assert_eq!(screen.kbps, 1070);
+        assert_eq!(demand_kbps(2500, (1280, 720), 0, true), 2500);
+        assert_eq!(demand_kbps(2500, (1280, 720), 2040, true), 1125);
+        assert_eq!(demand_kbps(2500, (640, 360), 0, true), 575);
+        assert_eq!(demand_kbps(2500, (0, 0), 920, true), 2500);
+        assert_eq!(demand_kbps(2500, (1280, 720), 920, false), 2500);
+    }
+
+    /// A 1:1 camera's estimate floor is the rate it is really sent at
+    /// without one: 600 kbit/s held to 575 at 640x360, so an estimate that
+    /// leaves 590 for video is followed (down too, from then on); 300 in
+    /// efficiency mode; as configured before the first frame or in a
+    /// meeting.
+    #[test]
+    fn a_one_to_one_cameras_estimate_floor_is_its_capped_rate() {
+        assert_eq!(own_kbps(600, false, (1280, 720), 920, true), 575);
+        assert_eq!(own_kbps(600, true, (1280, 720), EFFICIENT_FS, true), 300);
+        assert_eq!(own_kbps(600, false, (0, 0), 920, true), 600);
+        assert_eq!(own_kbps(600, false, (1280, 720), 920, false), 600);
+        // 758 kbit/s leaves 590 for video: above 575, not above 600.
+        let bps = 758_200;
+        assert_eq!(video_kbps_of(bps), 590);
+        let own = own_kbps(600, false, (1280, 720), 920, true);
+        assert!(EstimateCap::new(true).follows(own, bps));
+        assert!(!EstimateCap::new(true).follows(600, bps));
     }
 
     #[test]
