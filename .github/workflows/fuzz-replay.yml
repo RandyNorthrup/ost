@@ -218,6 +218,7 @@ on:
       - src/trouter/mod.rs
       - src/trouter/registrar.rs
       - src/trouter/session.rs
+      - src/trouter/v4c.rs
       - src/trouter/websocket.rs
       - vfx/selfie_segmentation_landscape.onnx
       - vfx/src/avatar.rs
@@ -431,6 +432,7 @@ on:
       - src/trouter/mod.rs
       - src/trouter/registrar.rs
       - src/trouter/session.rs
+      - src/trouter/v4c.rs
       - src/trouter/websocket.rs
       - vfx/selfie_segmentation_landscape.onnx
       - vfx/src/avatar.rs

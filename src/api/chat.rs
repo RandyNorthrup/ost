@@ -879,6 +879,9 @@ pub fn list_preview(
 ) -> (String, bool) {
     use crate::i18n::tr_id;
     let own = |s: String| (s, true);
+    if properties.is_some_and(|p| !p["deletetime"].is_null()) {
+        return own(tr_id("This message was deleted", "messaging:k6g35f73r"));
+    }
     let forwarded = content.is_empty()
         && properties
             .and_then(|p| p.get("forwardTemplateId"))
@@ -3719,6 +3722,8 @@ pub async fn bot_chat(client: &TeamsClient, bot_id: &str) -> Option<(String, boo
 pub struct ChatInfo {
     pub id: String,
     pub name: String,
+    /// A direct chat still missing both a directory name and a peer byline.
+    pub name_unresolved: bool,
     pub is_group: bool,
     pub last_message_time: Option<String>,
     pub last_message_sender: Option<String>,
@@ -4580,7 +4585,19 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             .flatten();
         let untitled_chat = untitled_ids.contains(id.as_str());
         let member_title = titles.get(&id).cloned().unwrap_or_default();
-        let mut name = if untitled_chat {
+        let bot = bot_one_on_one(&id, conv);
+        let peer_oid = own_oid.as_deref().and_then(|me| other_member_oid(&id, me));
+        let mut name_unresolved = false;
+        let mut name = if let Some(other) = peer_oid.filter(|_| !is_group && !has_topic(conv)) {
+            let mri = format!("8:orgid:{}", other.to_ascii_lowercase());
+            // A last message sent by you is not a name for the other person.
+            let display = peer_names.get(&mri).cloned().or_else(|| {
+                let sender = if bot { format!("28:{other}") } else { mri };
+                raw_convs.get(i).and_then(|c| sender_name_if(c, &sender))
+            });
+            name_unresolved = display.is_none();
+            display.unwrap_or_else(|| crate::i18n::tr_id("Unknown", "messaging:k7k6gmhup"))
+        } else if untitled_chat {
             // (Its members unreadable: never the thread id.)
             // (A 1:1 with someone whose profile isn't yours to read yet,
             // such as a Teams free request: the name they sent with.)
@@ -4602,6 +4619,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             && let Some(full) = peer.as_deref().and_then(known_person_name)
         {
             name = full;
+            name_unresolved = false;
         }
         let mut backroom = conv
             .thread_properties
@@ -4624,17 +4642,6 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .get_or_insert_with(Default::default)
                 .insert(id.clone(), (backroom.clone(), topic.clone()));
         }
-        // A 1:1 chat has no topic, and its last sender may be the signed-in
-        // user; name it after the other person instead.
-        if !is_group
-            && !has_topic(conv)
-            && let Some(other) = own_oid.as_deref().and_then(|me| other_member_oid(&id, me))
-            && let Some(display) =
-                peer_names.get(&format!("8:orgid:{}", other.to_ascii_lowercase()))
-        {
-            name = display.clone();
-        }
-
         let mut preview_system = false;
         let (last_time, last_sender, last_preview) = if let Some(ref msg) = conv.last_message {
             let time = msg
@@ -4655,7 +4662,6 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         };
 
         let named = has_topic(conv);
-        let bot = bot_one_on_one(&id, conv);
         let cfet = cfet_thread(&id)
             || conv
                 .thread_properties
@@ -4785,6 +4791,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .is_some_and(|p| left(&p.extra)),
             id,
             name,
+            name_unresolved,
             is_group,
             named,
             last_message_time: last_time,
@@ -6420,6 +6427,13 @@ mod list_preview_tests {
     use super::{ChatInfo, list_preview, listed_chats};
 
     #[test]
+    fn deleted_preview_is_italic_without_a_sender() {
+        let props = serde_json::json!({"deletetime": "123"});
+        let preview = list_preview("Removed", "Text", Some(&props));
+        assert_eq!(preview, ("This message was deleted".into(), true));
+    }
+
+    #[test]
     fn system_events_and_media_preview_as_teams() {
         // OST group test's last message: Polls added (a bot).
         let add_bot = "<addmember><eventtime>1</eventtime><initiator>8:orgid:a</initiator><target>28:d2d6f9b4</target></addmember>";
@@ -6672,6 +6686,9 @@ mod list_preview_tests {
     }
 }
 
+#[cfg(test)]
+#[path = "chat_direct_titles_tests.rs"]
+mod direct_titles_tests;
 #[cfg(test)]
 #[path = "chat_net_tests.rs"]
 mod net_tests;

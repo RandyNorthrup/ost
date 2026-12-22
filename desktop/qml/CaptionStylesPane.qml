@@ -19,13 +19,15 @@ import QtQuick.Controls
 // Teams keeps these on the device (its "closed-captions-settings").
 Rectangle {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// {fontColor, backgroundColor, fontSize, captionHeight}
     property var styles: ({})
     signal closed()
     signal changed(var styles)
-    color: theme.pane
+    color: root.th.pane
 
-    readonly property bool lightTheme: theme.pick(true, false)
+    readonly property bool lightTheme: root.th.pick(true, false)
     readonly property string fontColor: styles.fontColor || (lightTheme ? "Black" : "White")
     readonly property string backgroundColor: styles.backgroundColor || (lightTheme ? "White" : "Black")
     readonly property string fontSize: styles.fontSize || "Medium"
@@ -46,16 +48,16 @@ Rectangle {
             x: 20.67; y: 17.67; height: 22
             verticalAlignment: Text.AlignVCenter
             text: qsTr("Caption styles")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
+            color: root.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
         Rectangle {
             id: hcFill1
             x: parent.width - 52; y: 13.67; width: 32; height: 30; radius: 4
-            color: closeHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+            color: closeHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.closed() }
             ToolTip.visible: closeHover.hovered
@@ -64,14 +66,17 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Hide caption styles panel")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
     }
 
     component Label: Text {
+        id: label
+        /// The window's theme, typed: read it as label.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         x: 20.67; height: 20
         verticalAlignment: Text.AlignVCenter
-        font.family: theme.font; font.pixelSize: 14
-        color: theme.text
+        font.family: label.th.font; font.pixelSize: 14
+        color: label.th.text
     }
     function colorName(n) {
         return ({ White: qsTr("White"), Black: qsTr("Black"), Red: qsTr("Red"), Green: qsTr("Green"), Blue: qsTr("Blue"),
@@ -79,6 +84,8 @@ Rectangle {
     }
     component Swatches: Row {
         id: sw
+        /// The window's theme, typed: read it as sw.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property var names: []
         property string selected
         property string labelFormat
@@ -91,7 +98,7 @@ Rectangle {
                 width: 32; height: 32; radius: 4
                 color: root.colors[modelData]
                 border.width: modelData === sw.selected ? 2 : 0.67
-                border.color: modelData === sw.selected ? theme.hc("#444791", "#1AEBFF") : theme.hc("#D1D1D1", "#FFFFFF")
+                border.color: modelData === sw.selected ? sw.th.hc("#444791", "#1AEBFF") : sw.th.hc("#D1D1D1", "#FFFFFF")
                 HoverHandler { id: swh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: sw.picked(modelData) }
                 ToolTip.visible: swh.hovered

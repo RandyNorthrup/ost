@@ -288,44 +288,50 @@ Popup {
                 Accessible.checked: row.chosen
             }
         }
-        Item { width: 326; height: 10 }
-        Rectangle { width: 326; height: 1 / Screen.devicePixelRatio; color: root.th.divider }
-        Item { width: 326; height: 10 }
-        Text {
-            width: 326; height: 16; verticalAlignment: Text.AlignVCenter
-            text: qsTr("Backgrounds")
-            font.family: root.th.font; font.pixelSize: 12
-            color: root.th.text
-        }
-        Item { width: 326; height: 10 }
-        Row {
-            spacing: 6
-            height: 50
-            EffectTile {
-                visible: root.fx.showNone
-                width: 77; height: 48
-                kind: "none"; label: qsTr("None"); accessibleName: qsTr("No background effect")
-                selected: root.fx.applied === "none"
-                onPicked: root.fx.setBackground("none")
+        // The Backgrounds part with its divider: Teams leaves it out under
+        // No filters unless the organization has images (TASK-0721).
+        Column {
+            visible: root.fx.backgroundsPart
+            width: 326
+            Item { width: 326; height: 10 }
+            Rectangle { width: 326; height: 1 / Screen.devicePixelRatio; color: root.th.divider }
+            Item { width: 326; height: 10 }
+            Text {
+                width: 326; height: 16; verticalAlignment: Text.AlignVCenter
+                text: qsTr("Backgrounds")
+                font.family: root.th.font; font.pixelSize: 12
+                color: root.th.text
             }
-            EffectTile {
-                visible: root.fx.showOps
-                width: 77; height: 48
-                kind: "blur"; label: root.fx.blurLabel
-                blurKind: root.fx.blurKind
-                selected: root.fx.applied === "blur"
-                onPicked: root.fx.setBackground("blur")
-                onBlurPicked: kind => root.fx.setBlur(kind)
-            }
-            Repeater {
-                model: root.fx.quickImages(2)
+            Item { width: 326; height: 10 }
+            Row {
+                spacing: 6
+                height: 50
                 EffectTile {
-                    required property var modelData
+                    visible: root.fx.showNone
                     width: 77; height: 48
-                    thumb: modelData.thumb; animated: modelData.animated
-                    label: modelData.name; accessibleName: qsTr("%1 background effect").arg(modelData.name)
-                    selected: root.fx.applied === modelData.id
-                    onPicked: root.fx.setBackground(modelData.id)
+                    kind: "none"; label: qsTr("None"); accessibleName: qsTr("No background effect")
+                    selected: root.fx.applied === "none"
+                    onPicked: root.fx.setBackground("none")
+                }
+                EffectTile {
+                    visible: root.fx.showOps
+                    width: 77; height: 48
+                    kind: "blur"; label: root.fx.blurLabel
+                    blurKind: root.fx.blurKind
+                    selected: root.fx.applied === "blur"
+                    onPicked: root.fx.setBackground("blur")
+                    onBlurPicked: kind => root.fx.setBlur(kind)
+                }
+                Repeater {
+                    model: root.fx.quickImages(2)
+                    EffectTile {
+                        required property var modelData
+                        width: 77; height: 48
+                        thumb: modelData.thumb; animated: modelData.animated
+                        label: modelData.name; accessibleName: qsTr("%1 background effect").arg(modelData.name)
+                        selected: root.fx.applied === modelData.id
+                        onPicked: root.fx.setBackground(modelData.id)
+                    }
                 }
             }
         }

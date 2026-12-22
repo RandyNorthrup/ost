@@ -12,6 +12,8 @@ import QtQuick
 // #4F52B2 (#444791 hovered). Restores the message (undeleteMessage).
 Text {
     id: undo
+    /// The window's theme, typed: read it as undo.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property string messageId: ""
     /// Where the tombstone's text starts (the button follows its end).
     property real tombX: 0
@@ -22,13 +24,13 @@ Text {
     readonly property real reserve: implicitWidth + 2
     x: tombX + Math.min(tomb.advanceWidth, room - reserve) + 2
     text: qsTr("Undo")
-    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+    font.family: undo.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
     font.underline: true
     lineHeight: 20; lineHeightMode: Text.FixedHeight
-    color: hover.hovered ? theme.brandForeground2 : theme.brandLink
+    color: hover.hovered ? undo.th.brandForeground2 : undo.th.brandLink
     TextMetrics {
         id: tomb
-        font.family: theme.font; font.pixelSize: theme.base; font.italic: true
+        font.family: undo.th.font; font.pixelSize: undo.th.base; font.italic: true
         text: qsTr("This message has been deleted.")
     }
     function restore() { if (undo.messageId) chatBackend.undoDeleteMessage(undo.messageId) }

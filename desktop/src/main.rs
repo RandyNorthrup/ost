@@ -42,6 +42,8 @@ mod open_timing;
 mod presence_watch;
 #[cfg(test)]
 mod qml_cache_key;
+#[cfg(test)]
+mod qml_list;
 mod rich_text;
 mod room_ble;
 mod room_host;
@@ -612,6 +614,55 @@ mod qml_cache_key_tests {
             assert_ne!(k, key(other));
         }
         assert_eq!(k.len(), 16);
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod qml_list_tests {
+    use crate::qml_list::{error, unlisted};
+
+    /// A .qml or .js file that no list has is reported; a listed one, an
+    /// .mjs module, another kind of file and an editor's lock file aren't.
+    #[test]
+    fn only_an_unlisted_qml_or_js_file_is_reported() {
+        let names = [
+            "Main.qml",
+            "SearchCarousel.qml",
+            "chat_nav.js",
+            "helper.js",
+            "text_format.mjs",
+            "README.md",
+            ".#Main.qml",
+            "HarnessMode_x.qml",
+        ];
+        let found = unlisted(names, |rel| {
+            matches!(
+                rel,
+                "qml/Main.qml" | "qml/chat_nav.js" | "qml/HarnessMode_x.qml"
+            )
+        });
+        assert_eq!(found, ["qml/SearchCarousel.qml", "qml/helper.js"]);
+        assert!(unlisted(["Main.qml", "chat_nav.js"], |_| true).is_empty());
+    }
+
+    /// The build error names each file, the list to add it to, and the
+    /// harness list for a test-harness-only file.
+    #[test]
+    fn the_error_names_each_file_and_its_list() {
+        let e = error(&[
+            "qml/SearchCarousel.qml".to_string(),
+            "qml/helper.js".to_string(),
+        ]);
+        assert!(
+            e.contains("desktop/qml/SearchCarousel.qml: add \"qml/SearchCarousel.qml\" to `qml` in desktop/build.rs"),
+            "{e}"
+        );
+        assert!(
+            e.contains("desktop/qml/helper.js: add \"qml/helper.js\""),
+            "{e}"
+        );
+        assert!(e.contains("`harness_qml`"), "{e}");
     }
 }
 

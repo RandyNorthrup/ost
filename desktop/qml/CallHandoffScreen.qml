@@ -16,10 +16,12 @@ import QtQuick
 // OST transferred the meeting from Teams.
 Rectangle {
     id: hs
+    /// The window's theme, typed: read it as hs.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property bool meeting: true
     signal done()
-    color: theme.pane
-    readonly property color ink: theme.pick("#252423", "#FFFFFF", "#FFFFFF")
+    color: hs.th.pane
+    readonly property color ink: hs.th.pick("#252423", "#FFFFFF", "#FFFFFF")
 
     // (Teams' default is on, and live it said "This device is no longer in
     // the meeting.".)
@@ -46,7 +48,7 @@ Rectangle {
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: hs.text
-            font.family: theme.font; font.pixelSize: 20
+            font.family: hs.th.font; font.pixelSize: 20
             lineHeight: 28; lineHeightMode: Text.FixedHeight
             color: hs.ink
             Accessible.role: Accessible.AlertMessage

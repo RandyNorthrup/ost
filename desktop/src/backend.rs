@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use anyhow::Context;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
-use serde_json::json;
+use serde_json::{Value, json};
 use teams_cli::api::{
     self,
     client::{TeamsClient, retry_throttled},
@@ -1757,6 +1757,9 @@ pub struct BackendRust {
     thumbnail_fetching: HashSet<String>,
 }
 
+/// What a call's end event ends (on_call_event's call end, TASK-0943).
+#[path = "call_end_logic.rs"]
+mod call_end_logic;
 /// A second call while in a call (TASK-0502).
 #[path = "call_waiting.rs"]
 mod call_waiting;
@@ -6742,11 +6745,7 @@ fn notify_prefs(
 /// one opened without its name (from a notification, a call or a link):
 /// without it the conversation shows no header or compose box (TASK-0785).
 /// None when neither list has it.
-fn listed_chat_name(
-    chats: &[serde_json::Value],
-    teams: &serde_json::Value,
-    id: &str,
-) -> Option<String> {
+fn listed_chat_name(chats: &[Value], teams: &Value, id: &str) -> Option<String> {
     let channels = teams
         .as_array()
         .into_iter()
@@ -7574,7 +7573,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
     // aren't read yet (Teams free's chat list comes in TASK-0293).
     let personal = client.identity().is_some_and(|i| i.is_personal());
     let chats = match api::list_chats_data(&client, CHAT_LIMIT).await {
-        Ok(c) => c,
+        Ok(c) => chat_logic::recover_cached_titles(c, client.self_mri()).await?,
         Err(e) if personal => {
             tracing::warn!("personal account's chats: {}", short_error(&e));
             Vec::new()
@@ -7685,6 +7684,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "favorite": fav_rank(&c.id).is_some(),
                 "favoriteRank": fav_rank(&c.id),
             });
+            row["nameUnresolved"] = Value::Bool(c.name_unresolved);
             // A meeting chat muted (or not) by your meeting-chat
             // notification settings: its mute follows them
             // (remute_by_settings, TASK-0924). (Set apart: one more key
@@ -13330,27 +13330,17 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     if teams_cli::calling::incoming::is_call_end_event(json) {
         tracing::debug!(payload = %json, "call end payload");
+        // What it ends is decided in call_end_logic.rs (TASK-0943); this
+        // applies it.
+        let end = call_end_logic::CallEnd::read(json);
+        let event = serde_json::from_str::<serde_json::Value>(json).unwrap_or_default();
         // The end of a meeting we moved out of (to a breakout room or
-        // back) is not the end of the one we're in.
-        let ended_id = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| {
-                v.pointer("/body/debugContent/callId")
-                    .and_then(|c| c.as_str())
-                    .map(str::to_string)
-            });
-        if let Some(id) = ended_id.clone() {
+        // back) is not the end of the one we're in; the room ending while
+        // the main meeting's lobby still holds us puts us in that lobby.
+        if let Some(id) = end.ended_id.clone() {
             let mut slot = call_slot().lock().await;
-            if slot.moved_from.as_ref().is_some_and(|c| c.call_id() == id) {
-                slot.moved_from = None;
-            }
-            // The room ended while the main meeting's lobby still holds
-            // us: we're in that lobby now.
-            if slot.outgoing.as_ref().is_some_and(|c| c.call_id() == id)
-                && let Some((call, url, title)) = slot.lobby_return.take()
-            {
+            if let Some((call, url, title)) = call_end_logic::room_ended_to_lobby(&mut slot, &id) {
                 tracing::info!("the room ended; waiting in the main meeting's lobby");
-                slot.outgoing = None;
                 drop(slot);
                 let view = JoinedView::of(&call);
                 let _ = qt.queue(move |mut this| {
@@ -13368,78 +13358,43 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 });
                 return;
             }
-            if slot.left_calls.contains(&id) {
+            if call_end_logic::moved_out_ended(&slot, &id) {
                 tracing::info!("a meeting we moved out of ended");
                 return;
             }
         }
         let mut slot = call_slot().lock().await;
-        // After a transfer or park replaced the answered call, every
-        // untagged end (its call/end, then its conversation's end) is that
-        // call's; the call we're now in has its own tag.
-        if slot.replaced_peer.is_some()
-            && teams_cli::calling::incoming::end_sender(json) == slot.replaced_peer
-        {
-            tracing::info!("the call a consult transfer replaced ended");
+        if let Some(why) = call_end_logic::goes_on(&mut slot, &end) {
+            tracing::info!(?why, "a call other than ours ended");
             return;
-        }
-        if !json.contains("\"callTag\"")
-            && let Some(at) = slot.group_invite_at.take()
-            && at.elapsed() < std::time::Duration::from_secs(300)
-        {
-            tracing::info!("the group call's invitation we joined instead of answering ended");
-            return;
-        }
-        if slot.superseded_untagged {
-            if !json.contains("\"callTag\"") {
-                tracing::info!("the call a transfer replaced ended");
-                return;
-            }
-            slot.superseded_untagged = false;
         }
         // A call that rang while we were busy ended (its caller gave up,
         // or it was answered elsewhere): the call we're in goes on.
-        let tag = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| v["callTag"].as_str().map(str::to_string));
-        let sender = teams_cli::calling::incoming::end_sender(json);
         if call_waiting::ended(
             qt,
             &mut slot,
-            ended_id.as_deref(),
-            tag.as_deref(),
-            sender.as_deref(),
+            end.ended_id.as_deref(),
+            end.tag.as_deref(),
+            end.sender.as_deref(),
         ) {
             return;
         }
         // The call we took was answered on another device, or by someone
-        // else on its line: Teams' end screen says so ("Call was answered
-        // by <name>", else "Call was answered elsewhere"; calling-app's
-        // CallAcceptedElsewhere, ECS enableCallAcceptedElsewhereCallEndScreen,
-        // on; not for meetings). A call still ringing only loses its toast.
+        // else on its line: Teams' end screen says so.
         let elsewhere = || {
-            api::ecs::setting("calling", "enableCallAcceptedElsewhereCallEndScreen")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(true)
-                .then(|| {
-                    serde_json::from_str::<serde_json::Value>(json)
-                        .ok()
-                        .and_then(|v| teams_cli::calling::call_toast::answered_elsewhere_end(&v))
-                })
-                .flatten()
-                .map(|(mri, name)| {
-                    Some(name)
-                        .filter(|n| !n.trim().is_empty())
-                        .or_else(|| api::messages::cached_name(&mri))
-                        .unwrap_or_default()
-                })
+            call_end_logic::answered_elsewhere(
+                &event,
+                api::ecs::setting("calling", "enableCallAcceptedElsewhereCallEndScreen")
+                    .and_then(|v| v.as_bool()),
+                api::messages::cached_name,
+            )
         };
         // Taken while our answer was still out (accepted here, connecting):
         // our accept lost the race. (Its answer's 412 is this loss's. A
         // waiting call accepted over a call goes back to that call as
         // before.)
         if slot.waiting_held.is_none()
-            && slot.ends_answering(ended_id.as_deref())
+            && slot.ends_answering(end.ended_id.as_deref())
             && let Some(name) = elsewhere()
         {
             slot.answering = None;
@@ -13450,7 +13405,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
             return;
         }
-        if slot.ends_unanswered_call(ended_id.as_deref(), json.contains("\"callTag\"")) {
+        if slot.ends_unanswered_call(end.ended_id.as_deref(), end.tagged) {
             tracing::info!("a call that rang while we were busy ended");
             return;
         }
@@ -13466,40 +13421,15 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         let ringing = slot.ringing.take();
         let was_ringing = ringing.is_some();
         // A call queue's call someone else took: Teams' toast says so for
-        // 4 s (createCallAnsweredElsewhereNotification; ECS
-        // enableCQUpdatableToast, TASK-0628). Other calls' toasts just go.
-        if let Some(call) = ringing
+        // 4 s. Other calls' toasts just go.
+        if let Some(text) = ringing
             .as_ref()
-            .filter(|c| c.toast_context().is_call_queue())
-            && let Some((_, name)) = serde_json::from_str::<serde_json::Value>(json)
-                .ok()
-                .and_then(|v| teams_cli::calling::call_toast::accepted_elsewhere(&v))
+            .and_then(|call| call_end_logic::queue_call_taken_toast(call, &event))
         {
-            let mut toast: serde_json::Value =
-                serde_json::from_str(&incoming_toast_json(call)).unwrap_or_default();
-            toast["answered"] =
-                serde_json::Value::from(teams_cli::calling::call_toast::answered_line(&name));
-            let text = toast.to_string();
             let _ = qt.queue(move |_| calling::set_call_toast_json(QString::from(text.as_str())));
         }
         // The other side ended it: drop media without signalling an end.
-        // A waiting group call answered over another (call waiting): its
-        // late callbacks aren't the held call's once it's back.
-        let second_tag = slot
-            .waiting_held
-            .is_some()
-            .then(|| {
-                slot.outgoing
-                    .as_ref()
-                    .map(|c| c.call_tag().to_string())
-                    .or_else(|| {
-                        slot.active
-                            .as_ref()
-                            .and_then(|c| c.call_tag())
-                            .map(str::to_string)
-                    })
-            })
-            .flatten();
+        let second_tag = call_end_logic::second_call_tag(&slot);
         let was_active = slot.active.take().is_some() || slot.outgoing.take().is_some();
         // While consulting, the consult call carries on as the call.
         if was_active && let Some(consult) = slot.consult.take() {
@@ -13536,17 +13466,16 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             }
         }
         drop(slot);
-        if was_ringing && json.contains("\"code\":487") {
-            // The caller gave up (487): a missed call. Teams tells a Teams
-            // device (its Teams button then opens Calls).
+        let shown = call_end_logic::end_shown(was_ringing, was_active, &end, answered_elsewhere);
+        if shown.missed {
             teams_cli::calling::hid_telephony::push_notification(
                 teams_cli::calling::hid_telephony::AspEvent::MissedCall,
             );
         }
-        if was_active && let Some(name) = answered_elsewhere {
+        if let Some(name) = shown.answered_elsewhere {
             show_answered_elsewhere(qt, name);
         }
-        if was_ringing || was_active {
+        if shown.end_window {
             tracing::info!(was_ringing, was_active, "call ended by the other side");
             let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
         }
