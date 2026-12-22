@@ -1252,28 +1252,34 @@ Rectangle {
     /// person deletes you and writes).
     property var requestAnswered: ({})
     // A message that couldn't go keeps its quote, delivery option and
-    // schedule (0.6.1).
-    function restoreSendOptions(d) {
-        if (!d || !d.qtHtml) return
-        if (d.quote) root.quoting = d.quote
-        if (d.importance) compose.importance = d.importance
-        if (d.scheduleAt > 0) compose.scheduleAt = d.scheduleAt
+    // schedule, also through the box's draft saves (0.6.1); `keep` leaves
+    // the box's own where it has one.
+    function restoreSendOptions(d, keep) {
+        if (!d) return
+        if (d.quote && !(keep && root.quoting)) root.quoting = d.quote
+        if (d.importance && !(keep && compose.importance)) compose.importance = d.importance
+        if (d.scheduleAt > 0 && !(keep && compose.scheduleAt > 0)) compose.scheduleAt = d.scheduleAt
     }
     // A message whose pictures couldn't upload, back in this box as at
-    // Send when its chat is shown (0.6.1); text typed since stays, after it.
+    // Send when its chat is shown (0.6.1). What was typed or pasted since
+    // stays whole, after it, pictures and all.
+    function returnToBox(d) {
+        const since = root.plainText().replace(/\uFFFC/g, "").trim() !== "" || compose.mediaInUse().length > 0
+        if (!since) {
+            compose.setDraftState(d)
+            root.restoreSendOptions(d, false)
+            return
+        }
+        const kept = compose.media
+        root.input.insert(0, d.html || "")
+        compose.media = (d.media || []).concat(kept)
+        root.restoreSendOptions(d, true)
+    }
     Connections {
         target: chatBackend
         function onComposeReturned(chatId, draftJson) {
-            if (root.popout || chatId !== root.draftChat) return
-            const d = JSON.parse(draftJson)
-            const since = root.plainText().replace(/\uFFFC/g, "").trim()
-            compose.setDraftState(d)
-            root.restoreSendOptions(d)
-            if (since) compose.insertText("<br>" + compose.escapeHtml(since))
+            if (!root.popout && chatId === root.draftChat) root.returnToBox(JSON.parse(draftJson))
         }
-    }
-    Connections {
-        target: chatBackend
         function onChatsJsonChanged() {
             const ids = Object.keys(root.requestAnswered)
             if (ids.length === 0) return

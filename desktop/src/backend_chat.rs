@@ -1525,6 +1525,20 @@ impl ChatRust {
         }
     }
 
+    /// What a files message takes of what its box set: its quote and
+    /// delivery option. A Loop component, link preview, app card and post
+    /// fields stay for the rich message QML sends after the files (a Loop
+    /// component goes on its own: `sendRich("")`); picture references
+    /// don't (a files message carries its pictures in its HTML).
+    pub(super) fn take_files_compose(&mut self) -> (Option<api::messages::Quote>, String) {
+        self.next_ams_refs.clear();
+        self.next_blur_hash.clear();
+        (
+            self.reply_quote.take(),
+            std::mem::take(&mut self.next_importance),
+        )
+    }
+
     /// The chat shown and what its box set, taken at Send for a rich
     /// message (`html`); None with no chat shown.
     pub(super) fn rich_send(
@@ -1816,32 +1830,93 @@ pub(super) fn returned_draft(back: serde_json::Value, kept: Draft) -> Draft {
         // (Its pictures alone: the Drafts list shows one.)
         text = "\u{1F5BC}".into();
     }
-    let since = if kept.edit_html.is_empty() {
-        kept.text.trim().to_string()
+    // The draft kept since, whole (its formatting and pictures), after it:
+    // nothing newer is lost.
+    let mut media = back["media"].as_array().cloned().unwrap_or_default();
+    let (kept_html, kept_media) = if !kept.edit_html.is_empty() {
+        (kept.edit_html.clone(), kept.edit_media.clone())
+    } else if !kept.html.is_empty() {
+        (kept.html.clone(), kept.media.clone())
+    } else if !kept.text.trim().is_empty() {
+        (api::outbox::plain_html(&kept.text), Vec::new())
     } else {
-        api::strip_html(&kept.edit_html).trim().to_string()
+        (String::new(), Vec::new())
     };
-    if !since.is_empty() {
-        let p = api::outbox::plain_html(&since);
+    if !kept_html.is_empty() {
+        let since = body_of(&kept_html);
         match html.rfind("</body>") {
-            Some(i) => html.insert_str(i, &p),
-            None => html.push_str(&p),
+            Some(i) => html.insert_str(i, since),
+            None => html.push_str(since),
         }
-        text = format!("{text}\n{since}");
+        media.extend(kept_media);
+        let kept_text = kept.text.trim();
+        if !kept_text.is_empty() {
+            text = format!("{text}\n{kept_text}");
+        }
     }
+    let quote = serde_json::from_value(back["quote"].clone()).ok();
+    let schedule_ms = back["scheduleAt"].as_i64().unwrap_or(0);
+    let importance = field("importance");
     Draft {
         text,
         html,
-        media: back["media"].as_array().cloned().unwrap_or_default(),
+        media,
         time: teams_cli::clock::now_ms().max(0) as u64,
         roam: kept.roam,
         conflict: kept.conflict,
         qt_html: true,
-        quote: serde_json::from_value(back["quote"].clone()).ok(),
-        schedule_ms: back["scheduleAt"].as_i64().unwrap_or(0),
-        importance: field("importance"),
+        quote: quote.or(kept.quote),
+        schedule_ms: if schedule_ms > 0 {
+            schedule_ms
+        } else {
+            kept.schedule_ms
+        },
+        importance: if importance.is_empty() {
+            kept.importance
+        } else {
+            importance
+        },
         ..Default::default()
     }
+}
+
+/// The box's draft as saved over `old`: its roaming place and any other
+/// device's draft stay, the box's own form replaces one taken from another
+/// device, and a message that came back keeps its quote, delivery option
+/// and schedule through the box's saves (0.6.1).
+pub(super) fn saved_draft(
+    old: Draft,
+    text: String,
+    html: String,
+    media: Vec<serde_json::Value>,
+    now: u64,
+) -> Draft {
+    Draft {
+        text,
+        html,
+        media,
+        time: now,
+        roam: old.roam,
+        conflict: old.conflict,
+        quote: old.quote,
+        schedule_ms: old.schedule_ms,
+        importance: old.importance,
+        ..Default::default()
+    }
+}
+
+/// The inside of an HTML document's `<body>`, or the HTML as it is.
+fn body_of(html: &str) -> &str {
+    let Some(open) = html.find("<body") else {
+        return html;
+    };
+    let Some(start) = html[open..].find('>').map(|i| open + i + 1) else {
+        return html;
+    };
+    let end = html[start..]
+        .rfind("</body>")
+        .map_or(html.len(), |i| start + i);
+    &html[start..end]
 }
 
 impl qobject::ChatBackend {
@@ -8739,18 +8814,7 @@ impl qobject::ChatBackend {
             // Its roaming place and any other device's draft stay; the
             // box's own form replaces one taken from another device.
             let old = drafts.remove(&id).unwrap_or_default();
-            drafts.insert(
-                id.clone(),
-                Draft {
-                    text,
-                    html,
-                    media,
-                    time: now,
-                    roam: old.roam,
-                    conflict: old.conflict,
-                    ..Default::default()
-                },
-            );
+            drafts.insert(id.clone(), saved_draft(old, text, html, media, now));
             true
         } else {
             false
@@ -9170,9 +9234,13 @@ impl qobject::ChatBackend {
                         "text": c.text, "editHtml": c.edit_html, "editMedia": c.edit_media, "time": c.time,
                     })),
                 });
+                // A message that couldn't go, back as at Send (0.6.1): in the
+                // box's own HTML until the box saves it, its send options
+                // kept through those saves.
                 if d.qt_html {
-                    // A message that couldn't go, back as at Send (0.6.1).
                     j["qtHtml"] = true.into();
+                }
+                if d.quote.is_some() || d.schedule_ms > 0 || !d.importance.is_empty() {
                     j["quote"] = json!(d.quote);
                     j["scheduleAt"] = d.schedule_ms.into();
                     j["importance"] = d.importance.clone().into();
@@ -11134,15 +11202,8 @@ impl qobject::ChatBackend {
     pub fn send_files(mut self: Pin<&mut Self>, paths: &QString, text: &QString) {
         let chat_id = self.rust().current_chat_id.to_string();
         // (What the box set goes with this message, and with no other.)
-        let compose = self.as_mut().rust_mut().take_compose();
-        self.send_files_in(
-            chat_id.clone(),
-            chat_id,
-            paths,
-            text,
-            None,
-            compose.importance,
-        );
+        let (_quote, importance) = self.as_mut().rust_mut().take_files_compose();
+        self.send_files_in(chat_id.clone(), chat_id, paths, text, None, importance);
     }
 
     pub fn send_files_html(mut self: Pin<&mut Self>, paths: &QString, editor_html: &QString) {
@@ -11150,7 +11211,7 @@ impl qobject::ChatBackend {
         let html = editor_html.to_string();
         // (What the box set goes with this message, its quote too, and with
         // no other: 0.6.1, a quote left set went with the next quick reply.)
-        let compose = self.as_mut().rust_mut().take_compose();
+        let (quote, importance) = self.as_mut().rust_mut().take_files_compose();
         self.send_files_in(
             chat_id.clone(),
             chat_id,
@@ -11159,9 +11220,9 @@ impl qobject::ChatBackend {
             Some(FilesText {
                 html,
                 media: Vec::new(),
-                quote: compose.quote,
+                quote,
             }),
-            compose.importance,
+            importance,
         );
     }
 

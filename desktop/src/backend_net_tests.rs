@@ -1220,9 +1220,13 @@ async fn a_rich_message_that_cant_upload_goes_back_to_its_own_chat() {
     assert_eq!(d["scheduleAt"], later);
     assert_eq!(d["importance"], "high");
     assert_eq!(chat.next_importance, "urgent");
-    // Over the draft typed in A since: the message first, that text after.
+    // Over the draft typed in A since (formatted, with a picture of its
+    // own): the message first, then that draft whole, both pictures kept.
+    let newer = json!({ "src": "file:///tmp/newer-net061.png", "kind": "pasted" });
     let kept = Draft {
         text: "and another thing".into(),
+        html: "<p>and <b>another</b> thing</p><img src=\"file:///tmp/newer-net061.png\" />".into(),
+        media: vec![newer.clone()],
         ..Default::default()
     };
     let draft = super::super::chat::returned_draft(d, kept);
@@ -1230,13 +1234,28 @@ async fn a_rich_message_that_cant_upload_goes_back_to_its_own_chat() {
     assert_eq!(
         draft.html,
         "<html><body><p>see this</p><img src=\"file:///tmp/pasted-net061.png\" />\
-         <p>and another thing</p></body></html>"
+         <p>and <b>another</b> thing</p><img src=\"file:///tmp/newer-net061.png\" />\
+         </body></html>"
     );
     assert!(draft.qt_html);
-    assert_eq!(draft.quote, Some(quote));
+    assert_eq!(draft.quote, Some(quote.clone()));
     assert_eq!(draft.schedule_ms, later);
     assert_eq!(draft.importance, "high");
-    assert_eq!(draft.media, vec![picture]);
+    assert_eq!(draft.media, vec![picture, newer]);
+    // Its quote, delivery option and schedule stay through the box's own
+    // saves of it (edited, saved in RichText's form), as after a restart.
+    let saved = super::super::chat::saved_draft(
+        draft,
+        "see this, edited".into(),
+        "<p>see this, edited</p>".into(),
+        Vec::new(),
+        7,
+    );
+    assert!(!saved.qt_html);
+    assert_eq!(saved.quote, Some(quote));
+    assert_eq!(saved.schedule_ms, later);
+    assert_eq!(saved.importance, "high");
+    assert_eq!(saved.html, "<p>see this, edited</p>");
     assert!(
         server
             .requests()
@@ -1279,4 +1298,58 @@ async fn a_rich_message_doesnt_go_under_another_sign_in() {
             .all(|r| !(r.method == "POST" && r.url.contains("/messages"))),
         "nothing sent"
     );
+}
+
+/// 0.6.1: with files and a Loop component in the box, the files message
+/// takes its quote and delivery option, and the Loop component goes in the
+/// message QML sends after it (`sendRich("")`), to the same chat. (Before
+/// the fix, the files send took the component too, and it was lost.)
+#[tokio::test]
+async fn a_loop_component_goes_after_the_files_in_its_own_message() {
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let a = "19:files-loop-net061@thread.v2";
+    let url = format!(
+        "{CHAT_SVC}/v1/users/ME/conversations/{}/messages",
+        a.replace(':', "%3A").replace('@', "%40")
+    );
+    server.json("POST", &url, 201, json!({ "OriginalArrivalTime": 1 }));
+    let quote = api::messages::Quote {
+        message_id: "1797900000005".into(),
+        sender_mri: "8:orgid:bbbb".into(),
+        sender_name: "Bee".into(),
+        preview: "about the files".into(),
+    };
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    chat.reply_quote = Some(quote.clone());
+    chat.next_importance = "high".into();
+    chat.next_loop = Some(api::outbox::LoopEmbed {
+        component_url: "https://loop.example/files-net061".into(),
+        card_client_id: "card-files-net061".into(),
+    });
+    // The files message: its quote and delivery option.
+    let (files_quote, files_importance) = chat.take_files_compose();
+    assert_eq!(files_quote, Some(quote));
+    assert_eq!(files_importance, "high");
+    // Then the Loop component, on its own.
+    let send = chat.rich_send(String::new(), Vec::new()).unwrap();
+    let (o, schedule) = chat.finish_rich(send, &[]).unwrap();
+    assert_eq!(schedule, None);
+    assert_eq!(o.conversation_id, a);
+    let _ = api::outbox::post(&o).await;
+    let sent = server.requests_to(&url);
+    assert_eq!(sent.len(), 1);
+    let body = sent[0].json();
+    assert_eq!(
+        body["content"],
+        api::outbox::loop_embed_span("card-files-net061")
+    );
+    assert!(
+        body["properties"]["cards"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("https://loop.example/files-net061")
+    );
+    // (Its quote and delivery option went with the files.)
+    assert_eq!(body["properties"]["importance"], "");
 }
