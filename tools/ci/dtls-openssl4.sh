@@ -15,9 +15,11 @@
 # CI runs it in its Ubuntu 26.10 job when Cargo.lock, src/tls.rs or
 # src/calling/ change; the release workflow runs it on every run.
 set -eu
+# --color never: CI sets CARGO_TERM_COLOR=always, and the colour codes around
+# "Executable" would leave the path below empty.
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
-cargo test --locked --lib --features audio --no-run > "$log" 2>&1 || { cat "$log"; exit 1; }
+cargo test --color never --locked --lib --features audio --no-run > "$log" 2>&1 || { cat "$log"; exit 1; }
 b=$(sed -n 's|.*Executable unittests src/lib.rs (\(.*\))$|\1|p' "$log" | tail -n 1)
 [ -n "$b" ] && [ -x "$b" ] || { cat "$log"; echo "error: no test binary for src/lib.rs in cargo's output" >&2; exit 1; }
 ssl=$(ldd "$b" | sed -n 's/^[[:space:]]*\(libssl\.so\.[0-9]*\) => .*/\1/p')
