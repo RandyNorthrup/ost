@@ -408,6 +408,7 @@ Popup {
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.min(implicitWidth, 520); elide: Text.ElideRight
                             text: unsentRow.modelData.text
+                            textFormat: Text.PlainText
                             font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                         }
                         Text {
