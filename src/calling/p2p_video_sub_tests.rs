@@ -123,6 +123,40 @@ fn a_bad_subscription_is_refused() {
     assert_eq!(sub(&long), None);
 }
 
+/// max-fps is in hundredths on the data channel, as in the SDP: Teams
+/// builds both from one object (its receive capabilities' fmtpParams:
+/// max-fps = getMaxFPS(), max-mbps = max-fs * max-fps / 100). The fmtParams
+/// below are what Teams web's fallback re-offer carried for a 960x540 tile
+/// (live, 2026-12-21: max-fs=2040;max-mbps=67500;max-fps=3000), as its
+/// p2p-video-sub would: 30 fps. A frames-a-second 30 is refused, not read
+/// as 0.3 fps; 1500 is 15.
+#[test]
+fn max_fps_is_in_hundredths_as_teams_sends_it() {
+    let captured = r#"{"type":"p2p-video-sub","sequenceNumber":1,"fmtParams":{"max-fs":2040,"max-mbps":67500,"max-fps":3000}}"#;
+    let Some(Message::Subscription { request, .. }) = sub(captured) else {
+        panic!("not read");
+    };
+    assert_eq!(
+        request,
+        Request {
+            max_fs: 2040,
+            max_fps: 30
+        }
+    );
+    assert_eq!(
+        sub(
+            r#"{"type":"p2p-video-sub","sequenceNumber":1,"fmtParams":{"max-fs":2040,"max-fps":30}}"#
+        ),
+        None
+    );
+    let Some(Message::Subscription { request, .. }) = sub(
+        r#"{"type":"p2p-video-sub","sequenceNumber":1,"fmtParams":{"max-fs":920,"max-fps":1500}}"#,
+    ) else {
+        panic!("not read");
+    };
+    assert_eq!(request.max_fps, 15);
+}
+
 /// Only a newer subscription counts: one sent again or out of order is
 /// ignored.
 #[test]

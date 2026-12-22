@@ -448,6 +448,9 @@ impl Session {
             }
             // Only a 1:1 peer runs it (a media processor never does).
             super::p2p_video_sub::DATA_ID if self.peer => {
+                // parse() reads nothing longer than its MAX_LEN; what it
+                // reads is logged where it's taken (meeting_media), by its
+                // numbers only.
                 return super::p2p_video_sub::parse(&m.payload)
                     .map(|message| vec![Incoming::VideoSubscription(message)])
                     .unwrap_or_else(|| {
