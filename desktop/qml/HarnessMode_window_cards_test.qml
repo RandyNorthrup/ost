@@ -32,7 +32,8 @@ QtObject {
         // (=own: your own cards only, once signed in and your settings are
         // in, with the run's --theme: the live check's side by side.)
         readonly property bool ownOnly: args.indexOf("--window-cards-test=own") >= 0
-        running: args.indexOf("--window-cards-test") >= 0 && (!ownOnly || (backend.signedIn && settingsBackend.settingsJson.indexOf("\"loaded\":true") >= 0))
+        // (Its flag as given, or =own.)
+        running: (args.indexOf("--window-cards-test") >= 0 || ownOnly) && (!ownOnly || (backend.signedIn && settingsBackend.settingsJson.indexOf("\"loaded\":true") >= 0))
         interval: 1500; repeat: true
         readonly property string dir: (args.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
         property int step: 0
