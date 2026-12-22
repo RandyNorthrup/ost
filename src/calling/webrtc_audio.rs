@@ -270,7 +270,8 @@ pub struct WebRtcOffer {
 /// Whether an SDP is a media processor's (a meeting's or a group call's
 /// mixer) and not a peer's: a line names its stream
 /// (`a=x-source-streamid`), or a video line is given a range of SSRCs
-/// (a processor numbers 100 for each; a peer, one). A 1:1 call that
+/// (a processor numbers 100 for each; a peer gives one SSRC, two with
+/// RTX). A 1:1 call that
 /// escalates to a group call is moved to the processor with a new offer
 /// that need not say `fromMixer`.
 pub(crate) fn looks_like_media_processor(sdp: &str) -> bool {
@@ -283,7 +284,7 @@ pub(crate) fn looks_like_media_processor(sdp: &str) -> bool {
                     .find_map(|l| l.trim_end().strip_prefix("a=x-ssrc-range:"))
                     .and_then(|r| r.split_once('-'))
                     .is_some_and(|(lo, hi)| {
-                        matches!((lo.parse::<u64>(), hi.parse::<u64>()), (Ok(lo), Ok(hi)) if hi > lo)
+                        matches!((lo.parse::<u64>(), hi.parse::<u64>()), (Ok(lo), Ok(hi)) if hi > lo + 50)
                     }))
     })
 }

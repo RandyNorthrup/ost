@@ -157,6 +157,10 @@ fn a_media_processors_offer_is_told_from_a_peers() {
         "a=x-source-streamid:5\r\na=mid:video_1"
     )));
     assert!(!looks(PEER), "a peer's data line has a range too");
+    assert!(
+        !looks(&PEER.replace("a=x-ssrc-range:8-8", "a=x-ssrc-range:8-9")),
+        "a peer's video line with its RTX stream"
+    );
     assert!(!looks(""));
 }
 
