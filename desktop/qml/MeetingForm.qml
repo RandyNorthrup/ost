@@ -5192,6 +5192,8 @@ Item {
         scroller.contentY = Math.max(0, Math.min(scroller.contentY + (at.y - want), scroller.contentHeight - scroller.height))
         return notesClipForTest()
     }
+    /// The notes' page as text (LoopPage.textForTest), "" with no page.
+    function notesTextForTest(cb) { const p = notesCard.page as LoopPage; if (p) p.textForTest(cb); else cb("") }
     /// The page scrolled so the notes' card is in view (the harness's picture).
     function showNotesForTest() {
         const y = notesRow.mapToItem(scroller.contentItem, 0, 0).y
