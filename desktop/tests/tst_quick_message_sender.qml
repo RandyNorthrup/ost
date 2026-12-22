@@ -21,6 +21,7 @@ Item {
         function oneOnOneChatId(oid) { return "19:me_" + oid + "@unq.gbl.spaces" }
         function openChatWith(oid, name) { if (!refuse) currentChatId = oneOnOneChatId(oid) }
         function select(id) { currentChatId = id }
+        function selectChat(id, name) { currentChatId = id }
         function sendQuickMessage(target, text) { sent = sent.concat([[target, text]]) }
         function sendMessage(text) { sent = sent.concat([["open chat", currentChatId, text]]) }
         // ChatBackend's answer for one send (target as given, text trimmed).
@@ -29,13 +30,14 @@ Item {
     Ost.QuickMessageSender {
         id: sender
         chats: chats
+        me: "8:orgid:me"
         property var gaveBack: []
         onFailed: (mri, name, text) => gaveBack = gaveBack.concat([[mri, text]])
     }
 
     TestCase {
         name: "QuickMessageSender"
-        function init() { chats.currentChatId = ""; chats.refuse = false; chats.sent = []; sender.sending = []; sender.gaveBack = [] }
+        function init() { chats.currentChatId = ""; chats.refuse = false; chats.sent = []; sender.sending = []; sender.unsent = []; sender.gaveBack = [] }
 
         function test_sent_to_that_person_and_their_chat_shown() {
             chats.select(chats.oneOnOneChatId("t1"))
@@ -81,6 +83,38 @@ Item {
             chats.quickMessageDone("8:orgid:t2", "for test2", false)
             compare(sender.gaveBack, [["8:orgid:t1", "for test1"], ["8:orgid:t2", "for test2"]])
             compare(sender.sending, [])
+        }
+        // Yourself (Codex on #848): your notes chat, never a 1:1 with
+        // yourself; the notes chat open stays open.
+        function test_a_quick_message_to_yourself_stays_in_notes() {
+            chats.select("48:notes")
+            sender.send("8:orgid:me", "OST Test 1", "note to self")
+            compare(chats.currentChatId, "48:notes")
+            chats.select(chats.oneOnOneChatId("t2"))
+            sender.send("8:orgid:ME", "OST Test 1", "another")
+            compare(chats.currentChatId, "48:notes")
+            compare(chats.sent, [["8:orgid:me", "note to self"], ["8:orgid:ME", "another"]])
+        }
+        // Codex on #848: every message that didn't send is kept until sent
+        // again or deleted (two to one person, one to someone else).
+        function test_every_unsent_message_is_kept_until_retried_or_deleted() {
+            sender.send("8:orgid:t2", "OST Test 2", "first")
+            sender.send("8:orgid:t2", "OST Test 2", "second")
+            sender.send("8:orgid:t3", "OST Test 3", "other")
+            chats.quickMessageDone("8:orgid:t2", "first", false)
+            chats.quickMessageDone("8:orgid:t2", "second", false)
+            chats.quickMessageDone("8:orgid:t3", "other", false)
+            compare(sender.unsentFor("8:orgid:t2").map(u => u.text), ["first", "second"])
+            compare(sender.unsentFor("8:orgid:t3").map(u => u.text), ["other"])
+            chats.sent = []
+            sender.retry(sender.unsentFor("8:orgid:t2")[0])
+            compare(chats.sent, [["8:orgid:t2", "first"]])
+            compare(sender.unsentFor("8:orgid:t2").map(u => u.text), ["second"])
+            sender.drop(sender.unsentFor("8:orgid:t3")[0])
+            compare(sender.unsentFor("8:orgid:t3"), [])
+            // The retry fails again: kept again.
+            chats.quickMessageDone("8:orgid:t2", "first", false)
+            compare(sender.unsentFor("8:orgid:t2").map(u => u.text), ["second", "first"])
         }
         // Another sender's answer (the Calls app's quick message) isn't this one's.
         function test_another_senders_answer_is_left_alone() {

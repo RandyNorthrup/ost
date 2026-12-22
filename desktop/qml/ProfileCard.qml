@@ -48,13 +48,11 @@ Popup {
     readonly property string mri: tfl ? (card.mri || who) : card.id ? Mri.work(card.id) : who
     readonly property var p: card.presence || ({})
     function show(id) { who = id; tab = "overview"; quick.text = ""; history = [id]; historyAt = 0; backend.loadProfileCard(id); open() }
-    // A quick message that didn't send, back in this person's card to send
-    // again (TASK-0951): shown for them if the card is closed or on someone else.
-    function giveBackQuick(mri, text) {
-        if (!root.visible || root.mri !== mri) show(mri)
-        if (!quick.text) quick.text = text
-        quick.forceActiveFocus()
-    }
+    // The quick messages to this person that didn't send (Main.qml's
+    // QuickMessageSender, TASK-0951): each kept here until sent again or
+    // deleted.
+    property var quickSender: null
+    readonly property var unsentQuick: quickSender ? quickSender.unsent.filter(u => u.mri === root.mri) : []
     // The org chart's people: Home, Back to previous profile and Next
     // profile walk this list (Teams' org chart navigation).
     property var history: []
@@ -395,6 +393,31 @@ Popup {
                         TapHandler { onTapped: send.go() }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Send")
+                    }
+                }
+                // Quick messages that didn't send: "Failed to send." with
+                // Retry and Delete, as a chat's failed message has.
+                Repeater {
+                    model: root.unsentQuick
+                    delegate: Row {
+                        id: unsentRow
+                        required property var modelData
+                        spacing: 12
+                        height: 28
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, 520); elide: Text.ElideRight
+                            text: unsentRow.modelData.text
+                            font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Failed to send.", "messaging:kmkig6iv")
+                            font.family: root.th.font; font.pixelSize: 12; color: root.th.redForeground1
+                            Accessible.role: Accessible.StaticText; Accessible.name: text
+                        }
+                        LinkButton { anchors.verticalCenter: parent.verticalCenter; height: 20; text: qsTr("Retry", "calling:kacnl7fw9"); onClicked: root.quickSender.retry(unsentRow.modelData) }
+                        LinkButton { anchors.verticalCenter: parent.verticalCenter; height: 20; text: qsTr("Delete", "settings:k77lelyx4"); onClicked: root.quickSender.drop(unsentRow.modelData) }
                     }
                 }
                 Item { width: 1; height: 16 }

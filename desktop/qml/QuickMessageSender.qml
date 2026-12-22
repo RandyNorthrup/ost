@@ -17,19 +17,37 @@ QtObject {
     // chatBackend: sendQuickMessage(target, text), openChatWith(oid, name),
     // quickMessageDone(target, text, ok): each send's own answer
     required property var chats
+    // Your own MRI: a quick message to yourself goes to your notes chat.
+    property string me: ""
     // The sends waiting for their answers: [{mri, name, text}], in order.
     property var sending: []
+    // The ones that didn't send, kept until sent again or deleted (each
+    // shown in its person's profile card): [{mri, name, text}].
+    property var unsent: []
     signal failed(string mri, string name, string text)
 
     function send(mri, name, text) {
         const t = String(text || "").trim()
         if (!mri || !t) return
         // (Shown in their chat, as the card did; the message itself goes by
-        // person, so an open that's refused or slow can't redirect it.)
-        if (String(mri).startsWith("8:orgid:")) root.chats.openChatWith(String(mri).slice(8), name)
+        // person, so an open that's refused or slow can't redirect it.
+        // Yourself: your notes chat, where it goes.)
+        if (root.isMe(mri)) { if (root.chats.currentChatId !== "48:notes") root.chats.selectChat("48:notes", name) }
+        else if (String(mri).startsWith("8:orgid:")) root.chats.openChatWith(String(mri).slice(8), name)
         root.sending = root.sending.concat([{ mri: mri, name: name, text: t }])
         root.chats.sendQuickMessage(mri, t)
     }
+
+    function isMe(mri) {
+        const bare = m => String(m || "").toLowerCase().replace(/^8:orgid:/, "")
+        return !!root.me && bare(mri) === bare(root.me)
+    }
+    // `mri`'s messages that didn't send, oldest first.
+    function unsentFor(mri) { return root.unsent.filter(u => u.mri === mri) }
+    // Send one that didn't send again (it's kept again if it fails again).
+    function retry(u) { root.drop(u); root.send(u.mri, u.name, u.text) }
+    // Delete one that didn't send.
+    function drop(u) { root.unsent = root.unsent.filter(x => x !== u) }
 
     // (Only this send's answer: another send, a second card message or the
     // Calls app's, answers for itself.)
@@ -39,7 +57,9 @@ QtObject {
             const s = root.sending.find(x => x.mri === target && x.text === text)
             if (!s) return
             root.sending = root.sending.filter(x => x !== s)
-            if (!ok) root.failed(s.mri, s.name, s.text)
+            if (ok) return
+            root.unsent = root.unsent.concat([s])
+            root.failed(s.mri, s.name, s.text)
         }
     }
 }

@@ -2627,6 +2627,7 @@ Window {
         component: Component {
             ProfileCard {
                 id: profileCardSelf
+                quickSender: quickSender
                 onStartChat: (mri, name) => {
                     rail.current = "chat"
                     // Someone on Teams free, or anyone from a personal account:
@@ -5329,8 +5330,12 @@ Window {
     QuickMessageSender {
         id: quickSender
         chats: chatBackend
+        me: backend.userMri
         onFailed: (mri, name, text) => {
-            window.needProfileCard().giveBackQuick(mri, text)
+            // (Kept in their card, Send again or Delete: shown for them if
+            // the card is closed; one open on someone else stays as it is.)
+            const c = window.needProfileCard()
+            if (!c.visible) c.show(mri)
             window.showToast({ text: qsTr("Message didn't send. Check your connection or try again later.", "messaging:k15klm2m"), intent: "error", duration: 8000 })
         }
     }
