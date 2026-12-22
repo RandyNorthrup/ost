@@ -326,7 +326,7 @@
         const vp = fs.viewProperties || {};
         Object.assign(persisted, {
             hostCorrelationId: correlation,
-            hostScenarioName: cfg.kind === "channelPages" ? scenario + "_Page_ChannelTab" : cfg.kind === "meetingNotes" ? scenario + "_Page_MeetingNotes"
+            hostScenarioName: cfg.kind === "channelPages" ? scenario + "_Page_ChannelTab" : cfg.kind === "meetingNotes" || cfg.kind === "calendarNotes" ? scenario + "_Page_MeetingNotes"
                 : cfg.kind === "compose" ? "Create_Component_Compose" : cfg.kind === "message" ? "Load_Component_Message" : scenario + "_Page_Chat",
             hostName: cfg.hostName,
             hostScenarioStartTime: Date.now(),

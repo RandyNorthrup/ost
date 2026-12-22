@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
+import QtQuick.Shapes
 
 // A Loop component as Teams shows it in the compose box and in a message
 // (measured on winpc 2026-11-20, "OST TEST 85 loop" in OST group test):
@@ -23,6 +24,8 @@ Rectangle {
     id: root
     /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
     readonly property Theme th: theme
+    /// The app's backend (the page's icon, links).
+    readonly property var be: backend
 
     // Qt WebEngine loaded ahead of this file's first web page, as soon as
     // the intent is known (TASK-0492): loading LoopPageWeb.qml by its address
@@ -31,7 +34,7 @@ Rectangle {
     property var webWarm: null
     function warmWeb() { if (!root.webWarm) root.webWarm = ["WebProfile.qml", "LoopPageWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous)) }
     // (The pointer on the card: its page may open next.)
-    HoverHandler { onHoveredChanged: if (hovered) root.warmWeb() }
+    HoverHandler { id: cardHover; onHoveredChanged: if (hovered) root.warmWeb() }
     // (A touch has no hover: the press, before the tap.)
     PointHandler { onActiveChanged: if (active) root.warmWeb() }
     /// "compose" (made here; `conversation` is where), "message" (a Loop
@@ -97,8 +100,8 @@ Rectangle {
     radius: 12
     color: root.th.pick("#FFFFFF", "#292929", "#000000")
     border.width: calendarCard ? 1 : 0.67
-    border.color: focusInside ? root.th.brand
-        : calendarCard ? root.th.pick("#616161", "#ADADAD", "#FFFFFF")
+    border.color: calendarCard ? root.th.pick("#616161", "#ADADAD", "#FFFFFF")
+        : focusInside ? root.th.brand
         : mode === "embed" ? root.th.pick("#D1D1D1", "#666666", "#FFFFFF") : root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
     // Teams' Loop glow (loopGlowBorderEnabled) while the component has the
     // keyboard: a brand edge.
@@ -117,7 +120,22 @@ Rectangle {
             Row {
                 id: nameRow
                 x: 2; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                Image { anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; sourceSize: Qt.size(40, 40); source: "../assets/icons/ft-loop-20.svg" }
+                // (The calendar's card shows the page's own icon, its
+                // ComponentProperties.iconUrl, which is Loop's logo, fetched
+                // as LoopChromeBar does; Loop's logo until it is known or
+                // when it doesn't load.)
+                Image {
+                    id: pageIcon
+                    readonly property string url: root.calendarCard && root.page ? (root.page as LoopPage).iconUrl : ""
+                    property bool failed: false
+                    onUrlChanged: failed = false
+                    anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; sourceSize: Qt.size(40, 40)
+                    fillMode: Image.PreserveAspectFit
+                    source: { root.be.emoticonsVersion
+                        return url && !failed ? root.be.cardImage(url)
+                            : root.calendarCard ? "../assets/icons/brand-loop-20.svg" : "../assets/icons/ft-loop-20.svg" }
+                    onStatusChanged: if (status === Image.Error && url && !failed) failed = true
+                }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     // (The calendar's card: its "Main actions" half of the header,
@@ -136,7 +154,7 @@ Rectangle {
             }
             HoverHandler { id: nameHover; cursorShape: Qt.PointingHandCursor }
             // Teams opens the component in Loop (the browser here).
-            TapHandler { onTapped: if (root.componentUrl) backend.openExternal(root.componentUrl) }
+            TapHandler { onTapped: if (root.componentUrl) root.be.openExternal(root.componentUrl) }
             Accessible.role: Accessible.Button
             Accessible.name: root.name || qsTr("Loop paragraph")
         }
@@ -169,8 +187,8 @@ Rectangle {
             readonly property bool full: root.mode === "message" || root.mode === "notes" || (root.mode === "embed" && !root.narrow)
             HeaderButton { visible: root.composeHeader; icon: "delete-20"; tip: qsTr("Discard"); onClicked: root.discardRequested() }
             HeaderButton { visible: root.mode === "embed"; icon: "pin-20"; tip: qsTr("Pin for everyone", "messaging:k4e5qoudc"); onClicked: root.pinRequested() }
-            HeaderButton { visible: headerButtons.full; square: root.calendarCard; icon: "apps"; tip: qsTr("Shared locations"); onClicked: locations.open() }
-            HeaderButton { visible: headerButtons.full; square: root.calendarCard; icon: "select-object-20"; tip: qsTr("Copy component"); onClicked: root.copyLink() }
+            HeaderButton { visible: headerButtons.full; square: root.calendarCard; icon: root.calendarCard ? "clover-20" : "apps"; tip: qsTr("Shared locations"); onClicked: locations.open() }
+            HeaderButton { visible: headerButtons.full; square: root.calendarCard; icon: root.calendarCard ? "copy-select-20" : "select-object-20"; tip: qsTr("Copy component"); onClicked: root.copyLink() }
             HeaderButton { visible: headerButtons.full; square: root.calendarCard; icon: "people-checkmark-20"; tip: qsTr("See who has access"); onClicked: if (root.componentUrl) accessPop.openFor(this, root.componentUrl) }
             HeaderButton {
                 id: moreButton
@@ -231,7 +249,7 @@ Rectangle {
         active: root.live && !root.resetting && root.framed && (root.makesPage || root.componentUrl.length > 0)
         asynchronous: root.inTimeline
         sourceComponent: LoopPage {
-            kind: root.mode === "embed" || root.mode === "edit" ? "message" : root.mode === "notes" ? "meetingNotes" : root.mode
+            kind: root.mode === "embed" || root.mode === "edit" ? "message" : root.mode === "notes" ? "calendarNotes" : root.mode
             create: root.makesPage
             // (A meeting's notes are named after the meeting, as Teams names them.)
             title: root.mode === "notes" ? root.name : ""
@@ -243,6 +261,32 @@ Rectangle {
             onComponentTitleChanged: root.titleChanged(componentTitle)
             onTitleText: t => root.titleRead(t)
             onCodeInserted: how => root.codeInserted(how)
+        }
+    }
+    // The calendar's card glows while the pointer is on it or it has the
+    // keyboard (Teams' Loop container, loopGlowBorderEnabled: its "outer"
+    // layer's conic gradient, from 180deg, shown in the 1 px between the
+    // card's edge and its background, the --ms-themeColorPaletteComponent-
+    // GlowBorder1-5 colours, in every theme). Qt's conical gradient turns
+    // the other way from 3 o'clock: the stops reversed, from 270.
+    Shape {
+        anchors.fill: parent
+        visible: root.calendarCard && (cardHover.hovered || root.focusInside)
+        ShapePath {
+            strokeWidth: -1
+            fillRule: ShapePath.OddEvenFill
+            fillGradient: ConicalGradient {
+                centerX: root.width / 2; centerY: root.height / 2; angle: 270
+                GradientStop { position: 0; color: "#57DCFF" }
+                GradientStop { position: 0.01; color: "#57DCFF" }
+                GradientStop { position: 0.2517; color: "#8230FF" }
+                GradientStop { position: 0.7079; color: "#47059E" }
+                GradientStop { position: 0.75; color: "#4939B4" }
+                GradientStop { position: 0.875; color: "#51E6FF" }
+                GradientStop { position: 1; color: "#57DCFF" }
+            }
+            PathRectangle { x: 0; y: 0; width: root.width; height: root.height; radius: 12 }
+            PathRectangle { x: 1; y: 1; width: root.width - 2; height: root.height - 2; radius: 11 }
         }
     }
     // Loop's loading indicator while the component isn't drawn.
