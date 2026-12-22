@@ -964,6 +964,8 @@ Item {
         // One taken from another device (Teams' roamed draft) is in a sent
         // message's form, so it loads as editing one does.
         if (d && d.editHtml) { setMessage({ edit_html: d.editHtml, edit_media: d.editMedia || [] }); refreshRichState(); return }
+        // A message that couldn't go comes back in the box's own HTML.
+        if (d && d.qtHtml) { setHtml(d.html || ""); refreshRichState(); return }
         if (d && d.html) { rich.importHtml(d.html, String(theme.brandForeground1)); input.cursorPosition = input.length; refreshRichState() }
         else if (d && d.text) input.insert(0, escapeHtml(d.text))
     }

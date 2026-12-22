@@ -1179,3 +1179,104 @@ async fn a_channel_window_post_takes_no_preview_of_the_main_window() {
     assert_eq!(body["content"], "<p>news</p>");
     assert_eq!(body["properties"]["links"], "[]");
 }
+
+/// 0.6.1 (S4): a rich message whose pictures couldn't upload goes back to
+/// the chat it was sent in, never to the one clicked meanwhile: its HTML,
+/// pictures, quote, delivery option and schedule as at Send, into that
+/// chat's kept draft (it isn't shown), with a draft typed there since after
+/// it; and nothing is posted anywhere.
+#[tokio::test]
+async fn a_rich_message_that_cant_upload_goes_back_to_its_own_chat() {
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let a = "19:back-a-net061@thread.v2";
+    let b = "19:back-b-net061@thread.v2";
+    let later = teams_cli::clock::now_ms() + 3_600_000;
+    let quote = api::messages::Quote {
+        message_id: "1797900000003".into(),
+        sender_mri: "8:orgid:bbbb".into(),
+        sender_name: "Bee".into(),
+        preview: "the question".into(),
+    };
+    let picture = json!({ "src": "file:///tmp/pasted-net061.png", "kind": "pasted",
+        "path": "file:///tmp/pasted-net061.png" });
+    let html =
+        "<html><body><p>see this</p><img src=\"file:///tmp/pasted-net061.png\" /></body></html>";
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    chat.reply_quote = Some(quote.clone());
+    chat.next_importance = "high".into();
+    chat.next_schedule_ms = Some(later);
+    let send = chat.rich_send(html.into(), vec![picture.clone()]).unwrap();
+    chat.select_for_tests(b);
+    // B's own box state stays B's.
+    chat.next_importance = "urgent".into();
+    let back = chat.rich_back(send).unwrap();
+    assert_eq!(back.chat, a);
+    assert!(!back.open, "A isn't shown: it goes to A's kept draft");
+    let d = back.draft;
+    assert_eq!(d["html"], html);
+    assert_eq!(d["media"], json!([picture]));
+    assert_eq!(d["quote"], serde_json::to_value(&quote).unwrap());
+    assert_eq!(d["scheduleAt"], later);
+    assert_eq!(d["importance"], "high");
+    assert_eq!(chat.next_importance, "urgent");
+    // Over the draft typed in A since: the message first, that text after.
+    let kept = Draft {
+        text: "and another thing".into(),
+        ..Default::default()
+    };
+    let draft = super::super::chat::returned_draft(d, kept);
+    assert_eq!(draft.text, "see this\nand another thing");
+    assert_eq!(
+        draft.html,
+        "<html><body><p>see this</p><img src=\"file:///tmp/pasted-net061.png\" />\
+         <p>and another thing</p></body></html>"
+    );
+    assert!(draft.qt_html);
+    assert_eq!(draft.quote, Some(quote));
+    assert_eq!(draft.schedule_ms, later);
+    assert_eq!(draft.importance, "high");
+    assert_eq!(draft.media, vec![picture]);
+    assert!(
+        server
+            .requests()
+            .iter()
+            .all(|r| !(r.method == "POST" && r.url.contains("/messages"))),
+        "nothing sent"
+    );
+    // Still shown when it comes back: to its box (QML's onComposeReturned).
+    let mut shown = super::super::chat::ChatRust::showing_for_tests(a);
+    let send = shown.rich_send("<p>x</p>".into(), Vec::new()).unwrap();
+    assert!(shown.rich_back(send).unwrap().open);
+}
+
+/// 0.6.1 (S4): signed out, or in as another account, while a rich
+/// message's pictures upload: the rest of the send doesn't go out under the
+/// new sign-in, and nothing goes back into a draft.
+#[tokio::test]
+async fn a_rich_message_doesnt_go_under_another_sign_in() {
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let a = "19:session-a-net061@thread.v2";
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    let mut send = chat
+        .rich_send("<p>for the first account</p>".into(), Vec::new())
+        .unwrap();
+    assert_eq!(send.session, teams_cli::auth::session());
+    // (The session moved on since Send, as sign-out or sign-in renews it.)
+    send.session = send.session.wrapping_sub(1);
+    chat.next_ams_refs = vec!["0-pic-session-net061".into()];
+    assert!(chat.finish_rich(send.clone(), &[]).is_none());
+    assert!(
+        chat.next_ams_refs.is_empty(),
+        "the upload's references aren't left for the next send"
+    );
+    assert!(chat.rich_back(send).is_none());
+    assert!(
+        server
+            .requests()
+            .iter()
+            .all(|r| !(r.method == "POST" && r.url.contains("/messages"))),
+        "nothing sent"
+    );
+}

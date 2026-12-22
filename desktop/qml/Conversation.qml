@@ -1251,6 +1251,27 @@ Rectangle {
     /// forgotten: the chat can become a request again, when the other
     /// person deletes you and writes).
     property var requestAnswered: ({})
+    // A message that couldn't go keeps its quote, delivery option and
+    // schedule (0.6.1).
+    function restoreSendOptions(d) {
+        if (!d || !d.qtHtml) return
+        if (d.quote) root.quoting = d.quote
+        if (d.importance) compose.importance = d.importance
+        if (d.scheduleAt > 0) compose.scheduleAt = d.scheduleAt
+    }
+    // A message whose pictures couldn't upload, back in this box as at
+    // Send when its chat is shown (0.6.1); text typed since stays, after it.
+    Connections {
+        target: chatBackend
+        function onComposeReturned(chatId, draftJson) {
+            if (root.popout || chatId !== root.draftChat) return
+            const d = JSON.parse(draftJson)
+            const since = root.plainText().replace(/\uFFFC/g, "").trim()
+            compose.setDraftState(d)
+            root.restoreSendOptions(d)
+            if (since) compose.insertText("<br>" + compose.escapeHtml(since))
+        }
+    }
     Connections {
         target: chatBackend
         function onChatsJsonChanged() {
@@ -1543,6 +1564,7 @@ Rectangle {
         const kept = draftChat ? chatBackend.draftJson(draftChat) : ""
         const d = kept ? JSON.parse(kept) : null
         compose.setDraftState(d)
+        root.restoreSendOptions(d)
         compose.conflictDraft = d && d.conflict ? d.conflict : null
         compose.draftConflict = !!(d && d.conflict)
         draftShown = draftKey(compose.draftState())
