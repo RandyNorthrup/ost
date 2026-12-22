@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-17T17:18:00Z'
-updated_date: '2026-12-22T22:22:00Z'
+updated_date: '2026-12-22T23:43:00Z'
 labels:
   - calling
   - compliance
@@ -65,4 +65,12 @@ Live 2026-12-22 22:09-22:21 UTC (booking extended to 22:36; plan cut to: bbn nor
 - m1 (bbn, normal, Meet now by test4): test1 joined from Teams web (6 roster pushes reached OST at its join); the notice stayed off throughout. The recording did not start: Teams web now opens a "Choose what to record" (Video and audio) dialog the driver didn't confirm. test1's hang-up didn't go through either (that dialog covered the bar), so no leave push is expected.
 - m2 (bbn, cut): the web join hung on a "Leave site?" prompt from m1's still-open meeting page; stopped cleanly at 22:21 (cleanup ran, nothing left on testpc1, devices muted). Neither question (bar shows Teams' recording; case (b)) is answered yet.
 - Kit fixed for the next run: the driver confirms the new recording dialog, accepts leave-page prompts, clears dialogs before hanging up; every driver call is time-limited (100 s).
+
+Live 2026-12-22 23:15-23:43 UTC (testpc1 WSL OST test4; Teams web test1 in winpc Chrome :9563; Meet now by OST; results in ~/.cache/ost-agents/calls/t0876live/out/r-20261222T231510Z). Teams' own recording started and stopped from the web in every meeting:
+- m1 bbn normal: pushes for the join, recording start/stop and the leave; OST's bar showed the recording; the notice stayed off.
+- m2 bbn "cut": nothing was cut (the pushes' Trouter host resolved to another address than OST's socket), so a second normal join: same as m1.
+- m3 b792 cut (all of OST's :443 connections reset): v4/c resumed its saved session at the same push address; 12 pushes after the cut; recording and leave shown.
+- m4 bbn cut: the reconnect took a new push address; 0 pushes after the cut; OST's bar never showed the recording and still listed test1 after it left; the notice came 10.5 s after the cut and stayed until hang-up. Case (b) holds (one run).
+- m5 bbn normal: as m1. m6 b792 cut: as m3 (same address, pushes kept coming).
+- Cleanup: 6 Meet now meetings (no Graph id) kept; graph-as can't read test1's chats (403), files yes: its Recordings folder still had 46 items at 23:43 (the run's recordings not landed yet or kept elsewhere): to be listed and removed another way.
 <!-- SECTION:NOTES:END -->
