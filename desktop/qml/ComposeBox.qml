@@ -2028,6 +2028,7 @@ Item {
         // The delivery option header (measured): 14/20 bold uppercase,
         // DarkOrange foreground for Important, 16 in, 26 tall.
         Text {
+            id: importanceHeader
             visible: !!root.importance
             x: 16.7; y: 3; height: 20; verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
@@ -2097,11 +2098,15 @@ Item {
         // "Select Send to deliver on {day} at {time} ⌄" while the message
         // is scheduled (12 px brand, "Send" — "Post" in a channel's post
         // composer — bold; 12 in, 5 down); it reopens the schedule with
-        // "Cancel scheduled time".
+        // "Cancel scheduled time". With Important or Urgent set it follows
+        // the header in the same row, 12 after it (Teams 26334 lays the
+        // importance label and this line out in one flex row, the line
+        // padded 5px 12px 0; TASK-0993).
         Item {
             id: scheduleRow
             visible: root.scheduleAt > 0 && !root.sendTo
-            x: 12; y: 5; height: 20
+            x: importanceHeader.visible ? importanceHeader.x + importanceHeader.implicitWidth + 12 : 12
+            y: 5; height: 20
             width: scheduleLabel.implicitWidth + 4 + 12
             Text {
                 id: scheduleLabel
