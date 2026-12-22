@@ -78,6 +78,12 @@ unsafe extern "C" {
     /// plugin, at Qt's QML path), ahead of the silent renewal; true once
     /// they are (src/webengine.cpp).
     fn ost_webengine_preload() -> bool;
+    /// OST Sans for web pages' "Segoe UI" where Segoe UI isn't installed:
+    /// its files in OST's cache folder, added to fontconfig's current
+    /// configuration with an alias (src/webengine.cpp, TASK-0975). The
+    /// faces added, 0 with Segoe UI installed, -1 without fontconfig.
+    #[cfg(target_os = "linux")]
+    fn ost_webengine_fonts() -> i32;
     /// Quitting, before the QML engine goes: pending deleteLater()s done,
     /// the web views counted and the web profiles (their pages with them)
     /// closed (src/webengine.cpp).
@@ -1410,6 +1416,20 @@ fn main() {
         app.as_mut().set_application_name(&QString::from("OST"));
         app.as_mut()
             .set_application_version(&QString::from(env!("CARGO_PKG_VERSION")));
+    }
+    // Web pages' "Segoe UI" is OST Sans where Segoe UI isn't installed,
+    // before the first web view (TASK-0975).
+    #[cfg(target_os = "linux")]
+    {
+        let started = std::time::Instant::now();
+        // SAFETY: no arguments; on the main thread, the application made
+        // (its resources and cache path), before any web view.
+        let faces = unsafe { ost_webengine_fonts() };
+        tracing::info!(
+            faces,
+            ms = started.elapsed().as_millis() as u64,
+            "web views' Segoe UI"
+        );
     }
     // Teams' App language: its text, direction and culture, before any QML.
     backend::install_app_language();
