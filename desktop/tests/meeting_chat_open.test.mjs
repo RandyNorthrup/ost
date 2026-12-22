@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The call window's chat pane shows chatBackend's current chat, so every way
 // of opening it must select the call's own chat (CallWindow's openChat():
 // Main.qml selects the meeting thread, or the 1:1 chat with the person in
