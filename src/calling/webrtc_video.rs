@@ -1463,7 +1463,9 @@ impl SendLimits {
         if self.max_mbps == 0 {
             return self.max_fps;
         }
-        let level = (self.max_mbps / fs.clamp(1, largest)).clamp(1, SEND_FPS);
+        // Any size (0): the largest we send.
+        let fs = if fs == 0 { largest } else { fs.min(largest) };
+        let level = (self.max_mbps / fs).clamp(1, SEND_FPS);
         match self.fps_cap {
             0 => level,
             cap => level.min(cap),
@@ -1536,10 +1538,15 @@ impl SendControl {
             (Some(a), Some(c)) => {
                 // The frame rate the level takes at the size asked for,
                 // not at the largest frame it takes.
-                let max_fs = a.max_fs.min(c.max_fs);
+                // A zero in a processor's layer (max-fs=0, max-br=0) is
+                // no value: it never lifts the peer's ceiling.
+                let max_fs = smallest_fs([a.max_fs, c.max_fs]);
                 Some(SendLimits {
                     max_fs,
-                    max_kbps: a.max_kbps.min(c.max_kbps),
+                    max_kbps: match a.max_kbps {
+                        0 => c.max_kbps,
+                        k => k.min(c.max_kbps),
+                    },
                     max_fps: a.max_fps.min(c.fps_at(sent(max_fs))),
                     max_mbps: c.max_mbps,
                     fps_cap: c.fps_cap,
@@ -1676,6 +1683,20 @@ pub fn parse_layer(layer: &str) -> Option<(SendLimits, bool)> {
         },
         field("KeyFrame").is_some_and(|k| k >= 1.0),
     ))
+}
+
+/// The largest frame the sender will send (macroblocks; 0: any): what it
+/// holds frames to itself (efficiency mode, the bitrate scaler's step, CPU
+/// overuse's step) and the camera's own size, which nothing enlarges. The
+/// level's frame rate is taken there: a 640x480 camera (1200 macroblocks)
+/// for a peer whose level takes 720p at 11 fps goes at 30.
+fn held_fs(efficient: bool, scaler_fs: u32, overuse_fs: u32, capture_fs: u32) -> u32 {
+    smallest_fs([
+        if efficient { EFFICIENT_FS } else { 0 },
+        scaler_fs,
+        overuse_fs,
+        capture_fs,
+    ])
 }
 
 /// The most a camera is sent at for a frame whose shorter side is
@@ -2246,10 +2267,27 @@ impl BitrateScaler {
         self.note_at(kbps, fps, std::time::Instant::now())
     }
 
+    /// [`Self::note`] where the next larger step goes at `up_fps`, not at
+    /// `fps` (a peer's level takes fewer frames a second of a larger
+    /// frame): a step up is priced at the rate it would go at.
+    pub fn note_up(&mut self, kbps: u32, fps: u32, up_fps: u32) -> Option<usize> {
+        self.note_up_at(kbps, fps, up_fps, std::time::Instant::now())
+    }
+
     fn note_at(&mut self, kbps: u32, fps: u32, now: std::time::Instant) -> Option<usize> {
+        self.note_up_at(kbps, fps, fps, now)
+    }
+
+    fn note_up_at(
+        &mut self,
+        kbps: u32,
+        fps: u32,
+        up_fps: u32,
+        now: std::time::Instant,
+    ) -> Option<usize> {
         let kbps = kbps as f64;
         let low = kbps < Self::min_kbps(self.level, fps);
-        let high = self.level > 0 && kbps >= Self::up_kbps(self.level - 1, fps);
+        let high = self.level > 0 && kbps >= Self::up_kbps(self.level - 1, up_fps);
         self.below = low.then(|| self.below.unwrap_or(now));
         self.above = high.then(|| self.above.unwrap_or(now));
         let next = if self.below.is_some_and(|t| now - t >= BITRATE_DOWN) {
@@ -2561,6 +2599,8 @@ fn send_loop(
     let mut pacer = Pacer::default();
     let mut effects = cfg.effects.then(ost_vfx::Processor::new);
     let mut overuse = Overuse::new();
+    // The camera's frame size (macroblocks; 0 until its first frame).
+    let mut capture_fs = 0u32;
     let mut cadence = Cadence::default();
     // This call's estimate (bit/s, settled), if it has one.
     let estimate_now = || {
@@ -2591,13 +2631,9 @@ fn send_loop(
         // Efficiency mode: the camera at a lower resolution and bitrate.
         let efficient = cfg.effects && efficiency();
         // What the sender holds frames to itself (efficiency mode, the
-        // bitrate scaler, CPU overuse): the level's frame rate is taken at
-        // that size.
-        let local_fs = smallest_fs([
-            if efficient { EFFICIENT_FS } else { 0 },
-            scaler.max_fs(),
-            overuse.max_fs(),
-        ]);
+        // bitrate scaler, CPU overuse) and the camera's own size: the
+        // level's frame rate is taken at that size.
+        let local_fs = held_fs(efficient, scaler.max_fs(), overuse.max_fs(), capture_fs);
         // A meeting's processor may ask for less (Teams' vdclc).
         let limits = control.as_ref().and_then(|c| c.get_at(local_fs));
         let level_kbps = control.as_ref().map_or(u32::MAX, |c| c.level_kbps());
@@ -2655,6 +2691,7 @@ fn send_loop(
         if f.data.len() < (f.width * f.height * 3 / 2) as usize {
             continue;
         }
+        capture_fs = f.width.div_ceil(16) * f.height.div_ceil(16);
         // Cameras may ignore the frame rate asked for, and a peer's level or
         // a processor may ask for less than the camera gives: pace to the
         // rate frames go out at. That is the camera's own where it delivers
@@ -2806,7 +2843,16 @@ fn send_loop(
         if cfg.effects {
             let interval = cadence.interval(fps);
             let spent = (effects_done - started) + (done - encoding);
-            if let Some(level) = scaler_kbps.and_then(|k| scaler.note(k, send_fps)) {
+            // The next larger step's rate: what the peer's level takes at
+            // its size (never more than now).
+            let up_fps = scaler.level().checked_sub(1).map_or(send_fps, |up| {
+                let fs = held_fs(efficient, BITRATE_FS[up], overuse.max_fs(), capture_fs);
+                control
+                    .as_ref()
+                    .and_then(|c| c.get_at(fs))
+                    .map_or(send_fps, |l| send_fps.min(l.max_fps.clamp(1, 30)))
+            });
+            if let Some(level) = scaler_kbps.and_then(|k| scaler.note_up(k, send_fps, up_fps)) {
                 tracing::info!(
                     level,
                     kbps,
@@ -3762,6 +3808,39 @@ mod overuse_tests {
     /// at the largest the level takes: Baseline 3.0 raised to 720p frames
     /// is 11 fps at 720p, but 30 at efficiency mode's size. A peer's
     /// max-fps and a processor's rate still hold.
+    /// A processor's layer with max-fs=0 or max-br=0 (which parse_layer
+    /// takes) never lifts the peer's ceiling: a level-3.0 peer's 1620
+    /// macroblocks hold, whatever the bitrate scaler's step.
+    /// The level's rate is taken at the camera's own size too: a 640x480
+    /// camera for a peer at Baseline 3.0 raised to 720p frames (11 fps at
+    /// 720p) goes at 30, its 1200 macroblocks well within 40500 a second.
+    #[test]
+    fn the_level_rate_takes_the_cameras_own_size() {
+        assert_eq!(held_fs(false, 0, 0, 1200), 1200);
+        assert_eq!(held_fs(false, 2040, 0, 3600), 2040);
+        assert_eq!(held_fs(true, 0, 0, 3600), EFFICIENT_FS);
+        assert_eq!(held_fs(false, 0, 0, 0), 0);
+        let c = SendControl::for_call(false);
+        c.set_ceiling(negotiated_limits("42c01e", "max-fs=3600"));
+        let fs = held_fs(false, 0, 0, 40 * 30);
+        assert_eq!(c.get_at(fs).unwrap().max_fps, 30);
+        assert_eq!(c.get_at(held_fs(false, 0, 0, 3600)).unwrap().max_fps, 11);
+    }
+
+    #[test]
+    fn a_layers_zero_never_lifts_the_peers_ceiling() {
+        let c = SendControl::for_call(true);
+        c.set_ceiling(negotiated_limits("42c01e", ""));
+        let (layer, _) = parse_layer("max-fs=0;max-br=600;max-fps=3000").unwrap();
+        c.set(layer);
+        let got = c.get_at(2040).unwrap();
+        assert_eq!((got.max_fs, got.max_kbps), (1620, 600));
+        let (layer, _) = parse_layer("max-fs=405;max-br=0;max-fps=1500").unwrap();
+        c.set(layer);
+        let got = c.get_at(0).unwrap();
+        assert_eq!((got.max_fs, got.max_kbps, got.max_fps), (405, 10000, 15));
+    }
+
     #[test]
     fn the_levels_rate_is_taken_at_the_size_sent() {
         let c = SendControl::for_call(false);
@@ -3906,6 +3985,30 @@ mod bitrate_tests {
         let r = rates(&CAMERA, false, settled, Some(l), u32::MAX, &[]);
         assert_eq!(r.kbps, 384);
         assert!(r.scaler_kbps.unwrap() > 2000, "{r:?}");
+    }
+
+    /// A step up is priced at the rate the larger step would go at: a
+    /// peer at Baseline 3.0 raised to 720p frames takes 540p at 19 fps and
+    /// 720p at 11, so 795 kbit/s at 540p is room for 720p (743 kbit/s at
+    /// 11 fps with the margin and keyframe), not short of it (1090 at 19).
+    #[test]
+    fn a_step_up_is_priced_at_the_larger_steps_rate() {
+        let t0 = Instant::now();
+        let at_540 = || {
+            let s = BitrateScaler::starting_at(Some(600), 30);
+            assert_eq!(s.max_fs(), 2040);
+            s
+        };
+        let mut s = at_540();
+        let up = (0..=40)
+            .filter_map(|t| s.note_up_at(795, 19, 11, t0 + Duration::from_secs(t)))
+            .last();
+        assert_eq!((up, s.max_fs()), (Some(0), 0));
+        let mut s = at_540();
+        let same = (0..=40)
+            .filter_map(|t| s.note_up_at(795, 19, 19, t0 + Duration::from_secs(t)))
+            .last();
+        assert_eq!((same, s.max_fs()), (None, 2040));
     }
 
     #[test]
