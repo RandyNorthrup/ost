@@ -272,9 +272,11 @@ fn category_defaults(kind: Kind) -> Value {
         // Messaging's settings are ECS's `messaging.fluid` as they are.
         // Teams' calendar card takes messaging's with the calendar
         // category's over them (its useFluidSettings: `{...messaging.fluid,
-        // ...calendar.fluid}`), and Teams' config gives the calendar none:
-        // messaging's view properties (growHeight, maxHeight 20rem, medium
-        // spacing 20; compact margins and no top spacing by default).
+        // ...calendar.fluid}`, key by key). The calendar's own view
+        // properties replace messaging's whole: `{compactMargins: true,
+        // viewType: "Medium", maxHeight: ""}` in Teams' built-in config and
+        // in ECS alike (logged in cal48), so no medium spacing reaches Loop
+        // in Teams either.
         Kind::Compose | Kind::Message | Kind::CalendarNotes => return json!({}),
     }
     d
