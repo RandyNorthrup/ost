@@ -53,6 +53,11 @@ Column {
         color: lbh.hovered ? root.th.brandHover : root.th.brandForeground1
         HoverHandler { id: lbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: lb.clicked() }
+        // (By keyboard too, as main's buttons are: TASK-0857.)
+        activeFocusOnTab: true
+        Keys.onReturnPressed: lb.clicked()
+        Keys.onEnterPressed: lb.clicked()
+        Keys.onSpacePressed: lb.clicked()
         Accessible.role: Accessible.Button
         Accessible.name: text
     }
