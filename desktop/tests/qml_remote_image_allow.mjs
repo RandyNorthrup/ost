@@ -54,6 +54,7 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "GroupPictureDialog.qml", id: "c5221d0bde", why: "dlg.app is backend (Conversation passes it, so the file names it qualified): backend.picture of the picked picture's source" }, // dlg.app.picture(dlg.pickedSource())
   { file: "GroupPictureDialog.qml", id: "46ef5cd252", why: "dlg.app is backend (Conversation passes it, so the file names it qualified): backend.picture of a preset's URL" }, // dlg.app.picture(dlg.presetUrl(choice.modelData))
   { file: "ImageLightbox.qml", id: "acb1cb30e4", why: "local_path: " + CACHE }, // root.current.local_path
+  { file: "LoopCard.qml", id: "74da698159", why: "the calendar card's page icon: root.be is backend (a typed alias), so backend.cardImage of the page's iconUrl, else a bundled ../assets icon" }, // root.be.cardImage(url) or ../assets/icons/*-loop-20.svg
   { file: "LoopChromeBar.qml", id: "78a28192ce", why: "loopGlyph(): a data:image/svg+xml from the bundled glyph list" }, // root.loopGlyph(...)
   { file: "LoopCommandingSurface.qml", id: "c34e593422", why: "iconSource(): a data:image/svg+xml from the bundled glyph list" }, // pop.iconSource(...)
   { file: "MeetingRecapsView.qml", id: "15b604a266", why: "recordingThumb: " + CACHE }, // preview.thumb
