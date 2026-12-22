@@ -57,7 +57,7 @@ Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 | `sites_https` | MUST | Yes | Everything is on github.com (repository, releases, wiki, discussions), HTTPS only |
 | `discussion`: searchable, URL-addressable discussion | MUST | Yes | [Issues](https://github.com/RandyNorthrup/ost/issues), [Discussions](https://github.com/RandyNorthrup/ost/discussions) |
 | `english` | SHOULD | Yes | Documentation and issues in English |
-| `maintained` | MUST | Yes | Commits and releases every week (0.4.0–0.6.1 in November–December 2026) |
+| `maintained` | MUST | Yes | Commits and releases every week (0.4.0–0.6.2 in November–December 2026) |
 
 ### Change control
 

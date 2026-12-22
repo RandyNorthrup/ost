@@ -27,10 +27,16 @@ QtObject {
     property var unsent: []
     property int lastKey: 0
     signal failed(string mri, string name, string text)
+    // One refused before it went (too large, 0.6.2): kept as unsent, with
+    // why (Teams' words), instead of advice about the connection.
+    signal refused(string mri, string name, string text, string why)
 
     function send(mri, name, text) {
         const t = String(text || "").trim()
         if (!mri || !t) return
+        // (The backend's check, the one its quick send makes.)
+        const why = root.chats.sendRefusal ? root.chats.sendRefusal("message", t, "[]", "", "", "") : ""
+        if (why) { root.keep({ mri: mri, name: name, text: t }); root.refused(mri, name, t, why); return }
         // (Shown in their chat, as the card did; the message itself goes by
         // person, so an open that's refused or slow can't redirect it.
         // Yourself: your notes chat, where it goes.)
@@ -48,6 +54,11 @@ QtObject {
     function unsentFor(mri) { return root.unsent.filter(u => u.mri === mri) }
     // Send one that didn't send again (it's kept again if it fails again).
     function retry(u) { root.drop(u); root.send(u.mri, u.name, u.text) }
+    // Keep one that didn't send (in its person's card).
+    function keep(s) {
+        root.lastKey += 1
+        root.unsent = root.unsent.concat([Object.assign({ key: root.lastKey }, s)])
+    }
     // Delete one that didn't send.
     function drop(u) { root.unsent = root.unsent.filter(x => x.key !== u.key) }
 
@@ -60,8 +71,7 @@ QtObject {
             if (!s) return
             root.sending = root.sending.filter(x => x !== s)
             if (ok) return
-            root.lastKey += 1
-            root.unsent = root.unsent.concat([Object.assign({ key: root.lastKey }, s)])
+            root.keep(s)
             root.failed(s.mri, s.name, s.text)
         }
     }
