@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-10T14:45:00Z'
-updated_date: '2026-12-21T14:23:00Z'
+updated_date: '2026-12-22T01:25:00Z'
 labels:
   - performance
   - qml
@@ -136,5 +136,9 @@ Scheduling: the change touches nearly every QML file (327 read theme). Run it as
   - qmllint: CI's 6.10.2 (ghbuild qmllint, run 50817773387) 0 above the baseline over the tree; the baseline lowered for 28 of the files (26 from the local 6.10.2, 269 fewer findings; EventStagePreview and LoopPage from CI's counts, 12 fewer: the local Qt lacks QtWebChannel/QtWebEngine).
   - No Rust, JS or QML test pins `theme.` text in these files.
   - theme-untyped.txt is now 18 files.
-- Left: batch 3's measurement, batch 4 (18 listed files), then AC #2-#5.
+- Batch 3 measured 2026-12-22 01:10-01:25 UTC, linuxlt QUIET, ost-test1 in spatest, the docs/perf/benchmarks.md method: two GitHub release harness builds per arm, main d96e44fb4 (runs 50817805919, 50932370801) against batch 3 on it (50821155385, 50932370224), each binary's sha256 pinned before the slot and checked again on linuxlt; 6 rounds rotating. (The first slot, 12-21 16:22, stopped at its builds gate: two builds weren't made yet.)
+  - Medians, main -> batch 3 (A/A main, batch 3): warm to chat list 1408 -> 1412 ms (+7, -2); cold to chat list 1988 -> 1979 ms (-15, -7); cold qml_ready 999 -> 988 (-12, -15); instructions:u to the first frame 7952M -> 7951M (+23M, +25M); task-clock 1472 -> 1469 ms (-4, +10).
+  - Every difference is within the same session's A/A (cold paired by round: -19 -14 +9 -4 -35 0, median -9). Speed-neutral, like batches 1 and 2; no speed claim.
+  - linuxlt after: perf_event_paranoid 4, the copies removed.
+- Left: batch 4 (18 listed files), then AC #2-#5.
 <!-- SECTION:NOTES:END -->
