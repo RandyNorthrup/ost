@@ -135,6 +135,22 @@ Item {
             compare(first.waitingIn, "")
             compare(conv.sentFromBox, [])
         }
+        // Text written in its chat after the clip was held (back there,
+        // more typed, left again before it was stored) is never lost: the
+        // clip goes with the draft as it is when the clip is stored, the
+        // newer text included, and only then is that draft cleared.
+        function test_text_written_since_goes_with_the_clip() {
+            conv.adopt(root.t2, "hi test2", root.clip())
+            conv.switchTo(root.t1)
+            conv.switchTo(root.t2)
+            conv.text = "hi test2, and one more thing"
+            conv.switchTo(root.t1)
+            compare(chats.drafts[root.t2].text, "hi test2, and one more thing")
+            chats.videoClipUploaded("/rec/clip1.mp4", JSON.stringify({ id: "clip-1", url: "https://ams/clip-1" }))
+            compare(chats.sentTo, [[root.t2, "clip-1", "<p>hi test2, and one more thing</p>"]])
+            compare(chats.drafts[root.t2], undefined)
+            compare(conv.sentFromBox, [])
+        }
         function test_back_before_it_is_stored_it_goes_from_its_box() {
             conv.adopt(root.t2, "hi test2", root.clip())
             conv.switchTo(root.t1)
