@@ -132,7 +132,7 @@ Item {
             // screen reader once accessibility is on, which offscreen it
             // isn't: here, that they're there, shown and not ignored.)
             const texts = []
-            const walk = it => { for (let i = 0; i < it.children.length; i++) { const k = it.children[i]; if (k.visible && typeof k.text === "string" && k.text) texts.push(k); walk(k) } }
+            const walk = it => { for (var i = 0; i < it.children.length; i++) { var k = it.children[i]; if (k.visible && typeof k.text === "string" && k.text) texts.push(k); walk(k) } }
             walk(c)
             const before = s => texts.find(k => k.text === s && !k.Accessible.ignored && k.mapToItem(c, 0, 0).y < t[0].mapToItem(c, 0, 0).y)
             verify(before("Starting chats"), "the title, as text before the tiles")
