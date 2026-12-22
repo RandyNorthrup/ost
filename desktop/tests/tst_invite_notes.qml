@@ -172,5 +172,13 @@ Item {
             notes.pageFailed("late")
             compare(notes.phase, "creating")
         }
+
+        function test_another_events_notes_dont_keep_the_last_title() {
+            notes.add()
+            fakeBackend.callNotesReply(fakeBackend.sent[0].id, JSON.stringify({ create: true, title: "OST TEST A", iCalUid: "A" }))
+            compare(notes.title, "OST TEST A")
+            notes.meeting = meeting("B"); notes.reset()
+            compare(notes.title, "")
+        }
     }
 }
