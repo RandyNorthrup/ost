@@ -537,6 +537,36 @@ SYSPLUG=$("$SYSQMAKE" -query QT_INSTALL_PLUGINS)
 SYSQML=$("$SYSQMAKE" -query QT_INSTALL_QML)
 SYSLIBEXEC=$("$SYSQMAKE" -query QT_INSTALL_LIBEXECS)
 SYSDATA=$("$SYSQMAKE" -query QT_INSTALL_DATA)
+# And on Wayland, where QT_PLUGIN_PATH alone crashed it (the system's
+# Wayland EGL plugin: "QEGLPlatformContext: Cannot adopt context from
+# different display", exit 139): a headless Weston, no display needed.
+command -v weston >/dev/null || { echo "error: no weston (the package) to start the AppImage on a headless Wayland for the QT_PLUGIN_PATH check" >&2; exit 1; }
+wl=$(mktemp -d)
+chmod 700 "$wl"
+XDG_RUNTIME_DIR="$wl" weston --backend=headless --socket=ost-check --idle-time=0 >"$wl/weston.log" 2>&1 &
+wpid=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$wl/ost-check" ] && break; sleep 1; done
+[ -S "$wl/ost-check" ] || { cat "$wl/weston.log" >&2; kill "$wpid" 2>/dev/null; echo "error: the headless Weston didn't start" >&2; exit 1; }
+for app in "$OUT" "$PWD/AppDir/usr/bin/ost-desktop"; do
+  ck=$(mktemp -d)
+  if env HOME="$ck" XDG_RUNTIME_DIR="$wl" WAYLAND_DISPLAY=ost-check XDG_CONFIG_HOME="$ck/config" XDG_STATE_HOME="$ck/state" \
+    XDG_CACHE_HOME="$ck/cache" XDG_DATA_HOME="$ck/data" BROWSER=/bin/true \
+    QT_QPA_PLATFORM=wayland QTWEBENGINE_DISABLE_SANDBOX=1 QT_PLUGIN_PATH="$SYSPLUG" \
+    timeout -k 5 120 "$app" --check-web >"$ck/log" 2>&1 && grep -q 'check-web: ok' "$ck/log"; then
+    echo "on Wayland with QT_PLUGIN_PATH=$SYSPLUG ($app): ok"
+    rm -rf "$ck"
+  else
+    status=$?
+    cat "$ck/log" >&2
+    rm -rf "$ck"
+    kill "$wpid" 2>/dev/null
+    echo "error: $app doesn't start on Wayland with QT_PLUGIN_PATH=$SYSPLUG (the distribution's Qt plugins): exit $status" >&2
+    exit 1
+  fi
+done
+kill "$wpid" 2>/dev/null
+wait "$wpid" 2>/dev/null
+rm -rf "$wl"
 for app in "$OUT" "$PWD/AppDir/usr/bin/ost-desktop"; do
   ck=$(mktemp -d)
   mkdir -m 700 "$ck/run"
