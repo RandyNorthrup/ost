@@ -4751,6 +4751,17 @@ pub fn instant_meeting_property(
     m
 }
 
+/// How long [`update_instant_meeting`] waits before asking again for a
+/// chat the chat service doesn't have yet (ms; 7.5 s in all).
+const INSTANT_MEETING_CHAT_WAITS: [u64; 4] = [500, 1000, 2000, 4000];
+
+/// An error's HTTP status, when it was one.
+fn http_status(e: &anyhow::Error) -> Option<u16> {
+    e.chain()
+        .find_map(|c| c.downcast_ref::<super::client::HttpError>())
+        .map(|h| h.status)
+}
+
 /// Teams' update of a Meet now's chat right after making it
 /// (updateInstantMeetingInfo): the chat's topic, then its `meeting`
 /// property (`PUT {chatsvc}/v1/threads/{id}/properties?name=meeting`, the
@@ -4768,12 +4779,23 @@ pub async fn update_instant_meeting(
         client.chat_service_url(),
         super::path_segment(&thread)
     );
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("Thread reply")?;
+    // The meeting was made a moment ago and its chat may not be in the chat
+    // service yet: a 404 is asked again after a short wait, a few times
+    // (TASK-0976: "Meet now chat update failed: HTTP 404" right after a
+    // Meet now was made and joined).
+    let mut waits = INSTANT_MEETING_CHAT_WAITS.iter();
+    let v: serde_json::Value = loop {
+        match client.chat_get(&url).await {
+            Ok(r) => break r.json().await.context("Thread reply")?,
+            Err(e) => match waits.next() {
+                Some(ms) if http_status(&e) == Some(404) => {
+                    tracing::debug!(ms, "Meet now chat not there yet");
+                    tokio::time::sleep(std::time::Duration::from_millis(*ms)).await;
+                }
+                _ => return Err(e.context("The Meet now's chat")),
+            },
+        }
+    };
     let meeting: serde_json::Value = match v.pointer("/properties/meeting") {
         Some(serde_json::Value::String(s)) => {
             serde_json::from_str(s).context("The chat's meeting property")?
@@ -4783,7 +4805,9 @@ pub async fn update_instant_meeting(
     };
     let now = crate::clock::now_iso_ms();
     let updated = instant_meeting_property(&meeting, title, started.then_some(now.as_str()));
-    super::msgactions::set_chat_topic(client, &thread, title.trim()).await?;
+    super::msgactions::set_chat_topic(client, &thread, title.trim())
+        .await
+        .context("The Meet now's chat topic")?;
     let prop_url = format!(
         "{}/v1/threads/{}/properties?name=meeting",
         client.chat_service_url(),

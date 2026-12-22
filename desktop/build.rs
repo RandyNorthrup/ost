@@ -45,6 +45,7 @@ fn main() {
         "qml/chat_page.js",
         "qml/chat_nav.js",
         "qml/call_after_open.js",
+        "qml/meet_now.js",
         "qml/CallInOneOnOne.qml",
         "qml/NewChatFirstMessages.qml",
         "qml/QuickMessageSender.qml",

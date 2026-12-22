@@ -3,9 +3,11 @@ id: TASK-0976
 title: >-
   Calendar Meet now: Start meeting after Get a link to share joins that meeting,
   not a new one
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-22T08:02:00Z'
+updated_date: '2026-12-22T08:06:00Z'
 labels:
   - desktop
   - calendar
@@ -39,3 +41,27 @@ What Teams does (26334, bundle 61988 module 340559; 648378):
 - [ ] #4 The Meet now chat update no longer fails with HTTP 404 on a just-made meeting, or the cause is shown to be separate and tracked
 - [ ] #5 Tests: Start after a link joins the same meeting; Start without a link makes one meeting; a red drill shows the tests fail on the old behaviour
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. QML: Start meeting goes through meet_now.js. With a link it sends meetNowStart {joinUrl: that link, subject: the name it was made with}; without one it sends meetNow start:true. One request at a time (busy; the buttons are disabled), and a link answer for a panel since closed isn't shown in the next one.
+2. Backend: meetNowStart joins the given meeting and updates its chat as started (update_instant_meeting started=true). meetNow's answer says start, so a link answer is told apart from Present's own Meet now.
+3. update_instant_meeting asks again on a 404 (0.5/1/2/4 s), the chat of a just-made meeting.
+4. Tests: node meet_now.test.mjs (Start after a link, Start without, Get link, busy) with a red drill; Rust calendar_net_tests (404 then 200 asked again; 403 not).
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Teams 26334's bundle (61988 module 340559; 648378):
+- useGetInstantMeetingLink calls createOrGetInstantMeetingInfo(meetingTitle) and keeps the eventData in the flyout's state.
+- useStartInstantMeetingFromLink fires the calling intent with that event as instantMeetingOptions.existingEvent, and meetingName is the event's subject. So a name typed after the link is made neither makes a new meeting nor renames it. OST does the same (meet_now.js start: linkSubject).
+- createOrGetInstantMeetingInfo has no cache: the service always calls createAndGetInstantMeetingEventJoinInfo. The state lives in the flyout, so a flyout opened again starts without a link and makes a new meeting on its next Get link. OST's openFresh already did this.
+- Teams' updateInstantMeetingInfo reads the chat with chatServiceClient.getThread and has no retry of its own in that code.
+
+The 404: update_instant_meeting runs right after the meeting is made (both for Get a link and for Start), and its first call reads the new chat. A 404 there means the chat service doesn't have the new thread yet. That is a second, separate fault (a race), not the same cause as the second meeting. With the fix, Start after a link no longer makes a meeting; the 404 can still happen for any just-made Meet now. Fix: ask again on 404 after 0.5, 1, 2 and 4 s; any other error isn't retried. Each step now has its own context in the log line (the chat, the chat topic).
+
+main (9547f5ec0) has the same Meet now code. Its harness blocks have moved to HarnessMode files, so this goes there with the 0.6.2 merge.
+Node: meet_now.test.mjs passes 3, fails 0. Red drill (Start's link branch removed): passes 2, fails 1. Restored: passes 3, fails 0. qmllint on CalendarView.qml: 0 above the baseline. rustfmt is clean. The Rust test runs on CI or ghbuild (no cargo here).
+<!-- SECTION:NOTES:END -->
