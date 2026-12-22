@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtQuick.Shapes
+import "focus_within.mjs" as FocusWithin
 
 // A Loop component as Teams shows it in the compose box and in a message
 // (measured on winpc 2026-11-20, "OST TEST 85 loop" in OST group test):
@@ -103,10 +104,11 @@ Rectangle {
     border.color: calendarCard ? root.th.pick("#616161", "#ADADAD", "#FFFFFF")
         : focusInside ? root.th.brand
         : mode === "embed" ? root.th.pick("#D1D1D1", "#666666", "#FFFFFF") : root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
-    // Teams' Loop glow (loopGlowBorderEnabled) while the component has the
-    // keyboard: a brand edge.
-    readonly property bool focusInside: loop.item ? loop.item.activeFocus || loopFocus.activeFocus : false
-    FocusScope { id: loopFocus }
+    // The keyboard is in the card's Loop page (its web view or anything
+    // else inside the loader): Teams' Loop glow (loopGlowBorderEnabled,
+    // outerHoverFocus) and a brand edge. (The page is a plain Item, whose
+    // own activeFocus stays false while its web view has the keyboard.)
+    readonly property bool focusInside: !!loop.item && FocusWithin.within(root.Window.activeFocusItem, loop)
 
     Item {
         id: header

@@ -5199,6 +5199,8 @@ Item {
         if (p) p.runForTest(js, r => cb(r, [Math.round(at.x), Math.round(at.y)])); else cb("", null)
     }
     /// The notes' page as text (LoopPage.textForTest), "" with no page.
+    // (Whether the keyboard is in the notes card, and so its glow shows.)
+    function notesFocusForTest() { return notesCard.focusInside }
     function notesTextForTest(cb) { const p = notesCard.page as LoopPage; if (p) p.textForTest(cb); else cb("") }
     /// The page scrolled so the notes' card is in view (the harness's picture).
     function showNotesForTest() {
