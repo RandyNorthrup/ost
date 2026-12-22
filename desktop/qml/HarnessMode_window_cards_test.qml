@@ -1,0 +1,92 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+// harness-flags: --window-cards-test
+//
+// A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
+// test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes
+// it when the run has one of the flags above ("always": in every harness
+// run), in its own context: harness.<name>, HarnessTimers.qml's ids and
+// Main.qml's (window, backend, ...) are in scope here as they were there.
+// tools/harness/harness_modes.py check keeps that line in step with the
+// blocks' own running conditions.
+
+import QtQuick
+// The names this file reads unqualified are HarnessTimers.qml's and
+// Main.qml's (its context), which the linter can't see from here:
+// qmllint disable unqualified
+QtObject {
+    property list<QtObject> timers: [
+
+    // --window-cards-test [--shots=<dir>] (TASK-0675): Settings ▸ General's
+    // window cards for each set of ECS answers (windowFlagsForTest) as Teams
+    // 26334's General page picks them: Teams' defaults (Starting chats
+    // only), the consolidated card with two and three rows, a card each,
+    // chat off by policy, and a consolidated card with no row. "WCC ok|FAIL
+    // <case> <cards>" each (the window cards' titles, and the consolidated
+    // card's rows) and a picture (wcc-<case>.png). No account needed: it
+    // runs signed out too. Signed in, last your own ("WCC own <cards> flags
+    // <values> unset <keys>"). "WCC-DONE <failures>" and quit. Nothing is
+    // chosen or saved.
+    Timer {
+        readonly property var args: Qt.application.arguments
+        running: args.indexOf("--window-cards-test") >= 0
+        interval: 1500; repeat: true
+        readonly property string dir: (args.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
+        property int step: 0
+        property int fails: 0
+        readonly property string content: "Opening content in OST windows"
+        readonly property var titles: [content, "Open pages in OST window", "Starting chats"]
+        readonly property string rowContent: "Notifications and links to chats, channels, and messages"
+        // [case, ECS answers, the window cards' titles, the consolidated card's rows]
+        readonly property var cases: [
+            ["defaults", {}, ["Starting chats"], []],
+            ["consolidated", { "core.enableConsolidatedWindowModeSetting": true, "core.enableWindowModeLayout": true }, [content], [rowContent, "New chats"]],
+            ["consolidated-pages", { "core.enableConsolidatedWindowModeSetting": true, "core.enableWindowModeLayout": true, "core.enableFCMWindowModeSetting": true }, [content], [rowContent, "Pages", "New chats"]],
+            ["separate", { "core.enableWindowModeLayout": true, "core.enableFCMWindowModeSetting": true }, [content, "Open pages in OST window", "Starting chats"], []],
+            ["chat-off-by-policy", { "messaging.enableComposeDisabledBasedOnPolicy": true, "messaging.allowUserChat": false }, [], []],
+            ["consolidated-no-row", { "core.enableConsolidatedWindowModeSetting": true, "chat.enableNewChatPopOut": false }, [], []]
+        ]
+        function sv() { return needSettings() }
+        function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(dir + "wcc-" + n + ".png")) }
+        function shown() {
+            const s = sv()
+            const cards = s.cardsForTest().map(c => c[2]).filter(t => titles.indexOf(t) >= 0)
+            const rows = cards.indexOf(content) >= 0 && s.windowCardsForTest().cards.consolidated
+                ? s.cardRowsForTest(content).map(r => r[2]).filter(t => [rowContent.slice(0, 40), "Pages", "New chats"].indexOf(t) >= 0)
+                : []
+            return { cards: cards, rows: rows }
+        }
+        onTriggered: {
+            const s = sv()
+            const n = cases.length
+            if (step === 0) {
+                rail.current = "settings"
+                s.pageForTest("general")
+            } else if (step >= 1 && step <= 2 * n) {
+                const c = cases[Math.floor((step - 1) / 2)]
+                if (step % 2 === 1) { s.windowFlagsForTest = c[1]; s.pageForTest("notifications"); s.pageForTest("general") }
+                else {
+                    const got = shown()
+                    const want = { cards: c[2], rows: c[3].map(r => r.slice(0, 40)) }
+                    const ok = JSON.stringify(got) === JSON.stringify(want)
+                    if (!ok) fails++
+                    console.warn("WCC " + (ok ? "ok  " : "FAIL") + " " + c[0] + " " + JSON.stringify(got) + (ok ? "" : " want " + JSON.stringify(want)))
+                    shot(c[0])
+                }
+            } else if (step === 2 * n + 1) {
+                s.windowFlagsForTest = null
+                s.pageForTest("notifications"); s.pageForTest("general")
+            } else if (step === 2 * n + 2) {
+                const f = s.windowCardsForTest().flags
+                console.warn("WCC own " + JSON.stringify(shown()) + " flags " + JSON.stringify(f.values) + " unset " + JSON.stringify(f.unset) + " chat " + f.chatPolicy + (backend.signedIn ? "" : " (signed out: ECS as kept)"))
+                shot("own")
+            } else {
+                console.warn("WCC-DONE " + fails)
+                Qt.quit()
+                return
+            }
+            step++
+        }
+    }
+    ]
+}
