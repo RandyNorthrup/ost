@@ -13474,14 +13474,14 @@ fn save_drafts_at(path: &std::path::Path, drafts: &HashMap<String, Draft>) -> an
 
 /// Signing out: the drafts kept in memory go (the file went with the
 /// state files), and none are written again until the next sign-in.
-pub(crate) fn seal_drafts(drafts: &mut Option<HashMap<String, Draft>>) {
+fn seal_drafts(drafts: &mut Option<HashMap<String, Draft>>) {
     DRAFTS_SEALED.store(true, Ordering::SeqCst);
     *drafts = Some(HashMap::new());
 }
 
 /// Signed in after a sign-out: drafts are written again, and read again
 /// from this account's file.
-pub(crate) fn unseal_drafts(drafts: &mut Option<HashMap<String, Draft>>) {
+fn unseal_drafts(drafts: &mut Option<HashMap<String, Draft>>) {
     if DRAFTS_SEALED.swap(false, Ordering::SeqCst) {
         *drafts = None;
     }
