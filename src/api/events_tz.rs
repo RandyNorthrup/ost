@@ -5,6 +5,13 @@
 //! events scheduling form's list, read from Teams desktop 26304 on
 //! 2026-11-18): Teams' key, the IANA zone it maps it to (module 331201)
 //! and the label it shows.
+//!
+//! Two tables come from elsewhere. WINDOWS_IDS is CLDR's windowsZones list
+//! as jiff 1.0.3 carries it (src/tz/system/windows/windows_zones.rs,
+//! Unlicense OR MIT). OLD_NAMES is tzdata 2026d's links (public domain),
+//! regenerated from a tzdata.zi with
+//! `awk '$1 == "L" { print $3, $2 }' /usr/share/zoneinfo/tzdata.zi | sort`
+//! (old name, then the zone it links to).
 
 pub const ZONES: [(&str, &str, &str); 140] = [
     (
@@ -444,6 +451,279 @@ const LEGACY: [(&str, &str); 18] = [
     ("Australia/Canberra", "Australia/Sydney"),
 ];
 
+/// Every name tzdata 2026d links to another zone (old and merged names:
+/// "Asia/Calcutta", "Japan", "CET", "GMT", "US/Pacific"), with the zone it
+/// links to, from its tzdata.zi (public domain). Debian and Ubuntu ship
+/// most of these links only in tzdata-legacy: a name read where it is
+/// missing is read as its zone.
+const OLD_NAMES: [(&str, &str); 253] = [
+    ("Africa/Accra", "Africa/Abidjan"),
+    ("Africa/Addis_Ababa", "Africa/Nairobi"),
+    ("Africa/Asmara", "Africa/Nairobi"),
+    ("Africa/Asmera", "Africa/Nairobi"),
+    ("Africa/Bamako", "Africa/Abidjan"),
+    ("Africa/Bangui", "Africa/Lagos"),
+    ("Africa/Banjul", "Africa/Abidjan"),
+    ("Africa/Blantyre", "Africa/Maputo"),
+    ("Africa/Brazzaville", "Africa/Lagos"),
+    ("Africa/Bujumbura", "Africa/Maputo"),
+    ("Africa/Conakry", "Africa/Abidjan"),
+    ("Africa/Dakar", "Africa/Abidjan"),
+    ("Africa/Dar_es_Salaam", "Africa/Nairobi"),
+    ("Africa/Djibouti", "Africa/Nairobi"),
+    ("Africa/Douala", "Africa/Lagos"),
+    ("Africa/Freetown", "Africa/Abidjan"),
+    ("Africa/Gaborone", "Africa/Maputo"),
+    ("Africa/Harare", "Africa/Maputo"),
+    ("Africa/Kampala", "Africa/Nairobi"),
+    ("Africa/Kigali", "Africa/Maputo"),
+    ("Africa/Kinshasa", "Africa/Lagos"),
+    ("Africa/Libreville", "Africa/Lagos"),
+    ("Africa/Lome", "Africa/Abidjan"),
+    ("Africa/Luanda", "Africa/Lagos"),
+    ("Africa/Lubumbashi", "Africa/Maputo"),
+    ("Africa/Lusaka", "Africa/Maputo"),
+    ("Africa/Malabo", "Africa/Lagos"),
+    ("Africa/Maseru", "Africa/Johannesburg"),
+    ("Africa/Mbabane", "Africa/Johannesburg"),
+    ("Africa/Mogadishu", "Africa/Nairobi"),
+    ("Africa/Niamey", "Africa/Lagos"),
+    ("Africa/Nouakchott", "Africa/Abidjan"),
+    ("Africa/Ouagadougou", "Africa/Abidjan"),
+    ("Africa/Porto-Novo", "Africa/Lagos"),
+    ("Africa/Timbuktu", "Africa/Abidjan"),
+    ("America/Anguilla", "America/Puerto_Rico"),
+    ("America/Antigua", "America/Puerto_Rico"),
+    (
+        "America/Argentina/ComodRivadavia",
+        "America/Argentina/Catamarca",
+    ),
+    ("America/Aruba", "America/Puerto_Rico"),
+    ("America/Atikokan", "America/Panama"),
+    ("America/Atka", "America/Adak"),
+    ("America/Blanc-Sablon", "America/Puerto_Rico"),
+    ("America/Buenos_Aires", "America/Argentina/Buenos_Aires"),
+    ("America/Catamarca", "America/Argentina/Catamarca"),
+    ("America/Cayman", "America/Panama"),
+    ("America/Coral_Harbour", "America/Panama"),
+    ("America/Cordoba", "America/Argentina/Cordoba"),
+    ("America/Creston", "America/Phoenix"),
+    ("America/Curacao", "America/Puerto_Rico"),
+    ("America/Dominica", "America/Puerto_Rico"),
+    ("America/Ensenada", "America/Tijuana"),
+    ("America/Fort_Wayne", "America/Indiana/Indianapolis"),
+    ("America/Godthab", "America/Nuuk"),
+    ("America/Grenada", "America/Puerto_Rico"),
+    ("America/Guadeloupe", "America/Puerto_Rico"),
+    ("America/Indianapolis", "America/Indiana/Indianapolis"),
+    ("America/Jujuy", "America/Argentina/Jujuy"),
+    ("America/Knox_IN", "America/Indiana/Knox"),
+    ("America/Kralendijk", "America/Puerto_Rico"),
+    ("America/Louisville", "America/Kentucky/Louisville"),
+    ("America/Lower_Princes", "America/Puerto_Rico"),
+    ("America/Marigot", "America/Puerto_Rico"),
+    ("America/Mendoza", "America/Argentina/Mendoza"),
+    ("America/Montreal", "America/Toronto"),
+    ("America/Montserrat", "America/Puerto_Rico"),
+    ("America/Nassau", "America/Toronto"),
+    ("America/Nipigon", "America/Toronto"),
+    ("America/Pangnirtung", "America/Iqaluit"),
+    ("America/Port_of_Spain", "America/Puerto_Rico"),
+    ("America/Porto_Acre", "America/Rio_Branco"),
+    ("America/Rainy_River", "America/Winnipeg"),
+    ("America/Rosario", "America/Argentina/Cordoba"),
+    ("America/Santa_Isabel", "America/Tijuana"),
+    ("America/Shiprock", "America/Denver"),
+    ("America/St_Barthelemy", "America/Puerto_Rico"),
+    ("America/St_Kitts", "America/Puerto_Rico"),
+    ("America/St_Lucia", "America/Puerto_Rico"),
+    ("America/St_Thomas", "America/Puerto_Rico"),
+    ("America/St_Vincent", "America/Puerto_Rico"),
+    ("America/Thunder_Bay", "America/Toronto"),
+    ("America/Tortola", "America/Puerto_Rico"),
+    ("America/Virgin", "America/Puerto_Rico"),
+    ("America/Yellowknife", "America/Edmonton"),
+    ("Antarctica/DumontDUrville", "Pacific/Port_Moresby"),
+    ("Antarctica/McMurdo", "Pacific/Auckland"),
+    ("Antarctica/South_Pole", "Pacific/Auckland"),
+    ("Antarctica/Syowa", "Asia/Riyadh"),
+    ("Arctic/Longyearbyen", "Europe/Berlin"),
+    ("Asia/Aden", "Asia/Riyadh"),
+    ("Asia/Ashkhabad", "Asia/Ashgabat"),
+    ("Asia/Bahrain", "Asia/Qatar"),
+    ("Asia/Brunei", "Asia/Kuching"),
+    ("Asia/Calcutta", "Asia/Kolkata"),
+    ("Asia/Choibalsan", "Asia/Ulaanbaatar"),
+    ("Asia/Chongqing", "Asia/Shanghai"),
+    ("Asia/Chungking", "Asia/Shanghai"),
+    ("Asia/Dacca", "Asia/Dhaka"),
+    ("Asia/Harbin", "Asia/Shanghai"),
+    ("Asia/Istanbul", "Europe/Istanbul"),
+    ("Asia/Kashgar", "Asia/Urumqi"),
+    ("Asia/Katmandu", "Asia/Kathmandu"),
+    ("Asia/Kuala_Lumpur", "Asia/Singapore"),
+    ("Asia/Kuwait", "Asia/Riyadh"),
+    ("Asia/Macao", "Asia/Macau"),
+    ("Asia/Muscat", "Asia/Dubai"),
+    ("Asia/Phnom_Penh", "Asia/Bangkok"),
+    ("Asia/Rangoon", "Asia/Yangon"),
+    ("Asia/Saigon", "Asia/Ho_Chi_Minh"),
+    ("Asia/Tel_Aviv", "Asia/Jerusalem"),
+    ("Asia/Thimbu", "Asia/Thimphu"),
+    ("Asia/Ujung_Pandang", "Asia/Makassar"),
+    ("Asia/Ulan_Bator", "Asia/Ulaanbaatar"),
+    ("Asia/Vientiane", "Asia/Bangkok"),
+    ("Atlantic/Faeroe", "Atlantic/Faroe"),
+    ("Atlantic/Jan_Mayen", "Europe/Berlin"),
+    ("Atlantic/Reykjavik", "Africa/Abidjan"),
+    ("Atlantic/St_Helena", "Africa/Abidjan"),
+    ("Australia/ACT", "Australia/Sydney"),
+    ("Australia/Canberra", "Australia/Sydney"),
+    ("Australia/Currie", "Australia/Hobart"),
+    ("Australia/LHI", "Australia/Lord_Howe"),
+    ("Australia/NSW", "Australia/Sydney"),
+    ("Australia/North", "Australia/Darwin"),
+    ("Australia/Queensland", "Australia/Brisbane"),
+    ("Australia/South", "Australia/Adelaide"),
+    ("Australia/Tasmania", "Australia/Hobart"),
+    ("Australia/Victoria", "Australia/Melbourne"),
+    ("Australia/West", "Australia/Perth"),
+    ("Australia/Yancowinna", "Australia/Broken_Hill"),
+    ("Brazil/Acre", "America/Rio_Branco"),
+    ("Brazil/DeNoronha", "America/Noronha"),
+    ("Brazil/East", "America/Sao_Paulo"),
+    ("Brazil/West", "America/Manaus"),
+    ("CET", "Europe/Brussels"),
+    ("Canada/Atlantic", "America/Halifax"),
+    ("Canada/Central", "America/Winnipeg"),
+    ("Canada/Eastern", "America/Toronto"),
+    ("Canada/Mountain", "America/Edmonton"),
+    ("Canada/Newfoundland", "America/St_Johns"),
+    ("Canada/Pacific", "America/Vancouver"),
+    ("Canada/Saskatchewan", "America/Regina"),
+    ("Canada/Yukon", "America/Whitehorse"),
+    ("Chile/Continental", "America/Santiago"),
+    ("Chile/EasterIsland", "Pacific/Easter"),
+    ("Cuba", "America/Havana"),
+    ("EET", "Europe/Athens"),
+    ("EST", "America/Panama"),
+    ("Egypt", "Africa/Cairo"),
+    ("Eire", "Europe/Dublin"),
+    ("Etc/GMT+0", "Etc/GMT"),
+    ("Etc/GMT-0", "Etc/GMT"),
+    ("Etc/GMT0", "Etc/GMT"),
+    ("Etc/Greenwich", "Etc/GMT"),
+    ("Etc/UCT", "Etc/UTC"),
+    ("Etc/Universal", "Etc/UTC"),
+    ("Etc/Zulu", "Etc/UTC"),
+    ("Europe/Amsterdam", "Europe/Brussels"),
+    ("Europe/Belfast", "Europe/London"),
+    ("Europe/Bratislava", "Europe/Prague"),
+    ("Europe/Busingen", "Europe/Zurich"),
+    ("Europe/Copenhagen", "Europe/Berlin"),
+    ("Europe/Guernsey", "Europe/London"),
+    ("Europe/Isle_of_Man", "Europe/London"),
+    ("Europe/Jersey", "Europe/London"),
+    ("Europe/Kiev", "Europe/Kyiv"),
+    ("Europe/Ljubljana", "Europe/Belgrade"),
+    ("Europe/Luxembourg", "Europe/Brussels"),
+    ("Europe/Mariehamn", "Europe/Helsinki"),
+    ("Europe/Monaco", "Europe/Paris"),
+    ("Europe/Nicosia", "Asia/Nicosia"),
+    ("Europe/Oslo", "Europe/Berlin"),
+    ("Europe/Podgorica", "Europe/Belgrade"),
+    ("Europe/San_Marino", "Europe/Rome"),
+    ("Europe/Sarajevo", "Europe/Belgrade"),
+    ("Europe/Skopje", "Europe/Belgrade"),
+    ("Europe/Stockholm", "Europe/Berlin"),
+    ("Europe/Tiraspol", "Europe/Chisinau"),
+    ("Europe/Uzhgorod", "Europe/Kyiv"),
+    ("Europe/Vaduz", "Europe/Zurich"),
+    ("Europe/Vatican", "Europe/Rome"),
+    ("Europe/Zagreb", "Europe/Belgrade"),
+    ("Europe/Zaporozhye", "Europe/Kyiv"),
+    ("GB", "Europe/London"),
+    ("GB-Eire", "Europe/London"),
+    ("GMT", "Etc/GMT"),
+    ("GMT+0", "Etc/GMT"),
+    ("GMT-0", "Etc/GMT"),
+    ("GMT0", "Etc/GMT"),
+    ("Greenwich", "Etc/GMT"),
+    ("HST", "Pacific/Honolulu"),
+    ("Hongkong", "Asia/Hong_Kong"),
+    ("Iceland", "Africa/Abidjan"),
+    ("Indian/Antananarivo", "Africa/Nairobi"),
+    ("Indian/Christmas", "Asia/Bangkok"),
+    ("Indian/Cocos", "Asia/Yangon"),
+    ("Indian/Comoro", "Africa/Nairobi"),
+    ("Indian/Kerguelen", "Indian/Maldives"),
+    ("Indian/Mahe", "Asia/Dubai"),
+    ("Indian/Mayotte", "Africa/Nairobi"),
+    ("Indian/Reunion", "Asia/Dubai"),
+    ("Iran", "Asia/Tehran"),
+    ("Israel", "Asia/Jerusalem"),
+    ("Jamaica", "America/Jamaica"),
+    ("Japan", "Asia/Tokyo"),
+    ("Kwajalein", "Pacific/Kwajalein"),
+    ("Libya", "Africa/Tripoli"),
+    ("MET", "Europe/Brussels"),
+    ("MST", "America/Phoenix"),
+    ("Mexico/BajaNorte", "America/Tijuana"),
+    ("Mexico/BajaSur", "America/Mazatlan"),
+    ("Mexico/General", "America/Mexico_City"),
+    ("NZ", "Pacific/Auckland"),
+    ("NZ-CHAT", "Pacific/Chatham"),
+    ("Navajo", "America/Denver"),
+    ("PRC", "Asia/Shanghai"),
+    ("Pacific/Chuuk", "Pacific/Port_Moresby"),
+    ("Pacific/Enderbury", "Pacific/Kanton"),
+    ("Pacific/Funafuti", "Pacific/Tarawa"),
+    ("Pacific/Johnston", "Pacific/Honolulu"),
+    ("Pacific/Majuro", "Pacific/Tarawa"),
+    ("Pacific/Midway", "Pacific/Pago_Pago"),
+    ("Pacific/Pohnpei", "Pacific/Guadalcanal"),
+    ("Pacific/Ponape", "Pacific/Guadalcanal"),
+    ("Pacific/Saipan", "Pacific/Guam"),
+    ("Pacific/Samoa", "Pacific/Pago_Pago"),
+    ("Pacific/Truk", "Pacific/Port_Moresby"),
+    ("Pacific/Wake", "Pacific/Tarawa"),
+    ("Pacific/Wallis", "Pacific/Tarawa"),
+    ("Pacific/Yap", "Pacific/Port_Moresby"),
+    ("Poland", "Europe/Warsaw"),
+    ("Portugal", "Europe/Lisbon"),
+    ("ROC", "Asia/Taipei"),
+    ("ROK", "Asia/Seoul"),
+    ("Singapore", "Asia/Singapore"),
+    ("Turkey", "Europe/Istanbul"),
+    ("UCT", "Etc/UTC"),
+    ("US/Alaska", "America/Anchorage"),
+    ("US/Aleutian", "America/Adak"),
+    ("US/Arizona", "America/Phoenix"),
+    ("US/Central", "America/Chicago"),
+    ("US/East-Indiana", "America/Indiana/Indianapolis"),
+    ("US/Eastern", "America/New_York"),
+    ("US/Hawaii", "Pacific/Honolulu"),
+    ("US/Indiana-Starke", "America/Indiana/Knox"),
+    ("US/Michigan", "America/Detroit"),
+    ("US/Mountain", "America/Denver"),
+    ("US/Pacific", "America/Los_Angeles"),
+    ("US/Samoa", "Pacific/Pago_Pago"),
+    ("UTC", "Etc/UTC"),
+    ("Universal", "Etc/UTC"),
+    ("W-SU", "Europe/Moscow"),
+    ("WET", "Europe/Lisbon"),
+    ("Zulu", "Etc/UTC"),
+];
+
+/// A zone by its IANA name, or, where this system's tzdata lacks the name,
+/// by the zone tzdata links it to.
+fn iana_zone(name: &str) -> Option<jiff::tz::TimeZone> {
+    jiff::tz::TimeZone::get(name).ok().or_else(|| {
+        let (_, now) = OLD_NAMES.iter().chain(&LEGACY).find(|l| l.0 == name)?;
+        jiff::tz::TimeZone::get(now).ok()
+    })
+}
+
 /// Zones Windows (CLDR's windowsZones) files under a key other than the
 /// first one in Teams' list that keeps the same time: the key it names.
 const ALIASES: [(&str, &[&str]); 25] = [
@@ -699,10 +979,14 @@ pub fn key_for_iana(iana: &str) -> &'static str {
     if let Some(z) = ZONES.iter().find(|z| canonical(z.1) == iana) {
         return z.0;
     }
+    // (An old or merged name: the zone tzdata links it to, by that name.)
+    if let Some((_, now)) = OLD_NAMES.iter().find(|l| l.0 == iana) {
+        return key_for_iana(now);
+    }
     if iana.starts_with("America/Argentina/") {
         return "ArgentinaSt";
     }
-    let Ok(tz) = jiff::tz::TimeZone::get(iana) else {
+    let Some(tz) = iana_zone(iana) else {
         return "Utc";
     };
     keeps_same_time(&tz).unwrap_or("Utc")
@@ -720,9 +1004,7 @@ fn canonical(iana: &str) -> &str {
 /// A zone of Teams' list by its key ("PacificSt").
 pub fn zone_for_key(key: &str) -> Option<jiff::tz::TimeZone> {
     let z = ZONES.iter().find(|z| z.0 == key)?;
-    jiff::tz::TimeZone::get(canonical(z.1))
-        .or_else(|_| jiff::tz::TimeZone::get(z.1))
-        .ok()
+    iana_zone(canonical(z.1)).or_else(|| iana_zone(z.1))
 }
 
 /// Teams' key for a Windows zone name ("W. Europe Standard Time",
@@ -772,14 +1054,14 @@ pub fn zone_named(name: &str) -> Option<jiff::tz::TimeZone> {
     }
     if name.contains('/')
         && !name.starts_with("tzone:")
-        && let Ok(tz) = jiff::tz::TimeZone::get(name)
+        && let Some(tz) = iana_zone(name)
     {
         return Some(tz);
     }
     if let Some(k) = key_for_windows(name) {
         return zone_for_key(k);
     }
-    jiff::tz::TimeZone::get(name).ok()
+    iana_zone(name)
 }
 
 /// Windows' time zone ids, the names Graph's dateTimeTimeZone takes:
@@ -940,7 +1222,9 @@ const WINDOWS_IDS: [&str; 144] = [
 pub fn windows_id(name: &str) -> Option<&'static str> {
     let name = name.trim();
     let tz = zone_named(name)?;
-    let key = key_for_windows(name).or_else(|| name.contains('/').then(|| key_for_iana(name)))?;
+    // (Any other name zone_named reads is an IANA one, with a slash or
+    // without: "Asia/Tokyo", "Japan", "CET", "GMT".)
+    let key = key_for_windows(name).unwrap_or_else(|| key_for_iana(name));
     let id = WINDOWS_IDS
         .iter()
         .copied()
@@ -1229,6 +1513,82 @@ mod tests {
             (" Etc/UTC ", "UTC"),
         ] {
             assert_eq!(windows_id(name), Some(id), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_name_without_a_slash_gets_the_windows_id_of_its_zone() {
+        // (A system on "Japan", "CET" or "GMT" names its zone without a
+        // slash: still an IANA name, and still a zone Outlook has an id
+        // for. OLD_NAMES reads these where tzdata lacks them.)
+        assert_eq!(windows_id("Japan"), Some("Tokyo Standard Time"));
+        assert_eq!(teams_key("Japan"), Some("TokyoSt"));
+        for name in ["CET", "GMT", "EST5EDT", "Asia/Saigon"] {
+            let id = windows_id(name).unwrap_or_else(|| panic!("{name} has no Windows id"));
+            let (ours, theirs) = (zone_named(name).unwrap(), zone_named(id).unwrap());
+            for month in [1, 7] {
+                let t = jiff::civil::date(2027, month, 15)
+                    .at(12, 0, 0, 0)
+                    .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                    .unwrap()
+                    .timestamp();
+                assert_eq!(ours.to_offset(t), theirs.to_offset(t), "{name} -> {id}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_old_name_is_read_as_the_zone_tzdata_links_it_to() {
+        // (Ubuntu 26.04 without tzdata-legacy has "Asia/Kolkata" but not
+        // "Asia/Calcutta": a zone OLD_NAMES links to is always a zone of
+        // its own, never another link.)
+        for (old, now) in OLD_NAMES.iter().chain(&LEGACY) {
+            assert!(
+                !OLD_NAMES.iter().any(|l| l.0 == *now),
+                "{old} -> {now} is a link"
+            );
+            let (Some(a), Ok(b)) = (iana_zone(old), jiff::tz::TimeZone::get(now)) else {
+                panic!("{old} -> {now} isn't read");
+            };
+            let t = jiff::Timestamp::from_second(1_800_000_000).unwrap();
+            assert_eq!(a.to_offset(t), b.to_offset(t), "{old} -> {now}");
+        }
+        assert_eq!(
+            key_for_iana("Asia/Saigon"),
+            key_for_iana("Asia/Ho_Chi_Minh")
+        );
+        assert_eq!(key_for_iana("Japan"), "TokyoSt");
+    }
+
+    /// Whether two zones keep the same offsets on the 15th of every third
+    /// month this year and next.
+    fn same_offsets(a: &jiff::tz::TimeZone, b: &jiff::tz::TimeZone) -> bool {
+        let year = crate::clock::local_now().year();
+        (0..8i16).all(|q| {
+            let t = jiff::civil::date(year + q / 4, (q % 4) as i8 * 3 + 1, 15)
+                .at(12, 0, 0, 0)
+                .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                .unwrap()
+                .timestamp();
+            a.to_offset(t) == b.to_offset(t)
+        })
+    }
+
+    #[test]
+    fn an_old_name_gets_its_zones_id_or_none_never_a_neighbours() {
+        // (tzdata 2026d links "Canada/Mountain" to America/Edmonton, which
+        // no zone of Teams' list keeps the time of: none, never Mountain
+        // Standard Time.)
+        for (old, now) in OLD_NAMES {
+            let tz = iana_zone(now).unwrap();
+            let id = windows_id(old);
+            assert_eq!(id.is_some(), windows_id(now).is_some(), "{old} -> {now}");
+            if let Some(id) = id {
+                assert!(same_offsets(&tz, &zone_named(id).unwrap()), "{old} -> {id}");
+            }
+            if !listed().iter().any(|(_, z)| same_offsets(&tz, z)) {
+                assert_eq!(id, None, "{old} -> {now}: no zone of Teams' list");
+            }
         }
     }
 
