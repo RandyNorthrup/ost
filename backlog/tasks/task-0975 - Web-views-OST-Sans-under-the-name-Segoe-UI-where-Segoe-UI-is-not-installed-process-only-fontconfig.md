@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-22T07:10:00Z'
-updated_date: '2026-12-22T10:05:00Z'
+updated_date: '2026-12-22T10:20:00Z'
 labels:
   - desktop
   - fonts
@@ -40,10 +40,10 @@ macOS (Core Text) and Windows (Segoe UI installed) are out of scope; note what m
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Checked and noted first: whether Loop (and OneDrive) load their own Segoe UI web font, from document.fonts and @font-face in OST and in Teams
-- [ ] #2 On Linux without Segoe UI, a web view rendering font-family "Segoe UI" uses OST Sans: the computed font and the measured width of a fixed string match OST Sans in a page and in Loop, live on a test box
+- [x] #1 Checked and noted first: whether Loop (and OneDrive) load their own Segoe UI web font, from document.fonts and @font-face in OST and in Teams
+- [x] #2 On Linux without Segoe UI, a web view rendering font-family "Segoe UI" uses OST Sans: the computed font and the measured width of a fixed string match OST Sans in a page and in Loop, live on a test box
 - [ ] #3 A page with its own @font-face keeps it; with Segoe UI installed nothing changes
-- [ ] #4 Nothing outside OST changes: no file under ~/.config/fontconfig or /etc/fonts, no FONTCONFIG_FILE or FONTCONFIG_PATH in child processes, fc-match "Segoe UI" in a shell unchanged before and after an OST run
+- [x] #4 Nothing outside OST changes: no file under ~/.config/fontconfig or /etc/fonts, no FONTCONFIG_FILE or FONTCONFIG_PATH in child processes, fc-match "Segoe UI" in a shell unchanged before and after an OST run
 - [ ] #5 Start-up cost measured before and after (the font files written once, the cache folder reused)
 <!-- AC:END -->
 
@@ -92,4 +92,9 @@ cal48 (testpc2, 2026-12-22 09:49-10:04 UTC, Teams 26334.1708.5530.6563, updated 
 - Latin is 272.8 px and Arabic 79.5 px (Teams 76.3), the same as cal47. Start-up: faces=5 in 59 ms.
 - fc-match "Segoe UI" outside OST is unchanged (DejaVu Sans). The cache folder was removed afterwards.
 - tools/fonts/test_ost_sans.py: 7 tests OK. test_missing_glyph_is_a_visible_box checks two contours, the baseline to the cap height, inside the advance and head's bbox; every other glyph and advance is still Selawik's.
+
+AC status (2026-12-22):
+- #1, #2 and #4 are checked: cal47 and cal48 above.
+- #3 is not live-checked yet. A page's own @font-face is untouched by design: the alias only acts on fontconfig's family lookup, and @font-face faces never reach fontconfig. With Segoe UI installed, ost_webengine_fonts returns 0 before adding anything. There is no Linux box with Segoe UI to show it.
+- #5: about 32-59 ms at start with the alias on, against nothing with it off. The files are rewritten only when they differ (QSaveFile after comparing). A second start reusing the folder isn't measured separately.
 <!-- SECTION:NOTES:END -->
