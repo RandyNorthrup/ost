@@ -865,6 +865,32 @@ async fn a_re_offer_raising_max_fps_lifts_the_frame_rate_ceiling() {
     a.cancel_reoffer();
 }
 
+/// Teams' P2P video subscription fallback: a 1:1 peer's re-offer whose
+/// max-fs is below its level's (Teams web for a 960x540 tile) holds our
+/// camera to it, where the first offer's same fmtp held nothing.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_one_to_one_re_offers_max_fs_holds_the_camera_to_the_tile() {
+    let (la, lb) = (local(15, true).await, local(16, true).await);
+    let tile = "profile-level-id=42e01f;max-fs=2040;max-mbps=67500;max-fps=3000\r\n";
+    let plain = la.offer_sdp_with_video();
+    let first = plain.replace("profile-level-id=42e01f\r\n", tile);
+    assert_ne!(first, plain);
+    let answer_sdp = lb.answer_sdp_with(&WebRtcOffer::parse(&first).unwrap(), true);
+    let (a, b) = call(la, lb, &first, &answer_sdp).await;
+    // In the first offer the level's reading: 3.1 takes 720p30.
+    assert_eq!(b.send_control.get(), None);
+    let reoffer = a
+        .reoffer(Reoffer::Camera(true))
+        .unwrap()
+        .replace("profile-level-id=42e01f\r\n", tile);
+    assert!(reoffer.contains("max-fs=2040"), "{reoffer}");
+    b.answer_reoffer(&reoffer).unwrap();
+    let got = b.send_control.get().expect("held to the tile");
+    assert_eq!((got.max_fs, got.max_fps), (2040, 30));
+    a.cancel_reoffer();
+}
+
 /// The session version on an SDP's `o=` line.
 #[cfg(feature = "video")]
 fn sdp_version(sdp: &str) -> u64 {

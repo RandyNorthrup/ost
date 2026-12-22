@@ -1562,6 +1562,22 @@ impl SendControl {
 /// 1080p frames but 720p30's macroblocks a second gets 720p30.
 /// `None` when the level is unknown or takes all we send.
 pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
+    fmtp_limits(profile, fmtp, false)
+}
+
+/// [`negotiated_limits`] for a 1:1 peer's re-offer, where Teams' `max-fs`
+/// and `max-mbps` are what its video tile shows, not a raise of the level:
+/// Teams' P2P video subscription ("video-subscription-v1", on the data
+/// channel) falls back to a re-offer carrying the subscription in the
+/// H.264 fmtp when the other side doesn't answer it within 5 s (Teams web,
+/// live 2026-12-21: `profile-level-id=42e01f;max-fs=2040;max-mbps=67500;
+/// max-fps=3000` for a 960x540 tile, at level 3.1, which takes 720p). There
+/// they cap the camera, below the level too. A zero is no value.
+pub fn subscribed_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
+    fmtp_limits(profile, fmtp, true)
+}
+
+fn fmtp_limits(profile: &str, fmtp: &str, subscribed: bool) -> Option<SendLimits> {
     let level = u32::from_str_radix(profile.get(4..6)?, 16).ok()?;
     // Level 1b is 1.1's number with constraint_set3 (A.3.1).
     let level_1b = u8::from_str_radix(profile.get(2..4)?, 16).ok()? & 0x10 != 0;
@@ -1597,8 +1613,18 @@ pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
                 .flatten()
         })
     };
-    let fs = fs.max(param("max-fs").unwrap_or(0));
-    let mbps = mbps.max(param("max-mbps").unwrap_or(0));
+    let (fs, mbps) = match subscribed {
+        // What the tile takes, where the re-offer says (the level elsewhere).
+        true => (
+            param("max-fs").filter(|&v| v > 0).unwrap_or(fs),
+            param("max-mbps").filter(|&v| v > 0).unwrap_or(mbps),
+        ),
+        // RFC 6184 8.1: they only raise the level's.
+        false => (
+            fs.max(param("max-fs").unwrap_or(0)),
+            mbps.max(param("max-mbps").unwrap_or(0)),
+        ),
+    };
     // max-br raises the level's bitrate too, never lowers it (RFC 6184
     // 8.1); raising the frame size or rate leaves it as it is.
     let br = br.max(param("max-br").unwrap_or(0));
@@ -3600,6 +3626,31 @@ mod overuse_tests {
         );
         // Each frame after the step reckons a step back up, at the cap.
         run(&mut o, &mut t, 100, Duration::from_millis(5), (960, 540));
+    }
+
+    /// The two readings of one fmtp side by side: Teams web's fallback
+    /// re-offer for a 960x540 tile (live, 2026-12-21). Read as a first
+    /// offer (RFC 6184: max-fs and max-mbps only raise level 3.1's 3600
+    /// macroblocks), nothing is held; read as a 1:1 re-offer (Teams' P2P
+    /// video subscription), the camera is held to 2040 at 30 fps.
+    #[test]
+    fn a_re_offers_max_fs_is_the_tiles_size_a_first_offers_raises_the_level() {
+        let fmtp = "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f;max-fs=2040;max-mbps=67500;max-fps=3000";
+        assert_eq!(negotiated_limits("42e01f", fmtp), None);
+        let sub = subscribed_limits("42e01f", fmtp).expect("held to the tile");
+        assert_eq!((sub.max_fs, sub.max_fps), (2040, 30));
+        let (w, h) = fit_to_fs(1280, 720, sub.max_fs);
+        assert_eq!((w, h), (960, 540));
+        // A 640x360 tile: 920 macroblocks.
+        let small = subscribed_limits("42e01f", "max-fs=920;max-mbps=27600;max-fps=3000").unwrap();
+        assert_eq!((small.max_fs, small.max_fps), (920, 30));
+        // Larger than we send, zero or absent: the level's own.
+        assert_eq!(
+            subscribed_limits("42e01f", "max-fs=8160;max-mbps=244800"),
+            None
+        );
+        assert_eq!(subscribed_limits("42e01f", "max-fs=0;max-mbps=0"), None);
+        assert_eq!(subscribed_limits("42e01f", ""), None);
     }
 
     #[test]
