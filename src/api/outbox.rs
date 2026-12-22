@@ -573,15 +573,22 @@ pub enum PostResult {
 }
 
 /// Whether `client` is signed in as the account that wrote `o` (its
-/// `sender_mri`, compared as OST compares its own ids: case aside, MRI or
-/// bare object ID). A message with no sender recorded, or a sign-in with no
-/// identity, can't be told apart: it goes as before.
+/// `sender_mri`, as [`crate::identity::AccountIdentity::same_account`]
+/// tells: case aside, MRI or bare object ID, a personal account's cid form
+/// or Skype ID). Only a sure yes sends; a message with no sender recorded,
+/// or a sign-in whose identity isn't known, goes as before.
 pub fn sent_as_writer(client: &TeamsClient, o: &Outgoing) -> bool {
-    o.sender_mri.trim().is_empty() || client.identity().is_none_or(|me| me.is_me(&o.sender_mri))
+    match client.identity() {
+        Some(me) if !o.sender_mri.trim().is_empty() && !me.object_id.trim().is_empty() => {
+            me.same_account(&o.sender_mri) == Some(true)
+        }
+        _ => true,
+    }
 }
 
-/// A send refused for being another account's: retryable, so it stays
-/// queued for that account's next sign-in.
+/// A send refused for being another account's (or not surely this one's):
+/// shown as not sent in its chat, where Retry sends it once its own
+/// account is signed in.
 fn not_the_writer() -> PostResult {
     tracing::warn!("a message written under another account: not sent");
     PostResult::Failed {
@@ -1109,7 +1116,12 @@ impl Outbox {
                 true
             }
             PostResult::Failed { status, body } => {
-                let (failure, pipeline) = classify(status, &body, has_url(&o.content));
+                let (mut failure, pipeline) = classify(status, &body, has_url(&o.content));
+                // Not this account's: not sent, shown so (not retried behind
+                // the user's back).
+                if status.is_none() && body == NOT_THE_WRITER {
+                    failure = Failure::Terminal;
+                }
                 tracing::info!(
                     ?status,
                     ?pipeline,

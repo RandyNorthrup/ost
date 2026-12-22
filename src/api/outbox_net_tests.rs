@@ -642,13 +642,14 @@ async fn another_accounts_message_is_never_posted_as_this_one() {
             body: NOT_THE_WRITER.into()
         }
     );
-    // Queued: it waits (retryable), for its own account's sign-in.
+    // Queued: not sent, and shown so in its chat (Retry sends it once its
+    // own account is signed in).
     let ob = Outbox::open(None);
     ob.submit(theirs.clone());
     until(|| !ob.running.lock().unwrap().contains(conv)).await;
     let e = &ob.for_conversation(conv)[0];
-    assert_eq!(e.state, SendState::Retrying);
-    assert!(e.queued);
+    assert_eq!(e.state, SendState::Error);
+    assert!(!e.queued);
     // Failed, then Retry.
     let mut failed = theirs.clone();
     failed.client_message_id = "902".into();

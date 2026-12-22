@@ -1408,6 +1408,67 @@ fn another_accounts_kept_state_goes_at_sign_in_and_the_same_accounts_stays() {
     keep(&dir);
     assert!(!forget_another_accounts_files_in(&dir, None, &b, &[]));
     assert_eq!(kept(&dir), all);
+    // The identity not known yet (no object ID: an early start, a renewal
+    // under way): nothing goes, nothing is recorded, B is told later.
+    let unknown = AccountIdentity {
+        object_id: String::new(),
+        ..b.clone()
+    };
+    assert!(!forget_another_accounts_files_in(&dir, None, &unknown, &[]));
+    assert!(marker(&dir).contains(b_oid), "the record stands");
+    std::fs::remove_file(dir.join("account.json")).unwrap();
+    assert!(!forget_another_accounts_files_in(
+        &dir,
+        None,
+        &unknown,
+        &[format!("8:orgid:{a_oid}")]
+    ));
+    assert_eq!(
+        kept(&dir),
+        ["chat-requests.json", "drafts.json", "outbox.json"],
+        "kept, unrecorded"
+    );
+    // A personal account: its queue under its Skype ID while this sign-in
+    // knows only its cid form can't be told: kept, unrecorded. Its cid
+    // form, or a record of its object ID, is sure: kept and recorded.
+    let personal = |mri: &str| AccountIdentity {
+        kind: teams_cli::identity::AccountKind::Personal,
+        mri: mri.into(),
+        object_id: "00000000-0000-0000-0ca2-738c364862c6".into(),
+        tenant_id: None,
+        display_name: None,
+        upn: None,
+    };
+    let early = personal("8:live:.cid.ca2738c364862c6");
+    assert!(!forget_another_accounts_files_in(
+        &dir,
+        None,
+        &early,
+        &["8:live:someone_1".into()]
+    ));
+    assert!(!dir.join("account.json").exists());
+    assert!(!forget_another_accounts_files_in(
+        &dir,
+        None,
+        &early,
+        &["8:live:.cid.ca2738c364862c6".into()]
+    ));
+    assert!(marker(&dir).contains("0ca2-738c364862c6"));
+    let known = personal("8:live:someone_1");
+    assert!(!forget_another_accounts_files_in(
+        &dir,
+        None,
+        &known,
+        &["8:live:someone_1".into()]
+    ));
+    assert_eq!(kept(&dir), all);
+    // Another personal account (its own object ID) signing in here: goes.
+    let other = AccountIdentity {
+        object_id: "00000000-0000-0000-0111-111111111111".into(),
+        ..personal("8:live:someone_else")
+    };
+    assert!(forget_another_accounts_files_in(&dir, None, &other, &[]));
+    assert_eq!(kept(&dir), ["account.json"]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

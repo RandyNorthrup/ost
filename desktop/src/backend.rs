@@ -9174,18 +9174,25 @@ pub(crate) fn forget_signed_out_account_state() {
     remove_profile_state_files();
 }
 
-/// Whether the state kept here is another account's than `me`'s: by the
-/// account recorded with it (`kept`), else (state from before one was
-/// recorded) by its queued messages' senders. Ids compare as OST compares
-/// its own: case aside, MRI or bare object ID.
+/// Whether the state kept here is surely another account's than `me`'s:
+/// by the account recorded with it (`kept`: its object ID, which a
+/// personal account keeps under every MRI form), else (state from before
+/// one was recorded) when every queued message's sender is surely another
+/// account ([`teams_cli::identity::AccountIdentity::same_account`]).
+/// Anything unsure keeps it: a message held back can still go, a deleted
+/// draft can't come back. `me` without its object ID (not known yet)
+/// decides nothing.
 fn kept_for_another(
     me: &teams_cli::identity::AccountIdentity,
     kept: Option<&str>,
     senders: &[String],
 ) -> bool {
+    if me.object_id.trim().is_empty() {
+        return false;
+    }
     match kept.map(str::trim).filter(|k| !k.is_empty()) {
-        Some(k) => !me.is_me(k),
-        None => senders.iter().any(|s| !me.is_me(s)),
+        Some(k) => !k.eq_ignore_ascii_case(me.object_id.trim()),
+        None => !senders.is_empty() && senders.iter().all(|s| me.same_account(s) == Some(false)),
     }
 }
 
@@ -9202,16 +9209,22 @@ fn forget_another_accounts_files_in(
     let kept = std::fs::read_to_string(&marker)
         .ok()
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-        .and_then(|v| v["mri"].as_str().map(str::to_string));
+        .and_then(|v| v["oid"].as_str().map(str::to_string));
     let another = kept_for_another(me, kept.as_deref(), senders);
     if another {
         remove_state_files_in(dir, profile);
     }
-    if another || kept.as_deref() != Some(me.mri.as_str()) {
+    // (Recorded once its object ID is known; an unsure state stays
+    // unrecorded, to be told by its queue later.)
+    let oid = me.object_id.trim();
+    let unsure = kept.is_none() && !another && senders.iter().any(|s| me.same_account(s).is_none());
+    if !oid.is_empty() && !unsure && (another || kept.as_deref() != Some(oid)) {
         let saved = teams_cli::private_fs::create_private_dir(dir).and_then(|()| {
             teams_cli::private_fs::write_private(
                 &marker,
-                serde_json::json!({ "mri": me.mri }).to_string().as_bytes(),
+                serde_json::json!({ "oid": oid, "mri": me.mri })
+                    .to_string()
+                    .as_bytes(),
             )
         });
         if let Err(e) = saved {
