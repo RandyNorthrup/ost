@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-22T00:32:00Z'
-updated_date: '2026-12-22T04:58:00Z'
+updated_date: '2026-12-22T05:18:00Z'
 labels:
   - calls
   - video
@@ -23,6 +23,8 @@ Teams 26334 (web calling bundle, calling-pluginless) asks a 1:1 peer for the siz
 OST answers none of it: the 72-byte p2p-capability shows as "data channel message not read data_id=32 len=72" (live, 2026-12-21, OST calling Teams web), so Teams web re-offered after its timeout (max-fs=2040 for a 960x540 tile). #652 honours that fallback re-offer and caps a 1:1 camera's bitrate per size as Teams' send table; this task does it on the data channel, within the first second and on every tile change, and asks the peer for OST's own tile size, or Teams desktop keeps sending OST more than it shows.
 
 Built so far: OST's 1:1 data channel (meeting_media, the peer session); the camera's SendControl and get_at, which take a request below the negotiated level; #652's subscribed_limits for the fallback re-offer.
+
+Live evidence (cb652, 2026-12-22): both sides exchanged the capability and the ack within 2 ms of the data channel opening. Teams web sent its first p2p-video-sub about 31 s later, and its fallback SDP re-offer in the #652 leg also came about 30 s after connect. So the wait before the first subscription is Teams web's own. OST sends what the first offer allows (960x540 from the bitrate scaler) until then. Starting smaller is a separate task. The real message is pinned in the unit test: {"type":"p2p-video-sub","sequenceNumber":1,"fmtParams":{"max-fs":920,"max-mbps":33750,"max-fps":3000,"profile-level-id":"64001f"}}
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
@@ -32,9 +34,3 @@ Built so far: OST's 1:1 data channel (meeting_media, the peer session); the came
 - [ ] #3 Input checked: a capped message length, missing, zero or absurd values rejected, stale or repeated sequence numbers ignored, unknown types ignored; tests for each, red drill
 - [ ] #4 Live, OST with Teams desktop and with Teams web on one link, window and test pattern: size, fps and bitrate each way against Teams desktop to Teams desktop, and no re-offer fallback in OST's log
 <!-- AC:END -->
-
-## Implementation Notes
-
-<!-- SECTION:NOTES:BEGIN -->
-Live (cb652, 2026-12-22): both sides exchanged the capability and the ack within 2 ms of the data channel opening. Teams web sent its first p2p-video-sub about 31 s later, and its fallback SDP re-offer in the #652 leg also came about 30 s after connect. So the wait before the first subscription is Teams web's own. OST sends what the first offer allows (960x540 from the bitrate scaler) until then. Starting smaller is a separate task. The real message is pinned in the unit test: {"type":"p2p-video-sub","sequenceNumber":1,"fmtParams":{"max-fs":920,"max-mbps":33750,"max-fps":3000,"profile-level-id":"64001f"}}
-<!-- SECTION:NOTES:END -->
