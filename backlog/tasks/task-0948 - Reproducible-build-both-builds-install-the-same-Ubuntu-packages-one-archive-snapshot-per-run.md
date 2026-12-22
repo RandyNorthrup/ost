@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-22T00:26:00Z'
-updated_date: '2026-12-22T00:29:00Z'
+updated_date: '2026-12-22T05:54:00Z'
 labels:
   - ci
   - security
@@ -26,4 +26,18 @@ CI's Reproducible build compares two builds of one commit, but each build instal
 - [ ] #1 Both builds of the Reproducible build workflow install from one snapshot.ubuntu.com time fixed for the run, and a build stops if the snapshot can't be used rather than falling back to the live archive
 - [ ] #2 Red-drilled: a run whose second build uses an earlier snapshot (krb5 4.3 against 4.4) fails the comparison
 - [ ] #3 docs/security/reproducible-builds.md says how CI pins the archive, and its rebuild-a-release recipe pins it the same way
+- [ ] #4 Every apt step in the workflows (ci.yml, release.yml, reproducible.yml, agent-build.yml and the rest) has its own timeout-minutes (about 8) and one retry, so a hung apt costs minutes, not the job's whole limit
+- [ ] #5 What hangs is found and written down: apt-mirror.sh, the Azure mirror, or a dpkg/apt lock. Seen on 2026-12-22: #858's Format job hung in "Install cargo and rustfmt" (run 50978506853, job 157382186136) and #848's Clippy in "Install build dependencies" from 05:02 UTC (run 50976603113)
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-22T05:54:00Z
+
+---
+
+Added 2026-12-22 for main after 0.6.1, at the coordinator's request. Two apt hangs in one night cost a job's full time limit each (Format and Clippy on release/0.6.1 PRs).
+
+---
+<!-- COMMENTS:END -->
