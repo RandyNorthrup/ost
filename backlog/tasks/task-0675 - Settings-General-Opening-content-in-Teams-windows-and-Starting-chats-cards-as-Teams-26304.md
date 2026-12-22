@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-11T23:56:00Z'
-updated_date: '2026-12-22T00:26:00Z'
+updated_date: '2026-12-22T06:10:00Z'
 labels:
   - parity
   - desktop
@@ -41,3 +41,18 @@ From Teams 26334's bundle (settings-app, framework strings, module 598716), 2026
 3. OST: the cards by flags (backend.ecsSetting), Teams' strings pinned to their ids, the tiles (picture, label, a filled radio icon when chosen) with keyboard and screen-reader names as Teams' ImageRadioGroup; a harness forcing each flag set; QML tests.
 4. Live (slot): which layout the test accounts get, and the cards side by side in Light, Dark and High contrast.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Live, 2026-12-22, testpc2 (ost-test2), Teams 26334.1703.5459.7547:
+- 02:00 slot: Teams' General shows two separate cards, Opening content in Teams windows and Starting chats, Main window chosen, in Light, Dark and High contrast.
+- Teams' own flags, read from its memory over CDP (05:47, the meeting extras agent's ECS capture): enableConsolidatedWindowModeSetting unset, enableWindowModeLayout true, enableFCMWindowModeSetting unset, enableNewChatPopOut true. These are the two-card layout.
+- 05:22 slot, OST's own cards (build e9b87634, 15493592b):
+  - Light, a first sign-in: "Starting chats" only, all five flags unset. ECS loaded after the General page read it, and the cards re-read only when a page opened.
+  - Dark and High contrast, with ECS in: two cards (Opening content in OST windows, Starting chats). content true, consolidated/pages/chats unset (chats takes Teams' default, true). This matches Teams' layout and flags.
+  - In every run the =own form started and printed WCC-DONE, also signed out (proof leg). There were 0 "is not a type"/"Cannot" lines.
+  - Cleanup: OST signed out, 0 left behind, testpc2 ALL-MUTED.
+- Fix 204331f50: SettingsBackend.ecsLoads counts ECS loads, and the cards' flags read it, so a load with the page open updates them. The harness gains a late-ecs case, and =own now waits for ECS too.
+- OST asks ECS with an older client identity than Teams (the meeting extras agent is filing a task). Its answers agreed on these flags here.
+<!-- SECTION:NOTES:END -->
