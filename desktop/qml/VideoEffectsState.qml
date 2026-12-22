@@ -30,7 +30,8 @@ QtObject {
     /// (the video filters policy and its flags).
     property var tenantAll: []
     property bool tenantLoaded: false
-    property var policy: ({ policy: "AllFilters", tenantOn: true, mandatoryTenant: true, requiredOn: true, bannerOn: true, mandatoryBlur: false })
+    property var policy: ({ policy: "AllFilters", tenantOn: true, mandatoryTenant: true, requiredOn: true, bannerOn: true, mandatoryBlur: false,
+                            policySet: true, videoBackground: true, userUpload: true, greenScreenPref: true, extensibility: true, tenantCount: 0 })
     /// The organization's images Teams offers: all, or only the required
     /// ones when one is required (then it is the only tile).
     readonly property var tenantOffer: VideoBackgrounds.offeredTenant(tenantAll, policy.requiredOn)
@@ -44,8 +45,18 @@ QtObject {
     readonly property var tileKinds: tiles.map(t => t.type)
     readonly property bool showOps: tileKinds.indexOf("ops") >= 0
     readonly property bool showNone: (showOps || tileKinds.indexOf("none") >= 0) && !policy.mandatoryBlur
-    /// Add new: only under AllFilters (Teams' operation items).
-    readonly property bool showAdd: showOps && (policy.policy === VideoBackgrounds.ALL_FILTERS || !policy.policy)
+    /// Add new: under All filters with ECS allowing your uploads (Teams'
+    /// operation items; never in the quick pickers).
+    readonly property bool showAdd: showOps && VideoBackgrounds.addNew({ policy: policy.policy, userUpload: policy.userUpload })
+    /// What the policy offers at all (video_backgrounds.mjs, TASK-0721):
+    /// the quick pickers' Backgrounds part; video effects in a call ("Video
+    /// effects and settings" and the pane's Video effects tab, else "Video
+    /// settings"); Green screen.
+    readonly property var offerFacts: ({ policy: policy.policy, mandatoryTenant: policy.mandatoryTenant, tenantCount: Math.max(tenantAll.length, policy.tenantCount || 0),
+        videoBackground: policy.videoBackground, extensibility: policy.extensibility, policySet: policy.policySet, greenScreenPref: policy.greenScreenPref })
+    readonly property bool backgroundsPart: VideoBackgrounds.backgroundsPart(offerFacts)
+    readonly property bool effectsOn: VideoBackgrounds.effectsOn(offerFacts)
+    readonly property bool greenScreenShown: VideoBackgrounds.greenScreen(offerFacts)
     readonly property var tenantShown: tiles.filter(t => t.type === "tenant").map(t => t.data)
     readonly property bool showCatalog: tileKinds.indexOf("ms") >= 0
     readonly property bool showUploads: tileKinds.indexOf("user") >= 0
@@ -53,7 +64,8 @@ QtObject {
     /// your choice): the tiles show it selected.
     readonly property string applied: VideoBackgrounds.applied(background, {
         requiredId: tenantOffer.required && tenant.length ? tenant[0].id : "",
-        mandatoryBlur: policy.mandatoryBlur, tenantLoaded: tenantLoaded, tenantIds: tenantAll.map(t => t.id) })
+        mandatoryBlur: policy.mandatoryBlur, tenantLoaded: tenantLoaded, tenantIds: tenantAll.map(t => t.id),
+        policy: policy.policySet ? policy.policy : "", orgImages: policy.mandatoryTenant && policy.tenantOn })
     /// The quick pickers' images (pre-join 4, the video flyout 2).
     function quickImages(n) { return VideoBackgrounds.quickImages(tenantShown, catalog, showCatalog, n) }
     /// The pane's policy banner (Teams' managed-background message).
@@ -81,7 +93,11 @@ QtObject {
         tenantAll = t.images || []
         tenantLoaded = !!t.loaded
     }
+    /// A picker or the pane has read the backgrounds (until then ECS
+    /// loading only re-reads the policy: no background loads at start).
+    property bool pickerLoaded: false
     function load() {
+        pickerLoaded = true
         if (catalog.length === 0) catalog = JSON.parse(Backends.call.videoBackgrounds())
         uploads = JSON.parse(Backends.call.videoUploads())
         policy = JSON.parse(fx.calls.videoBackgroundPolicy())
@@ -94,12 +110,18 @@ QtObject {
         function onVideoTenantBackgroundsReady() {
             // (Also when ECS loaded: the policy too.)
             fx.policy = JSON.parse(fx.calls.videoBackgroundPolicy())
-            fx.takeTenant(fx.calls.videoTenantBackgrounds())
+            if (fx.pickerLoaded) fx.takeTenant(fx.calls.videoTenantBackgrounds())
         }
         function onVideoFiltersReady() { fx.filters = JSON.parse(Backends.call.videoFilters()) }
     }
-    // A filter chosen in an earlier run needs the app's page.
-    Component.onCompleted: if (filter.length > 0) filters = JSON.parse(Backends.call.videoFilters())
+    Component.onCompleted: {
+        // What the policy offers, for the call bar and Settings before any
+        // picker opens (read again once ECS has loaded: the watch above).
+        const p = fx.calls.videoBackgroundPolicy()
+        if (p) policy = JSON.parse(p)
+        // A filter chosen in an earlier run needs the app's page.
+        if (filter.length > 0) filters = JSON.parse(Backends.call.videoFilters())
+    }
     function setFilter(id) {
         filter = id
         Backends.settings.setSetting("videoFilter", id)

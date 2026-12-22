@@ -154,6 +154,18 @@ jobs:
             case "$v" in *-*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac
           } >> "$GITHUB_OUTPUT"
           echo "OST $v, dry run: $dry, attested: $attest" >> "$GITHUB_STEP_SUMMARY"
+      # Every change in a release has its changelog entry: a tag's tree has
+      # no fragment left in changelog.d/ (one that reached the branch after
+      # its bump was assembled would ship without one). A dry run on a
+      # branch only warns, naming them. (changelog.py check can't tell
+      # that case in a pull request from a release merged back into main.)
+      - name: No changelog fragment left unassembled
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            python3 tools/ci/changelog.py released
+          else
+            python3 tools/ci/changelog.py released --warn
+          fi
       # Release tags are signed (git tag -s, an SSH key) by a key listed in
       # .github/release-tag-signers as it is on main, where changing it
       # takes a reviewed pull request; the tagged commit's own copy isn't
@@ -234,7 +246,8 @@ jobs:
           apt-get install -y -q --no-install-recommends curl file 7zip \
             patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev \
             nasm libx264-dev libdav1d-dev libva-dev libdrm-dev libssl-dev zlib1g-dev libffmpeg-nvenc-dev \
-            libwayland-dev wayland-protocols libxkbcommon-dev libgl-dev libegl-dev
+            libwayland-dev wayland-protocols libxkbcommon-dev libgl-dev libegl-dev \
+            weston libegl-mesa0 libgl1-mesa-dri
       # The downloaded crates only: cargo unpacks them itself (see above).
       # Dry runs only: a release restores no cache (any run on main can
       # write one, and cargo unpacks a cached .crate without checking it

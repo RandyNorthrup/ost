@@ -14,6 +14,8 @@ import com.ost.desktop
 // the call window's meeting notes.
 Item {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// "fluidThread" (a chat's Notes), "channelPages" (a channel's Page),
     /// "meetingNotes" (the call window's Notes), "compose" (a Loop
     /// component made in the compose box; `channel` is the conversation)
@@ -58,7 +60,7 @@ Item {
     /// Make this collaborative: whether the code went into the new
     /// component ("appendContent") or not.
     signal codeInserted(string how)
-    readonly property string hostTheme: theme.highContrast ? "contrast" : theme.dark ? "dark" : "default"
+    readonly property string hostTheme: root.th.highContrast ? "contrast" : root.th.dark ? "dark" : "default"
     property string channelJs: ""
     property bool hostLoading: false
     property bool started: false
@@ -107,7 +109,7 @@ Item {
     function pasteForTest(url) {
         web.runJavaScript("(() => { const f = document.querySelector('iframe'); const d = f && f.contentDocument; const a = d && d.activeElement;"
             + " if (!a) return 'no focus'; const t = new f.contentWindow.DataTransfer(); const u = " + JSON.stringify(url) + ";"
-            + " t.setData('text/plain', u); t.setData('text/html', " + JSON.stringify("<a href=\"" + theme.esc(url) + "\">" + theme.esc(url) + "</a>") + ");"
+            + " t.setData('text/plain', u); t.setData('text/html', " + JSON.stringify("<a href=\"" + root.th.esc(url) + "\">" + root.th.esc(url) + "</a>") + ");"
             + " const e = new f.contentWindow.ClipboardEvent('paste', { clipboardData: t, bubbles: true, cancelable: true }); a.dispatchEvent(e); return 'pasted ' + e.defaultPrevented })()",
             r => console.warn("LOOPHOST paste", r))
     }
@@ -222,7 +224,7 @@ Item {
 
     // Covered until the page is drawn (Teams shows its loading page
     // meanwhile); the view itself stays shown so it keeps rendering.
-    Rectangle { anchors.fill: parent; color: theme.surface; visible: root.state_ !== "ready" }
+    Rectangle { anchors.fill: parent; color: root.th.surface; visible: root.state_ !== "ready" }
     // The web channel's script, read once the page is made. A page closed
     // before it arrives (a compose box's card replaced at once) drops the
     // request, so its answer never reaches a page that's gone.
