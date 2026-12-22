@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
-import QtQuick.Controls
-import com.ost.desktop
 
 // Teams' managed-background banner in the effects pane's Backgrounds ("Some
 // settings are managed by your organization.", TASK-0939): a Fluent
