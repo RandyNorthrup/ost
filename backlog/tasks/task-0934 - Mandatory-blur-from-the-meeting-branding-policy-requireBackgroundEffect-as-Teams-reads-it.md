@@ -3,7 +3,7 @@ id: TASK-0934
 title: >-
   Mandatory blur from the meeting branding policy (requireBackgroundEffect), as
   Teams reads it
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-21T04:11:00Z'
@@ -45,3 +45,21 @@ Teams 26334.1703.5459.7547 reads its Calling setting enableMandatoryBackgroundPo
   - Side by side, Teams and OST matched: in the pre-join picker and the effects pane there is no None tile, Standard blur is selected, and the banner shows.
   - Cleanup: the Meet now chat hidden, Teams restored to Light and signed in, testpc1 muted.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OST enforces an organization's "require a background effect" (mandatory blur) as Teams 26334.1703.5459.7547 does. It now reads the setting from where Teams reads it.
+
+Teams' enableMandatoryBackgroundPolicy is a policy-backed setting: the meeting branding policy's requireBackgroundEffect, not an ECS key. OST read it from ECS, which never carries it, so mandatory blur never applied.
+
+- The settings load fetches teamsMeetingBrandingPolicy with the meeting policy, and meeting_gates_of returns requireBackgroundEffect (absent counts as off).
+- video_effects::set_require_background_effect keeps it and re-applies what's enforced.
+- mandatory_blur() is ECS enableMandatoryBackground and that flag, used for both the applied background (None becomes Blur) and the pane's "Your org sets background to Blur…" banner.
+
+Checked live with a test-only branding policy on ost-test1 (test-infra; Global and other accounts untouched; reverted after):
+- s58: the policy reached OST on the first read.
+- s61: side by side with Teams desktop, no None tile, Standard blur selected, the banner shown, in both apps.
+
+Tests: meeting_gates_of (on, off, absent), the effective-policies request names, the preferences tests (28) and clippy.
+<!-- SECTION:FINAL_SUMMARY:END -->
