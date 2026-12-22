@@ -76,6 +76,7 @@ pub mod much;
 pub mod muted_speech;
 pub mod network_quality;
 pub mod outgoing;
+pub mod p2p_video_sub;
 #[cfg(feature = "video")]
 pub mod packet_pacer;
 pub mod phone_audio;

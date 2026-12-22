@@ -1980,6 +1980,20 @@ pub struct SendLimits {
 }
 
 impl SendLimits {
+    /// A 1:1 peer's P2P video subscription (TASK-0949) as a request for
+    /// our camera: its tile's size and rate, no bitrate of its own (the
+    /// camera's goes by the size sent). Set as a processor's request is, so
+    /// the negotiated level and our own caps still hold.
+    pub fn subscribed(r: super::p2p_video_sub::Request) -> Self {
+        Self {
+            max_fs: r.max_fs,
+            max_kbps: u32::MAX,
+            max_fps: r.max_fps,
+            max_mbps: 0,
+            fps_cap: 0,
+        }
+    }
+
     /// The frame rate these limits take at frames of `fs` macroblocks: the
     /// level's macroblocks a second at that size, held to an explicit cap.
     fn fps_at(&self, fs: u32) -> u32 {
@@ -4927,6 +4941,31 @@ mod overuse_tests {
         let fs = held_fs(false, 0, 0, 40 * 30);
         assert_eq!(c.get_at(fs).unwrap().max_fps, 30);
         assert_eq!(c.get_at(held_fs(false, 0, 0, 3600)).unwrap().max_fps, 11);
+    }
+
+    /// A 1:1 peer's P2P video subscription (TASK-0949) holds the camera to
+    /// the tile, never above the negotiated level: a 640x360 tile is 920
+    /// macroblocks at 30 fps; a 720p one for a level-3.0 peer is still its
+    /// 1620 at 25; the level's bitrate stays.
+    #[test]
+    fn a_peers_subscription_never_lifts_the_negotiated_level() {
+        use crate::calling::p2p_video_sub::Request;
+        let c = SendControl::for_call(false);
+        c.set(SendLimits::subscribed(Request {
+            max_fs: 920,
+            max_fps: 30,
+        }));
+        let got = c.get().unwrap();
+        assert_eq!((got.max_fs, got.max_fps), (920, 30));
+        c.set_ceiling(negotiated_limits("42c01e", ""));
+        c.set(SendLimits::subscribed(Request {
+            max_fs: 3600,
+            max_fps: 30,
+        }));
+        let got = c.get().unwrap();
+        assert_eq!((got.max_fs, got.max_fps, got.max_kbps), (1620, 25, 10000));
+        let (w, h) = fit_to_fs(1280, 720, got.max_fs);
+        assert!(w.div_ceil(16) * h.div_ceil(16) <= 1620);
     }
 
     #[test]

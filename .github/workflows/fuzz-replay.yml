@@ -166,6 +166,7 @@ on:
       - src/calling/much.rs
       - src/calling/network_quality.rs
       - src/calling/outgoing.rs
+      - src/calling/p2p_video_sub.rs
       - src/calling/packet_pacer.rs
       - src/calling/phone_audio.rs
       - src/calling/pixfmt.rs
@@ -394,6 +395,7 @@ on:
       - src/calling/much.rs
       - src/calling/network_quality.rs
       - src/calling/outgoing.rs
+      - src/calling/p2p_video_sub.rs
       - src/calling/packet_pacer.rs
       - src/calling/phone_audio.rs
       - src/calling/pixfmt.rs

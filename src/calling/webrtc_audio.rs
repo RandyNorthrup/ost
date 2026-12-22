@@ -3178,8 +3178,25 @@ impl WebRtcAudioSession {
             remote,
             "1:1 call: taking the data line, opening the data channel"
         );
-        let session =
-            super::meeting_media::MeetingVideo::start_peer(tx, events, self.data_ssrc, remote);
+        // The peer's P2P video subscription holds our camera to its tile
+        // (TASK-0949), as a processor's request does in a meeting: below the
+        // negotiated level and our own ceiling, never above them.
+        #[cfg(feature = "video")]
+        let on_subscription: super::meeting_media::SubscriptionHandler = {
+            let control = self.send_control.clone();
+            Box::new(move |r: super::p2p_video_sub::Request| {
+                control.set(super::webrtc_video::SendLimits::subscribed(r));
+            })
+        };
+        #[cfg(not(feature = "video"))]
+        let on_subscription: super::meeting_media::SubscriptionHandler = Box::new(|_| {});
+        let session = super::meeting_media::MeetingVideo::start_peer(
+            tx,
+            events,
+            self.data_ssrc,
+            remote,
+            on_subscription,
+        );
         // Opened while the call is held (call waiting): held from the start.
         session.set_held(self.is_held());
         *data = Some(session);
