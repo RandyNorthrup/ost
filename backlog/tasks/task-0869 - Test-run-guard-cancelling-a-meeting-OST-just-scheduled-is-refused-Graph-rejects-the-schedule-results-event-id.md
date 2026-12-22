@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@test-infra'
 created_date: '2026-12-17T13:02:00Z'
-updated_date: '2026-12-21T02:03:00Z'
+updated_date: '2026-12-22T08:21:00Z'
 labels:
   - calendar
   - testing
@@ -42,3 +42,13 @@ In a test run, OST's harness guard (src/api/harness_guard.rs) checks who a calen
 - The REST-id path can't be forced live. OST holds the REST id only when the translation at create fails, and live it succeeded. --cal-cancel-id only matches ids from OST's calendar list, which are never REST ids. A harness-only hook that cancels with the raw create id was ruled out. The path is covered by AC #3's network test: a 152-character REST id answered 400 is translated, its people read and decided, for both a test-only meeting and one that reaches someone else.
 - The planned live refusal of a cancel (a meeting made with Graph, with someone@example.com invited) didn't run. graph-as.sh's device-code sign-in now stops at Microsoft's anti-phishing "Approve" page, which must not be automated (the brief's MICROSOFT SIGN-IN PROMPTS). An auth-code replacement is in progress in test-infra.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The harness guard now reads a calendar event's people whichever id form a cancel carries: on Graph's 400 for a REST id (the schedule result's objectId), event_people translates it with translateExchangeIds (restId to restImmutableEntryId) and reads again; an id that won't translate still refuses.
+
+Validation: live on 2026-12-19 (testpc1 WSL), a meeting OST had just scheduled for test accounts only was cancelled in a test run with no refusal, and a schedule that reached someone@example.com was refused. The network test covers the REST-id path with a 152-character id answered 400, for a test-only meeting and one reaching someone else.
+
+Limits: the REST-id path itself wasn't reproduced live (OST holds a REST id only when the translation at create fails, which it didn't live), and the live refusal of a cancel didn't run because the device-code sign-in now stops at Microsoft's Approve page, which isn't automated.
+<!-- SECTION:FINAL_SUMMARY:END -->
