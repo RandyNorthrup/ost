@@ -439,6 +439,7 @@ QtObject {
         ["HarnessMode_webauthn_page_test.qml", ["--webauthn-page-test"]],
         ["HarnessMode_websso_redirect_test.qml", ["--websso-redirect-test"]],
         ["HarnessMode_who_reacted_test.qml", ["--who-reacted-test"]],
+        ["HarnessMode_window_cards_test.qml", ["--window-cards-test"]],
         ["HarnessMode_wl_banner_.qml", ["--wl-banner-"]],
         ["HarnessMode_word_mention_test.qml", ["--word-mention-test"]],
         ["HarnessMode_work_location_test.qml", ["--work-location-test"]],

@@ -9,6 +9,7 @@ import QtMultimedia
 import com.ost.desktop
 import "settings_rows.mjs" as SettingsRows
 import "settings_tabs.mjs" as SettingsTabs
+import "window_cards.mjs" as WindowCards
 
 // Settings (Ctrl+,), laid out as Teams desktop's (measured on winpc
 // 2026-11-10; the pane's width on testpc1 2026-12-11, TASK-0669):
@@ -58,6 +59,37 @@ Rectangle {
     function meetingChatScrollForTest() {
         root.scrollToForTest(mcCardItem.firstRowForTest().mapToItem(content.contentItem, 0, 0).y - 160)
     }
+    /// Settings ▸ General's window cards as Teams 26334's General page
+    /// picks them by ECS (window_cards.mjs, TASK-0675): {values, unset,
+    /// chatPolicy} read when a page opens (ECS may load after Settings),
+    /// each unset flag Teams' prod default; windowFlagsForTest overrides the
+    /// ECS answers (the harness: {"core.enableWindowModeLayout": true, ...}).
+    property var windowFlagsForTest: null
+    readonly property var windowFlags: {
+        void root.page
+        const o = root.windowFlagsForTest
+        return WindowCards.readFlags(o ? (a, k) => (o[a + "." + k] === undefined ? "" : JSON.stringify(o[a + "." + k])) : (a, k) => backend.ecsSetting(a, k))
+    }
+    /// {consolidated, rows: ["content" | "pages" | "chats"]}.
+    readonly property var windowCards: WindowCards.windowCards(root.windowFlags)
+    onWindowFlagsChanged: if (root.page === "general") console.info("Settings: window cards " + JSON.stringify(root.windowCards) + ", flags " + JSON.stringify(root.windowFlags.values) + ", unset (Teams' defaults) " + JSON.stringify(root.windowFlags.unset) + ", chat " + root.windowFlags.chatPolicy)
+    /// Each window choice and where Teams keeps it: content, Teams' client
+    /// preference windowing.shouldOpenContentInNewWindow (kept on this
+    /// device); pages, messagingSettings.shouldOpenFCMInNewWindow; new
+    /// chats, messagingSettings.alwaysPopOutNewChat.
+    function windowPopout(key) {
+        if (key === "content") return root.local("openContentIn", "main") === "popout"
+        if (key === "pages") return root.prop("userPersonalSettings", ["messagingSettings", "shouldOpenFCMInNewWindow"], false) === true
+        return root.prop("userPersonalSettings", ["messagingSettings", "alwaysPopOutNewChat"], false) === true
+    }
+    property int windowContentVersion: 0
+    function chooseWindow(key, popout) {
+        if (key === "content") { settingsBackend.setSetting("openContentIn", popout ? "popout" : "main"); root.windowContentVersion++ }
+        else if (key === "pages") root.setProp("userPersonalSettings", "messagingSettings.shouldOpenFCMInNewWindow", popout)
+        else root.setProp("userPersonalSettings", "messagingSettings.alwaysPopOutNewChat", popout)
+    }
+    /// The harness's view of the window cards.
+    function windowCardsForTest() { return { cards: root.windowCards, flags: root.windowFlags } }
     /// Its pages' data (api::personal_settings via Backend.loadSettings).
     readonly property var pers: synced.personal || ({})
     /// Synced contacts' Sync or Remove (an account from contactSyncs).
@@ -953,12 +985,10 @@ Rectangle {
             // and new chats (the synced alwaysPopOutNewChat).
             SettingsParts.Card {
                 id: windowModeCard
-                visible: root.page === "general" && !root.subPage
+                visible: root.page === "general" && !root.subPage && root.windowCards.consolidated
                 icon: "chat-multiple-20"; title: qsTr("Opening content in OST windows")
                 bodyGap: 24.6
                 subtitle: qsTr("Choose to open the following content in either the main window or a new window. This will only apply to this account.")
-                property string contentMode: root.local("openContentIn", "main")
-                readonly property bool chatPopout: root.prop("userPersonalSettings", ["messagingSettings", "alwaysPopOutNewChat"], false) === true
                 readonly property string variant: theme.classic ? "classic" : theme.pick("default", "dark", "contrast")
                 Row {
                     x: 8.3; spacing: 28
@@ -981,16 +1011,14 @@ Rectangle {
                 }
                 Repeater {
                     model: [{ key: "content", label: qsTr("Notifications and links to chats, channels, and messages") },
-                            { key: "chats", label: qsTr("New chats") }]
+                            { key: "pages", label: qsTr("Pages", "framework:k26v8yvi3") },
+                            { key: "chats", label: qsTr("New chats") }].filter(r => root.windowCards.rows.indexOf(r.key) >= 0)
                     Item {
                         id: wmRow
                         required property var modelData
                         width: parent.width; height: 32
-                        readonly property bool popout: modelData.key === "content" ? windowModeCard.contentMode === "popout" : windowModeCard.chatPopout
-                        function choose(p) {
-                            if (modelData.key === "content") { settingsBackend.setSetting("openContentIn", p ? "popout" : "main"); windowModeCard.contentMode = p ? "popout" : "main" }
-                            else root.setProp("userPersonalSettings", "messagingSettings.alwaysPopOutNewChat", p)
-                        }
+                        readonly property bool popout: { void root.windowContentVersion; void root.synced; return root.windowPopout(modelData.key) }
+                        function choose(p) { root.chooseWindow(modelData.key, p) }
                         Text { width: 346.5; height: 32; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: wmRow.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         Repeater {
                             model: [false, true]
@@ -1004,6 +1032,49 @@ Rectangle {
                                 Accessible.name: wmRow.modelData.label + ", " + (modelData ? qsTr("New window") : qsTr("Main window"))
                                 Accessible.checked: wmRow.popout === modelData
                             }
+                        }
+                    }
+                }
+            }
+            // Teams 26334's separate window cards (settings-app's wp, wb and
+            // wv), without the consolidated flag: a card each for the
+            // content, pages and new chats with its flag, each with two image
+            // radio tiles (Main window, New window), as its ImageRadioGroup.
+            Repeater {
+                model: root.page === "general" && !root.subPage && !root.windowCards.consolidated ? root.windowCards.rows : []
+                SettingsParts.Card {
+                    id: windowCard
+                    required property string modelData
+                    readonly property var texts: ({
+                        content: [qsTr("Opening content in OST windows"), qsTr("Open incoming notifications and links in the main window or a new window. This will only apply to this account.", "framework:ka7c1h4gy")],
+                        pages: [qsTr("Open pages in OST window", "framework:k7y3zljnh"), qsTr("Open in the main window or a new window. This will only apply to this account.", "framework:k5vizseqm")],
+                        chats: [qsTr("Starting chats", "framework:krw77gjc"), qsTr("Create new chats in the main window or a new window. This will only apply to this account.", "framework:ka78dnu2")]
+                    })
+                    readonly property bool popout: { void root.windowContentVersion; void root.synced; return root.windowPopout(modelData) }
+                    readonly property string variant: theme.classic ? "classic" : theme.pick("default", "dark", "contrast")
+                    icon: "chat-multiple-20"; title: texts[modelData][0]
+                    subtitle: texts[modelData][1]
+                    // (Fluent's RadioGroup: Tab reaches the chosen tile,
+                    // Left and Right choose the other and move to it.)
+                    Row {
+                        spacing: 12.7
+                        SettingsParts.ImageRadio {
+                            id: mainTile
+                            imageHeight: 80; label: qsTr("Main window")
+                            image: "../assets/settings/new-chat-mainwindow-" + windowCard.variant + ".svg"
+                            checked: !windowCard.popout; onPicked: root.chooseWindow(windowCard.modelData, false)
+                            activeFocusOnTab: checked
+                            Keys.onRightPressed: { newTile.forceActiveFocus(); newTile.picked() }
+                            Accessible.description: windowCard.subtitle
+                        }
+                        SettingsParts.ImageRadio {
+                            id: newTile
+                            imageHeight: 80; label: qsTr("New window")
+                            image: "../assets/settings/new-chat-popout-" + windowCard.variant + ".svg"
+                            checked: windowCard.popout; onPicked: root.chooseWindow(windowCard.modelData, true)
+                            activeFocusOnTab: checked
+                            Keys.onLeftPressed: { mainTile.forceActiveFocus(); mainTile.picked() }
+                            Accessible.description: windowCard.subtitle
                         }
                     }
                 }
