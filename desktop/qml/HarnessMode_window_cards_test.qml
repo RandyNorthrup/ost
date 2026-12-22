@@ -17,7 +17,7 @@ import QtQuick
 QtObject {
     property list<QtObject> timers: [
 
-    // --window-cards-test [--shots=<dir>] (TASK-0675): Settings ▸ General's
+    // --window-cards-test[=own] [--shots=<dir>] (TASK-0675): Settings ▸ General's
     // window cards for each set of ECS answers (windowFlagsForTest) as Teams
     // 26334's General page picks them: Teams' defaults (Starting chats
     // only), the consolidated card with two and three rows, a card each,
@@ -29,7 +29,10 @@ QtObject {
     // chosen or saved.
     Timer {
         readonly property var args: Qt.application.arguments
-        running: args.indexOf("--window-cards-test") >= 0
+        // (=own: your own cards only, once signed in and your settings are
+        // in, with the run's --theme: the live check's side by side.)
+        readonly property bool ownOnly: args.indexOf("--window-cards-test=own") >= 0
+        running: args.indexOf("--window-cards-test") >= 0 && (!ownOnly || (backend.signedIn && settingsBackend.settingsJson.indexOf("\"loaded\":true") >= 0))
         interval: 1500; repeat: true
         readonly property string dir: (args.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
         property int step: 0
@@ -62,6 +65,7 @@ QtObject {
             if (step === 0) {
                 rail.current = "settings"
                 s.pageForTest("general")
+                if (ownOnly) step = 2 * n + 1
             } else if (step >= 1 && step <= 2 * n) {
                 const c = cases[Math.floor((step - 1) / 2)]
                 if (step % 2 === 1) { s.windowFlagsForTest = c[1]; s.pageForTest("notifications"); s.pageForTest("general") }
@@ -79,7 +83,7 @@ QtObject {
             } else if (step === 2 * n + 2) {
                 const f = s.windowCardsForTest().flags
                 console.warn("WCC own " + JSON.stringify(shown()) + " flags " + JSON.stringify(f.values) + " unset " + JSON.stringify(f.unset) + " chat " + f.chatPolicy + (backend.signedIn ? "" : " (signed out: ECS as kept)"))
-                shot("own")
+                shot("own" + ((args.find(a => a.startsWith("--theme=")) || "").replace("--theme=", "-")))
             } else {
                 console.warn("WCC-DONE " + fails)
                 Qt.quit()
