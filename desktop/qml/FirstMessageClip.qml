@@ -35,8 +35,9 @@ QtObject {
     // The chat whose first message waits in its box for the clip ("" none).
     property string waitingIn: ""
     // Messages held for their chats while you're elsewhere, by chat id:
-    // {clip, html, media, quote, importance, scheduleAt, draft (its chat's
-    // draft as saved when you left, draftJson's form), account (userMri)}.
+    // {send (a first message, sent once its clip is stored), clip, html,
+    // media, quote, importance, scheduleAt, draft (its chat's draft as saved
+    // when you left, draftJson's form), account (userMri)}.
     property var held: ({})
 
     // A first message with a clip waits in `chat`'s box.
@@ -61,17 +62,22 @@ QtObject {
     }
     // Leaving `chat` (its draft just saved) with `box` (a ComposeBox:
     // videoClip, editorHtml(), mediaInUse(), importance, scheduleAt) and
-    // its `quote`: true when its first message is held for it (the box lets
-    // go of the clip).
+    // its `quote`: true when its box's clip is held for it (the box lets go
+    // of the clip). Any clip in the box stays its chat's, never the next
+    // chat's box: one back there after its send was refused or its upload
+    // failed, too. Only a first message waiting for its clip (`send`) goes
+    // by itself once stored; any other is back in its box when you return.
     function leaving(chat, box, quote) {
         const clip = box.videoClip
-        if (!root.waitingIn || root.waitingIn !== chat || !clip) return false
+        if (!chat || !clip) return false
+        const send = root.waitingIn === chat
         root.hold(chat, {
+            send: send,
             clip: clip, html: box.editorHtml(), media: box.mediaInUse(),
             quote: quote || null, importance: box.importance || "", scheduleAt: box.scheduleAt || 0,
             draft: root.chats.draftJson(chat) || "", account: String(root.renderer.userMri || "")
         })
-        root.waitingIn = ""
+        if (send) root.waitingIn = ""
         return true
     }
     // Back in `chat`: its held message for the box (null for none), with
@@ -86,7 +92,7 @@ QtObject {
         // (Another account's: never in this one's box.)
         if (String(root.renderer.userMri || "") !== m.account) return null
         const c = m.clip
-        if (!c.error && (c.uploading || c.rendering)) root.waitingIn = chat
+        if (m.send && !c.error && (c.uploading || c.rendering)) root.waitingIn = chat
         return Object.assign({}, m, { draftKept: (root.chats.draftJson(chat) || "") === m.draft })
     }
 
@@ -120,7 +126,9 @@ QtObject {
             if (!chat) return
             const r = JSON.parse(json)
             if (r.error) root.failed(chat, r.error)
-            else root.sendHeld(chat, r)
+            else if (root.heldFor(chat).send) root.sendHeld(chat, r)
+            // (Not one to send by itself: stored, for its box.)
+            else root.hold(chat, Object.assign({}, root.heldFor(chat), { clip: Object.assign({}, root.heldFor(chat).clip, { uploading: false, id: r.id, url: r.url }) }))
         }
     }
     property Connections renders: Connections {

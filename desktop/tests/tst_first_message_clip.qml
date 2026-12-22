@@ -353,9 +353,53 @@ Item {
             compare(conv.sentFromBox, [])
             compare(first.heldFor(root.t2), null)
         }
+        // Its send refused, back in its box, then left again: the clip
+        // stays test2's, never in test1's box (where Send would take it).
+        function test_a_refused_message_left_again_keeps_its_clip() {
+            conv.adopt(root.t2, "hi test2", root.clip())
+            conv.switchTo(root.t1)
+            chats.accepts = false
+            root.stored()
+            conv.switchTo(root.t2)
+            compare(conv.videoClip.id, "clip-1")
+            conv.switchTo(root.t1)
+            compare(conv.videoClip, null)
+            compare(chats.sentTo, [])
+            conv.switchTo(root.t2)
+            compare(conv.videoClip.id, "clip-1")
+            compare(conv.text, "hi test2")
+            compare(conv.sendAfterClip, false)
+        }
+        // A clip that couldn't be stored, back in its box, then left again.
+        function test_a_failed_clip_left_again_stays_with_its_chat() {
+            conv.adopt(root.t2, "hi test2", root.clip())
+            conv.switchTo(root.t1)
+            chats.videoClipUploaded("/rec/clip1.mp4", JSON.stringify({ error: "offline" }))
+            conv.switchTo(root.t2)
+            conv.switchTo(root.t1)
+            compare(conv.videoClip, null)
+            conv.switchTo(root.t2)
+            compare(conv.videoClip.error, "offline")
+        }
+        // A clip in a chat's box that isn't a first message: held for its
+        // chat when you leave, stored meanwhile but not sent by itself,
+        // and back in its box when you return.
+        function test_another_messages_clip_stays_with_its_chat_unsent() {
+            conv.chat = root.t1; conv.text = "for test1"; conv.videoClip = root.clip()
+            conv.switchTo(root.t3)
+            compare(conv.videoClip, null)
+            root.stored()
+            compare(chats.sentTo, [])
+            conv.switchTo(root.t1)
+            compare(conv.videoClip.id, "clip-1")
+            compare(conv.text, "for test1")
+            compare(conv.sendAfterClip, false)
+            compare(conv.sentFromBox, [])
+        }
         function test_a_removed_clip_waits_for_nothing() {
             conv.adopt(root.t2, "hi test2", root.clip())
-            first.cancel()
+            // (ComposeBox's clipRemoved: Conversation drops the box's clip.)
+            first.cancel(); conv.videoClip = null
             conv.switchTo(root.t1)
             compare(first.held, ({}))
             root.stored()

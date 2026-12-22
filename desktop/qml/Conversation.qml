@@ -1581,7 +1581,8 @@ Rectangle {
         // reply chain, "{channel};messageid={post}"), roamed with it.
         // A new chat's first message still waiting for its clip stays with
         // its chat: the clip is held for it (sent there once stored, its
-        // text with it), never sent from this chat's box (TASK-0953).
+        // text with it), never sent from this chat's box (TASK-0953). Any
+        // other clip in the box stays its chat's too, for its box there.
         if (draftChat) root.saveDraft(draftChat)
         if (draftChat && firstClip.leaving(draftChat, compose, root.quoting)) { clips.clipDone(compose); compose.videoClip = null; root.sendAfterClip = false }
         draftChat = root.threadRoot ? root.threadChannel + ";messageid=" + root.threadRoot : chatId
