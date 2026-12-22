@@ -486,6 +486,12 @@ jobs:
         run: sh desktop/packaging/test-deb-install.sh out
       - name: No test-support code in the .debs
         run: sh tools/ci/no-test-support.sh out/*.deb
+      # Ubuntu 26.10 has OpenSSL 4, which its .deb (and Fedora 45's .rpm)
+      # links: calls' DTLS-SRTP tests against it on every run, dry runs
+      # included (TASK-0989).
+      - name: Calls' DTLS-SRTP on OpenSSL 4
+        if: matrix.name == 'ubuntu-26.10'
+        run: sh tools/ci/dtls-openssl4.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.name }}

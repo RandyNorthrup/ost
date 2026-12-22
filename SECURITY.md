@@ -265,12 +265,25 @@ Each release (from 0.5.0 on) has three [CycloneDX](https://cyclonedx.org/)
   ([cargo-cyclonedx](https://github.com/CycloneDX/cyclonedx-rust-cargo)).
 - `teams-cli-<version>.cdx.json`: the same for the terminal client.
 - `ost-<version>-bundled-libraries.cdx.json`: the Ubuntu 26.04 packages
-  (Qt and what it needs; not OpenSSL, which comes from the system) the
+  (Qt and what it needs, and OpenSSL 3 for systems without it, below) the
   AppImage, the tarball and AUR `ost-bin` bundle, at
   their exact versions with their source packages (`pkg:deb` Package URLs),
   and the AppImage runtime's components. The .deb, .rpm and Flatpak
   packages use the distribution's or Flathub's own libraries instead, which
   those publish.
+
+OpenSSL comes from the system wherever it has OpenSSL 3, with the
+system's fixes and configuration. Since 0.6.3 the AppImage and the
+tarball also carry Ubuntu 26.04's OpenSSL 3 (libssl3t64, its
+`libssl.so.3` and `libcrypto.so.3` only, in `usr/lib/openssl3`), which
+AppRun uses only on a system that has no OpenSSL 3 of its own, such as a
+fresh Fedora 45 or Ubuntu 26.10 (OpenSSL 4 by default); it says so in
+one line on stderr. That copy is the version each release was built
+with, listed in the bundled-libraries SBOM and covered by the VEX, so
+its security fixes come with OST's updates, not the system's. To use the
+system's instead, install its OpenSSL 3 package (`openssl3-libs` on
+Fedora, `libssl3t64` on Ubuntu). AUR `ost-bin` depends on the system's
+OpenSSL 3 and doesn't install the copy.
 
 Each package also has SBOM attestations (`predicateType`
 `https://cyclonedx.org/bom`) that bind it to the SBOMs of what it contains,

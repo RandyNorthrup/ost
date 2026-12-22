@@ -7,6 +7,13 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+- **The AppImage and tarball start on systems without OpenSSL 3,** such as a
+  fresh Fedora 45 or Ubuntu 26.10 (OpenSSL 4 by default). OST then uses its
+  own copy of Ubuntu's OpenSSL 3, with the system's CA certificates, and
+  says so in one line on stderr; everywhere else it keeps using the
+  system's. AUR `ost-bin` depends on OpenSSL 3 by its library name
+  (TASK-0989).
+
 ## [0.6.2] - 2026-12-22
 
 A security release. If you use the AppImage, the tarball or AUR `ost-bin`,
