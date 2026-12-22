@@ -5168,6 +5168,9 @@ Item {
                  shown: notesRow.visible, card: [Math.round(at.x), Math.round(at.y), Math.round(notesCard.width), Math.round(notesCard.height)],
                  page: p ? JSON.parse(p.stateForTest()) : null }
     }
+    /// The notes' card alone, pictured (the harness: the window's picture
+    /// beside the card's own).
+    function grabNotesForTest(path) { notesCard.grabToImage(r => r.saveToFile(path)) }
     /// The page scrolled so the notes' card is in view (the harness's picture).
     function showNotesForTest() {
         const y = notesRow.mapToItem(scroller.contentItem, 0, 0).y

@@ -81,7 +81,14 @@ Item {
         started = true
         appHostBackend.loopHostRequest("config", hostId + ":cfg", JSON.stringify({ kind: root.kind, mode: root.create ? "create" : "load", channel: root.channel, title: root.title, code: root.createCode }))
     }
-    function stateForTest() { return JSON.stringify({ state: root.state_, error: root.error, events: root.events, url: root.componentUrl.split("?")[0] }) }
+    function stateForTest() {
+        // (What the cover waits for while the state isn't "ready": the
+        // channel script, the start, the host page, the "rendered" event.)
+        const w = webLoader.item as Item
+        return JSON.stringify({ state: root.state_, error: root.error, events: root.events, url: root.componentUrl.split("?")[0],
+                                started: root.started, hostLoading: root.hostLoading, channel: !!root.channelJs, create: root.create,
+                                cover: root.state_ !== "ready", web: w ? [Math.round(w.width), Math.round(w.height), w.visible, w.opacity] : null })
+    }
     // The harness types into the page as a person would (real keys), at
     // the end of its canvas, and reads its text back (--loop-test).
     KeyTyper { id: typer }
