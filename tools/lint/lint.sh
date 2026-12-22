@@ -46,6 +46,9 @@ lint_qml() {
   # HarnessTimers.qml, and HarnessModes.qml lists them all (TASK-0866;
   # tools/harness/harness_modes.py, its tests first).
   python3 -m unittest tools/harness/test_harness_modes.py || return 1
+  # A mode that takes its own pictures over a longer run is left out of the
+  # harness's picture timer, or the timer cuts it short (TASK-0671).
+  python3 -m unittest tools/harness/test_picture_timer.py || return 1
   python3 tools/harness/harness_modes.py check || return 1
   # The theme read through the root's typed alias (`root.th.<token>`), not a
   # bare `theme.` qmlcachegen can't compile: only the files
