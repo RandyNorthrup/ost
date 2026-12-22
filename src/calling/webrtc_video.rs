@@ -1738,6 +1738,27 @@ fn demand_kbps(want: u32, capture: (u32, u32), held_fs: u32, one_to_one: bool) -
     camera_kbps(want, fit_to_fs(capture.0, capture.1, held_fs), one_to_one)
 }
 
+/// What a camera is sent at without an estimate (kbit/s): `kbps` (its
+/// rate as [`rates`] has it without one) under efficiency mode's cap and,
+/// in a 1:1 call, Teams' rate for the size it is held to
+/// ([`demand_kbps`]). A 1:1 call's estimate must have been above this,
+/// not the rate before those caps, before the camera follows it
+/// ([`EstimateCap`]).
+fn own_kbps(
+    kbps: u32,
+    efficient: bool,
+    capture: (u32, u32),
+    held_fs: u32,
+    one_to_one: bool,
+) -> u32 {
+    let kbps = if efficient {
+        kbps.min(EFFICIENT_KBPS)
+    } else {
+        kbps
+    };
+    demand_kbps(kbps, capture, held_fs, one_to_one)
+}
+
 /// The largest even size with the picture's shape that fits `max_fs`
 /// 16x16 macroblocks (never larger than it is).
 pub fn fit_to_fs(w: u32, h: u32, max_fs: u32) -> (u32, u32) {
@@ -2678,14 +2699,22 @@ fn send_loop(
         let limits = control.as_ref().and_then(|c| c.get_at(local_fs));
         let level_kbps = control.as_ref().map_or(u32::MAX, |c| c.level_kbps());
         let motion = cfg.health == super::call_health::Kind::ShareSend && screen_motion();
+        // The size the peer's request and efficiency mode hold the camera
+        // to, and whether Teams' rate for its size holds it (1:1).
+        let held = smallest_fs([
+            limits.map_or(0, |l| l.max_fs),
+            if efficient { EFFICIENT_FS } else { 0 },
+        ]);
+        let one_to_one = cfg.effects && control.as_ref().is_some_and(|c| c.one_to_one);
         // A 1:1 call goes without its estimate until the estimate has been
-        // above what this sender sends without one (#640): until then the
-        // camera keeps main's rate, and the scaler sizes it to that.
+        // above what this sender sends without one (#640), with every cap
+        // it is sent under (efficiency mode's, Teams' rate for its size):
+        // until then the camera keeps main's rate, and the scaler sizes it
+        // to that.
         let estimate = estimate_now().filter(|(bps, _)| {
-            estimate_cap.follows(
-                rates(&cfg, motion, None, limits, level_kbps, &[]).kbps,
-                *bps,
-            )
+            let own = rates(&cfg, motion, None, limits, level_kbps, &[]).kbps;
+            let own = own_kbps(own, efficient, capture_size, held, one_to_one);
+            estimate_cap.follows(own, *bps)
         });
         let Rates {
             fps,
@@ -2701,15 +2730,7 @@ fn send_loop(
         };
         // A 1:1 camera asks for no more than Teams' rate for the size the
         // peer and efficiency mode hold it to, as it is sent.
-        let want = demand_kbps(
-            want,
-            capture_size,
-            smallest_fs([
-                limits.map_or(0, |l| l.max_fs),
-                if efficient { EFFICIENT_FS } else { 0 },
-            ]),
-            cfg.effects && control.as_ref().is_some_and(|c| c.one_to_one),
-        );
+        let want = demand_kbps(want, capture_size, held, one_to_one);
         if let Some(b) = &bwe {
             b.lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -4219,6 +4240,25 @@ mod bitrate_tests {
         assert_eq!(demand_kbps(2500, (640, 360), 0, true), 575);
         assert_eq!(demand_kbps(2500, (0, 0), 920, true), 2500);
         assert_eq!(demand_kbps(2500, (1280, 720), 920, false), 2500);
+    }
+
+    /// A 1:1 camera's estimate floor is the rate it is really sent at
+    /// without one: 600 kbit/s held to 575 at 640x360, so an estimate that
+    /// leaves 590 for video is followed (down too, from then on); 300 in
+    /// efficiency mode; as configured before the first frame or in a
+    /// meeting.
+    #[test]
+    fn a_one_to_one_cameras_estimate_floor_is_its_capped_rate() {
+        assert_eq!(own_kbps(600, false, (1280, 720), 920, true), 575);
+        assert_eq!(own_kbps(600, true, (1280, 720), EFFICIENT_FS, true), 300);
+        assert_eq!(own_kbps(600, false, (0, 0), 920, true), 600);
+        assert_eq!(own_kbps(600, false, (1280, 720), 920, false), 600);
+        // 758 kbit/s leaves 590 for video: above 575, not above 600.
+        let bps = 758_200;
+        assert_eq!(video_kbps_of(bps), 590);
+        let own = own_kbps(600, false, (1280, 720), 920, true);
+        assert!(EstimateCap::new(true).follows(own, bps));
+        assert!(!EstimateCap::new(true).follows(600, bps));
     }
 
     #[test]
