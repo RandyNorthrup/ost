@@ -2656,10 +2656,8 @@ Window {
                     }
                     oneOnOneCall.call(mri.replace("8:orgid:", ""), name, video)
                 }
-                onQuickMessage: (mri, name, text) => {
-                    if (window.isOpenChatWith(mri)) { chatBackend.sendQuickMessage(mri, text); return }
-                    window.pendingQuickMessage = text; chatBackend.openChatWith(mri.replace("8:orgid:", ""), name)
-                }
+                // To that person only, whatever chat opens (TASK-0951).
+                onQuickMessage: (mri, name, text) => quickSender.send(mri, name, text)
             }
         }
     }
@@ -2677,14 +2675,12 @@ Window {
         onQuickMessage: (mri, name, text) => needProfileCard().quickMessage(mri, name, text)
         Component.onCompleted: theme.hoverCard = hoverCard
     }
-    // Started from a profile card: send once the 1:1 chat is open. (A call
-    // goes through oneOnOneCall: TASK-0946.)
-    property string pendingQuickMessage: ""
+    // (A profile card's call goes through oneOnOneCall, TASK-0946, and its
+    // quick message through quickSender, TASK-0951: bound to the person.)
     Connections {
         target: chatBackend
         function onCurrentChatIdChanged() {
             if (!chatBackend.currentChatId) return
-            if (window.pendingQuickMessage) { const t = window.pendingQuickMessage; window.pendingQuickMessage = ""; Qt.callLater(() => chatBackend.sendMessage(t)) }
             if (window.pendingRecapTab) { window.pendingRecapTab = false; Qt.callLater(() => conversation.openRecapTab("card")) }
         }
     }
@@ -5328,6 +5324,17 @@ Window {
         onFailed: name => window.showToast({ text: qsTr("Couldn't start a chat with this person."), intent: "error", duration: 8000 })
     }
     function callInOneOnOne(oid, name) { oneOnOneCall.call(oid, name) }
+    // A profile or hover card's quick message: to that person only; a failed
+    // send goes back into the card with an error (TASK-0951).
+    QuickMessageSender {
+        id: quickSender
+        chats: chatBackend
+        calls: callBackend
+        onFailed: (mri, name, text) => {
+            window.needProfileCard().giveBackQuick(mri, text)
+            window.showToast({ text: qsTr("Message didn't send. Check your connection or try again later.", "messaging:k15klm2m"), intent: "error", duration: 8000 })
+        }
+    }
     // Teams' app details and Share form for apps shared in chats.
     LazyObject {
         id: appDetailsHolder

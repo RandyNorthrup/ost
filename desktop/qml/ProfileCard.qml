@@ -48,6 +48,13 @@ Popup {
     readonly property string mri: tfl ? (card.mri || who) : card.id ? Mri.work(card.id) : who
     readonly property var p: card.presence || ({})
     function show(id) { who = id; tab = "overview"; quick.text = ""; history = [id]; historyAt = 0; backend.loadProfileCard(id); open() }
+    // A quick message that didn't send, back in this person's card to send
+    // again (TASK-0951): shown for them if the card is closed or on someone else.
+    function giveBackQuick(mri, text) {
+        if (!root.visible || root.mri !== mri) show(mri)
+        if (!quick.text) quick.text = text
+        quick.forceActiveFocus()
+    }
     // The org chart's people: Home, Back to previous profile and Next
     // profile walk this list (Teams' org chart navigation).
     property var history: []
