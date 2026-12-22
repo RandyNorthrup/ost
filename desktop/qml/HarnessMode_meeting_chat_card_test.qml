@@ -113,7 +113,11 @@ QtObject {
                 const cs = saved.length === 1 ? saved[0] : {}
                 check("save-fallback", saved.length === 1 && Object.keys(cs).length === 8 && cs.meetingChatNotificationRSVPv2Tentative === false && cs.meetingChatNotificationRSVPv2Follow === false, JSON.stringify(saved))
                 // Follow differing from Tentative under the fallback: synced once.
+                // (The pairs tried so far forgotten: the account's own values
+                // may have tried this pair in the layout cases, whose saves
+                // were the harness's: Codex on #839.)
                 saved = []
+                m.fallbackTried = Object.create(null)
                 m.valuesForTest = { meetingChatNotificationRSVPv2Tentative: true, meetingChatNotificationRSVPv2Follow: false }
             } else if (step === 2 * n + 5) {
                 m.valuesForTest = { meetingChatNotificationRSVPv2Tentative: true, meetingChatNotificationRSVPv2Follow: false, meetingChatNotificationRSVPv2Accepted: true }
