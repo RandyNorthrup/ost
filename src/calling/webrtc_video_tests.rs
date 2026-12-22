@@ -30,6 +30,7 @@ fn frame(n: u8, w: u32, h: u32) -> super::super::camera::YuvFrame {
 const TEST_CFG: SendConfig = SendConfig {
     fps: 15,
     kbps: 300,
+    estimated_kbps: 300,
     preview: Some("test-video-preview"),
     repeat: Some(Duration::from_millis(300)),
     health: super::super::call_health::Kind::VideoSend,
@@ -218,6 +219,8 @@ fn the_sender_encodes_frames_paces_them_and_follows_the_processors_limits() {
         max_fs: 4,
         max_kbps: 100,
         max_fps: 10,
+        max_mbps: 0,
+        fps_cap: 0,
     });
     // The loop takes new limits up from its next frame on: two frames,
     // decoded in turn by a decoder that starts at the small keyframe.
@@ -237,6 +240,8 @@ fn the_sender_encodes_frames_paces_them_and_follows_the_processors_limits() {
         max_fs: 4,
         max_kbps: 80,
         max_fps: 10,
+        max_mbps: 0,
+        fps_cap: 0,
     });
     std::thread::sleep(Duration::from_millis(60));
     let same = tx.frame(frame(16, W, H));
@@ -354,7 +359,7 @@ fn senders_say_when_they_ended_and_keyframes_are_requested_by_fir_too() {
     let mut bad = pli(1, 42);
     bad[3] = 9;
     assert!(!wants_keyframe(&bad, 42));
-    assert_eq!(capture_format(None), (SEND_W, SEND_H, 15));
+    assert_eq!(capture_format(None), (SEND_W, SEND_H, 30));
     assert_eq!(
         capture_format(Some(super::super::camera::AVATAR_DEVICE)),
         (AVATAR_W, AVATAR_H, 30)

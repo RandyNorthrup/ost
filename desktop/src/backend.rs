@@ -1156,7 +1156,9 @@ pub mod qobject {
         fn events_request(self: Pin<&mut Backend>, kind: &QString, id: &QString, payload: &QString);
         /// The call window's Notes: `kind` resolve (the shared link, Teams'
         /// meeting-notes service, or {create, title} to make them) or made
-        /// (share a page just made); answered by call_notes_reply.
+        /// (share a page just made); an invitation's page: meetingNotes (its
+        /// notes, or with `make` Add an agenda's reserve) and meetingNotesMade
+        /// (commit the page made); answered by call_notes_reply.
         #[qinvokable]
         fn call_notes_request(
             self: Pin<&mut Backend>,
@@ -4908,6 +4910,14 @@ type NotesClaim = (
 fn notes_claim() -> &'static tokio::sync::Mutex<Option<NotesClaim>> {
     static CLAIM: OnceLock<tokio::sync::Mutex<Option<NotesClaim>>> = OnceLock::new();
     CLAIM.get_or_init(Default::default)
+}
+/// Invitations' notes we claimed (Add an agenda on an invitation's page),
+/// by the meeting's calendar id, until committed.
+fn meeting_notes_claims()
+-> &'static tokio::sync::Mutex<std::collections::HashMap<String, NotesClaim>> {
+    static CLAIMS: OnceLock<tokio::sync::Mutex<std::collections::HashMap<String, NotesClaim>>> =
+        OnceLock::new();
+    CLAIMS.get_or_init(Default::default)
 }
 
 /// The meeting artifacts service's region (Teams' regional `mcps`): the

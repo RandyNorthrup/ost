@@ -51,6 +51,13 @@ Rectangle {
     /// upgrades, Teams Insider (About Teams at the bottom); no Calls, App
     /// permissions or Recognition, and its own Privacy options.
     readonly property bool personal: backend.personalAccount
+    /// Settings ▸ Notifications and activity ▸ Meetings' meeting-chat
+    /// controls (MeetingChatCard, TASK-0931), for the harness; and scrolled
+    /// into view.
+    function meetingChatCardItemForTest() { return mcCardItem }
+    function meetingChatScrollForTest() {
+        root.scrollToForTest(mcCardItem.firstRowForTest().mapToItem(content.contentItem, 0, 0).y - 160)
+    }
     /// Its pages' data (api::personal_settings via Backend.loadSettings).
     readonly property var pers: synced.personal || ({})
     /// Synced contacts' Sync or Remove (an account from contactSyncs).
@@ -2063,47 +2070,16 @@ Rectangle {
                 SettingsParts.SwitchRow { rowHeight: 61; label: qsTr("Meeting start notifications"); on: notif.ts("MeetingWentLiveNotification", true) !== false
                     onToggled: v => notif.setMany(v ? { toastSettings: { MeetingWentLiveNotification: true }, activityGenerationSettings: { MeetingWentLiveNotification: true }, emailSettings: { MeetingWentLiveNotification: true } } : { toastSettings: { MeetingWentLiveNotification: false } }) }
                 SettingsParts.SwitchRow { rowHeight: 59.3; label: qsTr("Show meeting join bar"); on: notif.ts("liveMeetingStatusBanner", true) !== false; onToggled: v => notif.setTs("liveMeetingStatusBanner", v) }
-                // Teams' meeting chat notifications by your RSVP (chatSettings:
-                // Mute / Unmute / Mute until I join or send a message).
-                // Teams free has one row, "Meeting chat notifications"
-                // (Mute until I join or send a message unless changed; OST
-                // Personal 2's Teams 26304 shows that while its accepted
-                // meetings' value is Unmute, so it reads the other one),
-                // kept for both kinds of meeting.
-                Repeater {
-                    model: root.personal
-                        ? [{ key: "meetingChatNotificationForTentativeMeetings", also: "meetingChatNotificationForAcceptedMeetings", label: qsTr("Meeting chat notifications"), dflt: "MeetingsUserParticipatesIn" }]
-                        : [{ key: "meetingChatNotificationForAcceptedMeetings", label: qsTr("Meeting chat notifications for meetings I've accepted"), dflt: "MeetingsUserIsInvitedTo" },
-                            { key: "meetingChatNotificationForTentativeMeetings", label: qsTr("Meeting chat notifications for meetings marked as tentative or no response"), dflt: "MeetingsUserParticipatesIn" }]
-                    Item {
-                        id: mcRow
-                        required property var modelData
-                        readonly property var values: ["MeetingsManuallyUnmuted", "MeetingsUserIsInvitedTo", "MeetingsUserParticipatesIn"]
-                        // Teams: the label 5 under the dropdown's top; rows 68.7
-                        // apart, the two-line one 80.3 (its value wraps in
-                        // the 249.3 dropdown). Stacked: the label on the
-                        // dropdown's line, the dropdown (one line) 6 under it
-                        // and 10 in from the card's edge.
-                        readonly property bool stacked: root.notifStacked
-                        readonly property bool twoLine: !stacked && modelData.key.indexOf("Tentative") > 0 && !modelData.also
-                        readonly property real stackedWidth: SettingsRows.bodyRowDropWidth(parent.width + 86, 57, 0)
-                        readonly property real labelBlock: mcLabel.height + SettingsRows.DROP_GAP
-                        width: parent.width; height: stacked ? 68.7 + labelBlock : twoLine ? 80.3 : 68.7
-                        Text { id: mcLabel; y: mcRow.stacked ? 0 : 5; width: mcRow.stacked ? mcRow.stackedWidth : parent.width - 249.3 - 40; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: mcRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                        OutlineDropdown {
-                            x: mcRow.stacked ? 0 : parent.width - 28 - width; y: mcRow.stacked ? mcRow.labelBlock : 0
-                            width: mcRow.stacked ? mcRow.stackedWidth : 249.3; height: mcRow.twoLine ? 50 : 30
-                            options: [{ label: qsTr("Mute") }, { label: qsTr("Unmute") }, { label: qsTr("Mute until I join or send a message") }]
-                            current: Math.max(0, mcRow.values.indexOf(root.prop("userPersonalSettings", ["chatSettings", mcRow.modelData.key], mcRow.modelData.dflt)))
-                            accessibleName: mcRow.modelData.label
-                            onPicked: i => {
-                                const cs = {}
-                                cs[mcRow.modelData.key] = mcRow.values[i]
-                                if (mcRow.modelData.also) cs[mcRow.modelData.also] = mcRow.values[i]
-                                root.setProp("userPersonalSettings", "", { chatSettings: cs })
-                            }
-                        }
-                    }
+                // Teams' meeting chat notifications, as Teams 26334's Settings
+                // shows them for your RSVP flags (TASK-0931).
+                MeetingChatCard {
+                    id: mcCardItem
+                    width: parent.width
+                    th: root.th
+                    settings: settingsBackend
+                    stacked: root.notifStacked
+                    pageShown: root.page === "notifications" && !root.subPage
+                    onSave: cs => root.setProp("userPersonalSettings", "", { chatSettings: cs })
                 }
                 SettingsParts.SwitchRow { label: qsTr("Meet now start notifications"); on: notif.ts("HuddleStartedNotification", false) === true; onToggled: v => notif.setTs("HuddleStartedNotification", v) }
             }

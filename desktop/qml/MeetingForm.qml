@@ -151,6 +151,25 @@ Item {
     /// Hide meeting info folds the place row away and Show meeting info
     /// brings it back; the description stays (Teams 26334, cal40).
     property bool meetingInfoShown: true
+    // ── An invitation's notes (Add an agenda; TASK-0936) ──
+    /// The backend's notes requests (call_notes_request) and its replies.
+    readonly property var notesBackend: backend
+    /// The organizer the meeting's collab object files its notes under:
+    /// the join link's (their own tenant), else the one Graph named in yours.
+    readonly property string notesOrganizer: MeetingJoin.joinOrganizer(event.join_url)
+        || (organizerOid ? organizerOid + "@" + (notesBackend.tenantId() || "") : "")
+    /// Whether the meeting's notes can be read and made (a Teams meeting
+    /// whose chat, organizer and calendar id are known); otherwise no row.
+    readonly property bool notesPossible: online && !!meetingThread && !!notesOrganizer && !!event.ical_uid
+    /// Their state and race rules (InviteNotes.qml, tst_invite_notes.qml).
+    InviteNotes {
+        id: invNotes
+        backend: root.notesBackend
+        meeting: ({ threadId: root.meetingThread, organizer: root.notesOrganizer, title: root.event.subject || "",
+                    joinUrl: root.event.join_url || "", iCalUid: root.event.ical_uid || "" })
+        possible: root.notesPossible
+        active: root.inviteLayout
+    }
     /// Teams' time-change banner (cal34): the new time, then the old one
     /// struck through, while they differ.
     /// (An all-day event's by its days: the page's first and last, the
@@ -528,6 +547,7 @@ Item {
             }
         }
         meetingInfoShown = true
+        Qt.callLater(invNotes.read)
         setBody(html); bodyAtLoad = bodyHtml()
         // A series' repeat (an occurrence shows its series').
         if (detail.recurrence && !dirty) { recurrence = scopedRecurrence(fromGraph(detail.recurrence, startAt)); recurrenceAtLoad = recurrenceKey(recurrence) }
@@ -693,6 +713,7 @@ Item {
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
         channelInput.text = ""; locationInput.text = ""; places = []
         addedTabs = []; pendingAddedTab = ""
+        invNotes.reset()
         loading = false
     }
     function openNew(start, attendees, chan) {
@@ -1962,6 +1983,95 @@ Item {
                 width: parent.width; height: Math.max(32, inviteBody.height + 5) + 15
                 FluentIcon { x: 38; y: 21; name: "text-bullet-list-indent-20"; size: 20; color: root.th.textSecondary }
                 Item { id: inviteBody; x: 84; y: 20; width: Math.min(647.5, parent.width - 32 - 16) - 52; height: editor.contentHeight }
+            }
+            // Add an agenda (Teams 26334, cal41; TASK-0936), a Teams meeting's:
+            // 31 under the description's text a button 44 tall from 74 in to
+            // the banner's right edge, radius 4, #F5F5F5 / #3D3D3D / #1AEBFF
+            // (High contrast with a 1 px white edge), its label 14/400
+            // #242424 / white / white 13 in; Fluent's notepad (#424242 /
+            // #D6D6D6 / white) in a 32 px box 32 in, 3 down. Once the meeting
+            // has started it says Add meeting notes. Anyone invited may press
+            // it while the meeting has no notes (Teams'
+            // fluid-calendar-meeting-notes: enableParticipantAddNotesFromCalendar):
+            // it makes the meeting's Loop notes and shows them here.
+            Item {
+                id: agendaRow
+                visible: root.notesPossible && invNotes.phase !== "creating" && invNotes.phase !== "ready"
+                width: parent.width; height: visible ? 75 + (notesNote.visible ? notesNote.height + 8 : 0) : 0
+                FluentIcon { x: 38; y: 40; name: "notepad-20"; size: 20; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                Rectangle {
+                    id: agendaButton
+                    readonly property string label: root.startAt.getTime() <= Date.now() ? qsTr("Add meeting notes", "calendar:kakrraw3h") : qsTr("Add an agenda")
+                    readonly property bool busy: invNotes.phase === "reserving" || invNotes.phase === "waiting"
+                    x: 74; y: 31; width: Math.min(647.5, parent.width - 32 - 16) - 42; height: 44; radius: 4
+                    color: root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF")
+                    border.width: root.th.highContrast ? 1 : 0; border.color: "#FFFFFF"
+                    Text {
+                        x: 13; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText
+                        // (While they're being made: Teams' own words.)
+                        text: agendaButton.busy ? qsTr("We're still adding an agenda and notes to the invite...", "calendar:kj03cs5o") : agendaButton.label
+                        font.family: root.th.font; font.pixelSize: 14; color: root.th.pick("#242424", "#FFFFFF", "#FFFFFF")
+                    }
+                    HoverHandler { cursorShape: agendaButton.busy ? Qt.ArrowCursor : Qt.PointingHandCursor }
+                    TapHandler { onTapped: invNotes.add() }
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: invNotes.add()
+                    Keys.onReturnPressed: invNotes.add()
+                    Keys.onEnterPressed: invNotes.add()
+                    Accessible.role: Accessible.Button
+                    Accessible.name: label
+                    Accessible.onPressAction: invNotes.add()
+                }
+                Text {
+                    id: notesNote
+                    visible: invNotes.phase === "error"
+                    x: 74; y: 31 + 44 + 8; width: agendaButton.width; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                    text: qsTr("We couldn't add an agenda and notes.", "calendar:kbvjrlp4m")
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
+                }
+            }
+            // The meeting's notes once made (or made already), as Teams 26334
+            // shows them (cal44): a Loop component card in the button's place
+            // (74 in, to the banner's edge, 3 higher, 533 tall: the page's
+            // name and Shared locations, Copy component, See who has access
+            // over its 481 px frame), the notepad where it was.
+            Item {
+                id: notesRow
+                visible: invNotes.phase === "creating" || invNotes.phase === "ready"
+                width: parent.width; height: visible ? 28 + notesCard.height + (commitNote.visible ? commitNote.height + 8 : 0) : 0
+                FluentIcon { x: 38; y: 40; name: "notepad-20"; size: 20; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                LoopCard {
+                    id: notesCard
+                    x: 74; y: 28; width: Math.min(647.5, parent.width - 32 - 16) - 42
+                    mode: "notes"
+                    // (Kept while the Details tab is away: the page made here
+                    // isn't made again when it's back, Codex on #843.)
+                    live: invNotes.phase === "creating" || invNotes.phase === "ready"
+                    loopKey: invNotes.gen + ":" + (invNotes.create ? "made" : invNotes.url)
+                    notesCreate: invNotes.create
+                    componentUrl: invNotes.url
+                    name: invNotes.title || root.event.subject || ""
+                    onCreated: info => invNotes.created((info || {}).componentUrl || "", info)
+                    onPageFailed: m => invNotes.pageFailed(m)
+                }
+                // The page made but not yet given to the meeting: Teams' error
+                // words and Try again (the same page's commit asked again).
+                Row {
+                    id: commitNote
+                    visible: invNotes.commitFailed
+                    x: 74; y: 28 + notesCard.height + 8; spacing: 8
+                    Text { textFormat: Text.PlainText; text: qsTr("We couldn't add an agenda and notes.", "calendar:kbvjrlp4m"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                    Text {
+                        id: commitRetry
+                        textFormat: Text.PlainText; text: qsTr("Try again"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.brandLink
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: invNotes.retryCommit() }
+                        activeFocusOnTab: true
+                        Keys.onSpacePressed: invNotes.retryCommit()
+                        Keys.onReturnPressed: invNotes.retryCommit()
+                        Accessible.role: Accessible.Button; Accessible.name: text; Accessible.onPressAction: invNotes.retryCommit()
+                    }
+                }
             }
         }
 
@@ -5047,7 +5157,62 @@ Item {
         if (infoToggle.visible && meetingInfoShown !== shown) infoToggle.toggle()
         return { invite: inviteLayout, shown: meetingInfoShown, banner: timeChanged, timeIcon: timeIcon.visible ? timeIcon.name : "",
                  rows: [timeRow.height, placeRow.height, toggleRow.height], place: placeRow.visible,
-                 button: infoToggle.visible ? [infoToggle.x, infoToggle.width, infoLabel.text] : null }
+                 button: infoToggle.visible ? [infoToggle.x, infoToggle.width, infoLabel.text] : null,
+                 agenda: agendaRow.visible ? [agendaButton.x, agendaButton.y, agendaButton.width, agendaButton.label] : null }
+    }
+    /// The invitation's Add an agenda row's label ("" when it isn't shown).
+    readonly property string agendaForTest: inviteLayout && agendaRow.visible ? agendaButton.label : ""
+    /// Add an agenda pressed (--activity-calendar-notes); the notes' state.
+    function addNotesForTest() { invNotes.add(); return notesForTest() }
+    function notesForTest() {
+        const p = notesCard.page as LoopPage
+        const at = notesCard.mapToItem(null, 0, 0)
+        return { state: invNotes.phase, url: invNotes.url.split("?")[0], create: invNotes.create, committed: invNotes.committed,
+                 shown: notesRow.visible, card: [Math.round(at.x), Math.round(at.y), Math.round(notesCard.width), Math.round(notesCard.height)],
+                 page: p ? JSON.parse(p.stateForTest()) : null }
+    }
+    /// The notes' card alone, pictured (the harness: the window's picture
+    /// beside the card's own).
+    function grabNotesForTest(path) { notesCard.grabToImage(r => r.saveToFile(path)) }
+    /// Where the notes' card is against the window and the items clipping
+    /// it (the harness, for the half-visible picture).
+    function notesClipForTest() {
+        const chain = []
+        for (let it = notesCard.parent; it; it = it.parent)
+            if (it.clip) { const r = it.mapToItem(null, 0, 0); chain.push([String(it).split("(")[0], Math.round(r.x), Math.round(r.y), Math.round(it.width), Math.round(it.height)]) }
+        const at = notesCard.mapToItem(null, 0, 0), w = notesCard.Window.window, wh = w ? w.height : 0
+        return { card: [Math.round(at.x), Math.round(at.y), Math.round(notesCard.width), Math.round(notesCard.height)], window: [w ? w.width : 0, wh],
+                 visibleRows: [Math.max(0, Math.round(at.y)), Math.min(wh, Math.round(at.y + notesCard.height))], clips: chain, contentY: Math.round(scroller.contentY) }
+    }
+    /// The page scrolled so about half the notes' card is below the window's
+    /// edge (as people may open it).
+    function halfNotesForTest() {
+        const w = notesCard.Window.window, at = notesCard.mapToItem(null, 0, 0)
+        const want = (w ? w.height : 852) - notesCard.height / 2
+        scroller.contentY = Math.max(0, Math.min(scroller.contentY + (at.y - want), scroller.contentHeight - scroller.height))
+        return notesClipForTest()
+    }
+    /// A harness script in the notes' page (LoopPage.runForTest), with the
+    /// page's place in the window (Loop's frame 2 in and 50 down).
+    function notesRunForTest(js, cb) {
+        const p = notesCard.page as LoopPage, at = notesCard.mapToItem(null, 2, 50)
+        if (p) p.runForTest(js, r => cb(r, [Math.round(at.x), Math.round(at.y)])); else cb("", null)
+    }
+    // (Whether the keyboard is in the notes card, and so its glow shows.)
+    function notesFocusForTest() { return notesCard.focusInside }
+    /// The keyboard into the notes' page (LoopPage.focusForTest), or out of
+    /// the card again (the form takes it); cb(ok).
+    function focusNotesForTest(into, cb) {
+        const p = notesCard.page as LoopPage
+        if (!into) { root.forceActiveFocus(); cb(true) } else if (p) p.focusForTest(cb); else cb(false)
+    }
+    /// The notes' page as text (LoopPage.textForTest), "" with no page.
+    function notesTextForTest(cb) { const p = notesCard.page as LoopPage; if (p) p.textForTest(cb); else cb("") }
+    /// The page scrolled so the notes' card is in view (the harness's picture).
+    function showNotesForTest() {
+        const y = notesRow.mapToItem(scroller.contentItem, 0, 0).y
+        scroller.contentY = Math.max(0, Math.min(y - 40, scroller.contentHeight - scroller.height))
+        return scroller.contentY
     }
     function meetingTabDialogForTest() { return meetingTabDialog }
     function removePlaceForTest(name) { const i = places.findIndex(p => p.name === name); if (i >= 0) removePlace(i); return i >= 0 }

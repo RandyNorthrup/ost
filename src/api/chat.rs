@@ -644,6 +644,78 @@ pub fn set_meeting_chat_settings(chat_settings: &serde_json::Value) -> bool {
     old.unwrap_or_default() != new
 }
 
+/// Settings ▸ Notifications and activity ▸ Meetings: the meeting-chat
+/// controls Teams 26334's Settings shows for the RSVP flags (settings-app's
+/// rR and rM; TASK-0931): the RSVP v2 checkboxes with meeting-chat
+/// notifications and v2 on (Declined with its flag; Tentative and Follow
+/// one checkbox with the Follow fallback); else the two RSVP dropdowns
+/// (accepted, tentative or no response) with rsvpBasedDropdowns; else the
+/// one dropdown (meetingChatNotification) with meeting-chat notifications;
+/// else none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MeetingChatCard {
+    None,
+    OneDropdown,
+    TwoDropdowns,
+    Checkboxes {
+        declined: bool,
+        follow_fallback: bool,
+    },
+}
+
+/// [`MeetingChatCard`] for these flags.
+pub fn meeting_chat_card(s: &RsvpSettings) -> MeetingChatCard {
+    if s.chat_notifications && s.v2 {
+        MeetingChatCard::Checkboxes {
+            declined: s.v2_declined,
+            follow_fallback: s.v2_follow_fallback,
+        }
+    } else if s.rsvp_dropdowns {
+        MeetingChatCard::TwoDropdowns
+    } else if s.chat_notifications {
+        MeetingChatCard::OneDropdown
+    } else {
+        MeetingChatCard::None
+    }
+}
+
+/// The Meetings card as JSON for Settings: {layout ("none", "one", "two"
+/// or "checkboxes"), declined, followFallback, values}, values being your
+/// eight meeting-chat settings as Teams holds them (your chatSettings read
+/// through its merge, [`MeetingChatSettings`]): what each control shows,
+/// and what Teams saves whole when one changes (TASK-0924's live check: a
+/// dropdown's save wrote all eight).
+pub fn meeting_chat_card_json(
+    card: MeetingChatCard,
+    chat_settings: &serde_json::Value,
+) -> serde_json::Value {
+    let m = MeetingChatSettings::from_chat_settings(chat_settings);
+    let (layout, declined, follow_fallback) = match card {
+        MeetingChatCard::None => ("none", false, false),
+        MeetingChatCard::OneDropdown => ("one", false, false),
+        MeetingChatCard::TwoDropdowns => ("two", false, false),
+        MeetingChatCard::Checkboxes {
+            declined,
+            follow_fallback,
+        } => ("checkboxes", declined, follow_fallback),
+    };
+    serde_json::json!({
+        "layout": layout,
+        "declined": declined,
+        "followFallback": follow_fallback,
+        "values": {
+            "meetingChatNotification": m.meeting_chat_notification,
+            "meetingChatNotificationForAcceptedMeetings": m.for_accepted,
+            "meetingChatNotificationForTentativeMeetings": m.for_tentative,
+            "meetingChatNotificationRSVPv2Accepted": m.accepted,
+            "meetingChatNotificationRSVPv2Tentative": m.tentative,
+            "meetingChatNotificationRSVPv2Follow": m.follow,
+            "meetingChatNotificationRSVPv2NoResponse": m.no_response,
+            "meetingChatNotificationRSVPv2Declined": m.declined,
+        },
+    })
+}
+
 /// One of the v1 and legacy modes' values, for those modes' rules:
 /// meetingChatNotification, meetingChatNotificationForAcceptedMeetings or
 /// meetingChatNotificationForTentativeMeetings, as yours say or by Teams'
@@ -3195,6 +3267,110 @@ mod group_chat_tests {
     // TASK-0924: Teams 26334 reads your meeting-chat notification settings
     // from your chatSettings through its preferences merge (module 96102),
     // onto its defaults (module 397687).
+    // TASK-0931: the Meetings card's meeting-chat controls as Teams 26334's
+    // Settings shows them for the RSVP flags (settings-app's rR / rM).
+    #[test]
+    fn the_meeting_chat_card_is_teams_for_the_flags() {
+        use MeetingChatCard::*;
+        let flags = |n: bool, i: bool, v2: bool, declined: bool, fallback: bool| RsvpSettings {
+            chat_notifications: n,
+            rsvp_dropdowns: i,
+            v2,
+            v2_declined: declined,
+            v2_follow_fallback: fallback,
+            ..RsvpSettings::DEFAULT
+        };
+        // The checkboxes need meeting-chat notifications and v2.
+        assert_eq!(
+            meeting_chat_card(&flags(true, true, true, false, false)),
+            Checkboxes {
+                declined: false,
+                follow_fallback: false
+            }
+        );
+        assert_eq!(
+            meeting_chat_card(&flags(true, false, true, true, true)),
+            Checkboxes {
+                declined: true,
+                follow_fallback: true
+            }
+        );
+        // Else the two dropdowns with rsvpBasedDropdowns (meeting-chat
+        // notifications or not, v2 or not), else the one with meeting-chat
+        // notifications, else none.
+        assert_eq!(
+            meeting_chat_card(&flags(true, true, false, true, true)),
+            TwoDropdowns
+        );
+        assert_eq!(
+            meeting_chat_card(&flags(false, true, true, false, false)),
+            TwoDropdowns
+        );
+        assert_eq!(
+            meeting_chat_card(&flags(true, false, false, false, false)),
+            OneDropdown
+        );
+        assert_eq!(
+            meeting_chat_card(&flags(false, false, true, false, false)),
+            None
+        );
+        // Teams 26334's prod defaults: the two dropdowns (OST Test 2's
+        // Teams, 2026-12-21); Teams free's: the one.
+        assert_eq!(meeting_chat_card(&RsvpSettings::DEFAULT), TwoDropdowns);
+        assert_eq!(
+            meeting_chat_card(&RsvpSettings::DEFAULT_PERSONAL),
+            OneDropdown
+        );
+    }
+
+    #[test]
+    fn the_meeting_chat_card_shows_your_settings_as_teams_reads_them() {
+        use serde_json::json;
+        let card = MeetingChatCard::Checkboxes {
+            declined: true,
+            follow_fallback: false,
+        };
+        let v = meeting_chat_card_json(card, &json!(null));
+        assert_eq!(v["layout"], "checkboxes");
+        assert_eq!(
+            (v["declined"].as_bool(), v["followFallback"].as_bool()),
+            (Some(true), Some(false))
+        );
+        // Teams' defaults, all eight.
+        assert_eq!(
+            v["values"],
+            json!({
+                "meetingChatNotification": MEETINGS_USER_PARTICIPATES_IN,
+                "meetingChatNotificationForAcceptedMeetings": MEETINGS_USER_IS_INVITED_TO,
+                "meetingChatNotificationForTentativeMeetings": MEETINGS_USER_PARTICIPATES_IN,
+                "meetingChatNotificationRSVPv2Accepted": true,
+                "meetingChatNotificationRSVPv2Tentative": true,
+                "meetingChatNotificationRSVPv2Follow": true,
+                "meetingChatNotificationRSVPv2NoResponse": false,
+                "meetingChatNotificationRSVPv2Declined": false,
+            })
+        );
+        // Yours through Teams' merge: a short name and a derived switch.
+        let v = meeting_chat_card_json(
+            MeetingChatCard::TwoDropdowns,
+            &json!({"meetingChatNotificationForTentativeMeetings": "all"}),
+        );
+        assert_eq!(v["layout"], "two");
+        assert_eq!(
+            v["values"]["meetingChatNotificationForTentativeMeetings"],
+            MEETINGS_USER_IS_INVITED_TO
+        );
+        assert_eq!(v["values"]["meetingChatNotificationRSVPv2NoResponse"], true);
+        assert_eq!(
+            meeting_chat_card_json(MeetingChatCard::OneDropdown, &json!({}))["layout"],
+            "one"
+        );
+        assert_eq!(
+            meeting_chat_card_json(MeetingChatCard::None, &json!({}))["layout"],
+            "none"
+        );
+    }
+
     #[test]
     fn meeting_chat_settings_are_read_as_teams_merges_them() {
         use serde_json::json;

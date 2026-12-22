@@ -187,6 +187,175 @@ impl RoomSide {
         *n = n.saturating_add(1);
         spent || *n >= MAX_MEETING_BAD_SALTS
     }
+
+    /// Take session `id`, pushed as `s`, for its meeting (only that
+    /// meeting's wrong salts are kept), unless the room takes no more
+    /// sessions for it.
+    fn add_session(&mut self, id: String, s: &rr::IncomingSession) -> bool {
+        // Only this meeting's wrong salts are kept.
+        self.meeting_bad_salts.retain(|t, _| *t == s.thread_id);
+        if !self.takes_session(&s.thread_id) {
+            tracing::info!(
+                sessions = self.sessions.len(),
+                "room remote: no more sessions for this meeting, session ignored"
+            );
+            return false;
+        }
+        self.sessions.insert(
+            id,
+            RoomSession {
+                controller: s.controller_endpoint.clone(),
+                chain: s.chain_id.clone(),
+                thread: s.thread_id.clone(),
+                ..Default::default()
+            },
+        );
+        true
+    }
+
+    /// Session `id`'s acceptance answered (`reply`): taken, its messages
+    /// go to the session's broadcast link; turned down or failed, the
+    /// session is dropped.
+    fn accepted(&mut self, id: &str, reply: anyhow::Result<(u16, String)>) {
+        match reply {
+            Ok((status, reply)) if (200..300).contains(&status) => {
+                tracing::info!(status, "room remote: session accepted");
+                tracing::debug!(%reply, "room remote: acceptance reply");
+                let links = serde_json::from_str(&reply)
+                    .ok()
+                    .and_then(|v| rr::active_links(&v));
+                if let (Some(sess), Some((broadcast, _))) = (self.sessions.get_mut(id), links) {
+                    sess.url = broadcast;
+                }
+            }
+            Ok((status, reply)) => {
+                tracing::info!(status, "room remote: acceptance turned down");
+                tracing::debug!(%reply, "room remote: acceptance reply");
+                self.sessions.remove(id);
+            }
+            Err(e) => {
+                tracing::info!("room remote: accepting failed: {e:#}");
+                self.sessions.remove(id);
+            }
+        }
+    }
+
+    /// What command `m` on session `id` comes to, the room's call being in
+    /// `state` in meeting `thread`: only while the room is still in the
+    /// session's meeting (else the session is dropped); a paired session's
+    /// controls only. The command's chain id becomes the session's.
+    fn command_gate(&mut self, id: &str, m: &Message, state: &str, thread: &str) -> Gate {
+        if !self
+            .sessions
+            .get(id)
+            .is_some_and(|s| in_meeting(s, state, thread))
+        {
+            self.sessions.remove(id);
+            tracing::info!(command = %m.command, "room remote: the session's meeting is over, command refused");
+            return Gate::Refused;
+        }
+        if let Some(s) = self.sessions.get_mut(id)
+            && !m.debug_content.chain_id.is_empty()
+        {
+            s.chain = m.debug_content.chain_id.clone();
+        }
+        let name = m.name();
+        if name == command::RESPONSE {
+            return Gate::Response;
+        }
+        if name == command::PAIR {
+            return Gate::Pair;
+        }
+        if name == command::UNPAIR {
+            if let Some(s) = self.sessions.get_mut(id) {
+                s.paired = false;
+            }
+            return Gate::Unpaired;
+        }
+        if !self.sessions.get(id).is_some_and(|s| s.paired) {
+            return Gate::NotPaired;
+        }
+        Gate::Run(name)
+    }
+
+    /// Whether session `id`'s pairing (its `details`) is taken: not once
+    /// the meeting's sessions have used up their wrong salts, and only with
+    /// a salt `salt_valid` takes. A wrong one is counted: Err(true) when
+    /// the session is to be dropped.
+    fn pairing(
+        &mut self,
+        id: &str,
+        details: &serde_json::Value,
+        salt_valid: impl Fn(u32) -> bool,
+    ) -> Result<(), bool> {
+        // Not once the meeting's sessions have used up their wrong salts.
+        let closed = self
+            .sessions
+            .get(id)
+            .is_some_and(|s| self.pairing_closed(&s.thread));
+        let valid = !closed && pair_salt(details).is_some_and(|s| salt_valid(u32::from(s)));
+        tracing::info!(valid, closed, "room remote: pairing");
+        if valid {
+            Ok(())
+        } else {
+            Err(self.wrong_salt(id))
+        }
+    }
+
+    /// Session `id` paired: the room's `state` and `caps` are what its
+    /// remotes were told.
+    fn paired(&mut self, id: &str, state: &RoomState, caps: &Capabilities) {
+        if let Some(s) = self.sessions.get_mut(id) {
+            s.paired = true;
+        }
+        self.told_state = Some(state.clone());
+        self.told_caps = Some(caps.clone());
+    }
+
+    /// The paired sessions.
+    fn paired_ids(&self) -> Vec<String> {
+        self.sessions
+            .iter()
+            .filter(|(_, s)| s.paired)
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// The next message to session `id`: its sequence number, and where it
+    /// goes (the session's broadcast link and chain) when it has a link.
+    fn next_message(&mut self, id: &str) -> Option<(String, u64, String)> {
+        self.seq += 1;
+        let seq = self.seq;
+        match self.sessions.get(id) {
+            Some(s) if !s.url.is_empty() => Some((s.url.clone(), seq, s.chain.clone())),
+            _ => None,
+        }
+    }
+
+    /// What the paired remotes are to be told of the room now (`state`,
+    /// `caps`): once something changed since they were last told, the
+    /// capabilities' update (if they changed) and the paired sessions; it
+    /// is then what they were told.
+    fn changes_to_tell(
+        &mut self,
+        state: &RoomState,
+        caps: &Capabilities,
+    ) -> Option<(Option<serde_json::Value>, Vec<String>)> {
+        let caps_update = self.told_caps.as_ref().and_then(|c| caps.update_from(c));
+        let state_changed = self.told_state.as_ref() != Some(state);
+        if caps_update.is_none() && !state_changed {
+            return None;
+        }
+        self.told_caps = Some(caps.clone());
+        self.told_state = Some(state.clone());
+        Some((caps_update, self.paired_ids()))
+    }
+}
+
+/// Whether the room takes a session for meeting `wanted`: its call is
+/// connected (`state`) in that very meeting (`thread`).
+fn in_that_meeting(state: &str, thread: &str, wanted: &str) -> bool {
+    state == "connected" && !thread.is_empty() && thread == wanted
 }
 
 static ROOM: std::sync::LazyLock<Mutex<RoomSide>> = std::sync::LazyLock::new(Default::default);
@@ -316,7 +485,7 @@ async fn on_incoming_session(s: rr::IncomingSession) {
     let Some((state, thread)) = room_call().await else {
         return;
     };
-    if state != "connected" || thread.is_empty() || thread != s.thread_id {
+    if !in_that_meeting(&state, &thread, &s.thread_id) {
         tracing::info!(%state, same_meeting = (thread == s.thread_id), "room remote: not in that meeting, session ignored");
         return;
     }
@@ -341,54 +510,54 @@ async fn on_incoming_session(s: rr::IncomingSession) {
         me,
         &debug,
     );
-    {
-        let mut r = room();
-        // Only this meeting's wrong salts are kept.
-        r.meeting_bad_salts.retain(|t, _| *t == s.thread_id);
-        if !r.takes_session(&s.thread_id) {
-            tracing::info!(
-                sessions = r.sessions.len(),
-                "room remote: no more sessions for this meeting, session ignored"
-            );
-            return;
-        }
-        r.sessions.insert(
-            session.clone(),
-            RoomSession {
-                controller: s.controller_endpoint.clone(),
-                chain: s.chain_id.clone(),
-                thread: s.thread_id.clone(),
-                ..Default::default()
-            },
-        );
+    let taken = room().add_session(session.clone(), &s);
+    if !taken {
+        return;
     }
-    match rr::post(&http, &token, &s.accept, &body, &s.chain_id).await {
-        Ok((status, reply)) if (200..300).contains(&status) => {
-            tracing::info!(status, "room remote: session accepted");
-            tracing::debug!(%reply, "room remote: acceptance reply");
-            let links = serde_json::from_str(&reply)
-                .ok()
-                .and_then(|v| rr::active_links(&v));
-            if let (Some(sess), Some((broadcast, _))) = (room().sessions.get_mut(&session), links) {
-                sess.url = broadcast;
-            }
-        }
-        Ok((status, reply)) => {
-            tracing::info!(status, "room remote: acceptance turned down");
-            tracing::debug!(%reply, "room remote: acceptance reply");
-            room().sessions.remove(&session);
-        }
-        Err(e) => {
-            tracing::info!("room remote: accepting failed: {e:#}");
-            room().sessions.remove(&session);
-        }
-    }
+    let reply = rr::post(&http, &token, &s.accept, &body, &s.chain_id).await;
+    room().accepted(&session, reply);
 }
 
 /// A message on one of our session links, or a session command on the
 /// Better Together path.
 async fn on_message(json: String) {
-    let v: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
+    let (our_session, room_endpoint) = {
+        let r = remote();
+        (r.session.clone(), r.room_endpoint.clone())
+    };
+    match route_message(&json, &our_session, &room_endpoint) {
+        Routed::Controller(path, body) => controller_message(&path, body).await,
+        Routed::End(id) => {
+            room().sessions.remove(&id);
+        }
+        Routed::Room(session, m) => {
+            if teams_cli::calling::room_mode::is_active() {
+                room_command(session, m).await;
+            }
+        }
+        Routed::Nothing => {}
+    }
+}
+
+/// Where a message on one of our session links (or a Better Together
+/// session command) goes.
+#[derive(Debug)]
+enum Routed {
+    /// Ours as the controller (our session's links, or the paired room):
+    /// its path and body.
+    Controller(String, serde_json::Value),
+    /// A room session ended.
+    End(String),
+    /// A command to the room, on a session's link (or none).
+    Room(Option<String>, Message),
+    Nothing,
+}
+
+/// Route a message (`{url, body}`): ours as the controller when it's on our
+/// session (`our_session`) or, with no session, from the paired room
+/// (`room_endpoint`); else a room session's end, or a command to the room.
+fn route_message(json: &str, our_session: &str, room_endpoint: &str) -> Routed {
+    let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
     let url = v
         .get("url")
         .and_then(|u| u.as_str())
@@ -408,30 +577,28 @@ async fn on_message(json: String) {
         .map(str::to_string);
     // Ours as the controller: our session's links, or the paired room.
     let ours = {
-        let r = remote();
         let from = body
             .get("registrationId")
             .and_then(|f| f.as_str())
             .unwrap_or_default();
-        (!r.session.is_empty() && session.as_deref() == Some(r.session.as_str()))
-            || (session.is_none() && !r.room_endpoint.is_empty() && from == r.room_endpoint)
+        (!our_session.is_empty() && session.as_deref() == Some(our_session))
+            || (session.is_none() && !room_endpoint.is_empty() && from == room_endpoint)
     };
     if ours {
-        controller_message(&path, body).await;
-        return;
+        return Routed::Controller(path, body);
     }
     if path.ends_with("/end") {
-        if let Some(id) = &session {
-            tracing::info!("room remote: session ended");
-            room().sessions.remove(id);
-        }
-        return;
+        return match session {
+            Some(id) => {
+                tracing::info!("room remote: session ended");
+                Routed::End(id)
+            }
+            None => Routed::Nothing,
+        };
     }
-    let Ok(m) = serde_json::from_value::<Message>(body.clone()) else {
-        return;
-    };
-    if teams_cli::calling::room_mode::is_active() {
-        room_command(session, m).await;
+    match serde_json::from_value::<Message>(body) {
+        Ok(m) => Routed::Room(session, m),
+        Err(_) => Routed::Nothing,
     }
 }
 
@@ -460,66 +627,48 @@ async fn room_command(link: Option<String>, m: Message) {
     let Some((state, thread)) = room_call().await else {
         return;
     };
-    {
-        let mut r = room();
-        if !r
-            .sessions
-            .get(&id)
-            .is_some_and(|s| in_meeting(s, &state, &thread))
-        {
-            r.sessions.remove(&id);
-            tracing::info!(command = %m.command, "room remote: the session's meeting is over, command refused");
-            return;
+    let gate = room().command_gate(&id, &m, &state, &thread);
+    match gate {
+        Gate::Refused | Gate::Response => {}
+        Gate::Pair => pair(&id, &m).await,
+        Gate::Unpaired => respond(&id, &m, Ok(serde_json::json!({}))).await,
+        Gate::NotPaired => {
+            respond(
+                &id,
+                &m,
+                Err((bt::ERROR_NOT_PAIRED, "Device is not paired".to_string())),
+            )
+            .await;
+        }
+        Gate::Run(name) => {
+            let result = run_command(&name).await;
+            respond(&id, &m, result).await;
         }
     }
-    if let Some(s) = room().sessions.get_mut(&id)
-        && !m.debug_content.chain_id.is_empty()
-    {
-        s.chain = m.debug_content.chain_id.clone();
-    }
-    let name = m.name();
-    if name == command::RESPONSE {
-        return;
-    }
-    if name == command::PAIR {
-        pair(&id, &m).await;
-        return;
-    }
-    if name == command::UNPAIR {
-        if let Some(s) = room().sessions.get_mut(&id) {
-            s.paired = false;
-        }
-        respond(&id, &m, Ok(serde_json::json!({}))).await;
-        return;
-    }
-    if !room().sessions.get(&id).is_some_and(|s| s.paired) {
-        respond(
-            &id,
-            &m,
-            Err((bt::ERROR_NOT_PAIRED, "Device is not paired".to_string())),
-        )
-        .await;
-        return;
-    }
-    let result = run_command(&name).await;
-    respond(&id, &m, result).await;
+}
+
+/// What a command on a room session comes to ([`RoomSide::command_gate`]).
+#[derive(Debug, PartialEq, Eq)]
+enum Gate {
+    /// The session's meeting is over: the session is dropped, the command
+    /// refused.
+    Refused,
+    /// A response to one of ours: nothing to do.
+    Response,
+    Pair,
+    /// Unpaired: answered.
+    Unpaired,
+    /// A control from a session that isn't paired: refused.
+    NotPaired,
+    /// A paired session's control.
+    Run(String),
 }
 
 /// Teams Rooms' RemoteControllerPairCommand.
 async fn pair(id: &str, m: &Message) {
     let details = m.details();
-    // Not once the meeting's sessions have used up their wrong salts.
-    let closed = {
-        let r = room();
-        r.sessions
-            .get(id)
-            .is_some_and(|s| r.pairing_closed(&s.thread))
-    };
-    let valid =
-        !closed && pair_salt(&details).is_some_and(|s| crate::room_host::salt_valid(u32::from(s)));
-    tracing::info!(valid, closed, "room remote: pairing");
-    if !valid {
-        let spent = room().wrong_salt(id);
+    let checked = room().pairing(id, &details, crate::room_host::salt_valid);
+    if let Err(spent) = checked {
         respond(
             id,
             m,
@@ -552,14 +701,7 @@ async fn pair(id: &str, m: &Message) {
         user_display_name: name,
         user_object_id: config.and_then(|c| c.object_id()).unwrap_or_default(),
     };
-    if let Some(s) = room().sessions.get_mut(id) {
-        s.paired = true;
-    }
-    {
-        let mut r = room();
-        r.told_state = Some(state.clone());
-        r.told_caps = Some(caps.clone());
-    }
+    room().paired(id, &state, &caps);
     respond(id, m, Ok(rr::pair_result(&info, &caps, &state))).await;
 }
 
@@ -673,12 +815,7 @@ async fn run_command(name: &str) -> Result<serde_json::Value, (&'static str, Str
         }
         RoomAct::Leave => {
             // Teams Rooms unpairs its remotes, then leaves.
-            let ids: Vec<String> = room()
-                .sessions
-                .iter()
-                .filter(|(_, s)| s.paired)
-                .map(|(id, _)| id.clone())
-                .collect();
+            let ids = room().paired_ids();
             for id in ids {
                 send(&id, command::UNPAIR, serde_json::json!({})).await;
                 if let Some(s) = room().sessions.get_mut(&id) {
@@ -713,17 +850,10 @@ async fn respond(id: &str, m: &Message, result: Result<serde_json::Value, (&str,
 
 /// Send a session's controller one message.
 async fn send(id: &str, name: &str, details: serde_json::Value) -> bool {
-    let (url, seq, chain) = {
-        let mut r = room();
-        r.seq += 1;
-        let seq = r.seq;
-        match r.sessions.get(id) {
-            Some(s) if !s.url.is_empty() => (s.url.clone(), seq, s.chain.clone()),
-            _ => {
-                tracing::info!(name, "room remote: no link to the controller");
-                return false;
-            }
-        }
+    let next = room().next_message(id);
+    let Some((url, seq, chain)) = next else {
+        tracing::info!(name, "room remote: no link to the controller");
+        return false;
     };
     let Some((http, token)) = client().await else {
         return false;
@@ -750,25 +880,10 @@ async fn tell_changes() {
     let Some((state, caps, _)) = room_now().await else {
         return;
     };
-    let (caps_update, state_changed) = {
-        let r = room();
-        let cu = r.told_caps.as_ref().and_then(|c| caps.update_from(c));
-        (cu, r.told_state.as_ref() != Some(&state))
-    };
-    if caps_update.is_none() && !state_changed {
+    let changes = room().changes_to_tell(&state, &caps);
+    let Some((caps_update, ids)) = changes else {
         return;
-    }
-    {
-        let mut r = room();
-        r.told_caps = Some(caps.clone());
-        r.told_state = Some(state.clone());
-    }
-    let ids: Vec<String> = room()
-        .sessions
-        .iter()
-        .filter(|(_, s)| s.paired)
-        .map(|(id, _)| id.clone())
-        .collect();
+    };
     for id in ids {
         if let Some(u) = &caps_update {
             send(&id, command::CAPABILITY_UPDATE, u.clone()).await;
@@ -1376,3 +1491,7 @@ mod command_tests;
 #[cfg(test)]
 #[path = "room_remote_controller_tests.rs"]
 mod controller_tests;
+
+#[cfg(test)]
+#[path = "room_remote_session_tests.rs"]
+mod session_tests;

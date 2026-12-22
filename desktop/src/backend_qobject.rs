@@ -1855,6 +1855,9 @@ impl qobject::Backend {
                                     // What it makes the organization enforce
                                     // on your background (TASK-0641).
                                     crate::video_effects::ecs_loaded();
+                                    // Settings' Meetings card follows the
+                                    // RSVP flags (TASK-0931).
+                                    super::settings::rsvp_flags_loaded();
                                     // The chat list again when its meeting
                                     // chats' RSVP flags were decided
                                     // without these (a first sign-in, or
@@ -4701,7 +4704,7 @@ impl qobject::Backend {
                                     user: format!("{}@{}", client.object_id().unwrap_or_default(), client.tenant_id().unwrap_or_default()),
                                     organizer_upn: api::meeting_notes::organizer_upn(&client, &m.organizer).await,
                                 };
-                                match api::meeting_notes::reserve(&region, &m, &caller).await {
+                                match api::meeting_notes::reserve(&region, &m, &caller, api::meeting_notes::Host::InMeeting).await {
                                     Ok(r) if !r.location.is_empty() => return Ok(json!({ "url": r.location, "source": "collab" })),
                                     Ok(r) if r.is_leader => {
                                         *notes_claim().lock().await = Some((m.clone(), caller, r.secret, region));
@@ -4762,7 +4765,7 @@ impl qobject::Backend {
                         // A scheduled meeting's notes: commit them to the
                         // collab object (Teams' commitresource).
                         if let Some((m, caller, secret, region)) = notes_claim().lock().await.take() {
-                            api::meeting_notes::commit(&region, &m, &caller, &secret, &uri).await?;
+                            api::meeting_notes::commit(&region, &m, &caller, &secret, &uri, api::meeting_notes::Host::InMeeting).await?;
                             tracing::info!("meeting notes: committed to the collab object");
                             // As Teams: the call refreshes its collab
                             // details, so every participant's meeting
@@ -4783,6 +4786,65 @@ impl qobject::Backend {
                         .await
                         .context("Not in a call")??;
                         Ok(json!({ "url": uri, "source": "made" }))
+                    }
+                    // An invitation's page (TASK-0936): the meeting's notes
+                    // from its collab object; with "make", Add an agenda as
+                    // Teams' calendar does (reserve them: the notes already
+                    // made, or {create, title} to make them, or someone else
+                    // is making them).
+                    "meetingNotes" => {
+                        let client = TeamsClient::new().await?;
+                        let region = notes_region(&client);
+                        let m = api::meeting_notes::Meeting {
+                            thread_id: s("threadId"),
+                            organizer: s("organizer"),
+                            meeting_title: s("title"),
+                            meeting_url: s("joinUrl"),
+                            i_cal_uid: s("iCalUid"),
+                        };
+                        let (oid, tenant) = m.organizer.split_once('@').unwrap_or_default();
+                        if s("make").is_empty() {
+                            let url = api::meeting_notes::read_notes(&region, oid, tenant, &m.i_cal_uid, &m.thread_id).await?;
+                            return Ok(json!({ "url": url, "source": "collab", "iCalUid": m.i_cal_uid }));
+                        }
+                        let caller = api::meeting_notes::CollabCaller {
+                            user: format!("{}@{}", client.object_id().unwrap_or_default(), client.tenant_id().unwrap_or_default()),
+                            organizer_upn: api::meeting_notes::organizer_upn(&client, &m.organizer).await,
+                        };
+                        let r = api::meeting_notes::reserve(&region, &m, &caller, api::meeting_notes::Host::CalendarDetails).await?;
+                        if !r.location.is_empty() {
+                            Ok(json!({ "url": r.location, "source": "collab", "iCalUid": m.i_cal_uid }))
+                        } else if r.is_leader {
+                            let key = m.i_cal_uid.clone();
+                            let title = m.meeting_title.clone();
+                            meeting_notes_claims().lock().await.insert(key.clone(), (m, caller, r.secret, region));
+                            Ok(json!({ "create": true, "title": title, "iCalUid": key }))
+                        } else {
+                            tracing::info!(state = %r.state, "invitation notes: someone else is making them");
+                            Ok(json!({ "waiting": true, "iCalUid": m.i_cal_uid }))
+                        }
+                    }
+                    // The page made for it: its organization link committed
+                    // to the meeting's collab object, as Teams' calendar
+                    // details page commits it.
+                    "meetingNotesMade" => {
+                        let client = TeamsClient::new().await?;
+                        let link = api::meeting_notes::edit_link(&client, &s("driveId"), &s("itemId")).await?;
+                        let uri = api::meeting_notes::shared_link(&link, &s("componentUrl"));
+                        // (The claim stays until the commit goes through, so
+                        // a failed one is asked again with the same page:
+                        // Codex on #843.)
+                        let key = s("iCalUid");
+                        let (m, caller, secret, region) = meeting_notes_claims()
+                            .lock()
+                            .await
+                            .get(&key)
+                            .cloned()
+                            .context("The meeting's notes weren't reserved")?;
+                        api::meeting_notes::commit(&region, &m, &caller, &secret, &uri, api::meeting_notes::Host::CalendarDetails).await?;
+                        meeting_notes_claims().lock().await.remove(&key);
+                        tracing::info!("invitation notes: committed to the collab object");
+                        Ok(json!({ "url": uri, "source": "made", "iCalUid": m.i_cal_uid }))
                     }
                     // More actions: See who has access needs the file's ids;
                     // Add to Loop workspace opens Loop's page for it.
