@@ -31,7 +31,7 @@ Item {
         function setNextUrlPreview() { rec("setNextUrlPreview", arguments) }
         function setNextAppCard() { rec("setNextAppCard", arguments) }
         function setNextLoop() { rec("setNextLoop", arguments) }
-        function setReplyQuote() { rec("setReplyQuote", arguments) }
+        function setReplyQuoteFromBox() { rec("setReplyQuoteFromBox", arguments) }
         function setNextImportance() { rec("setNextImportance", arguments) }
         function setNextSchedule() { rec("setNextSchedule", arguments) }
         function setNextPost() { rec("setNextPost", arguments) }
@@ -136,9 +136,11 @@ Item {
             chats.refuse = ({})
             compare(sender.sendFrom(box), "")
             compare(chats.calls.find(c => c[0] === "setNextSchedule"), ["setNextSchedule", String(Math.round(at))])
-            // The quote goes by the quoted message's id: the backend quotes
-            // it as stored, never as the (masked) view shows it (TASK-0642).
-            compare(chats.calls.find(c => c[0] === "setReplyQuote"), ["setReplyQuote", root.quote.message_id])
+            // The quote goes as the box holds it, for the backend to rebuild
+            // from the stored message (quote_from_view, TASK-0642): a quote
+            // back from the chat's draft may be of a message no longer
+            // loaded, which an id alone would lose (TASK-0978).
+            compare(chats.calls.find(c => c[0] === "setReplyQuoteFromBox"), ["setReplyQuoteFromBox", JSON.stringify(root.quote)])
         }
         // A reply's box is ComposeBox.sendAsReply's; its check's kind and
         // measure are ChatBackend's (backend_chat_refusal_tests.rs). A chat

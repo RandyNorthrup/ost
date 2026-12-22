@@ -14,7 +14,7 @@ import QtQuick
 // desktop/tests/tst_compose_send.qml.
 QtObject {
     id: root
-    // chatBackend: sendRefusal, setNext*, setReplyQuote and the send
+    // chatBackend: sendRefusal, setNext*, setReplyQuoteFromBox and the send
     // invokables.
     required property var chats
     // A plain-text message: Conversation's `send`, which its owner sends
@@ -105,7 +105,7 @@ QtObject {
             c.setNextLoop("")
             return ""
         }
-        c.setReplyQuote(box.quoting ? box.quoting.message_id : "")
+        c.setReplyQuoteFromBox(box.quoting ? JSON.stringify(box.quoting) : "")
         c.setNextImportance(box.importance || "")
         // A scheduled message goes to Teams' drafts instead (not with files).
         c.setNextSchedule(p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "")

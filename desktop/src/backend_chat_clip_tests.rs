@@ -87,4 +87,14 @@ fn a_held_first_messages_quote_is_rebuilt_from_the_stored_message() {
     let body = &src[at..];
     let body = &body[..body.find("\n    }\n").unwrap()];
     assert!(body.contains("self.quote_from_view(&self.rust().current_chat_id.to_string(), quote_json)"));
+    // The main box's quote at Send, too: by quote_from_view, which keeps a
+    // quote whose message isn't loaded (a draft's, after a restart), not by
+    // the id alone (set_reply_quote finds only loaded messages).
+    let at = src.find("    pub fn set_reply_quote_from_box(").unwrap();
+    let body = &src[at..];
+    let body = &body[..body.find("\n    }\n").unwrap()];
+    assert!(body.contains("self.quote_from_view(&self.rust().current_chat_id.to_string(), quote_json)"));
+    let send = include_str!("../qml/ComposeSend.qml");
+    assert!(send.contains("c.setReplyQuoteFromBox(box.quoting ? JSON.stringify(box.quoting) : \"\")"));
+    assert!(!send.contains("setReplyQuote("));
 }

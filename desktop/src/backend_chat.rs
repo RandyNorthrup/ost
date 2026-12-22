@@ -369,6 +369,12 @@ pub mod qobject {
         /// `{message_id, sender_mri, sender_name, preview}`, or "" to drop it.
         #[qinvokable]
         fn set_reply_quote(self: Pin<&mut ChatBackend>, message_id: &QString);
+        /// The compose box's quote for its next send, as the box holds it
+        /// (`{message_id, sender_mri, sender_name, preview}`, or "" for
+        /// none): rebuilt by quote_from_view, so a quote kept in the chat's
+        /// draft (TASK-0978) whose message isn't loaded any more still goes.
+        #[qinvokable]
+        fn set_reply_quote_from_box(self: Pin<&mut ChatBackend>, quote_json: &QString);
         /// The next message's delivery option: "", "high" or "urgent".
         #[qinvokable]
         fn set_next_importance(self: Pin<&mut ChatBackend>, importance: &QString);
@@ -10018,6 +10024,18 @@ impl qobject::ChatBackend {
                     m.quote_text.clone()
                 },
             });
+        self.as_mut().rust_mut().reply_quote = quote;
+    }
+
+    /// The box's quote, rebuilt from the stored message by its id when the
+    /// chat holds it, else as a stored message quotes it, else as the box
+    /// has it unless its author is masked (quote_from_view). A quote back
+    /// from the chat's draft after a switch or a restart may be of a
+    /// message no longer loaded (TASK-0978 on main, TASK-0642).
+    pub fn set_reply_quote_from_box(mut self: Pin<&mut Self>, quote_json: &QString) {
+        let quote = (!quote_json.is_empty())
+            .then(|| self.quote_from_view(&self.rust().current_chat_id.to_string(), quote_json))
+            .flatten();
         self.as_mut().rust_mut().reply_quote = quote;
     }
 
