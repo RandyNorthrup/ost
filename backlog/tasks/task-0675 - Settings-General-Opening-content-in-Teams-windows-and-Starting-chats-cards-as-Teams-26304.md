@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-11T23:56:00Z'
-updated_date: '2026-12-22T13:40:00Z'
+updated_date: '2026-12-22T13:28:00Z'
 labels:
   - parity
   - desktop
@@ -27,7 +27,7 @@ OST: one card 'Opening content in OST windows' with two pictures and a Content /
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 General shows the two cards with Teams' texts and image radio tiles, each tile choosing that content's window as before
+- [x] #1 General shows the two cards with Teams' texts and image radio tiles, each tile choosing that content's window as before
 - [ ] #2 Keyboard and screen-reader names match Teams
 - [x] #3 Checked side by side with Teams desktop in Light, Dark and High contrast
 <!-- AC:END -->
@@ -63,8 +63,10 @@ Live, 2026-12-22, testpc2 (ost-test2), Teams 26334.1703.5459.7547:
   - Clippy -D warnings (test-harness and plain) on the same commit, on the Mac mini.
 - Red drill (13:12–13:20 UTC): without `void settingsBackend.ecsLoads`, late-ecs FAILs (only "Starting chats").
 - High contrast, OST's side offscreen (the separate case with --theme=highContrast), against Teams' live HC capture of 02:00: the same cards, outlines and contrast pictures. One difference: Teams' chosen radio is white (BrandForeground1), OST's was #1AEBFF. Fixed in SettingsParts.ImageRadio, so it applies on every image-tile page.
-- AC #1 stays open: the cards, texts and tiles match, but no test or live run has yet clicked a tile and read the saved store back (chooseWindow). Nothing was chosen in the harness or the slots.
-- AC #2 stays open: the keyboard and screen-reader names haven't been checked live next to Teams.
 - Keys: Tab reaches the chosen tile, and any arrow chooses the other one (native radios wrap).
 - OST asks ECS with an older client identity than Teams (the meeting extras agent is filing a task). Its answers agreed on these flags here.
+
+- 2026-12-22 13:28 UTC: AC #1 now has a test. tst_window_card.qml clicks each tile (content, pages, new chats), checks the exact save, and checks that a fresh card reads the choice back. Drill: with the pages save removed, the pages case fails.
+- AC #2, OST side offscreen: the same test checks names, RadioButton role, checked state, description, the group named by the card, Tab to the chosen tile, and every arrow on either tile. Drill: with Up removed on either tile, it fails. Teams' side is read in the testpc2 slot 2026-12-22 18:55–19:20 UTC; AC #2 stays open until then.
+- Store logic is now in window_cards.mjs (STORES, windowPopout, windowSave), and the separate card is WindowCard.qml.
 <!-- SECTION:NOTES:END -->
