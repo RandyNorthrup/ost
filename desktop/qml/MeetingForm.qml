@@ -5198,9 +5198,15 @@ Item {
         const p = notesCard.page as LoopPage, at = notesCard.mapToItem(null, 2, 50)
         if (p) p.runForTest(js, r => cb(r, [Math.round(at.x), Math.round(at.y)])); else cb("", null)
     }
-    /// The notes' page as text (LoopPage.textForTest), "" with no page.
     // (Whether the keyboard is in the notes card, and so its glow shows.)
     function notesFocusForTest() { return notesCard.focusInside }
+    /// The keyboard into the notes' page (LoopPage.focusForTest), or out of
+    /// the card again (the form takes it); cb(ok).
+    function focusNotesForTest(into, cb) {
+        const p = notesCard.page as LoopPage
+        if (!into) { root.forceActiveFocus(); cb(true) } else if (p) p.focusForTest(cb); else cb(false)
+    }
+    /// The notes' page as text (LoopPage.textForTest), "" with no page.
     function notesTextForTest(cb) { const p = notesCard.page as LoopPage; if (p) p.textForTest(cb); else cb("") }
     /// The page scrolled so the notes' card is in view (the harness's picture).
     function showNotesForTest() {

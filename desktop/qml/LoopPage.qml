@@ -101,6 +101,17 @@ Item {
                 typer.typeText("\u0001" + text)
             })
     }
+    // The keyboard into the page, as a click in its first editable line
+    // would put it, nothing typed (the harness, for the card's glow while
+    // the keyboard is inside it). cb(true) once the page and the web view
+    // have it, cb(false) with no editable line.
+    function focusForTest(cb) {
+        web.runJavaScript("(() => { const f = document.querySelector('iframe'); const d = f && f.contentDocument;"
+            + " const c = d && d.querySelector('[contenteditable=true]'); if (!c) return false; c.focus(); return true })()", ok => {
+                if (ok) web.forceActiveFocus()
+                cb(!!ok)
+            })
+    }
     // The component's title ("Add a title": Loop's first editable line).
     function typeTitleForTest(text) {
         web.runJavaScript("(() => { const f = document.querySelector('iframe'); const d = f && f.contentDocument;"
