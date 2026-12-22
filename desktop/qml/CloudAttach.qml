@@ -70,10 +70,11 @@ Item {
         if (mine.some(c => c.failed)) ca.failed(qsTr("Couldn't attach the file. Please try again."))
         else if (mine.some(c => c.linkFailed)) ca.failed(qsTr("Couldn't update the link settings. Please try again."))
     }
-    /// Where the card `key` (numbered `seq`, if given) is: "" in the box,
-    /// else the chat it's kept for; null when it's gone.
-    function placeOf(key, seq) {
-        const is = c => c.key === key && (seq === undefined || c.seq === seq)
+    /// Where the card `key` (numbered `seq` in its `field`, "seq" or
+    /// "linkSeq", if given) is: "" in the box, else the chat it's kept for;
+    /// null when it's gone.
+    function placeOf(key, seq, field) {
+        const is = c => c.key === key && (seq === undefined || c[field || "seq"] === seq)
         if (pending.some(is)) return ""
         for (const chat in kept) if (kept[chat].some(is)) return chat
         return null
@@ -124,7 +125,7 @@ Item {
             const cut = rest.lastIndexOf(":")
             const kind = rest.slice(cut + 1)
             let head = rest.slice(0, cut)
-            const bar = kind === "attach_prepare" ? head.indexOf("|") : -1
+            const bar = kind === "attach_prepare" || kind === "attach_link" ? head.indexOf("|") : -1
             const seq = bar >= 0 ? Number(head.slice(0, bar)) : -1
             if (bar >= 0) head = head.slice(bar + 1)
             const key = decodeURIComponent(head)
@@ -144,9 +145,11 @@ Item {
                                  link: was.linked ? { scope: 3, edit: !!file && file.role === "write" } : was.link })
                 if (v.access && place === "") ca.accessChecked(key, !!v.access.no_access, !!v.access.group)
             } else if (kind === "attach_link") {
-                const place = ca.placeOf(key)
+                // (Its own card's, by the number its request was given: the
+                // same file may be in another chat's box by now.)
+                const place = ca.placeOf(key, seq, "linkSeq")
                 if (place === null) return
-                const c = ca.cardsIn(place).find(x => x.key === key)
+                const c = ca.cardsIn(place).find(x => x.key === key && x.linkSeq === seq)
                 if (error) { ca.changeIn(place, key, { linking: false, linkFailed: place !== "" }); if (place === "") ca.failed(qsTr("Couldn't update the link settings. Please try again.")); return }
                 const v = JSON.parse(result)
                 ca.changeIn(place, key, { linking: false, file: Object.assign({}, c.file, { share_url: v.url, share_id: v.share_id, scope: v.scope, link_description: c.wantLine }) })
@@ -250,20 +253,25 @@ Item {
                     box.applyLoopLink(scope, edit, expiration, password, ca.lineFor(scope, edit))
                     return
                 }
-                const key = ca.linkKey
-                const c = ca.pending.find(x => x.key === key)
-                if (!c || !c.file) return
-                const line = ca.lineFor(scope, edit)
-                if (scope === 3) {
-                    // Existing access: no link; the file's own address goes.
-                    ca.update(key, { link: { scope: scope, edit: edit }, file: Object.assign({}, c.file, { share_url: c.file.object_url, share_id: "", scope: "existingAccess", link_description: line }) })
-                    return
-                }
-                ca.update(key, { linking: true, wantLine: line, link: { scope: scope, edit: edit, expiration: expiration, password: password } })
-                filesBackend.driveAction(ca.tag + encodeURIComponent(key) + ":attach_link", "{}", JSON.stringify({ site: c.file.site_url, list: c.file.list_id, item: c.file.unique_id,
-                    scope: scope, edit: edit, expiration: expiration, password: password, chat_id: ca.chatId }))
+                ca.applyLink(ca.linkKey, scope, edit, expiration, password)
             }
         }
+    }
+    /// The Link settings chosen for the card `key` in the box.
+    function applyLink(key, scope, edit, expiration, password) {
+        const c = ca.pending.find(x => x.key === key)
+        if (!c || !c.file) return
+        const line = ca.lineFor(scope, edit)
+        if (scope === 3) {
+            // Existing access: no link; the file's own address goes.
+            ca.update(key, { link: { scope: scope, edit: edit }, file: Object.assign({}, c.file, { share_url: c.file.object_url, share_id: "", scope: "existingAccess", link_description: line }) })
+            return
+        }
+        // (Numbered as its read is, TASK-0978: its answer is this card's.)
+        const seq = ++ca.seq
+        ca.update(key, { linking: true, linkSeq: seq, wantLine: line, link: { scope: scope, edit: edit, expiration: expiration, password: password } })
+        filesBackend.driveAction(ca.tag + seq + "|" + encodeURIComponent(key) + ":attach_link", "{}", JSON.stringify({ site: c.file.site_url, list: c.file.list_id, item: c.file.unique_id,
+            scope: scope, edit: edit, expiration: expiration, password: password, chat_id: ca.chatId }))
     }
     property var linkDialogObj: null
     function linkDialogNow() { if (!linkDialogObj) linkDialogObj = linkDialogC.createObject(ca); return linkDialogObj }

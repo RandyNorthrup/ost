@@ -6994,6 +6994,15 @@ Rectangle {
         chats: firstClip.chats
         session: firstClip.renderer
         onForgotten: chat => cloudAttach.forget(chat)
+        // (Deleted or left while it's open: what its box holds goes now,
+        // so the box it leaves next is empty and the chat keeps nothing.)
+        onRemoved: chat => { if (root.draftChat && keptBoxes.belongs(String(root.draftChat), chat)) root.dropBox() }
+    }
+    /// What the box holds besides its draft, gone: its files and an edit.
+    function dropBox() {
+        root.clearAttachments()
+        root.editBack = null
+        root.editingId = ""
     }
     function leaveBox(chat, edit) {
         const k = { files: root.pendingFiles, conflicts: root.fileConflicts, reshared: root.reshared, keptCopies: root.keptCopies, edit: edit }

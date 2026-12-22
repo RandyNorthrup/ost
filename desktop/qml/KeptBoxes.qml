@@ -31,6 +31,10 @@ QtObject {
     property var boxes: ({})
     property string keptAccount: ""
     signal forgotten(string chat)
+    /// `chat` was deleted for you, or left: a box open on it (or one of
+    /// its threads) drops what it holds before it's left, so nothing is
+    /// kept.
+    signal removed(string chat)
 
     /// (Left as you sign out: not kept, for no account.)
     function keep(chat, k) {
@@ -54,8 +58,12 @@ QtObject {
     }
     function forgetAll() { boxes = ({}); kb.forgotten("") }
     /// A message as an edit started from it: changed when it's edited (on
-    /// another device) or deleted.
-    function stamp(m) { return JSON.stringify([m.edit_html || "", m.html || "", m.text || "", !!m.deleted]) }
+    /// another device: its edit time, and all an edit box loads from it,
+    /// delivery option, subject and who can reply included) or deleted.
+    function stamp(m) {
+        return JSON.stringify([m.edit_time || 0, m.edit_html || "", m.html || "", m.text || "", m.importance || "", m.subject || "", m.reply_permission || "",
+                               (m.files || []).map(f => f.object_url || ""), (m.videos || []).map(v => v.id || ""), !!m.deleted])
+    }
     /// What an edit kept while you were away does now its message `m` is
     /// shown again: "restore" it, or not, because the message was
     /// "deleted" or "changed" meanwhile.
@@ -74,7 +82,7 @@ QtObject {
     Component.onCompleted: { keptAccount = account; keptName = userName }
     property Connections left: Connections {
         target: kb.chats
-        function onChatLeft(chat) { kb.forget(chat) }
-        function onChatRemoved(chat) { kb.forget(chat) }
+        function onChatLeft(chat) { kb.removed(chat); kb.forget(chat) }
+        function onChatRemoved(chat) { kb.removed(chat); kb.forget(chat) }
     }
 }

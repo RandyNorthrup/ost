@@ -239,6 +239,45 @@ Item {
             compare(kept.editBackFor(e, root.mine), "restore")
             compare(kept.editBackFor(e, Object.assign({}, root.mine, { edit_html: "<p>edited elsewhere</p>", html: "<p>edited elsewhere</p>", text: "edited elsewhere" })), "changed")
             compare(kept.editBackFor(e, Object.assign({}, root.mine, { deleted: true })), "deleted")
+            // Only its delivery option changed, or only its edit time.
+            compare(kept.editBackFor(e, Object.assign({}, root.mine, { importance: "high" })), "changed")
+            compare(kept.editBackFor(e, Object.assign({}, root.mine, { edit_time: 1797900000999 })), "changed")
+        }
+        // Link settings applied in A, the same file picked in B before the
+        // answer: the link is A's card's, and B's card isn't touched.
+        function test_a_link_answer_is_its_own_cards() {
+            const linkFile = { name: "plan.docx", kind: "docx", object_url: root.url, site_url: "https://contoso.sharepoint.com/personal/x", list_id: "l", unique_id: "u" }
+            attach.attach([{ web_url: root.url, name: "plan.docx" }])
+            answer({ file: linkFile })
+            attach.applyLink(root.url, 1, false, "", "")
+            const forA = filesBackend.asked.length - 1
+            verify(filesBackend.asked[forA].endsWith(":attach_link"))
+            attach.leave(root.a)
+            attach.attach([{ web_url: root.url, name: "plan.docx" }])
+            answer({ file: linkFile })
+            filesBackend.driveActionDone(filesBackend.asked[forA], JSON.stringify({ url: "https://contoso.sharepoint.com/:w:/a-link", share_id: "s1", scope: "organization" }), "")
+            compare(attach.pending.length, 1)
+            compare(!!attach.pending[0].linking, false)
+            compare(attach.pending[0].file.share_url || "", "")
+            compare(attach.kept[root.a][0].linking, false)
+            compare(attach.kept[root.a][0].file.share_url, "https://contoso.sharepoint.com/:w:/a-link")
+        }
+        // The open chat deleted or left: what its box held isn't kept for it.
+        function test_a_deleted_or_left_open_chat_keeps_nothing() {
+            let dropped = []
+            const f = c => { dropped = dropped.concat([c]) }
+            kept.removed.connect(f)
+            kept.keep(root.a + ";messageid=1797900000001", root.box)
+            fakeChats.chatRemoved(root.a)
+            kept.removed.disconnect(f)
+            compare(dropped, [root.a])
+            compare(kept.boxes, ({}))
+            // Left as well.
+            kept.removed.connect(f)
+            fakeChats.chatLeft(root.b)
+            kept.removed.disconnect(f)
+            compare(dropped, [root.a, root.b])
+            verify(kept.belongs(root.a + ";messageid=1797900000001", root.a))
         }
     }
 }

@@ -516,7 +516,7 @@ QtObject {
     // you leave A for B: B shows none of them, the files' answers come
     // while in B (one read, one failed) and are A's when you're back, with
     // the edit as you left it; the message edited elsewhere while you're
-    // away, the edit isn't put over it (said); once A is deleted, nothing
+    // away, the edit isn't put over it (said); once A is deleted (in B, or while it is open), nothing
     // of it comes back.
     // (Every way to open a chat, by keyboard, a
     // notification or a search result, is chatBackend.selectChat, as here.)
@@ -633,6 +633,15 @@ QtObject {
                 chatBackend.selectChat(a, "A")
             } else if (step === 17) {
                 log("A after it was deleted", state(conversation))
+                // A deleted while it's open (the next chat opens after the
+                // signal): its box keeps nothing for it either.
+                conversation.pendingFiles = ["/tmp/ost-boxopt-3.txt"]
+                chatBackend.chatRemoved(a)
+                chatBackend.selectChat(b, "B")
+            } else if (step === 18) {
+                chatBackend.selectChat(a, "A")
+            } else if (step === 19) {
+                log("A deleted while open", state(conversation))
                 // The verdict: anything of A's elsewhere fails (a leak), and so
                 // does anything of A's not back in A (a loss).
                 const fails = []
@@ -650,10 +659,11 @@ QtObject {
                 want("A edit back", x => x.editing === mine.id && /edited in A$/.test(x.box || "") && x.importance === "high", "A's edit isn't back as left")
                 want("A edit after it changed elsewhere", x => /edited elsewhere/.test(x.box || "") && /changed while you were away/.test(x.banner || ""), "the old edit is over the newer message, or not said")
                 want("A after it was deleted", x => !x.files && !(x.cloud || []).length, "a deleted chat's files came back")
+                want("A deleted while open", x => !x.files && !(x.cloud || []).length, "a chat deleted while open kept its files")
                 log("verdict", { ok: fails.length === 0, fails: fails })
                 conversation.clearFiles(); c.clearForTest()
                 for (const k of [a, b, ch + ";messageid=1797900000011", ch + ";messageid=1797900000012"]) chatBackend.setDraft(k, "")
-            } else if (step === 18) Qt.quit()
+            } else if (step === 20) Qt.quit()
             step++
         }
     },
@@ -2120,7 +2130,7 @@ QtObject {
                 log("viewer", m ? m.id : "none", list.length)
                 if (!list.length) { Qt.quit(); return }
                 c.openImageViewer(list, 0, m)
-            } else if (step === 11) { log("viewer shown", imageLightbox.visible, imageLightbox.width, imageLightbox.height); cap("viewer") }
+            } else if (step === 12) { log("viewer shown", imageLightbox.visible, imageLightbox.width, imageLightbox.height); cap("viewer") }
             else if (step === 13) { imageLightbox.close(); Qt.quit() }
             step++
         }
@@ -7036,7 +7046,7 @@ QtObject {
             } else if (step === 21 && listToo) {
                 if (popout) popout.close()
                 Qt.quit()
-            } else if (step === 11) {
+            } else if (step === 12) {
                 if (popout) popout.close()
                 popout = null
                 if (!delFiles) { Qt.quit(); return }
@@ -19882,7 +19892,7 @@ QtObject {
             } else if (step === 10) {
                 log("closed", { open: view.copilotOpen, viewW: view.viewW })
                 win = conversation.openThreadWindow({ id: arg[2], root_id: arg[2] })
-            } else if (step === 11) {
+            } else if (step === 12) {
                 const pt = win.contentItem.children.find(c => c.copilotForTest) || null
                 log("window", { w: win.width, h: win.height }, "header", pt ? header(pt) : null, "findInline", pt ? pt.findInline : null)
                 win.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-post-copilot-window.png")))
@@ -20010,7 +20020,7 @@ QtObject {
                     box.trySubmit()
                 } else if (step === 9 || step === 10 || step === 11) {
                     return void (step++)
-                } else if (step === 11) {
+                } else if (step === 12) {
                     log("after", show((conversation.messages || []).find(m => m.id === target.id)))
                     Qt.quit(); return
                 }
@@ -20114,7 +20124,7 @@ QtObject {
                 } else if (step === 9) {
                     log("extras", JSON.parse(box.editExtras()))
                     box.trySubmit()
-                } else if (step === 11) {
+                } else if (step === 12) {
                     log("after", show((conversation.messages || []).find(m => m.id === target.id)))
                     Qt.quit(); return
                 }
