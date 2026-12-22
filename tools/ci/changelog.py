@@ -193,6 +193,11 @@ def build_section(version, date, fragments, legacy):
     return [f"## [{version}] - {date}", ""] + lines
 
 
+def has_section(line, version):
+    """Whether `line` is version's "## [version]" heading."""
+    return line.strip() == f"## [{version}]" or line.startswith(f"## [{version}] ")
+
+
 def assemble(root, version, date, write=True):
     """CHANGELOG.md with the new section; when write, saved, and the
     fragments deleted. Returns the section's text."""
@@ -204,7 +209,7 @@ def assemble(root, version, date, write=True):
         raise Problem("\n".join(problems))
     path = root / CHANGELOG
     head, body, rest = split_changelog(path.read_text(encoding="utf-8"))
-    if any(ln.strip() == f"## [{version}]" or ln.startswith(f"## [{version}] ") for ln in rest):
+    if any(has_section(ln, version) for ln in rest):
         raise Problem(f"{CHANGELOG} already has a {version} section")
     section = build_section(version, date, fragments, unreleased_entries(body))
     if not section:
@@ -271,7 +276,12 @@ def check(root, base):
     old_cargo = git(root, "show", f"{base}:Cargo.toml")
     new_version = version_of((root / "Cargo.toml").read_text(encoding="utf-8"))
     if old_cargo.returncode == 0 and new_version and version_of(old_cargo.stdout) != new_version:
-        if any(fragments.values()):
+        # A release branch merged back (release/0.6.1 into main) brings its
+        # version with its section, assembled there: the fragments left are
+        # the next release's.
+        _, _, rest = split_changelog((root / CHANGELOG).read_text(encoding="utf-8"))
+        assembled = any(has_section(ln, new_version) for ln in rest)
+        if any(fragments.values()) and not assembled:
             problems.append(
                 f"this pull request changes the version to {new_version} but {FRAGMENTS}/ still has fragments: "
                 f"run tools/ci/changelog.py assemble {new_version} and commit the result"

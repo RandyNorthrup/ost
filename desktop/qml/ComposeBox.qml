@@ -1104,6 +1104,8 @@ Item {
         // One taken from another device (Teams' roamed draft) is in a sent
         // message's form, so it loads as editing one does.
         if (d && d.editHtml) { setMessage({ edit_html: d.editHtml, edit_media: d.editMedia || [] }); refreshRichState(); return }
+        // A message that couldn't go comes back in the box's own HTML.
+        if (d && d.qtHtml) { setHtml(d.html || ""); refreshRichState(); return }
         if (d && d.html) { rich.importHtml(d.html, String(root.th.brandForeground1)); input.cursorPosition = input.length; refreshRichState() }
         else if (d && d.text) input.insert(0, escapeHtml(d.text))
     }
@@ -1142,6 +1144,9 @@ Item {
         setHtml(m.edit_html ? root.th.messageHtml(tokens) : (m.html || escapeHtml(m.text || "")))
     }
     function insertText(t) { input.insert(input.cursorPosition, t); input.forceActiveFocus() }
+    /// Rich text (the box's own HTML) put in at `pos` (a returned message
+    /// ahead of what was typed since, 0.6.1).
+    function insertHtmlAt(pos, html) { input.insert(pos, html) }
     // What the fun picker put in: [{src, kind, id, title, unicode, url, width,
     // height}], each shown as an <img> with that src and sent in Teams' form.
     property var media: []

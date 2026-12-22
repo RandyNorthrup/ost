@@ -239,6 +239,18 @@ class Check(unittest.TestCase):
         cl.assemble(r.root, "0.6.1", "2026-12-20")
         self.assertEqual(self.problems(), [])
 
+    def test_a_released_branch_merged_back_keeps_the_next_releases_fragments(self):
+        # (release/0.6.1 into main: its version and its section, assembled
+        # on the release branch; main's fragments are for its next release.)
+        r = self.repo
+        r.fragment("123.fixed.md", "- A fix for the next release.\n")
+        r.set_version("0.6.1")
+        text = r.changelog().replace(
+            "## [Unreleased]\n", "## [Unreleased]\n\n## [0.6.1] - 2026-12-22\n\n### Fixed\n\n- A 0.6.1 fix.\n", 1
+        )
+        (r.root / "CHANGELOG.md").write_text(text)
+        self.assertEqual(self.problems(), [])
+
     def test_bad_fragments_are_reported(self):
         self.repo.fragment("x.y.md", "- x\n")
         self.assertEqual(len(self.problems()), 1)
