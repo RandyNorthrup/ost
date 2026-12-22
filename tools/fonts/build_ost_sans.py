@@ -68,7 +68,7 @@ FILES = {
 # Selawik Semibold's width over Segoe UI Semibold's (TASK-0724: 1.0188, 1.0161
 # and 1.0171 at 12, 14 and 16 px).
 SEMIBOLD_SCALE = 1 / 1.0165
-VERSION = "OST Sans 1.0"
+VERSION = "OST Sans 1.1"
 COPYRIGHT_ADD = (
     " Modifications (OST Sans: renamed, Semibold advance widths scaled, "
     "a missing-glyph box) "
@@ -77,8 +77,8 @@ COPYRIGHT_ADD = (
 DESCRIPTION = (
     "OST Sans is a modified version of Selawik 1.01 by Microsoft Corporation, "
     "made for OST (https://github.com/RandyNorthrup/ost). The Semibold's advance "
-    "widths are scaled by 1/1.0165 to match Segoe UI Semibold; outlines are "
-    "unchanged. Not affiliated with Microsoft."
+    "widths are scaled by 1/1.0165 to match Segoe UI Semibold, and .notdef is a "
+    "visible box; other outlines are unchanged. Not affiliated with Microsoft."
 )
 
 
