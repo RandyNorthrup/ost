@@ -7,6 +7,7 @@
 //! other way round, at maxMessageContentSize and around now.
 
 use super::{Compose, clip_message_html, compose_outgoing, refusal, sent_len};
+use cxx_qt_lib::QString;
 use teams_cli::api;
 use teams_cli::api::outbox::MAX_MESSAGE_CONTENT_SIZE as MAX;
 
@@ -51,9 +52,16 @@ fn rich_path_len(
         quote: q,
         ..Compose::default()
     };
-    compose_outgoing(CHAT, CHAT.into(), html, String::new(), compose)
-        .content
-        .len()
+    compose_outgoing(
+        &QString::from("[]"),
+        CHAT,
+        CHAT.into(),
+        html,
+        String::new(),
+        compose,
+    )
+    .content
+    .len()
 }
 
 /// What a reply's, a post's and a chat window's paths measure: the editor

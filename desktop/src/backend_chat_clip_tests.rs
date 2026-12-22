@@ -8,6 +8,7 @@
 //! its box's Send would take them; nothing of the open chat's box.
 
 use super::{compose_outgoing, options_compose};
+use cxx_qt_lib::QString;
 use serde_json::json;
 
 const A: &str = "19:first-clip-a@thread.v2";
@@ -18,7 +19,14 @@ fn sent_to_a(options: serde_json::Value) -> (teams_cli::api::outbox::Outgoing, O
     let mut compose = options_compose(&options);
     compose.ams_refs = vec!["clip-1".into()];
     let schedule = compose.schedule_ms.take();
-    let o = compose_outgoing(A, A.into(), "<p>hi A</p>".into(), String::new(), compose);
+    let o = compose_outgoing(
+        &QString::from("[]"),
+        A,
+        A.into(),
+        "<p>hi A</p>".into(),
+        String::new(),
+        compose,
+    );
     (o, schedule)
 }
 
@@ -86,15 +94,21 @@ fn a_held_first_messages_quote_is_rebuilt_from_the_stored_message() {
     let at = src.find("    pub fn send_refusal(").unwrap();
     let body = &src[at..];
     let body = &body[..body.find("\n    }\n").unwrap()];
-    assert!(body.contains("self.quote_from_view(&self.rust().current_chat_id.to_string(), quote_json)"));
+    assert!(
+        body.contains("self.quote_from_view(&self.rust().current_chat_id.to_string(), quote_json)")
+    );
     // The main box's quote at Send, too: by quote_from_view, which keeps a
     // quote whose message isn't loaded (a draft's, after a restart), not by
     // the id alone (set_reply_quote finds only loaded messages).
     let at = src.find("    pub fn set_reply_quote_from_box(").unwrap();
     let body = &src[at..];
     let body = &body[..body.find("\n    }\n").unwrap()];
-    assert!(body.contains("self.quote_from_view(&self.rust().current_chat_id.to_string(), quote_json)"));
+    assert!(
+        body.contains("self.quote_from_view(&self.rust().current_chat_id.to_string(), quote_json)")
+    );
     let send = include_str!("../qml/ComposeSend.qml");
-    assert!(send.contains("c.setReplyQuoteFromBox(box.quoting ? JSON.stringify(box.quoting) : \"\")"));
+    assert!(
+        send.contains("c.setReplyQuoteFromBox(box.quoting ? JSON.stringify(box.quoting) : \"\")")
+    );
     assert!(!send.contains("setReplyQuote("));
 }
