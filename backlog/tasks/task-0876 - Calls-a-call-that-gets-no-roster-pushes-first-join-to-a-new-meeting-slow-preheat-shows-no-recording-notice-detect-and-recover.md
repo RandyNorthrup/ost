@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-17T17:18:00Z'
-updated_date: '2026-12-22T22:05:00Z'
+updated_date: '2026-12-22T22:22:00Z'
 labels:
   - calling
   - compliance
@@ -59,4 +59,10 @@ Live 2026-12-22 21:31-22:04 UTC (testpc1 WSL OST test4, release test-harness bui
 - First roster push after "joined roster", OST alone: bbn 68, 2, 7, 110, 7 ms; b792 10, 25, 26, 19, 61 ms (3 pushes each, the participantCounts one first). No join, on either build, went without a push; the notice never showed on a normal join.
 - Cut, bbn (m3): the socket.io reconnect took a new push address; the call's callbacks named the old one; the notice came at +58 s (11 s after the cut, AddressGone) and went with the hang-up at +119 s.
 - Cut, b792 (m4): v4/c reconnected with its saved session (saved=true) and kept the same push address; no watch line. On main a socket drop doesn't move the push address; TASK-0914 needs re-registration only when the address really changes.
+
+Live 2026-12-22 22:09-22:21 UTC (booking extended to 22:36; plan cut to: bbn normal, bbn cut, b792 cut; results in ~/.cache/ost-agents/calls/t0876live/out/r-20261222T220940Z):
+- graph-as (OST's client id) as test1: chats 403 Forbidden, files 200. Recordings can be listed (Recordings folder: 46 items, newest 2026-12-10, none from today) but not matched to a meeting by id through its chat: they are to be listed and kept, removed another way.
+- m1 (bbn, normal, Meet now by test4): test1 joined from Teams web (6 roster pushes reached OST at its join); the notice stayed off throughout. The recording did not start: Teams web now opens a "Choose what to record" (Video and audio) dialog the driver didn't confirm. test1's hang-up didn't go through either (that dialog covered the bar), so no leave push is expected.
+- m2 (bbn, cut): the web join hung on a "Leave site?" prompt from m1's still-open meeting page; stopped cleanly at 22:21 (cleanup ran, nothing left on testpc1, devices muted). Neither question (bar shows Teams' recording; case (b)) is answered yet.
+- Kit fixed for the next run: the driver confirms the new recording dialog, accepts leave-page prompts, clears dialogs before hanging up; every driver call is time-limited (100 s).
 <!-- SECTION:NOTES:END -->
