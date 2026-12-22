@@ -4697,7 +4697,7 @@ impl qobject::Backend {
                                     user: format!("{}@{}", client.object_id().unwrap_or_default(), client.tenant_id().unwrap_or_default()),
                                     organizer_upn: api::meeting_notes::organizer_upn(&client, &m.organizer).await,
                                 };
-                                match api::meeting_notes::reserve(&region, &m, &caller).await {
+                                match api::meeting_notes::reserve(&region, &m, &caller, api::meeting_notes::Host::InMeeting).await {
                                     Ok(r) if !r.location.is_empty() => return Ok(json!({ "url": r.location, "source": "collab" })),
                                     Ok(r) if r.is_leader => {
                                         *notes_claim().lock().await = Some((m.clone(), caller, r.secret, region));
@@ -4804,7 +4804,7 @@ impl qobject::Backend {
                             user: format!("{}@{}", client.object_id().unwrap_or_default(), client.tenant_id().unwrap_or_default()),
                             organizer_upn: api::meeting_notes::organizer_upn(&client, &m.organizer).await,
                         };
-                        let r = api::meeting_notes::reserve(&region, &m, &caller).await?;
+                        let r = api::meeting_notes::reserve(&region, &m, &caller, api::meeting_notes::Host::CalendarDetails).await?;
                         if !r.location.is_empty() {
                             Ok(json!({ "url": r.location, "source": "collab", "iCalUid": m.i_cal_uid }))
                         } else if r.is_leader {

@@ -326,12 +326,17 @@ async fn reserve_and_commit_as_teams() {
         200,
         json!({"isLeader": true, "secret": "s3", "resourceState": "Pending"}),
     );
-    let r = reserve("us", &meeting(), &caller()).await.unwrap();
+    let r = reserve("us", &meeting(), &caller(), Host::InMeeting)
+        .await
+        .unwrap();
     assert!(r.is_leader);
     assert_eq!(r.secret, "s3");
     assert_eq!(r.state, "pending");
     let sent = server.requests_to(reserve_url);
-    assert_eq!(sent[0].json(), reserve_body(&meeting(), &caller()));
+    assert_eq!(
+        sent[0].json(),
+        reserve_body(&meeting(), &caller(), Host::InMeeting)
+    );
     assert_eq!(
         sent[0].header("authorization"),
         Some(format!("Bearer {MINTED_TOKEN}").as_str())
@@ -421,18 +426,24 @@ async fn reserve_waits_while_someone_else_makes_them() {
             ),
         ],
     );
-    let r = reserve("", &meeting(), &caller()).await.unwrap();
+    let r = reserve("", &meeting(), &caller(), Host::InMeeting)
+        .await
+        .unwrap();
     assert!(!r.is_leader);
     assert_eq!(r.location, "https://t/:fl:/made");
     assert_eq!(server.requests_to(url).len(), 2);
 
     // Not a scheduled meeting; a refused reserve.
-    let e = reserve("us", &Meeting::default(), &caller())
+    let e = reserve("us", &Meeting::default(), &caller(), Host::InMeeting)
         .await
         .unwrap_err();
     assert!(format!("{e:#}").contains("Not a scheduled meeting"));
     server.on("POST", url, |_| Reply::status(500));
-    assert!(reserve("us", &meeting(), &caller()).await.is_err());
+    assert!(
+        reserve("us", &meeting(), &caller(), Host::InMeeting)
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]
