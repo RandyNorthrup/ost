@@ -1780,6 +1780,59 @@ fn sign_out_removes_only_this_profiles_state_files() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Codex on #870 (security): signing out with a chat open whose box has a
+/// quote, delivery option or schedule set. Sign-out removes drafts.json,
+/// then the window leaves the chat, and the box keeps its options in the
+/// chat's draft (keep_draft_options) and saves its text (store_draft):
+/// neither may find the signed-out account's drafts, nor write drafts.json
+/// again, which the next account to sign in here would be shown. Once
+/// someone signs in, drafts are written again.
+#[test]
+fn signing_out_with_a_draft_open_doesnt_write_drafts_again() {
+    let dir = std::env::temp_dir().join(format!("ost-drafts-sealed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("drafts.json");
+    let chat = "19:sealed-a-0978@thread.v2";
+    let draft = |text: &str| Draft {
+        text: text.into(),
+        time: 7,
+        ..Default::default()
+    };
+    let mut drafts = Some(HashMap::from([(
+        chat.to_string(),
+        draft("A's unsent text"),
+    )]));
+    save_drafts_at(&path, drafts.as_ref().unwrap()).unwrap();
+    assert!(path.exists());
+    // Sign-out: the state files go (forget_signed_out_account_state), then
+    // the drafts in memory, before the window leaves its chat.
+    std::fs::remove_file(&path).unwrap();
+    seal_drafts(&mut drafts);
+    // The window leaves its chat: the box's options find no draft to keep
+    // them in, and its text saved, as store_draft does, isn't written.
+    let all = drafts.as_mut().unwrap();
+    assert!(all.get_mut(chat).is_none());
+    let options =
+        json!({ "quote": null, "importance": "urgent", "scheduleAt": 1_900_000_000_000_i64 });
+    assert!(
+        !all.get_mut(chat)
+            .is_some_and(|d| chat::keep_options_in_draft(d, &options))
+    );
+    all.insert(chat.to_string(), draft("A's unsent text"));
+    save_drafts_at(&path, all).unwrap();
+    assert!(!path.exists(), "drafts.json written again after sign-out");
+    // Signed in again: read again from that account's file, and written.
+    unseal_drafts(&mut drafts);
+    assert!(drafts.is_none());
+    save_drafts_at(
+        &path,
+        &HashMap::from([(chat.to_string(), draft("B's own"))]),
+    )
+    .unwrap();
+    assert!(path.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// 0.6.1: a sign-in as another account than the one this profile kept
 /// sends, drafts and answered requests for removes them (A's draft is never
 /// roamed, nor A's queue sent, as B); the same account signing in again,

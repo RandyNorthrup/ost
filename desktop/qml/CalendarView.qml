@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtCore
 import "calendar_layout.js" as CalLayout
+import "meet_now.js" as MeetNow
 import "local_date.mjs" as LocalDate
 import "html_text.mjs" as HtmlText
 
@@ -833,8 +834,16 @@ Item {
         // are read again with yours.
         else if (op === "pushed") loadExtraEvents()
         else if (op === "joinById" && !error && r.joinUrl) root.joinMeeting(r.joinUrl, r.subject || qsTr("Meeting"))
-        else if (op === "meetNow" && !error && r.joinUrl) {
-            if (meetNowDialog.linkOnly) { meetNowDialog.link = r.joinUrl } else { meetNowDialog.close(); root.startMeetNow(r.joinUrl, r.subject || qsTr("Meeting")) }
+        else if (op === "meetNow" || op === "meetNowStart") {
+            // (Meet now's answer: the link shown, or the meeting joined. A
+            // link asked for by a panel since closed isn't shown in the one
+            // opened after it, which starts afresh as Teams' does.)
+            // (The answer says which it was: Present's own Meet now, from
+            // the main window, starts too.)
+            const a = MeetNow.answer(meetNowDialog, op, r, error)
+            meetNowDialog.busy = false
+            if (a.link) { meetNowDialog.link = a.link; meetNowDialog.linkSubject = a.linkSubject }
+            else if (a.join) { meetNowDialog.close(); root.startMeetNow(a.join.url, a.join.subject || qsTr("Meeting")) }
         }
     }
 
@@ -5203,9 +5212,26 @@ Item {
         onAboutToShow: meetNowInside.active = true
         // (Teams': 218 tall, 35 under its buttons.)
         bottomPadding: 35
-        property bool linkOnly: false
+        // The meeting Get a link to share made, and its name then: Start
+        // meeting joins that one (TASK-0976, meet_now.js). A request on its
+        // way: neither button sends another.
         property string link: ""
-        function openFresh() { linkOnly = false; link = ""; meetNowInside.active = true; meetNameRef.text = qsTr("Meeting with %1").arg(root.me.name || ""); open() }
+        property string linkSubject: ""
+        property bool busy: false
+        // (Each opening is a panel of its own: `sentIn` is the one that
+        // sent the request on its way. One request at a time, even across
+        // a close and an opening: `busy` lasts until its answer.)
+        property int panel: 0
+        property int sentIn: -1
+        function openFresh() { panel++; link = ""; linkSubject = ""; meetNowInside.active = true; meetNameRef.text = qsTr("Meeting with %1").arg(root.me.name || ""); open() }
+        // Its two buttons (the harness presses them too).
+        function pressStart() { return send(MeetNow.start(meetNowDialog, meetNameRef ? meetNameRef.text : "")) }
+        function pressGetLink() {
+            const a = MeetNow.getLink(meetNowDialog, meetNameRef ? meetNameRef.text : "")
+            if (a.copy) { textCopy.text = a.copy; textCopy.selectAll(); textCopy.copy(); return true }
+            return send(a)
+        }
+        function send(a) { if (!a.op) return false; busy = true; sentIn = panel; root.calendarAction(a.op, JSON.stringify(a.args)); return true }
         property var meetNameRef: null
         // What it shows, made when it first opens (TASK-0492).
         contentItem: Loader {
@@ -5232,14 +5258,11 @@ Item {
                     Item { visible: !!meetNowDialog.link; width: 1; height: 12 }
                     Row {
                         anchors.right: parent.right; spacing: 8
-                        CardButton { primary: true; icon: "video-20"; label: qsTr("Start meeting"); onClicked: { meetNowDialog.linkOnly = false; root.calendarAction("meetNow", JSON.stringify({ subject: meetName.text.trim() || "Meeting", start: true })) } }
+                        CardButton { primary: true; icon: "video-20"; label: qsTr("Start meeting"); enabled: !meetNowDialog.busy; onClicked: meetNowDialog.pressStart() }
                         CardButton {
                             icon: "link-20"; label: meetNowDialog.link ? qsTr("Copy link") : qsTr("Get a link to share")
-                            onClicked: {
-                                if (meetNowDialog.link) { textCopy.text = meetNowDialog.link; textCopy.selectAll(); textCopy.copy(); return }
-                                meetNowDialog.linkOnly = true
-                                root.calendarAction("meetNow", JSON.stringify({ subject: meetName.text.trim() || "Meeting", start: false }))
-                            }
+                            enabled: !!meetNowDialog.link || !meetNowDialog.busy
+                            onClicked: meetNowDialog.pressGetLink()
                         }
                     }
                 }

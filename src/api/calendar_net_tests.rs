@@ -2183,6 +2183,53 @@ async fn a_meet_nows_chat_is_updated_as_teams_does() {
     );
 }
 
+// TASK-0976: a Meet now's chat the chat service doesn't have yet (404 just
+// after the meeting is made) is asked for again, then updated.
+#[tokio::test]
+async fn a_meet_nows_chat_not_there_yet_is_asked_for_again() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let join =
+        "https://teams.microsoft.com/l/meetup-join/19%3ameeting_late%40thread.v2/0?context=x";
+    let thread = format!("{CHAT}/v1/threads/19%3Ameeting_late%40thread.v2");
+    let gets = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = gets.clone();
+    server.on("GET", &thread, move |_| {
+        if seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            Reply::json(
+                404,
+                json!({"errorCode": 404, "message": "Thread not found"}),
+            )
+        } else {
+            Reply::json(200, json!({"properties": {"meeting": {"subject": "x"}}}))
+        }
+    });
+    server.on("PUT", &thread, |_| Reply::json(200, json!({})));
+    update_instant_meeting(&client, join, "Started", true)
+        .await
+        .unwrap();
+    assert_eq!(gets.load(std::sync::atomic::Ordering::SeqCst), 2);
+    let puts: Vec<Request> = server
+        .requests_to(&thread)
+        .into_iter()
+        .filter(|r| r.method == "PUT")
+        .collect();
+    assert_eq!(puts.len(), 2, "the topic and the meeting property");
+    // Any other failure isn't asked again.
+    let gets2 = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen2 = gets2.clone();
+    server.on("GET", &thread, move |_| {
+        seen2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Reply::json(403, json!({}))
+    });
+    assert!(
+        update_instant_meeting(&client, join, "x", true)
+            .await
+            .is_err()
+    );
+    assert_eq!(gets2.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
 #[tokio::test]
 async fn a_new_work_events_id_is_translated_to_its_immutable_id() {
     let server = MockServer::start();

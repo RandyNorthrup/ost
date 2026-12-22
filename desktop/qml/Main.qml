@@ -418,8 +418,7 @@ Window {
             // (Someone on Teams free: their chat is made with the first message.)
             var existing = Mri.isConsumer(oid) || backend.personalAccount ? needNewChat().chatWith(oid) : ""
             if ((Mri.isConsumer(oid) || backend.personalAccount) && !existing) { if (message) newChatMessages.request(oid, people, "", message, () => chatBackend.startExternalChat(oid, name)); return }
-            if (existing) chatBackend.selectChat(existing, name); else chatBackend.openChatWith(oid, name)
-            if (message) window.sendFirstMessages(message)
+            newChatMessages.sendInChatWith(oid, name, existing, people, message)
         })
         w.group.connect((oids, topic, message) => { var people = w.pickedPeople(); window.popOutChatName = topic || qsTr("Group chat"); w.close(); newChatMessages.request(oids, people, topic, message, () => chatBackend.createGroupChat(oids, topic, "")) })
         w.scheduleMeetingWith.connect(attendees => { w.close(); rail.current = "calendar"; needCalendar().newMeetingWith(attendees, "", "") })
@@ -3359,9 +3358,8 @@ Window {
                         return
                     }
                     const existing = Mri.isConsumer(oid) || backend.personalAccount ? newChatSelf.chatWith(oid) : ""
-                    if (existing) chatBackend.selectChat(existing, name)
-                    else chatBackend.openChatWith(oid, name)
-                    if (message) window.sendFirstMessages(message)
+                    // Only into their chat; a refused open gives the message back (TASK-0954).
+                    newChatMessages.sendInChatWith(oid, name, existing, newChatSelf.picked.slice(), message)
                 }
                 onGroup: (oids, topic, message) => { window.composing = false; newChatMessages.request(oids, newChatSelf.picked.slice(), topic, message, () => chatBackend.createGroupChat(oids, topic, "")) }
                 onScheduleMeetingWith: attendees => { window.composing = false; rail.current = "calendar"; needCalendar().newMeetingWith(attendees, "", "") }
@@ -4470,18 +4468,10 @@ Window {
     Component { id: chatWindowComponent; ChatWindow {} }
     property var chatWindows: ({})
     // A chat's Share screen (Ctrl+Shift+E): call the chat, and share once
-    // the call connects (Teams' share picker).
-    property bool shareWhenConnected: false
-    function callAndShare() { shareWhenConnected = true; callBackend.startCall() }
-    Connections {
-        target: callBackend
-        function onCallStateChanged() {
-            if (callBackend.callState === "connected" && window.shareWhenConnected) {
-                window.shareWhenConnected = false
-                if (callBackend.callCanShare && !callBackend.callSharing) callBackend.toggleShare()
-            } else if (callBackend.callState === "ended" || callBackend.callState === "") window.shareWhenConnected = false
-        }
-    }
+    // that call connects (Teams' share picker); a refused call shares in
+    // no later one (TASK-0955).
+    CallAndShare { id: callAndShareOnce; calls: callBackend }
+    function callAndShare() { callAndShareOnce.start() }
     // (`attendance`: on the meeting chat's Attendance report, a recap
     // window's Attendance.)
     function openChatWindow(chatId, name, photoId, presence, attendance) {
@@ -4491,7 +4481,7 @@ Window {
         const all = Object.assign({}, window.chatWindows); all[chatId] = w; window.chatWindows = all
         w.startCall.connect(id => oneOnOneCall.callChat(id, name, false))
         w.startVideoCall.connect(id => oneOnOneCall.callChat(id, name, true))
-        w.shareScreen.connect(id => { chatBackend.selectChat(id, name); window.callAndShare() })
+        w.shareScreen.connect(id => { chatBackend.selectChat(id, name); if (chatBackend.currentChatId === id) window.callAndShare() })
         w.reportConcern.connect(id => chatList.reportMeetingChat(id))
         w.closing.connect(() => { var rest = Object.assign({}, window.chatWindows); delete rest[chatId]; window.chatWindows = rest; w.destroy() })
         w.show()
@@ -5468,6 +5458,12 @@ Window {
             const c = window.needProfileCard()
             if (!c.visible) c.show(mri)
             window.showToast({ text: qsTr("Message didn't send. Check your connection or try again later.", "messaging:k15klm2m"), intent: "error", duration: 8000 })
+        }
+        // Refused before it went: kept the same way, with why.
+        onRefused: (mri, name, text, why) => {
+            const c = window.needProfileCard()
+            if (!c.visible) c.show(mri)
+            window.showToast({ text: why, intent: "error", duration: 8000 })
         }
     }
     // Teams' app details and Share form for apps shared in chats.

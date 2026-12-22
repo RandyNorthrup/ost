@@ -917,11 +917,24 @@ impl qobject::CalendarBackend {
                         Ok(json!({}))
                     }
                     // "start": Start meeting (joined now) rather than Get a
-                    // link to share.
+                    // link to share; the answer says which.
                     "meetNow" => {
+                        let start = args["start"].as_bool().unwrap_or(true);
                         let link = api::calendar::meet_now(&client, &s("subject")).await?;
-                        update_instant_meeting(link.clone(), s("subject"), args["start"].as_bool().unwrap_or(true));
-                        Ok(json!({ "joinUrl": link, "subject": s("subject") }))
+                        update_instant_meeting(link.clone(), s("subject"), start);
+                        Ok(json!({ "joinUrl": link, "subject": s("subject"), "start": start }))
+                    }
+                    // Start meeting after Get a link to share: that meeting,
+                    // not a new one (Teams' useStartInstantMeetingFromLink,
+                    // TASK-0976). Its chat gets its start time, as a Meet now
+                    // started at once does.
+                    "meetNowStart" => {
+                        let link = s("joinUrl");
+                        if api::calendar::meeting_thread_of(&link).is_none() {
+                            anyhow::bail!("Not a meeting link");
+                        }
+                        update_instant_meeting(link.clone(), s("subject"), true);
+                        Ok(json!({ "joinUrl": link, "subject": s("subject"), "start": true }))
                     }
                     // Meet ▸ Create a meeting link (Teams for personal use):
                     // a Meet now to share, its chat named.

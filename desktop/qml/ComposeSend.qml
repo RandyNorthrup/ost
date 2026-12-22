@@ -1,0 +1,135 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+import QtQuick
+
+// What a chat's compose box sends at Send (Conversation.sendCompose; a
+// thread's reply is ComposeBox.sendAsReply's), and the backend's check
+// before any of it goes (0.6.2): `go(box)` asks ChatBackend::send_refusal
+// for the very message it would send, down the very path, and on a refusal
+// sends and stages nothing, so the box keeps it all (text, pictures, files,
+// quote, delivery option, schedule) and its autosaved draft with it. (Before,
+// the box set its options going and cleared, and a send path that then
+// refused, too large or scheduled in the past, lost the message.)
+// desktop/tests/tst_compose_send.qml.
+QtObject {
+    id: root
+    // chatBackend: sendRefusal, setNext*, setReplyQuote and the send
+    // invokables.
+    required property var chats
+    // A plain-text message: Conversation's `send`, which its owner sends
+    // (sendMessage; the new chat form's first message).
+    signal sendText(string text)
+
+    /// Formatting in the box's HTML: it goes as Teams HTML (sendRich);
+    /// plain text as before (sendText).
+    readonly property var formattedHtml: /<(b|i|u|s|ul|ol|h[123]|hr|blockquote|pre|code|span|a|table)[ >]|margin-left/
+
+    /// The box (`box`: Conversation.composeState) as it goes: down which
+    /// way (`path`), and what the backend's check measures (`kind`, `body`,
+    /// `media`, `quote`, `scheduleAt`).
+    function plan(box) {
+        const media = box.media || []
+        const text = String(box.text || "").trim().length > 0
+        if (box.popout)
+            return { path: "window", kind: "window", body: text || media.length > 0 ? box.formatted : "", media: media, quote: null, scheduleAt: 0 }
+        // (A scheduled message goes to Teams' drafts; not with files.)
+        const scheduleAt = box.hasFiles ? 0 : (box.scheduleAt || 0)
+        const p = (path, kind, body, m) => ({ path: path, kind: kind, body: body, media: m, quote: box.quoting || null, scheduleAt: scheduleAt, clip: null })
+        // (Its card counts: the clip's message is its card, then the text.)
+        if (box.clip) return Object.assign(p("clip", "html", box.editorHtml, media), { clip: box.clip })
+        if (box.hasFiles) return p(text && root.formattedHtml.test(box.formatted) ? "filesHtml" : "files", "html", box.formatted, media)
+        // Picked emoticons, GIFs and stickers go in Teams' own form.
+        if (media.length > 0) return p("rich", "rich", box.editorHtml, media)
+        // A Loop component goes as Teams' HTML (the text, then the
+        // FluidEmbedCard span), even with no text.
+        if (box.loop || box.appCardFromApp) return p("rich", "rich", text ? box.formatted : "", [])
+        if (!text) return p("", "html", "", [])
+        return root.formattedHtml.test(box.formatted) ? p("rich", "rich", box.formatted, []) : p("message", "message", box.text, [])
+    }
+
+    /// Why the backend would refuse `p` (Teams' words), or "".
+    function refusal(p) {
+        return root.chats.sendRefusal(p.kind, p.body || "", JSON.stringify(p.media || []), p.quote ? JSON.stringify(p.quote) : "", p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "", p.clip ? JSON.stringify(p.clip) : "")
+    }
+
+    /// A message kept in its box (refused at Send): its quote, delivery
+    /// option and schedule (`box`: Conversation.composeState) kept in its
+    /// chat's draft (`chat`, saved first), so switching chats or a restart
+    /// doesn't lose them: a lost schedule would send it at once
+    /// (TASK-0978). "" when kept, or it set none; else what the box says,
+    /// for a schedule the draft can't keep.
+    function keepOptions(chat, box) {
+        if (!chat || box.popout) return ""
+        const quote = box.quoting || null
+        const importance = box.importance || ""
+        const scheduleAt = box.scheduleAt > 0 ? box.scheduleAt : 0
+        if (!quote && !importance && !scheduleAt) return ""
+        if (root.chats.keepDraftOptions(chat, JSON.stringify({ quote: quote, importance: importance, scheduleAt: scheduleAt }))) return ""
+        return scheduleAt ? qsTr("Its scheduled time stays only while this chat is open.") : ""
+    }
+
+    /// Send from `box` ({current(), sent()}): emptied (`sent`) only once its
+    /// message went; refused, it keeps everything, its autosaved draft too.
+    /// "" when it went, else why.
+    function sendFrom(box) {
+        const why = root.go(box.current())
+        if (!why) box.sent()
+        return why
+    }
+
+    /// Send the box's message (`box`: its state) unless the backend
+    /// refuses it: "" when it went, else why (nothing sent or staged).
+    function go(box) {
+        const p = root.plan(box)
+        const why = root.refusal(p)
+        if (why) return why
+        const c = root.chats
+        // The first link's preview goes with the message (Teams'
+        // properties.links), shown or removed.
+        c.setNextUrlPreview(box.preview || "")
+        c.setNextAppCard(box.appCard || "")
+        c.setNextLoop(box.loopJson || "")
+        if (p.path === "window") {
+            // A chat window sends to its own chat.
+            if (box.hasFiles) {
+                c.sendChatWindowFiles(box.chatId, box.fileLines, box.text)
+                // (The file message can't carry it: a Loop component in
+                // the box goes after the files, on its own.)
+                if (box.loopJson) c.sendChatWindowMessage(box.chatId, "", "[]", "")
+            } else if (p.body || box.loop) {
+                // (A Loop component goes even with no text, as Teams'.)
+                c.sendChatWindowMessage(box.chatId, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
+            }
+            // (The component goes with this message only.)
+            c.setNextLoop("")
+            return ""
+        }
+        c.setReplyQuote(box.quoting ? box.quoting.message_id : "")
+        c.setNextImportance(box.importance || "")
+        // A scheduled message goes to Teams' drafts instead (not with files).
+        c.setNextSchedule(p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "")
+        // A new channel post: Teams' subject, headline and banner colour.
+        c.setNextPost(box.post || "")
+        if (p.path === "clip") {
+            // (Refused at its send after all, its time passed since the
+            // check: nothing went, and the box keeps it.)
+            if (!c.sendWithClip(JSON.stringify(box.clip), p.body, JSON.stringify(p.media)))
+                return root.refusal(p) || qsTr("This message was scheduled for a time in the past.")
+        } else if (p.path === "filesHtml" || p.path === "files") {
+            // Formatted text (or a mention) goes with the files as Teams
+            // HTML, as without files.
+            if (p.path === "filesHtml") c.sendFilesHtml(box.fileLines, p.body)
+            else c.sendFiles(box.fileLines, box.text)
+            // (The file message can't carry it: a Loop component in the
+            // box goes after the files, on its own.)
+            if (box.loopJson) c.sendRich("")
+        } else if (p.path === "rich") {
+            if (p.media.length > 0) c.sendRichMedia(p.body, JSON.stringify(p.media))
+            else c.sendRich(p.body)
+        } else if (p.path === "message") {
+            root.sendText(p.body)
+        }
+        return ""
+    }
+}

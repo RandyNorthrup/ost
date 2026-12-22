@@ -49,6 +49,7 @@ QtObject {
         ["HarnessMode_bell_test.qml", ["--bell-test"]],
         ["HarnessMode_better_together_test.qml", ["--better-together-test"]],
         ["HarnessMode_bot_commands_test.qml", ["--bot-commands-test"]],
+        ["HarnessMode_box_options_test.qml", ["--box-options-test"]],
         ["HarnessMode_breakout_tab_test.qml", ["--breakout-tab-test"]],
         ["HarnessMode_breakout_test.qml", ["--breakout-test"]],
         ["HarnessMode_breakout_watch.qml", ["--breakout-watch"]],

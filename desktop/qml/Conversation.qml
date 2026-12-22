@@ -1115,13 +1115,54 @@ Rectangle {
         id: clips
         chat: root.clipChat
         defaultBox: compose
-        onStored: box => { if (box === compose && root.sendAfterClip) { root.sendAfterClip = false; root.sendCompose() } }
+        onStored: box => { if (box === compose && root.sendAfterClip && firstClip.storedIn(root.clipChat)) { root.sendAfterClip = false; root.sendCompose() } }
+        onRecordedElsewhere: (chat, clip) => firstClip.holdRecorded(chat, clip)
+    }
+    // A normal quit: the recordings no longer needed go (the boxes', a
+    // recording under way, the held clips'). A clip you pressed Send on
+    // while it was still being stored keeps its recording, for the next
+    // start (TASK-0973). Their text is already each chat's draft (saved as
+    // you type and as you leave a chat; a held message's draft stays until
+    // it's sent) and comes back at the next start. (Not saved again here: a
+    // sign-out quits after removing the account's drafts, and this would
+    // write the box's back.)
+    Connections {
+        target: Qt.application
+        function onAboutToQuit() {
+            clips.discardAll(root.sendAfterClip ? compose : null)
+            firstClip.discardAll()
+        }
     }
     /// A clip taken out of a box (its recordings deleted).
     function dropClip(box) { clips.dropClip(box) }
     function retryClip(box) { clips.retryClip(box) }
     /// A new conversation's message waits for its clip to be stored.
     property bool sendAfterClip: false
+    // A new chat's first message held while you were elsewhere
+    // (FirstMessageClip.arriving), back in its box: in place of its own
+    // draft the box loaded, or ahead of a newer one from another device;
+    // its clip waits to be stored again, or is there to send.
+    function restoreFirstMessage(m) {
+        // (A clip recorded for this chat while you were elsewhere: only the
+        // clip; the box's text is its draft, as loaded.)
+        if (m.clipOnly) {
+            compose.videoClip = m.clip
+            if (firstClip.boxWaits(m)) clips.clipWaitingFor(compose)
+            return
+        }
+        const d = { qtHtml: true, html: m.html, media: m.media, quote: m.quote, importance: m.importance, scheduleAt: m.scheduleAt }
+        if (m.draftKept) {
+            compose.setDraftState(d)
+            root.restoreSendOptions(d, false)
+        } else root.returnToBox(d)
+        compose.videoClip = m.clip
+        // (Its clip still rendering or uploading: the box waits for it, sent
+        // by itself only if it's a first message waiting.)
+        if (firstClip.boxWaits(m)) clips.clipWaitingFor(compose)
+        if (firstClip.waitingIn === root.draftChat) root.sendAfterClip = true
+    }
+    // Its clip, held for its chat if you leave it first (TASK-0953).
+    FirstMessageClip { id: firstClip; chats: chatBackend; renderer: backend }
     /// The new chat form's message, once its chat is open here: what was
     /// written ({text, html, media}), its delivery option, files from this
     /// device, cloud files and a recorded clip go as from this chat's own
@@ -1137,6 +1178,7 @@ Rectangle {
         if (p.clip && files) {
             compose.videoClip = Object.assign({}, p.clip, { uploading: true, id: "", url: "", rendering: !!p.clip.spec && !p.clip.path })
             root.sendAfterClip = true
+            firstClip.started(root.clipChat)
             // (Its result finds this box even after a recording for another.)
             clips.clipWaitingFor(compose)
             if (compose.videoClip.rendering) backend.renderClip(JSON.stringify(compose.videoClip.spec))
@@ -1696,26 +1738,29 @@ Rectangle {
         editingId = ""
         // A thread view keeps its reply's draft as Teams does (its post's
         // reply chain, "{channel};messageid={post}"), roamed with it.
+        // A new chat's first message still waiting for its clip stays with
+        // its chat: the clip is held for it (sent there once stored, its
+        // text with it), never sent from this chat's box (TASK-0953). Any
+        // other clip in the box stays its chat's too, for its box there.
         if (draftChat) root.saveDraft(draftChat)
-        // Files attached in a chat stay with it (their uploads go on), as
-        // Teams keeps them with the chat's draft (TASK-0618).
-        if (draftChat) {
-            const kept = Object.assign({}, root.filesByChat)
-            // (With each file's name-conflict choice: Reshare older file
-            // or Keep both, a personal account's.)
-            if (root.pendingFiles.length) kept[draftChat] = { chat: root.filesChat, files: root.pendingFiles.slice(), conflicts: root.fileConflicts, reshared: root.reshared, keptCopies: root.keptCopies }
-            else delete kept[draftChat]
-            root.filesByChat = kept
-        }
-        draftChat = root.threadRoot ? root.threadChannel + ";messageid=" + root.threadRoot : chatId
-        const savedFiles = root.filesByChat[draftChat] || { files: [] }
-        root.pendingFiles = savedFiles.files
-        root.fileConflicts = savedFiles.conflicts || ({})
-        root.reshared = savedFiles.reshared || ({})
-        root.keptCopies = savedFiles.keptCopies || ({})
-        root.nextConflict()
-        root.filesChat = chatId
+        if (draftChat && firstClip.leaving(draftChat, compose, root.quoting)) { clips.clipDone(compose); compose.videoClip = null; root.sendAfterClip = false }
+        // The box's quote, delivery option and schedule are its chat's, as
+        // Teams' draft keeps them: kept in its draft (back when you return,
+        // and after a restart), never carried into the next chat's message
+        // (0.6.0 and 0.6.1 left them in the box for it) (TASK-0978).
+        if (draftChat) composeSend.keepOptions(draftChat, root.composeState())
+        root.quoting = null; compose.importance = ""; compose.scheduleAt = 0; root.sendOptionsFromDraft = false
+        if (draftChat) root.leaveBox(draftChat)
+        // (A thread view's chatId is its thread's key already: threadRoot,
+        // bound to the same root, may not have followed it yet, and taken
+        // from it a pane opening another thread showed and kept the last
+        // one's reply there, 0.6.0 and 0.6.1.)
+        draftChat = !chatId || String(chatId).indexOf(";messageid=") >= 0 || !root.threadRoot ? chatId : root.threadChannel + ";messageid=" + root.threadRoot
         root.loadDraft()
+        root.arriveBox(draftChat)
+        // Back in it before then: that message back in its box.
+        const heldMessage = firstClip.arriving(draftChat)
+        if (heldMessage) root.restoreFirstMessage(heldMessage)
         if (root.detailsPaneOpen) root.loadDetailsShared()
         if (root.perfOn) backend.perfMark("qml: Conversation's onChatIdChanged", Date.now() - perfT, 0)
     }
@@ -7206,9 +7251,8 @@ Rectangle {
     function wrapSelection(tag) { compose.wrapSelection(tag) }
     // Files picked to send with the next message (local paths).
     property var pendingFiles: []
-    // Attached files kept for the chats not open now ({draft chat: {chat,
-    // files}}), and the chat the open box's files upload for.
-    property var filesByChat: ({})
+    // The chat the open box's files upload for (TASK-0618; kept boxes
+    // below keep theirs).
     property string filesChat: ""
     // The box's files' uploads (Teams uploads as it attaches): {path:
     // {progress, done, error}}.
@@ -7218,6 +7262,44 @@ Rectangle {
         const out = {}
         for (const p of root.pendingFiles) { const u = all[(root.filesChat || root.chatId) + "\n" + p]; if (u) out[p] = u }
         return out
+    }
+    // The box's files are its chat's (TASK-0978): kept for it while another
+    // chat is open, back when you return (KeptBoxes, CloudAttach.kept: a
+    // cloud file still being read is finished there), never sent with the
+    // next chat's message as 0.6.0 and 0.6.1 did. (The same backends as the
+    // clip's.)
+    KeptBoxes {
+        id: keptBoxes
+        chats: firstClip.chats
+        session: firstClip.renderer
+        onForgotten: chat => cloudAttach.forget(chat)
+        // (Deleted or left while it's open: what its box holds goes now,
+        // so the box it leaves next is empty and the chat keeps nothing.)
+        onRemoved: chat => { if (root.draftChat && keptBoxes.belongs(String(root.draftChat), chat)) root.dropBox() }
+    }
+    /// What the box holds besides its draft, gone: its files.
+    function dropBox() {
+        // (Their uploads stop too, as the box's Discard does, TASK-0618.)
+        for (const p of root.pendingFiles) root.chats.cancelAttachUpload(root.filesChat || root.chatId, p)
+        root.clearAttachments()
+    }
+    function leaveBox(chat) {
+        // (Their uploads go on, for the chat they were attached in:
+        // TASK-0618.)
+        const k = { chat: root.filesChat, files: root.pendingFiles, conflicts: root.fileConflicts, reshared: root.reshared, keptCopies: root.keptCopies }
+        if (cloudAttach.leave(chat) || k.files.length) keptBoxes.keep(chat, k)
+        else keptBoxes.take(chat)
+        root.pendingFiles = []
+    }
+    function arriveBox(chat) {
+        cloudAttach.arrive(chat)
+        // (The box's files upload for the chat now open, TASK-0618.)
+        root.filesChat = root.chatId
+        const k = keptBoxes.take(chat)
+        if (!k || !k.files.length) { root.fileConflicts = ({}); root.reshared = ({}); root.keptCopies = ({}); root.nextConflict(); return }
+        root.fileConflicts = k.conflicts; root.reshared = k.reshared; root.keptCopies = k.keptCopies
+        root.pendingFiles = k.files
+        root.nextConflict()
     }
     /// Drop what is attached but not sent (local files and cloud files).
     function clearAttachments() { pendingFiles = []; cloudAttach.clear(); dropLinked() }
@@ -7399,6 +7481,10 @@ Rectangle {
             if (op.startsWith(root.conflictTag)) {
                 const v = result ? JSON.parse(result) : {}
                 if (error) console.warn("compose file conflict:", error)
+                // (A file kept with its chat while another is open: its answer
+                // is kept with it.)
+                const away = v.older && v.chat !== root.chatId ? keptBoxes.boxes[v.chat] : null
+                if (away && away.files.indexOf(v.path) >= 0) away.conflicts = Object.assign({}, away.conflicts, { [v.path]: { copy: v.copy, older: v.older } })
                 if (!v.older || v.chat !== root.chatId || root.pendingFiles.indexOf(v.path) < 0) return
                 const c = Object.assign({}, root.fileConflicts); c[v.path] = { copy: v.copy, older: v.older }; root.fileConflicts = c
                 // (The newest conflict shows; the others follow it.)
@@ -7530,38 +7616,39 @@ Rectangle {
         compose.storageFull = false
         root.checkFileConflicts(added)
     }
-    // Send what's in the compose box: text, files, or both.
-    function sendCompose() {
-        // The first link's preview goes with the message (Teams'
-        // properties.links), shown or removed.
-        chatBackend.setNextUrlPreview(compose.previewForSend())
-        chatBackend.setNextAppCard(compose.appCardForSend())
-        chatBackend.setNextLoop(compose.loopForSend())
-        if (root.popout) {
-            // A chat window sends to its own chat.
-            if (root.hasFiles) {
-                chatBackend.sendChatWindowFiles(root.chatId, root.fileLines(), root.plainText())
-                root.clearFiles()
-                // (The file message can't carry it: a Loop component in
-                // the box goes after the files, on its own.)
-                if (compose.loopForSend()) chatBackend.sendChatWindowMessage(root.chatId, "", "[]", "")
-            } else if (root.plainText().trim().length > 0 || compose.mediaInUse().length > 0 || compose.loop) {
-                // (A Loop component goes even with no text, as Teams'.)
-                chatBackend.sendChatWindowMessage(root.chatId, root.plainText().trim().length > 0 || compose.mediaInUse().length > 0 ? compose.formattedText() : "", JSON.stringify(compose.mediaInUse()), root.quoting ? JSON.stringify(root.quoting) : "")
-            }
-            // (The component goes with this message only.)
-            chatBackend.setNextLoop("")
-            if (compose.loop) compose.loopSent()
-            root.dropInflightLinks(); compose.clear()
-            root.quoting = null
-            compose.formatting = false
-            return
+    /// The box as Send takes it (ComposeSend.go): its text, HTML,
+    /// pictures, files, Loop component, link preview or app card, clip,
+    /// quote, delivery option, schedule and post fields.
+    function composeState() {
+        const c = compose.videoClip
+        return {
+            popout: root.popout, chatId: root.chatId,
+            hasFiles: root.hasFiles, fileLines: root.hasFiles ? root.fileLines() : "",
+            text: root.plainText(), formatted: compose.formattedText(), editorHtml: input.getFormattedText(0, input.length),
+            media: compose.mediaInUse(), loop: !!compose.loop, loopJson: compose.loopForSend(),
+            appCardFromApp: !!(compose.appCard && compose.appCard.fromApp),
+            preview: compose.previewForSend(), appCard: compose.appCardForSend(),
+            clip: c ? { id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height } : null,
+            quoting: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt,
+            post: compose.post && !root.hasFiles ? compose.postFields() : root.threadsLayout ? JSON.stringify({ threads: true, subject: compose.formatting ? compose.subject : "" }) : ""
         }
+    }
+    ComposeSend {
+        id: composeSend
+        chats: chatBackend
+        onSendText: text => root.send(text)
+    }
+    function sendCompose() {
         if (root.threadRoot) {
             // A thread pane replies in its thread: in a Threads channel's
             // pane with its delivery option, Loop component, scheduled time
-            // and clip, as Teams' (TASK-0420).
-            if (!compose.sendAsReply(root.threadChannel, root.threadRoot, root.hasFiles ? root.fileLines().split("\n") : [], compose.sendTo === "channel")) return
+            // and clip, as Teams' (TASK-0420). (The box asks the backend's
+            // check before it lets go, as below.)
+            if (!compose.sendAsReply(root.threadChannel, root.threadRoot, root.hasFiles ? root.fileLines().split("\n") : [], compose.sendTo === "channel")) {
+                // (Kept in the box: its options in its draft too, TASK-0978.)
+                if (root.draftChat) { root.saveDraft(root.draftChat); composeSend.keepOptions(root.draftChat, root.composeState()) }
+                return
+            }
             root.clearFiles()
             root.dropInflightLinks()
             // Teams goes back to "thread only" after each reply.
@@ -7571,52 +7658,33 @@ Rectangle {
         }
         // A recorded clip goes once it is stored (Teams shows
         // "Processing..." until then).
-        if (compose.videoClip && !compose.videoClip.id) return
-        // Teams' tracked action: a message sent in a threads channel's main
-        // view (it ends the threads-layout banner).
-        if (root.threadsLayout && !root.pane) backend.recordEngagementAction("ThreadedChannelInteraction")
-        // (By the message's id: the backend quotes it as stored, TASK-0642.)
-        chatBackend.setReplyQuote(root.quoting ? root.quoting.message_id : "")
-        chatBackend.setNextImportance(compose.importance)
-        // A scheduled message goes to Teams' drafts instead (not with files).
-        chatBackend.setNextSchedule(compose.scheduleAt > 0 && !root.hasFiles ? String(Math.round(compose.scheduleAt)) : "")
-        compose.scheduleAt = 0
-        // A new channel post: Teams' subject, headline and banner colour.
-        chatBackend.setNextPost(compose.post && !root.hasFiles
-            ? compose.postFields() : root.threadsLayout ? JSON.stringify({ threads: true, subject: compose.formatting ? compose.subject : "" }) : "")
-        if (compose.videoClip) {
-            const c = compose.videoClip
-            chatBackend.sendWithClip(JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), input.getFormattedText(0, input.length), JSON.stringify(compose.mediaInUse()))
-            compose.videoClip = null
-        } else if (root.hasFiles) {
-            // Formatted text (or a mention) goes with the files as Teams
-            // HTML, as without files.
-            const fhtml = compose.formattedText()
-            if (root.plainText().trim() && /<(b|i|u|s|ul|ol|h[123]|hr|blockquote|pre|code|span|a|table)[ >]|margin-left/.test(fhtml)) chatBackend.sendFilesHtml(root.fileLines(), fhtml)
-            else chatBackend.sendFiles(root.fileLines(), root.plainText())
-            root.clearFiles()
-            // (The file message can't carry it: a Loop component in the
-            // box goes after the files, on its own.)
-            if (compose.loopForSend()) chatBackend.sendRich("")
-        } else if (compose.mediaInUse().length > 0) {
-            // Picked emoticons, GIFs and stickers go in Teams' own form.
-            chatBackend.sendRichMedia(input.getFormattedText(0, input.length), JSON.stringify(compose.mediaInUse()))
-        } else if (compose.loop || (compose.appCard && compose.appCard.fromApp)) {
-            // A Loop component goes as Teams' HTML (the text, then the
-            // FluidEmbedCard span), even with no text.
-            chatBackend.sendRich(root.plainText().trim().length > 0 ? compose.formattedText() : "")
-        } else if (root.plainText().trim().length > 0) {
-            // Formatted text goes as Teams HTML; plain text as before.
-            // Formatting goes as Teams HTML; plain text as before.
-            const html = compose.formattedText()
-            if (/<(b|i|u|s|ul|ol|h[123]|hr|blockquote|pre|code|span|a|table)[ >]|margin-left/.test(html)) chatBackend.sendRich(html)
-            else root.send(root.plainText())
-        }
+        if (!root.popout && compose.videoClip && !compose.videoClip.id) return
+        // Refused (the backend's check, asked before anything goes), the
+        // box keeps it all, with why (0.6.2).
+        const refused = composeSend.sendFrom({ current: root.composeState, sent: root.composeWent })
+        if (!refused) return
+        // Its quote, delivery option and schedule in its chat's draft too
+        // (saved first), or the box says the schedule stays only while the
+        // chat is open (TASK-0978).
+        if (!root.popout && root.draftChat) root.saveDraft(root.draftChat)
+        const lost = root.popout ? "" : composeSend.keepOptions(root.draftChat, root.composeState())
+        compose.showBanner(lost ? refused + " " + lost : refused, false, lost ? 6000 : 3000, false)
+    }
+    /// The box's message went: the box is emptied for the next.
+    function composeWent() {
+        if (root.hasFiles) root.clearFiles()
+        // (The clip is the message's now.)
+        if (!root.popout) compose.videoClip = null
         // The component is the message's now: Teams names its file.
         if (compose.loop) compose.loopSent()
         root.dropInflightLinks(); compose.clear()
         root.quoting = null
         compose.formatting = false
+        if (root.popout) return
+        // Teams' tracked action: a message sent in a threads channel's main
+        // view (it ends the threads-layout banner).
+        if (root.threadsLayout && !root.pane) backend.recordEngagementAction("ThreadedChannelInteraction")
+        compose.scheduleAt = 0
         compose.importance = ""
         compose.resetPost()
         root.posting = false
@@ -7866,6 +7934,8 @@ Rectangle {
     }
     ComposeBox {
         id: compose
+        // (What Send sends from it, for the backend's check.)
+        sendPlan: () => root.threadRoot ? compose.replyPlan() : composeSend.plan(root.composeState())
         // Link previews: Optional connected experiences on, your messaging
         // policy allowing them, and not in your notes to self (work Teams;
         // Teams free previews links there too: testpc2, 2026-11-29).
@@ -7968,6 +8038,7 @@ Rectangle {
             root.dropClip(compose)
             // (Nothing waits for it any more.)
             root.sendAfterClip = false
+            firstClip.cancel()
         }
         onClipRetry: root.retryClip(compose)
         onSettingsRequested: root.openChatSettings()
@@ -7999,7 +8070,8 @@ Rectangle {
         readonly property var atTeam: {
             const id = mentionChannel
             if (!id) return null
-            return (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => (t.channels || []).some(c => c.id === id)) || null
+            const teamsJson = chatBackend.teamsJson
+            return (teamsJson ? JSON.parse(teamsJson) : []).find(t => (t.channels || []).some(c => c.id === id)) || null
         }
         channelMention: {
             if (!mentionChannel) return null
@@ -8026,7 +8098,8 @@ Rectangle {
             return general ? { id: general.id, name: t.name, groupId: t.id } : null
         }
         tagMentions: {
-            const all = chatBackend.teamTagsJson ? JSON.parse(chatBackend.teamTagsJson) : {}
+            const tagsJson = chatBackend.teamTagsJson
+            const all = tagsJson ? JSON.parse(tagsJson) : {}
             return teamMention ? (all[teamMention.id] || []) : []
         }
         readonly property var roster: root.chatMembers

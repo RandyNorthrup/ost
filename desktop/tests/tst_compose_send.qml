@@ -1,0 +1,223 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+import QtQuick
+import QtTest
+import "../qml" as Ost
+
+// A chat's compose box at Send (ComposeSend.qml, 0.6.2): the backend's
+// check (ChatBackend::send_refusal) is asked for the very message and path
+// before anything goes, and a refusal sends and stages nothing, so the box
+// keeps it all and its autosaved draft with it. One test per send path.
+// The fake backend refuses what `refuse` names (by kind) with Teams' words
+// and records every call. Offscreen (tools/ci/qml-tests.sh).
+Item {
+    id: root
+
+    QtObject {
+        id: chats
+        // kind -> reason; "*" refuses every kind.
+        property var refuse: ({})
+        // [name, args...] for every call but the check.
+        property var calls: []
+        // [kind, body, media, quote, schedule] for each check (and the
+        // clip, when there is one).
+        property var asked: []
+        function rec(name, args) { calls = calls.concat([[name].concat(Array.from(args))]) }
+        function sendRefusal(kind, body, media, quote, schedule, clip) {
+            asked = asked.concat([clip ? [kind, body, media, quote, schedule, clip] : [kind, body, media, quote, schedule]])
+            return refuse["*"] || refuse[kind] || ""
+        }
+        function setNextUrlPreview() { rec("setNextUrlPreview", arguments) }
+        function setNextAppCard() { rec("setNextAppCard", arguments) }
+        function setNextLoop() { rec("setNextLoop", arguments) }
+        function setReplyQuote() { rec("setReplyQuote", arguments) }
+        function setNextImportance() { rec("setNextImportance", arguments) }
+        function setNextSchedule() { rec("setNextSchedule", arguments) }
+        function setNextPost() { rec("setNextPost", arguments) }
+        // false: refused at the send itself (its time passed since the check).
+        property bool clipGoes: true
+        function sendWithClip() { rec("sendWithClip", arguments); return clipGoes }
+        function sendFiles() { rec("sendFiles", arguments) }
+        function sendFilesHtml() { rec("sendFilesHtml", arguments) }
+        function sendRich() { rec("sendRich", arguments) }
+        function sendRichMedia() { rec("sendRichMedia", arguments) }
+        function sendChatWindowFiles() { rec("sendChatWindowFiles", arguments) }
+        function sendChatWindowMessage() { rec("sendChatWindowMessage", arguments) }
+        // keepDraftOptions: [chat, options] kept; false when the chat has
+        // no draft (`hasDraft`).
+        property bool hasDraft: true
+        property var kept: []
+        function keepDraftOptions(chat, json) { kept = kept.concat([[chat, JSON.parse(json)]]); return hasDraft }
+    }
+    Ost.ComposeSend {
+        id: sender
+        chats: chats
+        property var texts: []
+        onSendText: text => texts = texts.concat([text])
+    }
+    // A compose box as the autosave stores it (Conversation.saveDraft: the
+    // text, HTML and pictures, and the quote, delivery option and schedule),
+    // emptied only when told its message went.
+    QtObject {
+        id: box
+        property var st: ({})
+        property int emptied: 0
+        function current() { return st }
+        function sent() { emptied += 1; st = ({ text: "" }) }
+        function draft() { return JSON.stringify({ text: st.text, html: st.formatted, media: st.media, quote: st.quoting, importance: st.importance, scheduleAt: st.scheduleAt }) }
+    }
+
+    readonly property string tooLarge: "Message is too large to send."
+    readonly property string past: "This message was scheduled for a time in the past."
+    readonly property var quote: ({ message_id: "1797900000001", sender_mri: "8:orgid:a", sender_name: "Ay", preview: "quoted" })
+    readonly property var picture: ({ kind: "pasted", src: "file:///tmp/p.png", path: "file:///tmp/p.png", title: "image" })
+    function boxState(extra) {
+        return Object.assign({ popout: false, chatId: "19:c@thread.v2", hasFiles: false, fileLines: "", text: "hello", formatted: "<p>hello</p>", editorHtml: "<html><body>hello</body></html>",
+                               media: [], loop: false, loopJson: "", appCardFromApp: false, preview: "", appCard: "", clip: null, quoting: null, importance: "", scheduleAt: 0, post: "" }, extra || {})
+    }
+    function names() { return chats.calls.map(c => c[0]) }
+
+    TestCase {
+        name: "ComposeSend"
+        function init() { chats.refuse = ({}); chats.clipGoes = true; chats.calls = []; chats.asked = []; chats.kept = []; chats.hasDraft = true; sender.texts = []; box.emptied = 0 }
+
+        // Refused: nothing sent or staged, the reason given back.
+        function refusedKeepsAll(st, kind, why) {
+            chats.refuse = ({ [kind]: why })
+            box.st = st
+            compare(sender.sendFrom(box), why)
+            compare(chats.calls, [])
+            compare(sender.texts, [])
+            compare(box.emptied, 0)
+            compare(box.st, st)
+        }
+
+        function test_plain_text_is_checked_as_a_message_and_kept_when_refused() {
+            refusedKeepsAll(boxState({ text: "too much", formatted: "<p>too much</p>", quoting: root.quote }), "message", root.tooLarge)
+            // (The message path measures the text, not its quote.)
+            compare(chats.asked, [["message", "too much", "[]", JSON.stringify(root.quote), ""]])
+            chats.refuse = ({})
+            compare(sender.sendFrom(box), "")
+            compare(sender.texts, ["too much"])
+            compare(box.emptied, 1)
+        }
+        function test_formatted_text_is_checked_as_rich_and_kept_when_refused() {
+            const st = boxState({ formatted: "<p><b>bold</b></p>", quoting: root.quote })
+            refusedKeepsAll(st, "rich", root.tooLarge)
+            compare(chats.asked, [["rich", "<p><b>bold</b></p>", "[]", JSON.stringify(root.quote), ""]])
+            chats.refuse = ({})
+            compare(sender.sendFrom(box), "")
+            verify(names().indexOf("sendRich") >= 0)
+            compare(chats.calls.find(c => c[0] === "sendRich"), ["sendRich", "<p><b>bold</b></p>"])
+        }
+        function test_pictures_are_checked_with_the_editor_html_and_kept_when_refused() {
+            const st = boxState({ media: [root.picture] })
+            refusedKeepsAll(st, "rich", root.tooLarge)
+            compare(chats.asked, [["rich", st.editorHtml, JSON.stringify([root.picture]), "", ""]])
+            chats.refuse = ({})
+            compare(sender.sendFrom(box), "")
+            compare(chats.calls.find(c => c[0] === "sendRichMedia"), ["sendRichMedia", st.editorHtml, JSON.stringify([root.picture])])
+        }
+        function test_a_loop_component_is_checked_as_rich_and_kept_when_refused() {
+            const st = boxState({ text: "", formatted: "", loop: true, loopJson: "{\"itemId\":\"x\"}", scheduleAt: 1 })
+            refusedKeepsAll(st, "rich", root.past)
+            compare(chats.asked, [["rich", "", "[]", "", "1"]])
+            chats.refuse = ({})
+            compare(sender.sendFrom(box), "")
+            compare(chats.calls.find(c => c[0] === "setNextLoop"), ["setNextLoop", "{\"itemId\":\"x\"}"])
+            compare(chats.calls.find(c => c[0] === "sendRich"), ["sendRich", ""])
+        }
+        function test_a_scheduled_message_is_checked_with_its_time_and_kept_when_refused() {
+            const at = Date.now() - 60000
+            const st = boxState({ scheduleAt: at, importance: "high", quoting: root.quote })
+            refusedKeepsAll(st, "message", root.past)
+            compare(chats.asked[0][4], String(Math.round(at)))
+            chats.refuse = ({})
+            compare(sender.sendFrom(box), "")
+            compare(chats.calls.find(c => c[0] === "setNextSchedule"), ["setNextSchedule", String(Math.round(at))])
+            // The quote goes by the quoted message's id: the backend quotes
+            // it as stored, never as the (masked) view shows it (TASK-0642).
+            compare(chats.calls.find(c => c[0] === "setReplyQuote"), ["setReplyQuote", root.quote.message_id])
+        }
+        // A reply's box is ComposeBox.sendAsReply's; its check's kind and
+        // measure are ChatBackend's (backend_chat_refusal_tests.rs). A chat
+        // window's message:
+        function test_a_chat_window_message_is_checked_and_kept_when_refused() {
+            const st = boxState({ popout: true, quoting: root.quote, scheduleAt: 5 })
+            refusedKeepsAll(st, "window", root.tooLarge)
+            // (A window's message takes no schedule; its quote isn't measured.)
+            compare(chats.asked, [["window", "<p>hello</p>", "[]", "", ""]])
+            chats.refuse = ({})
+            compare(sender.sendFrom(box), "")
+            compare(chats.calls.find(c => c[0] === "sendChatWindowMessage"), ["sendChatWindowMessage", "19:c@thread.v2", "<p>hello</p>", "[]", JSON.stringify(root.quote)])
+        }
+        function test_files_are_checked_without_a_schedule_and_kept_when_refused() {
+            const st = boxState({ hasFiles: true, fileLines: "/tmp/a.txt", scheduleAt: 5 })
+            refusedKeepsAll(st, "html", root.tooLarge)
+            compare(chats.asked, [["html", "<p>hello</p>", "[]", "", ""]])
+            chats.refuse = ({})
+            compare(sender.sendFrom(box), "")
+            compare(chats.calls.find(c => c[0] === "sendFiles"), ["sendFiles", "/tmp/a.txt", "hello"])
+            compare(chats.calls.find(c => c[0] === "setNextSchedule"), ["setNextSchedule", ""])
+        }
+        // Its schedule passed between the check and the send: the send
+        // refuses it, and the box keeps it all with the reason.
+        function test_a_clip_message_refused_at_its_send_is_kept() {
+            const st = boxState({ clip: { id: "c1", url: "u", duration: 3, width: 1, height: 1 }, scheduleAt: Date.now() + 1000 })
+            box.st = st
+            chats.clipGoes = false
+            compare(sender.sendFrom(box), root.past)
+            verify(names().indexOf("sendWithClip") >= 0)
+            compare(box.emptied, 0)
+            compare(box.st, st)
+        }
+        function test_a_clip_message_is_checked_and_kept_when_refused() {
+            const st = boxState({ clip: { id: "c1", url: "u", duration: 3, width: 1, height: 1 } })
+            refusedKeepsAll(st, "html", root.tooLarge)
+            // (Its card counts: the clip goes to the check.)
+            compare(chats.asked, [["html", st.editorHtml, "[]", "", "", JSON.stringify(st.clip)]])
+            chats.refuse = ({})
+            compare(sender.sendFrom(box), "")
+            compare(names().filter(n => n.startsWith("send")), ["sendWithClip"])
+        }
+        // What the autosave stores (Conversation.saveDraft) is all still
+        // there after a refusal: text, HTML, pictures, quote, delivery
+        // option and schedule; and no send went (a send clears the chat's
+        // draft in the backend).
+        function test_the_autosaved_draft_is_complete_after_a_refusal() {
+            const at = Date.now() + 3600000
+            box.st = boxState({ text: "all of it", formatted: "<p><b>all</b> of it</p>", media: [root.picture], quoting: root.quote, importance: "urgent", scheduleAt: at })
+            const before = box.draft()
+            chats.refuse = ({ "*": root.tooLarge })
+            compare(sender.sendFrom(box), root.tooLarge)
+            compare(box.draft(), before)
+            const d = JSON.parse(box.draft())
+            compare(d.text, "all of it"); compare(d.media.length, 1); compare(d.quote.message_id, root.quote.message_id)
+            compare(d.importance, "urgent"); compare(d.scheduleAt, at)
+            compare(chats.calls, [])
+        }
+
+        // TASK-0978: a refused message's quote, delivery option and schedule
+        // go into its chat's draft, so switching chats or a restart keeps
+        // them; one with none sets nothing; a chat window's isn't kept here.
+        function test_a_refused_messages_options_are_kept_in_its_draft() {
+            const q = { message_id: "1797900000008", sender_mri: "8:orgid:bbbb", sender_name: "Bee", preview: "q" }
+            compare(sender.keepOptions("19:a@thread.v2", boxState({ quoting: q, importance: "urgent", scheduleAt: 1900000000000 })), "")
+            compare(chats.kept, [["19:a@thread.v2", { quote: q, importance: "urgent", scheduleAt: 1900000000000 }]])
+            chats.kept = []
+            compare(sender.keepOptions("19:a@thread.v2", boxState()), "")
+            compare(sender.keepOptions("19:a@thread.v2", boxState({ popout: true, scheduleAt: 1900000000000 })), "")
+            compare(sender.keepOptions("", boxState({ scheduleAt: 1900000000000 })), "")
+            compare(chats.kept, [])
+        }
+        // With no draft to keep it in, a schedule can't be kept: the box
+        // says so (it's never sent at once without you seeing it); a quote
+        // or delivery option alone says nothing.
+        function test_a_schedule_with_no_draft_to_keep_it_is_said() {
+            chats.hasDraft = false
+            verify(sender.keepOptions("19:a@thread.v2", boxState({ scheduleAt: 1900000000000 })).length > 0)
+            compare(sender.keepOptions("19:a@thread.v2", boxState({ importance: "urgent" })), "")
+        }
+    }
+}
