@@ -49,7 +49,7 @@ Item {
 
     TestCase {
         name: "NewChatFirstMessages"
-        function init() { chats.currentChatId = "19:me_t3@unq.gbl.spaces"; chats.rows = ({}); first.waiting = []; first.sent = []; first.back = [] }
+        function init() { chats.currentChatId = "19:me_t3@unq.gbl.spaces"; chats.rows = ({}); first.waiting = []; first.held = []; first.sent = []; first.back = [] }
 
         function test_sent_into_the_chat_made_for_it() {
             first.ask("8:live:test2", root.test2, "", root.msg("for test2"))
@@ -102,6 +102,40 @@ Item {
             chats.newChatAnswered("8:live:test2", "19:new2@thread.v2", "made")
             compare(first.sent, [])
             compare(first.back, [["OST Test 2", "", "for test2", false]])
+        }
+        // Codex on #849: two groups with the same people (other topics)
+        // asked at once, the second made first. The backend's answer names
+        // only the people, so the second is asked only once the first is
+        // answered, and each message goes into its own group.
+        function test_two_groups_with_the_same_people_each_get_their_own_message() {
+            const asked = []
+            const both = root.test1.concat(root.test2)
+            first.request("t1,t2", both, "Topic A", root.msg("for group A"), () => asked.push("A"))
+            first.request("t1,t2", both, "Topic B", root.msg("for group B"), () => asked.push("B"))
+            // The backend makes the latest group asked first (B's, when both
+            // were asked at once), then the other.
+            const made = []
+            while (made.length < asked.length) {
+                const g = asked.filter(x => made.indexOf(x) < 0).pop()
+                made.push(g)
+                chats.answer("t1,t2", "19:group" + g + "@thread.v2", "made")
+            }
+            compare(first.sent, [["19:groupA@thread.v2", "for group A"], ["19:groupB@thread.v2", "for group B"]])
+            compare(made, ["A", "B"])
+            compare(first.waiting, [])
+            compare(first.held, [])
+        }
+        // A held request is asked when the one before fails, and the
+        // failed one's message comes back.
+        function test_a_held_request_is_asked_after_a_failure() {
+            const asked = []
+            first.request("t1,t2", [], "Topic A", root.msg("for group A"), () => asked.push("Topic A"))
+            first.request("t1,t2", [], "Topic B", root.msg("for group B"), () => asked.push("Topic B"))
+            chats.answer("t1,t2", "", "failed")
+            compare(first.back.map(b => b[2]), ["for group A"])
+            compare(asked, ["Topic A", "Topic B"])
+            chats.answer("t1,t2", "19:groupB@thread.v2", "made")
+            compare(first.sent, [["19:groupB@thread.v2", "for group B"]])
         }
         function test_nothing_asked_nothing_waits() {
             first.ask("", root.test2, "", root.msg("x"))

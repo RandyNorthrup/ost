@@ -378,11 +378,11 @@ Window {
             window.popOutChatName = name; w.close()
             // (Someone on Teams free: their chat is made with the first message.)
             var existing = Mri.isConsumer(oid) || backend.personalAccount ? needNewChat().chatWith(oid) : ""
-            if ((Mri.isConsumer(oid) || backend.personalAccount) && !existing) { if (message) { newChatMessages.ask(oid, people, "", message); chatBackend.startExternalChat(oid, name) }; return }
+            if ((Mri.isConsumer(oid) || backend.personalAccount) && !existing) { if (message) newChatMessages.request(oid, people, "", message, () => chatBackend.startExternalChat(oid, name)); return }
             if (existing) chatBackend.selectChat(existing, name); else chatBackend.openChatWith(oid, name)
             if (message) window.sendFirstMessages(message)
         })
-        w.group.connect((oids, topic, message) => { newChatMessages.ask(oids, w.pickedPeople(), topic, message); window.popOutChatName = topic || qsTr("Group chat"); w.close(); chatBackend.createGroupChat(oids, topic, "") })
+        w.group.connect((oids, topic, message) => { var people = w.pickedPeople(); window.popOutChatName = topic || qsTr("Group chat"); w.close(); newChatMessages.request(oids, people, topic, message, () => chatBackend.createGroupChat(oids, topic, "")) })
         w.scheduleMeetingWith.connect(attendees => { w.close(); rail.current = "calendar"; needCalendar().newMeetingWith(attendees, "", "") })
         w.closing.connect(() => { window.newChatWin = null; w.destroy() })
         window.newChatWin = w
@@ -3283,8 +3283,7 @@ Window {
                     // (A personal account's chats are all made this way.)
                     if ((Mri.isConsumer(oid) || backend.personalAccount) && !newChatSelf.chatWith(oid)) {
                         if (!message) return
-                        newChatMessages.ask(oid, newChatSelf.picked.slice(), "", message)
-                        chatBackend.startExternalChat(oid, name)
+                        newChatMessages.request(oid, newChatSelf.picked.slice(), "", message, () => chatBackend.startExternalChat(oid, name))
                         return
                     }
                     const existing = Mri.isConsumer(oid) || backend.personalAccount ? newChatSelf.chatWith(oid) : ""
@@ -3292,7 +3291,7 @@ Window {
                     else chatBackend.openChatWith(oid, name)
                     if (message) window.sendFirstMessages(message)
                 }
-                onGroup: (oids, topic, message) => { window.composing = false; newChatMessages.ask(oids, newChatSelf.picked.slice(), topic, message); chatBackend.createGroupChat(oids, topic, "") }
+                onGroup: (oids, topic, message) => { window.composing = false; newChatMessages.request(oids, newChatSelf.picked.slice(), topic, message, () => chatBackend.createGroupChat(oids, topic, "")) }
                 onScheduleMeetingWith: attendees => { window.composing = false; rail.current = "calendar"; needCalendar().newMeetingWith(attendees, "", "") }
                 // A chat picked from the typed suggestions: Teams opens it.
                 onOpenChat: (id, name) => { window.composing = false; chatBackend.selectChat(id, name) }

@@ -25,11 +25,33 @@ QtObject {
     // No chat for `people` (and `topic`): `refused` by Teams, or it failed.
     signal givenBack(var people, string topic, string message, bool refused)
 
+    // Requests for people a waiting one is already for: [{..., start}].
+    property var held: []
+
     // A chat asked for as `asked` (the mri or oids given to the backend),
     // with `message` to send in it once made.
-    function ask(asked, people, topic, message) {
+    function ask(asked, people, topic, message) { root.request(asked, people, topic, message, null) }
+
+    // The same, asking the backend with `start()`. One request per `asked`
+    // at a time: the backend's answer names only what was asked, so a
+    // second for the same people (another topic or message) is asked once
+    // the first is answered, and can't take the first's chat when the two
+    // are answered out of order (Codex on #849).
+    function request(asked, people, topic, message, start) {
         if (!asked) return
-        root.waiting = root.waiting.concat([{ asked: asked, people: people || [], topic: topic || "", message: message || "" }])
+        const r = { asked: asked, people: people || [], topic: topic || "", message: message || "", start: start || null }
+        if (root.waiting.some(x => x.asked === asked)) { root.held = root.held.concat([r]); return }
+        root.waiting = root.waiting.concat([r])
+        if (start) start()
+    }
+
+    function next(asked) {
+        const r = root.held.find(x => x.asked === asked)
+        if (!r) return
+        root.held = root.held.filter(x => x !== r)
+        root.waiting = root.waiting.concat([r])
+        const start = r["start"]
+        if (start) start()
     }
 
     property Connections answers: Connections {
@@ -38,8 +60,9 @@ QtObject {
             const w = root.waiting.find(x => x.asked === asked)
             if (!w) return
             root.waiting = root.waiting.filter(x => x !== w)
-            if (outcome === "made" && id && root.chats.currentChatId === id) { if (w.message) root.send(w.message); return }
-            root.givenBack(w.people, w.topic, w.message, outcome === "refused")
+            if (outcome === "made" && id && root.chats.currentChatId === id) { if (w.message) root.send(w.message) }
+            else root.givenBack(w.people, w.topic, w.message, outcome === "refused")
+            root.next(asked)
         }
     }
 }
