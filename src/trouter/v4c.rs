@@ -577,6 +577,13 @@ pub async fn open(
     let session = crate::auth::session();
     let (cor_id, con_num, ccid, saved) = {
         let mut a = attempts();
+        #[cfg(feature = "dev-hooks")]
+        forget_saved_on_request(
+            &mut a,
+            crate::dev_env("OST_TROUTER_FORGET_SAVED")
+                .as_deref()
+                .map(Path::new),
+        );
         let saved = a.saved(go_host, epid);
         (a.cor_id.clone(), a.con_num.clone(), a.ccid.clone(), saved)
     };
@@ -671,6 +678,27 @@ async fn handshake(
         if frame.text != "2::" {
             early.push(frame);
         }
+    }
+}
+
+/// Test harness builds only (the `dev-hooks` feature; release builds hold
+/// none of this, CI's release-harness-off job checks): when the file
+/// `OST_TROUTER_FORGET_SAVED` names is there, this connect forgets the saved
+/// parameters and removes the file, so Trouter gives the socket a new
+/// address, as 0.6.x's socket.io path did on every reconnect. A live check
+/// then cuts the socket during a meeting to see what a call does when its
+/// pushes go to an address that's gone (TASK-0876).
+#[cfg(feature = "dev-hooks")]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn forget_saved_on_request(a: &mut Attempts, trigger: Option<&Path>) {
+    let Some(trigger) = trigger else {
+        return;
+    };
+    if std::fs::remove_file(trigger).is_ok() {
+        tracing::info!(
+            "Trouter (test harness): forgetting the saved connection parameters, as asked"
+        );
+        a.drop_saved();
     }
 }
 
