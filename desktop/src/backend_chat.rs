@@ -2111,6 +2111,11 @@ impl ChatRust {
         self.current_chat_id = QString::from(chat);
         drop(self.take_compose());
     }
+
+    /// The teams list as the service gave it (teams_json).
+    pub(super) fn teams_for_tests(&mut self, teams: &serde_json::Value) {
+        self.teams_json = QString::from(teams.to_string().as_str());
+    }
 }
 
 /// A message to send to `conversation`: its arrival placed after the

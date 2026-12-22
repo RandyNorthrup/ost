@@ -1408,6 +1408,48 @@ async fn a_channel_window_post_takes_no_preview_of_the_main_window() {
     assert_eq!(body["properties"]["links"], "[]");
 }
 
+/// A listed legacy channel (#404) through 0.6.1's outgoing builders: a
+/// post there is the channel's (in_channel, which the outbox needs to send
+/// its post fields and its other channels), keeps its post fields, and
+/// goes to channels only among its others; the same suffix the teams list
+/// doesn't name is a group chat, with none; a reply in the channel's
+/// thread is the channel's too.
+#[test]
+fn a_listed_legacy_channels_post_keeps_its_post_fields() {
+    let legacy = "19:legacy-net061@thread.skype";
+    let other = "19:other-net061@thread.skype";
+    let unlisted = "19:group-net061@thread.skype";
+    let modern = "19:modern-net061@thread.tacv2";
+    let post = || {
+        super::super::NextPost::from_json(
+            &json!({
+                "subject": "News",
+                "replyPermission": "AuthorAndOwners",
+                "crossPost": [legacy, other, unlisted, modern],
+            })
+            .to_string(),
+        )
+    };
+    let mut chat = super::super::chat::ChatRust::showing_for_tests("19:main-net061@thread.v2");
+    chat.teams_for_tests(&json!([{ "channels": [{ "id": legacy }, { "id": other }] }]));
+    chat.next_post = post();
+    let o = chat.channel_post_outgoing(legacy, "<p>news</p>".into(), String::new(), None);
+    assert!(o.in_channel);
+    assert_eq!(o.subject, "News");
+    assert_eq!(o.reply_permission, "AuthorAndOwners");
+    assert_eq!(o.cross_post_channels, [other, modern]);
+    chat.next_post = post();
+    let o = chat.channel_post_outgoing(unlisted, "<p>news</p>".into(), String::new(), None);
+    assert!(!o.in_channel);
+    assert!(o.subject.is_empty() && o.reply_permission.is_empty());
+    assert!(o.cross_post_channels.is_empty());
+    let reply = chat
+        .banner_outgoing(&format!("{legacy};messageid=1797900000001"), "thanks")
+        .unwrap();
+    assert!(reply.in_channel);
+    assert!(reply.subject.is_empty());
+}
+
 /// 0.6.1 (S4): a rich message whose pictures couldn't upload goes back to
 /// the chat it was sent in, never to the one clicked meanwhile: its HTML,
 /// pictures, quote, delivery option and schedule as at Send, into that
