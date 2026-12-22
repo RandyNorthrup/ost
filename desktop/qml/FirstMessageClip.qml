@@ -97,6 +97,12 @@ QtObject {
         if (m.send && !c.error && (c.uploading || c.rendering)) root.waitingIn = chat
         return Object.assign({}, m, { draftKept: (root.chats.draftJson(chat) || "") === m.draft })
     }
+    // A held message back in its box (`m`, from arriving): whether the box
+    // waits for its clip (ClipBoxes.clipWaitingFor), so the clip's render
+    // or upload, no longer held, finishes in the box: while it's still
+    // rendering or uploading, sent by itself or not, whichever box last
+    // recorded.
+    function boxWaits(m) { return !!m && !!m.clip && !m.clip.error && (!!m.clip.uploading || !!m.clip.rendering) }
 
     // A clip's own recordings (its file, or an edited clip's parts).
     function removeRecordings(c) {

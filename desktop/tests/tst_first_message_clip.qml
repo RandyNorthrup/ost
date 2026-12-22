@@ -78,6 +78,8 @@ Item {
         property real scheduleAt: 0
         property var quoting: null
         property bool sendAfterClip: false
+        // ClipBoxes.clipWaitingFor(the box), as restoreFirstMessage asks.
+        property bool boxWaits: false
         // [chat, text, clip id, importance] sent from the box (sendCompose:
         // the open chat).
         property var sentFromBox: []
@@ -96,18 +98,19 @@ Item {
             // loadDraft (nothing set by hand in the chat opened).
             const d = chats.drafts[chat]
             conv.text = d ? (d.text || conv.textOf(d.editHtml)) : ""; conv.media = d ? (d.media || d.editMedia || []) : []
-            conv.importance = ""; conv.scheduleAt = 0; conv.quoting = null
+            conv.importance = ""; conv.scheduleAt = 0; conv.quoting = null; conv.boxWaits = false
             // restoreFirstMessage: in place of its own draft, or ahead of a
             // newer one from another device.
             const m = first.arriving(chat)
             if (!m) return
             // (A clip recorded here while elsewhere: only the clip.)
-            if (m.clipOnly) { conv.videoClip = m.clip; return }
+            if (m.clipOnly) { conv.videoClip = m.clip; conv.boxWaits = first.boxWaits(m); return }
             const t = conv.textOf(m.html)
             if (m.draftKept) { conv.text = t; conv.media = m.media }
             else { conv.text = [t, conv.text].filter(x => !!x).join("\n"); conv.media = m.media.concat(conv.media) }
             conv.importance = m.importance; conv.scheduleAt = m.scheduleAt; conv.quoting = m.quote
             conv.videoClip = m.clip
+            conv.boxWaits = first.boxWaits(m)
             if (first.waitingIn === chat) conv.sendAfterClip = true
         }
         // ClipBoxes: an upload's result goes to the box whose clip it is.
@@ -136,7 +139,7 @@ Item {
         function init() {
             chats.drafts = ({}); chats.sentTo = []; chats.sentMedia = []; chats.sentOptions = []; chats.uploads = []; chats.accepts = true; renderer.removed = []; renderer.renders = []; chats.sentFromBoxClip = []; renderer.signedIn = true; renderer.userMri = "8:orgid:me"
             first.waitingIn = ""; first.held = ({})
-            conv.chat = ""; conv.text = ""; conv.media = []; conv.videoClip = null; conv.sendAfterClip = false; conv.sentFromBox = []
+            conv.chat = ""; conv.text = ""; conv.media = []; conv.videoClip = null; conv.sendAfterClip = false; conv.boxWaits = false; conv.sentFromBox = []
             conv.importance = ""; conv.scheduleAt = 0; conv.quoting = null
         }
         function test_stored_in_its_own_chat_goes_from_the_box() {
@@ -424,6 +427,41 @@ Item {
             compare(conv.text, "for test1")
             compare(conv.sendAfterClip, false)
             compare(conv.sentFromBox, [])
+        }
+        // Another message's clip back in its box while still uploading: the
+        // box waits for it (whichever box recorded last), so its upload
+        // ends in the box, stored there and not sent by itself.
+        function test_a_box_clip_back_while_uploading_waits_in_its_box() {
+            conv.chat = root.t1; conv.text = "for test1"; conv.videoClip = root.clip()
+            conv.switchTo(root.t3)
+            compare(conv.boxWaits, false)
+            conv.switchTo(root.t1)
+            compare(conv.videoClip.uploading, true)
+            compare(conv.boxWaits, true)
+            compare(conv.sendAfterClip, false)
+            root.stored()
+            compare(conv.videoClip.id, "clip-1")
+            compare(conv.sentFromBox, [])
+            compare(chats.sentTo, [])
+        }
+        // Back once stored, or failed: nothing to wait for. A first
+        // message's, or a clip recorded here meanwhile, still uploading: it
+        // waits.
+        function test_only_a_clip_still_on_its_way_waits_in_its_box() {
+            conv.chat = root.t1; conv.text = "for test1"; conv.videoClip = root.clip()
+            conv.switchTo(root.t3)
+            root.stored()
+            conv.switchTo(root.t1)
+            compare(conv.boxWaits, false)
+            compare(first.boxWaits({ clip: { uploading: true, error: "failed" } }), false)
+            compare(first.boxWaits({ clip: { rendering: true } }), true)
+            compare(first.boxWaits({ clipOnly: true, clip: { uploading: true } }), true)
+            compare(first.boxWaits(null), false)
+            conv.adopt(root.t2, "hi test2", root.clip())
+            conv.switchTo(root.t3)
+            conv.switchTo(root.t2)
+            compare(conv.boxWaits, true)
+            compare(conv.sendAfterClip, true)
         }
         // A refused Send from the box (its schedule has passed): the box
         // keeps its stored clip; sent, the box lets go of it.
