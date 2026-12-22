@@ -133,8 +133,13 @@ QtObject {
         root.hold(chat, m ? Object.assign({}, m, { clip: c })
                           : { send: false, clipOnly: true, clip: c, account: String(root.renderer.userMri || "") })
         if (c.rendering) root.renderer.renderClip(JSON.stringify(c.spec))
-        else root.chats.videoClipUpload(chat, c.path, c.thumb)
+        else root.chats.videoClipUpload(root.storedFor(chat), c.path, c.thumb)
     }
+    // What a held clip is stored for: its chat, or for a thread's message
+    // (held as "<channel>;messageid=<post>", as its draft) the channel, as
+    // ClipBoxes stores a thread pane's (clipChat): its AMS read permission
+    // is the conversation's, never the reply chain's.
+    function storedFor(chat) { return String(chat).split(";messageid=")[0] }
 
     function failed(chat, error) {
         const m = root.heldFor(chat)
@@ -191,7 +196,7 @@ QtObject {
             for (const sg of c.spec.segments) root.renderer.removeRecorderFile(sg.path)
             root.hold(chat, Object.assign({}, root.heldFor(chat), { clip: Object.assign({}, c, { rendering: false, path: r.path, duration: r.duration }) }))
             // (Stored for its own chat.)
-            root.chats.videoClipUpload(chat, r.path, c.thumb)
+            root.chats.videoClipUpload(root.storedFor(chat), r.path, c.thumb)
         }
     }
 }
