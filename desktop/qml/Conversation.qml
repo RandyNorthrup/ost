@@ -985,6 +985,8 @@ Rectangle {
     Timer { id: safeBarTimer; interval: 1500; onTriggered: root.safeBarId = "" }
     // The message being quoted in the compose box (Reply with quote).
     property var quoting: null
+    // (A quote set or cleared in the open chat is kept with its draft: TASK-0997.)
+    onQuotingChanged: draftSave.restart()
     function replyWithQuote(m) {
         quoting = { message_id: m.id, sender_mri: m.sender_mri || "", sender_name: m.sender || "", preview: m.quote_text || m.text || "" }
         input.forceActiveFocus()
@@ -1056,6 +1058,10 @@ Rectangle {
     Connections {
         target: Qt.application
         function onAboutToQuit() {
+            // A change not saved yet (in its first second) is kept: a
+            // schedule set just before the quit isn't lost (TASK-0997).
+            // (After a sign-out nothing is written: the drafts are sealed.)
+            if (draftSave.running) { draftSave.stop(); if (root.draftChat && !root.popout) root.saveDraft(root.draftChat) }
             clips.discardAll(root.sendAfterClip ? compose : null)
             firstClip.discardAll()
         }
@@ -1676,9 +1682,14 @@ Rectangle {
         backendChat.setDraftOptions(chat, JSON.stringify({ quote: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt }))
         const d = compose.draftState()
         const key = draftKey(d)
-        if (key === draftShown) return
-        backendChat.saveDraft(chat, d.text, d.html, JSON.stringify(d.media))
-        draftShown = key
+        if (key !== draftShown) {
+            backendChat.saveDraft(chat, d.text, d.html, JSON.stringify(d.media))
+            draftShown = key
+        }
+        // A quote, flag or schedule set in the open chat is kept with its
+        // draft at once, not only when you leave the chat: a quit before
+        // then lost it, and a schedule lost sends at once (TASK-0997).
+        if (root.quoting || compose.importance || compose.scheduleAt > 0) composeSend.keepOptions(chat, root.composeState())
     }
     // Keep the draft current while typing (so it survives a quit).
     Timer {
@@ -7863,6 +7874,10 @@ Rectangle {
         // A Loop component put in or taken out (a box with one keeps no
         // draft).
         onLoopChanged: draftSave.restart()
+        // Its quote, delivery option or schedule set or cleared: kept too
+        // (TASK-0997).
+        onImportanceChanged: draftSave.restart()
+        onScheduleAtChanged: draftSave.restart()
         onLoopLinkRequested: (fileRef, fileName, scope, edit) => cloudAttach.openLoopLink(compose, fileRef, fileName, scope, edit)
     }
     // A channel meeting's Attendance view, over the channel (Teams leaves
