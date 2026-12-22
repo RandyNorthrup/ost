@@ -48,6 +48,10 @@ Popup {
     readonly property string mri: tfl ? (card.mri || who) : card.id ? Mri.work(card.id) : who
     readonly property var p: card.presence || ({})
     function show(id) { who = id; tab = "overview"; quick.text = ""; history = [id]; historyAt = 0; backend.loadProfileCard(id); open() }
+    // The quick messages to this person that didn't send (Main.qml's
+    // QuickMessageSender, TASK-0951): each kept here until sent again or
+    // deleted.
+    property var quickSender: null
     // The org chart's people: Home, Back to previous profile and Next
     // profile walk this list (Teams' org chart navigation).
     property var history: []
@@ -263,9 +267,16 @@ Popup {
             // ---- Overview and Contact (someone on Teams free) ----
             Column {
                 id: tflOverview
+                objectName: "tflOverview"
                 visible: root.tfl && root.tab !== "linkedin"
                 x: 29.3; y: root.workUser ? 12 : 16; width: 773
                 spacing: 0
+                // Quick messages that didn't send (TASK-0951): a personal
+                // account's and a Teams free person's card has no quick
+                // message box, but a send from elsewhere (a call's Details)
+                // can fail, and this card is where it's kept.
+                UnsentQuickMessages { id: tflUnsent; th: root.th; sender: root.quickSender; mri: root.mri }
+                Item { visible: tflUnsent.messages.length > 0; width: 1; height: 16 }
                 // A work user: "<name> is using Teams with an account
                 // managed by an organization. Learn more" (12), 29 above
                 // the availability box.
@@ -361,6 +372,7 @@ Popup {
             // shows every entry.
             Column {
                 id: overview
+                objectName: "overview"
                 visible: (root.tab === "overview" || root.tab === "profile") && !root.tfl
                 x: 24.7; y: 16; width: 776
                 spacing: 0
@@ -390,6 +402,8 @@ Popup {
                         Accessible.name: qsTr("Send")
                     }
                 }
+                // Quick messages that didn't send (TASK-0951).
+                UnsentQuickMessages { th: root.th; sender: root.quickSender; mri: root.mri }
                 Item { width: 1; height: 16 }
                 AvailabilityBox {
                     id: availBox

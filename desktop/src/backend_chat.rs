@@ -663,6 +663,16 @@ pub mod qobject {
         /// its draft alone.
         #[qinvokable]
         fn send_quick_message(self: Pin<&mut ChatBackend>, target: &QString, text: &QString);
+        /// A send_quick_message finished: named by what was asked (`target`
+        /// as given, `text` trimmed), so each sender takes only its own
+        /// send's answer (TASK-0951; callActionDone("quick", ok) names none).
+        #[qsignal]
+        fn quick_message_done(
+            self: Pin<&mut ChatBackend>,
+            target: QString,
+            text: QString,
+            ok: bool,
+        );
         /// Add or remove our reaction on a message in the open chat.
         #[qinvokable]
         fn toggle_reaction(
@@ -1122,6 +1132,19 @@ pub mod qobject {
         /// create_group_chat made the chat and opened it.
         #[qsignal]
         fn group_chat_created(self: Pin<&mut ChatBackend>, id: QString);
+        /// What a start_external_chat or create_group_chat request got, named
+        /// by what was asked (`asked`: the person's mri, or the oids as
+        /// given), so what waits for that chat (a call, a first message) is
+        /// bound to it, never to whichever chat opens next (TASK-0946):
+        /// `outcome` "made" (with the chat's `id`, open by then), "refused"
+        /// (after new_chat_refused) or "failed". Every request gets one.
+        #[qsignal]
+        fn new_chat_answered(
+            self: Pin<&mut ChatBackend>,
+            asked: QString,
+            id: QString,
+            outcome: QString,
+        );
         /// Teams free's groups service refused a new chat (a personal
         /// account's start_external_chat or create_group_chat): its first
         /// message shows as "Failed to send." in the new chat form.
@@ -5386,12 +5409,47 @@ impl qobject::ChatBackend {
         });
     }
 
-    pub fn start_external_chat(self: Pin<&mut Self>, mri: &QString, name: &QString) {
+    /// The answer to a start_external_chat or create_group_chat request for
+    /// `asked`: its steps (new_chat_steps), each request answered once with
+    /// new_chat_answered, a made chat opened (`name`) and listed around it.
+    fn answer_new_chat(mut self: Pin<&mut Self>, asked: &str, answer: NewChatAnswer, name: &str) {
+        let (id, outcome) = match &answer {
+            NewChatAnswer::Made(id) => (id.as_str(), NEW_CHAT_MADE),
+            NewChatAnswer::Refused => ("", NEW_CHAT_REFUSED),
+            NewChatAnswer::Failed(_) => ("", NEW_CHAT_FAILED),
+        };
+        for step in new_chat_steps(&answer) {
+            match step {
+                NewChatStep::Select => self
+                    .as_mut()
+                    .select_chat(&QString::from(id), &QString::from(name)),
+                NewChatStep::Created => self.as_mut().group_chat_created(QString::from(id)),
+                NewChatStep::Answered => self.as_mut().new_chat_answered(
+                    QString::from(asked),
+                    QString::from(id),
+                    QString::from(outcome),
+                ),
+                NewChatStep::Reload => self.as_mut().reload_chats(),
+                NewChatStep::Refused => self.as_mut().new_chat_refused(),
+                NewChatStep::Status => {
+                    if let NewChatAnswer::Failed(e) = &answer
+                        && !e.is_empty()
+                    {
+                        core_status(QString::from(e.as_str()));
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn start_external_chat(mut self: Pin<&mut Self>, mri: &QString, name: &QString) {
         let (mri, name) = (mri.to_string(), name.to_string());
         let Some(me) = teams_cli::config::Config::load()
             .ok()
             .and_then(|c| c.self_mri())
         else {
+            self.as_mut()
+                .answer_new_chat(&mri, NewChatAnswer::Failed(String::new()), "");
             return;
         };
         // (A personal account starts every chat this way, with work users
@@ -5400,31 +5458,24 @@ impl qobject::ChatBackend {
         let allowed = teams_cli::identity::is_consumer_mri(&mri)
             || (personal && teams_cli::identity::is_person_mri(&mri));
         if !allowed {
+            self.as_mut()
+                .answer_new_chat(&mri, NewChatAnswer::Failed(String::new()), "");
             return;
         }
         with_core(|b| b.set_busy(true));
+        let asked = mri.clone();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                api::start_external_chat(&client, &me, &mri).await
-            }
-            .await;
+            let answer = match TeamsClient::new().await {
+                Ok(client) => made_external_chat(&client, &me, &mri).await,
+                Err(e) => NewChatAnswer::of(Err(e)),
+            };
             let _ = qt.queue(move |mut this| {
                 with_core(|b| b.set_busy(false));
-                match result {
-                    Ok(id) => {
-                        tracing::info!("chat with a Teams free user started");
-                        this.as_mut().select_chat(
-                            &QString::from(id.as_str()),
-                            &QString::from(name.as_str()),
-                        );
-                        this.as_mut().group_chat_created(QString::from(id.as_str()));
-                        this.as_mut().reload_chats();
-                    }
-                    Err(e) if api::is_chat_refused(&e) => this.as_mut().new_chat_refused(),
-                    Err(e) => core_status(QString::from(short_error(&e).as_str())),
+                if matches!(answer, NewChatAnswer::Made(_)) {
+                    tracing::info!("chat with a Teams free user started");
                 }
+                this.as_mut().answer_new_chat(&asked, answer, &name);
             });
         });
     }
@@ -5496,6 +5547,8 @@ impl qobject::ChatBackend {
             return;
         }
         let current = self.rust().current_chat_id.to_string();
+        // (Named back with its answer.)
+        let asked = (target.clone(), text.clone());
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -5515,18 +5568,26 @@ impl qobject::ChatBackend {
                 anyhow::Ok(chat)
             }
             .await;
-            let _ = qt.queue(move |mut this| match result {
-                Ok(chat) => {
-                    // The open chat shows it (the compose box is untouched).
-                    if chat == current && this.rust().current_chat_id.to_string() == chat {
-                        this.as_mut().reload_messages();
+            let _ = qt.queue(move |mut this| {
+                let ok = match result {
+                    Ok(chat) => {
+                        // The open chat shows it (the compose box is untouched).
+                        if chat == current && this.rust().current_chat_id.to_string() == chat {
+                            this.as_mut().reload_messages();
+                        }
+                        true
                     }
-                    CALL.with(|call| call.call_action_done(QString::from("quick"), true));
-                }
-                Err(e) => {
-                    tracing::warn!("quick message failed: {}", short_error(&e));
-                    CALL.with(|call| call.call_action_done(QString::from("quick"), false));
-                }
+                    Err(e) => {
+                        tracing::warn!("quick message failed: {}", short_error(&e));
+                        false
+                    }
+                };
+                CALL.with(|call| call.call_action_done(QString::from("quick"), ok));
+                this.as_mut().quick_message_done(
+                    QString::from(asked.0.as_str()),
+                    QString::from(asked.1.as_str()),
+                    ok,
+                );
             });
         });
     }
@@ -9432,7 +9493,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn create_group_chat(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         oids: &QString,
         topic: &QString,
         first_message: &QString,
@@ -9441,6 +9502,11 @@ impl qobject::ChatBackend {
             .ok()
             .and_then(|c| c.self_mri())
         else {
+            self.as_mut().answer_new_chat(
+                &oids.to_string(),
+                NewChatAnswer::Failed(String::new()),
+                "",
+            );
             return;
         };
         let mut members = vec![me];
@@ -9453,37 +9519,24 @@ impl qobject::ChatBackend {
         );
         let (topic, text) = (topic.to_string(), first_message.to_string());
         with_core(|b| b.set_busy(true));
+        let asked = oids.to_string();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                let id = api::create_group_chat(&client, &members, &topic).await?;
-                if !text.trim().is_empty() {
-                    api::send_message_with_client(&client, &id, &text).await?;
-                }
-                anyhow::Ok(id)
-            }
-            .await;
+            let answer = match TeamsClient::new().await {
+                Ok(client) => made_group_chat(&client, &members, &topic, &text).await,
+                Err(e) => NewChatAnswer::of(Err(e)),
+            };
             let _ = qt.queue(move |mut this| {
                 with_core(|b| b.set_busy(false));
-                match result {
-                    Ok(id) => {
-                        tracing::info!("group chat created");
-                        let name = if topic.trim().is_empty() {
-                            tr("New group chat")
-                        } else {
-                            topic
-                        };
-                        this.as_mut().select_chat(
-                            &QString::from(id.as_str()),
-                            &QString::from(name.as_str()),
-                        );
-                        this.as_mut().group_chat_created(QString::from(id.as_str()));
-                        this.as_mut().reload_chats();
-                    }
-                    Err(e) if api::is_chat_refused(&e) => this.as_mut().new_chat_refused(),
-                    Err(e) => core_status(QString::from(short_error(&e).as_str())),
+                if matches!(answer, NewChatAnswer::Made(_)) {
+                    tracing::info!("group chat created");
                 }
+                let name = if topic.trim().is_empty() {
+                    tr("New group chat")
+                } else {
+                    topic
+                };
+                this.as_mut().answer_new_chat(&asked, answer, &name);
             });
         });
     }
@@ -12026,6 +12079,99 @@ fn schedule_urgent_repeats(
         }
     });
 }
+
+/// new_chat_answered's outcomes.
+const NEW_CHAT_MADE: &str = "made";
+const NEW_CHAT_REFUSED: &str = "refused";
+const NEW_CHAT_FAILED: &str = "failed";
+
+/// What a start_external_chat or create_group_chat request got.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum NewChatAnswer {
+    /// Made, as this chat id.
+    Made(String),
+    /// Refused by Teams (Teams free's groups service, ChatRefused).
+    Refused,
+    /// Not made: the error for the status line ("" for none).
+    Failed(String),
+}
+
+impl NewChatAnswer {
+    fn of(result: anyhow::Result<String>) -> Self {
+        match result {
+            Ok(id) => Self::Made(id),
+            Err(e) if api::is_chat_refused(&e) => Self::Refused,
+            Err(e) => Self::Failed(short_error(&e)),
+        }
+    }
+}
+
+/// start_external_chat's request: the chat with `mri` (a Teams free person,
+/// or anyone on a personal account), made.
+async fn made_external_chat(client: &TeamsClient, me: &str, mri: &str) -> NewChatAnswer {
+    NewChatAnswer::of(api::start_external_chat(client, me, mri).await)
+}
+
+/// create_group_chat's request: the group chat with `members` and `topic`
+/// made, with `text` sent in it first when there is any.
+async fn made_group_chat(
+    client: &TeamsClient,
+    members: &[String],
+    topic: &str,
+    text: &str,
+) -> NewChatAnswer {
+    NewChatAnswer::of(
+        async {
+            let id = api::create_group_chat(client, members, topic).await?;
+            if !text.trim().is_empty() {
+                api::send_message_with_client(client, &id, text).await?;
+            }
+            anyhow::Ok(id)
+        }
+        .await,
+    )
+}
+
+/// What an answer does, one step each (answer_new_chat).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NewChatStep {
+    /// select_chat: the chat opens (current_chat_id is the new id).
+    Select,
+    /// group_chat_created(id).
+    Created,
+    /// new_chat_answered(asked, id, outcome): every request's, once.
+    Answered,
+    /// reload_chats: the chat list (and the chat's row) comes after.
+    Reload,
+    /// new_chat_refused (Teams refused it).
+    Refused,
+    /// The error on the status line.
+    Status,
+}
+
+/// The order a made chat is announced in. What waits for it can't rely on
+/// the chat list having its row yet: the list reloads last. The QML tests'
+/// fake backends follow the same order (backend_chat_new_chat_tests.rs
+/// checks they match).
+const NEW_CHAT_MADE_ORDER: [NewChatStep; 4] = [
+    NewChatStep::Select,
+    NewChatStep::Created,
+    NewChatStep::Answered,
+    NewChatStep::Reload,
+];
+
+/// An answer's steps: each has new_chat_answered once.
+fn new_chat_steps(answer: &NewChatAnswer) -> &'static [NewChatStep] {
+    match answer {
+        NewChatAnswer::Made(_) => &NEW_CHAT_MADE_ORDER,
+        NewChatAnswer::Refused => &[NewChatStep::Refused, NewChatStep::Answered],
+        NewChatAnswer::Failed(_) => &[NewChatStep::Status, NewChatStep::Answered],
+    }
+}
+
+#[cfg(test)]
+#[path = "backend_chat_new_chat_tests.rs"]
+mod new_chat_tests;
 
 #[cfg(test)]
 #[path = "backend_chat_reach_tests.rs"]
