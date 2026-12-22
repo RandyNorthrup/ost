@@ -49,7 +49,7 @@ QtObject {
     readonly property string uid: Math.floor(Math.random() * 1e9).toString(36) + Date.now().toString(36)
     /// This event's requests still unanswered: id → "read", "reserve" or
     /// "commit".
-    property var ops: ({})
+    property var ops: Object.create(null)
 
     /// The notes' page to load (made here, or the one they have).
     signal pageWanted()
@@ -63,7 +63,7 @@ QtObject {
     }
     /// Another event opens in the form: nothing of the last one's stays.
     function reset() {
-        gen++; ops = ({})
+        gen++; ops = Object.create(null)
         phase = ""; url = ""; create = false; committed = false; made = null; commitFailed = false
         waitTimer.stop()
         notes.pageCleared()
@@ -81,6 +81,12 @@ QtObject {
         url = componentUrl
         made = { componentUrl: componentUrl, driveId: (info || {}).driveId || "", itemId: (info || {}).itemId || "" }
         request("meetingNotesMade", made, "commit")
+    }
+    /// The page couldn't be made (Loop's host failed before it was): Add an
+    /// agenda again, with Teams' error words (Codex on #843).
+    function pageFailed(message) {
+        console.info("INVITENOTES page failed", phase, message)
+        if (phase === "creating" && !made) { create = false; phase = "error" }
     }
     function retryCommit() {
         if (!made) return
