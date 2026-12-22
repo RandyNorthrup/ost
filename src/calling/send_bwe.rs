@@ -21,7 +21,8 @@
 //!   A short burst of padding at a target rate (a probe cluster) is sent at
 //!   the start, again higher while each answers, and every few seconds
 //!   while we send less than the estimate allows; the rate its packets
-//!   arrived at raises the estimate.
+//!   arrived at raises the estimate. While the delay detector reads
+//!   overuse no probe goes out and a probe's result doesn't count.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -323,6 +324,12 @@ impl SendSide {
             // No answer in time: given up.
             self.prober.pending = None;
         }
+        if self.estimator.overusing {
+            // Queues are growing: more traffic would only add to them, and
+            // a higher probe planned before is dropped.
+            self.prober.further = None;
+            return None;
+        }
         let estimate = self.estimate_bps();
         let limited = self.sent_bps(now) < ALR_RATIO * estimate;
         let alr_since = if limited {
@@ -477,6 +484,17 @@ impl SendSide {
                 updated = Some(self.estimator.update(&results, now));
             }
             if let Some(bps) = self.probe_result() {
+                if self.estimator.overusing {
+                    // Its feedback (this one included) says the queues are
+                    // growing: its rate doesn't count, and nothing higher is
+                    // tried.
+                    self.prober.further = None;
+                    tracing::debug!(
+                        kbps = (bps / 1000.0) as u64,
+                        "bandwidth probe result ignored: overusing"
+                    );
+                    continue;
+                }
                 self.estimator.probe(bps);
                 tracing::debug!(
                     kbps = (bps / 1000.0) as u64,
@@ -652,6 +670,12 @@ struct Estimator {
     last_threshold_update: Option<i64>,
     overuse_since: Option<i64>,
     usage: Usage,
+    /// The detector reads overuse now (the trend over its threshold), kept
+    /// after the one cut an overuse episode makes (`usage` goes back to
+    /// Normal then): no probe goes out, and none counts, while it holds
+    /// (WebRTC's DelayBasedBwe takes a probe's result only when not
+    /// overusing).
+    overusing: bool,
     // Throughput of what arrived, for the decrease step.
     acked: VecDeque<(i64, usize)>,
     last_increase: Option<Instant>,
@@ -675,6 +699,7 @@ impl Estimator {
             last_threshold_update: None,
             overuse_since: None,
             usage: Usage::Normal,
+            overusing: false,
             acked: VecDeque::new(),
             last_increase: None,
             last_loss_update: None,
@@ -795,6 +820,7 @@ impl Estimator {
             self.threshold =
                 (self.threshold + k * (modified.abs() - self.threshold) * dt).clamp(6.0, 600.0);
         }
+        self.overusing = modified > self.threshold;
         self.usage = if modified > self.threshold {
             let since = *self.overuse_since.get_or_insert(now_ms);
             if now_ms - since >= 10 {
