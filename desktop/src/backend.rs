@@ -9174,6 +9174,8 @@ fn remove_state_files_in(dir: &std::path::Path, profile: Option<&str>) {
 /// here neither shows nor sends them under another account.
 pub(crate) fn forget_signed_out_account_state() {
     outbox().clear();
+    // (The edits that weren't saved, kept in memory, TASK-1012.)
+    crate::edit_drafts::clear();
     if let Ok(mut m) = answered_requests().lock() {
         m.clear();
     }

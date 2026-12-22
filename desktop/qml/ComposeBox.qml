@@ -107,7 +107,7 @@ Item {
     property bool scheduleAllowed: false
     function scheduleText(tpl, ms) {
         const d = new Date(ms)
-        return tpl.arg(theme.fmtDate(d, "dddd, MMM d")).arg(theme.time(d))
+        return tpl.arg(root.th.fmtDate(d, "dddd, MMM d")).arg(root.th.time(d))
     }
     /// Teams' default: the next 8:00 AM.
     function nextEight() {
@@ -1002,6 +1002,29 @@ Item {
         const tokens = String(m.edit_html || "").replace(/<a href="(mention[^"]*)">/g, '<a href="$1" style="color:' + theme.brandForeground1 + '; text-decoration:none">')
             .replace(/(<a href="mention[^"]*"[^>]*>(?:(?!<\/a>)[\s\S])*<\/a>)(?=<\/p>|<br|<\/li>|<\/td>|$)/g, "$1" + root.afterPick)
         setHtml(m.edit_html ? theme.messageHtml(tokens) : (m.html || escapeHtml(m.text || "")))
+        // An edit of this message that wasn't saved comes back, over the
+        // message as it is now (edited elsewhere since or not: the person
+        // decides at Done; TASK-1012).
+        root.editDraftOf = root.editing ? String(m.id || "") : ""
+        if (root.editDraftOf) applyEditDraft(chatBackend.editDraftJson(root.editDraftOf))
+    }
+    /// The message whose edit this box holds (its kept draft goes when the
+    /// edit is cancelled; a saved edit drops it in the backend).
+    property string editDraftOf: ""
+    onCancelled: if (editDraftOf) chatBackend.dropEditDraft(editDraftOf)
+    /// An edit that wasn't saved, back in the box (chatBackend's
+    /// editDraftJson: the box's own HTML, its quote and pictures as JSON,
+    /// its delivery option). A plain edit's comes back as text only.
+    function applyEditDraft(json) {
+        let d = null
+        try { d = json ? JSON.parse(json) : null } catch (e) { d = null }
+        if (!d) return
+        if (d.media) {
+            try { quote = d.quote ? JSON.parse(d.quote) : null } catch (e) { quote = null }
+            try { media = JSON.parse(d.media) } catch (e) { }
+            if (d.importance) importance = d.importance
+        }
+        setHtml(d.html || "")
     }
     function insertText(t) { input.insert(input.cursorPosition, t); input.forceActiveFocus() }
     /// Rich text (the box's own HTML) put in at `pos` (a returned message
