@@ -126,6 +126,7 @@ pub fn report_losses(rtcp: &[u8]) -> Vec<(u32, f64)> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

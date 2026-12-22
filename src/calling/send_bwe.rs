@@ -258,7 +258,7 @@ impl SendSide {
     /// This call's estimate (bit/s): the start rate until feedback comes,
     /// 0 when the call has no feedback to estimate from.
     pub fn bps(&self) -> u64 {
-        self.estimate_at(Instant::now()).map_or(0, |e| e as u64)
+        self.estimate_now().map_or(0, |e| e as u64)
     }
 
     /// Give an RTP packet (no extensions yet, as ours are built) its
@@ -328,14 +328,16 @@ impl SendSide {
 
     /// This call's estimate (bit/s) now.
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     fn estimate(&self) -> f64 {
-        self.estimate_at(Instant::now()).unwrap_or(START_BPS)
+        self.estimate_now().unwrap_or(START_BPS)
     }
 
-    /// The estimate at `now`: the lowest of the transport-wide one (the
+    /// The estimate now: the lowest of the transport-wide one (the
     /// delay- and loss-based), the peer's latest REMB and the cap from its
-    /// receiver reports. None when the call has none of them.
-    fn estimate_at(&self, now: Instant) -> Option<f64> {
+    /// receiver reports. None when the call has none of them. (Nothing in
+    /// it expires: the last REMB stands until the next.)
+    fn estimate_now(&self) -> Option<f64> {
         let mut est = self
             .twcc
             .then(|| self.estimator.delay_bps.min(self.estimator.loss_bps));
@@ -368,7 +370,7 @@ impl SendSide {
         let loss = std::mem::take(&mut self.report_loss_worst);
         if loss > 0.10 {
             // (With no estimate yet the encoder is at its own rate.)
-            let known = self.estimate_at(now).unwrap_or(START_BPS);
+            let known = self.estimate_now().unwrap_or(START_BPS);
             self.report_loss_cap = (known * (1.0 - 0.5 * loss)).max(MIN_BPS);
         } else if loss < 0.02 {
             self.report_loss_cap = (self.report_loss_cap * 1.05).min(MAX_BPS);
@@ -390,7 +392,7 @@ impl SendSide {
             // No answer in time: given up.
             self.prober.pending = None;
         }
-        let estimate = self.estimate_at(now).unwrap_or(START_BPS);
+        let estimate = self.estimate_now().unwrap_or(START_BPS);
         let limited = self.sent_bps(now) < ALR_RATIO * estimate;
         let alr_since = if limited {
             *self.prober.alr_since.get_or_insert(now)
@@ -514,7 +516,7 @@ impl SendSide {
     /// when it held transport-wide feedback, a REMB or (without
     /// transport-wide feedback) a receiver report.
     pub fn on_rtcp(&mut self, rtcp: &[u8], now: Instant) -> Option<f64> {
-        let before = self.estimate_at(now);
+        let before = self.estimate_now();
         let (got, want) = feedback_counts(rtcp);
         if want > 0 && self.twcc {
             self.estimator.loss(got, want, now);
@@ -545,16 +547,17 @@ impl SendSide {
                 self.estimator.probe(bps);
                 tracing::debug!(
                     kbps = (bps / 1000.0) as u64,
-                    estimate_kbps = (self.estimate_at(now).unwrap_or(START_BPS) / 1000.0) as u64,
+                    estimate_kbps = (self.estimate_now().unwrap_or(START_BPS) / 1000.0) as u64,
                     "bandwidth probe result"
                 );
-                updated = self.estimate_at(now);
+                updated = self.estimate_now();
             }
         }
         let mut heard = updated.is_some();
         if self.remb {
-            if let Some(r) = super::remb::parse(rtcp).last() {
-                self.latest_remb = Some(r.bitrate_bps as f64);
+            // (A compound packet with more than one: the lowest counts.)
+            if let Some(r) = super::remb::parse(rtcp).iter().map(|r| r.bitrate_bps).min() {
+                self.latest_remb = Some(r as f64);
                 heard = true;
             }
             if !self.twcc {
@@ -572,7 +575,7 @@ impl SendSide {
             }
         }
         // What the call goes by now, with every bound.
-        let current = if heard { self.estimate_at(now) } else { None };
+        let current = if heard { self.estimate_now() } else { None };
         if let Some(b) = current {
             if let Some(before) = before {
                 self.note_drop(before, b, now);

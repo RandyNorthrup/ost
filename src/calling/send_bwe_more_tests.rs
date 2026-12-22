@@ -180,15 +180,15 @@ fn the_peers_remb_is_the_estimate() {
         )
         .unwrap();
     assert_eq!(est, MAX_BPS);
-    assert!(s.estimate_at(t0 + Duration::from_secs(5)).is_some());
+    assert!(s.estimate_now().is_some());
     // The last one still bounds it a minute on: a congested link must not
     // go back to full rate because the REMBs stopped.
-    assert_eq!(s.estimate_at(t0 + Duration::from_secs(60)), Some(MAX_BPS));
+    assert_eq!(s.estimate_now(), Some(MAX_BPS));
     s.on_rtcp(
         &crate::calling::remb::build(5, 300_000, &[9]),
         t0 + Duration::from_secs(4),
     );
-    let late = s.estimate_at(t0 + Duration::from_secs(600)).unwrap();
+    let late = s.estimate_now().unwrap();
     assert!((late - 300_000.0).abs() < 8.0, "{late}");
     assert!(s.bps() > 0);
 }
@@ -200,7 +200,7 @@ fn remb_bounds_the_transport_wide_estimate() {
     let mut s = SendSide::with(Some(3), Some(1), true);
     let t0 = Instant::now();
     // Nothing yet but the start rate.
-    assert_eq!(s.estimate_at(t0), Some(START_BPS));
+    assert_eq!(s.estimate_now(), Some(START_BPS));
     let est = s
         .on_rtcp(&crate::calling::remb::build(5, 300_000, &[9]), t0)
         .unwrap();
@@ -219,7 +219,7 @@ fn remb_bounds_the_transport_wide_estimate() {
         &crate::calling::remb::build(5, 300_000, &[9]),
         t0 + Duration::from_secs(2),
     );
-    let later = s.estimate_at(t0 + Duration::from_secs(120)).unwrap();
+    let later = s.estimate_now().unwrap();
     assert!((later - 300_000.0).abs() < 8.0, "{later}");
 }
 
@@ -244,7 +244,7 @@ fn remb_is_ignored_when_not_negotiated() {
         ),
         None
     );
-    assert_eq!(s.estimate_at(Instant::now()), Some(START_BPS));
+    assert_eq!(s.estimate_now(), Some(START_BPS));
 }
 
 fn report(fraction: u8) -> Vec<u8> {
@@ -379,5 +379,5 @@ fn receiver_reports_do_not_cut_a_call_with_transport_wide_feedback() {
     let mut s = SendSide::with(Some(3), Some(1), true);
     let t0 = Instant::now();
     assert_eq!(s.on_rtcp(&report(200), t0), None);
-    assert_eq!(s.estimate_at(t0), Some(START_BPS));
+    assert_eq!(s.estimate_now(), Some(START_BPS));
 }

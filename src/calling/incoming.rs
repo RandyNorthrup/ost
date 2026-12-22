@@ -572,6 +572,10 @@ async fn send_reanswer(
             None => {
                 let parsed = webrtc_audio::WebRtcOffer::parse(&offer)
                     .context("New offer without DTLS-SRTP")?;
+                // A peer's new offer (a media processor's names its
+                // streams, `a=x-source-streamid`).
+                local.one_to_one = !(meeting || from_mixer)
+                    && !offer.lines().any(|l| l.starts_with("a=x-source-streamid:"));
                 // As a call's first answer: the offered video is taken
                 // (received, and sending when our camera is on), so the
                 // camera carries on in the new session.
@@ -2880,6 +2884,8 @@ async fn answer_webrtc(
     microphone_on: bool,
 ) -> Result<ActiveCall> {
     let mut local = webrtc_audio::LocalAudio::prepare().await?;
+    // A peer's offer (a processor's goes to `answer_meeting_offer`).
+    local.one_to_one = true;
     // Accept the caller's video whenever it's offered (Teams shows it even
     // to someone who answers with audio, and lets them turn their camera
     // on later); `with_video` only decides whether our camera starts on.

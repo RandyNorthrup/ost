@@ -1385,6 +1385,12 @@ pub struct LocalAudio {
     /// we write later; ours when we have not seen one.
     pub abs_send_time_uri: Option<String>,
     pub remb: bool,
+    /// A 1:1 call with a peer (we called a person, or answer a peer's
+    /// offer): only then abs-send-time and REMB are offered and run. Set by
+    /// whoever makes the call; a meeting or group call joined by a build
+    /// without video (whose offer is `offer_sdp`, `meeting` unset) has
+    /// neither.
+    pub one_to_one: bool,
     /// When we answered a meeting processor's own offer: the payload types
     /// it then sends others' video and the presenter's screen with (slots,
     /// sharing). Otherwise it sends with our offer's types.
@@ -1461,6 +1467,7 @@ impl LocalAudio {
             abs_send_time_id: Some(super::abs_send_time::EXTENSION_ID),
             abs_send_time_uri: None,
             remb: true,
+            one_to_one: false,
             answered_pts: None,
             start_muted: false,
             start_held: false,
@@ -1499,12 +1506,13 @@ impl LocalAudio {
 
     /// The abs-send-time id of this call (1:1 calls only).
     pub fn abs_id(&self) -> Option<u8> {
-        self.abs_send_time_id.filter(|_| !self.meeting)
+        self.abs_send_time_id
+            .filter(|_| self.one_to_one && !self.meeting)
     }
 
     /// Whether this 1:1 call has REMB.
     pub fn remb_on(&self) -> bool {
-        self.remb && !self.meeting
+        self.remb && self.one_to_one && !self.meeting
     }
 
     /// What our SDP says of abs-send-time and REMB: ours when offering, and
@@ -3614,8 +3622,11 @@ impl WebRtcAudioSession {
         // A 1:1 call with abs-send-time and REMB (Teams' own estimation)
         // stamps the first and reads the peer's REMB and reports too; one
         // with only those has an estimate from them alone.
-        let abs_id = local.abs_send_time_id.filter(|_| !local.meeting);
-        let remb_on = local.remb && !local.meeting;
+        // (`abs_id`/`remb_on`, read from the fields: `local` is partly
+        // moved by now.)
+        let one_to_one = local.one_to_one && !local.meeting;
+        let abs_id = local.abs_send_time_id.filter(|_| one_to_one);
+        let remb_on = local.remb && one_to_one;
         let bwe = (local.twcc || abs_id.is_some() || remb_on).then(|| {
             let shared =
                 super::send_bwe::shared_with(local.twcc.then_some(local.twcc_id), abs_id, remb_on);
@@ -3695,6 +3706,7 @@ impl WebRtcAudioSession {
             twcc: twcc.clone(),
             twcc_id: local.twcc_id,
             recv_bwe: recv_bwe.clone(),
+            remb: remb_on,
             bwe: bwe.clone(),
             speakers,
             #[cfg(feature = "video")]
@@ -4294,6 +4306,9 @@ struct RecvCtx {
     /// In a 1:1 call with abs-send-time and REMB: the receive-side
     /// estimator and the extension's id.
     recv_bwe: Option<(Arc<std::sync::Mutex<super::recv_bwe::RecvBwe>>, u8)>,
+    /// A 1:1 call that reads the peer's REMB and receiver reports: its RTCP
+    /// counts for the send estimate only from the peer's address.
+    remb: bool,
     /// In a meeting: who the mixed audio says is speaking.
     speakers: Option<Arc<std::sync::Mutex<super::active_speakers::Tracker>>>,
     /// The video payload type and its receiver.
@@ -4440,10 +4455,11 @@ async fn recv_loop(ctx: RecvCtx) {
                 }
                 // Transport-wide feedback on what we send, REMB and the
                 // receiver reports: the send-side estimate (Teams' send
-                // limit). Only the peer's address counts, as for the
-                // receive estimate below.
+                // limit). With REMB only the peer's address counts, as for
+                // the receive estimate below; a meeting's feedback counts
+                // as on main (SRTCP-authenticated, from any address).
                 if let (Some(p), Some(b)) = (&rtcp_plain, &ctx.bwe)
-                    && *ctx.remote.lock().await == Some(from)
+                    && (!ctx.remb || *ctx.remote.lock().await == Some(from))
                     && let Some(bps) = b
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
@@ -5938,6 +5954,8 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         use super::super::abs_send_time as abs;
         let rt = tokio::runtime::Runtime::new().unwrap();
         let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+
+        local.one_to_one = true;
         let remb_lines = |sdp: &str| sdp.matches("a=rtcp-fb:* goog-remb\r\n").count();
         let abs_lines = |sdp: &str| {
             sdp.lines()
@@ -6044,6 +6062,8 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         use super::super::abs_send_time as abs;
         let rt = tokio::runtime::Runtime::new().unwrap();
         let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+
+        local.one_to_one = true;
         let standard = "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time";
         for (id, uri) in [(1u8, abs::EXTENSION_URI), (4, standard)] {
             let offer = format!(
@@ -6064,7 +6084,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
             assert_eq!(lines, [want.as_str(), want.as_str()], "{a}");
         }
         // Our offers before any other's: Teams desktop's spelling.
-        let fresh = rt.block_on(LocalAudio::prepare()).unwrap();
+        let mut fresh = rt.block_on(LocalAudio::prepare()).unwrap();
+
+        fresh.one_to_one = true;
         assert!(fresh.offer_sdp().contains(abs::EXTENSION_URI));
     }
 
@@ -6076,6 +6098,8 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         use super::super::abs_send_time as abs;
         let rt = tokio::runtime::Runtime::new().unwrap();
         let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+
+        local.one_to_one = true;
         let standard = "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time";
         let offer = format!(
             "v=0\r\na=group:BUNDLE 0\r\n\
@@ -6094,8 +6118,43 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         assert!(!later.contains(abs::EXTENSION_URI), "{later}");
         // Our own offers keep Teams desktop's spelling until we have seen
         // another.
-        let fresh = rt.block_on(LocalAudio::prepare()).unwrap();
+        let mut fresh = rt.block_on(LocalAudio::prepare()).unwrap();
+
+        fresh.one_to_one = true;
         assert!(fresh.bandwidth(None).lines().contains(abs::EXTENSION_URI));
+    }
+
+    /// A meeting or group call joined by a build without video (its offer
+    /// is `offer_sdp`, `meeting` unset) offers neither abs-send-time nor
+    /// REMB, and an answer that has them turns neither on; a 1:1 call's
+    /// offer has both.
+    #[test]
+    fn only_a_one_to_one_call_offers_abs_send_time_and_remb() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+        assert!(!local.one_to_one);
+        let offer = local.offer_sdp();
+        assert!(
+            !offer.contains("abs-send-time") && !offer.contains("goog-remb"),
+            "{offer}"
+        );
+        let answer = WebRtcOffer::parse(&format!(
+            "v=0\r\na=group:BUNDLE 0\r\n\
+            m=audio 9 RTP/SAVP 0\r\na=ice-ufrag:u\r\na=ice-pwd:pppppppppppppppppppppp\r\n\
+            a=fingerprint:sha-256 AA:BB\r\na=setup:active\r\na=mid:0\r\na=sendrecv\r\n\
+            a=rtpmap:0 PCMU/8000\r\na=extmap:{} {}\r\na=rtcp-fb:* goog-remb\r\n",
+            super::super::abs_send_time::EXTENSION_ID,
+            super::super::abs_send_time::EXTENSION_URI
+        ))
+        .unwrap();
+        local.take_answered_twcc(&answer);
+        assert_eq!((local.abs_id(), local.remb_on()), (None, false));
+        local.one_to_one = true;
+        let offer = local.offer_sdp();
+        assert!(
+            offer.contains("abs-send-time") && offer.contains("goog-remb"),
+            "{offer}"
+        );
     }
 
     /// Our offer answered with abs-send-time on the id we stamp
@@ -6105,6 +6164,8 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     fn an_answer_cannot_put_abs_send_time_on_our_twcc_id() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+
+        local.one_to_one = true;
         assert_eq!(local.twcc_id, super::super::twcc::EXTENSION_ID);
         let answer = |abs_id: u8, twcc_id: u8| {
             WebRtcOffer::parse(&format!(
@@ -6132,7 +6193,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     fn the_kept_offer_drops_what_the_answer_did_not_take() {
         use super::super::abs_send_time as abs;
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let local = rt.block_on(LocalAudio::prepare()).unwrap();
+        let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+
+        local.one_to_one = true;
         let offer = local.offer_sdp_with_video();
         let count = |sdp: &str| {
             (
@@ -6159,6 +6222,8 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     fn an_unusable_abs_send_time_id_is_not_taken() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+
+        local.one_to_one = true;
         let answer = |id: u8, twcc: Option<u8>| {
             let mut sdp = format!(
                 "v=0\r\na=group:BUNDLE 0\r\n\
@@ -6745,6 +6810,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
                 twcc: true,
                 abs_send_time_id: None,
                 abs_send_time_uri: None,
+                one_to_one: false,
                 remb: false,
                 answered_pts: None,
                 start_muted: false,
@@ -6790,6 +6856,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
                 twcc: true,
                 abs_send_time_id: None,
                 abs_send_time_uri: None,
+                one_to_one: false,
                 remb: false,
                 answered_pts: None,
                 start_muted: false,

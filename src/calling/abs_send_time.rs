@@ -175,6 +175,7 @@ pub fn read(rtp: &[u8], id: u8) -> Option<u32> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

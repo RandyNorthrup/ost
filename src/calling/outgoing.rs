@@ -6018,6 +6018,9 @@ async fn start_tagged(
     let surl = format!("{}/x{call_tag}/", surl.trim_end_matches('/'));
 
     let mut local = LocalAudio::prepare().await?;
+    // abs-send-time and REMB only for a call to a person (with or without
+    // video built in).
+    local.one_to_one = matches!(target, Target::Person(..) | Target::PersonWith(..));
     // 1:1 calls offer video too (Teams' calls do); meetings and group
     // calls stay audio-only, since a media processor sends video only to
     // those who subscribe to it.

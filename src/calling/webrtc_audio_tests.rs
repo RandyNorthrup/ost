@@ -75,6 +75,7 @@ pub(in crate::calling) async fn local(n: u32, receive_video: bool) -> LocalAudio
         twcc: true,
         abs_send_time_id: None,
         abs_send_time_uri: None,
+        one_to_one: false,
         remb: false,
         answered_pts: None,
         start_muted: false,
@@ -990,6 +991,7 @@ async fn start_rx_bwe(
         twcc: Some(twcc.clone()),
         twcc_id,
         recv_bwe,
+        remb: true,
         bwe: Some(bwe),
         speakers: Some(speakers.clone()),
         #[cfg(feature = "video")]
