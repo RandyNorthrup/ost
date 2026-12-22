@@ -1463,7 +1463,9 @@ impl SendLimits {
         if self.max_mbps == 0 {
             return self.max_fps;
         }
-        let level = (self.max_mbps / fs.clamp(1, largest)).clamp(1, SEND_FPS);
+        // Any size (0): the largest we send.
+        let fs = if fs == 0 { largest } else { fs.min(largest) };
+        let level = (self.max_mbps / fs).clamp(1, SEND_FPS);
         match self.fps_cap {
             0 => level,
             cap => level.min(cap),
@@ -1536,10 +1538,15 @@ impl SendControl {
             (Some(a), Some(c)) => {
                 // The frame rate the level takes at the size asked for,
                 // not at the largest frame it takes.
-                let max_fs = a.max_fs.min(c.max_fs);
+                // A zero in a processor's layer (max-fs=0, max-br=0) is
+                // no value: it never lifts the peer's ceiling.
+                let max_fs = smallest_fs([a.max_fs, c.max_fs]);
                 Some(SendLimits {
                     max_fs,
-                    max_kbps: a.max_kbps.min(c.max_kbps),
+                    max_kbps: match a.max_kbps {
+                        0 => c.max_kbps,
+                        k => k.min(c.max_kbps),
+                    },
                     max_fps: a.max_fps.min(c.fps_at(sent(max_fs))),
                     max_mbps: c.max_mbps,
                     fps_cap: c.fps_cap,
@@ -3762,6 +3769,23 @@ mod overuse_tests {
     /// at the largest the level takes: Baseline 3.0 raised to 720p frames
     /// is 11 fps at 720p, but 30 at efficiency mode's size. A peer's
     /// max-fps and a processor's rate still hold.
+    /// A processor's layer with max-fs=0 or max-br=0 (which parse_layer
+    /// takes) never lifts the peer's ceiling: a level-3.0 peer's 1620
+    /// macroblocks hold, whatever the bitrate scaler's step.
+    #[test]
+    fn a_layers_zero_never_lifts_the_peers_ceiling() {
+        let c = SendControl::for_call(true);
+        c.set_ceiling(negotiated_limits("42c01e", ""));
+        let (layer, _) = parse_layer("max-fs=0;max-br=600;max-fps=3000").unwrap();
+        c.set(layer);
+        let got = c.get_at(2040).unwrap();
+        assert_eq!((got.max_fs, got.max_kbps), (1620, 600));
+        let (layer, _) = parse_layer("max-fs=405;max-br=0;max-fps=1500").unwrap();
+        c.set(layer);
+        let got = c.get_at(0).unwrap();
+        assert_eq!((got.max_fs, got.max_kbps, got.max_fps), (405, 10000, 15));
+    }
+
     #[test]
     fn the_levels_rate_is_taken_at_the_size_sent() {
         let c = SendControl::for_call(false);
