@@ -33,8 +33,10 @@ QtObject {
         const text = String(box.text || "").trim().length > 0
         if (box.popout)
             return { path: "window", kind: "window", body: text || media.length > 0 ? box.formatted : "", media: media, quote: null, scheduleAt: 0 }
-        // (A scheduled message goes to Teams' drafts; not with files.)
-        const scheduleAt = box.hasFiles ? 0 : (box.scheduleAt || 0)
+        // (A scheduled message goes to Teams' drafts; not with files. A
+        // clip's message carries none, so it keeps its time: the box keeps
+        // the files.)
+        const scheduleAt = box.hasFiles && !box.clip ? 0 : (box.scheduleAt || 0)
         const p = (path, kind, body, m) => ({ path: path, kind: kind, body: body, media: m, quote: box.quoting || null, scheduleAt: scheduleAt, clip: null })
         // (Its card counts: the clip's message is its card, then the text.)
         if (box.clip) return Object.assign(p("clip", "html", box.editorHtml, media), { clip: box.clip })
@@ -69,12 +71,14 @@ QtObject {
         return scheduleAt ? qsTr("Its scheduled time stays only while this chat is open.") : ""
     }
 
-    /// Send from `box` ({current(), sent()}): emptied (`sent`) only once its
-    /// message went; refused, it keeps everything, its autosaved draft too.
-    /// "" when it went, else why.
+    /// Send from `box` ({current(), sent(path)}): emptied (`sent`) only once
+    /// its message went, told which way it went (plan's `path`: a clip's
+    /// message carries no files, so the box keeps them); refused, it keeps
+    /// everything, its autosaved draft too. "" when it went, else why.
     function sendFrom(box) {
-        const why = root.go(box.current())
-        if (!why) box.sent()
+        const st = box.current()
+        const why = root.go(st)
+        if (!why) box.sent(root.plan(st).path)
         return why
     }
 

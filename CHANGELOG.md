@@ -7,6 +7,12 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+- **Files attached together with a recorded clip are no longer lost.** A
+  clip's message carries no files, yet Send cleared the box's attached
+  files with it (0.6.2). They now stay in the box, shown as before, for
+  the next message.
+- **A scheduled message with a recorded clip waits for its time** when
+  files are attached too. It was sent right away (0.6.2).
 - **The AppImage and tarball start on systems without OpenSSL 3,** such as a
   fresh Fedora 45 or Ubuntu 26.10 (OpenSSL 4 by default). OST then uses its
   own copy of Ubuntu's OpenSSL 3, with the system's CA certificates, and
