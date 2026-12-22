@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-21T05:48:00Z'
-updated_date: '2026-12-22T09:23:00Z'
+updated_date: '2026-12-22T10:05:00Z'
 labels:
   - desktop
   - parity
@@ -72,4 +72,11 @@ cal47 (testpc2, 2026-12-22 09:00-09:20 UTC, Teams 26334.1703.5459.7547; OST inte
   Likely cause: the medium visual spacing doesn't reach the render options (Loop's 40 instead of Teams' messaging 20 + 4). That needs a log of loop_host's renderOptions.
 - Gap 2 (Dark surface): still open. Loop's page background is rgb(31,31,31) in OST and rgb(41,41,41) in Teams (Teams' card div is #292929 too). Text is white in both.
 - Gap 5 (glow): not checked in this run (no hover in either app).
+
+cal48 (testpc2, 2026-12-22 09:49-10:04 UTC, Teams 26334.1708.5530.6563):
+- Gap 1, why the horizontal inset is off. loop_host's renderOptions for calendarNotes: {compactMargins:true, onlyInlineComponents:false, maxHeight:"", visualSpacingTop:0, layoutMode:growHeight, visualSpacingLeft/Right:0}, from vp {compactMargins:true, maxHeight:"", viewType:"Medium"}. ECS's messaging.fluid has no mediumVisualSpacingLeft/Right and no maxHeight; Teams' built-in messaging defaults have them (medium spacing 20, maxHeight 20rem). OST takes only ECS, so Loop uses its own spacing: padding-left 40px against Teams' 24px.
+  Fix (second PR): give CalendarNotes Teams' built-in messaging view properties under ECS's. Needs a build and a live check: is 20 the 24px Teams shows?
+- Gap 4, Dark. Loop's page background is --colorNeutralBackground1 (scriptor-pageContainer). In Teams' calendar card, Dark Background1/2/3 = #292929/#242424/#1f1f1f. OST hands #1f1f1f/#242424/#292929 (loop_theme_dark.json, dumped from a chat's Loop frame): 1 and 3 are swapped. Light: Teams' Background3 is #f5f5f5, OST's #ffffff; 1 and 2 match.
+  Fix: calendar-card overrides of those tokens in loop_host's themeFor for calendarNotes. Not built or checked live yet.
+- Gap 5, glow. Teams shows it when hovered (pixels at the card edge #4D0AA9 / #5D15C2 / #7628EC; #616161 at rest) and while focus is inside after Add an agenda. OST's pictures after Add an agenda show #616161: focusInside isn't set there. OST hover isn't driven by the harness, so it isn't compared.
 <!-- SECTION:NOTES:END -->
