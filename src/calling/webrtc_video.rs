@@ -1869,6 +1869,7 @@ impl SendControl {
 
     /// The processor's latest request, held to the negotiated ceiling.
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     pub(super) fn get(&self) -> Option<SendLimits> {
         self.get_at(0)
     }
