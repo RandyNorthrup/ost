@@ -3,9 +3,11 @@ id: TASK-0943
 title: >-
   Coverage: on_call_event's and the call start's decisions out of backend.rs
   into tested call_event_logic.rs functions
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude-coverage'
 created_date: '2026-12-21T13:17:00Z'
+updated_date: '2026-12-22T00:40:00Z'
 labels:
   - testing
   - openssf
@@ -44,3 +46,9 @@ Groups 1–5 (553 lines) and preheat_for_prejoin (229) are the first PRs; each g
 - [ ] #3 Each moved decision has unit tests that assert the outcome of each branch (no test only touches lines), red-drilled where a test guards a rule
 - [ ] #4 backend.rs's uncovered lines drop by at least 600 on main's Coverage run; coverage.md's figures table gets the row with its run id, and COVERAGE_FLOOR is raised to the new figure minus 0.1
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (group 1, call end): on_call_event's call-end decisions moved unchanged into desktop/src/call_end_logic.rs (CallEnd::read, room_ended_to_lobby, moved_out_ended under the same first lock as before, goes_on for the second lock's checks in their order, answered_elsewhere, queue_call_taken_toast, second_call_tag, end_shown), applied by on_call_event; a pure-move commit, then 8 tests, one per decision. Overlap checked against every open PR touching backend.rs (#843, #824, #803, #792, #613, #500: none in the block). Box on 5941ff494: harness-tests 4,776 run, 0 failed (run 50933136145); clippy clean (run on snapshot 7261ad810c).
+<!-- SECTION:NOTES:END -->
