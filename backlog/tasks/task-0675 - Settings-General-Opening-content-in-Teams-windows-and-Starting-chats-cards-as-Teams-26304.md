@@ -3,11 +3,11 @@ id: TASK-0675
 title: >-
   Settings > General: Opening content in Teams windows and Starting chats cards
   as Teams 26304
-status: In Progress
+status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-11T23:56:00Z'
-updated_date: '2026-12-22T16:22:00Z'
+updated_date: '2026-12-22T19:22:00Z'
 labels:
   - parity
   - desktop
@@ -28,7 +28,7 @@ OST: one card 'Opening content in OST windows' with two pictures and a Content /
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 General shows the two cards with Teams' texts and image radio tiles, each tile choosing that content's window as before
-- [ ] #2 Keyboard and screen-reader names match Teams
+- [x] #2 Keyboard and screen-reader names match Teams
 - [x] #3 Checked side by side with Teams desktop in Light, Dark and High contrast
 <!-- AC:END -->
 
@@ -71,4 +71,16 @@ Live, 2026-12-22, testpc2 (ost-test2), Teams 26334.1703.5459.7547:
 - Store logic is now in window_cards.mjs (STORES, windowPopout, windowSave), and the separate card is WindowCard.qml.
 
 Built so far: General shows the window cards Teams' ECS flags call for (one card, or a card each for content, pages and new chats), re-read when ECS loads late; each tile saves where Teams keeps that choice (tst_window_card, the harness's window-cards cases). The tiles are one radio group per card with Teams' names, descriptions and arrow keys, checked offscreen in OST (tst_window_card). Missing: AC #2's comparison with Teams' own accessibility tree, read in the 2026-12-22 18:55 UTC slot on testpc2; a difference found there is fixed in a follow-up.
+
+- AC #2, Teams' side (2026-12-22 18:55 UTC, testpc2, OST Test 2, Teams 26334, read-only over CDP; slot s0675c): Teams showed two cards (new-window-section, new-chat-section). Each card's tiles are native radios of one name (the arrows stay in the group) in a radiogroup with no name; the radios are "Main window" and "New window", no description, the chosen one checked, both focusable (the browser tabs to the chosen one). OST had named the group with the card's title and given each tile the subtitle as its description: both removed, so the names match (tst_window_card; a drill with the group name back fails it).
+- The card's title and subtitle stay before the tiles as text, as on Teams' page (Qt Quick's Text is static text to a screen reader; tst_window_card checks they're there, shown and not ignored). Whether Teams marks the title as a heading wasn't read; OST's Settings card titles aren't headings.
+- Codex on #876: Find in Settings indexed the consolidated card where Teams' defaults hide it, and not the separate cards. Each window card is now an index entry with its own flag, passed from the cards ECS picked (window_cards.mjs windowSearchFlags); tests: Rust window_cards_follow_their_flags, node (324 sets of ECS answers and chat policies), and the harness's cases opening each "new window" result on a card shown with its title.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Settings > General shows the window cards Teams 26334 shows for your ECS flags: one consolidated card, or a card each for the content, pages and new chats, re-read when ECS loads late. Each tile saves where Teams keeps that choice, the tiles are a radio group with Teams' names and keys, and Find in Settings finds just the cards shown.
+
+Tests: tst_window_card (saves, read-back, names, keys), window_cards.test.mjs (flags, stores, 324 search flag sets), settings_search.rs, the --window-cards-test harness (every case, late ECS, search results opening a shown card) in Light, Dark and High contrast; compared side by side with Teams on testpc2.
+<!-- SECTION:FINAL_SUMMARY:END -->

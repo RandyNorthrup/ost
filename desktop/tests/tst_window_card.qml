@@ -126,6 +126,17 @@ Item {
             compare(t.map(x => x.Accessible.description), ["", ""])
             compare(t[0].parent.Accessible.role, Accessible.Grouping)
             compare(t[0].parent.Accessible.name, "")
+            // The card's title and subtitle stay readable before the tiles,
+            // as text (as on Teams' page), so a screen reader still has the
+            // card's name. (Qt Quick's Text items are static text to a
+            // screen reader once accessibility is on, which offscreen it
+            // isn't: here, that they're there, shown and not ignored.)
+            const texts = []
+            const walk = it => { for (let i = 0; i < it.children.length; i++) { const k = it.children[i]; if (k.visible && typeof k.text === "string" && k.text) texts.push(k); walk(k) } }
+            walk(c)
+            const before = s => texts.find(k => k.text === s && !k.Accessible.ignored && k.mapToItem(c, 0, 0).y < t[0].mapToItem(c, 0, 0).y)
+            verify(before("Starting chats"), "the title, as text before the tiles")
+            verify(before("Create new chats in the main window or a new window. This will only apply to this account."), "the subtitle, as text before the tiles")
             // Tab reaches the chosen tile only.
             compare(t.map(x => x.activeFocusOnTab), [true, false])
             t[0].forceActiveFocus()
