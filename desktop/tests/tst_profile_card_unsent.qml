@@ -46,6 +46,31 @@ Item {
 
     Ost.ProfileCard { id: card; quickSender: sender }
 
+    // Main.qml's own arrangement (Codex P1 on #848): the card made by a
+    // LazyObject's Component, its sender an id outside that component.
+    // There the card's own properties are found before outer ids, so the
+    // sender goes by another name than the card's property.
+    Ost.QuickMessageSender { id: cardQuickSender; chats: chats; me: "8:orgid:me" }
+    Ost.LazyObject {
+        id: mainLike
+        parentItem: root
+        component: Component {
+            Ost.ProfileCard {
+                quickSender: cardQuickSender
+                onQuickMessage: (mri, name, text) => cardQuickSender.send(mri, name, text)
+            }
+        }
+    }
+    // The same with the name Main.qml had: the card's property, bound to itself.
+    Ost.QuickMessageSender { id: quickSender; chats: chats; me: "8:orgid:me" }
+    Ost.LazyObject {
+        id: shadowed
+        parentItem: root
+        component: Component {
+            Ost.ProfileCard { quickSender: quickSender }
+        }
+    }
+
     TestCase {
         name: "ProfileCardUnsent"
         when: windowShown
@@ -126,6 +151,28 @@ Item {
             compare(sender.unsent.map(u => u.text), ["for test1"])
         }
 
+        // The card Main's component makes gets Main's sender: its Send goes
+        // there, and a failed one is kept on that card.
+        function test_the_card_made_like_mains_sends_through_mains_sender() {
+            const c = mainLike.get()
+            verify(c.quickSender === cardQuickSender, "the card has Main's sender")
+            cardQuickSender.sending = []; cardQuickSender.unsent = []
+            c.quickMessage("8:orgid:t2", "OST Test 2", "from the card")
+            compare(chats.sent, [["8:orgid:t2", "from the card"]])
+            chats.quickMessageDone("8:orgid:t2", "from the card", false)
+            compare(cardQuickSender.unsent.map(u => u.text), ["from the card"])
+            c.show("8:orgid:t2")
+            tryVerify(() => c.opened)
+            named(c.contentItem, "overview").visible = true
+            named(c.contentItem, "tflOverview").visible = false
+            tryVerify(() => { const t = find(c.contentItem, "from the card"); return t && shown(t) }, 1000, "kept on the card")
+            c.close()
+        }
+        // (Why: by the card's own property's name, the binding finds that
+        // property, not the id outside, and the card has no sender.)
+        function test_by_the_cards_own_name_the_outer_sender_is_never_reached() {
+            verify(shadowed.get().quickSender === null)
+        }
         function test_a_work_cards_unsent_messages() {
             check("8:orgid:t2", false)
         }

@@ -2627,7 +2627,9 @@ Window {
         component: Component {
             ProfileCard {
                 id: profileCardSelf
-                quickSender: quickSender
+                // (By another name: inside this component the card's own
+                // quickSender would be found first, TASK-0951.)
+                quickSender: cardQuickSender
                 onStartChat: (mri, name) => {
                     rail.current = "chat"
                     // Someone on Teams free, or anyone from a personal account:
@@ -2658,7 +2660,7 @@ Window {
                     oneOnOneCall.call(mri.replace("8:orgid:", ""), name, video)
                 }
                 // To that person only, whatever chat opens (TASK-0951).
-                onQuickMessage: (mri, name, text) => quickSender.send(mri, name, text)
+                onQuickMessage: (mri, name, text) => cardQuickSender.send(mri, name, text)
             }
         }
     }
@@ -2677,7 +2679,7 @@ Window {
         Component.onCompleted: theme.hoverCard = hoverCard
     }
     // (A profile card's call goes through oneOnOneCall, TASK-0946, and its
-    // quick message through quickSender, TASK-0951: bound to the person.)
+    // quick message through cardQuickSender, TASK-0951: bound to the person.)
     Connections {
         target: chatBackend
         function onCurrentChatIdChanged() {
@@ -5328,7 +5330,7 @@ Window {
     // A profile or hover card's quick message: to that person only; a failed
     // send goes back into the card with an error (TASK-0951).
     QuickMessageSender {
-        id: quickSender
+        id: cardQuickSender
         chats: chatBackend
         me: backend.userMri
         onFailed: (mri, name, text) => {
