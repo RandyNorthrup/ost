@@ -32,8 +32,10 @@ def shot_timer():
 
 def left_out(running, flag):
     """True when the timer doesn't run for a run with `flag` (either form the file uses)."""
-    return (f'!Qt.application.arguments.some(a => a.startsWith("{flag}"))' in running
-            or f'Qt.application.arguments.indexOf("{flag}") < 0' in running)
+    return (
+        f'!Qt.application.arguments.some(a => a.startsWith("{flag}"))' in running
+        or f'Qt.application.arguments.indexOf("{flag}") < 0' in running
+    )
 
 
 def run_length(mode_file):
@@ -53,13 +55,17 @@ class PictureTimer(unittest.TestCase):
 
     def test_the_search_page_run_is_left_out(self):
         _, running = shot_timer()
-        self.assertTrue(left_out(running, "--search-page-test"),
-                        "--search-page-test runs with a picture path; the picture timer must skip it")
+        self.assertTrue(
+            left_out(running, "--search-page-test"),
+            "--search-page-test runs with a picture path; the picture timer must skip it",
+        )
 
     def test_left_out_reads_both_forms(self):
         self.assertTrue(left_out('x && Qt.application.arguments.indexOf("--cal-test") < 0', "--cal-test"))
         self.assertTrue(left_out('!Qt.application.arguments.some(a => a.startsWith("--search-test"))', "--search-test"))
-        self.assertFalse(left_out('!Qt.application.arguments.some(a => a.startsWith("--search-test"))', "--search-page-test"))
+        self.assertFalse(
+            left_out('!Qt.application.arguments.some(a => a.startsWith("--search-test"))', "--search-page-test")
+        )
 
 
 if __name__ == "__main__":

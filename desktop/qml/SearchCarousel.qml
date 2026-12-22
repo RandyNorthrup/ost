@@ -31,6 +31,12 @@ Item {
     readonly property var spec: SearchLayout.CAROUSELS[row.kind]
     readonly property real topPad: row.first ? 0 : 8
     readonly property var paging: SearchLayout.carouselPage(strip.width, row.items.length, spec, strip.contentX)
+    // The chevrons' model changes only when the cards stop or start fitting:
+    // paging is a new object on every frame of a page's scroll, and a model
+    // bound to it could rebuild the buttons and drop the keyboard focus.
+    readonly property bool overflows: paging.overflows
+    readonly property var chevrons: [{ to: "prev", icon: "chevron-left-16", name: qsTr("Previous"), right: 36.5 },
+                                     { to: "next", icon: "chevron-right-16", name: qsTr("Next"), right: 12 }]
     height: topPad + 35 + 80 + 15
 
     // The keyboard focus outline (2 px, black / white / the contrast highlight).
@@ -48,8 +54,7 @@ Item {
         Accessible.name: text
     }
     Repeater {
-        model: cr.paging.overflows ? [{ to: "prev", icon: "chevron-left-16", name: qsTr("Previous"), right: 36.5 },
-                                      { to: "next", icon: "chevron-right-16", name: qsTr("Next"), right: 12 }] : []
+        model: cr.overflows ? cr.chevrons : []
         Rectangle {
             id: chev
             required property var modelData
