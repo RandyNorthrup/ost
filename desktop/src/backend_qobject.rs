@@ -1883,6 +1883,10 @@ impl qobject::Backend {
                                     // Settings' Meetings card follows the
                                     // RSVP flags (TASK-0931).
                                     super::settings::rsvp_flags_loaded();
+                                    // Settings' bindings on ECS read it
+                                    // again (Settings > General's window
+                                    // cards on a first sign-in, TASK-0675).
+                                    super::settings::ecs_loaded();
                                     // The chat list again when its meeting
                                     // chats' RSVP flags were decided
                                     // without these (a first sign-in, or

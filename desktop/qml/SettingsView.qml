@@ -61,12 +61,15 @@ Rectangle {
     }
     /// Settings ▸ General's window cards as Teams 26334's General page
     /// picks them by ECS (window_cards.mjs, TASK-0675): {values, unset,
-    /// chatPolicy} read when a page opens (ECS may load after Settings),
-    /// each unset flag Teams' prod default; windowFlagsForTest overrides the
-    /// ECS answers (the harness: {"core.enableWindowModeLayout": true, ...}).
+    /// chatPolicy} read when a page opens and again when ECS loads (it may
+    /// land after Settings, with the General page open, on a first
+    /// sign-in), each unset flag Teams' prod default; windowFlagsForTest
+    /// overrides the ECS answers (the harness: {"core.enableWindowModeLayout":
+    /// true, ...}).
     property var windowFlagsForTest: null
     readonly property var windowFlags: {
         void root.page
+        void settingsBackend.ecsLoads
         const o = root.windowFlagsForTest
         return WindowCards.readFlags(o ? (a, k) => (o[a + "." + k] === undefined ? "" : JSON.stringify(o[a + "." + k])) : (a, k) => backend.ecsSetting(a, k))
     }

@@ -23,14 +23,17 @@ QtObject {
     // only), the consolidated card with two and three rows, a card each,
     // chat off by policy, and a consolidated card with no row. "WCC ok|FAIL
     // <case> <cards>" each (the window cards' titles, and the consolidated
-    // card's rows) and a picture (wcc-<case>.png). No account needed: it
+    // card's rows) and a picture (wcc-<case>.png). Then ECS loading with the
+    // General page open (late-ecs: a first sign-in's, where the page showed
+    // Teams' defaults until it was opened again). No account needed: it
     // runs signed out too. Signed in, last your own ("WCC own <cards> flags
     // <values> unset <keys>"). "WCC-DONE <failures>" and quit. Nothing is
     // chosen or saved.
     Timer {
         readonly property var args: Qt.application.arguments
-        // (=own: your own cards only, once signed in and your settings are
-        // in, with the run's --theme: the live check's side by side.)
+        // (=own: your own cards only, once signed in and your settings and
+        // ECS are in, with the run's --theme: the live check's side by
+        // side.)
         readonly property bool ownOnly: args.indexOf("--window-cards-test=own") >= 0
         // (Its flag as given, or =own: then it waits up to 240 s for your
         // sign-in and settings (--window-cards-wait), and without them fails and ends: a run that
@@ -58,6 +61,14 @@ QtObject {
         ]
         function sv() { return needSettings() }
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(dir + "wcc-" + n + ".png")) }
+        function check(name, want) {
+            const got = shown()
+            const w = { cards: want[0], rows: want[1].map(r => r.slice(0, 40)) }
+            const ok = JSON.stringify(got) === JSON.stringify(w)
+            if (!ok) fails++
+            console.warn("WCC " + (ok ? "ok  " : "FAIL") + " " + name + " " + JSON.stringify(got) + (ok ? "" : " want " + JSON.stringify(w)))
+            shot(name)
+        }
         function shown() {
             const s = sv()
             const cards = s.cardsForTest().map(c => c[2]).filter(t => titles.indexOf(t) >= 0)
@@ -69,12 +80,17 @@ QtObject {
         onTriggered: {
             const s = sv()
             const n = cases.length
-            if (ownOnly && step === 0 && !(backend.signedIn && settingsBackend.settingsJson.indexOf("\"loaded\":true") >= 0)) {
+            // (The step your own cards are read at; before it, late-ecs.)
+            const own = 2 * n + 4
+            // (Your own cards wait for ECS too: read before it, they were
+            // Teams' defaults, the 05:22 run's light read.)
+            const missing = [backend.signedIn ? "" : "signed in", settingsBackend.settingsJson.indexOf("\"loaded\":true") >= 0 ? "" : "settings", settingsBackend.ecsLoads > 0 ? "" : "ECS"].filter(m => m)
+            if (ownOnly && step === 0 && missing.length) {
                 waited++
-                if (waited === 1) console.warn("WCC own: waiting for the sign-in and your settings")
+                if (waited === 1) console.warn("WCC own: waiting for the sign-in, your settings and ECS")
                 if (waited * interval < ownWait * 1000) return
                 fails++
-                console.warn("WCC FAIL own: not signed in with settings after " + ownWait + " s")
+                console.warn("WCC FAIL own: not signed in with settings and ECS after " + ownWait + " s (missing: " + missing.join(", ") + ")")
                 console.warn("WCC-DONE " + fails)
                 Qt.quit()
                 return
@@ -82,22 +98,27 @@ QtObject {
             if (step === 0) {
                 rail.current = "settings"
                 s.pageForTest("general")
-                if (ownOnly) step = 2 * n + 1
+                if (ownOnly) step = own - 1
             } else if (step >= 1 && step <= 2 * n) {
                 const c = cases[Math.floor((step - 1) / 2)]
                 if (step % 2 === 1) { s.windowFlagsForTest = c[1]; s.pageForTest("notifications"); s.pageForTest("general") }
-                else {
-                    const got = shown()
-                    const want = { cards: c[2], rows: c[3].map(r => r.slice(0, 40)) }
-                    const ok = JSON.stringify(got) === JSON.stringify(want)
-                    if (!ok) fails++
-                    console.warn("WCC " + (ok ? "ok  " : "FAIL") + " " + c[0] + " " + JSON.stringify(got) + (ok ? "" : " want " + JSON.stringify(want)))
-                    shot(c[0])
-                }
+                else check(c[0], [c[2], c[3]])
             } else if (step === 2 * n + 1) {
-                s.windowFlagsForTest = null
+                // ECS loads with the General page open: the page shows
+                // Teams' defaults, then ECS turns the content card on.
+                s.windowFlagsForTest = Object.create(null)
                 s.pageForTest("notifications"); s.pageForTest("general")
             } else if (step === 2 * n + 2) {
+                // (In place, as ECS's own answers change: only the load
+                // tells the cards.)
+                s.windowFlagsForTest["core.enableWindowModeLayout"] = true
+                settingsBackend.ecsLoads = settingsBackend.ecsLoads + 1
+            } else if (step === 2 * n + 3) {
+                check("late-ecs", [[content, "Starting chats"], []])
+            } else if (step === own - 1) {
+                s.windowFlagsForTest = null
+                s.pageForTest("notifications"); s.pageForTest("general")
+            } else if (step === own) {
                 const f = s.windowCardsForTest().flags
                 console.warn("WCC own " + JSON.stringify(shown()) + " flags " + JSON.stringify(f.values) + " unset " + JSON.stringify(f.unset) + " chat " + f.chatPolicy + (backend.signedIn ? "" : " (signed out: ECS as kept)"))
                 shot("own" + ((args.find(a => a.startsWith("--theme=")) || "").replace("--theme=", "-")))
