@@ -89,7 +89,8 @@ QtObject {
     // --activity-calendar-notes-view the notes it has, then their card
     // pictured, ACTCAL notes, actcal-notes and actcal-notes2 png, then
     // with the keyboard in its page and out again, actcal-notes-focus and
-    // actcal-notes-unfocus png, TASK-0936), the next one, a chat's item (the
+    // actcal-notes-unfocus png; --activity-calendar-notes-hold=<s> then
+    // holds the card in view, TASK-0936), the next one, a chat's item (the
     // page leaves), the first again, then the page's Close (Escape's path:
     // the page leaves, the feed stays). Items it opened that were unread
     // are made unread again; nothing else changes.
@@ -110,6 +111,11 @@ QtObject {
         property string notesSeen: ""
         property bool notesViewArg: Qt.application.arguments.indexOf("--activity-calendar-notes-view") >= 0
         property bool notesArg: Qt.application.arguments.indexOf("--activity-calendar-notes") >= 0
+        // --activity-calendar-notes-hold=<s>: after the notes' pictures, the
+        // card back in view and held there for <s> seconds (at most 900)
+        // before the run goes on, so a debugger on the page can read it.
+        readonly property int notesHold: Math.min(900, Number((Qt.application.arguments.find(a => a.startsWith("--activity-calendar-notes-hold=")) || "").slice(31)) || 0)
+        property real notesHoldEnd: 0
         // --activity-calendar-notes-cleanup=<"OST TEST …">: only the
         // cleanup of the notes pages a test made (yours, in your Meetings
         // folder, by name), then the same again as the read-back.
@@ -249,7 +255,12 @@ QtObject {
                     if (notesHalf === 2) {
                         log("notes half drawn", f.notesClipForTest(), f.notesForTest().page)
                         shot("notes-half"); f.grabNotesForTest(dir + "actcal-notes-half-card.png")
+                        if (notesHold > 0) { log("notes hold", notesHold, "scrolled", f.showNotesForTest()); notesHoldEnd = Date.now() + notesHold * 1000; notesHalf = 11; step = 7; return }
                         notesArg = false; notesViewArg = false; step = 7; return
+                    }
+                    if (notesHalf === 11) {
+                        if (Date.now() < notesHoldEnd) { step = 7; return }
+                        log("notes hold over"); notesArg = false; notesViewArg = false; step = 7; return
                     }
                     step = 7; return
                 }
