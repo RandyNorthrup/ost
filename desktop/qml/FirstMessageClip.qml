@@ -18,22 +18,25 @@ import QtQuick
 // If the send is refused, as its box's Send would refuse it (a schedule in
 // the past, too large), or the clip can't be stored, it stays held and is
 // back in the box when you return. The chat you moved to is never sent to
-// and its draft never touched. (Before, the clip was sent when stored from
-// whichever chat's box was open: that chat's own unsent draft went with
-// someone else's clip. Conversation.qml; tst_first_message_clip.qml.)
+// and its draft never touched. It's the account's that held it: signed out,
+// or signed in as another account, it isn't stored or sent, and another
+// account opening that chat doesn't get it. (Before, the clip was sent when
+// stored from whichever chat's box was open: that chat's own unsent draft
+// went with someone else's clip. Conversation.qml; tst_first_message_clip.qml.)
 QtObject {
     id: root
     // chatBackend: videoClipUpload(chat, path, thumb), sendWithClipTo(chat,
     // clipJson, html, mediaJson, optionsJson), draftJson(chat),
     // setDraft(chat, text), videoClipUploaded(path, json)
     required property var chats
-    // backend: clipRendered(json), removeRecorderFile(path)
+    // backend: clipRendered(json), removeRecorderFile(path), signedIn,
+    // userMri (the account a message is held for)
     required property var renderer
     // The chat whose first message waits in its box for the clip ("" none).
     property string waitingIn: ""
     // Messages held for their chats while you're elsewhere, by chat id:
     // {clip, html, media, quote, importance, scheduleAt, draft (its chat's
-    // draft as saved when you left, draftJson's form)}.
+    // draft as saved when you left, draftJson's form), account (userMri)}.
     property var held: ({})
 
     // A first message with a clip waits in `chat`'s box.
@@ -48,6 +51,8 @@ QtObject {
         return true
     }
     function heldFor(chat) { return root.held[chat] || null }
+    // The account now: true when it's `account`, signed in.
+    function signedInAs(account) { return !!root.renderer.signedIn && String(root.renderer.userMri || "") === account }
     function hold(chat, message) {
         const h = Object.assign({}, root.held)
         if (message) h[chat] = message
@@ -64,7 +69,7 @@ QtObject {
         root.hold(chat, {
             clip: clip, html: box.editorHtml(), media: box.mediaInUse(),
             quote: quote || null, importance: box.importance || "", scheduleAt: box.scheduleAt || 0,
-            draft: root.chats.draftJson(chat) || ""
+            draft: root.chats.draftJson(chat) || "", account: String(root.renderer.userMri || "")
         })
         root.waitingIn = ""
         return true
@@ -78,6 +83,8 @@ QtObject {
         const m = root.heldFor(chat)
         if (!m) return null
         root.hold(chat, null)
+        // (Another account's: never in this one's box.)
+        if (String(root.renderer.userMri || "") !== m.account) return null
         const c = m.clip
         if (!c.error && (c.uploading || c.rendering)) root.waitingIn = chat
         return Object.assign({}, m, { draftKept: (root.chats.draftJson(chat) || "") === m.draft })
@@ -91,7 +98,8 @@ QtObject {
         const m = root.heldFor(chat)
         const c = Object.assign({}, m.clip, { uploading: false, id: r.id, url: r.url })
         const options = { quote: m.quote, importance: m.importance, scheduleAt: m.scheduleAt }
-        const sent = root.chats.sendWithClipTo(chat, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), m.html, JSON.stringify(m.media), JSON.stringify(options))
+        // (Only as the account that held it.)
+        const sent = root.signedInAs(m.account) && root.chats.sendWithClipTo(chat, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), m.html, JSON.stringify(m.media), JSON.stringify(options))
         // (Refused: held, its clip stored, for its box.)
         if (!sent) { root.hold(chat, Object.assign({}, m, { clip: c })); return }
         root.hold(chat, null)
@@ -124,6 +132,8 @@ QtObject {
             if (!chat) return
             const c = root.heldFor(chat).clip
             if (r.error) { root.failed(chat, r.error); return }
+            // (Stored only by the account that held it.)
+            if (!root.signedInAs(root.heldFor(chat).account)) { root.failed(chat, "signed out"); return }
             // (The parts' recordings are no longer needed.)
             for (const sg of c.spec.segments) root.renderer.removeRecorderFile(sg.path)
             root.hold(chat, Object.assign({}, root.heldFor(chat), { clip: Object.assign({}, c, { rendering: false, path: r.path, duration: r.duration }) }))

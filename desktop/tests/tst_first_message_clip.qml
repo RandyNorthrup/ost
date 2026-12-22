@@ -48,6 +48,9 @@ Item {
         id: renderer
         signal clipRendered(string json)
         property var removed: []
+        // The account signed in (Backend's).
+        property bool signedIn: true
+        property string userMri: "8:orgid:me"
         function removeRecorderFile(path) { removed = removed.concat([path]) }
     }
     Ost.FirstMessageClip { id: first; chats: chats; renderer: renderer }
@@ -118,7 +121,7 @@ Item {
     TestCase {
         name: "FirstMessageClip"
         function init() {
-            chats.drafts = ({}); chats.sentTo = []; chats.sentMedia = []; chats.sentOptions = []; chats.uploads = []; chats.accepts = true; renderer.removed = []
+            chats.drafts = ({}); chats.sentTo = []; chats.sentMedia = []; chats.sentOptions = []; chats.uploads = []; chats.accepts = true; renderer.removed = []; renderer.signedIn = true; renderer.userMri = "8:orgid:me"
             first.waitingIn = ""; first.held = ({})
             conv.chat = ""; conv.text = ""; conv.media = []; conv.videoClip = null; conv.sendAfterClip = false; conv.sentFromBox = []
             conv.importance = ""; conv.scheduleAt = 0; conv.quoting = null
@@ -204,6 +207,7 @@ Item {
         }
         function test_a_clip_that_cant_be_stored_stays_with_its_chat() {
             conv.adopt(root.t2, "hi test2", root.clip())
+            conv.importance = "urgent"; conv.quoting = root.quote
             conv.switchTo(root.t1)
             chats.videoClipUploaded("/rec/clip1.mp4", JSON.stringify({ error: "offline" }))
             compare(chats.sentTo, [])
@@ -211,6 +215,8 @@ Item {
             conv.switchTo(root.t2)
             compare(conv.text, "hi test2")
             compare(conv.videoClip.error, "offline")
+            compare(conv.importance, "urgent")
+            compare(conv.quoting, root.quote)
             // Nothing sends it by itself: it's there to send again or remove.
             compare(conv.sendAfterClip, false)
             compare(conv.sentFromBox, [])
@@ -310,6 +316,42 @@ Item {
             conv.videoClip = { path: "/rec/mine.mp4", uploading: true, id: "" }
             chats.videoClipUploaded("/rec/mine.mp4", JSON.stringify({ id: "clip-8", url: "https://ams/clip-8" }))
             compare(conv.sentFromBox, [])
+        }
+        // Signed out while it's held: it isn't sent; signed in again as
+        // the same account, it's back in its box with its stored clip.
+        function test_signed_out_it_isnt_sent() {
+            conv.adopt(root.t2, "hi test2", root.clip())
+            conv.switchTo(root.t1)
+            renderer.signedIn = false
+            root.stored()
+            compare(chats.sentTo, [])
+            renderer.signedIn = true
+            conv.switchTo(root.t2)
+            compare(conv.text, "hi test2")
+            compare(conv.videoClip.id, "clip-1")
+            compare(conv.sendAfterClip, false)
+            compare(conv.sentFromBox, [])
+        }
+        // Signed in as another account meanwhile (the same chat id can be
+        // that account's too): never sent or stored as it, nor in its box.
+        function test_another_account_never_sends_or_gets_it() {
+            conv.adopt(root.t2, "hi test2", root.clip())
+            conv.switchTo(root.t1)
+            renderer.userMri = "8:orgid:other"
+            root.stored()
+            compare(chats.sentTo, [])
+            conv.adopt(root.t3, "hi test3", { spec: { segments: [{ path: "/rec/b.webm" }] }, thumb: "/rec/b.jpg", rendering: true, uploading: true, id: "", url: "" })
+            renderer.userMri = "8:orgid:me"
+            conv.switchTo(root.t1)
+            renderer.userMri = "8:orgid:other"
+            renderer.clipRendered(JSON.stringify({ source: "/rec/b.webm", path: "/rec/b.mp4", duration: 3000 }))
+            compare(chats.uploads, [])
+            chats.drafts = ({})
+            conv.switchTo(root.t2)
+            compare(conv.videoClip, null)
+            compare(conv.text, "")
+            compare(conv.sentFromBox, [])
+            compare(first.heldFor(root.t2), null)
         }
         function test_a_removed_clip_waits_for_nothing() {
             conv.adopt(root.t2, "hi test2", root.clip())
