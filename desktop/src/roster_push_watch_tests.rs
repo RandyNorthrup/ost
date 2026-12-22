@@ -112,6 +112,7 @@ async fn a_meeting_whose_pushes_never_come_turns_the_notice_on_then_a_push_turns
         let (pushes, current, shown) = (pushes.clone(), current.clone(), shown.clone());
         async move {
             watch(
+                PushWatch::default(),
                 || {
                     let s = Seen {
                         current: current.get(),
@@ -150,6 +151,7 @@ async fn the_watch_ends_with_the_call_and_turns_the_notice_off() {
         let (current, shown) = (current.clone(), shown.clone());
         async move {
             watch(
+                PushWatch::default(),
                 || {
                     let s = seen(true, 0, true);
                     let s = Seen {
@@ -194,6 +196,7 @@ async fn an_older_calls_watch_ending_leaves_the_newer_calls_notice_alone() {
         let (watches, notice) = (watches.clone(), notice.clone());
         async move {
             watch(
+                PushWatch::default(),
                 || {
                     let s = Seen {
                         current: current.get(),
@@ -249,4 +252,78 @@ fn only_the_newest_watch_is_the_latest() {
     let b = w.begin();
     assert!(!w.is_latest(a));
     assert!(w.is_latest(b));
+}
+
+#[test]
+fn a_resumed_meeting_is_watched_for_its_address_only() {
+    let mut w = PushWatch::resumed();
+    let t0 = Instant::now();
+    // No push since the resume, for minutes: nothing said.
+    for s in 0..300 {
+        assert_eq!(w.look(t0 + S * s, seen(true, 0, true)), None);
+    }
+    // Its address stops being the live session's: said after the grace.
+    let t1 = t0 + S * 300;
+    assert_eq!(w.look(t1, seen(true, 0, false)), None);
+    assert_eq!(
+        w.look(t1 + ADDRESS_GRACE, seen(true, 0, false)),
+        Some(Missing::AddressGone)
+    );
+}
+
+/// A resumed meeting is stored once its participant list is read: its
+/// watch waits for it to be the call shown instead of ending at once.
+#[tokio::test(start_paused = true)]
+async fn a_watch_waits_for_its_call_to_be_shown() {
+    let current = Rc::new(Cell::new(false));
+    let shown: Rc<RefCell<Vec<Option<Missing>>>> = Rc::default();
+    let watching = {
+        let (current, shown) = (current.clone(), shown.clone());
+        async move {
+            watch(
+                PushWatch::default(),
+                || {
+                    let s = Seen {
+                        current: current.get(),
+                        ..seen(true, 0, true)
+                    };
+                    async move { s }
+                },
+                |m| shown.borrow_mut().push(m),
+            )
+            .await
+        }
+    };
+    let drive = async {
+        tokio::time::sleep(Duration::from_millis(3_500)).await;
+        current.set(true);
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        current.set(false);
+    };
+    tokio::join!(watching, drive);
+    // Shown 10 s after it became the call shown (looked at from 4 s), then off.
+    assert_eq!(*shown.borrow(), vec![Some(Missing::NoFirstPush), None]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_watch_whose_call_never_shows_ends() {
+    let shown: Rc<RefCell<Vec<Option<Missing>>>> = Rc::default();
+    let s2 = shown.clone();
+    let start = Instant::now();
+    watch(
+        PushWatch::default(),
+        || {
+            let s = Seen {
+                current: false,
+                ..seen(true, 0, true)
+            };
+            async move { s }
+        },
+        |m| s2.borrow_mut().push(m),
+    )
+    .await;
+    assert!(shown.borrow().is_empty());
+    // It gave the call SHOWN_WAIT to show, and no longer.
+    let waited = Instant::now().duration_since(start);
+    assert!(waited >= SHOWN_WAIT && waited <= SHOWN_WAIT + LOOK_EVERY);
 }

@@ -12549,6 +12549,9 @@ async fn resume_roster(
         Vec::new()
     });
     tracing::info!(count = people.len(), "resumed roster");
+    // Its push address watched (TASK-0876; a resume may bring no push, so
+    // not its first push).
+    watch_meeting_pushes(qt, call, roster_push_watch::PushWatch::resumed());
     let _ = qt.queue(move |mut this| {
         this.as_mut().apply_roster(people);
         let mine = std::mem::take(&mut this.as_mut().rust_mut().held_self);
@@ -12679,7 +12682,7 @@ fn seed_roster(
     let _ = qt.queue(move |mut this| this.as_mut().apply_roster(joined));
     // A meeting's pushes watched (TASK-0876): the window says when they
     // don't come.
-    watch_meeting_pushes(qt, call);
+    watch_meeting_pushes(qt, call, roster_push_watch::PushWatch::default());
     // Everyone else in the conversation: asked for without waiting, so the
     // call is stored and shown connected first (TASK-0497, TASK-0498), and
     // added once the answer comes, while it's still this call.
@@ -12778,6 +12781,7 @@ static PUSH_WATCHES: roster_push_watch::Watches = roster_push_watch::Watches::ne
 fn watch_meeting_pushes(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     call: &outgoing::OutgoingCall,
+    state: roster_push_watch::PushWatch,
 ) {
     let watch = PUSH_WATCHES.begin();
     let _ = qt.queue(|_| calling::set_call_roster_pushes_missing(false));
@@ -12791,6 +12795,7 @@ fn watch_meeting_pushes(
     );
     runtime().spawn(async move {
         roster_push_watch::watch(
+            state,
             || look_at_watched_call(call_id.clone(), tag.clone()),
             |missing| {
                 match missing {

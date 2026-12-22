@@ -59,6 +59,9 @@ pub(super) enum Missing {
 /// The watch's state between looks.
 #[derive(Debug, Default)]
 pub(super) struct PushWatch {
+    /// Only the address check (b): a meeting resumed (back from a breakout
+    /// room), whose resume may bring no push.
+    resumed: bool,
     admitted_at: Option<Instant>,
     /// A push has been seen for the call (its count can drop back to 0
     /// when the counts are trimmed; the push still came).
@@ -69,6 +72,14 @@ pub(super) struct PushWatch {
 }
 
 impl PushWatch {
+    /// The watch of a resumed meeting: only its push address is checked.
+    pub(super) fn resumed() -> Self {
+        Self {
+            resumed: true,
+            ..Self::default()
+        }
+    }
+
     /// The call as seen at `now`: whether (and why) its pushes are missing.
     pub(super) fn look(&mut self, now: Instant, seen: Seen) -> Option<Missing> {
         if !seen.current || !seen.admitted {
@@ -78,7 +89,7 @@ impl PushWatch {
         }
         let since = *self.admitted_at.get_or_insert(now);
         self.pushed |= seen.pushes > 0;
-        if !self.pushed && now.duration_since(since) >= FIRST_PUSH_WAIT {
+        if !self.resumed && !self.pushed && now.duration_since(since) >= FIRST_PUSH_WAIT {
             return Some(Missing::NoFirstPush);
         }
         if seen.reaches_us {
@@ -113,13 +124,21 @@ impl Watches {
     }
 }
 
-/// Watches a call until it isn't the one shown: `look` sees it, `show` is
-/// told each time the notice should turn on (Some) or off (None).
+/// How long a watched call may take to become the call shown (a resumed
+/// meeting is stored once its participant list is read).
+pub(super) const SHOWN_WAIT: Duration = Duration::from_secs(30);
+
+/// Watches a call (with `state`: [`PushWatch::default`] for a join,
+/// [`PushWatch::resumed`] for a resume) until it stops being the one shown:
+/// `look` sees it, `show` is told each time the notice should turn on
+/// (Some) or off (None).
 pub(super) async fn watch<F: std::future::Future<Output = Seen>>(
+    mut state: PushWatch,
     mut look: impl FnMut() -> F,
     mut show: impl FnMut(Option<Missing>),
 ) {
-    let mut state = PushWatch::default();
+    let started = Instant::now();
+    let mut was_current = false;
     let mut shown = None;
     loop {
         tokio::time::sleep(LOOK_EVERY).await;
@@ -129,7 +148,8 @@ pub(super) async fn watch<F: std::future::Future<Output = Seen>>(
             shown = now;
             show(now);
         }
-        if !seen.current {
+        was_current |= seen.current;
+        if !seen.current && (was_current || started.elapsed() >= SHOWN_WAIT) {
             return;
         }
     }
