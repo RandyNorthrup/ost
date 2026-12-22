@@ -1043,6 +1043,20 @@ Rectangle {
         chat: root.clipChat
         defaultBox: compose
         onStored: box => { if (box === compose && root.sendAfterClip && firstClip.storedIn(root.clipChat)) { root.sendAfterClip = false; root.sendCompose() } }
+        onRecordedElsewhere: (chat, clip) => firstClip.holdRecorded(chat, clip)
+    }
+    // A normal quit: the recordings no longer needed go (the box's, a
+    // recording under way, the held clips'). Their text is already each
+    // chat's draft (saved as you type and as you leave a chat; a held
+    // message's draft stays until it's sent) and comes back at the next
+    // start. (Not saved again here: a sign-out quits after removing the
+    // account's drafts, and this would write the box's back.)
+    Connections {
+        target: Qt.application
+        function onAboutToQuit() {
+            clips.discardAll()
+            firstClip.discardAll()
+        }
     }
     /// A clip taken out of a box (its recordings deleted).
     function dropClip(box) { clips.dropClip(box) }
@@ -1054,6 +1068,13 @@ Rectangle {
     // draft the box loaded, or ahead of a newer one from another device;
     // its clip waits to be stored again, or is there to send.
     function restoreFirstMessage(m) {
+        // (A clip recorded for this chat while you were elsewhere: only the
+        // clip; the box's text is its draft, as loaded.)
+        if (m.clipOnly) {
+            compose.videoClip = m.clip
+            if (!m.clip.error && (m.clip.uploading || m.clip.rendering)) clips.clipWaitingFor(compose)
+            return
+        }
         const d = { qtHtml: true, html: m.html, media: m.media, quote: m.quote, importance: m.importance, scheduleAt: m.scheduleAt }
         if (m.draftKept) {
             compose.setDraftState(d)
@@ -7350,14 +7371,16 @@ Rectangle {
         chatBackend.setNextImportance(compose.importance)
         // A scheduled message goes to Teams' drafts instead (not with files).
         chatBackend.setNextSchedule(compose.scheduleAt > 0 && !root.hasFiles ? String(Math.round(compose.scheduleAt)) : "")
+        const scheduledAt = compose.scheduleAt
         compose.scheduleAt = 0
         // A new channel post: Teams' subject, headline and banner colour.
         chatBackend.setNextPost(compose.post && !root.hasFiles
             ? compose.postFields() : root.threadsLayout ? JSON.stringify({ threads: true, subject: compose.formatting ? compose.subject : "" }) : "")
         if (compose.videoClip) {
-            const c = compose.videoClip
-            chatBackend.sendWithClip(JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), input.getFormattedText(0, input.length), JSON.stringify(compose.mediaInUse()))
-            compose.videoClip = null
+            // Refused (its refusal shown: a schedule in the past, too
+            // large): the box keeps the message, its clip and its schedule,
+            // as it was (TASK-0953; it lost the clip before).
+            if (!firstClip.sendFromBox(compose, input.getFormattedText(0, input.length))) { compose.scheduleAt = scheduledAt; return }
         } else if (root.hasFiles) {
             // Formatted text (or a mention) goes with the files as Teams
             // HTML, as without files.

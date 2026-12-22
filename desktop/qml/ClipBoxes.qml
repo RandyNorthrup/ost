@@ -27,6 +27,10 @@ Item {
     property var filled: []
     /// A box's clip was stored (it can be sent now).
     signal stored(Item box)
+    /// A clip recorded for `chat` finished after the view moved to another
+    /// chat (a toast opens one over the recorder): it's that chat's, not a
+    /// box's here (TASK-0953).
+    signal recordedElsewhere(string chat, var clip)
     // Teams' recorder, made the first time it's used (TASK-0484: one per
     // conversation, each with its players and camera session, was made at
     // start-up).
@@ -94,6 +98,8 @@ Item {
         active: false
         sourceComponent: VideoClipRecorder {
             onFinished: clip => {
+                const recordedFor = recorderLoader.item ? recorderLoader.item.chatId : ""
+                if (recordedFor && recordedFor !== root.chat) { root.recordedElsewhere(recordedFor, clip); return }
                 const box = root.clipBox || root.defaultBox
                 if (!box) return
                 box.videoClip = Object.assign({}, clip, { uploading: true, id: "", url: "", rendering: !!clip.spec })

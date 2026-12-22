@@ -25,12 +25,14 @@ import QtQuick
 // went with someone else's clip. Conversation.qml; tst_first_message_clip.qml.)
 QtObject {
     id: root
-    // chatBackend: videoClipUpload(chat, path, thumb), sendWithClipTo(chat,
-    // clipJson, html, mediaJson, optionsJson), draftJson(chat),
-    // setDraft(chat, text), videoClipUploaded(path, json)
+    // chatBackend: videoClipUpload(chat, path, thumb), sendWithClip(clipJson,
+    // html, mediaJson), sendWithClipTo(chat, clipJson, html, mediaJson,
+    // optionsJson), draftJson(chat), setDraft(chat, text),
+    // videoClipUploaded(path, json), chatLeft(chat)
     required property var chats
-    // backend: clipRendered(json), removeRecorderFile(path), signedIn,
-    // userMri (the account a message is held for)
+    // backend: clipRendered(json), renderClip(specJson),
+    // removeRecorderFile(path), signedIn, userMri (the account a message is
+    // held for)
     required property var renderer
     // The chat whose first message waits in its box for the clip ("" none).
     property string waitingIn: ""
@@ -89,11 +91,56 @@ QtObject {
         const m = root.heldFor(chat)
         if (!m) return null
         root.hold(chat, null)
-        // (Another account's: never in this one's box.)
-        if (String(root.renderer.userMri || "") !== m.account) return null
+        // (Another account's: never in this one's box; its recordings go.)
+        if (String(root.renderer.userMri || "") !== m.account) { root.removeRecordings(m.clip); return null }
         const c = m.clip
         if (m.send && !c.error && (c.uploading || c.rendering)) root.waitingIn = chat
         return Object.assign({}, m, { draftKept: (root.chats.draftJson(chat) || "") === m.draft })
+    }
+
+    // A clip's own recordings (its file, or an edited clip's parts).
+    function removeRecordings(c) {
+        if (!c) return
+        if (c.path) root.renderer.removeRecorderFile(c.path)
+        if (c.spec && c.spec.segments) for (const sg of c.spec.segments) root.renderer.removeRecorderFile(sg.path)
+    }
+    // `chat`'s held message gone, with its recordings (its chat left,
+    // another account's, OST quitting).
+    function drop(chat) {
+        const m = root.heldFor(chat)
+        if (!m) return
+        root.hold(chat, null)
+        root.removeRecordings(m.clip)
+    }
+    // OST quits (its box's text already saved as its draft): every held
+    // clip's recordings go; their text stays in their chats' drafts.
+    function discardAll() {
+        for (const chat in root.held) root.removeRecordings(root.held[chat].clip)
+        root.held = ({})
+        root.waitingIn = ""
+    }
+    // A clip recorded for `chat` finished after you'd moved to another
+    // chat (a toast opens one over the recorder): it's that chat's, held
+    // for its box there and stored for it, never in this chat's box
+    // (in place of one held there already, as the box's would be).
+    function holdRecorded(chat, clip) {
+        if (!chat || !clip) return
+        const c = Object.assign({}, clip, { uploading: true, id: "", url: "", rendering: !!clip.spec })
+        const m = root.heldFor(chat)
+        if (m) root.removeRecordings(m.clip)
+        root.hold(chat, m ? Object.assign({}, m, { clip: c })
+                          : { send: false, clipOnly: true, clip: c, account: String(root.renderer.userMri || "") })
+        if (c.rendering) root.renderer.renderClip(JSON.stringify(c.spec))
+        else root.chats.videoClipUpload(chat, c.path, c.thumb)
+    }
+    // Send from `box` (its message, `html`, with its stored clip): true
+    // when it went; refused (shown, as Send refuses: a schedule in the
+    // past, too large), the box keeps its clip.
+    function sendFromBox(box, html) {
+        const c = box.videoClip
+        const sent = root.chats.sendWithClip(JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), html, JSON.stringify(box.mediaInUse()))
+        if (sent) box.videoClip = null
+        return !!sent
     }
 
     function failed(chat, error) {
@@ -121,6 +168,11 @@ QtObject {
 
     property Connections uploads: Connections {
         target: root.chats
+        // (Left: what waited to go there goes with it, never elsewhere.)
+        function onChatLeft(chat) {
+            root.drop(chat)
+            if (root.waitingIn === chat) root.waitingIn = ""
+        }
         function onVideoClipUploaded(path, json) {
             const chat = root.chatOf(c => !c.rendering && c.path === path)
             if (!chat) return

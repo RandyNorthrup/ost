@@ -606,14 +606,16 @@ pub mod qobject {
         );
         /// Send the compose box with a recorded clip before its text
         /// (`clip_json`: {id, duration (ms), width, height}), as Teams'
-        /// message carries it.
+        /// message carries it. False when it didn't go (refused as Send
+        /// refuses: a schedule in the past, too large; the refusal is
+        /// shown), so the box keeps it.
         #[qinvokable]
         fn send_with_clip(
             self: Pin<&mut ChatBackend>,
             clip_json: &QString,
             editor_html: &QString,
             media_json: &QString,
-        );
+        ) -> bool;
         /// A new chat's first message whose clip was stored after you'd
         /// moved to another chat (TASK-0953): that message as its box held
         /// it when you left (its HTML, pictures and `options_json`: {quote,
@@ -1135,6 +1137,10 @@ pub mod qobject {
         /// url, error}.
         #[qsignal]
         fn video_clip_uploaded(self: Pin<&mut ChatBackend>, path: QString, json: QString);
+        /// leave_chat left `chat_id` (what waited to go there goes with it:
+        /// FirstMessageClip).
+        #[qsignal]
+        fn chat_left(self: Pin<&mut ChatBackend>, chat_id: QString);
         /// create_group_chat made the chat and opened it.
         #[qsignal]
         fn group_chat_created(self: Pin<&mut ChatBackend>, id: QString);
@@ -3952,12 +3958,12 @@ impl qobject::ChatBackend {
         clip_json: &QString,
         editor_html: &QString,
         media_json: &QString,
-    ) {
+    ) -> bool {
         let chat = self.rust().current_chat_id.to_string();
         // (What the box set, for this chat.)
         let compose = self.as_mut().rust_mut().take_compose();
         // (A refusal is shown by send_composed.)
-        let _ = self.send_clip(chat, clip_json, editor_html, media_json, compose, true);
+        self.send_clip(chat, clip_json, editor_html, media_json, compose, true)
     }
 
     pub fn send_with_clip_to(
@@ -9665,6 +9671,7 @@ impl qobject::ChatBackend {
                     if this.rust().current_chat_id.to_string() == id {
                         this.as_mut().load_chat_members();
                     }
+                    this.as_mut().chat_left(QString::from(id.as_str()));
                 }
                 Err(e) => {
                     tracing::warn!("leave chat failed: {}", short_error(&e));

@@ -21,6 +21,7 @@ Item {
     QtObject {
         id: chats
         signal videoClipUploaded(string path, string json)
+        signal chatLeft(string chat)
         // By chat: {text, html, media} saved from the box, or another
         // device's {text: "", html: "", editHtml, editMedia}.
         property var drafts: ({})
@@ -43,6 +44,13 @@ Item {
             return true
         }
         function videoClipUpload(chat, path, thumb) { uploads = uploads.concat([[chat, path]]) }
+        // The open chat's box Send with its clip: [clip id, html].
+        property var sentFromBoxClip: []
+        function sendWithClip(clip, html, media) {
+            if (!accepts) return false
+            sentFromBoxClip = sentFromBoxClip.concat([[JSON.parse(clip).id, html]])
+            return true
+        }
     }
     QtObject {
         id: renderer
@@ -52,6 +60,9 @@ Item {
         property bool signedIn: true
         property string userMri: "8:orgid:me"
         function removeRecorderFile(path) { removed = removed.concat([path]) }
+        // Edited clips made into one file ([first part's path]).
+        property var renders: []
+        function renderClip(spec) { renders = renders.concat([JSON.parse(spec).segments[0].path]) }
     }
     Ost.FirstMessageClip { id: first; chats: chats; renderer: renderer }
 
@@ -90,6 +101,8 @@ Item {
             // newer one from another device.
             const m = first.arriving(chat)
             if (!m) return
+            // (A clip recorded here while elsewhere: only the clip.)
+            if (m.clipOnly) { conv.videoClip = m.clip; return }
             const t = conv.textOf(m.html)
             if (m.draftKept) { conv.text = t; conv.media = m.media }
             else { conv.text = [t, conv.text].filter(x => !!x).join("\n"); conv.media = m.media.concat(conv.media) }
@@ -121,7 +134,7 @@ Item {
     TestCase {
         name: "FirstMessageClip"
         function init() {
-            chats.drafts = ({}); chats.sentTo = []; chats.sentMedia = []; chats.sentOptions = []; chats.uploads = []; chats.accepts = true; renderer.removed = []; renderer.signedIn = true; renderer.userMri = "8:orgid:me"
+            chats.drafts = ({}); chats.sentTo = []; chats.sentMedia = []; chats.sentOptions = []; chats.uploads = []; chats.accepts = true; renderer.removed = []; renderer.renders = []; chats.sentFromBoxClip = []; renderer.signedIn = true; renderer.userMri = "8:orgid:me"
             first.waitingIn = ""; first.held = ({})
             conv.chat = ""; conv.text = ""; conv.media = []; conv.videoClip = null; conv.sendAfterClip = false; conv.sentFromBox = []
             conv.importance = ""; conv.scheduleAt = 0; conv.quoting = null
@@ -352,6 +365,8 @@ Item {
             compare(conv.text, "")
             compare(conv.sentFromBox, [])
             compare(first.heldFor(root.t2), null)
+            // (Its recordings go, not left for the other account.)
+            compare(renderer.removed.indexOf("/rec/clip1.mp4") >= 0, true)
         }
         // Its send refused, back in its box, then left again: the clip
         // stays test2's, never in test1's box (where Send would take it).
@@ -395,6 +410,96 @@ Item {
             compare(conv.text, "for test1")
             compare(conv.sendAfterClip, false)
             compare(conv.sentFromBox, [])
+        }
+        // A refused Send from the box (its schedule has passed): the box
+        // keeps its stored clip; sent, the box lets go of it.
+        function test_a_refused_box_send_keeps_its_clip() {
+            conv.chat = root.t1; conv.text = "for test1"; conv.videoClip = Object.assign(root.clip(), { uploading: false, id: "clip-1" })
+            chats.accepts = false
+            compare(first.sendFromBox(conv, "<p>for test1</p>"), false)
+            compare(conv.videoClip.id, "clip-1")
+            compare(chats.sentFromBoxClip, [])
+            chats.accepts = true
+            compare(first.sendFromBox(conv, "<p>for test1</p>"), true)
+            compare(conv.videoClip, null)
+            compare(chats.sentFromBoxClip, [["clip-1", "<p>for test1</p>"]])
+        }
+        // A chat left while its first message waits elsewhere: it never
+        // goes (there or anywhere), and its recordings go.
+        function test_a_chat_left_gets_nothing_and_its_recordings_go() {
+            conv.adopt(root.t2, "hi test2", root.clip())
+            conv.switchTo(root.t1)
+            chats.chatLeft(root.t2)
+            root.stored()
+            compare(chats.sentTo, [])
+            compare(conv.sentFromBox, [])
+            compare(first.heldFor(root.t2), null)
+            compare(renderer.removed, ["/rec/clip1.mp4"])
+        }
+        // Left while its first message waits in its own box: the wait ends.
+        function test_a_chat_left_while_its_box_waits_sends_nothing() {
+            conv.adopt(root.t2, "hi test2", root.clip())
+            chats.chatLeft(root.t2)
+            compare(first.waitingIn, "")
+            root.stored()
+            compare(conv.sentFromBox, [])
+            compare(chats.sentTo, [])
+        }
+        // Another chat left: nothing of this one's changes.
+        function test_another_chat_left_leaves_it_alone() {
+            conv.adopt(root.t2, "hi test2", root.clip())
+            conv.switchTo(root.t1)
+            chats.chatLeft(root.t3)
+            root.stored()
+            compare(chats.sentTo, [[root.t2, "clip-1", "<p>hi test2</p>"]])
+        }
+        // OST quits: the held clips' recordings go, their text stays the
+        // chats' drafts (for the next start).
+        function test_quitting_removes_held_recordings_and_keeps_the_text() {
+            conv.adopt(root.t2, "hi test2", root.clip())
+            conv.switchTo(root.t1)
+            first.discardAll()
+            compare(first.held, ({}))
+            compare(first.waitingIn, "")
+            compare(renderer.removed, ["/rec/clip1.mp4"])
+            compare(chats.drafts[root.t2].text, "hi test2")
+            root.stored()
+            compare(chats.sentTo, [])
+        }
+        // A clip recorded for test3 that finished after you'd opened
+        // test1: test3's, stored for it, not sent, back in its box there;
+        // test1's box never gets it.
+        function test_a_clip_recorded_for_a_chat_you_left_is_its_own() {
+            chats.setDraft(root.t3, "draft for test3")
+            conv.chat = root.t1; conv.text = "for test1"
+            first.holdRecorded(root.t3, { path: "/rec/r.mp4", thumb: "/rec/r.jpg" })
+            compare(conv.videoClip, null)
+            compare(chats.uploads, [[root.t3, "/rec/r.mp4"]])
+            chats.videoClipUploaded("/rec/r.mp4", JSON.stringify({ id: "clip-r", url: "https://ams/clip-r" }))
+            compare(chats.sentTo, [])
+            conv.switchTo(root.t3)
+            compare(conv.videoClip.id, "clip-r")
+            compare(conv.text, "draft for test3")
+            compare(conv.sentFromBox, [])
+        }
+        // An edited one: made into one file, then stored for its chat.
+        function test_an_edited_clip_recorded_for_a_chat_you_left_is_its_own() {
+            conv.chat = root.t1
+            first.holdRecorded(root.t3, { spec: { segments: [{ path: "/rec/e.webm" }] }, thumb: "/rec/e.jpg" })
+            compare(renderer.renders, ["/rec/e.webm"])
+            renderer.clipRendered(JSON.stringify({ source: "/rec/e.webm", path: "/rec/e.mp4", duration: 2000 }))
+            compare(chats.uploads, [[root.t3, "/rec/e.mp4"]])
+        }
+        // Recorded for a chat that holds a clip already: it takes that
+        // clip's place (as a new recording replaces a box's), whose
+        // recordings go; the held message keeps its text.
+        function test_a_clip_recorded_for_a_chat_holding_one_takes_its_place() {
+            conv.chat = root.t1; conv.text = "for test1"; conv.videoClip = Object.assign(root.clip(), { uploading: false, id: "clip-1" })
+            conv.switchTo(root.t3)
+            first.holdRecorded(root.t1, { path: "/rec/r.mp4", thumb: "/rec/r.jpg" })
+            compare(renderer.removed, ["/rec/clip1.mp4"])
+            compare(first.heldFor(root.t1).clip.path, "/rec/r.mp4")
+            compare(first.heldFor(root.t1).html, "<p>for test1</p>")
         }
         function test_a_removed_clip_waits_for_nothing() {
             conv.adopt(root.t2, "hi test2", root.clip())
