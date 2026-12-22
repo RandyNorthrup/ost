@@ -11274,7 +11274,7 @@ impl qobject::ChatBackend {
     /// Upload `paths` for `chat_id`'s files and send them, with `text`, to
     /// `conversation`.
     pub(super) fn send_files_in(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         chat_id: String,
         conversation: String,
         paths: &QString,
