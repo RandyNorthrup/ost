@@ -26,6 +26,7 @@ use teams_cli::api::{
 fn xdg_user_dir(name: &str) -> Option<std::path::PathBuf> {
     let out = std::process::Command::new("xdg-user-dir")
         .arg(name)
+        .envs(crate::qt_env::kept_envs())
         .output()
         .ok()?;
     let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -7115,7 +7116,9 @@ pub(crate) fn runtime() -> &'static tokio::runtime::Runtime {
 /// for (xdg-open, a browser, system settings, another account's window)
 /// stays a zombie until OST quits. Tokio waits for it on its SIGCHLD
 /// driver, with no thread per child.
-pub(crate) fn spawn_reaped(cmd: std::process::Command) -> std::io::Result<u32> {
+pub(crate) fn spawn_reaped(mut cmd: std::process::Command) -> std::io::Result<u32> {
+    // (The user's Qt variables the bundled Qt kept from itself: qt_env.rs.)
+    crate::qt_env::restore_for_child(&mut cmd);
     let _rt = runtime().enter();
     let mut child = tokio::process::Command::from(cmd).spawn()?;
     let pid = child.id().unwrap_or(0);
@@ -7834,7 +7837,10 @@ mod picture_source_tests {
 const OUTBOX_STEM: &str = "outbox";
 const DRAFTS_STEM: &str = "drafts";
 const REQUESTS_STEM: &str = "chat-requests";
-const PROFILE_STATE_STEMS: [&str; 3] = [OUTBOX_STEM, DRAFTS_STEM, REQUESTS_STEM];
+/// The account (its MRI) whose queued sends, drafts and answered chat
+/// requests this profile keeps, recorded beside them (0.6.1).
+const ACCOUNT_STEM: &str = "account";
+const PROFILE_STATE_STEMS: [&str; 4] = [OUTBOX_STEM, DRAFTS_STEM, REQUESTS_STEM, ACCOUNT_STEM];
 
 /// The chat requests you answered here, by chat id ("Accepted" or
 /// "Blocked"): Teams keeps them as the chat's `interopconversationstatus`
@@ -9169,6 +9175,97 @@ pub(crate) fn forget_signed_out_account_state() {
         m.clear();
     }
     remove_profile_state_files();
+}
+
+/// Whether the state kept here is surely another account's than `me`'s:
+/// by the account recorded with it (`kept`: its object ID, which a
+/// personal account keeps under every MRI form), else (state from before
+/// one was recorded) when every queued message's sender is surely another
+/// account ([`teams_cli::identity::AccountIdentity::same_account`]).
+/// Anything unsure keeps it: a message held back can still go, a deleted
+/// draft can't come back. `me` without its object ID (not known yet)
+/// decides nothing.
+fn kept_for_another(
+    me: &teams_cli::identity::AccountIdentity,
+    kept: Option<&str>,
+    senders: &[String],
+) -> bool {
+    if me.object_id.trim().is_empty() {
+        return false;
+    }
+    match kept.map(str::trim).filter(|k| !k.is_empty()) {
+        Some(k) => !k.eq_ignore_ascii_case(me.object_id.trim()),
+        None => !senders.is_empty() && senders.iter().all(|s| me.same_account(s) == Some(false)),
+    }
+}
+
+/// [`forget_another_accounts_state`]'s files in the state folder `dir`:
+/// another account's go (as Sign out's do), then `me` is recorded with
+/// them. Whether they went.
+fn forget_another_accounts_files_in(
+    dir: &std::path::Path,
+    profile: Option<&str>,
+    me: &teams_cli::identity::AccountIdentity,
+    senders: &[String],
+) -> bool {
+    let marker = profile_state_path(dir, ACCOUNT_STEM, profile);
+    let kept = std::fs::read_to_string(&marker)
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| v["oid"].as_str().map(str::to_string));
+    let another = kept_for_another(me, kept.as_deref(), senders);
+    if another {
+        remove_state_files_in(dir, profile);
+    }
+    // (Recorded once its object ID is known; an unsure state stays
+    // unrecorded, to be told by its queue later.)
+    let oid = me.object_id.trim();
+    let unsure = kept.is_none() && !another && senders.iter().any(|s| me.same_account(s).is_none());
+    if !oid.is_empty() && !unsure && (another || kept.as_deref() != Some(oid)) {
+        let saved = teams_cli::private_fs::create_private_dir(dir).and_then(|()| {
+            teams_cli::private_fs::write_private(
+                &marker,
+                serde_json::json!({ "oid": oid, "mri": me.mri })
+                    .to_string()
+                    .as_bytes(),
+            )
+        });
+        if let Err(e) = saved {
+            tracing::warn!("couldn't record the account kept: {e}");
+        }
+    }
+    another
+}
+
+/// A sign-in completed, or the app started signed in: when what this
+/// profile keeps (queued and failed sends, drafts, answered chat requests,
+/// kept timelines) is another account's, it goes as at Sign out, in memory
+/// and on disk, before anything of this account's loads or replays: none
+/// of it is shown, sent or roamed under this account (0.6.1). The same
+/// account signing in again (its session ended) keeps all of it.
+pub(crate) fn forget_another_accounts_state() {
+    let Some(me) = teams_cli::config::Config::load()
+        .ok()
+        .and_then(|c| c.identity().cloned())
+    else {
+        return;
+    };
+    let Some(dir) = teams_cli::private_fs::state_dir() else {
+        return;
+    };
+    let profile = teams_cli::config::profile();
+    if !forget_another_accounts_files_in(&dir, profile.as_deref(), &me, &outbox().senders()) {
+        return;
+    }
+    tracing::info!("signed in as another account than the kept sends and drafts are: they went");
+    outbox().clear();
+    if let Ok(mut m) = answered_requests().lock() {
+        m.clear();
+    }
+    api::emoticons::forget_fun_media(&cache_base());
+    crate::timeline_cache::clear();
+    roam_slots().lock().unwrap().clear();
+    CHAT.with(|c| c.forget_kept_drafts());
 }
 
 fn quit_application() {
@@ -15283,6 +15380,8 @@ fn office_app() -> Option<(String, String)> {
         // files (the MIME cache xdg-open falls back to).
         let chosen = std::process::Command::new("xdg-mime")
             .args(["query", "default", DOCX])
+            // (on KDE it asks Qt programs: qt_env.rs)
+            .envs(crate::qt_env::kept_envs())
             .output()
             .ok()
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())

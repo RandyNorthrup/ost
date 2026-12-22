@@ -7,6 +7,13 @@ use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 mod qml_cache_key;
 
 fn main() {
+    // OST_BUNDLED_QT=1: build-appimage.sh's build, against the Qt the
+    // AppImage bundles (the tarball and AUR ost-bin carry the same binary):
+    // `main` keeps the system's Qt out of it (src/qt_env.rs, 0.6.1).
+    println!("cargo::rerun-if-env-changed=OST_BUNDLED_QT");
+    if std::env::var_os("OST_BUNDLED_QT").is_some_and(|v| v == "1") {
+        println!("cargo::rustc-cfg=ost_bundled_qt");
+    }
     let mut qml = vec![
         "qml/Main.qml",
         "qml/WebProfile.qml",
@@ -38,6 +45,11 @@ fn main() {
         "qml/chat_page.js",
         "qml/chat_nav.js",
         "qml/FirstMessageClip.qml",
+        "qml/call_after_open.js",
+        "qml/CallInOneOnOne.qml",
+        "qml/NewChatFirstMessages.qml",
+        "qml/QuickMessageSender.qml",
+        "qml/UnsentQuickMessages.qml",
         "qml/discover_ids.js",
         "qml/MeetView.qml",
         "qml/MeetingForm.qml",

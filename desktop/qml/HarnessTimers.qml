@@ -141,7 +141,7 @@ QtObject {
     }
     property string rcLastState: ""
     function rcRun(cmd, arg) {
-        if (cmd === "call") { rail.current = "chat"; window.callAfterOpen = true; chatBackend.openChatWith(arg, "") }
+        if (cmd === "call") { rail.current = "chat"; window.callInOneOnOne(arg, "") }
         else if (cmd === "accept") callBackend.acceptCall(false)
         else if (cmd === "acceptwaiting") window.acceptWaitingCall(arg === "video")
         else if (cmd === "declinewaiting") callBackend.declineWaitingCall()
@@ -507,6 +507,40 @@ QtObject {
             step++
         }
     },
+    // --card-quick-test (TASK-0951, no account needed): a profile card's
+    // quick message through Main.qml's own wiring. The card made by Main's
+    // component gets Main's sender (logs CARD quick wired true), the send
+    // goes to that sender, and with no account it fails and is kept on the
+    // card with Retry and Delete (CARD quick unsent ... shown true).
+    Timer {
+        running: Qt.application.arguments.indexOf("--card-quick-test") >= 0
+        interval: 1500; repeat: true
+        property int step: 0
+        readonly property string who: "8:orgid:00000000-0000-0000-0000-0000000009a1"
+        readonly property string text: "OST TASK-0951 card quick check"
+        function shown(item) {
+            if (!item || !item.visible) return false
+            if (item.text === text) return true
+            for (let i = 0; i < item.children.length; i++) if (shown(item.children[i])) return true
+            return false
+        }
+        onTriggered: {
+            const c = window.needProfileCard()
+            if (step === 0) {
+                c.show(who)
+                console.warn("CARD quick wired", c.quickSender === cardQuickSender, "sender", !!c.quickSender)
+            } else if (step === 1) {
+                // The card's Send, as its box sends: Main's onQuickMessage.
+                c.quickMessage(who, "OST Test 2", text)
+                console.warn("CARD quick sending", JSON.stringify(cardQuickSender.sending.map(x => x.text)))
+            } else if (step >= 3) {
+                const kept = cardQuickSender.unsent.map(x => x.text)
+                console.warn("CARD quick unsent", JSON.stringify(kept), "shown", shown(c.contentItem))
+                if (kept.length || step >= 10) Qt.quit()
+            }
+            step++
+        }
+    },
     // --calls-quick-test=<person> (TASK-0355): with that person's 1:1 chat
     // already open, Send a quick message from their call's Details goes
     // into it at once (logs CALLS quick ...).
@@ -532,7 +566,7 @@ QtObject {
                 console.warn("CALLS quick sent from row", i, "now on", rail.current, chatBackend.currentChatId === c.id)
             }
             else if (step === 4) {
-                console.warn("CALLS quick pending left", JSON.stringify(window.pendingQuickMessage), "rail", rail.current, "draft", JSON.stringify(conversation.composeForTest().plainText()))
+                console.warn("CALLS quick pending left", JSON.stringify(cardQuickSender.sending), "rail", rail.current, "draft", JSON.stringify(conversation.composeForTest().plainText()))
                 conversation.composeForTest().clear(); chatBackend.setDraft(c.id, "")
                 Qt.quit()
             }
@@ -2798,8 +2832,7 @@ QtObject {
         onTriggered: {
             harness.outStarted = true
             rail.current = "chat"
-            window.callAfterOpen = true
-            chatBackend.openChatWith(harness.callPersonOid, "")
+            window.callInOneOnOne(harness.callPersonOid, "")
         }
     },
     Timer {
@@ -16428,7 +16461,7 @@ QtObject {
                 else if (c === "refused") console.warn("RQ refused", JSON.stringify(needNewChat().refused), "composing", window.composing, "status", backend.statusText)
                 // (The form as chatBackend.newChatRefused leaves it, for a look
                 // without the service's 403: refused-show <mri> <name>.)
-                else if (c === "refused-show") { const sp = arg.indexOf(" "); window.newChatAsked = { people: [{ id: arg.slice(0, sp), name: arg.slice(sp + 1), mail: "" }], topic: "" }; window.newGroupMessage = JSON.stringify({ text: "OST TEST 389 refused look" }); chatBackend.newChatRefused() }
+                else if (c === "refused-show") { const sp = arg.indexOf(" "); newChatMessages.ask(arg.slice(0, sp), [{ id: arg.slice(0, sp), name: arg.slice(sp + 1), mail: "" }], "", JSON.stringify({ text: "OST TEST 389 refused look" })); chatBackend.newChatRefused(); chatBackend.newChatAnswered(arg.slice(0, sp), "", "refused") }
                 else if (c === "accept") chatBackend.answerChatRequest(conversation.chatId, (conversation.chatEntry || {}).inviter || "", "accept")
             }
         }
@@ -18139,7 +18172,7 @@ QtObject {
             if (step === 0) {
                 rail.current = "chat"
                 log("existing", needNewChat().chatWith(mri))
-                window.newGroupMessage = JSON.stringify({ text: text, html: "<p>" + theme.esc(text) + "</p>", media: [], importance: "", files: [], cloud: [], clip: null })
+                newChatMessages.ask(mri, [], "", JSON.stringify({ text: text, html: "<p>" + theme.esc(text) + "</p>", media: [], importance: "", files: [], cloud: [], clip: null }))
                 chatBackend.startExternalChat(mri, decodeURIComponent(arg("--external-start-name")))
             }
             else if (step === 6) { const c = conversation; log("chat", c.chatId, c.chatName, c.isGroup, c.externalOneOnOne, c.chatRequest, c.messages.filter(m => m.kind === "message").map(m => (m.sender || "") + ": " + m.text)); window.contentItem.grabToImage(r => r.saveToFile(dir + "external-start.png")) }
