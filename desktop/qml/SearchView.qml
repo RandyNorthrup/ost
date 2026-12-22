@@ -1009,7 +1009,7 @@ Rectangle {
             Card {
                 id: card
                 height: 80 + mtext.height
-                color: root.preview && root.preview.id === mc.h.id ? root.th.pick("#FAFAFA", "#2E2E2E", "#000000") : root.th.surface
+                color: root.preview && root.preview.id === mc.h.id ? root.th.pick("#FAFAFA", "#2E2E2E", "#000000") : root.cardFill
                 // Its place.
                 Avatar {
                     x: 20; y: 16; size: 20

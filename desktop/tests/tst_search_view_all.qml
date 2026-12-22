@@ -78,6 +78,25 @@ Item {
             theme.dark = false; theme.highContrast = false
         }
 
+        // A message card too (it sets its own colour for the selected one): the
+        // Dark re-shot of 2026-12-21 found it still the page's colour.
+        function test_message_card_colour_per_theme() {
+            const v = createTemporaryObject(viewC, root)
+            v.query = "ost"
+            const p = root.page()
+            p.people = []; p.chats = []; p.channels = []; p.events = []
+            p.messages = { total: 1, hits: [{ id: "1", thread: "19:a@thread.v2", sender_name: "OST Test 2", sender_mri: "8:orgid:2",
+                                              text: "OST message", created: "2026-12-07T20:52:00Z", subject: "" }] }
+            chatBackend.searchPageJson = JSON.stringify({ key: v.key, loading: false, page: p })
+            tryVerify(() => findChild(v, "search-card") !== null, 3000, "a message card")
+            const want = [[false, false, "#ffffff"], [true, false, "#292929"], [true, true, "#000000"]]
+            for (const [dark, hc, colour] of want) {
+                theme.dark = dark; theme.highContrast = hc
+                compare(String(findChild(v, "search-card").color), colour, "message card, " + (hc ? "high contrast" : dark ? "dark" : "light"))
+            }
+            theme.dark = false; theme.highContrast = false
+        }
+
         function test_column_starts_at_teams_x() {
             const v = createTemporaryObject(viewC, root)
             v.query = "ost"
