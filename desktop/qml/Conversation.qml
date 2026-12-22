@@ -1074,7 +1074,7 @@ Rectangle {
         // clip; the box's text is its draft, as loaded.)
         if (m.clipOnly) {
             compose.videoClip = m.clip
-            if (!m.clip.error && (m.clip.uploading || m.clip.rendering)) clips.clipWaitingFor(compose)
+            if (firstClip.boxWaits(m)) clips.clipWaitingFor(compose)
             return
         }
         const d = { qtHtml: true, html: m.html, media: m.media, quote: m.quote, importance: m.importance, scheduleAt: m.scheduleAt }
@@ -1083,7 +1083,10 @@ Rectangle {
             root.restoreSendOptions(d, false)
         } else root.returnToBox(d)
         compose.videoClip = m.clip
-        if (firstClip.waitingIn === root.draftChat) { root.sendAfterClip = true; clips.clipWaitingFor(compose) }
+        // (Its clip still rendering or uploading: the box waits for it, sent
+        // by itself only if it's a first message waiting.)
+        if (firstClip.boxWaits(m)) clips.clipWaitingFor(compose)
+        if (firstClip.waitingIn === root.draftChat) root.sendAfterClip = true
     }
     // Its clip, held for its chat if you leave it first (TASK-0953).
     FirstMessageClip { id: firstClip; chats: chatBackend; renderer: backend }
