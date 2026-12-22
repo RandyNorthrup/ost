@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-21T14:10:00Z'
-updated_date: '2026-12-22T13:27:00Z'
+updated_date: '2026-12-22T14:04:00Z'
 labels:
   - desktop
   - chat
@@ -51,4 +51,10 @@ Live check 2026-12-22 13:14-13:26 UTC (linuxlt, test3 profile meetx3, test1 send
 - Why: refresh(), where start_push_early runs, comes only ~40 ms before "chat list shown" (17.6-19.0 s), not at the list's read (1.6-4.3 s); the log is silent from ~+3 s to ~+18.5 s (the window's load). The branch also waited longer before connecting (list shown to Connecting WebSocket: main 354-533 ms, branch 206-1608 ms, over 1 s in 4 of 7) and had two slow handshakes (5.4 s, 6.8 s; main at most 1.5 s).
 - AC #3 passes: test1 sent at +5.5 s into a branch start; it came as a stored push when the socket connected (+21.7 s) and shows in the 1:1 and the chat list.
 - Next: start the push channel where the list is read (Rust, ~+2 s), not from refresh(); find out what the ~15 s before the window is up are.
+
+2026-12-22 13:52-14:01 UTC re-measure WITHOUT QML_DISABLE_DISK_CACHE (linuxlt quiet, ost-test1 in spatest, release test-harness builds main e754f107b and this branch 37423df3e, each with its own QML cache, 4 alternating starts after a prime; ms from the start command). The 13:14 numbers above are void as times: that run had QML_DISABLE_DISK_CACHE=1, which recompiles all QML from source and holds the Qt thread for ~16 s (the silent +3 to +18.5 s), and start_push_early waits on the Qt thread, which is why its start landed 40 ms before "chat list shown" and why two handshakes took 5-7 s.
+- main: listening 3283/3747/4687/3793 (median 3770), 1091-1507 ms after "chat list shown" (median 1174); chat list shown median 2659.
+- branch: early start at 928-944 ms, before the list is read (1655-2480); socket open 1453-2090; listening 2772/3463/2815/2822 (median 2818), from 168 ms before to 391 ms after "chat list shown" (median +198); chat list shown median 2784 (+125 ms against main, list read +270 ms).
+- AC #2: listening ~950 ms sooner (median), at the list rather than ~1.2 s after it. The start already happens before the list is read, so moving it to the Rust list read isn't needed. Handshakes: socket open to listening 1.0-1.4 s on the branch, none slow.
+- Open point: the chat list now shows ~125 ms later (the push connect overlaps its read); 4 starts each is too few to call that.
 <!-- SECTION:NOTES:END -->
