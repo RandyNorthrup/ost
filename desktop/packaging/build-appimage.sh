@@ -473,13 +473,38 @@ sh "$SRC/desktop/packaging/bundled-libraries.sh" --copyright AppDir "$V" "$D/BUN
 
 # AppRun: OST, or teams-cli ("<AppImage> teams-cli …", or the AppImage
 # linked as teams-cli).
+#
+# OpenSSL 3 hint: OpenSSL comes from the system (EXCLUDES above), and
+# distributions that moved to OpenSSL 4 (Fedora 45, Ubuntu 26.10) keep version
+# 3 in a package of its own, so the bare loader error would be all a user saw.
+# When the system's own loader (ld-linux --list, which runs none of OST's code)
+# clearly says libssl.so.3 or libcrypto.so.3 is missing, AppRun says which
+# package to install, on stderr and through notify-send, zenity or kdialog
+# (in the background) for a start without a terminal. It never stops a start:
+# OST is started exactly as before, whatever the check found, and anything else
+# it finds (no such loader, other libraries missing) says nothing.
+# desktop/packaging/test-apprun.sh tests it.
 rm -f AppDir/AppRun
 cat > AppDir/AppRun <<'EOF'
 #!/bin/sh
 HERE=$(dirname "$(readlink -f "$0")")
-if [ "${1:-}" = "teams-cli" ]; then shift; exec "$HERE/usr/bin/teams-cli" "$@"; fi
-case "$(basename "${ARGV0:-ost-desktop}")" in teams-cli*) exec "$HERE/usr/bin/teams-cli" "$@" ;; esac
-exec "$HERE/usr/bin/ost-desktop" "$@"
+bin=ost-desktop
+if [ "${1:-}" = "teams-cli" ]; then shift; bin=teams-cli
+else case "$(basename "${ARGV0:-ost-desktop}")" in teams-cli*) bin=teams-cli ;; esac; fi
+for ld in /lib64/ld-linux-x86-64.so.2 /lib/x86_64-linux-gnu/ld-linux-x86-64.so.2; do
+  [ -x "$ld" ] || continue
+  case "$("$ld" --list "$HERE/usr/bin/$bin" 2>&1)" in
+    *"libssl.so.3 => not found"*|*"libcrypto.so.3 => not found"*|*"libssl.so.3: cannot open shared"*|*"libcrypto.so.3: cannot open shared"*)
+      m="OST needs OpenSSL 3 (libssl.so.3), which this system doesn't have. Fedora: sudo dnf install openssl3-libs, or use OST's .rpm. Ubuntu 26.10 and later: sudo apt install libssl3t64, or use OST's .deb."
+      echo "OST: $m" >&2
+      if command -v notify-send >/dev/null 2>&1; then notify-send OST "$m" </dev/null >/dev/null 2>&1 &
+      elif command -v zenity >/dev/null 2>&1; then zenity --warning --title=OST --text="$m" </dev/null >/dev/null 2>&1 &
+      elif command -v kdialog >/dev/null 2>&1; then kdialog --title OST --sorry "$m" </dev/null >/dev/null 2>&1 &
+      fi ;;
+  esac
+  break
+done
+exec "$HERE/usr/bin/$bin" "$@"
 EOF
 chmod 755 AppDir/AppRun
 
