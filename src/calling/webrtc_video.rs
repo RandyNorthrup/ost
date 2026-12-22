@@ -1722,6 +1722,22 @@ fn camera_kbps(kbps: u32, size: (u32, u32), one_to_one: bool) -> u32 {
     }
 }
 
+/// What a camera publishes as its demand (kbit/s), which the call's other
+/// video senders' shares are worked out from: `want` held, like the rate
+/// it is sent at ([`camera_kbps`]), to Teams' rate for the size its frames
+/// (`capture`, (0, 0) before the first) are held to by the peer's request
+/// and efficiency mode (`held_fs`, macroblocks, 0: none). A 1:1 camera a
+/// peer asks for at 640x360 is sent at 575 kbit/s at most, and a screen
+/// shared beside it may have the rest. The bitrate and CPU steps don't
+/// count: they recover by the share the camera is given, not by what it
+/// asks for.
+fn demand_kbps(want: u32, capture: (u32, u32), held_fs: u32, one_to_one: bool) -> u32 {
+    if capture.0 == 0 || capture.1 == 0 {
+        return want;
+    }
+    camera_kbps(want, fit_to_fs(capture.0, capture.1, held_fs), one_to_one)
+}
+
 /// The largest even size with the picture's shape that fits `max_fs`
 /// 16x16 macroblocks (never larger than it is).
 pub fn fit_to_fs(w: u32, h: u32, max_fs: u32) -> (u32, u32) {
@@ -2602,6 +2618,8 @@ fn send_loop(
     let mut overuse = Overuse::new();
     // The camera's frame size (macroblocks; 0 until its first frame).
     let mut capture_fs = 0u32;
+    // The camera's frame size as it comes ((0, 0) until its first frame).
+    let mut capture_size = (0u32, 0u32);
     let mut cadence = Cadence::default();
     // This call's estimate (bit/s, settled), if it has one.
     let estimate_now = || {
@@ -2660,6 +2678,17 @@ fn send_loop(
         } else {
             (kbps, want)
         };
+        // A 1:1 camera asks for no more than Teams' rate for the size the
+        // peer and efficiency mode hold it to, as it is sent.
+        let want = demand_kbps(
+            want,
+            capture_size,
+            smallest_fs([
+                limits.map_or(0, |l| l.max_fs),
+                if efficient { EFFICIENT_FS } else { 0 },
+            ]),
+            cfg.effects && control.as_ref().is_some_and(|c| c.one_to_one),
+        );
         if let Some(b) = &bwe {
             b.lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -2693,6 +2722,7 @@ fn send_loop(
             continue;
         }
         capture_fs = f.width.div_ceil(16) * f.height.div_ceil(16);
+        capture_size = (f.width, f.height);
         // Cameras may ignore the frame rate asked for, and a peer's level or
         // a processor may ask for less than the camera gives: pace to the
         // rate frames go out at. That is the camera's own where it delivers
@@ -4091,6 +4121,36 @@ mod bitrate_tests {
             rates(&CAMERA, false, None, None, u32::MAX, &[1500]).kbps,
             600
         );
+    }
+
+    /// A 1:1 camera a peer asks for at 640x360 is sent at 575 kbit/s at
+    /// most, and asks for no more: a screen shared beside it gets the rest
+    /// of what a settled 2 Mbit/s estimate leaves (1645 - 575 = 1070), not
+    /// half (822). The size held is the peer's and efficiency mode's, from
+    /// the camera's own frame; before its first frame, the rate as it is; a
+    /// meeting's camera keeps what the processor asks.
+    #[test]
+    fn a_one_to_one_cameras_demand_is_held_to_its_size() {
+        let estimate = Some((2_000_000, true));
+        let share = SendConfig {
+            fps: 10,
+            kbps: 1500,
+            estimated_kbps: 1500,
+            preview: None,
+            repeat: None,
+            health: super::super::call_health::Kind::ShareSend,
+            effects: false,
+        };
+        let camera = rates(&CAMERA, false, estimate, None, u32::MAX, &[1500]);
+        let want = demand_kbps(camera.want, (1280, 720), 920, true);
+        assert_eq!(want, 575);
+        let screen = rates(&share, false, estimate, None, u32::MAX, &[want]);
+        assert_eq!(screen.kbps, 1070);
+        assert_eq!(demand_kbps(2500, (1280, 720), 0, true), 2500);
+        assert_eq!(demand_kbps(2500, (1280, 720), 2040, true), 1125);
+        assert_eq!(demand_kbps(2500, (640, 360), 0, true), 575);
+        assert_eq!(demand_kbps(2500, (0, 0), 920, true), 2500);
+        assert_eq!(demand_kbps(2500, (1280, 720), 920, false), 2500);
     }
 
     #[test]
