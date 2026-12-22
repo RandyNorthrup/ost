@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-22T02:53:00Z'
+updated_date: '2026-12-22T18:18:00Z'
 labels:
   - testing
   - openssf
@@ -104,4 +104,6 @@ Built so far (2026-12-21 calling-requests PR): main df4d46e60 measured 88.95% of
 After (PR #844's own Coverage run 50815030483, on main d96e44fb4): 89.06% of app code with the files left out (16,090 of 147,020 lines missed), 73.88% of all app code; src/calling/incoming.rs 686 -> 584 missed, outgoing.rs 884 -> 857. COVERAGE_FLOOR 88.9 (89.06 less 0.1, to the 0.1 step); coverage.md's figures table has both rows. Red drill: incoming's content join without its Teams-link check failed shared_content_is_joined_only_on_a_teams_link_and_forgotten_when_refused, as meant (run 50814803715). Codex on f6f0f5b30: no findings.
 
 Built so far (OpenSSF doc PR, 2026-12-22): docs/security/openssf-best-practices.md in step with the live form: gold 74% with its 6 unmet MUSTs named (3 not possible for one person: bus_factor, two_person_review, security_review; achieve_silver waiting on ossf/best-practices-badge#3181 about MD5 in TURN; the 2 coverage ones), Baseline levels 1 and 2 at 100%, signed tags since v0.6.0, DCO a required check, and today's figures: 89.04% of lines (run 50943343108) and 78.06% of branches, 6,031 of 27,485 missed (run 50944804516).
+
+Built so far (#879): three packages: start_tagged's decisions moved into tested plain functions (outgoing.rs), incoming.rs's re-answers and WebRTC answer paths tested, the room remote's room side moved into tested RoomSide methods (room_remote.rs); 25 behaviour tests, 13 red drills. Measured on linuxlt (unit tests, the branch job's setup and coverage.yml's ignore lists), main 40103a9af before, c1d43c0ef after: lines 86.50% -> 86.97% (18,451 -> 17,818 missed), branches 77.89% -> 78.21% (6,097 -> 6,011 missed); each file's figures are in its package's task. The packages stay In Progress until main's Coverage run after the merge quotes their figures.
 <!-- SECTION:NOTES:END -->
