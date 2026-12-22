@@ -4388,18 +4388,10 @@ Window {
     Component { id: chatWindowComponent; ChatWindow {} }
     property var chatWindows: ({})
     // A chat's Share screen (Ctrl+Shift+E): call the chat, and share once
-    // the call connects (Teams' share picker).
-    property bool shareWhenConnected: false
-    function callAndShare() { shareWhenConnected = true; callBackend.startCall() }
-    Connections {
-        target: callBackend
-        function onCallStateChanged() {
-            if (callBackend.callState === "connected" && window.shareWhenConnected) {
-                window.shareWhenConnected = false
-                if (callBackend.callCanShare && !callBackend.callSharing) callBackend.toggleShare()
-            } else if (callBackend.callState === "ended" || callBackend.callState === "") window.shareWhenConnected = false
-        }
-    }
+    // that call connects (Teams' share picker); a refused call shares in
+    // no later one (TASK-0955).
+    CallAndShare { id: callAndShareOnce; calls: callBackend }
+    function callAndShare() { callAndShareOnce.start() }
     // (`attendance`: on the meeting chat's Attendance report, a recap
     // window's Attendance.)
     function openChatWindow(chatId, name, photoId, presence, attendance) {
@@ -4409,7 +4401,7 @@ Window {
         const all = Object.assign({}, window.chatWindows); all[chatId] = w; window.chatWindows = all
         w.startCall.connect(id => oneOnOneCall.callChat(id, name, false))
         w.startVideoCall.connect(id => oneOnOneCall.callChat(id, name, true))
-        w.shareScreen.connect(id => { chatBackend.selectChat(id, name); window.callAndShare() })
+        w.shareScreen.connect(id => { chatBackend.selectChat(id, name); if (chatBackend.currentChatId === id) window.callAndShare() })
         w.reportConcern.connect(id => chatList.reportMeetingChat(id))
         w.closing.connect(() => { var rest = Object.assign({}, window.chatWindows); delete rest[chatId]; window.chatWindows = rest; w.destroy() })
         w.show()
