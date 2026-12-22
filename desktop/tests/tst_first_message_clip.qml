@@ -320,6 +320,20 @@ Item {
             chats.videoClipUploaded("/rec/a.mp4", JSON.stringify({ id: "clip-2", url: "https://ams/clip-2" }))
             compare(chats.sentTo, [[root.t2, "clip-2", "<p>hi test2</p>"]])
         }
+        // A thread's message (held as "<channel>;messageid=<post>") is
+        // stored for its channel, as its box would store it, and stays
+        // held for its thread.
+        function test_a_threads_clip_is_stored_for_its_channel() {
+            const thread = "19:chan@thread.tacv2;messageid=1700000000000"
+            conv.chat = thread; conv.text = "in the thread"
+            conv.videoClip = { spec: { segments: [{ path: "/rec/t.webm" }] }, thumb: "/rec/t.jpg", rendering: true, uploading: true, id: "", url: "" }
+            conv.switchTo(root.t1)
+            renderer.clipRendered(JSON.stringify({ source: "/rec/t.webm", path: "/rec/t.mp4", duration: 3000 }))
+            compare(chats.uploads, [["19:chan@thread.tacv2", "/rec/t.mp4"]])
+            compare(first.heldFor(thread).clip.path, "/rec/t.mp4")
+            first.holdRecorded(thread, { path: "/rec/u.mp4", thumb: "/rec/u.jpg" })
+            compare(chats.uploads, [["19:chan@thread.tacv2", "/rec/t.mp4"], ["19:chan@thread.tacv2", "/rec/u.mp4"]])
+        }
         // Another box's clip (yours, recorded in test1) is not the first message's.
         function test_another_chats_clip_is_left_alone() {
             conv.adopt(root.t2, "hi test2", root.clip())
