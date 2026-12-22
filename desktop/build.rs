@@ -60,6 +60,7 @@ fn main() {
         "qml/OutlookNewCategory.qml",
         "qml/OutlookEditorSettings.qml",
         "qml/NewChat.qml",
+        "qml/CallAndShare.qml",
         "qml/ChannelPosts.qml",
         "qml/KeyboardShortcuts.qml",
         "qml/MentionsView.qml",
