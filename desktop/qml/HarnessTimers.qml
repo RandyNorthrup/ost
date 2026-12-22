@@ -169,6 +169,11 @@ QtObject {
         // A Meet now of your own (nobody invited): "meetnow" makes it,
         // "joinmeetnow" joins it, camera, mic and audio off.
         else if (cmd === "meetnow") { const d = needCalendar().meetNowForTest; d.link = ""; d.sentIn = d.panel; calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: arg || "OST TEST meet now", start: false })) }
+        // Calendar > Meet now's own panel (TASK-0976): "meetnowpanel" opens it
+        // and presses Get a link to share; "meetnowstart" presses Start
+        // meeting (with a link: that meeting). RC meetnow-panel lines.
+        else if (cmd === "meetnowpanel") { const d = needCalendar().meetNowForTest; d.openFresh(); if (arg && d.meetNameRef) d.meetNameRef.text = arg; console.warn("RC meetnow-panel get-link", d.pressGetLink()) }
+        else if (cmd === "meetnowstart") { const d = needCalendar().meetNowForTest; console.warn("RC meetnow-panel start", d.link ? "with link" : "no link", d.pressStart()) }
         else if (cmd === "joinmeetnow") {
             var link = needCalendar().meetNowForTest.link
             console.warn("RC joinmeetnow", link ? "link" : "no link")

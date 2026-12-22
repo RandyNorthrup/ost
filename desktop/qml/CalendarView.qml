@@ -4791,6 +4791,13 @@ Item {
         property int panel: 0
         property int sentIn: -1
         function openFresh() { panel++; link = ""; linkSubject = ""; meetNowInside.active = true; meetNameRef.text = qsTr("Meeting with %1").arg(root.me.name || ""); open() }
+        // Its two buttons (the harness presses them too).
+        function pressStart() { return send(MeetNow.start(meetNowDialog, meetNameRef ? meetNameRef.text : "")) }
+        function pressGetLink() {
+            const a = MeetNow.getLink(meetNowDialog, meetNameRef ? meetNameRef.text : "")
+            if (a.copy) { textCopy.text = a.copy; textCopy.selectAll(); textCopy.copy(); return true }
+            return send(a)
+        }
         function send(a) { if (!a.op) return false; busy = true; sentIn = panel; root.calendarAction(a.op, JSON.stringify(a.args)); return true }
         property var meetNameRef: null
         // What it shows, made when it first opens (TASK-0492).
@@ -4818,15 +4825,11 @@ Item {
                     Item { visible: !!meetNowDialog.link; width: 1; height: 12 }
                     Row {
                         anchors.right: parent.right; spacing: 8
-                        CardButton { primary: true; icon: "video-20"; label: qsTr("Start meeting"); enabled: !meetNowDialog.busy; onClicked: meetNowDialog.send(MeetNow.start(meetNowDialog, meetName.text)) }
+                        CardButton { primary: true; icon: "video-20"; label: qsTr("Start meeting"); enabled: !meetNowDialog.busy; onClicked: meetNowDialog.pressStart() }
                         CardButton {
                             icon: "link-20"; label: meetNowDialog.link ? qsTr("Copy link") : qsTr("Get a link to share")
                             enabled: !!meetNowDialog.link || !meetNowDialog.busy
-                            onClicked: {
-                                const a = MeetNow.getLink(meetNowDialog, meetName.text)
-                                if (a.copy) { textCopy.text = a.copy; textCopy.selectAll(); textCopy.copy(); return }
-                                meetNowDialog.send(a)
-                            }
+                            onClicked: meetNowDialog.pressGetLink()
                         }
                     }
                 }
