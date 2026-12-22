@@ -161,7 +161,7 @@ QtObject {
         const c = Object.assign({}, m.clip, { uploading: false, id: r.id, url: r.url })
         const options = { quote: m.quote, importance: m.importance, scheduleAt: m.scheduleAt }
         // (Only as the account that held it.)
-        const sent = root.signedInAs(m.account) && root.chats.sendWithClipTo(chat, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), m.html, JSON.stringify(m.media), JSON.stringify(options))
+        const sent = root.signedInAs(m.account) && root.chats.sendWithClipTo(chat, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" }), m.html, JSON.stringify(m.media), JSON.stringify(options))
         // (Refused: held, its clip stored, for its box.)
         if (!sent) { root.hold(chat, Object.assign({}, m, { clip: c })); return }
         root.hold(chat, null)

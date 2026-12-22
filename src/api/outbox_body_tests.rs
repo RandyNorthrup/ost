@@ -39,6 +39,7 @@ fn chat_message() -> Outgoing {
         loop_component: None,
         reply_permission: String::new(),
         cross_post_channels: Vec::new(),
+        local_files: Vec::new(),
     }
 }
 

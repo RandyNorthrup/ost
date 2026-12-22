@@ -114,6 +114,37 @@ pub struct Outgoing {
     /// (Teams then posts through its cross-post call).
     #[serde(default)]
     pub cross_post_channels: Vec<String>,
+    /// The device's own copies of what the message carries (a clip's
+    /// recordings, its pasted pictures): deleted once it has gone, sent or
+    /// out of the outbox, and never before (TASK-0995). Only files right
+    /// in this profile's own folders for them are ever deleted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_files: Vec<String>,
+}
+
+/// The device copies of `gone` (messages sent or out of the outbox) that
+/// no message still in it (`left`) names: deleted, each only when it is a
+/// file right in one of this profile's folders for them.
+fn release_local_files<'a>(gone: impl IntoIterator<Item = &'a Outgoing>, left: &[Outgoing]) {
+    release_local_files_with(gone, left, &|p| {
+        crate::private_fs::remove_account_file(p);
+    });
+}
+
+fn release_local_files_with<'a>(
+    gone: impl IntoIterator<Item = &'a Outgoing>,
+    left: &[Outgoing],
+    remove: &dyn Fn(&std::path::Path),
+) {
+    let named = |p: &str| {
+        left.iter()
+            .any(|o| o.state != SendState::Delivered && o.local_files.iter().any(|f| f == p))
+    };
+    for f in gone.into_iter().flat_map(|o| o.local_files.iter()) {
+        if !named(f) {
+            remove(std::path::Path::new(f.strip_prefix("file://").unwrap_or(f)));
+        }
+    }
 }
 
 /// A compose Loop component as the message carries it: its link (the
@@ -961,9 +992,19 @@ impl Outbox {
     pub fn open(path: Option<PathBuf>) -> Arc<Self> {
         let mut entries: Vec<Outgoing> = path.as_deref().map(load).unwrap_or_default();
         let now = now_ms();
-        entries.retain(|o| {
-            !(o.state == SendState::Delivered && now - o.arrival_ms > DELIVERED_KEEP_MS)
+        let (old, kept): (Vec<Outgoing>, Vec<Outgoing>) = entries.into_iter().partition(|o| {
+            o.state == SendState::Delivered && now - o.arrival_ms > DELIVERED_KEEP_MS
         });
+        entries = kept;
+        // (Sent messages' copies: deleted when they were sent, and again
+        // here in case OST stopped first.)
+        release_local_files(
+            entries
+                .iter()
+                .filter(|o| o.state == SendState::Delivered)
+                .chain(&old),
+            &entries,
+        );
         Arc::new(Self {
             entries: Mutex::new(entries),
             path,
@@ -1075,11 +1116,38 @@ impl Outbox {
 
     /// Delete a failed message: local only (Teams makes no network call).
     pub fn delete(&self, cmid: &str) {
-        self.entries
-            .lock()
-            .unwrap()
-            .retain(|o| !(o.client_message_id == cmid && o.state != SendState::Delivered));
+        if !self.remove_where(|o| o.client_message_id == cmid && o.state != SendState::Delivered) {
+            self.save_and_notify();
+        }
+    }
+
+    /// A message that went another way than the outbox (scheduled in
+    /// Teams' drafts, or failed there for good): its device copies are
+    /// deleted unless a message still in the outbox names them.
+    pub fn release_files_of(&self, o: &Outgoing) {
+        let left = self.entries.lock().unwrap().clone();
+        release_local_files([o], &left);
+    }
+
+    /// Take the messages `gone` picks out of the outbox: saved without
+    /// them first, then their device copies deleted, so a stop in between
+    /// never leaves a message on disk whose files are gone. Whether any
+    /// went (nothing is saved when none did).
+    fn remove_where(&self, gone: impl Fn(&Outgoing) -> bool) -> bool {
+        let (out, left) = {
+            let mut entries = self.entries.lock().unwrap();
+            let (out, kept): (Vec<Outgoing>, Vec<Outgoing>) = std::mem::take(&mut *entries)
+                .into_iter()
+                .partition(|o| gone(o));
+            *entries = kept;
+            (out, entries.clone())
+        };
+        if out.is_empty() {
+            return false;
+        }
         self.save_and_notify();
+        release_local_files(&out, &left);
+        true
     }
 
     /// Signing out: every message goes, queued, failed or sent, from
@@ -1087,8 +1155,9 @@ impl Outbox {
     /// sent again under the next one. A run already posting finds its
     /// message gone and stops (the account's tokens went first).
     pub fn clear(&self) {
-        self.entries.lock().unwrap().clear();
-        self.save_and_notify();
+        if !self.remove_where(|_| true) {
+            self.save_and_notify();
+        }
     }
 
     /// The server copies of these messages are in the timeline: drop them.
@@ -1096,15 +1165,7 @@ impl Outbox {
         if cmids.is_empty() {
             return;
         }
-        let removed = {
-            let mut entries = self.entries.lock().unwrap();
-            let before = entries.len();
-            entries.retain(|o| !cmids.contains(&o.client_message_id));
-            entries.len() != before
-        };
-        if removed {
-            self.save_and_notify();
-        }
+        self.remove_where(|o| cmids.contains(&o.client_message_id));
     }
 
     /// Record a run's outcome. Returns whether the queue may go on.
@@ -1127,7 +1188,16 @@ impl Outbox {
                     e.queued = false;
                     e.pipeline_status = None;
                 });
+                // Sent: its device copies are done with, once it's saved
+                // as sent (a stop in between never leaves it to be sent
+                // again without them).
                 self.save_and_notify();
+                let left = self.entries.lock().unwrap().clone();
+                release_local_files(
+                    left.iter()
+                        .filter(|e| e.client_message_id == o.client_message_id),
+                    &left,
+                );
                 true
             }
             PostResult::Failed { status, body }
@@ -1336,6 +1406,7 @@ mod tests {
             loop_component: None,
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
+            local_files: Vec::new(),
         };
         assert!(lie_view(&o).url_preview.is_none());
         o.url_preview = Some(super::super::url_preview::UrlPreview {
@@ -1498,6 +1569,7 @@ mod tests {
             loop_component: None,
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
+            local_files: Vec::new(),
         };
         // An app's link card as Teams sent it (OST TEST 168a), and collapsed
         // as its preview (OST TEST 168b).
@@ -1606,6 +1678,7 @@ mod tests {
             loop_component: None,
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
+            local_files: Vec::new(),
             ..o.clone()
         };
         let b = post_body(&root);
@@ -1675,6 +1748,7 @@ mod tests {
             loop_component: None,
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
+            local_files: Vec::new(),
         };
         let b = post_body(&o);
         assert_eq!(b["properties"]["subject"], "OST TEST 75 subject");
@@ -1756,6 +1830,31 @@ mod tests {
         assert!(a.image_url.ends_with("/imgpsh_fullsize"));
     }
 
+    #[test]
+    fn a_messages_device_copies_go_only_once_nothing_unsent_names_them() {
+        let with = |cmid: &str, state: SendState, files: &[&str]| {
+            let mut o = queued("c", cmid);
+            o.state = state;
+            o.local_files = files.iter().map(|f| f.to_string()).collect();
+            o
+        };
+        let gone = [with(
+            "1",
+            SendState::Delivered,
+            &["/r/clip-1.mp4", "file:///p/a.png", "/p/shared.png"],
+        )];
+        let left = [
+            with("2", SendState::Error, &["/p/shared.png"]),
+            // (A sent one still shown names nothing that must stay.)
+            with("3", SendState::Delivered, &["/r/clip-1.mp4"]),
+        ];
+        let removed = std::cell::RefCell::new(Vec::new());
+        release_local_files_with(&gone, &left, &|p| {
+            removed.borrow_mut().push(p.display().to_string())
+        });
+        assert_eq!(*removed.borrow(), ["/r/clip-1.mp4", "/p/a.png"]);
+    }
+
     fn queued(conv: &str, cmid: &str) -> Outgoing {
         Outgoing {
             conversation_id: conv.into(),
@@ -1789,6 +1888,7 @@ mod tests {
             loop_component: None,
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
+            local_files: Vec::new(),
         }
     }
 

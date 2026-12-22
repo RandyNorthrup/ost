@@ -1594,6 +1594,9 @@ pub(super) struct Compose {
     pub(super) post: Option<NextPost>,
     pub(super) ams_refs: Vec<String>,
     pub(super) blur_hash: Vec<(String, String)>,
+    /// The device copies the message carries (a clip's recordings),
+    /// deleted once it has gone (TASK-0995).
+    pub(super) local_files: Vec<String>,
 }
 
 /// A rich message as Send left it while its pictures upload: the chat it
@@ -1644,6 +1647,7 @@ impl ChatRust {
             post: self.next_post.take(),
             ams_refs: std::mem::take(&mut self.next_ams_refs),
             blur_hash: std::mem::take(&mut self.next_blur_hash),
+            local_files: Vec::new(),
         }
     }
 
@@ -1919,6 +1923,7 @@ pub(super) fn new_outgoing(
         loop_component: None,
         reply_permission: String::new(),
         cross_post_channels: Vec::new(),
+        local_files: Vec::new(),
     }
 }
 
@@ -1949,6 +1954,7 @@ pub(super) fn compose_outgoing(
     o.loop_component = compose.loop_component;
     o.ams_references = compose.ams_refs;
     o.blur_hash = compose.blur_hash;
+    o.local_files = compose.local_files;
     if let Some(p) = compose.post {
         apply_post(&mut o, p);
     }
@@ -2136,6 +2142,28 @@ pub(super) fn saved_draft(
         importance: old.importance,
         ..Default::default()
     }
+}
+
+/// The files of the pictures we drew or pasted that are uploaded (their
+/// message carries the uploaded copy), as paths.
+pub(super) fn uploaded_picture_files(media: &[api::messages::ComposeMedia]) -> Vec<String> {
+    media
+        .iter()
+        .filter(|m| {
+            (m.kind == "image" || m.kind == "pasted") && !m.id.is_empty() && !m.path.is_empty()
+        })
+        .map(|m| crate::link_gate::file_url_to_path_string(&m.path))
+        .collect()
+}
+
+/// A clip's files on this device (`clip`: {path, thumb, ...} as its box
+/// has it), as paths.
+pub(super) fn clip_local_files(clip: &serde_json::Value) -> Vec<String> {
+    ["path", "thumb"]
+        .iter()
+        .filter_map(|k| clip[*k].as_str().filter(|p| !p.is_empty()))
+        .map(crate::link_gate::file_url_to_path_string)
+        .collect()
 }
 
 /// A returned message's kept draft takes the box's quote, delivery option
@@ -4117,6 +4145,15 @@ impl qobject::ChatBackend {
         thumb: &QString,
     ) {
         let (chat, path, thumb) = (chat_id.to_string(), path.to_string(), thumb.to_string());
+        // (The recorder's files, owner-only like their folder: TASK-0995.)
+        for f in [&path, &thumb] {
+            if !f.is_empty() {
+                let f = crate::link_gate::file_url_to_path(f);
+                if f.parent() == recordings_dir().as_deref() {
+                    teams_cli::private_fs::make_private(&f);
+                }
+            }
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -4208,6 +4245,8 @@ impl qobject::ChatBackend {
         };
         // (The clip's recording.)
         compose.ams_refs = vec![id];
+        // (Its file here, deleted once the message has gone: TASK-0995.)
+        compose.local_files = clip_local_files(&clip);
         self.send_composed(
             chat_id.clone(),
             chat_id,
@@ -7033,11 +7072,19 @@ impl qobject::ChatBackend {
         let (Some(ext), true) = (ext, src.is_file()) else {
             return QString::default();
         };
-        let dir = pasted_dir();
-        let _ = std::fs::create_dir_all(&dir);
-        let dest = dir.join(format!("{}.{ext}", uuid::Uuid::new_v4()));
-        if let Err(e) = std::fs::copy(&src, &dest) {
+        let Some(dir) = pasted_dir() else {
+            return QString::default();
+        };
+        let name = format!("{}.{ext}", uuid::Uuid::new_v4());
+        let dest = dir.join(&name);
+        // (Owner-only: a copy never takes the picked file's rights.)
+        let copied = std::fs::File::open(&src).and_then(|mut from| {
+            let mut to = teams_cli::private_fs::create_private_file(&dir, &name)?;
+            std::io::copy(&mut from, &mut to)
+        });
+        if let Err(e) = copied {
             tracing::warn!("attach media: {e}");
+            let _ = teams_cli::private_fs::remove_file_inside(&dir, &dest);
             return QString::default();
         }
         QString::from(
@@ -7048,15 +7095,17 @@ impl qobject::ChatBackend {
     }
 
     pub fn paste_compose_picture(&self) -> QString {
-        let base = std::env::var_os("XDG_CACHE_HOME")
-            .map(std::path::PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache"))
-            })
-            .unwrap_or_else(std::env::temp_dir);
-        let dir = base.join("ost").join("pasted");
-        let _ = std::fs::create_dir_all(&dir);
-        let path = dir.join(format!("{}.png", uuid::Uuid::new_v4()));
+        let Some(dir) = pasted_dir() else {
+            return QString::default();
+        };
+        let name = format!("{}.png", uuid::Uuid::new_v4());
+        let path = dir.join(&name);
+        // Made owner-only first: Qt writes the picture over it, keeping
+        // its rights (TASK-0996).
+        if let Err(e) = teams_cli::private_fs::create_private_file(&dir, &name) {
+            tracing::warn!("paste picture: {e}");
+            return QString::default();
+        }
         let Ok(c) = std::ffi::CString::new(path.display().to_string()) else {
             return QString::default();
         };
@@ -7065,8 +7114,14 @@ impl qobject::ChatBackend {
         let r = unsafe { ost_save_clipboard_picture(c.as_ptr(), &mut w, &mut h) };
         let out = match r {
             1 => json!({ "path": format!("file://{}", path.display()), "width": w, "height": h }),
-            -1 => json!({ "failed": true }),
-            _ => return QString::default(),
+            -1 => {
+                let _ = teams_cli::private_fs::remove_file_inside(&dir, &path);
+                json!({ "failed": true })
+            }
+            _ => {
+                let _ = teams_cli::private_fs::remove_file_inside(&dir, &path);
+                return QString::default();
+            }
         };
         QString::from(out.to_string().as_str())
     }
@@ -7295,6 +7350,11 @@ impl qobject::ChatBackend {
                 api::scheduled::schedule(&client, &o, at_ms).await
             }
             .await;
+            // (In Teams' drafts now: its device copies are done with,
+            // TASK-0995. Not scheduled: they stay for the box it's back in.)
+            if result.is_ok() {
+                outbox().release_files_of(&o);
+            }
             let _ = qt.queue(move |mut this| match result {
                 Ok(_) => this.as_mut().load_scheduled(),
                 Err(e) => {
@@ -7650,7 +7710,14 @@ impl qobject::ChatBackend {
         media_json: &QString,
         quote_json: &QString,
     ) {
-        self.send_channel_post_as(channel_id, None, editor_html, media_json, quote_json);
+        self.send_channel_post_as(
+            channel_id,
+            None,
+            Vec::new(),
+            editor_html,
+            media_json,
+            quote_json,
+        );
     }
 
     /// A channel window's new post with a recorded clip (Teams' post
@@ -7666,16 +7733,25 @@ impl qobject::ChatBackend {
     ) {
         let clip: serde_json::Value =
             serde_json::from_str(&clip_json.to_string()).unwrap_or_default();
+        let files = clip_local_files(&clip);
         let Some(clip) = clip_message_html(&clip) else {
             return;
         };
-        self.send_channel_post_as(channel_id, Some(clip), editor_html, media_json, quote_json);
+        self.send_channel_post_as(
+            channel_id,
+            Some(clip),
+            files,
+            editor_html,
+            media_json,
+            quote_json,
+        );
     }
 
     pub(super) fn send_channel_post_as(
         mut self: Pin<&mut Self>,
         channel_id: &QString,
         clip: Option<(String, String)>,
+        clip_files: Vec<String>,
         editor_html: &QString,
         media_json: &QString,
         quote_json: &QString,
@@ -7715,6 +7791,8 @@ impl qobject::ChatBackend {
             .channel_post_outgoing(&channel, html, mentions, quote);
         // (The clip's recording, as Teams lists it with the message.)
         o.ams_references.extend(clip_id);
+        // (Its clip's files go once it has: TASK-0995.)
+        o.local_files = clip_files;
         self.submit_outgoing(o);
     }
 
@@ -7809,6 +7887,7 @@ impl qobject::ChatBackend {
             loop_component: None,
             schedule_ms: None,
             clip: None,
+            clip_files: Vec::new(),
         };
         self.send_thread_reply_with(reply, media);
     }
@@ -7860,6 +7939,7 @@ impl qobject::ChatBackend {
             loop_component: None,
             schedule_ms: None,
             clip: Some((html, id)),
+            clip_files: clip_local_files(&clip),
         };
         self.send_thread_reply_with(reply, media);
     }
@@ -7895,9 +7975,9 @@ impl qobject::ChatBackend {
         if html.trim().is_empty() && reply.app_card.is_none() && reply.loop_component.is_none() {
             return;
         }
-        // (Its uploaded pictures' files are done with, whichever way.)
-        Self::remove_uploaded_pictures(&media);
         if let Some(why) = refusal(html.len(), reply.schedule_ms, teams_cli::clock::now_ms()) {
+            // (Not sent: its uploaded pictures' files are done with.)
+            Self::remove_uploaded_pictures(&media);
             core_status(QString::from(why.as_str()));
             return;
         }
@@ -7929,6 +8009,9 @@ impl qobject::ChatBackend {
         if let Some((_, id)) = reply.clip {
             o.ams_references.push(id);
         }
+        // (Its pictures' and clip's files go once it has: TASK-0995/0996.)
+        o.local_files = uploaded_picture_files(&media);
+        o.local_files.extend(reply.clip_files);
         // Schedule message: Teams' drafts, in the post's thread.
         if let Some(ms) = reply.schedule_ms {
             self.schedule_outgoing(o, ms);
@@ -12135,12 +12218,10 @@ impl qobject::ChatBackend {
     }
 
     /// The pictures we drew or pasted, once uploaded and their message
-    /// taken (or gone): their files go.
+    /// gone without sending: their files go.
     pub(super) fn remove_uploaded_pictures(media: &[api::messages::ComposeMedia]) {
-        for m in media.iter().filter(|m| {
-            (m.kind == "image" || m.kind == "pasted") && !m.id.is_empty() && !m.path.is_empty()
-        }) {
-            let _ = std::fs::remove_file(crate::link_gate::file_url_to_path_string(&m.path));
+        for f in uploaded_picture_files(media) {
+            let _ = std::fs::remove_file(f);
         }
     }
 
@@ -12195,7 +12276,9 @@ impl qobject::ChatBackend {
             core_status(QString::from(why.as_str()));
             return;
         }
-        Self::remove_uploaded_pictures(&media);
+        // (Its pictures' files go once it has: TASK-0996.)
+        let mut o = o;
+        o.local_files.extend(uploaded_picture_files(&media));
         // Sent: the draft for its chat is done, unless written since.
         if draft_done {
             self.as_mut()

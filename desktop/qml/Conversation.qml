@@ -7396,7 +7396,7 @@ Rectangle {
             media: compose.mediaInUse(), loop: !!compose.loop, loopJson: compose.loopForSend(),
             appCardFromApp: !!(compose.appCard && compose.appCard.fromApp),
             preview: compose.previewForSend(), appCard: compose.appCardForSend(),
-            clip: c ? { id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height } : null,
+            clip: c ? { id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" } : null,
             quoting: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt,
             post: compose.post && !root.hasFiles ? compose.postFields() : root.threadsLayout ? JSON.stringify({ threads: true, subject: compose.formatting ? compose.subject : "" }) : ""
         }

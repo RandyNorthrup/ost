@@ -1276,6 +1276,7 @@ impl qobject::Backend {
                     });
                 let graph = api::video_clips::edit_graph(&segments, music.as_ref(), 1280, 720);
                 crate::clip_edit::render(&graph, &out, 1280, 720)?;
+                teams_cli::private_fs::make_private(std::path::Path::new(&out));
                 let duration: u64 = segments
                     .iter()
                     .map(|s| s.end_ms.saturating_sub(s.start_ms))
@@ -5499,23 +5500,11 @@ impl qobject::Backend {
             .and_then(|n| n.to_str())
             .unwrap_or("recording")
             .to_string();
-        let Some(base) = std::env::var_os("XDG_CACHE_HOME")
-            .map(std::path::PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache"))
-            })
-        else {
+        // This profile's own folder, owner-only and never through a link
+        // (TASK-0995): another account's recordings never share it.
+        let Some(dir) = recordings_dir() else {
             return QString::default();
         };
-        let dir = base.join("ost").join("recordings");
-        if std::fs::create_dir_all(&dir).is_err() {
-            return QString::default();
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
-        }
         QString::from(dir.join(safe).display().to_string().as_str())
     }
 

@@ -7138,14 +7138,17 @@ pub(crate) fn open_with(program: &str, arg: impl AsRef<std::ffi::OsStr>) -> std:
     spawn_reaped(cmd)
 }
 
-/// Where pasted (and Attach media) pictures wait for their upload.
-fn pasted_dir() -> std::path::PathBuf {
-    std::env::var_os("XDG_CACHE_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
-        .unwrap_or_else(std::env::temp_dir)
-        .join("ost")
-        .join("pasted")
+/// Where pasted (and Attach media) pictures wait for their upload: this
+/// profile's own `pasted` folder, owner-only and never through a link,
+/// never the shared temp folder (TASK-0996). None when there's none.
+fn pasted_dir() -> Option<std::path::PathBuf> {
+    match teams_cli::private_fs::account_dir("pasted") {
+        Ok(d) => Some(d),
+        Err(e) => {
+            tracing::warn!("pasted pictures folder: {e}");
+            None
+        }
+    }
 }
 
 /// Set status's last request, for Teams' presence manager's repeat rule.
@@ -14477,12 +14480,18 @@ fn file_inside(path_or_url: &str, dir: Option<std::path::PathBuf>) -> Option<std
     crate::link_gate::local_path(path_or_url, &[dir?]).filter(|p| p.is_file())
 }
 
-/// The recorder's own folder: ~/.cache/ost/recordings.
+/// The recorder's own folder: this profile's `recordings` (TASK-0995;
+/// ~/.cache/ost/accounts/<profile>/recordings, owner-only, made without
+/// following a link). Earlier versions' shared ~/.cache/ost/recordings is
+/// [`LEGACY_RECORDINGS`], cleaned up once.
 fn recordings_dir() -> Option<std::path::PathBuf> {
-    std::env::var_os("XDG_CACHE_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
-        .map(|b| b.join("ost").join("recordings"))
+    match teams_cli::private_fs::account_dir("recordings") {
+        Ok(d) => Some(d),
+        Err(e) => {
+            tracing::warn!("recordings folder: {e}");
+            None
+        }
+    }
 }
 
 /// Where Recognition's photos wait while they are checked:
@@ -14684,6 +14693,8 @@ struct ThreadReply {
     loop_component: Option<teams_cli::api::outbox::LoopEmbed>,
     schedule_ms: Option<i64>,
     clip: Option<(String, String)>,
+    /// The clip's files on this device, deleted once the reply has gone.
+    clip_files: Vec<String>,
 }
 
 /// A stored clip's card for a message (its HTML and media store id), from
