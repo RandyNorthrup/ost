@@ -12,6 +12,17 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   own copy of Ubuntu's OpenSSL 3, with the system's CA certificates, and
   says so in one line on stderr; everywhere else it keeps using the
   system's (TASK-0989).
+- **The openSUSE .rpm now uses OpenSSL 3, like every other package.** From
+  0.2.1 to 0.6.2 it was built against LibreSSL 4.4 instead: the spec asked
+  for any package providing `pkgconfig(openssl)`, and on Tumbleweed zypper
+  picked LibreSSL's. Calls, certificate checks and post-quantum key exchange
+  worked with it. What it lacked: OST's log showed an empty list of offered
+  key exchanges, `teams-cli tls-check` failed every host, and 1024-bit
+  Diffie-Hellman was accepted. The .rpm now builds against OpenSSL 3.5, and
+  every release checks which TLS library each package links (TASK-1006).
+  After the update, the LibreSSL libraries (`libssl60`, `libcrypto57`) stay
+  installed; OST no longer uses them. docs/security/cryptography.md has the
+  details.
 
 ## [0.6.2] - 2026-12-22
 
