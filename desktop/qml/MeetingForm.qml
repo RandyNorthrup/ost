@@ -5171,6 +5171,24 @@ Item {
     /// The notes' card alone, pictured (the harness: the window's picture
     /// beside the card's own).
     function grabNotesForTest(path) { notesCard.grabToImage(r => r.saveToFile(path)) }
+    /// Where the notes' card is against the window and the items clipping
+    /// it (the harness, for the half-visible picture).
+    function notesClipForTest() {
+        const chain = []
+        for (let it = notesCard.parent; it; it = it.parent)
+            if (it.clip) { const r = it.mapToItem(null, 0, 0); chain.push([String(it).split("(")[0], Math.round(r.x), Math.round(r.y), Math.round(it.width), Math.round(it.height)]) }
+        const at = notesCard.mapToItem(null, 0, 0), w = notesCard.Window.window, wh = w ? w.height : 0
+        return { card: [Math.round(at.x), Math.round(at.y), Math.round(notesCard.width), Math.round(notesCard.height)], window: [w ? w.width : 0, wh],
+                 visibleRows: [Math.max(0, Math.round(at.y)), Math.min(wh, Math.round(at.y + notesCard.height))], clips: chain, contentY: Math.round(scroller.contentY) }
+    }
+    /// The page scrolled so about half the notes' card is below the window's
+    /// edge (as people may open it).
+    function halfNotesForTest() {
+        const w = notesCard.Window.window, at = notesCard.mapToItem(null, 0, 0)
+        const want = (w ? w.height : 852) - notesCard.height / 2
+        scroller.contentY = Math.max(0, Math.min(scroller.contentY + (at.y - want), scroller.contentHeight - scroller.height))
+        return notesClipForTest()
+    }
     /// The page scrolled so the notes' card is in view (the harness's picture).
     function showNotesForTest() {
         const y = notesRow.mapToItem(scroller.contentItem, 0, 0).y
