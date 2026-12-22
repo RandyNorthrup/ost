@@ -1301,6 +1301,15 @@ pub(crate) fn current_chat_id() -> QString {
 pub(crate) fn set_current_chat_id(v: QString) {
     CHAT.with(|o| o.set_current_chat_id(v));
 }
+/// Sign-out: the drafts kept in memory go, none written until the next
+/// sign-in (`seal_drafts`).
+pub(crate) fn seal_signed_out_drafts() {
+    CHAT.with(|mut o| seal_drafts(&mut o.as_mut().rust_mut().drafts));
+}
+/// Signed in: drafts written again (`unseal_drafts`).
+pub(crate) fn unseal_drafts_signed_in() {
+    CHAT.with(|mut o| unseal_drafts(&mut o.as_mut().rust_mut().drafts));
+}
 pub(crate) fn current_chat_name() -> QString {
     CHAT.with(|o| o.current_chat_name().clone())
         .unwrap_or_default()

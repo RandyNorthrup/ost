@@ -996,6 +996,9 @@ impl qobject::Backend {
         // And the queued sends, drafts and answered chat requests, of the
         // first account too (its profile stays for the next sign-in).
         forget_signed_out_account_state();
+        // The drafts in memory too, before the window leaves its chat
+        // (below): its box's save then writes nothing (Codex on #870).
+        chat::seal_signed_out_drafts();
         // (The kept chat list and group chats' names went with the sign-in:
         // teams_cli::auth::sign_out.)
         // Other accounts stay signed in, as Teams: this account's window
@@ -1622,6 +1625,7 @@ impl qobject::Backend {
                             return;
                         }
                         this.as_mut().set_signed_in(true);
+                        chat::unseal_drafts_signed_in();
                         chat::set_chats_failed(false);
                         let personal = teams_cli::config::Config::load()
                             .ok()
