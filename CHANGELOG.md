@@ -12,14 +12,14 @@ until a release assembles them here
 
 ## [0.6.2] - 2026-12-22
 
-A security release. If you use the AppImage, the tarball or AUR `ost-bin`,
-update: their web engine gets a large set of security fixes. Every package
+A security release. If you use the AppImage or the tarball, update: their
+web engine gets a large set of security fixes. Every package
 also stops leaving your unsent drafts behind when you sign out, and fixes
 messages and clips that could reach the wrong chat, and a meeting link that
 led to an empty meeting.
 
-- **A newer web engine in the AppImage, tarball and AUR `ost-bin`.** They now
-  bundle OST's build of QtWebEngine 6.140.1, a security update of 6.140.0
+- **A newer web engine in the AppImage and tarball.** They now bundle
+  OST's build of QtWebEngine 6.140.1, a security update of 6.140.0
   that brings 26 critical and about 90 high-severity fixes from Chromium
   (Chromium's security fixes up to 158.0.8127.89). The web engine shows Teams'
   sign-in, Loop, meeting notes, recordings and the other web pages inside
@@ -31,8 +31,8 @@ led to an empty meeting.
     0.6.1 (QtWebEngine 6.140.0). We recommend the AppImage until the Flatpak
     gets it ([proposed to Flathub](https://github.com/flathub/io.qt.qtwebengine.BaseApp/pull/413));
     on Fedora 45 and Ubuntu 26.10 it needs OpenSSL 3 first (below).
-  - The .deb, .rpm and AUR `ost` use your distribution's QtWebEngine, which
-    your distribution updates. On 2026-12-22: Fedora 45 has 6.140.1,
+  - The .deb and .rpm use your distribution's QtWebEngine, which your
+    distribution updates. On 2026-12-22: Fedora 45 has 6.140.1,
     Debian testing and openSUSE Tumbleweed 6.140.0, and Ubuntu 26.10
     6.11.2. Ubuntu 26.04's own (6.10.2, unchanged since February) doesn't
     have the CVE-2026-125350 fix either. On Ubuntu 26.04 we recommend the
@@ -88,7 +88,7 @@ Known limitations:
 
 ### Security
 
-- AppImage, tarball and AUR `ost-bin`: QtWebEngine 6.140.1 (from 6.140.0),
+- AppImage and tarball: QtWebEngine 6.140.1 (from 6.140.0),
   Chromium's security fixes up to 158.0.8127.89 (#871).
 - Your unsent drafts no longer stay behind when you sign out: a draft
   changed just before signing out could be saved again, and the next person
