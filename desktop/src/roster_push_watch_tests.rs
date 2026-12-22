@@ -18,6 +18,9 @@ fn seen(admitted: bool, pushes: u64, reaches_us: bool) -> Seen {
 
 const S: Duration = Duration::from_secs(1);
 
+/// What the notice was told, and when (seconds into the run).
+type Shown = (u64, Option<Missing>);
+
 #[test]
 fn a_meeting_with_no_push_since_it_let_us_in_shows_it_after_the_wait() {
     let mut w = PushWatch::default();
@@ -105,7 +108,7 @@ fn held_in_the_lobby_again_hides_it() {
 async fn a_meeting_whose_pushes_never_come_turns_the_notice_on_then_a_push_turns_it_off() {
     let pushes = Rc::new(Cell::new(0u64));
     let current = Rc::new(Cell::new(true));
-    let shown: Rc<RefCell<Vec<(u64, Option<Missing>)>>> = Rc::default();
+    let shown: Rc<RefCell<Vec<Shown>>> = Rc::default();
     let start = Instant::now();
     let secs = move || Instant::now().duration_since(start).as_secs();
     let watch = {
