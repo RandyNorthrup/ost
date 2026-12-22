@@ -1045,7 +1045,7 @@ Rectangle {
                 model: root.page === "general" && !root.subPage && !root.windowCards.consolidated ? root.windowCards.rows : []
                 WindowCard {
                     required property string modelData
-                    key: modelData; th: theme; settings: root.sb
+                    key: modelData; th: root.th; settings: root.sb
                 }
             }
             // Teams' Meeting card (measured on winpc 2026-11-16). "New
