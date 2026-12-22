@@ -1617,8 +1617,10 @@ Rectangle {
         // (0.6.0 and 0.6.1 left them in the box for it) (TASK-0978).
         if (draftChat) composeSend.keepOptions(draftChat, root.composeState())
         root.quoting = null; compose.importance = ""; compose.scheduleAt = 0; root.sendOptionsFromDraft = false
+        if (draftChat) root.leaveBox(draftChat)
         draftChat = root.threadRoot ? root.threadChannel + ";messageid=" + root.threadRoot : chatId
         root.loadDraft()
+        root.arriveBox(draftChat)
         // Back in it before then: that message back in its box.
         const heldMessage = firstClip.arriving(draftChat)
         if (heldMessage) root.restoreFirstMessage(heldMessage)
@@ -6974,6 +6976,31 @@ Rectangle {
     function wrapSelection(tag) { compose.wrapSelection(tag) }
     // Files picked to send with the next message (local paths).
     property var pendingFiles: []
+    // The box's files are its chat's (TASK-0978): kept for it while another
+    // chat is open, back when you return (KeptBoxes, CloudAttach.kept: a
+    // cloud file still being read is finished there), never sent with the
+    // next chat's message as 0.6.0 and 0.6.1 did. (The same backends as the
+    // clip's.)
+    KeptBoxes {
+        id: keptBoxes
+        chats: firstClip.chats
+        session: firstClip.renderer
+        onForgotten: chat => cloudAttach.forget(chat)
+    }
+    function leaveBox(chat) {
+        const k = { files: root.pendingFiles, conflicts: root.fileConflicts, reshared: root.reshared, keptCopies: root.keptCopies }
+        if (cloudAttach.leave(chat) || k.files.length) keptBoxes.keep(chat, k)
+        else keptBoxes.take(chat)
+        root.pendingFiles = []
+    }
+    function arriveBox(chat) {
+        cloudAttach.arrive(chat)
+        const k = keptBoxes.take(chat)
+        if (!k || !k.files.length) return
+        root.fileConflicts = k.conflicts; root.reshared = k.reshared; root.keptCopies = k.keptCopies
+        root.pendingFiles = k.files
+        root.nextConflict()
+    }
     /// Drop what is attached but not sent (local files and cloud files).
     function clearAttachments() { pendingFiles = []; cloudAttach.clear(); dropLinked() }
     /// A pasted file link still being read when the message went: its card
@@ -7205,6 +7232,10 @@ Rectangle {
             if (op.startsWith(root.conflictTag)) {
                 const v = result ? JSON.parse(result) : {}
                 if (error) console.warn("compose file conflict:", error)
+                // (A file kept with its chat while another is open: its answer
+                // is kept with it.)
+                const away = v.older && v.chat !== root.chatId ? keptBoxes.boxes[v.chat] : null
+                if (away && away.files.indexOf(v.path) >= 0) away.conflicts = Object.assign({}, away.conflicts, { [v.path]: { copy: v.copy, older: v.older } })
                 if (!v.older || v.chat !== root.chatId || root.pendingFiles.indexOf(v.path) < 0) return
                 const c = Object.assign({}, root.fileConflicts); c[v.path] = { copy: v.copy, older: v.older }; root.fileConflicts = c
                 // (The newest conflict shows; the others follow it.)

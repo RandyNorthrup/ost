@@ -1183,6 +1183,10 @@ pub mod qobject {
         /// FirstMessageClip).
         #[qsignal]
         fn chat_left(self: Pin<&mut ChatBackend>, chat_id: QString);
+        /// remove_chat_history deleted `chat_id` for you (what a compose box
+        /// kept for it goes with it: KeptBoxes).
+        #[qsignal]
+        fn chat_removed(self: Pin<&mut ChatBackend>, chat_id: QString);
         /// create_group_chat made the chat and opened it.
         #[qsignal]
         fn group_chat_created(self: Pin<&mut ChatBackend>, id: QString);
@@ -9831,6 +9835,7 @@ impl qobject::ChatBackend {
 
     pub fn remove_chat_history(mut self: Pin<&mut Self>, chat_id: &QString) {
         let id = chat_id.to_string();
+        self.as_mut().chat_removed(chat_id.clone());
         if let Some(c) = self
             .as_mut()
             .rust_mut()

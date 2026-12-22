@@ -507,13 +507,18 @@ QtObject {
             step++
         }
     },
-    // --box-options-test (TASK-0978, no account needed): a box's quote,
-    // Urgent and schedule are its chat's. A (a chat) gets text, a quote,
-    // Urgent, a schedule, a file, a picture, a clip, an edit and the
-    // formatting bar; B (a chat with its own draft), C (a channel) and a
-    // thread pane's second thread must show none of them, and A (and the
-    // first thread) all three again. Logs BOXOPT <step> <box state>;
-    // nothing is sent (no account), and the drafts made are removed.
+    // --box-options-test (TASK-0978, no account needed): what a box holds
+    // is its chat's. A (a chat) gets text, a quote, Urgent, a schedule, a
+    // file, a picture, a clip, an edit and the formatting bar; B (a chat
+    // with its own draft), C (a channel) and a thread pane's second thread
+    // must show none of them, and A (and the first thread) them again.
+    // Then two cloud files still being read as you leave A for B: B shows
+    // neither, their answers come while in B (one read, one failed) and
+    // are A's when you're back; once A is deleted, nothing of it is.
+    // (Every way to open a chat, by keyboard, a
+    // notification or a search result, is chatBackend.selectChat, as here.)
+    // Logs BOXOPT <step> <box state>; nothing is sent (no account), and
+    // the drafts made are removed.
     Timer {
         running: Qt.application.arguments.indexOf("--box-options-test") >= 0
         interval: 1500; repeat: true
@@ -526,7 +531,8 @@ QtObject {
         function state(conv) {
             const c = conv.composeForTest()
             return { text: c.plainText(), quote: conv.quoting ? conv.quoting.preview : null, importance: c.importance, scheduleAt: c.scheduleAt,
-                     files: conv.pendingFiles.length, media: (c.media || []).length, clip: !!c.videoClip, editing: conv.editingId, formatting: c.formatting }
+                     files: conv.pendingFiles.length, media: (c.media || []).length, clip: !!c.videoClip, editing: conv.editingId, formatting: c.formatting,
+                     cloud: conv.pendingCloud.map(x => x.name + (x.loading ? " (reading)" : x.file ? " (read)" : "")), banner: c.bannerText }
         }
         function set(conv, text) {
             const c = conv.composeForTest()
@@ -568,9 +574,35 @@ QtObject {
             } else if (step === 9) {
                 log("thread 1 again", state(threadsPane.threadForTest()))
                 log("main box meanwhile", state(conversation))
-                for (const k of [a, b, ch + ";messageid=1797900000011", ch + ";messageid=1797900000012"]) chatBackend.setDraft(k, "")
                 threadsPane.rootId = ""
-            } else if (step === 10) Qt.quit()
+                chatBackend.selectChat(a, "A")
+            } else if (step === 10) {
+                // One read for real (no account: it fails), one answered here.
+                const ca = conversation.cloudAttachForTest()
+                conversation.attachCloud([{ web_url: "https://example.invalid/failing.docx", name: "failing.docx" }])
+                ca.pending = ca.pending.concat([{ key: "https://example.invalid/read.docx", name: "read.docx", kind: "", loading: true, seq: 9999 }])
+                log("A files", state(conversation))
+                chatBackend.selectChat(b, "B")
+            } else if (step === 11) {
+                const ca = conversation.cloudAttachForTest()
+                filesBackend.driveActionDone(ca.tag + "9999|" + encodeURIComponent("https://example.invalid/read.docx") + ":attach_prepare",
+                    JSON.stringify({ file: { name: "read.docx", kind: "docx", object_url: "https://example.invalid/read.docx" } }), "")
+                c.insertText(" B's text")
+                log("B while A's files answered", state(conversation))
+                chatBackend.selectChat(a, "A")
+            } else if (step === 12) {
+                log("A back", state(conversation))
+                // A deleted while you're in B: what it kept goes with it.
+                conversation.pendingFiles = ["/tmp/ost-boxopt-2.txt"]
+                chatBackend.selectChat(b, "B")
+            } else if (step === 13) {
+                chatBackend.chatRemoved(a)
+                chatBackend.selectChat(a, "A")
+            } else if (step === 14) {
+                log("A after it was deleted", state(conversation))
+                conversation.clearFiles(); c.clearForTest()
+                for (const k of [a, b, ch + ";messageid=1797900000011", ch + ";messageid=1797900000012"]) chatBackend.setDraft(k, "")
+            } else if (step === 15) Qt.quit()
             step++
         }
     },
@@ -2037,7 +2069,7 @@ QtObject {
                 log("viewer", m ? m.id : "none", list.length)
                 if (!list.length) { Qt.quit(); return }
                 c.openImageViewer(list, 0, m)
-            } else if (step === 12) { log("viewer shown", imageLightbox.visible, imageLightbox.width, imageLightbox.height); cap("viewer") }
+            } else if (step === 11) { log("viewer shown", imageLightbox.visible, imageLightbox.width, imageLightbox.height); cap("viewer") }
             else if (step === 13) { imageLightbox.close(); Qt.quit() }
             step++
         }
@@ -6953,7 +6985,7 @@ QtObject {
             } else if (step === 21 && listToo) {
                 if (popout) popout.close()
                 Qt.quit()
-            } else if (step === 12) {
+            } else if (step === 11) {
                 if (popout) popout.close()
                 popout = null
                 if (!delFiles) { Qt.quit(); return }
@@ -19799,7 +19831,7 @@ QtObject {
             } else if (step === 10) {
                 log("closed", { open: view.copilotOpen, viewW: view.viewW })
                 win = conversation.openThreadWindow({ id: arg[2], root_id: arg[2] })
-            } else if (step === 12) {
+            } else if (step === 11) {
                 const pt = win.contentItem.children.find(c => c.copilotForTest) || null
                 log("window", { w: win.width, h: win.height }, "header", pt ? header(pt) : null, "findInline", pt ? pt.findInline : null)
                 win.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-post-copilot-window.png")))
@@ -19927,7 +19959,7 @@ QtObject {
                     box.trySubmit()
                 } else if (step === 9 || step === 10 || step === 11) {
                     return void (step++)
-                } else if (step === 12) {
+                } else if (step === 11) {
                     log("after", show((conversation.messages || []).find(m => m.id === target.id)))
                     Qt.quit(); return
                 }
@@ -20031,7 +20063,7 @@ QtObject {
                 } else if (step === 9) {
                     log("extras", JSON.parse(box.editExtras()))
                     box.trySubmit()
-                } else if (step === 12) {
+                } else if (step === 11) {
                     log("after", show((conversation.messages || []).find(m => m.id === target.id)))
                     Qt.quit(); return
                 }
