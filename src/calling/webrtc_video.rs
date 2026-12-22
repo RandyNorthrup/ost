@@ -2267,10 +2267,27 @@ impl BitrateScaler {
         self.note_at(kbps, fps, std::time::Instant::now())
     }
 
+    /// [`Self::note`] where the next larger step goes at `up_fps`, not at
+    /// `fps` (a peer's level takes fewer frames a second of a larger
+    /// frame): a step up is priced at the rate it would go at.
+    pub fn note_up(&mut self, kbps: u32, fps: u32, up_fps: u32) -> Option<usize> {
+        self.note_up_at(kbps, fps, up_fps, std::time::Instant::now())
+    }
+
     fn note_at(&mut self, kbps: u32, fps: u32, now: std::time::Instant) -> Option<usize> {
+        self.note_up_at(kbps, fps, fps, now)
+    }
+
+    fn note_up_at(
+        &mut self,
+        kbps: u32,
+        fps: u32,
+        up_fps: u32,
+        now: std::time::Instant,
+    ) -> Option<usize> {
         let kbps = kbps as f64;
         let low = kbps < Self::min_kbps(self.level, fps);
-        let high = self.level > 0 && kbps >= Self::up_kbps(self.level - 1, fps);
+        let high = self.level > 0 && kbps >= Self::up_kbps(self.level - 1, up_fps);
         self.below = low.then(|| self.below.unwrap_or(now));
         self.above = high.then(|| self.above.unwrap_or(now));
         let next = if self.below.is_some_and(|t| now - t >= BITRATE_DOWN) {
@@ -2826,7 +2843,16 @@ fn send_loop(
         if cfg.effects {
             let interval = cadence.interval(fps);
             let spent = (effects_done - started) + (done - encoding);
-            if let Some(level) = scaler_kbps.and_then(|k| scaler.note(k, send_fps)) {
+            // The next larger step's rate: what the peer's level takes at
+            // its size (never more than now).
+            let up_fps = scaler.level().checked_sub(1).map_or(send_fps, |up| {
+                let fs = held_fs(efficient, BITRATE_FS[up], overuse.max_fs(), capture_fs);
+                control
+                    .as_ref()
+                    .and_then(|c| c.get_at(fs))
+                    .map_or(send_fps, |l| send_fps.min(l.max_fps.clamp(1, 30)))
+            });
+            if let Some(level) = scaler_kbps.and_then(|k| scaler.note_up(k, send_fps, up_fps)) {
                 tracing::info!(
                     level,
                     kbps,
@@ -3959,6 +3985,30 @@ mod bitrate_tests {
         let r = rates(&CAMERA, false, settled, Some(l), u32::MAX, &[]);
         assert_eq!(r.kbps, 384);
         assert!(r.scaler_kbps.unwrap() > 2000, "{r:?}");
+    }
+
+    /// A step up is priced at the rate the larger step would go at: a
+    /// peer at Baseline 3.0 raised to 720p frames takes 540p at 19 fps and
+    /// 720p at 11, so 795 kbit/s at 540p is room for 720p (743 kbit/s at
+    /// 11 fps with the margin and keyframe), not short of it (1090 at 19).
+    #[test]
+    fn a_step_up_is_priced_at_the_larger_steps_rate() {
+        let t0 = Instant::now();
+        let at_540 = || {
+            let s = BitrateScaler::starting_at(Some(600), 30);
+            assert_eq!(s.max_fs(), 2040);
+            s
+        };
+        let mut s = at_540();
+        let up = (0..=40)
+            .filter_map(|t| s.note_up_at(795, 19, 11, t0 + Duration::from_secs(t)))
+            .last();
+        assert_eq!((up, s.max_fs()), (Some(0), 0));
+        let mut s = at_540();
+        let same = (0..=40)
+            .filter_map(|t| s.note_up_at(795, 19, 19, t0 + Duration::from_secs(t)))
+            .last();
+        assert_eq!((same, s.max_fs()), (None, 2040));
     }
 
     #[test]
