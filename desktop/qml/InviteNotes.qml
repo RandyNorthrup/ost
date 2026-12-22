@@ -9,9 +9,13 @@ import QtQuick
 // backend's call_notes_request kinds meetingNotes and meetingNotesMade.
 // MeetingForm draws it; the race rules live here so tst_invite_notes.qml
 // can hold them:
-// - every request's id carries `gen`, which reset() moves on for another
-//   event, so an earlier event's late answer (an error too, which carries
-//   no calendar id) changes nothing (Codex on #843);
+// - a reply counts only for a request this instance made for the event now
+//   shown: ids carry the instance (a form in another window, Codex on
+//   #843) and `gen`, which reset() moves on for another event, so an
+//   earlier event's late answer (an error too, which carries no calendar
+//   id) changes nothing;
+// - a read Add an agenda overtook is answered for nothing: its late failure
+//   doesn't hide the notes the reservation found (Codex on #843);
 // - read(), run once the event's details are in, starts only when nothing
 //   is in progress for this event, so notes being made aren't cut short.
 QtObject {
@@ -41,43 +45,54 @@ QtObject {
     property bool commitFailed: false
     property int gen: 0
     property int seq: 0
+    /// This instance's own (the same invitation may be open in two windows).
+    readonly property string uid: Math.floor(Math.random() * 1e9).toString(36) + Date.now().toString(36)
+    /// This event's requests still unanswered: id → "read", "reserve" or
+    /// "commit".
+    property var ops: ({})
 
     /// The notes' page to load (made here, or the one they have).
     signal pageWanted()
     /// The page loaded so far isn't this event's.
     signal pageCleared()
 
-    function request(kind, extra) {
-        notes.backend.callNotesRequest(kind, "invnotes" + gen + "." + (++seq), JSON.stringify(Object.assign({}, meeting, extra || {})))
+    function request(kind, extra, op) {
+        const id = "invnotes" + uid + "." + gen + "." + (++seq)
+        ops[id] = op
+        notes.backend.callNotesRequest(kind, id, JSON.stringify(Object.assign({}, meeting, extra || {})))
     }
     /// Another event opens in the form: nothing of the last one's stays.
     function reset() {
-        gen++
+        gen++; ops = ({})
         phase = ""; url = ""; create = false; committed = false; made = null; commitFailed = false
         waitTimer.stop()
         notes.pageCleared()
     }
     function read() {
         if (phase !== "" || !active || !possible) return
-        phase = "reading"; request("meetingNotes", {})
+        phase = "reading"; request("meetingNotes", {}, "read")
     }
     function add() {
         if (["reserving", "waiting", "creating", "ready"].indexOf(phase) >= 0 || !possible) return
-        phase = "reserving"; request("meetingNotes", { make: "1" })
+        phase = "reserving"; request("meetingNotes", { make: "1" }, "reserve")
     }
     /// The page made (its link, drive and item): its commit.
     function created(componentUrl, info) {
         url = componentUrl
         made = { componentUrl: componentUrl, driveId: (info || {}).driveId || "", itemId: (info || {}).itemId || "" }
-        request("meetingNotesMade", made)
+        request("meetingNotesMade", made, "commit")
     }
     function retryCommit() {
         if (!made) return
         commitFailed = false
-        request("meetingNotesMade", made)
+        request("meetingNotesMade", made, "commit")
     }
     function handle(id, json) {
-        if (String(id).indexOf("invnotes" + gen + ".") !== 0) return
+        const op = ops[id]
+        if (!op) return
+        delete ops[id]
+        // (A read Add an agenda overtook: the reservation answers now.)
+        if (op === "read" && phase !== "reading") return
         let v = {}
         try { v = JSON.parse(json) } catch (e) {}
         if (v.iCalUid && v.iCalUid !== (meeting.iCalUid || "")) return
