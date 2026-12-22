@@ -22,8 +22,10 @@ QtObject {
     // The sends waiting for their answers: [{mri, name, text}], in order.
     property var sending: []
     // The ones that didn't send, kept until sent again or deleted (each
-    // shown in its person's profile card): [{mri, name, text}].
+    // shown in its person's profile card): [{key, mri, name, text}]. (Named
+    // by `key`: a card's Repeater hands back a copy, never the same object.)
     property var unsent: []
+    property int lastKey: 0
     signal failed(string mri, string name, string text)
 
     function send(mri, name, text) {
@@ -47,7 +49,7 @@ QtObject {
     // Send one that didn't send again (it's kept again if it fails again).
     function retry(u) { root.drop(u); root.send(u.mri, u.name, u.text) }
     // Delete one that didn't send.
-    function drop(u) { root.unsent = root.unsent.filter(x => x !== u) }
+    function drop(u) { root.unsent = root.unsent.filter(x => x.key !== u.key) }
 
     // (Only this send's answer: another send, a second card message or the
     // Calls app's, answers for itself.)
@@ -58,7 +60,8 @@ QtObject {
             if (!s) return
             root.sending = root.sending.filter(x => x !== s)
             if (ok) return
-            root.unsent = root.unsent.concat([s])
+            root.lastKey += 1
+            root.unsent = root.unsent.concat([Object.assign({ key: root.lastKey }, s)])
             root.failed(s.mri, s.name, s.text)
         }
     }

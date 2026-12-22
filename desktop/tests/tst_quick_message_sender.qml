@@ -116,6 +116,23 @@ Item {
             chats.quickMessageDone("8:orgid:t2", "first", false)
             compare(sender.unsentFor("8:orgid:t2").map(u => u.text), ["second", "first"])
         }
+        // Codex on #848: the card's Retry and Delete hand back a copy (a
+        // Repeater's modelData), never the kept object: each still takes
+        // only its own message, even two with the same text.
+        function test_retry_and_delete_take_a_copy_of_the_message() {
+            sender.send("8:orgid:t2", "OST Test 2", "same")
+            sender.send("8:orgid:t2", "OST Test 2", "same")
+            chats.quickMessageDone("8:orgid:t2", "same", false)
+            chats.quickMessageDone("8:orgid:t2", "same", false)
+            compare(sender.unsent.length, 2)
+            const copy = u => JSON.parse(JSON.stringify(u))
+            sender.drop(copy(sender.unsent[0]))
+            compare(sender.unsent.length, 1)
+            chats.sent = []
+            sender.retry(copy(sender.unsent[0]))
+            compare(sender.unsent, [])
+            compare(chats.sent, [["8:orgid:t2", "same"]])
+        }
         // Another sender's answer (the Calls app's quick message) isn't this one's.
         function test_another_senders_answer_is_left_alone() {
             sender.send("8:orgid:t2", "OST Test 2", "mine")

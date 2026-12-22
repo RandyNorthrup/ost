@@ -52,7 +52,6 @@ Popup {
     // QuickMessageSender, TASK-0951): each kept here until sent again or
     // deleted.
     property var quickSender: null
-    readonly property var unsentQuick: quickSender ? quickSender.unsent.filter(u => u.mri === root.mri) : []
     // The org chart's people: Home, Back to previous profile and Next
     // profile walk this list (Teams' org chart navigation).
     property var history: []
@@ -268,9 +267,16 @@ Popup {
             // ---- Overview and Contact (someone on Teams free) ----
             Column {
                 id: tflOverview
+                objectName: "tflOverview"
                 visible: root.tfl && root.tab !== "linkedin"
                 x: 29.3; y: root.workUser ? 12 : 16; width: 773
                 spacing: 0
+                // Quick messages that didn't send (TASK-0951): a personal
+                // account's and a Teams free person's card has no quick
+                // message box, but a send from elsewhere (a call's Details)
+                // can fail, and this card is where it's kept.
+                UnsentQuickMessages { id: tflUnsent; th: root.th; sender: root.quickSender; mri: root.mri }
+                Item { visible: tflUnsent.messages.length > 0; width: 1; height: 16 }
                 // A work user: "<name> is using Teams with an account
                 // managed by an organization. Learn more" (12), 29 above
                 // the availability box.
@@ -366,6 +372,7 @@ Popup {
             // shows every entry.
             Column {
                 id: overview
+                objectName: "overview"
                 visible: (root.tab === "overview" || root.tab === "profile") && !root.tfl
                 x: 24.7; y: 16; width: 776
                 spacing: 0
@@ -395,32 +402,8 @@ Popup {
                         Accessible.name: qsTr("Send")
                     }
                 }
-                // Quick messages that didn't send: "Failed to send." with
-                // Retry and Delete, as a chat's failed message has.
-                Repeater {
-                    model: root.unsentQuick
-                    delegate: Row {
-                        id: unsentRow
-                        required property var modelData
-                        spacing: 12
-                        height: 28
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: Math.min(implicitWidth, 520); elide: Text.ElideRight
-                            text: unsentRow.modelData.text
-                            textFormat: Text.PlainText
-                            font.family: root.th.font; font.pixelSize: 14; color: root.th.text
-                        }
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: qsTr("Failed to send.", "messaging:kmkig6iv")
-                            font.family: root.th.font; font.pixelSize: 12; color: root.th.redForeground1
-                            Accessible.role: Accessible.StaticText; Accessible.name: text
-                        }
-                        LinkButton { anchors.verticalCenter: parent.verticalCenter; height: 20; text: qsTr("Retry", "calling:kacnl7fw9"); onClicked: root.quickSender.retry(unsentRow.modelData) }
-                        LinkButton { anchors.verticalCenter: parent.verticalCenter; height: 20; text: qsTr("Delete", "settings:k77lelyx4"); onClicked: root.quickSender.drop(unsentRow.modelData) }
-                    }
-                }
+                // Quick messages that didn't send (TASK-0951).
+                UnsentQuickMessages { th: root.th; sender: root.quickSender; mri: root.mri }
                 Item { width: 1; height: 16 }
                 AvailabilityBox {
                     id: availBox
