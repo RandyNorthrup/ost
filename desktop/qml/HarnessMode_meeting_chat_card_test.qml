@@ -25,14 +25,15 @@ QtObject {
     // with the Follow fallback (Tentative/Follow), and v2 without
     // meeting-chat notifications (the dropdowns). "MCC ok|FAIL <case>
     // <controls>" each and a picture (mcc-<case>.png). Then the saves, each
-    // handed to the harness (savesToTest: nothing reaches Teams): a
+    // handed to the harness until it quits (savesToTest: nothing reaches
+    // Teams, not even your own card's later Follow sync): a
     // dropdown's change saves all eight values with it; the fallback's
     // checkbox sets Tentative and Follow; a Follow that differs from
     // Tentative under the fallback is saved as Tentative's, once, and never
     // without the fallback flag; the checkbox rows stay the same while
     // values change. Last, your
-    // own card ("MCC own <layout> <controls>", mcc-own.png: the live check's
-    // read). "MCC-DONE <failures>" and quit.
+    // own card ("MCC own <layout> <controls> flags <flags> would-save
+    // <saves>", mcc-own.png: the live check's read). "MCC-DONE <failures>" and quit.
     Timer {
         readonly property var args: Qt.application.arguments
         // (=layouts: the eight flag sets' cards only, with no account: that
@@ -138,15 +139,17 @@ QtObject {
                 m.valuesForTest = { meetingChatNotificationRSVPv2Accepted: false }
             } else if (step === 2 * n + 9) {
                 check("rows-kept", row0 !== null && m.rowForTest(0) === row0 && JSON.stringify(labels(m.controlsForTest())) === JSON.stringify(cases[4][2]) && m.controlsForTest()[0].checked === false, described(m.controlsForTest()))
-                // Your own card, as it shows for your flags and settings.
+                // Your own card, as it shows for your flags and settings. The
+                // saves stay the harness's until it quits: your own values may
+                // still sync Follow later (Qt.callLater), and that must not
+                // reach Teams either (Codex on #839).
+                saved = []
                 m.valuesForTest = null
                 m.flagsForTest = null
-                m.saveForTest.disconnect(addSave)
-                m.savesToTest = false
                 s.meetingChatScrollForTest()
             } else if (step === 2 * n + 10) {
                 const card = m.card
-                console.warn("MCC own " + card.layout + " " + described(m.controlsForTest()) + " flags " + backend.rsvpSettingsJson())
+                console.warn("MCC own " + card.layout + " " + described(m.controlsForTest()) + " flags " + backend.rsvpSettingsJson() + " would-save " + JSON.stringify(saved))
                 shot("own")
             } else {
                 console.warn("MCC-DONE " + fails)
