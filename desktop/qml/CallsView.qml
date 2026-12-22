@@ -1114,7 +1114,7 @@ Item {
                     }
                     Rectangle {
                         id: quickSend
-                        anchors.right: parent.right; width: 32; height: 32; radius: theme.radius
+                        anchors.right: parent.right; width: 32; height: 32; radius: root.th.radius
                         color: qsh.hovered && quick.text.trim() && !sending ? theme.rowHover : "transparent"
                         // What's being sent, given back to the box if it fails (one
                         // at a time: the next waits for this one's answer).
