@@ -1786,3 +1786,242 @@ async fn a_new_offer_in_a_one_to_one_call_keeps_its_video() {
     assert_eq!(posted.len(), 2);
     assert_eq!(posted[0].json()["mediaAnswer"]["mediaContent"]["blob"], sdp);
 }
+
+// --- What an answered call asks its conversation for (TASK-0657) --------
+
+fn err_of<T>(r: Result<T>) -> String {
+    match r {
+        Ok(_) => panic!("expected an error"),
+        Err(e) => format!("{e:#}"),
+    }
+}
+
+/// The meeting call's conversation links, to change in a test.
+fn links(call: &mut ActiveCall) -> &mut serde_json::Map<String, serde_json::Value> {
+    call.notification
+        .conversation
+        .as_mut()
+        .and_then(|c| c["links"].as_object_mut())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn the_calls_participant_list_is_read_from_its_own_teams_link() {
+    let server = MockServer::start();
+    server.sign_in();
+    let reply = json!({ "response": { "participants": [
+        { "id": "28:bdd75849-e0a6-4cce-8fc1-d7c0d4da43e5", "endpoints": [] }
+    ] } });
+    server.json("POST", &cc("all"), 200, reply.clone());
+    let mut call = meeting_call();
+    links(&mut call).insert("getAllParticipants".into(), json!(cc("all")));
+    let a = auth();
+    // Prepared from the call, sent without it (the reply as the service
+    // gives it: the roster form leaves a recorder's endpoints out).
+    let request = call.participants_reply_request(&a).unwrap();
+    assert_eq!(request.await.unwrap(), reply);
+    let sent = server.requests_to(&cc("all"));
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0].json(),
+        json!({ "from": "8:orgid:me", "scope": "call", "scenario": 0 })
+    );
+    assert_eq!(sent[0].header("x-skypetoken"), Some("test-skype"));
+
+    // Only a Teams service link is asked; with none, or outside the
+    // conversation, nothing is sent.
+    links(&mut call).insert(
+        "getAllParticipants".into(),
+        json!("https://evil.example/all"),
+    );
+    assert!(err_of(call.participants_reply_request(&a)).contains("No participant list"));
+    links(&mut call).remove("getAllParticipants");
+    assert!(err_of(call.participants_reply_request(&a)).contains("No participant list"));
+    let mut outside = meeting_call();
+    links(&mut outside).insert("getAllParticipants".into(), json!(cc("all")));
+    outside.me = None;
+    assert!(
+        err_of(outside.participants_reply_request(&a)).contains("Not in the call's conversation")
+    );
+    assert_eq!(server.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn merging_a_held_call_adds_each_person_with_the_leg_they_replace() {
+    let server = MockServer::start();
+    server.sign_in();
+    server.json("POST", &cc("add"), 200, json!({}));
+    let people = [
+        super::super::outgoing::MergePerson {
+            id: "8:orgid:ann".into(),
+            participant_id: "p-ann".into(),
+            display_name: Some("Ann".into()),
+            replacement: Some(json!({ "replaces": cc("legs/ann") })),
+        },
+        super::super::outgoing::MergePerson {
+            id: "8:orgid:bo".into(),
+            participant_id: "p-bo".into(),
+            display_name: None,
+            replacement: None,
+        },
+    ];
+    let a = auth();
+    meeting_call()
+        .merge_in_request(&a, "19:group@thread.v2", &people)
+        .await
+        .unwrap();
+    let sent = server.requests_to(&cc("add"));
+    assert_eq!(sent.len(), 1);
+    let body = sent[0].json();
+    // We ask, in Teams' language field, for both people on the group chat
+    // of everyone in both calls.
+    assert_eq!(body["participants"]["from"]["id"], "8:orgid:me");
+    assert_eq!(body["participants"]["from"]["languageId"], "en-US");
+    assert_eq!(
+        body["participants"]["to"],
+        json!([
+            { "id": "8:orgid:ann", "participantId": "p-ann", "displayName": "Ann",
+              "replacementDetails": { "replaces": cc("legs/ann") } },
+            { "id": "8:orgid:bo", "participantId": "p-bo" },
+        ])
+    );
+    assert_eq!(body["groupChat"]["threadId"], "19:group@thread.v2");
+    assert_eq!(
+        body["links"]["addParticipantSuccess"],
+        cb("conversation/addParticipantSuccess/")
+    );
+    assert_eq!(
+        body["links"]["addParticipantFailure"],
+        cb("conversation/addParticipantFailure/")
+    );
+    assert_eq!(sent[0].header("x-skypetoken"), Some("test-skype"));
+
+    // No addParticipant link, or not in the conversation: refused before
+    // anything is sent.
+    let mut no_link = meeting_call();
+    links(&mut no_link).remove("addParticipant");
+    assert!(
+        err_of(
+            no_link
+                .merge_in_request(&a, "19:group@thread.v2", &people)
+                .await
+        )
+        .contains("No addParticipant link")
+    );
+    let mut outside = meeting_call();
+    outside.me = None;
+    assert!(
+        err_of(
+            outside
+                .merge_in_request(&a, "19:group@thread.v2", &people)
+                .await
+        )
+        .contains("Not in the call's conversation")
+    );
+    assert_eq!(server.requests_to(&cc("add")).len(), 1);
+}
+
+#[tokio::test]
+async fn shared_content_is_joined_only_on_a_teams_link_and_forgotten_when_refused() {
+    use super::super::content_sharing::{CHAIN_ID_HEADER, Session};
+    let server = MockServer::start();
+    server.sign_in();
+    server.json(
+        "POST",
+        &cc("join"),
+        200,
+        json!({ "contentSharing": {
+            "links": { "takeControl": cc("take") },
+            "sessionState": "{\"s\":1}",
+            "sequenceNumber": 2,
+        } }),
+    );
+    server.json("POST", &cc("refused"), 403, json!({}));
+    let session = |corr: &str, link: Option<String>| Session {
+        correlation_id: corr.into(),
+        presenter: "8:orgid:presenter".into(),
+        join_link: link,
+        ..Default::default()
+    };
+    let mut call = meeting_call();
+    let s = call
+        .join_content(session("j1", Some(cc("join"))))
+        .await
+        .unwrap();
+    assert_eq!(s.state, "{\"s\":1}");
+    assert_eq!(s.sequence, 2);
+    assert_eq!(s.links.take_control, Some(cc("take")));
+    assert!(call.joined_content.contains_key("j1"));
+    let sent = server.requests_to(&cc("join"));
+    assert_eq!(sent.len(), 1);
+    // Teams' calling headers: the session's chain, the call's.
+    assert_eq!(sent[0].header(CHAIN_ID_HEADER), Some("j1"));
+    assert_eq!(sent[0].header("x-microsoft-skype-chain-id"), Some("call-9"));
+    assert_eq!(sent[0].header("authorization"), Some("Bearer test-ic3"));
+    assert_eq!(
+        sent[0].json()["contentSharing"]["links"]["sessionUpdate"],
+        cb("conversation/contentSharingUpdate/")
+    );
+
+    // A join the service refuses is forgotten again.
+    assert!(err_of(call.join_content(session("j2", Some(cc("refused")))).await).contains("403"));
+    assert!(!call.joined_content.contains_key("j2"));
+    // No join link, a link that isn't Teams', or outside a conversation:
+    // refused, nothing sent, nothing followed.
+    assert!(err_of(call.join_content(session("j3", None)).await).contains("no join link"));
+    assert!(
+        err_of(
+            call.join_content(session("j4", Some("https://evil.example/join".into())))
+                .await
+        )
+        .contains("not a Teams service link")
+    );
+    let mut outside = active(notification(legacy(None)), None);
+    assert!(
+        err_of(outside.join_content(session("j5", Some(cc("join")))).await)
+            .contains("Not in a conversation")
+    );
+    assert_eq!(server.requests_to(&cc("join")).len(), 1);
+    for gone in ["j3", "j4"] {
+        assert!(!call.joined_content.contains_key(gone));
+    }
+    assert!(outside.joined_content.is_empty());
+}
+
+#[tokio::test]
+async fn a_media_change_needs_the_conversation_a_renegotiation_link_and_media() {
+    let server = MockServer::start();
+    server.sign_in();
+    let a = auth();
+    let mut call = meeting_call();
+    assert!(
+        err_of(
+            call.offer_media(&a, webrtc_audio::Reoffer::Camera(true))
+                .await
+        )
+        .contains("can't renegotiate media")
+    );
+    call.renegotiation_link = Some(cc("renegotiate"));
+    assert!(
+        err_of(
+            call.offer_media(&a, webrtc_audio::Reoffer::Share(true))
+                .await
+        )
+        .contains("No media to change")
+    );
+    let mut outside = active(notification(legacy(None)), None);
+    outside.renegotiation_link = Some(cc("renegotiate"));
+    assert!(
+        err_of(
+            outside
+                .offer_media(&a, webrtc_audio::Reoffer::Camera(false))
+                .await
+        )
+        .contains("needs a Teams call")
+    );
+    assert!(!call.reoffer_pending());
+    // Nothing to describe to the meeting without media either.
+    call.media_descriptions = Some((cc("descriptions"), std::sync::atomic::AtomicU64::new(1)));
+    assert!(call.media_descriptions_request().is_none());
+    assert!(server.requests().is_empty());
+}
