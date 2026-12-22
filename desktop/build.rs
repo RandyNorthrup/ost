@@ -50,6 +50,7 @@ fn main() {
         "qml/CallInOneOnOne.qml",
         "qml/NewChatFirstMessages.qml",
         "qml/QuickMessageSender.qml",
+        "qml/MeetNowTitle.qml",
         "qml/ComposeSend.qml",
         "qml/KeptBoxes.qml",
         "qml/UnsentQuickMessages.qml",
