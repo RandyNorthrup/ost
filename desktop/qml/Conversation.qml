@@ -1575,7 +1575,7 @@ Rectangle {
         root.loadDraft()
         // Back in it before then: the clip back in its box.
         const heldClip = firstClip.arriving(draftChat)
-        if (heldClip) { compose.videoClip = heldClip; if (!heldClip.error) { root.sendAfterClip = true; clips.clipWaitingFor(compose) } }
+        if (heldClip) { compose.videoClip = heldClip; if (firstClip.waitingIn === draftChat) { root.sendAfterClip = true; clips.clipWaitingFor(compose) } }
         if (root.perfOn) backend.perfMark("qml: Conversation's onChatIdChanged", Date.now() - perfT, 0)
     }
     // The chat's kept draft into the box, and another device's different

@@ -7,9 +7,12 @@ import QtQuick
 // its chat's compose box until the clip is stored, then goes from that box.
 // Leave that chat meanwhile and the clip is held for it (the box lets go):
 // stored, it's sent into that chat with that chat's text (its saved draft,
-// which it then clears) by ChatBackend::send_with_clip_to; it can't be
-// stored, it stays with that chat and goes back in its box, with its text,
-// when you're back. The chat you moved to is never sent to and its draft
+// which it then clears) and the quote, delivery option and schedule saved
+// with it, by ChatBackend::send_with_clip_to. If that send refuses it, as
+// its box's Send would (a schedule in the past, too large), the draft stays
+// as it was and the stored clip goes back in its box with it when you're
+// back, to send from there. It can't be stored: it stays with that chat and
+// goes back in its box, with its text, when you're back. The chat you moved to is never sent to and its draft
 // never touched. (Before, the clip was sent when stored from whichever
 // chat's box was open: that chat's own unsent draft went with someone
 // else's clip. Conversation.qml; desktop/tests/tst_first_message_clip.qml.)
@@ -52,13 +55,14 @@ QtObject {
         return true
     }
     // Back in `chat`: its held clip, for the box (null for none). One still
-    // being stored waits to be sent from the box again; one that couldn't be
-    // stored is there to send again or remove.
+    // being stored waits to be sent from the box again (waitingIn); one that
+    // couldn't be stored is there to send again or remove; one stored but
+    // not sent is there to send.
     function arriving(chat) {
         if (!root.held || root.held.chat !== chat) return null
         const clip = root.held.clip
         root.held = null
-        if (!clip.error) root.waitingIn = chat
+        if (!clip.error && (clip.uploading || clip.rendering)) root.waitingIn = chat
         return clip
     }
 
@@ -73,9 +77,11 @@ QtObject {
         try { d = JSON.parse(root.chats.draftJson(h.chat) || "null") } catch (e) { d = null }
         const html = d ? (d.html || "") : root.written.html
         const media = d ? (d.media || []) : root.written.media
-        root.chats.sendWithClipTo(h.chat, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), html, JSON.stringify(media))
+        const sent = root.chats.sendWithClipTo(h.chat, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), html, JSON.stringify(media))
         // (Its text went with it.)
-        root.chats.setDraft(h.chat, "")
+        if (sent) root.chats.setDraft(h.chat, "")
+        // (Refused: its draft untouched, the stored clip held for its box.)
+        else root.held = { chat: h.chat, clip: c }
     }
 
     property Connections uploads: Connections {

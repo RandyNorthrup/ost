@@ -21,9 +21,12 @@ Item {
         // [chat, clip id, html] sent with send_with_clip_to; uploads [chat, path]
         property var sentTo: []
         property var uploads: []
+        // send_with_clip_to's answer: false as its box's Send refuses (a
+        // schedule in the past, too large).
+        property bool accepts: true
         function draftJson(chat) { return drafts[chat] ? JSON.stringify(drafts[chat]) : "" }
         function setDraft(chat, text) { const d = Object.assign({}, drafts); if (text) d[chat] = { text: text, html: "<p>" + text + "</p>", media: [] }; else delete d[chat]; drafts = d }
-        function sendWithClipTo(chat, clip, html, media) { sentTo = sentTo.concat([[chat, JSON.parse(clip).id, html]]) }
+        function sendWithClipTo(chat, clip, html, media) { if (!accepts) return false; sentTo = sentTo.concat([[chat, JSON.parse(clip).id, html]]); return true }
         function videoClipUpload(chat, path, thumb) { uploads = uploads.concat([[chat, path]]) }
     }
     QtObject {
@@ -50,7 +53,7 @@ Item {
             conv.chat = chat
             const d = chats.drafts[chat]; conv.text = d ? d.text : ""
             const back = first.arriving(chat)
-            if (back) { conv.clip = back; if (!back.error) conv.sendAfterClip = true }
+            if (back) { conv.clip = back; if (first.waitingIn === chat) conv.sendAfterClip = true }
         }
         // ClipBoxes: an upload's result goes to the box whose clip it is.
         property Connections boxUploads: Connections {
@@ -73,7 +76,7 @@ Item {
     TestCase {
         name: "FirstMessageClip"
         function init() {
-            chats.drafts = ({}); chats.sentTo = []; chats.uploads = []; renderer.removed = []
+            chats.drafts = ({}); chats.sentTo = []; chats.uploads = []; chats.accepts = true; renderer.removed = []
             first.waitingIn = ""; first.held = null; first.written = null
             conv.chat = ""; conv.text = ""; conv.clip = null; conv.sendAfterClip = false; conv.sentFromBox = []
         }
@@ -111,6 +114,25 @@ Item {
             compare(conv.clip.error, "offline")
             // Nothing sends it by itself: it's there to send again or remove.
             compare(conv.sendAfterClip, false)
+            compare(conv.sentFromBox, [])
+        }
+        // Its send refused (its saved schedule has passed meanwhile): its
+        // draft stays as it was, and the stored clip is back in its box with
+        // it, to send from there; nothing sends it by itself.
+        function test_a_refused_send_leaves_its_draft_and_clip_to_its_chat() {
+            conv.adopt(root.t2, "hi test2", root.clip())
+            conv.switchTo(root.t1)
+            chats.accepts = false
+            chats.videoClipUploaded("/rec/clip1.mp4", JSON.stringify({ id: "clip-1", url: "https://ams/clip-1" }))
+            compare(chats.sentTo, [])
+            compare(chats.drafts[root.t2].text, "hi test2")
+            compare(conv.text, "")
+            conv.switchTo(root.t2)
+            compare(conv.text, "hi test2")
+            compare(conv.clip.id, "clip-1")
+            compare(conv.clip.uploading, false)
+            compare(conv.sendAfterClip, false)
+            compare(first.waitingIn, "")
             compare(conv.sentFromBox, [])
         }
         function test_back_before_it_is_stored_it_goes_from_its_box() {
