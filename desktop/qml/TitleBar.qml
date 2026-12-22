@@ -103,6 +103,9 @@ Rectangle {
     readonly property var th: theme
     readonly property var be: backend
     readonly property var cb: chatBackend
+    // Main.qml's QuickMessageSender: the "/chat <person>" message goes
+    // through it (TASK-1012).
+    property var quickSender: null
     readonly property var ahb: appHostBackend
     signal togglePin()
     // (Out of a slash command first: its rows hide the field, and a hidden
@@ -401,6 +404,7 @@ Rectangle {
         }
         TextInput {
             id: slashMessage
+            objectName: "slashMessage"
             visible: root.slashCmd === "chat"
             x: field.x + 120; width: Math.max(0, parent.width - x - 76)
             anchors.verticalCenter: parent.verticalCenter
@@ -806,7 +810,11 @@ Rectangle {
     function sendSlashMessage() {
         const t = slashMessage.text.trim()
         if (!t || !root.slashPerson) return
-        root.cb.sendQuickMessage(root.slashPerson.mri, t)
+        // (Through the cards' sender, TASK-1012: one that fails is kept in
+        // that person's card and you're told, never dropped. Their chat
+        // isn't opened, as before.)
+        if (root.quickSender) root.quickSender.send(root.slashPerson.mri, root.slashPerson.name, t, true)
+        else root.cb.sendQuickMessage(root.slashPerson.mri, t)
         slashMessage.text = ""
         root.leaveSlash()
         field.focus = false

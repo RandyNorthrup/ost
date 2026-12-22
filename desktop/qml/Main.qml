@@ -2409,6 +2409,7 @@ Window {
     TitleBar {
         id: titleBar
         width: parent.width
+        quickSender: cardQuickSender
         z: 10
         userName: backend.userName
         // Yours as the presence service pushes it (Teams'
