@@ -12768,9 +12768,9 @@ fn roster_pushes_of(tag: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// The newest push watch: an older call's watch (a breakout room's main
-/// meeting, a meeting left for another) no longer sets the notice.
-static PUSH_WATCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The push watches: only the newest sets the notice (a breakout room's
+/// main meeting, a meeting left for another or rejoined, no longer does).
+static PUSH_WATCHES: roster_push_watch::Watches = roster_push_watch::Watches::new();
 
 /// The joined call `call`'s roster pushes watched while it's the call
 /// shown, when it's a meeting ([`roster_push_watch`]); the notice off for
@@ -12779,8 +12779,7 @@ fn watch_meeting_pushes(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     call: &outgoing::OutgoingCall,
 ) {
-    use std::sync::atomic::Ordering;
-    let watch = PUSH_WATCH.fetch_add(1, Ordering::Relaxed) + 1;
+    let watch = PUSH_WATCHES.begin();
     let _ = qt.queue(|_| calling::set_call_roster_pushes_missing(false));
     if call.meeting_info().is_none() {
         return;
@@ -12802,7 +12801,7 @@ fn watch_meeting_pushes(
                     ),
                     None => tracing::info!("roster: the meeting's updates reach OST again"),
                 }
-                if PUSH_WATCH.load(Ordering::Relaxed) == watch {
+                if PUSH_WATCHES.is_latest(watch) {
                     let on = missing.is_some();
                     let _ = qt.queue(move |_| calling::set_call_roster_pushes_missing(on));
                 }

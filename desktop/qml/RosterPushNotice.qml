@@ -26,6 +26,12 @@ Item {
     property bool connected: false
     /// Dismissed while it showed; it comes back the next time it turns on.
     property bool dismissedNow: false
+    /// Where it sits: under the call bar, and below the recording notice
+    /// while that shows (its height, else 0), so it comes in addition to
+    /// it, never over it.
+    property real topY: 0
+    property real underHeight: 0
+    y: topY + (underHeight > 0 ? underHeight + 8 : 0)
     /// Told (to the window's screen reader announcer) each time it turns on.
     signal announce(string text)
     readonly property bool shown: missing && meeting && connected

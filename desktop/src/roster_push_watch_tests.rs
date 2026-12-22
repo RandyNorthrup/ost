@@ -179,3 +179,74 @@ fn a_push_seen_once_counts_even_if_the_counts_are_trimmed_later() {
     // (note_roster_push trims the counts past 32 calls' worth.)
     assert_eq!(w.look(t0 + FIRST_PUSH_WAIT * 3, seen(true, 0, true)), None);
 }
+
+/// A call that takes another's place (a breakout room, a rejoin after a
+/// drop, joining again): the new call's watch owns the notice from its
+/// start, and the old call's watch, ending later, turns nothing off.
+#[tokio::test(start_paused = true)]
+async fn an_older_calls_watch_ending_leaves_the_newer_calls_notice_alone() {
+    let watches = Rc::new(Watches::new());
+    let notice = Rc::new(Cell::new(false));
+    let a_current = Rc::new(Cell::new(true));
+    // The glue: a watch sets the notice only while it's the newest, and a
+    // new call's watch starts with it off.
+    let run = |n: u64, current: Rc<Cell<bool>>| {
+        let (watches, notice) = (watches.clone(), notice.clone());
+        async move {
+            watch(
+                || {
+                    let s = Seen {
+                        current: current.get(),
+                        admitted: true,
+                        pushes: 0,
+                        reaches_us: true,
+                    };
+                    async move { s }
+                },
+                |m| {
+                    if watches.is_latest(n) {
+                        notice.set(m.is_some())
+                    }
+                },
+            )
+            .await
+        }
+    };
+    let a = watches.begin();
+    let first = run(a, a_current.clone());
+    let then = async {
+        // Call a's pushes are missing: its notice is on at 11 s.
+        tokio::time::sleep(Duration::from_millis(15_500)).await;
+        assert!(notice.get());
+        // Call b takes its place: a new watch, the notice off.
+        let b = watches.begin();
+        notice.set(false);
+        assert!(!watches.is_latest(a));
+        let b_current = Rc::new(Cell::new(true));
+        let second = run(b, b_current.clone());
+        let later = async {
+            // b's own pushes are missing too: on again at its 11 s.
+            tokio::time::sleep(Duration::from_millis(12_000)).await;
+            assert!(notice.get());
+            // a's watch only ends now, and turns b's notice off: never.
+            a_current.set(false);
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            assert!(notice.get());
+            b_current.set(false);
+        };
+        tokio::join!(second, later);
+        // b ended: its watch turned its own notice off.
+        assert!(!notice.get());
+    };
+    tokio::join!(first, then);
+}
+
+#[test]
+fn only_the_newest_watch_is_the_latest() {
+    let w = Watches::new();
+    let a = w.begin();
+    assert!(w.is_latest(a));
+    let b = w.begin();
+    assert!(!w.is_latest(a));
+    assert!(w.is_latest(b));
+}

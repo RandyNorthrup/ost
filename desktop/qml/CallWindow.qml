@@ -5670,7 +5670,8 @@ Window {
         meeting: win.meeting
         connected: win.calls.callState === "connected"
         x: stage.x + (stage.width - width) / 2
-        y: win.belowBar + 10.7
+        topY: win.belowBar + 10.7
+        underHeight: recordingConsent.noticeHeight
         z: 5
         onAnnounce: text => win.contentItem.Accessible.announce(text, Accessible.Assertive)
     }

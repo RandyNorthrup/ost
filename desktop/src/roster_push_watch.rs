@@ -91,6 +91,28 @@ impl PushWatch {
     }
 }
 
+/// Which watch may set the notice: the newest. A call that takes another's
+/// place (a breakout room and back, a rejoin, a second join) starts its own
+/// watch; the older call's watch ends with it and turns nothing off or on.
+#[derive(Debug, Default)]
+pub(super) struct Watches(std::sync::atomic::AtomicU64);
+
+impl Watches {
+    pub(super) const fn new() -> Self {
+        Self(std::sync::atomic::AtomicU64::new(0))
+    }
+
+    /// A new watch: its number.
+    pub(super) fn begin(&self) -> u64 {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+    }
+
+    /// Whether watch `n` is still the newest.
+    pub(super) fn is_latest(&self, n: u64) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Relaxed) == n
+    }
+}
+
 /// Watches a call until it isn't the one shown: `look` sees it, `show` is
 /// told each time the notice should turn on (Some) or off (None).
 pub(super) async fn watch<F: std::future::Future<Output = Seen>>(
