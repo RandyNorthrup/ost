@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-11T23:56:00Z'
-updated_date: '2026-12-22T06:10:00Z'
+updated_date: '2026-12-22T13:40:00Z'
 labels:
   - parity
   - desktop
@@ -29,7 +29,7 @@ OST: one card 'Opening content in OST windows' with two pictures and a Content /
 <!-- AC:BEGIN -->
 - [ ] #1 General shows the two cards with Teams' texts and image radio tiles, each tile choosing that content's window as before
 - [ ] #2 Keyboard and screen-reader names match Teams
-- [ ] #3 Checked side by side with Teams desktop in Light, Dark and High contrast
+- [x] #3 Checked side by side with Teams desktop in Light, Dark and High contrast
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -56,5 +56,15 @@ Live, 2026-12-22, testpc2 (ost-test2), Teams 26334.1703.5459.7547:
 - Fix 204331f50: SettingsBackend.ecsLoads counts ECS loads, and the cards' flags read it, so a load with the page open updates them. The harness gains a late-ecs case, and =own now waits for ECS too.
 - Not yet checked: OST in High contrast. The slot passed --theme=hc, but OST's forced mode is "highContrast", so that run drew Light. Next run: --theme=highContrast.
 - Light and Dark side by side match Teams: same two cards, texts, tiles and chosen Main window. OST also has a System card above them.
+- Box run, offscreen, no account (MacBook, f774eedcf, 2026-12-22 12:06–12:21 UTC):
+  - 686 tests passed.
+  - --window-cards-test in light, dark and highContrast: all 6 cases plus late-ecs ok, WCC-DONE 0, 0 "is not a type"/"Cannot" lines.
+  - --theme=hc is refused with exit 2.
+  - Clippy -D warnings (test-harness and plain) on the same commit, on the Mac mini.
+- Red drill (13:12–13:20 UTC): without `void settingsBackend.ecsLoads`, late-ecs FAILs (only "Starting chats").
+- High contrast, OST's side offscreen (the separate case with --theme=highContrast), against Teams' live HC capture of 02:00: the same cards, outlines and contrast pictures. One difference: Teams' chosen radio is white (BrandForeground1), OST's was #1AEBFF. Fixed in SettingsParts.ImageRadio, so it applies on every image-tile page.
+- AC #1 stays open: the cards, texts and tiles match, but no test or live run has yet clicked a tile and read the saved store back (chooseWindow). Nothing was chosen in the harness or the slots.
+- AC #2 stays open: the keyboard and screen-reader names haven't been checked live next to Teams.
+- Keys: Tab reaches the chosen tile, and any arrow chooses the other one (native radios wrap).
 - OST asks ECS with an older client identity than Teams (the meeting extras agent is filing a task). Its answers agreed on these flags here.
 <!-- SECTION:NOTES:END -->
