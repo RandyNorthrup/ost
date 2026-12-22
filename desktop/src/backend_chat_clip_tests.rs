@@ -70,3 +70,21 @@ fn a_held_first_message_with_nothing_set_takes_nothing() {
     let (o, schedule) = sent_to_a(json!({ "quote": null, "importance": "", "scheduleAt": 0 }));
     assert!(o.quote.is_none() && o.importance.is_empty() && schedule.is_none());
 }
+
+/// On main (TASK-0642) a quote a box hands back is never sent as its view
+/// shows it: a held first message's quote, and the quote Send's check
+/// measures, are rebuilt from the stored message by its id
+/// (quote_from_view), as every other send path's.
+#[test]
+fn a_held_first_messages_quote_is_rebuilt_from_the_stored_message() {
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("    pub fn send_with_clip_to(").unwrap();
+    let body = &src[at..];
+    let body = &body[..body.find("\n    }\n").unwrap()];
+    assert!(body.contains("compose.quote = (!options[\"quote\"].is_null())"));
+    assert!(body.contains("self.quote_from_view("));
+    let at = src.find("    pub fn send_refusal(").unwrap();
+    let body = &src[at..];
+    let body = &body[..body.find("\n    }\n").unwrap()];
+    assert!(body.contains("self.quote_from_view(&self.rust().current_chat_id.to_string(), quote_json)"));
+}

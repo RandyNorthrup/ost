@@ -10990,8 +10990,9 @@ impl qobject::ChatBackend {
     ) -> QString {
         let media: Vec<api::messages::ComposeMedia> =
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
-        let quote: Option<api::messages::Quote> =
-            serde_json::from_str(&quote_json.to_string()).ok();
+        // (Measured as it would be sent: rebuilt from the stored message by
+        // its id, TASK-0642.)
+        let quote = self.quote_from_view(&self.rust().current_chat_id.to_string(), quote_json);
         let schedule = schedule_ms.to_string().trim().parse::<i64>().ok();
         let clip: Option<serde_json::Value> = serde_json::from_str(&clip_json.to_string()).ok();
         let len = sent_len(
