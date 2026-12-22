@@ -199,6 +199,9 @@ QtObject {
                     if (notesHalf === 0 && (pg.state === "ready" || ms >= 60000)) {
                         log(pg.state === "ready" ? "notes ready" : "notes never ready", ms, n, f.notesClipForTest())
                         shot("notes2"); f.grabNotesForTest(dir + "actcal-notes2-card.png")
+                        // (What Loop's page holds as text: drawn or not, the
+                        // page's own words, Agenda and the rest.)
+                        f.notesTextForTest(t => log("notes text", JSON.stringify(String(t).slice(0, 400))))
                         notesHalf = 1; step = 7; return
                     }
                     // (Then about half the card below the window's edge, as

@@ -90,11 +90,16 @@ Rectangle {
     /// The page couldn't be loaded or made (Loop's host failed).
     signal pageFailed(string message)
     signal titleChanged(string title)
-    width: 616.7; height: 50.7 + frameHeight + 1.3
+    /// A meeting's notes as the calendar draws them (Teams 26334, cal45):
+    /// a 1 px edge, Loop's frame 2 in and 50 down, 32 px header buttons.
+    readonly property bool calendarCard: mode === "notes"
+    width: 616.7; height: loop.y + frameHeight + (calendarCard ? 2 : 1.3)
     radius: 12
     color: root.th.pick("#FFFFFF", "#292929", "#000000")
-    border.width: 0.67
-    border.color: focusInside ? root.th.brand : mode === "embed" ? root.th.pick("#D1D1D1", "#666666", "#FFFFFF") : root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+    border.width: calendarCard ? 1 : 0.67
+    border.color: focusInside ? root.th.brand
+        : calendarCard ? root.th.pick("#616161", "#ADADAD", "#FFFFFF")
+        : mode === "embed" ? root.th.pick("#D1D1D1", "#666666", "#FFFFFF") : root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
     // Teams' Loop glow (loopGlowBorderEnabled) while the component has the
     // keyboard: a brand edge.
     readonly property bool focusInside: loop.item ? loop.item.activeFocus || loopFocus.activeFocus : false
@@ -115,13 +120,18 @@ Rectangle {
                 Image { anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; sourceSize: Qt.size(40, 40); source: "../assets/icons/ft-loop-20.svg" }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.min(implicitWidth, header.width - 22 - 34 - (root.composeHeader ? 260 : root.mode === "embed" ? headerButtons.width + 26 : 130))
+                    // (The calendar's card: its "Main actions" half of the header,
+                    // (width - 52) / 2, less its 28 px end and the name's
+                    // padding; 208.8 at 605.5 wide.)
+                    width: Math.min(implicitWidth, root.calendarCard ? (header.width - 52) / 2 - 68
+                                    : header.width - 22 - 34 - (root.composeHeader ? 260 : root.mode === "embed" ? headerButtons.width + 26 : 130))
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: root.name || qsTr("Loop paragraph")
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
                     font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                    color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
+                    // (High contrast: the calendar's card names its page in yellow.)
+                    color: root.th.pick("#424242", "#D6D6D6", root.calendarCard ? "#FFFF00" : "#FFFFFF")
                 }
             }
             HoverHandler { id: nameHover; cursorShape: Qt.PointingHandCursor }
@@ -155,13 +165,13 @@ Rectangle {
         Row {
             id: headerButtons
             anchors { right: parent.right; rightMargin: root.mode === "embed" ? 16 : 18 }
-            y: root.composeHeader ? 10.4 : 10.3
+            y: root.composeHeader ? 10.4 : root.calendarCard ? 10 : 10.3
             readonly property bool full: root.mode === "message" || root.mode === "notes" || (root.mode === "embed" && !root.narrow)
             HeaderButton { visible: root.composeHeader; icon: "delete-20"; tip: qsTr("Discard"); onClicked: root.discardRequested() }
             HeaderButton { visible: root.mode === "embed"; icon: "pin-20"; tip: qsTr("Pin for everyone", "messaging:k4e5qoudc"); onClicked: root.pinRequested() }
-            HeaderButton { visible: headerButtons.full; icon: "apps"; tip: qsTr("Shared locations"); onClicked: locations.open() }
-            HeaderButton { visible: headerButtons.full; icon: "select-object-20"; tip: qsTr("Copy component"); onClicked: root.copyLink() }
-            HeaderButton { visible: headerButtons.full; icon: "people-checkmark-20"; tip: qsTr("See who has access"); onClicked: if (root.componentUrl) accessPop.openFor(this, root.componentUrl) }
+            HeaderButton { visible: headerButtons.full; square: root.calendarCard; icon: "apps"; tip: qsTr("Shared locations"); onClicked: locations.open() }
+            HeaderButton { visible: headerButtons.full; square: root.calendarCard; icon: "select-object-20"; tip: qsTr("Copy component"); onClicked: root.copyLink() }
+            HeaderButton { visible: headerButtons.full; square: root.calendarCard; icon: "people-checkmark-20"; tip: qsTr("See who has access"); onClicked: if (root.componentUrl) accessPop.openFor(this, root.componentUrl) }
             HeaderButton {
                 id: moreButton
                 visible: root.mode === "embed" && root.narrow
@@ -214,8 +224,8 @@ Rectangle {
     Component.onCompleted: if (!root.Window.window) root.framed = true
     Loader {
         id: loop
-        x: 2.67; y: 50.7
-        width: parent.width - 5.33; height: root.frameHeight
+        x: root.calendarCard ? 2 : 2.67; y: root.calendarCard ? 50 : 50.7
+        width: parent.width - 2 * x; height: root.frameHeight
         // Only while shown (a compose box keeps its card hidden until a
         // component is inserted).
         active: root.live && !root.resetting && root.framed && (root.makesPage || root.componentUrl.length > 0)
@@ -258,8 +268,10 @@ Rectangle {
         readonly property Theme th: theme
         property string icon
         property string tip
+        /// The calendar's card: 32 x 32, radius 6.
+        property bool square: false
         signal clicked()
-        width: 32; height: 31.3; radius: 4
+        width: 32; height: square ? 32 : 31.3; radius: square ? 6 : 4
         color: hbh.hovered ? hb.th.rowHover : "transparent"
         FluentIcon { anchors.centerIn: parent; name: hb.icon; size: 20; color: hb.th.onFill(hb, hb.th.pick("#616161", "#ADADAD", "#FFFFFF")) }
         HoverHandler { id: hbh; cursorShape: Qt.PointingHandCursor }
