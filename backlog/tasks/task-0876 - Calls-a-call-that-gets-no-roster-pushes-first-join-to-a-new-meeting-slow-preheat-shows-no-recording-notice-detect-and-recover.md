@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-17T17:18:00Z'
-updated_date: '2026-12-19T12:13:00Z'
+updated_date: '2026-12-22T15:26:00Z'
 labels:
   - calling
   - compliance
@@ -48,4 +48,9 @@ Built so far (2026-12-19, partial PR):
 - Participants while pushes are missing (part of AC #2): the participant list (getAllParticipants "call") is read again at once and every 10 s, only while pushes stay missing and it's still the call. Its changes are applied: who joined, who left (only from a list that names you, the whole call) and whose role changed (the list's meetingRoles, now read). roster::list_changes. Mutes, streams and a recorder's state can't be had that way.
 - Tests: roster list_changes, the list's meetingRoles, Teams' request body (net test), and the watch on a paused clock (pushes in time, late, the call gone; one re-registration; reads only while missing). This is a forced no-push test, not a harness run with a slow preheat (AC #4).
 - Open: AC #2/#3, whether the re-registration brings the pushes and the recorder's notice back; AC #4's harness run; AC #5's live repeats with the recorder VM. All need a recorder slot. Re-checked against Teams 26334.1703.5459.7547's calling-pluginless chunk (testpc1's install, 2026-12-19): sendToUpdateConversationLinks builds the same body ({participants: {from: {id, displayName, endpointId, participantId, languageId}}, roster: {type: Delta, rosterUpdate}, links: every conversation callback}), POSTs it to links.notificationLinks without Trouter, and reads the answer as a conversation response (OST ignores that answer). The keep-alive is still conversationKeepAliveTimeoutSec 2700 less 10-20%, and updateLinksToTrouter is unchanged. The compliance notice is only as good as the roster pushes reaching OST.
+
+2026-12-22 (calls agent), cause and how Teams notices, before the live check:
+- How Teams notices: it doesn't, as such. In Teams 26334's calling-pluginless (the web calling stack) nothing waits for a first rosterUpdate and nothing polls the roster: the roster manager only orders updates by sequenceNumber (isRosterStale drops older ones) and takes the local participant from the subscribe answer. getAllParticipants is called only by the participant list UI (chunk 648378, scope "call" or "lobby"). What brings pushes back is the re-registration, UpdateConversationLinks, on the 2700 s keep-alive and on a Trouter URL change (TASK-0914). Teams desktop's own calls run in its native stack (calling-electron, slimcore), which can't be read this way.
+- Cause of run A1: not established; no log of that run is kept here. Ruled out: OST refusing the pushes, since every Trouter delivery is answered 200 by websocket.rs before any routing, call known or not. Candidates a live check can tell apart: (1) the service never sent them (the first conversation of a new meeting, the 9.4 s preheat); (2) the callbacks went to a Trouter URL that was no longer the socket's (a reconnect around the preheat: TASK-0914's trigger, which OST doesn't handle); (3) the socket.io push loss TASK-0823 found at a start (A1 ran on socket.io; since 2026-12-21 OST uses v4/c, whose stored pushes are redelivered). Seeing which needs OST_TROUTER_DUMP_DIR on (every frame on disk), the published surl next to the callbacks' URL, and a second participant in the same meeting to tell whether pushes went out at all.
+- Rebased onto main (2026-12-22, 377 commits; one conflict, tests added on both sides of outgoing_net_tests.rs) and re-run on GitHub (clippy, CI tests).
 <!-- SECTION:NOTES:END -->
