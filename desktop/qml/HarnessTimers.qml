@@ -168,7 +168,12 @@ QtObject {
         else if (cmd === "control") { callWindow.runControl(arg); console.warn("RC control", arg, callWindow.side); var ap = callWindow.appsPaneForTest(); if (ap) Qt.callLater(() => console.warn("RC apps", ap.stateForTest())) }
         // A Meet now of your own (nobody invited): "meetnow" makes it,
         // "joinmeetnow" joins it, camera, mic and audio off.
-        else if (cmd === "meetnow") { needCalendar().meetNowForTest.linkOnly = true; needCalendar().meetNowForTest.link = ""; calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: arg || "OST TEST meet now" })) }
+        else if (cmd === "meetnow") { const d = needCalendar().meetNowForTest; d.link = ""; d.sentIn = d.panel; calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: arg || "OST TEST meet now", start: false })) }
+        // Calendar > Meet now's own panel (TASK-0976): "meetnowpanel" opens it
+        // and presses Get a link to share; "meetnowstart" presses Start
+        // meeting (with a link: that meeting). RC meetnow-panel lines.
+        else if (cmd === "meetnowpanel") { const d = needCalendar().meetNowForTest; d.openFresh(); if (arg && d.meetNameRef) d.meetNameRef.text = arg; console.warn("RC meetnow-panel get-link", d.pressGetLink()) }
+        else if (cmd === "meetnowstart") { const d = needCalendar().meetNowForTest; console.warn("RC meetnow-panel start", d.link ? "with link" : "no link", d.pressStart()) }
         else if (cmd === "joinmeetnow") {
             var link = needCalendar().meetNowForTest.link
             console.warn("RC joinmeetnow", link ? "link" : "no link")
@@ -14389,8 +14394,8 @@ QtObject {
             const log = (...a) => console.warn("HANDOFF", ...a)
             if (step >= 1003 || (step >= 30 && joinedAt < 0)) { if (joinedAt < 0) log("never joined", callBackend.callState); Qt.quit(); return }
             if (step === 0) {
-                needCalendar().meetNowForTest.linkOnly = true; needCalendar().meetNowForTest.link = ""
-                calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: "OST TEST 408 handoff" }))
+                needCalendar().meetNowForTest.link = ""; needCalendar().meetNowForTest.sentIn = needCalendar().meetNowForTest.panel
+                calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: "OST TEST 408 handoff", start: false }))
             } else if (step >= 1 && step <= 10 && joinedAt < 0 && !seen) {
                 const link = needCalendar().meetNowForTest.link
                 if (!link) { step++; return }
@@ -14454,8 +14459,8 @@ QtObject {
             const log = tag => console.warn("MEETINGNOTES", tag, callBackend.callState, needCallWindow().meetingNotesPaneForTest.stateForTest())
             const stay = Qt.application.arguments.some(a => a === "--call-notes-stay" || a.startsWith("--call-notes-stay="))
             if (step === 0 && meetNow) {
-                needCalendar().meetNowForTest.linkOnly = true; needCalendar().meetNowForTest.link = ""
-                calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: subject }))
+                needCalendar().meetNowForTest.link = ""; needCalendar().meetNowForTest.sentIn = needCalendar().meetNowForTest.panel
+                calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: subject, start: false }))
             } else if (step >= 1 && step <= 8 && !ev && meetNow) {
                 const link = needCalendar().meetNowForTest.link
                 if (!link) { step++; return }
