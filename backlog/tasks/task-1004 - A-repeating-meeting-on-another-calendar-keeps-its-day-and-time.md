@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-22T16:48:00Z'
-updated_date: '2026-12-22T18:38:00Z'
+updated_date: '2026-12-22T21:04:00Z'
 labels:
   - calendar
   - bug
@@ -38,4 +38,6 @@ Built so far: graph_event_from_form sends timed events as local times in the for
 Same mistake elsewhere: the middle tier's create (mt_event) fell back to UTC when the form had no zone, so a repeat or all-day event made there drifted the same way. It now goes in the system's zone (its Teams key and wall clock); a repeat or all-day event with no nameable zone is refused, and only a single event, or a system that is on UTC, still goes as UTC. Checked and fine: new_event_body and propose_new_time (single instants), update_event_request (offsets and the series' zone), find_meeting_times (sets recurrenceTimeZone), addToMyCalendar (a server-side copy), project_agent (deliberately as Teams does).
 
 Box check on linuxlt (tree 7fbe87844): both workspace clippy runs clean; teams-cli 3746 passed, ost-desktop 513, ost-vfx 119, 9. Red drills: with the old graph_event_from_form, 7 of the Graph tests fail (Pacific weekly, Tokyo, daily across March and November, all day, Kolkata, the schedule() net test, the updated older test); with mt_event's old UTC fallback, 5 of its 6 tests fail.
+
+Then (#882's CI and Codex): Ubuntu 26.04 without tzdata-legacy lacks the old names ("Asia/Calcutta"), and windows_id reached key_for_iana only for names with a slash ("Japan", "CET", "GMT"). Every name tzdata links to another zone is now read as that zone (OLD_NAMES, tzdata 2026d), and any name zone_named reads goes through key_for_iana, still checked to keep the same offsets; a name whose zone no zone of Teams' list keeps the time of (Canada/Mountain under tzdata 2026d) still has none. Box-checked with TZDIR on a copy of zoneinfo without the 253 old names, and drilled: the slash rule back, the old-name fallback out (on that copy), the offset check out.
 <!-- SECTION:NOTES:END -->
