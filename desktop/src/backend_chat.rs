@@ -606,14 +606,32 @@ pub mod qobject {
         );
         /// Send the compose box with a recorded clip before its text
         /// (`clip_json`: {id, duration (ms), width, height}), as Teams'
-        /// message carries it.
+        /// message carries it. False when it didn't go (refused as Send
+        /// refuses: a schedule in the past, too large; the refusal is
+        /// shown), so the box keeps it.
         #[qinvokable]
         fn send_with_clip(
             self: Pin<&mut ChatBackend>,
             clip_json: &QString,
             editor_html: &QString,
             media_json: &QString,
-        );
+        ) -> bool;
+        /// A new chat's first message whose clip was stored after you'd
+        /// moved to another chat (TASK-0953): that message as its box held
+        /// it when you left (its HTML, pictures and `options_json`: {quote,
+        /// importance, scheduleAt}) with the clip, into `chat`; nothing of
+        /// the open chat's box, and its draft left to the caller (only the
+        /// draft that is this message goes). False when it didn't go (as
+        /// its box's Send refuses: a schedule in the past, too large).
+        #[qinvokable]
+        fn send_with_clip_to(
+            self: Pin<&mut ChatBackend>,
+            chat: &QString,
+            clip_json: &QString,
+            editor_html: &QString,
+            media_json: &QString,
+            options_json: &QString,
+        ) -> bool;
         #[qinvokable]
         fn card_invoke(
             self: Pin<&mut ChatBackend>,
@@ -1129,6 +1147,10 @@ pub mod qobject {
         /// url, error}.
         #[qsignal]
         fn video_clip_uploaded(self: Pin<&mut ChatBackend>, path: QString, json: QString);
+        /// leave_chat left `chat_id` (what waited to go there goes with it:
+        /// FirstMessageClip).
+        #[qsignal]
+        fn chat_left(self: Pin<&mut ChatBackend>, chat_id: QString);
         /// create_group_chat made the chat and opened it.
         #[qsignal]
         fn group_chat_created(self: Pin<&mut ChatBackend>, id: QString);
@@ -1754,6 +1776,22 @@ impl ChatRust {
     pub(super) fn select_for_tests(&mut self, chat: &str) {
         self.current_chat_id = QString::from(chat);
         drop(self.take_compose());
+    }
+}
+
+/// What a held first message's box had set (TASK-0953), from its
+/// `options` ({quote, importance, scheduleAt}, as the box gives them to
+/// setReplyQuote, setNextImportance and setNextSchedule): its quote,
+/// delivery option and schedule, as its box's Send would take them.
+pub(super) fn options_compose(options: &serde_json::Value) -> Compose {
+    Compose {
+        quote: serde_json::from_value(options["quote"].clone()).ok(),
+        importance: chat_logic::delivery_option(options["importance"].as_str().unwrap_or_default()),
+        schedule_ms: options["scheduleAt"]
+            .as_f64()
+            .map(|ms| ms.round() as i64)
+            .filter(|ms| *ms > 0),
+        ..Compose::default()
     }
 }
 
@@ -3943,30 +3981,74 @@ impl qobject::ChatBackend {
         clip_json: &QString,
         editor_html: &QString,
         media_json: &QString,
-    ) {
+    ) -> bool {
+        let chat = self.rust().current_chat_id.to_string();
+        // (What the box set, for this chat.)
+        let compose = self.as_mut().rust_mut().take_compose();
+        // (A refusal is shown by send_composed.)
+        self.send_clip(chat, clip_json, editor_html, media_json, compose, true)
+    }
+
+    pub fn send_with_clip_to(
+        self: Pin<&mut Self>,
+        chat: &QString,
+        clip_json: &QString,
+        editor_html: &QString,
+        media_json: &QString,
+        options_json: &QString,
+    ) -> bool {
+        let options: serde_json::Value =
+            serde_json::from_str(&options_json.to_string()).unwrap_or_default();
+        // (Its own box's settings as you left it; its draft is the caller's.)
+        self.send_clip(
+            chat.to_string(),
+            clip_json,
+            editor_html,
+            media_json,
+            options_compose(&options),
+            false,
+        )
+    }
+
+    /// A clip message into `chat` with what its box set (`compose`);
+    /// `clears_draft` when the chat's draft is done once it goes.
+    fn send_clip(
+        self: Pin<&mut Self>,
+        chat_id: String,
+        clip_json: &QString,
+        editor_html: &QString,
+        media_json: &QString,
+        mut compose: Compose,
+        clears_draft: bool,
+    ) -> bool {
         let clip: serde_json::Value =
             serde_json::from_str(&clip_json.to_string()).unwrap_or_default();
         let Some((clip_html, id)) = clip_message_html(&clip) else {
-            return;
+            return false;
         };
         let media: Vec<api::messages::ComposeMedia> =
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
         let (text, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
         let html = clip_html + &text;
-        let chat_id = self.rust().current_chat_id.to_string();
         if chat_id.is_empty() {
-            return;
+            return false;
         }
         let mentions = if mentions.is_empty() {
             String::new()
         } else {
             serde_json::to_string(&mentions).unwrap_or_default()
         };
-        // (What the box set, for this chat; the clip's recording.)
-        let mut compose = self.as_mut().rust_mut().take_compose();
+        // (The clip's recording.)
         compose.ams_refs = vec![id];
-        self.send_composed(chat_id.clone(), chat_id, html, mentions, compose);
+        self.send_composed(
+            chat_id.clone(),
+            chat_id,
+            html,
+            mentions,
+            compose,
+            clears_draft,
+        )
     }
 
     pub fn video_clip_download(self: Pin<&mut Self>, url: &QString) {
@@ -7039,6 +7121,7 @@ impl qobject::ChatBackend {
             api::outbox::plain_html(&body),
             String::new(),
             compose,
+            true,
         );
     }
 
@@ -7659,7 +7742,8 @@ impl qobject::ChatBackend {
         content: String,
         mentions: String,
         mut compose: Compose,
-    ) {
+        clears_draft: bool,
+    ) -> bool {
         let schedule = compose.schedule_ms.take();
         if content.len() > api::outbox::MAX_MESSAGE_CONTENT_SIZE {
             // Teams' words for each.
@@ -7669,22 +7753,25 @@ impl qobject::ChatBackend {
                 teams_cli::i18n::tr_id("Message is too large to send.", "messaging:k9etc63g")
             };
             core_status(QString::from(text));
-            return;
+            return false;
         }
         if schedule.is_some_and(|ms| ms <= teams_cli::clock::now_ms()) {
             core_status(QString::from(tr(
                 "This message was scheduled for a time in the past.",
             )));
-            return;
+            return false;
         }
         let o = compose_outgoing(&chat, conversation, content, mentions, compose);
         // Sent: the draft for this chat is done.
-        self.as_mut()
-            .set_draft(&QString::from(chat.as_str()), &QString::default());
+        if clears_draft {
+            self.as_mut()
+                .set_draft(&QString::from(chat.as_str()), &QString::default());
+        }
         match schedule {
             Some(ms) => self.schedule_outgoing(o, ms),
             None => self.submit_outgoing(o),
         }
+        true
     }
 
     pub fn copy_message_link(&self, message_json: &QString, place_json: &QString) {
@@ -9644,6 +9731,7 @@ impl qobject::ChatBackend {
                     if this.rust().current_chat_id.to_string() == id {
                         this.as_mut().load_chat_members();
                     }
+                    this.as_mut().chat_left(QString::from(id.as_str()));
                 }
                 Err(e) => {
                     tracing::warn!("leave chat failed: {}", short_error(&e));
@@ -12176,3 +12264,7 @@ mod new_chat_tests;
 #[cfg(test)]
 #[path = "backend_chat_reach_tests.rs"]
 mod reach_tests;
+
+#[cfg(test)]
+#[path = "backend_chat_clip_tests.rs"]
+mod clip_tests;

@@ -1042,13 +1042,54 @@ Rectangle {
         id: clips
         chat: root.clipChat
         defaultBox: compose
-        onStored: box => { if (box === compose && root.sendAfterClip) { root.sendAfterClip = false; root.sendCompose() } }
+        onStored: box => { if (box === compose && root.sendAfterClip && firstClip.storedIn(root.clipChat)) { root.sendAfterClip = false; root.sendCompose() } }
+        onRecordedElsewhere: (chat, clip) => firstClip.holdRecorded(chat, clip)
+    }
+    // A normal quit: the recordings no longer needed go (the boxes', a
+    // recording under way, the held clips'). A clip you pressed Send on
+    // while it was still being stored keeps its recording, for the next
+    // start (TASK-0973). Their text is already each chat's draft (saved as
+    // you type and as you leave a chat; a held message's draft stays until
+    // it's sent) and comes back at the next start. (Not saved again here: a
+    // sign-out quits after removing the account's drafts, and this would
+    // write the box's back.)
+    Connections {
+        target: Qt.application
+        function onAboutToQuit() {
+            clips.discardAll(root.sendAfterClip ? compose : null)
+            firstClip.discardAll()
+        }
     }
     /// A clip taken out of a box (its recordings deleted).
     function dropClip(box) { clips.dropClip(box) }
     function retryClip(box) { clips.retryClip(box) }
     /// A new conversation's message waits for its clip to be stored.
     property bool sendAfterClip: false
+    // A new chat's first message held while you were elsewhere
+    // (FirstMessageClip.arriving), back in its box: in place of its own
+    // draft the box loaded, or ahead of a newer one from another device;
+    // its clip waits to be stored again, or is there to send.
+    function restoreFirstMessage(m) {
+        // (A clip recorded for this chat while you were elsewhere: only the
+        // clip; the box's text is its draft, as loaded.)
+        if (m.clipOnly) {
+            compose.videoClip = m.clip
+            if (firstClip.boxWaits(m)) clips.clipWaitingFor(compose)
+            return
+        }
+        const d = { qtHtml: true, html: m.html, media: m.media, quote: m.quote, importance: m.importance, scheduleAt: m.scheduleAt }
+        if (m.draftKept) {
+            compose.setDraftState(d)
+            root.restoreSendOptions(d, false)
+        } else root.returnToBox(d)
+        compose.videoClip = m.clip
+        // (Its clip still rendering or uploading: the box waits for it, sent
+        // by itself only if it's a first message waiting.)
+        if (firstClip.boxWaits(m)) clips.clipWaitingFor(compose)
+        if (firstClip.waitingIn === root.draftChat) root.sendAfterClip = true
+    }
+    // Its clip, held for its chat if you leave it first (TASK-0953).
+    FirstMessageClip { id: firstClip; chats: chatBackend; renderer: backend }
     /// The new chat form's message, once its chat is open here: what was
     /// written ({text, html, media}), its delivery option, files from this
     /// device, cloud files and a recorded clip go as from this chat's own
@@ -1064,6 +1105,7 @@ Rectangle {
         if (p.clip && files) {
             compose.videoClip = Object.assign({}, p.clip, { uploading: true, id: "", url: "", rendering: !!p.clip.spec && !p.clip.path })
             root.sendAfterClip = true
+            firstClip.started(root.clipChat)
             // (Its result finds this box even after a recording for another.)
             clips.clipWaitingFor(compose)
             if (compose.videoClip.rendering) backend.renderClip(JSON.stringify(compose.videoClip.spec))
@@ -1563,9 +1605,17 @@ Rectangle {
         editingId = ""
         // A thread view keeps its reply's draft as Teams does (its post's
         // reply chain, "{channel};messageid={post}"), roamed with it.
+        // A new chat's first message still waiting for its clip stays with
+        // its chat: the clip is held for it (sent there once stored, its
+        // text with it), never sent from this chat's box (TASK-0953). Any
+        // other clip in the box stays its chat's too, for its box there.
         if (draftChat) root.saveDraft(draftChat)
+        if (draftChat && firstClip.leaving(draftChat, compose, root.quoting)) { clips.clipDone(compose); compose.videoClip = null; root.sendAfterClip = false }
         draftChat = root.threadRoot ? root.threadChannel + ";messageid=" + root.threadRoot : chatId
         root.loadDraft()
+        // Back in it before then: that message back in its box.
+        const heldMessage = firstClip.arriving(draftChat)
+        if (heldMessage) root.restoreFirstMessage(heldMessage)
         if (root.perfOn) backend.perfMark("qml: Conversation's onChatIdChanged", Date.now() - perfT, 0)
     }
     // The chat's kept draft into the box, and another device's different
@@ -7326,14 +7376,16 @@ Rectangle {
         chatBackend.setNextImportance(compose.importance)
         // A scheduled message goes to Teams' drafts instead (not with files).
         chatBackend.setNextSchedule(compose.scheduleAt > 0 && !root.hasFiles ? String(Math.round(compose.scheduleAt)) : "")
+        const scheduledAt = compose.scheduleAt
         compose.scheduleAt = 0
         // A new channel post: Teams' subject, headline and banner colour.
         chatBackend.setNextPost(compose.post && !root.hasFiles
             ? compose.postFields() : root.threadsLayout ? JSON.stringify({ threads: true, subject: compose.formatting ? compose.subject : "" }) : "")
         if (compose.videoClip) {
-            const c = compose.videoClip
-            chatBackend.sendWithClip(JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), input.getFormattedText(0, input.length), JSON.stringify(compose.mediaInUse()))
-            compose.videoClip = null
+            // Refused (its refusal shown: a schedule in the past, too
+            // large): the box keeps the message, its clip and its schedule,
+            // as it was (TASK-0953; it lost the clip before).
+            if (!firstClip.sendFromBox(compose, input.getFormattedText(0, input.length))) { compose.scheduleAt = scheduledAt; return }
         } else if (root.hasFiles) {
             // Formatted text (or a mention) goes with the files as Teams
             // HTML, as without files.
@@ -7702,6 +7754,7 @@ Rectangle {
             root.dropClip(compose)
             // (Nothing waits for it any more.)
             root.sendAfterClip = false
+            firstClip.cancel()
         }
         onClipRetry: root.retryClip(compose)
         onSettingsRequested: root.openChatSettings()
@@ -7733,7 +7786,8 @@ Rectangle {
         readonly property var atTeam: {
             const id = mentionChannel
             if (!id) return null
-            return (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => (t.channels || []).some(c => c.id === id)) || null
+            const teamsJson = chatBackend.teamsJson
+            return (teamsJson ? JSON.parse(teamsJson) : []).find(t => (t.channels || []).some(c => c.id === id)) || null
         }
         channelMention: {
             if (!mentionChannel) return null
@@ -7760,7 +7814,8 @@ Rectangle {
             return general ? { id: general.id, name: t.name, groupId: t.id } : null
         }
         tagMentions: {
-            const all = chatBackend.teamTagsJson ? JSON.parse(chatBackend.teamTagsJson) : {}
+            const tagsJson = chatBackend.teamTagsJson
+            const all = tagsJson ? JSON.parse(tagsJson) : {}
             return teamMention ? (all[teamMention.id] || []) : []
         }
         readonly property var roster: root.chatMembers
