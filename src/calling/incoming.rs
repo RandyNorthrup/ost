@@ -574,7 +574,8 @@ async fn send_reanswer(
                     .context("New offer without DTLS-SRTP")?;
                 // A peer's new offer (a media processor's names its
                 // streams, `a=x-source-streamid`).
-                local.one_to_one = !(meeting || from_mixer)
+                local.one_to_one = !meeting
+                    && !from_mixer
                     && !offer.lines().any(|l| l.starts_with("a=x-source-streamid:"));
                 // As a call's first answer: the offered video is taken
                 // (received, and sending when our camera is on), so the
