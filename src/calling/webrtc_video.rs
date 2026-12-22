@@ -1678,6 +1678,28 @@ pub fn parse_layer(layer: &str) -> Option<(SendLimits, bool)> {
     ))
 }
 
+/// The most a camera is sent at for a frame whose shorter side is
+/// `short` (kbit/s): Teams' send table's maxBr for that size (26334's web
+/// calling, RES_TABLE.SEND_240P: 320x180 175, 426x240 500, 640x360 575,
+/// 960x540 1125, 1280x720 2500), so a peer showing 640x360 isn't sent 2.5
+/// Mbit/s of it. Larger than 720p: no cap.
+fn size_kbps(short: u32) -> u32 {
+    const SEND: [(u32, u32); 5] = [(180, 175), (240, 500), (360, 575), (540, 1125), (720, 2500)];
+    SEND.iter()
+        .find(|&&(side, _)| short <= side)
+        .map_or(u32::MAX, |&(_, kbps)| kbps)
+}
+
+/// The bitrate for a camera frame `size`: a 1:1 call's (`one_to_one`, no
+/// media processor) held to [`size_kbps`]; a meeting's as it is (the
+/// processor asks for each layer's own, vdclc), and a shared screen's.
+fn camera_kbps(kbps: u32, size: (u32, u32), one_to_one: bool) -> u32 {
+    match one_to_one {
+        true => kbps.min(size_kbps(size.0.min(size.1))),
+        false => kbps,
+    }
+}
+
 /// The largest even size with the picture's shape that fits `max_fs`
 /// 16x16 macroblocks (never larger than it is).
 pub fn fit_to_fs(w: u32, h: u32, max_fs: u32) -> (u32, u32) {
@@ -2720,6 +2742,12 @@ fn send_loop(
         } else {
             f
         };
+        // A 1:1 camera at most at Teams' rate for the size it sends.
+        let kbps = camera_kbps(
+            kbps,
+            (f.width, f.height),
+            cfg.effects && control.as_ref().is_some_and(|c| c.one_to_one),
+        );
         // A new encoder for a new size or frame rate; a new bitrate is set
         // in place (no keyframe).
         if let Some(((w, h, k, r), enc)) = encoder.as_mut()
@@ -3849,6 +3877,22 @@ mod bitrate_tests {
     /// frames at 30 fps (max-fs, max-mbps) gets 640x360, which 384 kbit/s
     /// suits, not 960x540 at 384 kbit/s for the rest of the call. A
     /// meeting's request (no level) leaves the scaler to the uplink.
+    /// A 1:1 camera is held to Teams' rate for the size it sends: 575
+    /// kbit/s at 640x360, 1125 at 960x540, 2500 at 720p (portrait too); a
+    /// lower rate stays; a meeting's camera keeps what the processor asks.
+    #[test]
+    fn a_one_to_one_cameras_rate_follows_its_size() {
+        assert_eq!(camera_kbps(2500, (640, 360), true), 575);
+        assert_eq!(camera_kbps(2500, (960, 540), true), 1125);
+        assert_eq!(camera_kbps(2500, (1280, 720), true), 2500);
+        assert_eq!(camera_kbps(2500, (360, 640), true), 575);
+        assert_eq!(camera_kbps(2500, (320, 180), true), 175);
+        assert_eq!(camera_kbps(2500, (424, 240), true), 500);
+        assert_eq!(camera_kbps(300, (640, 360), true), 300);
+        assert_eq!(camera_kbps(4000, (1920, 1080), true), 4000);
+        assert_eq!(camera_kbps(2500, (640, 360), false), 2500);
+    }
+
     #[test]
     fn a_peer_levels_bitrate_sizes_the_camera_too() {
         let l = negotiated_limits("42e00c", "max-fs=2040;max-mbps=61200").expect("1.2");
