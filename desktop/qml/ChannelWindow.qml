@@ -329,6 +329,9 @@ Window {
         // Record video clip (+), as the main window's new post box: the
         // clip goes before the text once it is stored.
         canRecordClip: true
+        // What Send posts, for the backend's check (asked before the box
+        // lets go: trySubmit): the post's HTML; a post takes no schedule.
+        sendPlan: () => ({ kind: "post", body: compose.formattedText(), media: compose.mediaInUse(), quote: null, scheduleAt: 0 })
         onRecordClipRequested: clips.recordFor(compose)
         onClipRemoved: clips.dropClip(compose)
         onClipRetry: clips.retryClip(compose)

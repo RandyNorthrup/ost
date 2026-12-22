@@ -22,7 +22,12 @@ Item {
         function openChatWith(oid, name) { if (!refuse) currentChatId = oneOnOneChatId(oid) }
         function select(id) { currentChatId = id }
         function selectChat(id, name) { currentChatId = id }
-        function sendQuickMessage(target, text) { sent = sent.concat([[target, text]]) }
+        // ChatBackend refuses one too large before it goes, answering at once.
+        property bool tooLarge: false
+        function sendQuickMessage(target, text) {
+            if (tooLarge) { quickMessageDone(target, text, false); return }
+            sent = sent.concat([[target, text]])
+        }
         function sendMessage(text) { sent = sent.concat([["open chat", currentChatId, text]]) }
         // ChatBackend's answer for one send (target as given, text trimmed).
         signal quickMessageDone(string target, string text, bool ok)
@@ -37,7 +42,7 @@ Item {
 
     TestCase {
         name: "QuickMessageSender"
-        function init() { chats.currentChatId = ""; chats.refuse = false; chats.sent = []; sender.sending = []; sender.unsent = []; sender.gaveBack = [] }
+        function init() { chats.currentChatId = ""; chats.refuse = false; chats.tooLarge = false; chats.sent = []; sender.sending = []; sender.unsent = []; sender.gaveBack = [] }
 
         function test_sent_to_that_person_and_their_chat_shown() {
             chats.select(chats.oneOnOneChatId("t1"))
@@ -66,6 +71,16 @@ Item {
             chats.quickMessageDone("8:orgid:t2", "keep me", false)
             compare(sender.gaveBack, [["8:orgid:t2", "keep me"]])
             compare(sender.sending, [])
+        }
+        // Refused before it goes (too large, 0.6.2: ChatBackend answers at
+        // once): kept in the unsent list, given back, nothing sent.
+        function test_a_refused_message_is_kept_as_unsent() {
+            chats.tooLarge = true
+            sender.send("8:orgid:t2", "OST Test 2", "far too long")
+            compare(chats.sent, [])
+            compare(sender.sending, [])
+            compare(sender.unsent.map(u => [u.mri, u.text]), [["8:orgid:t2", "far too long"]])
+            compare(sender.gaveBack, [["8:orgid:t2", "far too long"]])
         }
         function test_a_sent_message_gives_nothing_back() {
             sender.send("8:orgid:t2", "OST Test 2", "fine")

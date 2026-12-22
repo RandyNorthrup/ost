@@ -869,8 +869,10 @@ Rectangle {
                                 // Nothing staged by another conversation's send (a link
                                 // preview, an app card, a Loop) goes with it.
                                 chatBackend.setNextUrlPreview(""); chatBackend.setNextAppCard(""); chatBackend.setNextLoop("")
-                                // Teams' size check (maxMessageContentSize): the reply stays.
-                                if (chatBackend.composeTooLarge("<p>" + esc + "</p>", "[]")) { backend.showToast(qsTr("Message is too large to send."), "error"); return }
+                                // The backend's check, the one the reply's send makes
+                                // (maxMessageContentSize): refused, the reply stays.
+                                const refused = chatBackend.sendRefusal("reply", "<p>" + esc + "</p>", "[]", "", "")
+                                if (refused) { backend.showToast(refused, "error"); return }
                                 chatBackend.sendThreadReply(card.item.channel_id, card.item.post_id, "<p>" + esc + "</p>", "[]", card.quote ? JSON.stringify(card.quote) : "", false)
                                 text = ""
                                 card.replying = false

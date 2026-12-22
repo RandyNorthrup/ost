@@ -783,6 +783,23 @@ pub mod qobject {
             editor_html: &QString,
             media_json: &QString,
         ) -> bool;
+        /// Why Send would refuse this message, asked before a box lets go
+        /// of anything (0.6.2): Teams' words, or "" when it goes. `kind`
+        /// names the send path and what it measures: "message" (sendMessage,
+        /// a quick message: the text), "rich" (sendRich, sendRichMedia: the
+        /// quote and the editor HTML with its pictures), else ("reply",
+        /// "post", "window" and the rest) the editor HTML with its pictures.
+        /// `schedule_ms` is the time it's scheduled for ("" for none). The
+        /// same check those paths make (`refusal` over `sent_len`).
+        #[qinvokable]
+        fn send_refusal(
+            self: &ChatBackend,
+            kind: &QString,
+            body: &QString,
+            media_json: &QString,
+            quote_json: &QString,
+            schedule_ms: &QString,
+        ) -> QString;
         /// Read which message actions you used (messageActionUsageJson).
         #[qinvokable]
         fn load_message_action_usage(self: Pin<&mut ChatBackend>);
@@ -1853,6 +1870,66 @@ pub(super) fn compose_outgoing(
         apply_post(&mut o, p);
     }
     o
+}
+
+/// Why Teams' Send refuses a message whose sent content is `len` bytes
+/// (maxMessageContentSize), scheduled for `schedule` (ms), at `now`:
+/// Teams' words for it, or None when it goes. Every send path asks this,
+/// and so does `send_refusal` before a box lets go (0.6.2).
+pub(super) fn refusal(len: usize, schedule: Option<i64>, now: i64) -> Option<String> {
+    if len > api::outbox::MAX_MESSAGE_CONTENT_SIZE {
+        // Teams' words for each.
+        return Some(if schedule.is_some() {
+            tr("Failed to schedule. Message too large.")
+        } else {
+            teams_cli::i18n::tr_id("Message is too large to send.", "messaging:k9etc63g")
+        });
+    }
+    if schedule.is_some_and(|ms| ms <= now) {
+        return Some(tr("This message was scheduled for a time in the past."));
+    }
+    None
+}
+
+/// The longest a picture's media store link and id run (they are known
+/// only once it is uploaded): what `sent_len` counts for one not up yet,
+/// so a message it allows still fits once the real ones are in.
+const PICTURE_LINK_ROOM: usize = 160;
+
+/// What `kind`'s send path measures against maxMessageContentSize for
+/// `body` with `media` (and, for "rich", the quote set for it): "message"
+/// the text as Teams' plain HTML; "rich" the quote and the editor HTML in
+/// Teams' form; "reply" and "post" the editor HTML in Teams' form.
+/// Pictures not uploaded yet count with the longest link they can get.
+pub(super) fn sent_len(
+    kind: &str,
+    body: &str,
+    media: &[api::messages::ComposeMedia],
+    quote: Option<&api::messages::Quote>,
+) -> usize {
+    if kind == "message" {
+        return api::outbox::plain_html(body).len();
+    }
+    let pending = |m: &api::messages::ComposeMedia| {
+        (m.kind == "image" || m.kind == "pasted") && m.id.is_empty()
+    };
+    let longest: Vec<api::messages::ComposeMedia> = media
+        .iter()
+        .map(|m| {
+            let mut m = m.clone();
+            if pending(&m) {
+                m.id = "x".repeat(PICTURE_LINK_ROOM);
+                m.url = "x".repeat(PICTURE_LINK_ROOM);
+                m.file_size = u64::MAX;
+            }
+            m
+        })
+        .collect();
+    let (html, _) = api::messages::teams_html_with_media(body, &longest);
+    match (kind, quote) {
+        ("rich", Some(q)) => api::messages::quote_html(q).len() + html.len(),
+        _ => html.len(),
+    }
 }
 
 /// Put the post composer's fields on a new channel post (not on a chat's
@@ -5546,6 +5623,16 @@ impl qobject::ChatBackend {
         if text.is_empty() || target.is_empty() {
             return;
         }
+        // Too large: refused before it goes, and given back as one that
+        // didn't send (the card's unsent list, the Calls box), with why.
+        let len = sent_len("message", &text, &[], None);
+        if let Some(why) = refusal(len, None, teams_cli::clock::now_ms()) {
+            core_status(QString::from(why.as_str()));
+            CALL.with(|call| call.call_action_done(QString::from("quick"), false));
+            let (target, text) = (QString::from(target.as_str()), QString::from(text.as_str()));
+            self.quick_message_done(target, text, false);
+            return;
+        }
         let current = self.rust().current_chat_id.to_string();
         // (Named back with its answer.)
         let asked = (target.clone(), text.clone());
@@ -7250,6 +7337,11 @@ impl qobject::ChatBackend {
         if html.trim().is_empty() && loop_component.is_none() {
             return;
         }
+        // (The window's box asked send_refusal, "window", before it let go.)
+        if let Some(why) = refusal(html.len(), None, teams_cli::clock::now_ms()) {
+            core_status(QString::from(why.as_str()));
+            return;
+        }
         let mentions = if mentions.is_empty() {
             String::new()
         } else {
@@ -7354,11 +7446,8 @@ impl qobject::ChatBackend {
         if html.trim().is_empty() {
             return;
         }
-        if html.len() > api::outbox::MAX_MESSAGE_CONTENT_SIZE {
-            core_status(QString::from(&teams_cli::i18n::tr_id(
-                "Message is too large to send.",
-                "messaging:k9etc63g",
-            )));
+        if let Some(why) = refusal(html.len(), None, teams_cli::clock::now_ms()) {
+            core_status(QString::from(why.as_str()));
             return;
         }
         let mentions = if mentions.is_empty() {
@@ -7556,23 +7645,10 @@ impl qobject::ChatBackend {
         if html.trim().is_empty() && reply.app_card.is_none() && reply.loop_component.is_none() {
             return;
         }
-        if html.len() > api::outbox::MAX_MESSAGE_CONTENT_SIZE {
-            // Teams' words for each.
-            let text = if reply.schedule_ms.is_some() {
-                tr("Failed to schedule. Message too large.")
-            } else {
-                teams_cli::i18n::tr_id("Message is too large to send.", "messaging:k9etc63g")
-            };
-            core_status(QString::from(text));
-            return;
-        }
-        if reply
-            .schedule_ms
-            .is_some_and(|ms| ms <= teams_cli::clock::now_ms())
-        {
-            core_status(QString::from(tr(
-                "This message was scheduled for a time in the past.",
-            )));
+        // (Its uploaded pictures' files are done with, whichever way.)
+        Self::remove_uploaded_pictures(&media);
+        if let Some(why) = refusal(html.len(), reply.schedule_ms, teams_cli::clock::now_ms()) {
+            core_status(QString::from(why.as_str()));
             return;
         }
         let mentions = if mentions.is_empty() {
@@ -7661,20 +7737,8 @@ impl qobject::ChatBackend {
         mut compose: Compose,
     ) {
         let schedule = compose.schedule_ms.take();
-        if content.len() > api::outbox::MAX_MESSAGE_CONTENT_SIZE {
-            // Teams' words for each.
-            let text = if schedule.is_some() {
-                tr("Failed to schedule. Message too large.")
-            } else {
-                teams_cli::i18n::tr_id("Message is too large to send.", "messaging:k9etc63g")
-            };
-            core_status(QString::from(text));
-            return;
-        }
-        if schedule.is_some_and(|ms| ms <= teams_cli::clock::now_ms()) {
-            core_status(QString::from(tr(
-                "This message was scheduled for a time in the past.",
-            )));
+        if let Some(why) = refusal(content.len(), schedule, teams_cli::clock::now_ms()) {
+            core_status(QString::from(why.as_str()));
             return;
         }
         let o = compose_outgoing(&chat, conversation, content, mentions, compose);
@@ -9352,6 +9416,27 @@ impl qobject::ChatBackend {
                 }
             });
         }
+    }
+
+    pub fn send_refusal(
+        &self,
+        kind: &QString,
+        body: &QString,
+        media_json: &QString,
+        quote_json: &QString,
+        schedule_ms: &QString,
+    ) -> QString {
+        let media: Vec<api::messages::ComposeMedia> =
+            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let quote: Option<api::messages::Quote> =
+            serde_json::from_str(&quote_json.to_string()).ok();
+        let schedule = schedule_ms.to_string().trim().parse::<i64>().ok();
+        let len = sent_len(&kind.to_string(), &body.to_string(), &media, quote.as_ref());
+        QString::from(
+            refusal(len, schedule, teams_cli::clock::now_ms())
+                .unwrap_or_default()
+                .as_str(),
+        )
     }
 
     pub fn compose_too_large(&self, editor_html: &QString, media_json: &QString) -> bool {
@@ -11472,6 +11557,8 @@ impl qobject::ChatBackend {
         // references set for them mustn't go with the next message.)
         self.as_mut().rust_mut().next_ams_refs.clear();
         self.as_mut().rust_mut().next_blur_hash.clear();
+        // (Its uploaded pictures' files are done with.)
+        Self::remove_uploaded_pictures(&media);
         let thread = format!("{channel};messageid={root}");
         self.send_files_in(
             channel,
@@ -11698,7 +11785,6 @@ impl qobject::ChatBackend {
                 let client = TeamsClient::new().await?;
                 let base = client.ams_url().context("No media store address")?;
                 let mut hashes = Vec::new();
-                let mut uploaded = Vec::new();
                 for m in media.iter_mut().filter(|m| pending(m)) {
                     let path = crate::link_gate::file_url_to_path_string(&m.path);
                     let bytes = std::fs::read(&path).context("Reading the picture")?;
@@ -11716,11 +11802,9 @@ impl qobject::ChatBackend {
                         hashes.push((h, id.clone()));
                     }
                     m.id = id;
-                    uploaded.push(path);
                 }
-                for path in uploaded {
-                    let _ = std::fs::remove_file(&path);
-                }
+                // (Their files stay until the message is taken, for it to
+                // go back to its box if it's refused: remove_uploaded_pictures.)
                 anyhow::Ok((media, hashes))
             }
             .await;
@@ -11750,6 +11834,16 @@ impl qobject::ChatBackend {
             });
         });
         true
+    }
+
+    /// The pictures we drew or pasted, once uploaded and their message
+    /// taken (or gone): their files go.
+    pub(super) fn remove_uploaded_pictures(media: &[api::messages::ComposeMedia]) {
+        for m in media.iter().filter(|m| {
+            (m.kind == "image" || m.kind == "pasted") && !m.id.is_empty() && !m.path.is_empty()
+        }) {
+            let _ = std::fs::remove_file(crate::link_gate::file_url_to_path_string(&m.path));
+        }
     }
 
     pub fn send_rich_media(mut self: Pin<&mut Self>, editor_html: &QString, media_json: &QString) {
@@ -11789,25 +11883,21 @@ impl qobject::ChatBackend {
         }
         let chat = send.chat.clone();
         let draft_done = self.rust().sent_draft_is_done(&send);
+        let refused_back = send.clone();
         let Some((o, schedule)) = self.as_mut().rust_mut().finish_rich(send, &media) else {
+            // (Not sent: signed in again since, or nothing to send.)
+            Self::remove_uploaded_pictures(&media);
             return;
         };
-        if o.content.len() > api::outbox::MAX_MESSAGE_CONTENT_SIZE {
-            // Teams' words for each.
-            let text = if schedule.is_some() {
-                tr("Failed to schedule. Message too large.")
-            } else {
-                teams_cli::i18n::tr_id("Message is too large to send.", "messaging:k9etc63g")
-            };
-            core_status(QString::from(text));
+        // Refused once its pictures are up (its schedule passed meanwhile;
+        // the box asked send_refusal before it let go): back to its chat,
+        // as one whose pictures couldn't upload, with the reason (0.6.2).
+        if let Some(why) = refusal(o.content.len(), schedule, teams_cli::clock::now_ms()) {
+            self.as_mut().rich_failed(refused_back);
+            core_status(QString::from(why.as_str()));
             return;
         }
-        if schedule.is_some_and(|ms| ms <= teams_cli::clock::now_ms()) {
-            core_status(QString::from(tr(
-                "This message was scheduled for a time in the past.",
-            )));
-            return;
-        }
+        Self::remove_uploaded_pictures(&media);
         // Sent: the draft for its chat is done, unless written since.
         if draft_done {
             self.as_mut()
@@ -12176,3 +12266,7 @@ mod new_chat_tests;
 #[cfg(test)]
 #[path = "backend_chat_reach_tests.rs"]
 mod reach_tests;
+
+#[cfg(test)]
+#[path = "backend_chat_refusal_tests.rs"]
+mod refusal_tests;
