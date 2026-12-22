@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-22T07:10:00Z'
-updated_date: '2026-12-22T07:15:00Z'
+updated_date: '2026-12-22T09:23:00Z'
 labels:
   - desktop
   - fonts
@@ -69,4 +69,20 @@ Coordinator's review points (2026-12-22):
   - AppImage: the pinned pkg2appimage exclude list has libfontconfig.so.1 and libfreetype.so.6, so the system's copy serves both.
   - Flatpak: the KDE 6.11 runtime's single copy serves both the runtime's Qt and the qtwebengine BaseApp.
   - To confirm on a running package: one libfontconfig in /proc/<pid>/maps.
+
+cal47 (testpc2, 2026-12-22, Teams 26334.1703.5459.7547):
+- Loop's web font: Loop's own frame in Teams has no @font-face and document.fonts is empty. Its font-family is the system "Segoe UI" (-apple-system, BlinkMacSystemFont, "Segoe UI", ...). Teams' outer page declares Fabric CDN "Segoe UI Web (...)" faces, all unloaded. So Loop loads no web font of its own, and the alias is the way.
+- Widths at 14px "Segoe UI":
+  - Latin line: 310.4 with the alias off, 272.8 with it on; Teams 272.8 (exact).
+  - Arabic: 80.2 off, 79.5 on; Teams 76.3.
+  - Emoji: 52.4 in both; Teams 57.7.
+  - Chinese: 75.6 off, 81.3 on; Teams 126. testpc2's WSL has no CJK font: with the alias off the Chinese line draws as boxes, and with it on it draws blank (OST Sans' empty .notdef).
+  - Agenda heading: 76.9x21 off, 63x22 on; Teams 63.3x24.
+- Log line: "web views' Segoe UI: OST Sans faces=5 ms=32". With --no-web-segoe-alias: "left as it is".
+- Qt.fontFamilies() still has no Segoe UI with the alias on (ACTCAL fonts no Segoe UI true).
+- fc-match "Segoe UI" outside OST is unchanged before and after (DejaVu Sans).
+- /proc check: the main process and all 4 web engine processes map only /usr/lib/x86_64-linux-gnu/libfontconfig.so.1.16.1, and none has FONTCONFIG_* in its environment.
+- Unwritable cache (XDG_CACHE_HOME=/proc/...): OST starts and logs "the cache folder can't be written; pages fall back as before".
+- The cache folder was removed afterwards (it wasn't there before).
+- Open: run the Chinese check again with a CJK font installed (fonts-noto-cjk), to show that fallback picks it with the alias on. Also decide whether blank instead of boxes for a missing glyph is acceptable.
 <!-- SECTION:NOTES:END -->
