@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-22T08:02:00Z'
-updated_date: '2026-12-22T08:50:00Z'
+updated_date: '2026-12-22T09:04:00Z'
 labels:
   - desktop
   - calendar
@@ -72,4 +72,15 @@ Box run (macmini, wslbuild, tree of e7917d465; d099afb4b after it changes only Q
 - The node red drill is recorded above.
 Live check (Get a link, Start, test2 joins through the link and meets OST; then Start without a link): moved to the shared 0.6.2 check, which can use the RC commands meetnowpanel and meetnowstart.
 Release note: "Calendar: Start meeting now opens the meeting whose link you shared, instead of a second one."
+
+After d099afb4b (the QML changed after e7917d465):
+- The panel's answer handling moved to meet_now.js answer(). CalendarView calls it.
+- meet_now.test.mjs: 7 pass, 0 fail. It covers answer(), the Get a link then Start flow (one meeting made, Start joins it), a close during Get a link, and the wiring in CalendarView.qml and HarnessTimers.qml.
+- Red drill 1 (the closed-panel guard removed): 5 pass, 2 fail.
+- Red drill 2 (the Start button back to calendarAction meetNow start:true): 6 pass, 1 fail.
+- Restored: 7 pass, 0 fail.
+- All node tests (desktop/tests/*.test.mjs): 458 pass, 0 fail.
+- qml6 offscreen (Qt 6.11.2) loads meet_now.js as a .pragma library, and start, answer and getLink return what the node tests expect.
+- qmllint on CalendarView.qml: 0 above the baseline.
+- ESLint isn't installed on the laptop; CI's Lint job runs it.
 <!-- SECTION:NOTES:END -->
