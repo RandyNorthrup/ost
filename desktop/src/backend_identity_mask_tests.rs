@@ -4907,7 +4907,7 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 130] = [
     ),
     (
         "Main.qml",
-        &["window.newChatAsked", "picked"],
+        &["picked"],
         NotMeeting("the people you pick for a new chat"),
     ),
     (
