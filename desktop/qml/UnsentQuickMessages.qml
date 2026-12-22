@@ -50,6 +50,8 @@ Column {
         anchors.verticalCenter: parent.verticalCenter
         height: 20; verticalAlignment: Text.AlignVCenter
         font.family: root.th.font; font.pixelSize: 14
+        // (Which of Retry or Delete has the keyboard.)
+        font.underline: lbh.hovered || lb.activeFocus
         color: lbh.hovered ? root.th.brandHover : root.th.brandForeground1
         HoverHandler { id: lbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: lb.clicked() }
