@@ -1087,29 +1087,56 @@ impl qobject::Backend {
         });
     }
 
-    /// Connect to Trouter once per process and react to pushed chat events:
-    /// reload the open chat, mark others unread, and refresh the list order.
+    /// The push socket alongside the chat list's load (TASK-0944): asked
+    /// at a signed-in start's first load, once the window's backends are
+    /// made, so Trouter's check and connect run while the list is read, not
+    /// after it's shown. What it brings before the list is shown waits in
+    /// its subscription for start_push.
+    pub(super) fn start_push_early(self: Pin<&mut Self>) {
+        // (Not while the browser sign-in waits for its renewal: the socket
+        // would fail and back off; start_push connects once the list is in.)
+        if teams_cli::auth::browser_renewal_due() {
+            return;
+        }
+        // (Once the event loop runs: the call domain, which Better Together
+        // and the room remote answer through, is made with the window.)
+        let _ = self.qt_thread().queue(|_| {
+            if CALL.thread().is_none() {
+                return;
+            }
+            if let Some(events) = start_push_socket() {
+                tracing::info!("push channel: connecting alongside the chat list's load");
+                *EARLY_PUSHES.lock().unwrap_or_else(|e| e.into_inner()) = Some(events);
+            }
+        });
+    }
+
+    /// React to pushed chat events once the chat list is shown: reload the
+    /// open chat, mark others unread, and refresh the list order. The
+    /// socket connects here if start_push_early didn't connect it.
     pub(super) fn start_push(mut self: Pin<&mut Self>) {
         static STARTED: AtomicBool = AtomicBool::new(false);
         if STARTED.swap(true, Ordering::SeqCst) {
             return;
         }
-        let mut events = teams_cli::event_hub::subscribe();
-        // Better Together: subscribed before the socket connects, so no
-        // phone's command is missed.
-        // (Unless the organization's policy turns them off: then they
-        // don't listen at all.)
-        let policy = teams_cli::policy::current();
-        if policy.better_together_allowed()
-            && let Some(call) = CALL.thread()
-        {
-            crate::better_together::start(call);
-        }
-        if policy.teams_rooms_allowed()
-            && let Some(call) = CALL.thread()
-        {
-            crate::room_remote::start(call);
-        }
+        // Started alongside the load: its pushes so far, then the rest.
+        // (One that failed meanwhile, a sign-in the list's load renewed,
+        // connects again now, not after its backoff.)
+        let early = EARLY_PUSHES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        let mut events = match early {
+            Some(events) => {
+                teams_cli::trouter::reconnect_now();
+                events
+            }
+            None => match start_push_socket() {
+                Some(events) => events,
+                // (Started early, but its subscription was taken: never.)
+                None => teams_cli::event_hub::subscribe(),
+            },
+        };
         self.as_mut().load_recent_reactions();
         // The outbox: redraw the open chat whenever a send changes state, and
         // replay queued sends at startup and every 10 minutes (Teams'
@@ -1128,12 +1155,6 @@ impl qobject::Backend {
                 }
             });
         }
-        runtime().spawn(async {
-            let opts = teams_cli::trouter::ListenOptions::EMBEDDED;
-            if let Err(e) = teams_cli::trouter::listen(opts, std::future::pending).await {
-                tracing::warn!("push channel stopped: {}", short_error(&e));
-            }
-        });
         // The chat domain takes the chat pushes (the call domain the calls').
         let Some(qt) = CHAT.thread() else {
             return;
@@ -1707,6 +1728,10 @@ impl qobject::Backend {
             && let Some(kept) = read_kept_chat_list(&path, &me)
         {
             chat::set_chats_json(QString::from(kept.as_str()));
+        }
+        // The push socket connects while the list is read (TASK-0944).
+        if teams_cli::auth::has_credentials() {
+            self.as_mut().start_push_early();
         }
         let qt = self.qt_thread();
         // The start's first load, begun before the window was made
@@ -6063,6 +6088,44 @@ impl qobject::Backend {
 /// The sign-in in the user's own browser (a device code) shown: one that
 /// was cancelled, or replaced by another, no longer changes the screen.
 static DEVICE_SIGN_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The pushes since the socket started alongside the chat list's load
+/// (TASK-0944), until start_push handles them once the list is shown. (The
+/// hub keeps 1024 per subscriber; more is a lag, which reads everything
+/// again.)
+static EARLY_PUSHES: std::sync::Mutex<
+    Option<tokio::sync::broadcast::Receiver<teams_cli::event_hub::Event>>,
+> = std::sync::Mutex::new(None);
+
+/// Connect to Trouter, once per process: the pushes' subscription first,
+/// Better Together's and the room remote's too, so nothing the socket
+/// brings is missed (unless the organization's policy turns them off: then
+/// they don't listen at all). None once started.
+fn start_push_socket() -> Option<tokio::sync::broadcast::Receiver<teams_cli::event_hub::Event>> {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return None;
+    }
+    let events = teams_cli::event_hub::subscribe();
+    let policy = teams_cli::policy::current();
+    if policy.better_together_allowed()
+        && let Some(call) = CALL.thread()
+    {
+        crate::better_together::start(call);
+    }
+    if policy.teams_rooms_allowed()
+        && let Some(call) = CALL.thread()
+    {
+        crate::room_remote::start(call);
+    }
+    runtime().spawn(async {
+        let opts = teams_cli::trouter::ListenOptions::EMBEDDED;
+        if let Err(e) = teams_cli::trouter::listen(opts, std::future::pending).await {
+            tracing::warn!("push channel stopped: {}", short_error(&e));
+        }
+    });
+    Some(events)
+}
+
 use std::sync::atomic::Ordering as AtomicOrdering;
 
 /// A sign-in page's address without its query or fragment (for the log).

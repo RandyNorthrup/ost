@@ -380,6 +380,48 @@ where
     listen_chat(opts, &shutdown).await
 }
 
+/// Wakes a push socket waiting out its reconnect backoff (TASK-0944).
+static RECONNECT_NOW: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// Connect again now, not after the backoff: for a socket that started
+/// before what it needed was ready (the desktop's, alongside the chat
+/// list's load, TASK-0944) and has failed meanwhile. A socket that's
+/// connected or connecting isn't touched (only a backoff wait is woken).
+pub fn reconnect_now() {
+    RECONNECT_NOW.notify_waiters();
+}
+
+/// Wait out a reconnect backoff of `secs`, or less when [`reconnect_now`]
+/// is asked meanwhile. True when `shutdown` came first.
+async fn backoff_wait<S, F>(secs: u64, shutdown: &S, what: &str) -> bool
+where
+    S: Fn() -> F,
+    F: std::future::Future<Output = ()>,
+{
+    backoff_wait_on(&RECONNECT_NOW, secs, shutdown, what).await
+}
+
+/// [`backoff_wait`], woken by `now` (the tests' own, not the process's).
+async fn backoff_wait_on<S, F>(
+    now: &tokio::sync::Notify,
+    secs: u64,
+    shutdown: &S,
+    what: &str,
+) -> bool
+where
+    S: Fn() -> F,
+    F: std::future::Future<Output = ()>,
+{
+    tokio::select! {
+        _ = time::sleep(Duration::from_secs(secs)) => false,
+        _ = now.notified() => {
+            tracing::info!("{what}: reconnecting now, not after the backoff");
+            false
+        }
+        _ = shutdown() => true,
+    }
+}
+
 async fn listen_chat<S, F>(opts: ListenOptions, shutdown: &S) -> Result<()>
 where
     S: Fn() -> F,
@@ -415,12 +457,11 @@ where
                     backoff
                 );
 
-                tokio::select! {
-                    _ = time::sleep(Duration::from_secs(backoff)) => {}
-                    _ = shutdown() => {
-                        if opts.console { println!("Shutting down..."); }
-                        return Ok(());
+                if backoff_wait(backoff, shutdown, "Trouter").await {
+                    if opts.console {
+                        println!("Shutting down...");
                     }
+                    return Ok(());
                 }
 
                 backoff = (backoff * 2).min(64);
@@ -451,9 +492,8 @@ where
                     e,
                     backoff
                 );
-                tokio::select! {
-                    _ = time::sleep(Duration::from_secs(backoff)) => {}
-                    _ = shutdown() => return Ok(()),
+                if backoff_wait(backoff, shutdown, "Calling Trouter").await {
+                    return Ok(());
                 }
                 backoff = (backoff * 2).min(64);
             }
@@ -2433,6 +2473,70 @@ mod endpoint_wait_tests {
         assert!(endpoint_for_call().await.is_err());
         assert!(took(started, Duration::from_millis(50)));
         test_endpoint::set_wait(None);
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod backoff_wait_tests {
+    //! A socket waiting out its reconnect backoff connects again at once
+    //! when asked (TASK-0944: the desktop's socket, started alongside the
+    //! chat list's load, once the list is in). Paused time.
+    use super::backoff_wait_on;
+    use std::time::Duration;
+    use tokio::sync::Notify;
+    use tokio::time::Instant;
+
+    fn never() -> std::future::Pending<()> {
+        std::future::pending()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_backoff_is_cut_short_when_asked() {
+        let now = std::sync::Arc::new(Notify::new());
+        let started = Instant::now();
+        let wait = tokio::spawn({
+            let now = now.clone();
+            async move { backoff_wait_on(&now, 64, &never, "test").await }
+        });
+        // (Asked once the wait is waiting: a notify_waiters before it is lost.)
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        now.notify_waiters();
+        assert!(!wait.await.unwrap(), "not a shutdown");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unasked_the_backoff_is_waited_out() {
+        let now = Notify::new();
+        let started = Instant::now();
+        assert!(!backoff_wait_on(&now, 8, &never, "test").await);
+        assert!(started.elapsed() >= Duration::from_secs(8));
+    }
+
+    // An ask with nothing waiting isn't kept for a later backoff: that one
+    // is waited out (a socket that connected, or is connecting, isn't cut
+    // short later by an old ask).
+    #[tokio::test(start_paused = true)]
+    async fn an_ask_before_the_backoff_is_not_kept() {
+        let now = Notify::new();
+        now.notify_waiters();
+        let started = Instant::now();
+        assert!(!backoff_wait_on(&now, 4, &never, "test").await);
+        assert!(started.elapsed() >= Duration::from_secs(4));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_shutdown_ends_the_backoff() {
+        let now = Notify::new();
+        let stop = || tokio::time::sleep(Duration::from_secs(2));
+        let started = Instant::now();
+        assert!(backoff_wait_on(&now, 64, &stop, "test").await);
+        assert!(started.elapsed() < Duration::from_secs(3));
     }
 }
 
