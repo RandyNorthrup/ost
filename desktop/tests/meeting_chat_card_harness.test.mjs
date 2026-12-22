@@ -4,8 +4,9 @@
 // The meeting-chat card's harness (--meeting-chat-card-test, TASK-0931) runs
 // read-only on a real test account: it hands the card's saves to itself
 // before Settings' Notifications page opens, so the page's Follow-fallback
-// sync can't reach Teams (Codex on #839), and lets them go again only after
-// its overrides are gone. `node --test desktop/tests/`.
+// sync can't reach Teams (Codex on #839), and keeps them until it quits, so
+// your own card's deferred Follow sync can't either (Codex on #839).
+// `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -31,15 +32,14 @@ test("the saves are the harness's before the page opens", () => {
     assert.ok(collect < opens && collect < rail, "the collector connected before the page opens");
 });
 
-test("they go back only after the overrides are gone, and nothing else saves", () => {
-    const reset = step("2 * n + 9");
-    const values = reset.indexOf("m.valuesForTest = null");
-    const flags = reset.indexOf("m.flagsForTest = null");
-    const release = reset.indexOf("m.savesToTest = false");
-    const disconnect = reset.indexOf("m.saveForTest.disconnect(addSave)");
-    assert.ok(values >= 0 && flags >= 0 && release >= 0 && disconnect >= 0, reset);
-    assert.ok(values < release && flags < release && disconnect < release, "overrides gone before the saves go back");
+test("they stay the harness's until it quits, and nothing else saves", () => {
+    // Your own card is shown with the saves still intercepted: a Follow sync
+    // it defers (Qt.callLater) lands in the harness, not in Teams.
+    assert.equal((src.match(/savesToTest = false/g) || []).length, 0, "the saves never go back");
+    assert.ok(!/saveForTest\.disconnect/.test(src), "the collector stays connected");
+    const own = step("2 * n + 9");
+    assert.ok(own.indexOf("m.valuesForTest = null") >= 0 && own.indexOf("m.flagsForTest = null") >= 0, own);
+    assert.ok(/would-save/.test(step("2 * n + 10")), "the own line shows what it would have saved");
     // The harness never saves through Settings itself.
     assert.ok(!/setProp|changeSetting|setPropForTest/.test(src), "no save of its own");
-    assert.equal((src.match(/m\.savesToTest = false/g) || []).length, 1);
 });
