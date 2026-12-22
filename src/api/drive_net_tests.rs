@@ -1550,7 +1550,9 @@ async fn open_in_app_saves_a_copy_in_the_cache() {
     let it = file_item(&id, "Budget.xlsx");
     let path = local_copy(&client, &it).await.unwrap();
     assert!(
-        path.ends_with(format!("ost/open/{id}/Budget.xlsx")),
+        // (This profile's own folder: TASK-0996.)
+        path.ends_with(format!("open/{id}/Budget.xlsx"))
+            && path.display().to_string().contains("/ost/accounts/"),
         "{}",
         path.display()
     );
@@ -1610,7 +1612,7 @@ async fn open_in_app_decides_on_the_name_the_copy_gets() {
     let doc = file_item(&id, "Report.docx");
     let path = local_copy_if(&client, &doc, office).await.unwrap();
     assert!(
-        path.ends_with(format!("ost/open/{id}/Report.docx")),
+        path.ends_with(format!("open/{id}/Report.docx")),
         "{}",
         path.display()
     );

@@ -1711,8 +1711,8 @@ fn site_logo_name(web: &str) -> String {
     format!("{name}-{}.img", super::disk_cache::tag(web))
 }
 
-/// Open in app: a copy of the file in OST's cache (replaced each time), for
-/// the desktop's own app to open.
+/// Open in app: a copy of the file in this profile's own folder (replaced
+/// each time), for the desktop's own app to open.
 pub async fn local_copy(client: &TeamsClient, item: &DriveItem) -> Result<PathBuf> {
     local_copy_if(client, item, |_| true).await
 }
@@ -1737,13 +1737,11 @@ pub async fn local_copy_if(
     if !kind_ok(name) {
         bail!("{name} isn't a kind of file OST opens in an app");
     }
-    let dir = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
-        .context("No cache folder")?
-        .join("ost/open")
-        .join(check_id(&item.id)?);
-    crate::private_fs::create_private_dir(&dir)?;
+    // (This profile's own folder, owner-only, never through a link; it
+    // goes at sign-out: TASK-0996.)
+    let id = check_id(&item.id)?;
+    let open = crate::private_fs::account_dir("open").context("No cache folder")?;
+    let dir = crate::private_fs::private_dirs_below(&open, &[id])?;
     let mut resp = client
         .graph_get(&format!("{}/content", item_path(&item.drive_id, &item.id)?))
         .await?;

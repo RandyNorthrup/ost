@@ -1191,7 +1191,18 @@ fn web_storage_is_per_profile() {
         assert!(d.to_string_lossy().contains(&name), "{}", d.display());
     }
     assert!(ost_cache_dir().ends_with("ost"));
-    assert_eq!(feedback_base(), ost_cache_dir().join("feedback"));
+    // (This profile's own folder: TASK-0996.)
+    let base = feedback_base().unwrap();
+    assert!(base.ends_with("feedback"));
+    assert!(base.to_string_lossy().contains("/ost/accounts/"));
+    // Only a report folder made there counts as one (C: never the working
+    // folder, never a path out of it).
+    assert!(is_feedback_dir(&base.join("2026-12-22 10-00-00")));
+    assert!(!is_feedback_dir(&base));
+    assert!(!is_feedback_dir(&base.join("..")));
+    assert!(!is_feedback_dir(&base.join("a/b")));
+    assert!(!is_feedback_dir(std::path::Path::new("")));
+    assert!(!is_feedback_dir(std::path::Path::new("/tmp/x")));
     assert_eq!(local_open_roots()[0], ost_cache_dir());
     assert!(cache_base().ends_with("ost"));
 }

@@ -420,6 +420,22 @@ fn prepare_private_folders() {
             eprintln!("ost-desktop: couldn't make {} private: {e}", d.display());
         }
     }
+    // Qt's own folders for OST (its picture and emoji caches, its ini
+    // settings): owner-only too (TASK-0995). One the user moved and linked
+    // is theirs to make: followed, then checked the same way.
+    for (var, fallback) in [("XDG_CACHE_HOME", ".cache"), ("XDG_CONFIG_HOME", ".config")] {
+        let base = std::env::var_os(var)
+            .filter(|v| !v.is_empty())
+            .map(std::path::PathBuf::from)
+            .filter(|b| b.is_absolute())
+            .unwrap_or_else(|| home.join(fallback));
+        if let Err(e) = teams_cli::private_fs::private_dirs_below_own_link(&base, &["OST"]) {
+            eprintln!(
+                "ost-desktop: couldn't make {}/OST private: {e}",
+                base.display()
+            );
+        }
+    }
 }
 
 /// The QML disk cache in a folder of this build's own, named by its QML and

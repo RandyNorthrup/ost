@@ -777,9 +777,9 @@ impl qobject::CalendarBackend {
                         } else {
                             // Opened in its app: kept in OST's cache, one of the
                             // folders open_local_path opens.
-                            let d = ost_cache_dir().join("attachments");
-                            std::fs::create_dir_all(&d)?;
-                            d
+                            // (This profile's own folder, gone at sign-out:
+                            // TASK-0996.)
+                            teams_cli::private_fs::account_dir("attachments")?
                         };
                         let path = teams_cli::api::files::save_unique(&dir, &s("name"), &bytes)?;
                         Ok(json!({ "path": path.display().to_string(), "download": download }))

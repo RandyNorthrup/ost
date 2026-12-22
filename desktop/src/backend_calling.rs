@@ -10838,9 +10838,12 @@ impl qobject::CallBackend {
                 if !latest(&key) {
                     return Ok(None);
                 }
-                // One at a time, in OST's private runtime folder.
-                let path =
-                    teams_cli::private_files::write_new(&format!("voicemail.{ext}"), &bytes)?;
+                // One at a time, in this profile's own part of OST's
+                // private runtime folder, gone at sign-out (TASK-0996).
+                let dir = teams_cli::private_fs::account_runtime_dir()?;
+                let (path, mut f) =
+                    teams_cli::private_files::create_new_in(&dir, &format!("voicemail.{ext}"))?;
+                std::io::Write::write_all(&mut f, &bytes)?;
                 anyhow::Ok(Some(serde_json::json!({
                     "key": key,
                     "transcript": vm.transcript,

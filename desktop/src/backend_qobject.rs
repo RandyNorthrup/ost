@@ -1826,7 +1826,7 @@ impl qobject::Backend {
         let dir = v["dir"]
             .as_str()
             .map(std::path::PathBuf::from)
-            .filter(|d| d.starts_with(feedback_base()));
+            .filter(|d| is_feedback_dir(d));
         // Copy text and open a blank form: GitHub gets nothing typed until
         // the reporter pastes it and submits.
         let blank = v["blank"].as_bool().unwrap_or(false);
@@ -1948,10 +1948,13 @@ impl qobject::Backend {
             &teams_cli::feedback::os_name(),
             "",
         );
-        let dir = new_feedback_dir();
-        let folder = save_feedback_details(&dir, &details)
-            .inspect_err(|e| tracing::warn!("saving the feedback details failed: {e}"))
-            .map(|_| dir.display().to_string())
+        let folder = new_feedback_dir()
+            .and_then(|dir| {
+                save_feedback_details(&dir, &details)
+                    .inspect_err(|e| tracing::warn!("saving the feedback details failed: {e}"))
+                    .ok()
+                    .map(|_| dir.display().to_string())
+            })
             .unwrap_or_default();
         api::ddv::record(
             "Ost.Feedback.SuggestedReplies",
@@ -2003,7 +2006,14 @@ impl qobject::Backend {
     }
 
     pub fn feedback_dir(&self) -> QString {
-        QString::from(new_feedback_dir().display().to_string().as_str())
+        // (Empty when no owner-only folder can be made: the form then
+        // keeps nothing on the device.)
+        QString::from(
+            new_feedback_dir()
+                .map(|d| d.display().to_string())
+                .unwrap_or_default()
+                .as_str(),
+        )
     }
 
     pub fn file_size(&self, path: &QString) -> i64 {

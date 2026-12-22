@@ -8946,9 +8946,23 @@ pub fn machine_lock_changed(locked: bool) {
     });
 }
 
-/// Where feedback reports are put together: ~/.cache/ost/feedback.
-fn feedback_base() -> std::path::PathBuf {
-    ost_cache_dir().join("feedback")
+/// Where feedback reports are put together: this profile's own
+/// `feedback` folder, owner-only and never through a link, gone at
+/// sign-out (TASK-0996; ~/.cache/ost/feedback before). None when it can't
+/// be made so: then no report folder is made at all.
+fn feedback_base() -> Option<std::path::PathBuf> {
+    teams_cli::private_fs::account_dir("feedback")
+        .inspect_err(|e| tracing::warn!("no folder for feedback reports: {e}"))
+        .ok()
+}
+
+/// `dir` is a report folder OST made: directly in [`feedback_base`], named
+/// by no `..`.
+fn is_feedback_dir(dir: &std::path::Path) -> bool {
+    feedback_base().is_some_and(|base| {
+        dir.parent() == Some(base.as_path())
+            && dir.file_name().is_some_and(|n| n != ".." && n != ".")
+    })
 }
 
 /// OST's own cache folder ($XDG_CACHE_HOME/ost): feedback reports, files
@@ -8979,20 +8993,14 @@ fn local_open_roots() -> Vec<std::path::PathBuf> {
     roots
 }
 
-/// A new report's folder (its screenshots and details), owner-only.
-fn new_feedback_dir() -> std::path::PathBuf {
-    let dir = feedback_base().join(teams_cli::clock::format(
-        &teams_cli::clock::local_now(),
-        "%Y-%m-%d %H-%M-%S",
-    ));
-    let mut b = std::fs::DirBuilder::new();
-    b.recursive(true);
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        b.mode(0o700);
-    }
-    let _ = b.create(&dir);
-    dir
+/// A new report's folder (its screenshots and details), owner-only, never
+/// through a link. None when it can't be made.
+fn new_feedback_dir() -> Option<std::path::PathBuf> {
+    let base = feedback_base()?;
+    let name = teams_cli::clock::format(&teams_cli::clock::local_now(), "%Y-%m-%d %H-%M-%S");
+    teams_cli::private_fs::private_dirs_below(&base, &[name.as_str()])
+        .inspect_err(|e| tracing::warn!("no folder for the report: {e}"))
+        .ok()
 }
 
 /// The report's details for the reporter to review and attach.
@@ -14494,20 +14502,10 @@ fn recordings_dir() -> Option<std::path::PathBuf> {
     }
 }
 
-/// Where Recognition's photos wait while they are checked:
-/// ~/.cache/ost/capture (owner-only).
+/// Where Recognition's photos wait while they are checked: this
+/// profile's own `capture` folder, owner-only, gone at sign-out (TASK-0996).
 fn capture_dir() -> Option<std::path::PathBuf> {
-    let dir = std::env::var_os("XDG_CACHE_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
-        .map(|b| b.join("ost").join("capture"))?;
-    std::fs::create_dir_all(&dir).ok()?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
-    }
-    Some(dir)
+    teams_cli::private_fs::account_dir("capture").ok()
 }
 
 /// Where pictures are cached: ~/.cache/ost/photos (owner-only).
