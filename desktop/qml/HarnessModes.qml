@@ -401,6 +401,7 @@ QtObject {
         ["HarnessMode_test_call_test.qml", ["--test-call-test"]],
         ["HarnessMode_tfl_people_test.qml", ["--tfl-people-test"]],
         ["HarnessMode_tfl_profile_test.qml", ["--tfl-profile-test"]],
+        ["HarnessMode_theme_arg.qml", ["--theme"]],
         ["HarnessMode_thread_attach_test.qml", ["--thread-attach-test"]],
         ["HarnessMode_thread_reply_send.qml", ["--thread-reply-send"]],
         ["HarnessMode_thread_window_test.qml", ["--thread-window-test"]],
