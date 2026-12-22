@@ -32,8 +32,14 @@ QtObject {
         // (=own: your own cards only, once signed in and your settings are
         // in, with the run's --theme: the live check's side by side.)
         readonly property bool ownOnly: args.indexOf("--window-cards-test=own") >= 0
-        // (Its flag as given, or =own.)
-        running: (args.indexOf("--window-cards-test") >= 0 || ownOnly) && (!ownOnly || (backend.signedIn && settingsBackend.settingsJson.indexOf("\"loaded\":true") >= 0))
+        // (Its flag as given, or =own: then it waits up to 240 s for your
+        // sign-in and settings (--window-cards-wait), and without them fails and ends: a run that
+        // never starts must not pass for one that found nothing.)
+        running: args.indexOf("--window-cards-test") >= 0 || ownOnly
+        property int waited: 0
+        // (--window-cards-wait=<s> shortens it: the runner's own check that
+        // the mode starts and ends.)
+        readonly property int ownWait: Number((args.find(a => a.startsWith("--window-cards-wait=")) || "--window-cards-wait=240").slice(20)) || 240
         interval: 1500; repeat: true
         readonly property string dir: (args.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
         property int step: 0
@@ -63,6 +69,16 @@ QtObject {
         onTriggered: {
             const s = sv()
             const n = cases.length
+            if (ownOnly && step === 0 && !(backend.signedIn && settingsBackend.settingsJson.indexOf("\"loaded\":true") >= 0)) {
+                waited++
+                if (waited === 1) console.warn("WCC own: waiting for the sign-in and your settings")
+                if (waited * interval < ownWait * 1000) return
+                fails++
+                console.warn("WCC FAIL own: not signed in with settings after " + ownWait + " s")
+                console.warn("WCC-DONE " + fails)
+                Qt.quit()
+                return
+            }
             if (step === 0) {
                 rail.current = "settings"
                 s.pageForTest("general")
