@@ -11,7 +11,8 @@ import "../qml" as Ost
 // column; the row is the list's width, 16 more each side). It loads; its
 // height is Teams' (8 more after another section); Previous and Next show
 // only when the cards don't all fit, page by whole cards and stop at the
-// ends; a card opens by click and by Enter. Offscreen (tools/ci/qml-tests.sh).
+// ends; Tab onto a clipped card scrolls it into view; a card opens by click
+// and by Enter. Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: root
     width: 900
@@ -91,6 +92,28 @@ Item {
             keyClick(Qt.Key_Space)
             tryCompare(strip, "contentX", 3 + 8 * 246 + 7 * 10 + 3 - strip.width, 2000)
             verify(next.activeFocus)
+        }
+
+        function test_tab_scrolls_a_clipped_card_into_view() {
+            const c = make({ kind: "people", title: "People", first: true, items: people(8) })
+            const strip = findChild(c, "carousel-strip")
+            const cards = []
+            const row = strip.contentItem.children[0]
+            for (let i = 0; i < row.children.length; i++) if (row.children[i].objectName === "carousel-card") cards.push(row.children[i])
+            compare(cards.length, 8)
+            cards[2].forceActiveFocus()
+            compare(strip.contentX, 0)                     // the third card is whole in view
+            keyClick(Qt.Key_Tab)
+            verify(cards[3].activeFocus, "Tab moves to the fourth card")
+            tryCompare(strip, "contentX", 3 + 3 * 256 + 246 + 3 - strip.width, 2000)   // now whole in view
+            const end = 3 + 8 * 246 + 7 * 10 + 3 - strip.width
+            cards[7].forceActiveFocus()
+            tryCompare(strip, "contentX", end, 2000)
+            keyClick(Qt.Key_Backtab)
+            verify(cards[6].activeFocus)
+            compare(strip.contentX, end)                   // already in view: no scroll
+            cards[0].forceActiveFocus()
+            tryCompare(strip, "contentX", 0, 2000)
         }
 
         function test_no_chevrons_when_all_fit() {

@@ -74,3 +74,19 @@ export function carouselPage(view, n, spec, at) {
         next: at < last - 0.5 ? Math.min(last, at + page) : null,
     };
 }
+
+// Where the strip scrolls to when the keyboard focus lands on card i (a
+// card clipped by the strip would take the focus unseen): unchanged when
+// the card is already whole in view; else the least scroll that shows it,
+// a card left of the view at the start (as Previous's pages), one right of
+// it at the end, never past either end.
+export function carouselReveal(view, n, spec, at, i) {
+    const step = spec.card + spec.gap;
+    const content = spec.inset + n * spec.card + Math.max(0, n - 1) * spec.gap + spec.inset;
+    const last = Math.max(0, content - view);
+    const left = spec.inset + i * step;
+    const right = left + spec.card;
+    if (left - spec.inset < at - 0.5) return Math.max(0, left - spec.inset);
+    if (right + spec.inset > at + view + 0.5) return Math.min(last, right + spec.inset - view);
+    return at;
+}

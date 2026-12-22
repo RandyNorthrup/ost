@@ -6,7 +6,7 @@
 // 2026-12-21. `node --test desktop/tests/*.test.mjs`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { column, ALL_ORDER, CAROUSELS, shownTabs, hiddenTabs, carouselPage } from "../qml/search_layout.mjs";
+import { column, ALL_ORDER, CAROUSELS, shownTabs, hiddenTabs, carouselPage, carouselReveal } from "../qml/search_layout.mjs";
 
 const APP_BAR = 68;
 
@@ -68,4 +68,17 @@ test("a carousel pages by whole cards and stops at its ends", () => {
     const g = carouselPage(view, 3, CAROUSELS.groupchats, 0);
     assert.equal(g.overflows, true);
     assert.equal(g.next, 4 + 3 * 294 + 2 * 8 + 4 - view);   // only to the end
+});
+
+test("a focused card scrolls into view, by the least, never past the ends", () => {
+    const view = 778 + 4;
+    const p = CAROUSELS.people;
+    const content = 3 + 8 * 246 + 7 * 10 + 3;
+    assert.equal(carouselReveal(view, 8, p, 0, 0), 0);                 // in view: unchanged
+    assert.equal(carouselReveal(view, 8, p, 0, 2), 0);
+    assert.equal(carouselReveal(view, 8, p, 0, 3), 3 + 3 * 256 + 246 + 3 - view);   // its right edge at the end
+    assert.equal(carouselReveal(view, 8, p, 0, 7), content - view);    // the last card: the end
+    assert.equal(carouselReveal(view, 8, p, content - view, 1), 256);  // left of the view: at the start
+    assert.equal(carouselReveal(view, 8, p, content - view, 0), 0);
+    assert.equal(carouselReveal(view, 2, CAROUSELS.groupchats, 0, 1), 0);   // all fit: never moves
 });
