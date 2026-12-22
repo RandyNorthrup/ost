@@ -7,6 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-22T23:24:00Z'
+updated_date: '2026-12-22T23:31:00Z'
 labels:
   - messaging
   - bug
@@ -29,9 +30,19 @@ Fixed for 0.6.3, each in its own commit.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A /chat message that fails is kept as an unsent message the person is told about and can retry, through the same path as the profile card's quick message, the size refusal included; /chat still doesn't open the chat
-- [ ] #2 When Meet now's title isn't saved the person is told the meeting started without it, with the title they typed in the notice
+- [x] #1 A /chat message that fails is kept as an unsent message the person is told about and can retry, through the same path as the profile card's quick message, the size refusal included; /chat still doesn't open the chat
+- [x] #2 When Meet now's title isn't saved the person is told the meeting started without it, with the title they typed in the notice
 - [ ] #3 A failed edit brings the edited text back: the edit box reopens with it in an open chat, or it's kept as that message's edit draft until the person returns; never dropped, never in another chat
 - [ ] #4 Files with a message that fail to send go back with their text and quote into that chat's compose box or draft, next to anything typed since
 - [ ] #5 Each fix has a test that fails without it, with the service answering 429 and with no network
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (the /chat message and Meet now's title, for 0.6.3):
+- /chat: TitleBar.qml's sendSlashMessage sends through Main.qml's QuickMessageSender (send(..., stay): their chat isn't opened, as before; kept with the message so a retry doesn't open it either). A failed send is kept in that person's card with Send again and Delete, and Main.qml's onFailed opens the card and says it didn't send; one refused before it went (too long) is kept with why. desktop/tests/tst_title_bar_slash_chat.qml; the API's answer to a 429, to a held gate and to no network in chat_net_tests (a_quick_message_throttled_or_without_a_network_is_an_error).
+- Meet now's title: ChatBackend::set_meeting_topic answers meetingTopicNotSaved(thread, topic) on any failure, and for a title over 250 characters, which was dropped silently; MeetNowTitle.qml (Main.qml's window.meetNowTopic, moved so it can be tested) gives back only its own titles, and Main.qml says the meeting started but its title "…" wasn't saved. desktop/tests/tst_meet_now_title.qml; msgactions_net_tests (a_meeting_title_throttled_or_without_a_network_is_an_error).
+- Red drills: TitleBar's old direct send fails 2 of the /chat tests; MeetNowTitle without its notice fails the not-saved test.
+Still to do: the edit and files-with-a-message parts (criteria 3 and 4), on #887's Conversation.qml and ComposeSend.qml once it's merged.
+<!-- SECTION:NOTES:END -->
