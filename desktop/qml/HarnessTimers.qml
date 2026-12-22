@@ -520,12 +520,15 @@ QtObject {
     // of it comes back.
     // (Every way to open a chat, by keyboard, a
     // notification or a search result, is chatBackend.selectChat, as here.)
-    // Logs BOXOPT <step> <box state>; nothing is sent (no account), and
-    // the drafts made are removed.
+    // Logs BOXOPT <step> <box state>, then BOXOPT verdict {ok, fails}:
+    // anything of A's elsewhere (a leak) or not back in A (a loss) fails.
+    // Nothing is sent (no account), and the drafts made are removed.
     Timer {
         running: Qt.application.arguments.indexOf("--box-options-test") >= 0
         interval: 1500; repeat: true
         property int step: 0
+        // Each step's state by its tag, for the verdict.
+        property var seen: ({})
         readonly property string a: "19:ost-boxopt-a@thread.v2"
         readonly property string b: "19:ost-boxopt-b@thread.v2"
         readonly property string ch: "19:ost-boxopt-c@thread.tacv2"
@@ -552,7 +555,7 @@ QtObject {
             conv.quoting = quote; c.importance = "urgent"; c.scheduleAt = at
         }
         onTriggered: {
-            const log = (tag, x) => console.warn("BOXOPT", tag, JSON.stringify(x))
+            const log = (tag, x) => { seen[tag] = x; console.warn("BOXOPT", tag, JSON.stringify(x)) }
             const c = conversation.composeForTest()
             if (step === 0) {
                 chatBackend.saveDraft(b, "B's own draft", "", "[]")
@@ -630,6 +633,24 @@ QtObject {
                 chatBackend.selectChat(a, "A")
             } else if (step === 17) {
                 log("A after it was deleted", state(conversation))
+                // The verdict: anything of A's elsewhere fails (a leak), and so
+                // does anything of A's not back in A (a loss).
+                const fails = []
+                const want = (tag, ok, what) => { if (!seen[tag] || !ok(seen[tag])) fails.push(tag + ": " + what) }
+                const none = x => !x.quote && !x.importance && !x.scheduleAt && !x.files && !x.clip && !(x.cloud || []).length
+                const all = x => x.text === "A's message" && x.quote === "quoted in A" && x.importance === "urgent" && x.scheduleAt > 0 && x.files === 1 && x.clip
+                want("B", x => none(x) && x.text === "B's own draft", "has something of A's, or not its own draft")
+                want("C channel", x => none(x) && !x.text, "has something of A's")
+                for (const t of ["A again", "A after C", "main box meanwhile"]) want(t, all, "not all of A's is back")
+                want("thread 2", x => !x.text && !x.quote && !x.importance, "has thread 1's reply")
+                want("thread 1 again", x => x.text === "thread 1's reply" && x.quote === "quoted in A" && x.importance === "urgent", "thread 1's reply isn't back")
+                want("B while A's files answered", x => !x.files && !(x.cloud || []).length && x.text.indexOf("A's") < 0, "has A's files")
+                want("B edit", x => !x.editing && x.box === null, "has A's edit")
+                want("A back", x => (x.cloud || []).indexOf("read.docx (read)") >= 0 && x.files === 1, "A's files aren't back, or the one read in B isn't read")
+                want("A edit back", x => x.editing === mine.id && /edited in A$/.test(x.box || "") && x.importance === "high", "A's edit isn't back as left")
+                want("A edit after it changed elsewhere", x => /edited elsewhere/.test(x.box || "") && /changed while you were away/.test(x.banner || ""), "the old edit is over the newer message, or not said")
+                want("A after it was deleted", x => !x.files && !(x.cloud || []).length, "a deleted chat's files came back")
+                log("verdict", { ok: fails.length === 0, fails: fails })
                 conversation.clearFiles(); c.clearForTest()
                 for (const k of [a, b, ch + ";messageid=1797900000011", ch + ";messageid=1797900000012"]) chatBackend.setDraft(k, "")
             } else if (step === 18) Qt.quit()
