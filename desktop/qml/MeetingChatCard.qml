@@ -76,7 +76,7 @@ Column {
     /// for each pair of values while the card lives, and logged. (A pair
     /// once tried isn't tried again: a failed save puts the values back,
     /// and retrying would loop: Codex on #839.)
-    property var fallbackTried: ({})
+    property var fallbackTried: Object.create(null)
     function syncFollow() {
         const v = mc.card.values || {}
         // (The card's own fields: its change comes before the layout's.)

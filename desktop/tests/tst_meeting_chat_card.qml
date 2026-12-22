@@ -67,7 +67,7 @@ Item {
             root.state.v2 = true
             root.state.fallback = false
             root.state.failSaves = false
-            card.fallbackTried = ({})
+            card.fallbackTried = Object.create(null)
             root.state.values = ({
                 meetingChatNotification: "MeetingsUserParticipatesIn",
                 meetingChatNotificationForAcceptedMeetings: "MeetingsUserIsInvitedTo",
