@@ -1353,3 +1353,65 @@ async fn a_loop_component_goes_after_the_files_in_its_own_message() {
     // (Its quote and delivery option went with the files.)
     assert_eq!(body["properties"]["importance"], "");
 }
+
+/// 0.6.1: a returned message's quote, delivery option and schedule, each
+/// cleared in the box, stay cleared in its kept draft (the box's options go
+/// with each save: switching away and back keeps them cleared); a draft
+/// that never carried any takes none from the box.
+#[test]
+fn a_returned_drafts_options_cleared_in_the_box_stay_cleared() {
+    use super::super::chat::{draft_options_from_box, saved_draft};
+    let quote = api::messages::Quote {
+        message_id: "1797900000006".into(),
+        sender_mri: "8:orgid:bbbb".into(),
+        sender_name: "Bee".into(),
+        preview: "q".into(),
+    };
+    let returned = || Draft {
+        text: "later".into(),
+        quote: Some(quote.clone()),
+        schedule_ms: 1_900_000_000_000,
+        importance: "urgent".into(),
+        ..Default::default()
+    };
+    let shown =
+        json!({ "quote": quote, "importance": "urgent", "scheduleAt": 1_900_000_000_000_i64 });
+    // As loaded: nothing changes.
+    let mut d = returned();
+    assert!(!draft_options_from_box(&mut d, &shown));
+    // Each removed in the box, then the chat left (its save) and opened
+    // again (the save of that draft as the box keeps it): gone.
+    for (cleared, check) in [
+        (
+            "quote",
+            (|d: &Draft| d.quote.is_none()) as fn(&Draft) -> bool,
+        ),
+        ("importance", |d: &Draft| d.importance.is_empty()),
+        ("scheduleAt", |d: &Draft| d.schedule_ms == 0),
+    ] {
+        let mut d = returned();
+        let mut box_now = shown.clone();
+        box_now[cleared] = match cleared {
+            "quote" => serde_json::Value::Null,
+            "importance" => "".into(),
+            _ => 0.into(),
+        };
+        assert!(draft_options_from_box(&mut d, &box_now), "{cleared}");
+        let d = saved_draft(d, "later".into(), "<p>later</p>".into(), Vec::new(), 9);
+        assert!(check(&d), "{cleared} stays cleared");
+        // The other two stay.
+        let left = [
+            d.quote.is_some(),
+            !d.importance.is_empty(),
+            d.schedule_ms > 0,
+        ];
+        assert_eq!(left.iter().filter(|x| **x).count(), 2, "{cleared}");
+    }
+    // A draft that never carried any takes none of the box's.
+    let mut plain = Draft {
+        text: "plain".into(),
+        ..Default::default()
+    };
+    assert!(!draft_options_from_box(&mut plain, &shown));
+    assert!(plain.quote.is_none() && plain.importance.is_empty() && plain.schedule_ms == 0);
+}

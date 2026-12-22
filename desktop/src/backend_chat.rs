@@ -741,6 +741,15 @@ pub mod qobject {
             html: &QString,
             media_json: &QString,
         );
+        /// The box's quote, delivery option and schedule now (JSON {quote,
+        /// importance, scheduleAt}), for a returned message's kept draft:
+        /// those the user cleared go from it too (0.6.1).
+        #[qinvokable]
+        fn set_draft_options(
+            self: Pin<&mut ChatBackend>,
+            chat_id: &QString,
+            options_json: &QString,
+        );
         /// The unsent text kept for a chat, or "".
         #[qinvokable]
         fn draft_for(self: Pin<&mut ChatBackend>, chat_id: &QString) -> QString;
@@ -1903,6 +1912,27 @@ pub(super) fn saved_draft(
         importance: old.importance,
         ..Default::default()
     }
+}
+
+/// A returned message's kept draft takes the box's quote, delivery option
+/// and schedule as they are now (`box_options`: {quote, importance,
+/// scheduleAt}), so one the user cleared stays cleared (0.6.1). A draft
+/// that carries none (any other draft) takes none. Whether it changed.
+pub(super) fn draft_options_from_box(d: &mut Draft, box_options: &serde_json::Value) -> bool {
+    if d.quote.is_none() && d.schedule_ms == 0 && d.importance.is_empty() {
+        return false;
+    }
+    let quote = serde_json::from_value(box_options["quote"].clone()).ok();
+    let schedule_ms = box_options["scheduleAt"].as_f64().map_or(0, |v| v as i64);
+    let importance = box_options["importance"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let changed = d.quote != quote || d.schedule_ms != schedule_ms || d.importance != importance;
+    d.quote = quote;
+    d.schedule_ms = schedule_ms;
+    d.importance = importance;
+    changed
 }
 
 /// The inside of an HTML document's `<body>`, or the HTML as it is.
@@ -8772,6 +8802,20 @@ impl qobject::ChatBackend {
             String::new(),
             Vec::new(),
         );
+    }
+
+    pub fn set_draft_options(mut self: Pin<&mut Self>, chat_id: &QString, options_json: &QString) {
+        let box_options: serde_json::Value =
+            serde_json::from_str(&options_json.to_string()).unwrap_or_default();
+        let id = chat_id.to_string();
+        let changed = self
+            .as_mut()
+            .drafts_mut()
+            .get_mut(&id)
+            .is_some_and(|d| draft_options_from_box(d, &box_options));
+        if changed && let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
+            tracing::warn!("saving drafts failed: {}", short_error(&e));
+        }
     }
 
     pub fn save_draft(

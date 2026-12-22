@@ -1259,7 +1259,11 @@ Rectangle {
         if (d.quote && !(keep && root.quoting)) root.quoting = d.quote
         if (d.importance && !(keep && compose.importance)) compose.importance = d.importance
         if (d.scheduleAt > 0 && !(keep && compose.scheduleAt > 0)) compose.scheduleAt = d.scheduleAt
+        if (d.quote || d.importance || d.scheduleAt > 0) root.sendOptionsFromDraft = true
     }
+    // Options a draft brought into the box stay with that chat: they go
+    // when another chat's draft loads.
+    property bool sendOptionsFromDraft: false
     // A message whose pictures couldn't upload, back in this box as at
     // Send when its chat is shown (0.6.1). What was typed or pasted since
     // stays whole, after it, pictures and all.
@@ -1569,6 +1573,10 @@ Rectangle {
     function loadDraft() {
         const kept = draftChat ? chatBackend.draftJson(draftChat) : ""
         const d = kept ? JSON.parse(kept) : null
+        if (root.sendOptionsFromDraft) {
+            root.quoting = null; compose.importance = ""; compose.scheduleAt = 0
+            root.sendOptionsFromDraft = false
+        }
         compose.setDraftState(d)
         root.restoreSendOptions(d)
         compose.conflictDraft = d && d.conflict ? d.conflict : null
@@ -1600,10 +1608,14 @@ Rectangle {
     // The compose box kept as the chat's draft, formatting and all (Teams
     // keeps a draft's formatting when you switch chats and restart).
     function saveDraft(chat) {
+        const backendChat = chatBackend
+        // A returned message's quote, flag and schedule as the box has them
+        // now: one cleared here stays cleared (0.6.1).
+        backendChat.setDraftOptions(chat, JSON.stringify({ quote: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt }))
         const d = compose.draftState()
         const key = draftKey(d)
         if (key === draftShown) return
-        chatBackend.saveDraft(chat, d.text, d.html, JSON.stringify(d.media))
+        backendChat.saveDraft(chat, d.text, d.html, JSON.stringify(d.media))
         draftShown = key
     }
     // Keep the draft current while typing (so it survives a quit).
