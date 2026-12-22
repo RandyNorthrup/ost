@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-21T14:10:00Z'
-updated_date: '2026-12-22T04:45:00Z'
+updated_date: '2026-12-22T13:27:00Z'
 labels:
   - desktop
   - chat
@@ -45,4 +45,10 @@ Both of OST's Trouter paths (socket.io on main, v4/c since TASK-0823) start only
 Built so far (2026-12-22, local only, not compiled: laptop rule; box runs wait for 0.6.1):
 - src/trouter/mod.rs: RECONNECT_NOW Notify, reconnect_now(), backoff_wait/backoff_wait_on in listen_chat and listen_calling; 4 paused-time tests (backoff_wait_tests).
 - desktop/src/backend_qobject.rs: start_push_socket(), EARLY_PUSHES, start_push_early() from refresh(); start_push takes the early subscription.
+
+Live check 2026-12-22 13:14-13:26 UTC (linuxlt, test3 profile meetx3, test1 sender; GitHub release test-harness builds main e754f107b vs branch 37423df3e, alternated, 6 starts each; ms after the start command; results in ~/.cache/ost-agents/calls/t0944live/out/run-20261222T131356Z):
+- Listening ("Trouter connected"): main 20992 21284 19894 19315 20733 20333 (median 20533); branch 22715 26826 21419 25153 21779 20360, C3 21737 (median 22247). AC #2 FAILS: the branch is no faster, by median slower.
+- Why: refresh(), where start_push_early runs, comes only ~40 ms before "chat list shown" (17.6-19.0 s), not at the list's read (1.6-4.3 s); the log is silent from ~+3 s to ~+18.5 s (the window's load). The branch also waited longer before connecting (list shown to Connecting WebSocket: main 354-533 ms, branch 206-1608 ms, over 1 s in 4 of 7) and had two slow handshakes (5.4 s, 6.8 s; main at most 1.5 s).
+- AC #3 passes: test1 sent at +5.5 s into a branch start; it came as a stored push when the socket connected (+21.7 s) and shows in the 1:1 and the chat list.
+- Next: start the push channel where the list is read (Rust, ~+2 s), not from refresh(); find out what the ~15 s before the window is up are.
 <!-- SECTION:NOTES:END -->
