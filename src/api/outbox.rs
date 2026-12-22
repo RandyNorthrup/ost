@@ -572,6 +572,45 @@ pub enum PostResult {
     },
 }
 
+/// Whether `client` is signed in as the account that wrote `o` (its
+/// `sender_mri`, compared as OST compares its own ids: case aside, MRI or
+/// bare object ID). A message with no sender recorded, or a sign-in with no
+/// identity, can't be told apart: it goes as before.
+pub fn sent_as_writer(client: &TeamsClient, o: &Outgoing) -> bool {
+    o.sender_mri.trim().is_empty() || client.identity().is_none_or(|me| me.is_me(&o.sender_mri))
+}
+
+/// A send refused for being another account's: retryable, so it stays
+/// queued for that account's next sign-in.
+fn not_the_writer() -> PostResult {
+    tracing::warn!("a message written under another account: not sent");
+    PostResult::Failed {
+        status: None,
+        body: NOT_THE_WRITER.into(),
+    }
+}
+
+/// The failure body of [`not_the_writer`].
+pub const NOT_THE_WRITER: &str = "not the signed-in account's message";
+
+impl Outbox {
+    /// The senders of the messages kept here (queued, failed or sent), for
+    /// a sign-in to tell whether they are another account's.
+    pub fn senders(&self) -> Vec<String> {
+        let mut v: Vec<String> = self
+            .entries
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|o| o.sender_mri.clone())
+            .filter(|s| !s.trim().is_empty())
+            .collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+}
+
 /// The server id from the reply's `Location` (`…/messages/{id}`).
 fn location_id(resp: &reqwest::Response) -> Option<String> {
     let loc = resp.headers().get("location")?.to_str().ok()?;
@@ -590,6 +629,11 @@ pub async fn post(o: &Outgoing) -> PostResult {
             };
         }
     };
+    // Only as the account that wrote it (0.6.1): a message queued or failed
+    // under another sign-in waits for that account (a Retry too).
+    if !sent_as_writer(&client, o) {
+        return not_the_writer();
+    }
     // Teams' send-time preview (URLPreviewSerializer): the first link,
     // within postSendTimeoutInMs (3 s).
     let filled;
@@ -649,6 +693,11 @@ pub async fn post(o: &Outgoing) -> PostResult {
     let mut attempt = 0;
     let mut created = false;
     loop {
+        // (Again before each POST: a 401's renewal takes the tokens signed
+        // in now, which may be another account's.)
+        if !sent_as_writer(&client, o) {
+            return not_the_writer();
+        }
         let url = format!(
             "{}/v1/users/ME/conversations/{}/messages",
             client.chat_service_url(),

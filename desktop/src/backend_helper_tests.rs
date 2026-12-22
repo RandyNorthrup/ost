@@ -1337,6 +1337,80 @@ fn sign_out_removes_only_this_profiles_state_files() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// 0.6.1: a sign-in as another account than the one this profile kept
+/// sends, drafts and answered requests for removes them (A's draft is never
+/// roamed, nor A's queue sent, as B); the same account signing in again,
+/// its id in another case or form, keeps every one.
+#[test]
+fn another_accounts_kept_state_goes_at_sign_in_and_the_same_accounts_stays() {
+    use teams_cli::identity::AccountIdentity;
+    let dir = std::env::temp_dir().join(format!("ost-account-switch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let a_oid = "0a0a0a0a-0000-4000-8000-00000000000a";
+    let b_oid = "0b0b0b0b-0000-4000-8000-00000000000b";
+    let a = AccountIdentity::work(a_oid, Some("t".into()), None, None);
+    let b = AccountIdentity::work(b_oid, Some("t".into()), None, None);
+    let keep = |dir: &std::path::Path| {
+        for n in ["outbox.json", "drafts.json", "chat-requests.json"] {
+            std::fs::write(
+                dir.join(n),
+                b"{\"19:x@thread.v2\":{\"text\":\"A's\",\"time\":1}}",
+            )
+            .unwrap();
+        }
+    };
+    let kept = |dir: &std::path::Path| {
+        let mut v: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    };
+    let marker = |dir: &std::path::Path| std::fs::read_to_string(dir.join("account.json")).unwrap();
+    let all = [
+        "account.json",
+        "chat-requests.json",
+        "drafts.json",
+        "outbox.json",
+    ];
+    // A signed in (state from before 0.6.1: no account recorded, A's queue).
+    keep(&dir);
+    assert!(!forget_another_accounts_files_in(
+        &dir,
+        None,
+        &a,
+        &[format!("8:orgid:{a_oid}")]
+    ));
+    assert_eq!(kept(&dir), all);
+    assert!(marker(&dir).contains(&a.mri));
+    // A again, its session ended: kept, whatever the case.
+    let a_upper = AccountIdentity::work(&a_oid.to_uppercase(), Some("t".into()), None, None);
+    assert!(!forget_another_accounts_files_in(&dir, None, &a_upper, &[]));
+    assert_eq!(kept(&dir), all);
+    // B signs in: A's go; B is recorded.
+    assert!(forget_another_accounts_files_in(&dir, None, &b, &[]));
+    assert_eq!(kept(&dir), ["account.json"]);
+    assert!(marker(&dir).contains(&b.mri));
+    // No account recorded: told by the queue's senders (A's, bare id).
+    std::fs::remove_file(dir.join("account.json")).unwrap();
+    keep(&dir);
+    assert!(forget_another_accounts_files_in(
+        &dir,
+        None,
+        &b,
+        &[a_oid.to_string()]
+    ));
+    assert_eq!(kept(&dir), ["account.json"]);
+    // No account and nothing queued (a first start): nothing goes.
+    std::fs::remove_file(dir.join("account.json")).unwrap();
+    keep(&dir);
+    assert!(!forget_another_accounts_files_in(&dir, None, &b, &[]));
+    assert_eq!(kept(&dir), all);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Embedded apps' permissions: with no policy, every app keeps its saved
 /// setting; Teams' core apps are told apart once their definitions said.
 #[test]

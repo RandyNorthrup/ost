@@ -8863,6 +8863,13 @@ impl qobject::ChatBackend {
     }
 
     /// The drafts list for Quick views > Drafts, newest first.
+    /// The drafts read from disk go (another account's, gone from disk
+    /// too): read again when next asked for.
+    pub(super) fn forget_kept_drafts(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().drafts = None;
+        self.publish_drafts();
+    }
+
     pub(super) fn publish_drafts(mut self: Pin<&mut Self>) {
         let mut list: Vec<(String, String, u64)> = self
             .as_mut()

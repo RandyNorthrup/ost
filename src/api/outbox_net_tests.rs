@@ -623,3 +623,75 @@ fn a_reopened_outbox_forgets_long_delivered_messages() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// 0.6.1: a message another account wrote (queued, or failed and retried)
+/// never reaches the service under this sign-in; it stays for its writer.
+#[tokio::test]
+async fn another_accounts_message_is_never_posted_as_this_one() {
+    let server = MockServer::start();
+    server.sign_in();
+    let conv = "19:obwriter@thread.v2";
+    server.on("POST", &messages_url(conv), |_| created("1700000000900"));
+    let mut theirs = outgoing(conv, "901");
+    theirs.sender_mri = "8:orgid:0b0b0b0b-0000-4000-8000-00000000000a".into();
+    // Posted directly.
+    assert_eq!(
+        post(&theirs).await,
+        PostResult::Failed {
+            status: None,
+            body: NOT_THE_WRITER.into()
+        }
+    );
+    // Queued: it waits (retryable), for its own account's sign-in.
+    let ob = Outbox::open(None);
+    ob.submit(theirs.clone());
+    until(|| !ob.running.lock().unwrap().contains(conv)).await;
+    let e = &ob.for_conversation(conv)[0];
+    assert_eq!(e.state, SendState::Retrying);
+    assert!(e.queued);
+    // Failed, then Retry.
+    let mut failed = theirs.clone();
+    failed.client_message_id = "902".into();
+    failed.state = SendState::Error;
+    failed.queued = false;
+    ob.entries.lock().unwrap().push(failed);
+    ob.retry("902", None);
+    until(|| {
+        ob.for_conversation(conv)
+            .iter()
+            .any(|e| e.client_message_id == "902" && e.state == SendState::Error)
+    })
+    .await;
+    assert!(
+        server.requests_to(&messages_url(conv)).is_empty(),
+        "nothing posted"
+    );
+    assert_eq!(ob.senders(), vec![theirs.sender_mri.clone()]);
+}
+
+/// 0.6.1: the account that wrote a message signing in again sends it, its
+/// id however its case or form (MRI or bare object ID) was kept.
+#[tokio::test]
+async fn the_writing_accounts_own_message_still_goes_after_signing_in_again() {
+    let server = MockServer::start();
+    server.sign_in();
+    let conv = "19:obwriteragain@thread.v2";
+    server.on("POST", &messages_url(conv), |_| created("1700000000910"));
+    let ob = Outbox::open(None);
+    for (cmid, sender) in [
+        ("911", me()),
+        ("912", me().to_uppercase()),
+        ("913", ME_OID.to_string()),
+    ] {
+        let mut o = outgoing(conv, cmid);
+        o.sender_mri = sender;
+        ob.submit(o);
+    }
+    until(|| {
+        ob.for_conversation(conv)
+            .iter()
+            .all(|e| e.state == SendState::Delivered)
+    })
+    .await;
+    assert_eq!(server.requests_to(&messages_url(conv)).len(), 3);
+}
