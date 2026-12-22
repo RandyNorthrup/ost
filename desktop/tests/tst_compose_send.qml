@@ -192,6 +192,17 @@ Item {
             compare(sender.sendFrom(box), "")
             compare(box.paths, ["clip", "files"])
         }
+        // A scheduled clip with files in the box: the clip goes at its time
+        // (the files, not sent with it, don't take its schedule away).
+        function test_a_scheduled_clip_with_files_keeps_its_time() {
+            const at = Date.now() + 3600000
+            const st = boxState({ clip: { id: "c1", url: "u", duration: 3, width: 1, height: 1 }, hasFiles: true, fileLines: "/tmp/a.pdf", scheduleAt: at })
+            box.st = st
+            compare(sender.sendFrom(box), "")
+            compare(chats.asked, [["html", st.editorHtml, "[]", "", String(Math.round(at)), JSON.stringify(st.clip)]])
+            verify(chats.calls.some(c => c[0] === "setNextSchedule" && c[1] === String(Math.round(at))))
+            compare(box.paths, ["clip"])
+        }
         // What the autosave stores (Conversation.saveDraft) is all still
         // there after a refusal: text, HTML, pictures, quote, delivery
         // option and schedule; and no send went (a send clears the chat's
