@@ -319,6 +319,7 @@ QtObject {
 
     // Brand
     readonly property color brand: pick("#5B5FC7", "#7F85F5", "#1AEBFF")          // BrandForeground1 / indicators
+    readonly property color radioChosen: pick("#5B5FC7", "#7F85F5", "#FFFFFF")    // a chosen image tile's radio: brand, white in High contrast (Teams 26334's General tiles, testpc2 2026-12-22; TASK-0675)
     readonly property color brandFill: pick("#5B5FC7", "#4F52B2", "#FFFFFF")      // BrandBackground (buttons)
     readonly property color brandHover: pick("#4F52B2", "#5B5FC7", "#1AEBFF")
     /// A primary button held down: BrandBackgroundPressed, measured in Teams
