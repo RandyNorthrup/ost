@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-21T14:39:00Z'
+updated_date: '2026-12-22T02:53:00Z'
 labels:
   - testing
   - openssf
@@ -102,4 +102,6 @@ Built so far (#748): phase 2b part 2, the cold-start chat flow (tools/coverage/f
 Built so far (2026-12-21 calling-requests PR): main df4d46e60 measured 88.95% of app code with the files left out (16,221 of 146,781 lines missed; 73.78% of all app code; Coverage run 50793101129). The five files with the most missed lines in user-facing paths: desktop/src/backend.rs 6,154, src/calling/outgoing.rs 884, src/calling/incoming.rs 686, src/calling/webrtc_audio.rs 524, desktop/src/room_remote.rs 489. backend.rs's are nearly all Qt-thread closures, so its decisions move out first (a plan task filed with this PR lists each block's counts). This PR: seven behaviour tests of what an answered call asks its conversation for, in incoming.rs and outgoing.rs against the test server (the raw participant list from the call's own Teams link and refused without one or outside the conversation; a held call's people merged with the legs they replace; shared content joined only on a Teams link with Teams' chain headers and forgotten when refused; the recorder invited only through a Teams addParticipant link with our callbacks; a media change refused without a renegotiation link, media or the conversation, nothing sent). COVERAGE_FLOOR 87.2 -> 88.8; coverage.md, CONTRIBUTING.md and the OpenSSF doc quote main's 2026-12-21 figures. Box: calling tests 1,206 run, 0 failed (run 50808958311); clippy clean (run 50808957931).
 
 After (PR #844's own Coverage run 50815030483, on main d96e44fb4): 89.06% of app code with the files left out (16,090 of 147,020 lines missed), 73.88% of all app code; src/calling/incoming.rs 686 -> 584 missed, outgoing.rs 884 -> 857. COVERAGE_FLOOR 88.9 (89.06 less 0.1, to the 0.1 step); coverage.md's figures table has both rows. Red drill: incoming's content join without its Teams-link check failed shared_content_is_joined_only_on_a_teams_link_and_forgotten_when_refused, as meant (run 50814803715). Codex on f6f0f5b30: no findings.
+
+Built so far (OpenSSF doc PR, 2026-12-22): docs/security/openssf-best-practices.md in step with the live form: gold 74% with its 6 unmet MUSTs named (3 not possible for one person: bus_factor, two_person_review, security_review; achieve_silver waiting on ossf/best-practices-badge#3181 about MD5 in TURN; the 2 coverage ones), Baseline levels 1 and 2 at 100%, signed tags since v0.6.0, DCO a required check, and today's figures: 89.04% of lines (run 50943343108) and 78.06% of branches, 6,031 of 27,485 missed (run 50944804516).
 <!-- SECTION:NOTES:END -->
