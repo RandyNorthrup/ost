@@ -79,17 +79,15 @@ Rectangle {
     /// Each window choice and where Teams keeps it: content, Teams' client
     /// preference windowing.shouldOpenContentInNewWindow (kept on this
     /// device); pages, messagingSettings.shouldOpenFCMInNewWindow; new
-    /// chats, messagingSettings.alwaysPopOutNewChat.
-    function windowPopout(key) {
-        if (key === "content") return root.local("openContentIn", "main") === "popout"
-        if (key === "pages") return root.prop("userPersonalSettings", ["messagingSettings", "shouldOpenFCMInNewWindow"], false) === true
-        return root.prop("userPersonalSettings", ["messagingSettings", "alwaysPopOutNewChat"], false) === true
-    }
+    /// chats, messagingSettings.alwaysPopOutNewChat (window_cards.mjs'
+    /// STORES, which the separate cards, WindowCard.qml, use too).
+    function windowPopout(key) { return WindowCards.windowPopout(key, n => settingsBackend.setting(n), root.props) }
     property int windowContentVersion: 0
     function chooseWindow(key, popout) {
-        if (key === "content") { settingsBackend.setSetting("openContentIn", popout ? "popout" : "main"); root.windowContentVersion++ }
-        else if (key === "pages") root.setProp("userPersonalSettings", "messagingSettings.shouldOpenFCMInNewWindow", popout)
-        else root.setProp("userPersonalSettings", "messagingSettings.alwaysPopOutNewChat", popout)
+        const c = WindowCards.windowSave(key, popout)
+        if (c[0] === "setSetting") settingsBackend.setSetting(c[1], c[2])
+        else settingsBackend.changeSetting(c[1], c[2], c[3])
+        root.windowContentVersion++
     }
     /// The harness's view of the window cards.
     function windowCardsForTest() { return { cards: root.windowCards, flags: root.windowFlags } }
@@ -1041,51 +1039,12 @@ Rectangle {
             }
             // Teams 26334's separate window cards (settings-app's wp, wb and
             // wv), without the consolidated flag: a card each for the
-            // content, pages and new chats with its flag, each with two image
-            // radio tiles (Main window, New window), as its ImageRadioGroup.
+            // content, pages and new chats with its flag (WindowCard.qml).
             Repeater {
                 model: root.page === "general" && !root.subPage && !root.windowCards.consolidated ? root.windowCards.rows : []
-                SettingsParts.Card {
-                    id: windowCard
+                WindowCard {
                     required property string modelData
-                    readonly property var texts: ({
-                        content: [qsTr("Opening content in OST windows"), qsTr("Open incoming notifications and links in the main window or a new window. This will only apply to this account.", "framework:ka7c1h4gy")],
-                        pages: [qsTr("Open pages in OST window", "framework:k7y3zljnh"), qsTr("Open in the main window or a new window. This will only apply to this account.", "framework:k5vizseqm")],
-                        chats: [qsTr("Starting chats", "framework:krw77gjc"), qsTr("Create new chats in the main window or a new window. This will only apply to this account.", "framework:ka78dnu2")]
-                    })
-                    readonly property bool popout: { void root.windowContentVersion; void root.synced; return root.windowPopout(modelData) }
-                    readonly property string variant: theme.classic ? "classic" : theme.pick("default", "dark", "contrast")
-                    icon: "chat-multiple-20"; title: texts[modelData][0]
-                    subtitle: texts[modelData][1]
-                    // (Fluent's RadioGroup, native radios: Tab reaches the
-                    // chosen tile; Right/Down and Left/Up choose the next
-                    // or previous one and move to it, wrapping, so with
-                    // two tiles any arrow goes to the other.)
-                    Row {
-                        spacing: 12.7
-                        SettingsParts.ImageRadio {
-                            id: mainTile
-                            imageHeight: 80; label: qsTr("Main window")
-                            image: "../assets/settings/new-chat-mainwindow-" + windowCard.variant + ".svg"
-                            checked: !windowCard.popout; onPicked: root.chooseWindow(windowCard.modelData, false)
-                            activeFocusOnTab: checked
-                            function other() { newTile.forceActiveFocus(); newTile.picked() }
-                            Keys.onRightPressed: other(); Keys.onDownPressed: other()
-                            Keys.onLeftPressed: other(); Keys.onUpPressed: other()
-                            Accessible.description: windowCard.subtitle
-                        }
-                        SettingsParts.ImageRadio {
-                            id: newTile
-                            imageHeight: 80; label: qsTr("New window")
-                            image: "../assets/settings/new-chat-popout-" + windowCard.variant + ".svg"
-                            checked: windowCard.popout; onPicked: root.chooseWindow(windowCard.modelData, true)
-                            activeFocusOnTab: checked
-                            function other() { mainTile.forceActiveFocus(); mainTile.picked() }
-                            Keys.onRightPressed: other(); Keys.onDownPressed: other()
-                            Keys.onLeftPressed: other(); Keys.onUpPressed: other()
-                            Accessible.description: windowCard.subtitle
-                        }
-                    }
+                    key: modelData; th: theme; settings: root.sb
                 }
             }
             // Teams' Meeting card (measured on winpc 2026-11-16). "New

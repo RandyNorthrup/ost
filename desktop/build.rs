@@ -315,6 +315,7 @@ fn main() {
         "qml/PauseNotificationsDialog.qml",
         "qml/SettingsParts.qml",
         "qml/MeetingChatCard.qml",
+        "qml/WindowCard.qml",
         "qml/OofPage.qml",
         "qml/ProfileCard.qml",
         "qml/HoverCard.qml",
