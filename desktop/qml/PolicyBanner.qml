@@ -24,11 +24,18 @@ Rectangle {
     property bool open: true
     property bool dismissed: false
     onOpenChanged: if (open) dismissed = false
-    visible: text.length > 0 && !dismissed
+    /// It has something to say and isn't dismissed. A holder binds its own
+    /// visibility to this, never to `visible`: that is false while the
+    /// holder is hidden, which would keep both hidden for good (TASK-0939's
+    /// s61 caught exactly that).
+    readonly property bool shown: text.length > 0 && !dismissed
+    visible: shown
     width: 323
     height: visible ? body.height + 32 : 0
     radius: 4
-    color: th.inputFilled
+    // NeutralBackground3 as Teams 26334 draws this bar: #F5F5F5, #1F1F1F in
+    // Dark (measured in s61), black in High contrast.
+    color: th.pick("#F5F5F5", "#1F1F1F", "#000000")
     border.color: th.stroke; border.width: 1
 
     FluentIcon {
