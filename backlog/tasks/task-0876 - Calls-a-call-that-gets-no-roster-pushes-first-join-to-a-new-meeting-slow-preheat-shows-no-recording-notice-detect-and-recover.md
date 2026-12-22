@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-17T17:18:00Z'
-updated_date: '2026-12-22T15:26:00Z'
+updated_date: '2026-12-22T22:05:00Z'
 labels:
   - calling
   - compliance
@@ -53,4 +53,10 @@ Built so far (2026-12-19, partial PR):
 - How Teams notices: it doesn't, as such. In Teams 26334's calling-pluginless (the web calling stack) nothing waits for a first rosterUpdate and nothing polls the roster: the roster manager only orders updates by sequenceNumber (isRosterStale drops older ones) and takes the local participant from the subscribe answer. getAllParticipants is called only by the participant list UI (chunk 648378, scope "call" or "lobby"). What brings pushes back is the re-registration, UpdateConversationLinks, on the 2700 s keep-alive and on a Trouter URL change (TASK-0914). Teams desktop's own calls run in its native stack (calling-electron, slimcore), which can't be read this way.
 - Cause of run A1: not established; no log of that run is kept here. Ruled out: OST refusing the pushes, since every Trouter delivery is answered 200 by websocket.rs before any routing, call known or not. Candidates a live check can tell apart: (1) the service never sent them (the first conversation of a new meeting, the 9.4 s preheat); (2) the callbacks went to a Trouter URL that was no longer the socket's (a reconnect around the preheat: TASK-0914's trigger, which OST doesn't handle); (3) the socket.io push loss TASK-0823 found at a start (A1 ran on socket.io; since 2026-12-21 OST uses v4/c, whose stored pushes are redelivered). Seeing which needs OST_TROUTER_DUMP_DIR on (every frame on disk), the published surl next to the callbacks' URL, and a second participant in the same meeting to tell whether pushes went out at all.
 - Rebased onto main (2026-12-22, 377 commits; one conflict, tests added on both sides of outgoing_net_tests.rs) and re-run on GitHub (clippy, CI tests).
+
+Live 2026-12-22 21:31-22:04 UTC (testpc1 WSL OST test4, release test-harness builds: #792 48a16c38f "b792" and 0.6.2 + notice 855970d60 "bbn"; 10 Meet now meetings made by OST, alternated; two cut legs; results in ~/.cache/ost-agents/calls/t0876live/out/r-20261222T213130Z):
+- The Teams web side never joined: the runner put td613.mjs's --port before its command, so every web step went to the default port (fixed in the kit since). Graph refused the meetings (403 Insufficient permissions for onlineMeetings with OST's client id), so OST's Meet now links stood in. So OST was alone in every meeting: no recording was started, and the recording parts and case (b)'s "do pushes still come after a reconnect" are NOT answered by this run.
+- First roster push after "joined roster", OST alone: bbn 68, 2, 7, 110, 7 ms; b792 10, 25, 26, 19, 61 ms (3 pushes each, the participantCounts one first). No join, on either build, went without a push; the notice never showed on a normal join.
+- Cut, bbn (m3): the socket.io reconnect took a new push address; the call's callbacks named the old one; the notice came at +58 s (11 s after the cut, AddressGone) and went with the hang-up at +119 s.
+- Cut, b792 (m4): v4/c reconnected with its saved session (saved=true) and kept the same push address; no watch line. On main a socket drop doesn't move the push address; TASK-0914 needs re-registration only when the address really changes.
 <!-- SECTION:NOTES:END -->
