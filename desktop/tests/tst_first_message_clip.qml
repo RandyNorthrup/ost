@@ -1,0 +1,155 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+import QtQuick
+import QtTest
+import "../qml" as Ost
+
+// A new chat's first message with a clip (FirstMessageClip.qml, TASK-0953):
+// sent only into the chat it was written in, with that chat's text; the
+// chat you moved to is never sent to and its draft never touched; a clip
+// that can't be stored stays with its chat. `conv` does what
+// Conversation.qml does around it (drafts saved and loaded on a switch,
+// the box sent when its clip is stored). Offscreen (tools/ci/qml-tests.sh).
+Item {
+    id: root
+
+    QtObject {
+        id: chats
+        signal videoClipUploaded(string path, string json)
+        property var drafts: ({})
+        // [chat, clip id, html] sent with send_with_clip_to; uploads [chat, path]
+        property var sentTo: []
+        property var uploads: []
+        function draftJson(chat) { return drafts[chat] ? JSON.stringify(drafts[chat]) : "" }
+        function setDraft(chat, text) { const d = Object.assign({}, drafts); if (text) d[chat] = { text: text, html: "<p>" + text + "</p>", media: [] }; else delete d[chat]; drafts = d }
+        function sendWithClipTo(chat, clip, html, media) { sentTo = sentTo.concat([[chat, JSON.parse(clip).id, html]]) }
+        function videoClipUpload(chat, path, thumb) { uploads = uploads.concat([[chat, path]]) }
+    }
+    QtObject {
+        id: renderer
+        signal clipRendered(string json)
+        property var removed: []
+        function removeRecorderFile(path) { removed = removed.concat([path]) }
+    }
+    Ost.FirstMessageClip { id: first; chats: chats; renderer: renderer }
+
+    // Conversation.qml's part.
+    QtObject {
+        id: conv
+        property string chat: ""
+        property string text: ""
+        property var clip: null
+        property bool sendAfterClip: false
+        // [chat, text, clip id] sent from the box (sendCompose: the open chat).
+        property var sentFromBox: []
+        function adopt(chat, text, clip) { conv.chat = chat; conv.text = text; conv.clip = clip; conv.sendAfterClip = true; first.started(chat, "<p>" + text + "</p>", []) }
+        function switchTo(chat) {
+            if (first.leaving(conv.chat, conv.clip)) { conv.clip = null; conv.sendAfterClip = false }
+            chats.setDraft(conv.chat, conv.text)
+            conv.chat = chat
+            const d = chats.drafts[chat]; conv.text = d ? d.text : ""
+            const back = first.arriving(chat)
+            if (back) { conv.clip = back; if (!back.error) conv.sendAfterClip = true }
+        }
+        // ClipBoxes: an upload's result goes to the box whose clip it is.
+        property Connections boxUploads: Connections {
+            target: chats
+            function onVideoClipUploaded(path, json) {
+                const r = JSON.parse(json)
+                if (conv.clip && conv.clip.path === path && !r.error) conv.boxStored(r.id)
+            }
+        }
+        // ClipBoxes: the box's clip stored.
+        function boxStored(id) {
+            conv.clip = Object.assign({}, conv.clip, { id: id, uploading: false })
+            if (conv.sendAfterClip && first.storedIn(conv.chat)) { conv.sendAfterClip = false; conv.sentFromBox = conv.sentFromBox.concat([[conv.chat, conv.text, conv.clip.id]]); conv.text = ""; conv.clip = null }
+        }
+    }
+    readonly property string t2: "19:new-test2@thread.v2"
+    readonly property string t1: "19:me_t1@unq.gbl.spaces"
+    function clip() { return { path: "/rec/clip1.mp4", thumb: "/rec/clip1.jpg", uploading: true, id: "", url: "" } }
+
+    TestCase {
+        name: "FirstMessageClip"
+        function init() {
+            chats.drafts = ({}); chats.sentTo = []; chats.uploads = []; renderer.removed = []
+            first.waitingIn = ""; first.held = null; first.written = null
+            conv.chat = ""; conv.text = ""; conv.clip = null; conv.sendAfterClip = false; conv.sentFromBox = []
+        }
+
+        function test_stored_in_its_own_chat_goes_from_the_box() {
+            conv.adopt(root.t2, "hi test2", root.clip())
+            conv.boxStored("clip-1")
+            compare(conv.sentFromBox, [[root.t2, "hi test2", "clip-1"]])
+            compare(chats.sentTo, [])
+        }
+        // The case that sent to the wrong person: test2's first message with
+        // a clip, test1's chat opened (with test1's own unsent draft) before
+        // the clip was stored.
+        function test_stored_after_moving_on_goes_to_its_own_chat_only() {
+            chats.setDraft(root.t1, "not yet for test1")
+            conv.adopt(root.t2, "hi test2", root.clip())
+            conv.switchTo(root.t1)
+            chats.videoClipUploaded("/rec/clip1.mp4", JSON.stringify({ id: "clip-1", url: "https://ams/clip-1" }))
+            compare(conv.sentFromBox, [])
+            compare(chats.sentTo, [[root.t2, "clip-1", "<p>hi test2</p>"]])
+            // test1's draft is untouched, test2's text went with its clip.
+            compare(chats.drafts[root.t1].text, "not yet for test1")
+            compare(conv.text, "not yet for test1")
+            compare(chats.drafts[root.t2], undefined)
+            compare(conv.clip, null)
+        }
+        function test_a_clip_that_cant_be_stored_stays_with_its_chat() {
+            conv.adopt(root.t2, "hi test2", root.clip())
+            conv.switchTo(root.t1)
+            chats.videoClipUploaded("/rec/clip1.mp4", JSON.stringify({ error: "offline" }))
+            compare(chats.sentTo, [])
+            compare(conv.clip, null)
+            conv.switchTo(root.t2)
+            compare(conv.text, "hi test2")
+            compare(conv.clip.error, "offline")
+            // Nothing sends it by itself: it's there to send again or remove.
+            compare(conv.sendAfterClip, false)
+            compare(conv.sentFromBox, [])
+        }
+        function test_back_before_it_is_stored_it_goes_from_its_box() {
+            conv.adopt(root.t2, "hi test2", root.clip())
+            conv.switchTo(root.t1)
+            conv.switchTo(root.t2)
+            compare(conv.clip.path, "/rec/clip1.mp4")
+            conv.boxStored("clip-1")
+            compare(conv.sentFromBox, [[root.t2, "hi test2", "clip-1"]])
+            compare(chats.sentTo, [])
+        }
+        // An edited clip, made into one file after you've moved on: stored
+        // for its own chat.
+        function test_a_rendered_clip_is_stored_for_its_own_chat() {
+            conv.adopt(root.t2, "hi test2", { spec: { segments: [{ path: "/rec/a.webm" }] }, thumb: "/rec/a.jpg", rendering: true, uploading: true, id: "", url: "" })
+            conv.switchTo(root.t1)
+            renderer.clipRendered(JSON.stringify({ source: "/rec/a.webm", path: "/rec/a.mp4", duration: 3000 }))
+            compare(chats.uploads, [[root.t2, "/rec/a.mp4"]])
+            compare(renderer.removed, ["/rec/a.webm"])
+            chats.videoClipUploaded("/rec/a.mp4", JSON.stringify({ id: "clip-2", url: "https://ams/clip-2" }))
+            compare(chats.sentTo, [[root.t2, "clip-2", "<p>hi test2</p>"]])
+        }
+        // Another box's clip (yours, recorded in test1) is not the first message's.
+        function test_another_chats_clip_is_left_alone() {
+            conv.adopt(root.t2, "hi test2", root.clip())
+            conv.switchTo(root.t1)
+            chats.videoClipUploaded("/rec/other.mp4", JSON.stringify({ id: "clip-9", url: "https://ams/clip-9" }))
+            compare(chats.sentTo, [])
+            conv.clip = { path: "/rec/mine.mp4", uploading: true, id: "" }
+            chats.videoClipUploaded("/rec/mine.mp4", JSON.stringify({ id: "clip-8", url: "https://ams/clip-8" }))
+            compare(conv.sentFromBox, [])
+        }
+        function test_a_removed_clip_waits_for_nothing() {
+            conv.adopt(root.t2, "hi test2", root.clip())
+            first.cancel()
+            conv.switchTo(root.t1)
+            compare(first.held, null)
+            chats.videoClipUploaded("/rec/clip1.mp4", JSON.stringify({ id: "clip-1", url: "https://ams/clip-1" }))
+            compare(chats.sentTo, [])
+        }
+    }
+}

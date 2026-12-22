@@ -614,6 +614,18 @@ pub mod qobject {
             editor_html: &QString,
             media_json: &QString,
         );
+        /// send_with_clip into `chat`, open or not (a new chat's first
+        /// message whose clip was stored after you'd moved to another chat,
+        /// TASK-0953): with what the box set only when `chat` is the open
+        /// one, never another chat's.
+        #[qinvokable]
+        fn send_with_clip_to(
+            self: Pin<&mut ChatBackend>,
+            chat: &QString,
+            clip_json: &QString,
+            editor_html: &QString,
+            media_json: &QString,
+        );
         #[qinvokable]
         fn card_invoke(
             self: Pin<&mut ChatBackend>,
@@ -1731,6 +1743,21 @@ impl ChatRust {
     pub(super) fn select_for_tests(&mut self, chat: &str) {
         self.current_chat_id = QString::from(chat);
         drop(self.take_compose());
+    }
+}
+
+impl ChatRust {
+    /// What a clip message to `chat` takes of the compose box: all of it
+    /// when `chat` is the one shown (its box set it), else nothing
+    /// (TASK-0953: a new chat's first message whose clip is stored after
+    /// you've moved to another chat takes none of that chat's quote,
+    /// delivery option, schedule or preview, and leaves them to it).
+    pub(super) fn clip_compose(&mut self, chat: &str) -> Compose {
+        if !chat.is_empty() && self.current_chat_id.to_string() == chat {
+            self.take_compose()
+        } else {
+            Compose::default()
+        }
     }
 }
 
@@ -3916,7 +3943,18 @@ impl qobject::ChatBackend {
     }
 
     pub fn send_with_clip(
+        self: Pin<&mut Self>,
+        clip_json: &QString,
+        editor_html: &QString,
+        media_json: &QString,
+    ) {
+        let chat = QString::from(self.rust().current_chat_id.to_string().as_str());
+        self.send_with_clip_to(&chat, clip_json, editor_html, media_json);
+    }
+
+    pub fn send_with_clip_to(
         mut self: Pin<&mut Self>,
+        chat: &QString,
         clip_json: &QString,
         editor_html: &QString,
         media_json: &QString,
@@ -3931,7 +3969,7 @@ impl qobject::ChatBackend {
         let (text, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
         let html = clip_html + &text;
-        let chat_id = self.rust().current_chat_id.to_string();
+        let chat_id = chat.to_string();
         if chat_id.is_empty() {
             return;
         }
@@ -3940,8 +3978,9 @@ impl qobject::ChatBackend {
         } else {
             serde_json::to_string(&mentions).unwrap_or_default()
         };
-        // (What the box set, for this chat; the clip's recording.)
-        let mut compose = self.as_mut().rust_mut().take_compose();
+        // (What the box set, for this chat, only when it's the open one: the
+        // box's settings are the open chat's; the clip's recording.)
+        let mut compose = self.as_mut().rust_mut().clip_compose(&chat_id);
         compose.ams_refs = vec![id];
         self.send_composed(chat_id.clone(), chat_id, html, mentions, compose);
     }
@@ -12023,3 +12062,7 @@ fn schedule_urgent_repeats(
 #[cfg(test)]
 #[path = "backend_chat_reach_tests.rs"]
 mod reach_tests;
+
+#[cfg(test)]
+#[path = "backend_chat_clip_tests.rs"]
+mod clip_tests;
