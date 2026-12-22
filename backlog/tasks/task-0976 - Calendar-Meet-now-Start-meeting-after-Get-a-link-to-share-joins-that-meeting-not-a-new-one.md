@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-22T08:02:00Z'
-updated_date: '2026-12-22T08:06:00Z'
+updated_date: '2026-12-22T08:50:00Z'
 labels:
   - desktop
   - calendar
@@ -38,8 +38,8 @@ What Teams does (26334, bundle 61988 module 340559; 648378):
 - [ ] #1 After Get a link to share, Start meeting joins the meeting whose link is shown (no second meeting is made), named as Teams names it
 - [ ] #2 Start meeting without a link makes exactly one meeting, and a second press while it is being made makes none
 - [ ] #3 Closing the panel and opening it again starts without a link, as Teams does
-- [ ] #4 The Meet now chat update no longer fails with HTTP 404 on a just-made meeting, or the cause is shown to be separate and tracked
-- [ ] #5 Tests: Start after a link joins the same meeting; Start without a link makes one meeting; a red drill shows the tests fail on the old behaviour
+- [x] #4 The Meet now chat update no longer fails with HTTP 404 on a just-made meeting, or the cause is shown to be separate and tracked
+- [x] #5 Tests: Start after a link joins the same meeting; Start without a link makes one meeting; a red drill shows the tests fail on the old behaviour
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -64,4 +64,12 @@ The 404: update_instant_meeting runs right after the meeting is made (both for G
 
 main (9547f5ec0) has the same Meet now code. Its harness blocks have moved to HarnessMode files, so this goes there with the 0.6.2 merge.
 Node: meet_now.test.mjs passes 3, fails 0. Red drill (Start's link branch removed): passes 2, fails 1. Restored: passes 3, fails 0. qmllint on CalendarView.qml: 0 above the baseline. rustfmt is clean. The Rust test runs on CI or ghbuild (no cargo here).
+
+Box run (macmini, wslbuild, tree of e7917d465; d099afb4b after it changes only QML):
+- CI's two clippy runs: workspace rc 0, ost-desktop with test-harness rc 0.
+- cargo test -p teams-cli --lib -- api::calendar::net_tests meet_now: 46 passed, 0 failed. a_meet_nows_chat_not_there_yet_is_asked_for_again and a_meet_nows_chat_is_updated_as_teams_does are among them.
+- Red drill for the 404 retry (the retry's condition made false): that test FAILED (rc 101). Restored: 1 passed (rc 0).
+- The node red drill is recorded above.
+Live check (Get a link, Start, test2 joins through the link and meets OST; then Start without a link): moved to the shared 0.6.2 check, which can use the RC commands meetnowpanel and meetnowstart.
+Release note: "Calendar: Start meeting now opens the meeting whose link you shared, instead of a second one."
 <!-- SECTION:NOTES:END -->
