@@ -958,6 +958,12 @@ pub fn windows_id(name: &str) -> Option<&'static str> {
     same.then_some(id)
 }
 
+/// Teams' key for a zone named any way [`windows_id`] reads, checked the
+/// same way: the middle tier's name for it.
+pub fn teams_key(name: &str) -> Option<&'static str> {
+    windows_id(name).and_then(key_for_windows)
+}
+
 /// The zones of [`ZONES`] that jiff can read, in order.
 fn listed() -> &'static [(&'static str, jiff::tz::TimeZone)] {
     static LISTED: std::sync::OnceLock<Vec<(&'static str, jiff::tz::TimeZone)>> =

@@ -4324,15 +4324,54 @@ pub struct FormChannel {
 /// The calendar event Teams' form sends to the middle tier (measured
 /// 2026-11-17: Send with attendees, Save without, a channel meeting).
 fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<serde_json::Value> {
+    mt_event_in(form, me, group_mail, &crate::clock::local_zone())
+}
+
+/// [`mt_event`] with the system's zone `system`.
+fn mt_event_in(
+    form: &MeetingForm,
+    me: &Me,
+    group_mail: Option<&str>,
+    system: &jiff::tz::TimeZone,
+) -> Result<serde_json::Value> {
     let start = crate::clock::parse_rfc3339(&form.start)
         .with_context(|| format!("Not a time: {}", form.start))?;
     crate::clock::parse_rfc3339(&form.end).with_context(|| format!("Not a time: {}", form.end))?;
-    // (An event in UTC, without your zone's name, is at offset 0: its
-    // times go as UTC below.)
-    let utc_offset = if form.time_zone.is_empty() {
-        0
+    // The event's zone by the middle tier's name: the form's (its
+    // availability answer's); without it (that read failed, or a mailbox
+    // with no zone answers none) the system's, whose local times the form
+    // sends, by its Teams key ("Utc" only for a system on UTC). The middle
+    // tier reads a repeat's weekdays and an all-day event's days in that
+    // zone, so one that has neither name is refused (TASK-1004: sent in
+    // UTC, a weekly evening meeting repeated on the day before); a single
+    // timed event can still go as UTC instants.
+    let system_key = if form.time_zone.is_empty() {
+        system.iana_name().and_then(super::events_tz::teams_key)
     } else {
-        i64::from(start.offset().seconds()) / 60
+        None
+    };
+    if form.time_zone.is_empty()
+        && system_key.is_none()
+        && (form.recurrence.is_some() || form.all_day)
+    {
+        bail!(
+            "Outlook has no time zone for {:?}",
+            system.iana_name().unwrap_or_default()
+        );
+    }
+    let system_tz = system_key.and_then(super::events_tz::zone_for_key);
+    // (A system on UTC: "UTC", the name this event always had without one.)
+    let zone = if form.time_zone.is_empty() {
+        system_key.filter(|k| *k != "Utc").unwrap_or("UTC")
+    } else {
+        form.time_zone.as_str()
+    };
+    // (Offsets: the form's own; else the system zone's at the start; an
+    // event in UTC is at offset 0.)
+    let utc_offset = match (form.time_zone.is_empty(), &system_tz) {
+        (false, _) => i64::from(start.offset().seconds()) / 60,
+        (true, Some(tz)) => i64::from(tz.to_offset(start.timestamp()).seconds()) / 60,
+        (true, None) => 0,
     };
     let people: Vec<&FormAttendee> = form
         .attendees
@@ -4373,15 +4412,20 @@ fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<ser
         .map(|_| rand_u32().to_string())
         .collect::<Vec<_>>()
         .join("-");
-    // Without the middle tier's name for your zone (a mailbox with no time
-    // zone answers none) the event goes in UTC, and so must its times: the
-    // middle tier reads them as wall-clock times in eventTimeZone.
+    // The middle tier reads the times as wall-clock times in
+    // eventTimeZone: the form's as they are, else in the system's zone,
+    // else in UTC.
     let in_zone = |t: &str| {
         if !form.time_zone.is_empty() {
             return t.to_string();
         }
         crate::clock::parse_instant(t)
-            .map(|d| crate::clock::format(d, "%Y-%m-%dT%H:%M:%S+00:00"))
+            .map(|d| match &system_tz {
+                Some(tz) => {
+                    crate::clock::format(&d.to_zoned_datetime(tz.clone()), "%Y-%m-%dT%H:%M:%S%:z")
+                }
+                None => crate::clock::format(d, "%Y-%m-%dT%H:%M:%S+00:00"),
+            })
             .unwrap_or_else(|| t.to_string())
     };
     let mut ev = serde_json::json!({
@@ -4391,7 +4435,7 @@ fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<ser
         "doNotForward": false,
         "emptyBodyPlaceholder": "Scheduled a meeting",
         "endTime": in_zone(&form.end),
-        "eventTimeZone": if form.time_zone.is_empty() { "UTC" } else { &form.time_zone },
+        "eventTimeZone": zone,
         "eventType": if form.recurrence.is_some() { "RecurringMaster" } else { "Single" },
         "isAllDayEvent": form.all_day,
         "isOrganizer": true,
@@ -8074,8 +8118,8 @@ mod older_tests {
         assert_eq!(f.end, "2026-03-08T04:00:00-07:00");
     }
 
-    /// Without your zone's name the event goes in UTC, and its offset is
-    /// UTC's too; a meeting with only Teams contacts (by MRI) invited is a
+    /// Without your zone's name, on a system in UTC, the event goes in UTC,
+    /// and its offset is UTC's too; a meeting with only Teams contacts (by MRI) invited is a
     /// meeting, not an appointment.
     #[test]
     fn middle_tier_event_offset_and_appointment() {
@@ -8090,7 +8134,7 @@ mod older_tests {
             end: "2026-07-06T10:30:00-07:00".into(),
             ..Default::default()
         };
-        let ev = super::mt_event(&form, &me, None).unwrap();
+        let ev = super::mt_event_in(&form, &me, None, &jiff::tz::TimeZone::UTC).unwrap();
         assert_eq!(ev["eventTimeZone"], "UTC");
         assert_eq!(ev["startTime"], "2026-07-06T17:00:00+00:00");
         assert_eq!(ev["utcOffset"], 0);
@@ -8882,3 +8926,7 @@ mod team_event_tests;
 #[cfg(test)]
 #[path = "calendar_other_calendar_tests.rs"]
 mod other_calendar_tests;
+
+#[cfg(test)]
+#[path = "calendar_event_zone_tests.rs"]
+mod event_zone_tests;
