@@ -81,7 +81,9 @@ unsafe extern "C" {
     /// OST Sans for web pages' "Segoe UI" where Segoe UI isn't installed:
     /// its files in OST's cache folder, added to fontconfig's current
     /// configuration with an alias (src/webengine.cpp, TASK-0975). The
-    /// faces added, 0 with Segoe UI installed, -1 without fontconfig.
+    /// faces added, 0 with Segoe UI installed, -1 without fontconfig, -2
+    /// when the cache folder can't be written, -3 when fontconfig refused
+    /// them.
     #[cfg(target_os = "linux")]
     fn ost_webengine_fonts() -> i32;
     /// Quitting, before the QML engine goes: pending deleteLater()s done,
@@ -1419,17 +1421,37 @@ fn main() {
     }
     // Web pages' "Segoe UI" is OST Sans where Segoe UI isn't installed,
     // before the first web view (TASK-0975).
+    // Whatever goes wrong, OST starts as before, with one line in the log.
+    // (A test-harness build's --no-web-segoe-alias leaves it off, for a
+    // before and after; release builds refuse the flag.)
     #[cfg(target_os = "linux")]
     {
-        let started = std::time::Instant::now();
-        // SAFETY: no arguments; on the main thread, the application made
-        // (its resources and cache path), before any web view.
-        let faces = unsafe { ost_webengine_fonts() };
-        tracing::info!(
-            faces,
-            ms = started.elapsed().as_millis() as u64,
-            "web views' Segoe UI"
-        );
+        #[cfg(feature = "test-harness")]
+        let off = args.iter().any(|a| a == "--no-web-segoe-alias");
+        #[cfg(not(feature = "test-harness"))]
+        let off = false;
+        if off {
+            tracing::info!("web views' Segoe UI: left as it is (--no-web-segoe-alias)");
+        } else {
+            let started = std::time::Instant::now();
+            // SAFETY: no arguments; on the main thread, the application
+            // made (its resources and cache path), before any web view.
+            let faces = unsafe { ost_webengine_fonts() };
+            let ms = started.elapsed().as_millis() as u64;
+            match faces {
+                0 => tracing::info!(ms, "web views' Segoe UI: installed, used as it is"),
+                n if n > 0 => tracing::info!(faces = n, ms, "web views' Segoe UI: OST Sans"),
+                -1 => tracing::warn!(
+                    "web views' Segoe UI: no fontconfig in the process; pages fall back as before"
+                ),
+                -2 => tracing::warn!(
+                    "web views' Segoe UI: the cache folder can't be written; pages fall back as before"
+                ),
+                _ => tracing::warn!(
+                    "web views' Segoe UI: fontconfig refused OST Sans; pages fall back as before"
+                ),
+            }
+        }
     }
     // Teams' App language: its text, direction and culture, before any QML.
     backend::install_app_language();

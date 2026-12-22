@@ -429,7 +429,9 @@ extern "C" void ost_websso_disable() noexcept
 //
 // Fontconfig is the one Qt loaded (looked up in the process, so OST doesn't
 // link it): none, as where Qt draws without it, and this does nothing.
-// Returns how many faces were added, 0 where Segoe UI is installed, or -1.
+// Returns how many faces were added, 0 where Segoe UI is installed, -1
+// without fontconfig, -2 when the cache folder can't be written, -3 when
+// fontconfig refused the faces or the alias.
 #if !defined(__APPLE__) && !defined(_WIN32)
 extern "C" int ost_webengine_fonts() noexcept
 {
@@ -476,11 +478,12 @@ extern "C" int ost_webengine_fonts() noexcept
     }
     const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation);
     if (base.isEmpty())
-        return -1;
+        return -2;
     const QString dir = base + QStringLiteral("/ost/fonts");
     if (!QDir().mkpath(dir))
-        return -1;
+        return -2;
     int added = 0;
+    bool written = true;
     for (const char *face : {"Regular", "Semibold", "Bold", "Semilight", "Light"}) {
         const QString name = QStringLiteral("OSTSans-%1.ttf").arg(QLatin1StringView(face));
         QFile res(QStringLiteral(":/qt/qml/com/ost/desktop/assets/fonts/") + name);
@@ -494,14 +497,16 @@ extern "C" int ost_webengine_fonts() noexcept
         if (!(have.open(QIODevice::ReadOnly) && have.size() == bytes.size() && have.readAll() == bytes)) {
             have.close();
             QSaveFile out(path);
-            if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit())
+            if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
+                written = false;
                 continue;
+            }
         }
         if (addFile(config, reinterpret_cast<const unsigned char *>(QFile::encodeName(path).constData())))
             ++added;
     }
     if (!added)
-        return -1;
+        return written ? -3 : -2;
     // ("Segoe UI Web (West European)" is how Microsoft's pages name the web
     // copy of the font; a page that declares that name with @font-face keeps
     // its own, since a page's @font-face comes before any system font of
@@ -515,7 +520,7 @@ extern "C" int ost_webengine_fonts() noexcept
               "<prefer><family>OST Sans</family></prefer></alias>"
               "</fontconfig>";
     if (!parseMemory(config, reinterpret_cast<const unsigned char *>(alias), 1))
-        return -1;
+        return -3;
     return added;
 }
 #endif
