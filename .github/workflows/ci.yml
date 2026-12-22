@@ -741,6 +741,11 @@ jobs:
           if grep -qa -e 'webauthn-auto-pin-test' -e 'WEBAUTHN-AUTO' target/release/ost-desktop; then
             echo "::error::the release binary holds the harness's WebAuthn PIN auto-answer"; exit 1
           fi
+          # The harness's request that Trouter's chat socket forget its saved
+          # connection details (src/trouter/v4c.rs, dev-hooks only).
+          if grep -qa 'OST_TROUTER_FORGET_SAVED' target/release/ost-desktop; then
+            echo "::error::the release binary holds the harness's Trouter forget request"; exit 1
+          fi
           echo "no harness QML in the release build"
       - name: Compiler cache statistics
         if: ${{ !cancelled() }}
