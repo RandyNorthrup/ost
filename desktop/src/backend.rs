@@ -7115,7 +7115,9 @@ pub(crate) fn runtime() -> &'static tokio::runtime::Runtime {
 /// for (xdg-open, a browser, system settings, another account's window)
 /// stays a zombie until OST quits. Tokio waits for it on its SIGCHLD
 /// driver, with no thread per child.
-pub(crate) fn spawn_reaped(cmd: std::process::Command) -> std::io::Result<u32> {
+pub(crate) fn spawn_reaped(mut cmd: std::process::Command) -> std::io::Result<u32> {
+    // (The user's Qt variables the bundled Qt kept from itself: qt_env.rs.)
+    crate::qt_env::restore_for_child(&mut cmd);
     let _rt = runtime().enter();
     let mut child = tokio::process::Command::from(cmd).spawn()?;
     let pid = child.id().unwrap_or(0);
