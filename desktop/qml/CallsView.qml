@@ -56,6 +56,8 @@ Item {
     property bool canShareRecap: true
     // The call backend's newer members, read untyped (TASK-0630).
     readonly property var callsBe: callBackend
+    // The chat backend (block list, quick messages), read through here.
+    readonly property var chatsBe: chatBackend
     // The theme and app backend for the Details' recording section, read
     // through the view (qualified).
     readonly property Theme th: theme
@@ -265,7 +267,7 @@ Item {
     /// The numbers and people you blocked (Teams' block list, as Settings ▸
     /// Privacy shows it), read when the app shows and after Block / Unblock.
     property var blocked: []
-    function loadBlocked() { chatBackend.channelAction("people-list", "", "", JSON.stringify({ list: "blocked" })) }
+    function loadBlocked() { root.chatsBe.channelAction("people-list", "", "", JSON.stringify({ list: "blocked" })) }
     function isBlocked(mri) { const m = String(mri || "").toLowerCase(); return root.blocked.some(b => String(b).toLowerCase() === m) }
     /// Block list changes accepted in the last two minutes ({mri: {on, at}}).
     property var blockChanges: ({})
@@ -280,12 +282,12 @@ Item {
         }
         return out
     }
-    function setBlocked(mri, on) { chatBackend.channelAction(on ? "people-list-add" : "people-list-remove", "", "", JSON.stringify({ list: "blocked", mri: mri })) }
+    function setBlocked(mri, on) { root.chatsBe.channelAction(on ? "people-list-add" : "people-list-remove", "", "", JSON.stringify({ list: "blocked", mri: mri })) }
     Connections {
-        target: chatBackend
+        target: root.chatsBe
         function onChannelActionResultChanged() {
             let r = {}
-            try { r = JSON.parse(chatBackend.channelActionResult || "{}") } catch (e) { return }
+            try { r = JSON.parse(root.chatsBe.channelActionResult || "{}") } catch (e) { return }
             if (r.op === "people-list" && r.ok && r.data && r.data.list === "blocked") root.blocked = root.withChanges(r.data.mris || [])
             // Teams updates its copy of the list when the change is accepted
             // (setCallBlockingQueryCache): the service's list can still be
@@ -1124,7 +1126,7 @@ Item {
                             if (!t || !details.c || sending) return
                             // Refused before it goes (too large): it stays in
                             // the box, with why (0.6.2).
-                            const why = chatBackend.sendRefusal("message", t, "[]", "", "", "")
+                            const why = root.chatsBe.sendRefusal("message", t, "[]", "", "", "")
                             if (why) { root.toastError(why); return }
                             const target = root.chatTarget(details.c)
                             sending = { id: root.selectedId, text: quick.text, target: target.thread || target.mri, sent: t }

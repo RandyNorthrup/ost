@@ -36,7 +36,7 @@ QtObject {
         interval: 1500; repeat: true
         property int step: 0
         // Each step's state by its tag, for the verdict.
-        property var seen: ({})
+        property var seen: Object.create(null)
         readonly property string a: "19:ost-boxopt-a@thread.v2"
         readonly property string b: "19:ost-boxopt-b@thread.v2"
         readonly property string ch: "19:ost-boxopt-c@thread.tacv2"
