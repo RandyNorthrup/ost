@@ -180,14 +180,13 @@ Item {
             compare(calls.placed, [])
             compare(one.failures, ["Friend"])
         }
-        // (Main.qml's onNewChatRefused shows the refusal.)
-        function test_a_refused_new_chat_rings_no_one() {
+        function test_a_refused_new_chat_rings_no_one_and_says_so() {
             chats.select(chats.oneOnOneChatId("t3"))
             one.callNewChat("8:live:friend", "Friend", false)
             chats.answer("8:live:friend", "", "refused")
             chats.answer("8:live:friend", "19:new@thread.v2", "made")
             compare(calls.placed, [])
-            compare(one.failures, [])
+            compare(one.failures, ["Friend"])
             compare(one.pending, null)
         }
         function test_no_person_no_call() {

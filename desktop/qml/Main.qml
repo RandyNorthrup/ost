@@ -374,16 +374,15 @@ Window {
         // The message goes from the chat's compose box (the main window's
         // conversation, which opens the chat too), then the chat window opens.
         w.chosen.connect((oid, name, message) => {
-            // (Who was asked, for a refusal: the form in the main window.)
-            window.newChatAsked = { people: w.pickedPeople(), topic: "" }
+            var people = w.pickedPeople()
             window.popOutChatName = name; w.close()
             // (Someone on Teams free: their chat is made with the first message.)
             var existing = Mri.isConsumer(oid) || backend.personalAccount ? needNewChat().chatWith(oid) : ""
-            if ((Mri.isConsumer(oid) || backend.personalAccount) && !existing) { if (message) { window.newGroupMessage = message; chatBackend.startExternalChat(oid, name) }; return }
+            if ((Mri.isConsumer(oid) || backend.personalAccount) && !existing) { if (message) newChatMessages.request(oid, people, "", message, () => chatBackend.startExternalChat(oid, name)); return }
             if (existing) chatBackend.selectChat(existing, name); else chatBackend.openChatWith(oid, name)
             if (message) window.sendFirstMessages(message)
         })
-        w.group.connect((oids, topic, message) => { window.newChatAsked = { people: w.pickedPeople(), topic: topic }; window.popOutChatName = topic || qsTr("Group chat"); window.newGroupMessage = message; w.close(); chatBackend.createGroupChat(oids, topic, "") })
+        w.group.connect((oids, topic, message) => { var people = w.pickedPeople(); window.popOutChatName = topic || qsTr("Group chat"); w.close(); newChatMessages.request(oids, people, topic, message, () => chatBackend.createGroupChat(oids, topic, "")) })
         w.scheduleMeetingWith.connect(attendees => { w.close(); rail.current = "calendar"; needCalendar().newMeetingWith(attendees, "", "") })
         w.closing.connect(() => { window.newChatWin = null; w.destroy() })
         window.newChatWin = w
@@ -2654,7 +2653,7 @@ Window {
                     if (Mri.isConsumer(mri) || backend.personalAccount) {
                         const existing = needNewChat().chatWith(mri)
                         if (existing) oneOnOneCall.callChat(existing, name, video)
-                        else { window.newChatAsked = null; oneOnOneCall.callNewChat(mri, name, video) }
+                        else oneOnOneCall.callNewChat(mri, name, video)
                         return
                     }
                     oneOnOneCall.call(mri.replace("8:orgid:", ""), name, video)
@@ -3284,9 +3283,7 @@ Window {
                     // (A personal account's chats are all made this way.)
                     if ((Mri.isConsumer(oid) || backend.personalAccount) && !newChatSelf.chatWith(oid)) {
                         if (!message) return
-                        window.newGroupMessage = message
-                        window.newChatAsked = { people: newChatSelf.picked.slice(), topic: "" }
-                        chatBackend.startExternalChat(oid, name)
+                        newChatMessages.request(oid, newChatSelf.picked.slice(), "", message, () => chatBackend.startExternalChat(oid, name))
                         return
                     }
                     const existing = Mri.isConsumer(oid) || backend.personalAccount ? newChatSelf.chatWith(oid) : ""
@@ -3294,7 +3291,7 @@ Window {
                     else chatBackend.openChatWith(oid, name)
                     if (message) window.sendFirstMessages(message)
                 }
-                onGroup: (oids, topic, message) => { window.composing = false; window.newGroupMessage = message; window.newChatAsked = { people: newChatSelf.picked.slice(), topic: topic }; chatBackend.createGroupChat(oids, topic, "") }
+                onGroup: (oids, topic, message) => { window.composing = false; newChatMessages.request(oids, newChatSelf.picked.slice(), topic, message, () => chatBackend.createGroupChat(oids, topic, "")) }
                 onScheduleMeetingWith: attendees => { window.composing = false; rail.current = "calendar"; needCalendar().newMeetingWith(attendees, "", "") }
                 // A chat picked from the typed suggestions: Teams opens it.
                 onOpenChat: (id, name) => { window.composing = false; chatBackend.selectChat(id, name) }
@@ -3304,10 +3301,20 @@ Window {
     }
     readonly property var newChat: newChatHolder.item
     function needNewChat() { return newChatHolder.get() }
-    /// A new group chat's first message, sent once the chat is made.
-    property string newGroupMessage: ""
-    /// Who the new chat form last asked a chat with: {people, topic}.
-    property var newChatAsked: null
+    // A new chat's first message, sent only into the chat made for it, or
+    // given back to the New chat form (TASK-0952).
+    NewChatFirstMessages {
+        id: newChatMessages
+        chats: chatBackend
+        onSend: message => window.sendFirstMessages(message)
+        // Refused (Teams free's "Failed to send.", as teams.live.com shows
+        // it) or failed: the form again with the message, to send again.
+        onGivenBack: (people, topic, message, refused) => {
+            rail.current = "chat"
+            window.composing = true
+            Qt.callLater(() => needNewChat().showRefused(people, topic, message))
+        }
+    }
     /// Send a new chat's first message (NewChat.message()), or a JSON list
     /// of them (the messages a refused try kept), in order, from the open
     /// chat's compose box.
@@ -3346,29 +3353,6 @@ Window {
                 queues = all
             }
             if (Object.keys(queues).length === 0) stop()
-        }
-    }
-    Connections {
-        target: chatBackend
-        // Teams free refused the chat: the form again, with the message
-        // "Failed to send." (NewChat.refused), as teams.live.com shows it.
-        function onNewChatRefused() {
-            const asked = window.newChatAsked, message = window.newGroupMessage
-            window.newGroupMessage = ""; window.newChatAsked = null
-            // (Asked for elsewhere, a call from a profile card: said in a
-            // toast.)
-            if (!asked) { oneOnOneCall.drop(); window.showToast({ text: qsTr("Couldn't start a chat with this person."), intent: "error", duration: 8000 }); return }
-            rail.current = "chat"
-            window.composing = true
-            Qt.callLater(() => needNewChat().showRefused(asked.people, asked.topic, message))
-        }
-        function onGroupChatCreated(id) {
-            window.newChatAsked = null
-            if (!window.newGroupMessage) return
-            const m = JSON.parse(window.newGroupMessage)
-            window.newGroupMessage = ""
-            if (conversation.chatId !== id) { console.warn("NEWCHAT group message not sent: chat", id, "isn't open"); return }
-            window.sendFirstMessages(JSON.stringify(m))
         }
     }
 

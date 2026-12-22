@@ -18,7 +18,8 @@ use teams_cli::test_support::MockServer;
 
 const CHAT_SVC: &str = "https://amer.ng.msg.teams.microsoft.com";
 
-/// Each step's name in the QML fakes (desktop/tests/tst_call_in_one_on_one.qml).
+/// Each step's name in the QML fakes (desktop/tests/tst_call_in_one_on_one.qml,
+/// tst_new_chat_first_messages.qml).
 fn qml_name(step: NewChatStep) -> &'static str {
     match step {
         NewChatStep::Select => "select",
@@ -148,15 +149,25 @@ async fn a_teams_free_chat_is_answered_made_or_failed() {
 }
 
 #[test]
-fn the_qml_fake_backend_announces_in_the_same_order() {
-    let fake = include_str!("../tests/tst_call_in_one_on_one.qml");
+fn the_qml_fake_backends_announce_in_the_same_order() {
     let names: Vec<String> = NEW_CHAT_MADE_ORDER
         .iter()
         .map(|s| format!("\"{}\"", qml_name(*s)))
         .collect();
     let line = format!("readonly property var madeOrder: [{}]", names.join(", "));
-    assert!(
-        fake.contains(&line),
-        "tst_call_in_one_on_one.qml's fake must announce a made chat as ChatBackend does: {line}"
-    );
+    for (file, fake) in [
+        (
+            "tst_call_in_one_on_one.qml",
+            include_str!("../tests/tst_call_in_one_on_one.qml"),
+        ),
+        (
+            "tst_new_chat_first_messages.qml",
+            include_str!("../tests/tst_new_chat_first_messages.qml"),
+        ),
+    ] {
+        assert!(
+            fake.contains(&line),
+            "{file}'s fake must announce a made chat as ChatBackend does: {line}"
+        );
+    }
 }

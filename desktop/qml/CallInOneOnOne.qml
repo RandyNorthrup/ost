@@ -22,8 +22,8 @@ QtObject {
     // A call waiting for a chat still to be made: {mri, at, video, name}.
     property var pending: null
     // The call for `name` couldn't be placed: no chat with them opened (not
-    // signed in, the open refused or failed, or the user moved on first).
-    // (A chat Teams refused is shown by Main.qml's onNewChatRefused.)
+    // signed in, the open refused or failed, Teams refused the new chat, or
+    // the user moved on first).
     signal failed(string name)
 
     function place(video) {
@@ -73,7 +73,7 @@ QtObject {
             const p = root.pending
             root.pending = null
             if (verdict === "place") root.place(p.video)
-            else if (verdict === "fail") root.failed(p.name)
+            else root.failed(p.name)
         }
     }
 }

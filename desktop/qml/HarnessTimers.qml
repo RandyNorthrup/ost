@@ -16461,7 +16461,7 @@ QtObject {
                 else if (c === "refused") console.warn("RQ refused", JSON.stringify(needNewChat().refused), "composing", window.composing, "status", backend.statusText)
                 // (The form as chatBackend.newChatRefused leaves it, for a look
                 // without the service's 403: refused-show <mri> <name>.)
-                else if (c === "refused-show") { const sp = arg.indexOf(" "); window.newChatAsked = { people: [{ id: arg.slice(0, sp), name: arg.slice(sp + 1), mail: "" }], topic: "" }; window.newGroupMessage = JSON.stringify({ text: "OST TEST 389 refused look" }); chatBackend.newChatRefused() }
+                else if (c === "refused-show") { const sp = arg.indexOf(" "); newChatMessages.ask(arg.slice(0, sp), [{ id: arg.slice(0, sp), name: arg.slice(sp + 1), mail: "" }], "", JSON.stringify({ text: "OST TEST 389 refused look" })); chatBackend.newChatRefused(); chatBackend.newChatAnswered(arg.slice(0, sp), "", "refused") }
                 else if (c === "accept") chatBackend.answerChatRequest(conversation.chatId, (conversation.chatEntry || {}).inviter || "", "accept")
             }
         }
@@ -18172,7 +18172,7 @@ QtObject {
             if (step === 0) {
                 rail.current = "chat"
                 log("existing", needNewChat().chatWith(mri))
-                window.newGroupMessage = JSON.stringify({ text: text, html: "<p>" + theme.esc(text) + "</p>", media: [], importance: "", files: [], cloud: [], clip: null })
+                newChatMessages.ask(mri, [], "", JSON.stringify({ text: text, html: "<p>" + theme.esc(text) + "</p>", media: [], importance: "", files: [], cloud: [], clip: null }))
                 chatBackend.startExternalChat(mri, decodeURIComponent(arg("--external-start-name")))
             }
             else if (step === 6) { const c = conversation; log("chat", c.chatId, c.chatName, c.isGroup, c.externalOneOnOne, c.chatRequest, c.messages.filter(m => m.kind === "message").map(m => (m.sender || "") + ": " + m.text)); window.contentItem.grabToImage(r => r.saveToFile(dir + "external-start.png")) }
