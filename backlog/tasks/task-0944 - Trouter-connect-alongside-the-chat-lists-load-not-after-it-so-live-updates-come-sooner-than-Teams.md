@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-21T14:10:00Z'
-updated_date: '2026-12-22T14:04:00Z'
+updated_date: '2026-12-22T20:57:00Z'
 labels:
   - desktop
   - chat
@@ -57,4 +57,9 @@ Live check 2026-12-22 13:14-13:26 UTC (linuxlt, test3 profile meetx3, test1 send
 - branch: early start at 928-944 ms, before the list is read (1655-2480); socket open 1453-2090; listening 2772/3463/2815/2822 (median 2818), from 168 ms before to 391 ms after "chat list shown" (median +198); chat list shown median 2784 (+125 ms against main, list read +270 ms).
 - AC #2: listening ~950 ms sooner (median), at the list rather than ~1.2 s after it. The start already happens before the list is read, so moving it to the Rust list read isn't needed. Handshakes: socket open to listening 1.0-1.4 s on the branch, none slow.
 - Open point: the chat list now shows ~125 ms later (the push connect overlaps its read); 4 starts each is too few to call that.
+
+2026-12-22 18:55-19:05 UTC: the 125 ms check (linuxlt quiet, ost-test1 in spatest, release test-harness builds main e754f107b vs this branch 37423df3e, each its own QML cache, a prime each then 12 rounds ABBA; results in ~/.cache/ost-agents/calls/t0944live/out/ls-20261222T185510Z):
+- Chat list shown, branch minus main per round: +1120 +185 +440 -1652 -306 -197 -1122 +294 -96 +429 -423 -125 ms (median -110, mean -121); the branch was later in 5 of 12. Medians: main 3277, branch 3146. The list read alone: median difference -10 ms. No delay: the +125 ms of the 4-start run was noise (the spread between rounds is +-1.6 s).
+- Listening: branch sooner in all 12 rounds, by 581-4640 ms (median 1512); medians main 4706, branch 3156. AC #2 holds.
+- Main's chat-list phases (4 starts with Qt's start-up marks; ms after the start command): first chat-list request at 493-1417 (QML ready ~600, first frame ~1000); the CSA endpoint 401 (140-340 ms) and the chatsvcagg 401 (150-300 ms) before the endpoint that works; reading 486 chats in 12 pages 900-1200 ms; the meeting-chat-kinds read 430-640 ms; to "overview loaded" ~300 ms; shown 20-80 ms later. The two refused endpoints cost ~0.4-0.6 s of every start: a separate task.
 <!-- SECTION:NOTES:END -->
