@@ -374,7 +374,7 @@ Window {
         // The message goes from the chat's compose box (the main window's
         // conversation, which opens the chat too), then the chat window opens.
         w.chosen.connect((oid, name, message) => {
-            const people = w.pickedPeople()
+            var people = w.pickedPeople()
             window.popOutChatName = name; w.close()
             // (Someone on Teams free: their chat is made with the first message.)
             var existing = Mri.isConsumer(oid) || backend.personalAccount ? needNewChat().chatWith(oid) : ""
