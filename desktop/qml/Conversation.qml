@@ -1602,6 +1602,9 @@ Rectangle {
         copilotOpen = false; copilotHistoryOpen = false; copilotUnread = 0
         selecting = false; selectedIds = []
         copilotAsk = null
+        // (An edit in progress is kept for its chat below, before its box
+        // closes here.)
+        const leftEdit = root.editLeft()
         editingId = ""
         // A thread view keeps its reply's draft as Teams does (its post's
         // reply chain, "{channel};messageid={post}"), roamed with it.
@@ -1617,7 +1620,7 @@ Rectangle {
         // (0.6.0 and 0.6.1 left them in the box for it) (TASK-0978).
         if (draftChat) composeSend.keepOptions(draftChat, root.composeState())
         root.quoting = null; compose.importance = ""; compose.scheduleAt = 0; root.sendOptionsFromDraft = false
-        if (draftChat) root.leaveBox(draftChat)
+        if (draftChat) root.leaveBox(draftChat, leftEdit)
         draftChat = root.threadRoot ? root.threadChannel + ";messageid=" + root.threadRoot : chatId
         root.loadDraft()
         root.arriveBox(draftChat)
@@ -4240,7 +4243,7 @@ Rectangle {
                         root.editingId = ""
                     }
                     onCancelled: { root.dropClip(editBox); root.editingId = "" }
-                    Component.onCompleted: { setMessage(msg.modelData); focusEditor() }
+                    Component.onCompleted: { setMessage(msg.modelData); root.editBase = keptBoxes.stamp(msg.modelData); root.editBackInto(editBox, msg.modelData); root.editBoxNow = editBox; focusEditor() }
                 }
             }
             Rectangle {
@@ -6054,6 +6057,7 @@ Rectangle {
         if (messages.length > 0) ChatSession.noteLoaded(chatId)
         if (seekId) Qt.callLater(seek)
         Qt.callLater(root.askSenderPresences)
+        if (root.editBack) root.checkEditBack()
     }
     // Teams puts each sender's presence on their picture in group and
     // meeting chats too, not only in a one-on-one (ost-test1's "OST group
@@ -6979,27 +6983,59 @@ Rectangle {
     // The box's files are its chat's (TASK-0978): kept for it while another
     // chat is open, back when you return (KeptBoxes, CloudAttach.kept: a
     // cloud file still being read is finished there), never sent with the
-    // next chat's message as 0.6.0 and 0.6.1 did. (The same backends as the
-    // clip's.)
+    // next chat's message as 0.6.0 and 0.6.1 did; an edit in progress too,
+    // back in its message's edit box. (The same backends as the clip's.)
     KeptBoxes {
         id: keptBoxes
         chats: firstClip.chats
         session: firstClip.renderer
         onForgotten: chat => cloudAttach.forget(chat)
     }
-    function leaveBox(chat) {
-        const k = { files: root.pendingFiles, conflicts: root.fileConflicts, reshared: root.reshared, keptCopies: root.keptCopies }
-        if (cloudAttach.leave(chat) || k.files.length) keptBoxes.keep(chat, k)
+    function leaveBox(chat, edit) {
+        const k = { files: root.pendingFiles, conflicts: root.fileConflicts, reshared: root.reshared, keptCopies: root.keptCopies, edit: edit }
+        if (cloudAttach.leave(chat) || k.files.length || edit) keptBoxes.keep(chat, k)
         else keptBoxes.take(chat)
         root.pendingFiles = []
     }
     function arriveBox(chat) {
         cloudAttach.arrive(chat)
         const k = keptBoxes.take(chat)
+        if (k && k.edit) { root.editBack = k.edit; root.editingId = k.edit.id; root.checkEditBack() }
         if (!k || !k.files.length) return
         root.fileConflicts = k.conflicts; root.reshared = k.reshared; root.keptCopies = k.keptCopies
         root.pendingFiles = k.files
         root.nextConflict()
+    }
+    // The open edit box and the message as it opened it; an edit kept while
+    // you were away, for its message's edit box when that opens again.
+    property ComposeBox editBoxNow: null
+    property string editBase: ""
+    property var editBack: null
+    onEditingIdChanged: if (root.editBack && root.editingId !== root.editBack.id) root.editBack = null
+    function editLeft() {
+        if (root.editingId && root.editBoxNow) return Object.assign({ id: root.editingId, base: root.editBase }, root.editBoxNow.editKeep())
+        // (Not shown again yet: still kept.)
+        return root.editBack
+    }
+    function editBackInto(box, m) {
+        const e = root.editBack
+        if (!e || e.id !== m.id) return
+        root.editBack = null
+        const back = keptBoxes.editBackFor(e, m)
+        if (back === "changed") box.showBanner(qsTr("This message changed while you were away, so your edit wasn't kept."), false, 8000)
+        else if (back === "restore") box.editRestore(e)
+        else root.editGone(m.id)
+    }
+    // Its message deleted meanwhile (seen as the messages come): the edit
+    // closes, and says so.
+    function checkEditBack() {
+        const e = root.editBack
+        const m = e ? (root.messages || []).find(x => x.id === e.id) : null
+        if (m && m.deleted) { root.editBack = null; root.editGone(m.id) }
+    }
+    function editGone(id) {
+        compose.showBanner(qsTr("The message you were editing was deleted, so your edit wasn't kept."), false, 8000)
+        Qt.callLater(() => { if (root.editingId === id) root.editingId = "" })
     }
     /// Drop what is attached but not sent (local files and cloud files).
     function clearAttachments() { pendingFiles = []; cloudAttach.clear(); dropLinked() }

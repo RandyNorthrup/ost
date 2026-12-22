@@ -512,9 +512,12 @@ QtObject {
     // file, a picture, a clip, an edit and the formatting bar; B (a chat
     // with its own draft), C (a channel) and a thread pane's second thread
     // must show none of them, and A (and the first thread) them again.
-    // Then two cloud files still being read as you leave A for B: B shows
-    // neither, their answers come while in B (one read, one failed) and
-    // are A's when you're back; once A is deleted, nothing of it is.
+    // Then A's edit of a message and two cloud files still being read as
+    // you leave A for B: B shows none of them, the files' answers come
+    // while in B (one read, one failed) and are A's when you're back, with
+    // the edit as you left it; the message edited elsewhere while you're
+    // away, the edit isn't put over it (said); once A is deleted, nothing
+    // of it comes back.
     // (Every way to open a chat, by keyboard, a
     // notification or a search result, is chatBackend.selectChat, as here.)
     // Logs BOXOPT <step> <box state>; nothing is sent (no account), and
@@ -528,6 +531,15 @@ QtObject {
         readonly property string ch: "19:ost-boxopt-c@thread.tacv2"
         readonly property var quote: ({ message_id: "1797900000009", sender_mri: "8:orgid:00000000-0000-0000-0000-0000000009a1", sender_name: "OST Test 2", preview: "quoted in A" })
         readonly property real at: Date.now() + 7 * 86400000
+        // Your message in A to edit (shown in place of A's messages, none
+        // with no account).
+        readonly property var mine: ({ id: "1797900000020", kind: "message", mine: true, sender: "You", text: "A's message as sent", html: "<p>A's message as sent</p>",
+                                       edit_html: "<p>A's message as sent</p>", time: "2026-12-22T10:00:00Z", sender_mri: "8:orgid:00000000-0000-0000-0000-0000000009a0" })
+        function editState() {
+            const e = conversation.editBoxNow
+            return { editing: conversation.editingId, box: e ? e.plainText() : null, importance: e ? e.importance : null, banner: e ? e.bannerText : null,
+                     message: conversation.messages.length ? conversation.messages[0].text : null }
+        }
         function state(conv) {
             const c = conv.composeForTest()
             return { text: c.plainText(), quote: conv.quoting ? conv.quoting.preview : null, importance: c.importance, scheduleAt: c.scheduleAt,
@@ -577,32 +589,50 @@ QtObject {
                 threadsPane.rootId = ""
                 chatBackend.selectChat(a, "A")
             } else if (step === 10) {
+                conversation.messages = [mine]
+                conversation.editingId = mine.id
+            } else if (step === 11) {
+                const e = conversation.editBoxNow
+                if (e) { e.insertText(" and edited in A"); e.importance = "high" }
+                log("A edit", editState())
                 // One read for real (no account: it fails), one answered here.
                 const ca = conversation.cloudAttachForTest()
                 conversation.attachCloud([{ web_url: "https://example.invalid/failing.docx", name: "failing.docx" }])
                 ca.pending = ca.pending.concat([{ key: "https://example.invalid/read.docx", name: "read.docx", kind: "", loading: true, seq: 9999 }])
                 log("A files", state(conversation))
                 chatBackend.selectChat(b, "B")
-            } else if (step === 11) {
+            } else if (step === 12) {
                 const ca = conversation.cloudAttachForTest()
                 filesBackend.driveActionDone(ca.tag + "9999|" + encodeURIComponent("https://example.invalid/read.docx") + ":attach_prepare",
                     JSON.stringify({ file: { name: "read.docx", kind: "docx", object_url: "https://example.invalid/read.docx" } }), "")
                 c.insertText(" B's text")
                 log("B while A's files answered", state(conversation))
+                log("B edit", editState())
                 chatBackend.selectChat(a, "A")
-            } else if (step === 12) {
+            } else if (step === 13) {
                 log("A back", state(conversation))
+                log("A edit back", editState())
+                // The message edited on another device while you're in B:
+                // the edit kept from before isn't put over it.
+                chatBackend.selectChat(b, "B")
+            } else if (step === 14) {
+                conversation.messages = [Object.assign({}, mine, { text: "A's message edited elsewhere", html: "<p>A's message edited elsewhere</p>", edit_html: "<p>A's message edited elsewhere</p>" })]
+                chatBackend.selectChat(a, "A")
+            } else if (step === 15) {
+                log("A edit after it changed elsewhere", editState())
+                conversation.editingId = ""
+                conversation.messages = Qt.binding(() => window.parseMessages(chatBackend.messagesJson))
                 // A deleted while you're in B: what it kept goes with it.
                 conversation.pendingFiles = ["/tmp/ost-boxopt-2.txt"]
                 chatBackend.selectChat(b, "B")
-            } else if (step === 13) {
+            } else if (step === 16) {
                 chatBackend.chatRemoved(a)
                 chatBackend.selectChat(a, "A")
-            } else if (step === 14) {
+            } else if (step === 17) {
                 log("A after it was deleted", state(conversation))
                 conversation.clearFiles(); c.clearForTest()
                 for (const k of [a, b, ch + ";messageid=1797900000011", ch + ";messageid=1797900000012"]) chatBackend.setDraft(k, "")
-            } else if (step === 15) Qt.quit()
+            } else if (step === 18) Qt.quit()
             step++
         }
     },

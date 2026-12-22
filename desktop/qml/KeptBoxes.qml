@@ -14,6 +14,9 @@ import QtQuick
 // account's or chat's shows up elsewhere. A session that ends (its sign-in
 // asked again) keeps them until it's known who signs in: still the same
 // person, whose files would otherwise be gone without a word.
+// An edit in progress is kept with them (its `edit`, ComposeBox.editKeep):
+// back in its message's edit box only if the message is as it was, never
+// over a newer one or a deleted one without a word (editBackFor).
 // A chat's key is its draft's (a thread's is "{channel};messageid={post}").
 // - chats: chatLeft(chat), chatRemoved(chat) (deleted for you).
 // - session: userMri, userName.
@@ -50,6 +53,16 @@ QtObject {
         kb.forgotten(chat)
     }
     function forgetAll() { boxes = ({}); kb.forgotten("") }
+    /// A message as an edit started from it: changed when it's edited (on
+    /// another device) or deleted.
+    function stamp(m) { return JSON.stringify([m.edit_html || "", m.html || "", m.text || "", !!m.deleted]) }
+    /// What an edit kept while you were away does now its message `m` is
+    /// shown again: "restore" it, or not, because the message was
+    /// "deleted" or "changed" meanwhile.
+    function editBackFor(e, m) {
+        if (m.deleted) return "deleted"
+        return e.base && e.base !== kb.stamp(m) ? "changed" : "restore"
+    }
     onUserNameChanged: {
         if (userName) { keptName = userName; signedOut = false }
         else if (keptName) { keptName = ""; signedOut = true; forgetAll() }

@@ -2618,6 +2618,28 @@ Item {
         }
         return JSON.stringify(x)
     }
+    /// An edit in progress kept with its chat while another is open
+    /// (TASK-0978; Teams' message keeps its edit as it closes): its text,
+    /// pictures, delivery option, quote, schedule, subject and who may
+    /// reply, its files kept or removed and added from this device, its
+    /// clip removed or stored. A new Loop component, cloud files still in
+    /// the box and a clip not yet stored can't be kept, and are said.
+    function editKeep() {
+        return {
+            html: input.getFormattedText(0, input.length), media: root.media, importance: root.importance, quote: root.quote,
+            scheduleAt: root.scheduleAt, subject: root.subject, replyPermission: root.replyPermission,
+            editFiles: root.editFiles, editLocalFiles: root.editLocalFiles, editClip: root.editClip, removedClips: root.removedClips,
+            editLoop: root.editLoop, removedLoops: root.removedLoops, clip: root.videoClip && root.videoClip.id ? root.videoClip : null,
+            lost: !!root.loop || (!!root.videoClip && !root.videoClip.id) || (!!root.editAttach && root.editAttach.pending.length > 0)
+        }
+    }
+    function editRestore(e) {
+        setHtml(e.html); media = e.media; refreshRichState()
+        importance = e.importance; quote = e.quote; scheduleAt = e.scheduleAt; subject = e.subject; replyPermission = e.replyPermission
+        editFiles = e.editFiles; editLocalFiles = e.editLocalFiles; editClip = e.editClip; removedClips = e.removedClips; editLoop = e.editLoop; removedLoops = e.removedLoops
+        if (e.clip) videoClip = e.clip
+        if (e.lost) showBanner(qsTr("Your edit is back, but not its new Loop component, cloud files or a clip that was still being saved."), false, 8000)
+    }
     /// A recorded clip still being stored holds Done back.
     readonly property bool editWaiting: !!root.videoClip && !root.videoClip.id
     /// After Done: a Loop component made in the edit takes its title as
