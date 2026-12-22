@@ -1562,6 +1562,22 @@ impl SendControl {
 /// 1080p frames but 720p30's macroblocks a second gets 720p30.
 /// `None` when the level is unknown or takes all we send.
 pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
+    fmtp_limits(profile, fmtp, false)
+}
+
+/// [`negotiated_limits`] for a 1:1 peer's re-offer, where Teams' `max-fs`
+/// and `max-mbps` are what its video tile shows, not a raise of the level:
+/// Teams' P2P video subscription ("video-subscription-v1", on the data
+/// channel) falls back to a re-offer carrying the subscription in the
+/// H.264 fmtp when the other side doesn't answer it within 5 s (Teams web,
+/// live 2026-12-21: `profile-level-id=42e01f;max-fs=2040;max-mbps=67500;
+/// max-fps=3000` for a 960x540 tile, at level 3.1, which takes 720p). There
+/// they cap the camera, below the level too. A zero is no value.
+pub fn subscribed_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
+    fmtp_limits(profile, fmtp, true)
+}
+
+fn fmtp_limits(profile: &str, fmtp: &str, subscribed: bool) -> Option<SendLimits> {
     let level = u32::from_str_radix(profile.get(4..6)?, 16).ok()?;
     // Level 1b is 1.1's number with constraint_set3 (A.3.1).
     let level_1b = u8::from_str_radix(profile.get(2..4)?, 16).ok()? & 0x10 != 0;
@@ -1597,8 +1613,18 @@ pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
                 .flatten()
         })
     };
-    let fs = fs.max(param("max-fs").unwrap_or(0));
-    let mbps = mbps.max(param("max-mbps").unwrap_or(0));
+    let (fs, mbps) = match subscribed {
+        // What the tile takes, where the re-offer says (the level elsewhere).
+        true => (
+            param("max-fs").filter(|&v| v > 0).unwrap_or(fs),
+            param("max-mbps").filter(|&v| v > 0).unwrap_or(mbps),
+        ),
+        // RFC 6184 8.1: they only raise the level's.
+        false => (
+            fs.max(param("max-fs").unwrap_or(0)),
+            mbps.max(param("max-mbps").unwrap_or(0)),
+        ),
+    };
     // max-br raises the level's bitrate too, never lowers it (RFC 6184
     // 8.1); raising the frame size or rate leaves it as it is.
     let br = br.max(param("max-br").unwrap_or(0));
@@ -1681,6 +1707,28 @@ fn encoder_change(made: Option<EncoderKey>, want: EncoderKey) -> EncoderChange {
             EncoderChange::Bitrate
         }
         _ => EncoderChange::New,
+    }
+}
+
+/// The most a camera is sent at for a frame whose shorter side is
+/// `short` (kbit/s): Teams' send table's maxBr for that size (26334's web
+/// calling, RES_TABLE.SEND_240P: 320x180 175, 426x240 500, 640x360 575,
+/// 960x540 1125, 1280x720 2500), so a peer showing 640x360 isn't sent 2.5
+/// Mbit/s of it. Larger than 720p: no cap.
+fn size_kbps(short: u32) -> u32 {
+    const SEND: [(u32, u32); 5] = [(180, 175), (240, 500), (360, 575), (540, 1125), (720, 2500)];
+    SEND.iter()
+        .find(|&&(side, _)| short <= side)
+        .map_or(u32::MAX, |&(_, kbps)| kbps)
+}
+
+/// The bitrate for a camera frame `size`: a 1:1 call's (`one_to_one`, no
+/// media processor) held to [`size_kbps`]; a meeting's as it is (the
+/// processor asks for each layer's own, vdclc), and a shared screen's.
+fn camera_kbps(kbps: u32, size: (u32, u32), one_to_one: bool) -> u32 {
+    match one_to_one {
+        true => kbps.min(size_kbps(size.0.min(size.1))),
+        false => kbps,
     }
 }
 
@@ -2728,6 +2776,12 @@ fn send_loop(
         } else {
             f
         };
+        // A 1:1 camera at most at Teams' rate for the size it sends.
+        let kbps = camera_kbps(
+            kbps,
+            (f.width, f.height),
+            cfg.effects && control.as_ref().is_some_and(|c| c.one_to_one),
+        );
         // The encoder is made for the peer's negotiated level (its
         // bitrate), not a meeting processor's request, which moves every
         // second or so: a new level is a new encoder, a new request isn't.
@@ -3669,6 +3723,31 @@ mod overuse_tests {
         run(&mut o, &mut t, 100, Duration::from_millis(5), (960, 540));
     }
 
+    /// The two readings of one fmtp side by side: Teams web's fallback
+    /// re-offer for a 960x540 tile (live, 2026-12-21). Read as a first
+    /// offer (RFC 6184: max-fs and max-mbps only raise level 3.1's 3600
+    /// macroblocks), nothing is held; read as a 1:1 re-offer (Teams' P2P
+    /// video subscription), the camera is held to 2040 at 30 fps.
+    #[test]
+    fn a_re_offers_max_fs_is_the_tiles_size_a_first_offers_raises_the_level() {
+        let fmtp = "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f;max-fs=2040;max-mbps=67500;max-fps=3000";
+        assert_eq!(negotiated_limits("42e01f", fmtp), None);
+        let sub = subscribed_limits("42e01f", fmtp).expect("held to the tile");
+        assert_eq!((sub.max_fs, sub.max_fps), (2040, 30));
+        let (w, h) = fit_to_fs(1280, 720, sub.max_fs);
+        assert_eq!((w, h), (960, 540));
+        // A 640x360 tile: 920 macroblocks.
+        let small = subscribed_limits("42e01f", "max-fs=920;max-mbps=27600;max-fps=3000").unwrap();
+        assert_eq!((small.max_fs, small.max_fps), (920, 30));
+        // Larger than we send, zero or absent: the level's own.
+        assert_eq!(
+            subscribed_limits("42e01f", "max-fs=8160;max-mbps=244800"),
+            None
+        );
+        assert_eq!(subscribed_limits("42e01f", "max-fs=0;max-mbps=0"), None);
+        assert_eq!(subscribed_limits("42e01f", ""), None);
+    }
+
     #[test]
     fn a_peer_level_below_720p30_bounds_the_camera() {
         // Baseline 3.0 with nothing raised: 1620 macroblocks, 40500 a
@@ -3865,6 +3944,22 @@ mod bitrate_tests {
     /// frames at 30 fps (max-fs, max-mbps) gets 640x360, which 384 kbit/s
     /// suits, not 960x540 at 384 kbit/s for the rest of the call. A
     /// meeting's request (no level) leaves the scaler to the uplink.
+    /// A 1:1 camera is held to Teams' rate for the size it sends: 575
+    /// kbit/s at 640x360, 1125 at 960x540, 2500 at 720p (portrait too); a
+    /// lower rate stays; a meeting's camera keeps what the processor asks.
+    #[test]
+    fn a_one_to_one_cameras_rate_follows_its_size() {
+        assert_eq!(camera_kbps(2500, (640, 360), true), 575);
+        assert_eq!(camera_kbps(2500, (960, 540), true), 1125);
+        assert_eq!(camera_kbps(2500, (1280, 720), true), 2500);
+        assert_eq!(camera_kbps(2500, (360, 640), true), 575);
+        assert_eq!(camera_kbps(2500, (320, 180), true), 175);
+        assert_eq!(camera_kbps(2500, (424, 240), true), 500);
+        assert_eq!(camera_kbps(300, (640, 360), true), 300);
+        assert_eq!(camera_kbps(4000, (1920, 1080), true), 4000);
+        assert_eq!(camera_kbps(2500, (640, 360), false), 2500);
+    }
+
     #[test]
     fn a_peer_levels_bitrate_sizes_the_camera_too() {
         let l = negotiated_limits("42e00c", "max-fs=2040;max-mbps=61200").expect("1.2");
