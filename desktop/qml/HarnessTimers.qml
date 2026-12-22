@@ -141,7 +141,7 @@ QtObject {
     }
     property string rcLastState: ""
     function rcRun(cmd, arg) {
-        if (cmd === "call") { rail.current = "chat"; window.callAfterOpen = true; chatBackend.openChatWith(arg, "") }
+        if (cmd === "call") { rail.current = "chat"; window.callInOneOnOne(arg, "") }
         else if (cmd === "accept") callBackend.acceptCall(false)
         else if (cmd === "acceptwaiting") window.acceptWaitingCall(arg === "video")
         else if (cmd === "declinewaiting") callBackend.declineWaitingCall()
@@ -2798,8 +2798,7 @@ QtObject {
         onTriggered: {
             harness.outStarted = true
             rail.current = "chat"
-            window.callAfterOpen = true
-            chatBackend.openChatWith(harness.callPersonOid, "")
+            window.callInOneOnOne(harness.callPersonOid, "")
         }
     },
     Timer {

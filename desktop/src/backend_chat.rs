@@ -1109,6 +1109,19 @@ pub mod qobject {
         /// create_group_chat made the chat and opened it.
         #[qsignal]
         fn group_chat_created(self: Pin<&mut ChatBackend>, id: QString);
+        /// What a start_external_chat or create_group_chat request got, named
+        /// by what was asked (`asked`: the person's mri, or the oids as
+        /// given), so what waits for that chat (a call, a first message) is
+        /// bound to it, never to whichever chat opens next (TASK-0946):
+        /// `outcome` "made" (with the chat's `id`, open by then), "refused"
+        /// (after new_chat_refused) or "failed". Every request gets one.
+        #[qsignal]
+        fn new_chat_answered(
+            self: Pin<&mut ChatBackend>,
+            asked: QString,
+            id: QString,
+            outcome: QString,
+        );
         /// Teams free's groups service refused a new chat (a personal
         /// account's start_external_chat or create_group_chat): its first
         /// message shows as "Failed to send." in the new chat form.
@@ -4838,12 +4851,42 @@ impl qobject::ChatBackend {
         });
     }
 
-    pub fn start_external_chat(self: Pin<&mut Self>, mri: &QString, name: &QString) {
+    /// A new chat made for `asked` (start_external_chat, create_group_chat):
+    /// opened, announced and listed, in NEW_CHAT_MADE_ORDER (the order the
+    /// QML tests' fake backend follows too).
+    fn announce_new_chat(mut self: Pin<&mut Self>, asked: &str, id: &str, name: &str) {
+        for step in NEW_CHAT_MADE_ORDER {
+            match step {
+                NewChatStep::Select => self
+                    .as_mut()
+                    .select_chat(&QString::from(id), &QString::from(name)),
+                NewChatStep::Created => self.as_mut().group_chat_created(QString::from(id)),
+                NewChatStep::Answered => self.as_mut().new_chat_answered(
+                    QString::from(asked),
+                    QString::from(id),
+                    QString::from(NEW_CHAT_MADE),
+                ),
+                NewChatStep::Reload => self.as_mut().reload_chats(),
+            }
+        }
+    }
+
+    /// No chat for `asked`: new_chat_answered with `outcome` and no id.
+    fn new_chat_not_made(self: Pin<&mut Self>, asked: &str, outcome: &str) {
+        self.new_chat_answered(
+            QString::from(asked),
+            QString::default(),
+            QString::from(outcome),
+        );
+    }
+
+    pub fn start_external_chat(mut self: Pin<&mut Self>, mri: &QString, name: &QString) {
         let (mri, name) = (mri.to_string(), name.to_string());
         let Some(me) = teams_cli::config::Config::load()
             .ok()
             .and_then(|c| c.self_mri())
         else {
+            self.as_mut().new_chat_not_made(&mri, NEW_CHAT_FAILED);
             return;
         };
         // (A personal account starts every chat this way, with work users
@@ -4852,9 +4895,11 @@ impl qobject::ChatBackend {
         let allowed = teams_cli::identity::is_consumer_mri(&mri)
             || (personal && teams_cli::identity::is_person_mri(&mri));
         if !allowed {
+            self.as_mut().new_chat_not_made(&mri, NEW_CHAT_FAILED);
             return;
         }
         with_core(|b| b.set_busy(true));
+        let asked = mri.clone();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -4867,15 +4912,16 @@ impl qobject::ChatBackend {
                 match result {
                     Ok(id) => {
                         tracing::info!("chat with a Teams free user started");
-                        this.as_mut().select_chat(
-                            &QString::from(id.as_str()),
-                            &QString::from(name.as_str()),
-                        );
-                        this.as_mut().group_chat_created(QString::from(id.as_str()));
-                        this.as_mut().reload_chats();
+                        this.as_mut().announce_new_chat(&asked, &id, &name);
                     }
-                    Err(e) if api::is_chat_refused(&e) => this.as_mut().new_chat_refused(),
-                    Err(e) => core_status(QString::from(short_error(&e).as_str())),
+                    Err(e) if api::is_chat_refused(&e) => {
+                        this.as_mut().new_chat_refused();
+                        this.as_mut().new_chat_not_made(&asked, NEW_CHAT_REFUSED);
+                    }
+                    Err(e) => {
+                        core_status(QString::from(short_error(&e).as_str()));
+                        this.as_mut().new_chat_not_made(&asked, NEW_CHAT_FAILED);
+                    }
                 }
             });
         });
@@ -11411,6 +11457,39 @@ fn schedule_urgent_repeats(
         }
     });
 }
+
+/// new_chat_answered's outcomes.
+const NEW_CHAT_MADE: &str = "made";
+const NEW_CHAT_REFUSED: &str = "refused";
+const NEW_CHAT_FAILED: &str = "failed";
+
+/// What a made chat's answer does, one step each (announce_new_chat).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NewChatStep {
+    /// select_chat: the chat opens (current_chat_id is the new id).
+    Select,
+    /// group_chat_created(id).
+    Created,
+    /// new_chat_answered(asked, id, "made").
+    Answered,
+    /// reload_chats: the chat list (and the chat's row) comes after.
+    Reload,
+}
+
+/// The order a made chat is announced in. What waits for it can't rely on
+/// the chat list having its row yet: the list reloads last. The QML tests'
+/// fake backend follows the same order (backend_chat_new_chat_tests.rs
+/// checks they match).
+const NEW_CHAT_MADE_ORDER: [NewChatStep; 4] = [
+    NewChatStep::Select,
+    NewChatStep::Created,
+    NewChatStep::Answered,
+    NewChatStep::Reload,
+];
+
+#[cfg(test)]
+#[path = "backend_chat_new_chat_tests.rs"]
+mod new_chat_tests;
 
 #[cfg(test)]
 #[path = "backend_chat_reach_tests.rs"]
