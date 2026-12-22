@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-22T00:11:00Z'
+updated_date: '2026-12-22T04:05:00Z'
 labels:
   - search
   - parity
@@ -20,12 +21,18 @@ Found in TASK-0671's side by side on 2026-12-21 (Teams desktop 26334 on testpc1,
 
 On the search results page, Teams keeps the query in the title bar's search box: "ost" with its clear (x) button, in Light, Dark and High contrast. OST shows the box empty, with its "Search (Ctrl+E)" placeholder.
 
-Not measured yet: whether Teams still shows the query after you leave the results page (Chat in the app bar) and after you come back with the title bar's Back. testinfra/search671/teams_search_query.mjs reads all three points over CDP and leaves Teams on Chat with the box cleared. Its slot on 2026-12-21 15:00 UTC ran out of time before that step: the build copy took 4 min.
+Measured on 2026-12-22 at 03:52 UTC (Teams desktop 26334, testpc1, ost-test1; testinfra/search671/teams_search_query.mjs, out4/teams-query.jsonl):
+- On the results page the box holds "ost" (not focused) and the results show.
+- After leaving for Chat (app bar), the box is empty and the results page is gone.
+- After the title bar's Back, the results page comes back, but the box stays empty.
+- Clearing the box and going to Chat leaves Chat selected with its list showing.
+
+So Teams keeps the query in the box only while the results page is the one it opened from a search; leaving clears it, and Back does not refill it.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 On the results page, OST's title-bar search box shows the query and its clear button, as Teams does, in Light, Dark and High contrast
-- [ ] #2 Teams' behaviour after leaving the results page and after coming back with Back is measured (teams_search_query.mjs), and OST matches it
+- [ ] #2 As Teams: leaving the results page clears the box, and coming back with Back shows the results with the box still empty
 - [ ] #3 Clearing the box (its button or by hand) behaves as Teams' does
 <!-- AC:END -->
