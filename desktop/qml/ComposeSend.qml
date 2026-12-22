@@ -96,7 +96,10 @@ QtObject {
         // A new channel post: Teams' subject, headline and banner colour.
         c.setNextPost(box.post || "")
         if (p.path === "clip") {
-            c.sendWithClip(JSON.stringify(box.clip), p.body, JSON.stringify(p.media))
+            // (Refused at its send after all, its time passed since the
+            // check: nothing went, and the box keeps it.)
+            if (!c.sendWithClip(JSON.stringify(box.clip), p.body, JSON.stringify(p.media)))
+                return root.refusal(p) || qsTr("This message was scheduled for a time in the past.")
         } else if (p.path === "filesHtml" || p.path === "files") {
             // Formatted text (or a mention) goes with the files as Teams
             // HTML, as without files.
