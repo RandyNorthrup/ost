@@ -54,5 +54,7 @@ Live, 2026-12-22, testpc2 (ost-test2), Teams 26334.1703.5459.7547:
   - In every run the =own form started and printed WCC-DONE, also signed out (proof leg). There were 0 "is not a type"/"Cannot" lines.
   - Cleanup: OST signed out, 0 left behind, testpc2 ALL-MUTED.
 - Fix 204331f50: SettingsBackend.ecsLoads counts ECS loads, and the cards' flags read it, so a load with the page open updates them. The harness gains a late-ecs case, and =own now waits for ECS too.
+- Not yet checked: OST in High contrast. The slot passed --theme=hc, but OST's forced mode is "highContrast", so that run drew Light. Next run: --theme=highContrast.
+- Light and Dark side by side match Teams: same two cards, texts, tiles and chosen Main window. OST also has a System card above them.
 - OST asks ECS with an older client identity than Teams (the meeting extras agent is filing a task). Its answers agreed on these flags here.
 <!-- SECTION:NOTES:END -->
