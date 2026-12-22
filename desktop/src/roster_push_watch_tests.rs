@@ -72,8 +72,39 @@ fn a_push_address_that_isnt_the_live_sessions_shows_it_until_a_push_comes() {
         w.look(t1 + ADDRESS_GRACE * 5, seen(true, 3, false)),
         Some(Missing::AddressGone)
     );
-    // A push came after all: they reach us.
-    assert_eq!(w.look(t1 + ADDRESS_GRACE * 6, seen(true, 4, false)), None);
+    // A push came after all: off, and the grace starts over from it.
+    let t2 = t1 + ADDRESS_GRACE * 6;
+    assert_eq!(w.look(t2, seen(true, 4, false)), None);
+    assert_eq!(w.look(t2 + ADDRESS_GRACE - S, seen(true, 4, false)), None);
+    assert_eq!(
+        w.look(t2 + ADDRESS_GRACE, seen(true, 4, false)),
+        Some(Missing::AddressGone)
+    );
+}
+
+/// A push still on its way as the socket went (counted just after the
+/// first look at the stale address) doesn't keep the notice away for the
+/// rest of the meeting: ten seconds with no other push still show it
+/// (Codex).
+#[test]
+fn a_last_push_counted_after_the_address_went_only_starts_the_grace_over() {
+    let mut w = PushWatch::default();
+    let t0 = Instant::now();
+    assert_eq!(w.look(t0, seen(true, 3, true)), None);
+    let t1 = t0 + S * 60;
+    assert_eq!(w.look(t1, seen(true, 3, false)), None);
+    assert_eq!(w.look(t1 + S, seen(true, 4, false)), None);
+    assert_eq!(w.look(t1 + ADDRESS_GRACE, seen(true, 4, false)), None);
+    assert_eq!(
+        w.look(t1 + S + ADDRESS_GRACE, seen(true, 4, false)),
+        Some(Missing::AddressGone)
+    );
+    for s in 0..600 {
+        assert_eq!(
+            w.look(t1 + S * 12 + ADDRESS_GRACE + S * s, seen(true, 4, false)),
+            Some(Missing::AddressGone)
+        );
+    }
 }
 
 #[test]

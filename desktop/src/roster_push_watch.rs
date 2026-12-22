@@ -15,7 +15,7 @@
 //! - the call's callbacks no longer name the live Trouter session (the
 //!   socket reconnected: a new session has a new address, and a call's
 //!   links aren't registered again with it, TASK-0914), for ADDRESS_GRACE
-//!   with no push since.
+//!   with no push since (a push starts the grace over).
 //!
 //! A push for the call takes the notice away, whichever way it came. It is
 //! never shown while the meeting's lobby holds us, nor for 1:1 or group
@@ -97,8 +97,15 @@ impl PushWatch {
             return None;
         }
         let (at, pushes) = *self.lost.get_or_insert((now, seen.pushes));
-        (seen.pushes == pushes && now.duration_since(at) >= ADDRESS_GRACE)
-            .then_some(Missing::AddressGone)
+        if seen.pushes != pushes {
+            // A push came since (one still on its way as the socket went,
+            // most likely: a stale address isn't one pushes reach): the
+            // grace starts over from it, so the notice still comes if no
+            // other follows (Codex).
+            self.lost = Some((now, seen.pushes));
+            return None;
+        }
+        (now.duration_since(at) >= ADDRESS_GRACE).then_some(Missing::AddressGone)
     }
 }
 
