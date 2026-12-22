@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-11T23:56:00Z'
-updated_date: '2026-12-22T13:28:00Z'
+updated_date: '2026-12-22T16:22:00Z'
 labels:
   - parity
   - desktop
@@ -69,4 +69,6 @@ Live, 2026-12-22, testpc2 (ost-test2), Teams 26334.1703.5459.7547:
 - 2026-12-22 13:28 UTC: AC #1 now has a test. tst_window_card.qml clicks each tile (content, pages, new chats), checks the exact save, and checks that a fresh card reads the choice back. Drill: with the pages save removed, the pages case fails.
 - AC #2, OST side offscreen: the same test checks names, RadioButton role, checked state, description, the group named by the card, Tab to the chosen tile, and every arrow on either tile. Drill: with Up removed on either tile, it fails. Teams' side is read in the testpc2 slot 2026-12-22 18:55–19:20 UTC; AC #2 stays open until then.
 - Store logic is now in window_cards.mjs (STORES, windowPopout, windowSave), and the separate card is WindowCard.qml.
+
+Built so far: General shows the window cards Teams' ECS flags call for (one card, or a card each for content, pages and new chats), re-read when ECS loads late; each tile saves where Teams keeps that choice (tst_window_card, the harness's window-cards cases). The tiles are one radio group per card with Teams' names, descriptions and arrow keys, checked offscreen in OST (tst_window_card). Missing: AC #2's comparison with Teams' own accessibility tree, read in the 2026-12-22 18:55 UTC slot on testpc2; a difference found there is fixed in a follow-up.
 <!-- SECTION:NOTES:END -->
