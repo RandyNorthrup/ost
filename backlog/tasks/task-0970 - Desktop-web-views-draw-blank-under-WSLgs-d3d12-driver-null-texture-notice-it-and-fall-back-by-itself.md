@@ -46,4 +46,8 @@ What OST should do, as a real WSLg user would need it: notice the case before th
 - OST's own title bar (native Qt Quick) under d3d12 with and without --disable-gpu-compositing: the same but for one pixel one level apart.
 - So the likely fix is to add `--disable-gpu-compositing` (already in RELEASE_CHROMIUM_FLAGS) to QTWEBENGINE_CHROMIUM_FLAGS when Qt Quick's renderer is Mesa's D3D12 driver (WSLg) and the user set no flags of their own.
 - The test PCs carry it in ~/.config/environment.d/90-wslg-d3d12.conf (testpc1 since 05:42 UTC).
+
+2026-12-22 (the calendar agent, cal46, via the coordinator): OST on testpc1, harness from a6ce7cec9, the same Loop page each time, 2026-12-22 06:07–06:29 UTC. GALLIUM_DRIVER=d3d12: 20 "Compositor returned null texture" lines, each with "Failed to get native pixmap due to dma_buf acquisition failure" and "Backend texture is not a Vulkan texture"; the frame shows only the card's colour. GALLIUM_DRIVER=llvmpipe: none, all drawn. The page's text was complete both ways, so the page loads and only compositing fails. The null textures start in the agents' logs on 2026-12-17, the day the test PCs switched to d3d12.
+
+Open question for the fix: can a real Linux desktop hit the same path, a driver that renders with GBM on but can't export a dma_buf (a GPU without a DRM render node, a sandbox that hides /dev/dri, some virtual GPUs)? If so, AC #2's "only WSLg on d3d12" is too narrow: OST should notice the failure itself (the first null texture, or a dma_buf export probe before the first web view) and fall back to --disable-gpu-compositing wherever it happens, not just under WSLg. Answer it from Qt WebEngine's source and one non-WSL case before building.
 <!-- SECTION:NOTES:END -->
