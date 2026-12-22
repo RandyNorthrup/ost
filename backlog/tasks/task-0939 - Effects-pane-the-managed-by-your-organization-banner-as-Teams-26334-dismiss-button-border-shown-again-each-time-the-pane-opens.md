@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-21T09:54:00Z'
-updated_date: '2026-12-22T02:42:00Z'
+updated_date: '2026-12-22T02:48:00Z'
 labels:
   - calls
   - video-effects
@@ -25,7 +25,7 @@ Seen side by side on 2026-12-21 (TASK-0721 s52, Teams 26334.1703.5459.7547, ost-
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 The banner has Teams' border, info icon and dismiss button, with Teams' sizes and colours in Light, Dark and High contrast, checked side by side
-- [ ] #2 Dismissing hides it until the pane is next opened, as Teams does (not kept across opens), with a test
+- [x] #2 Dismissing hides it until the pane is next opened, as Teams does (not kept across opens), with a test
 <!-- AC:END -->
 
 ## Implementation Plan
