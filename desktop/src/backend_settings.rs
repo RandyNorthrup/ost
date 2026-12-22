@@ -36,6 +36,11 @@ pub mod qobject {
         /// Settings > Chats and channels > Read receipts (Teams' own
         /// per-user setting).
         #[qproperty(bool, read_receipts)]
+        /// How many times Teams' live settings (ECS) loaded this run.
+        /// Bindings that read backend.ecsSetting read this too, so they
+        /// follow a load that lands after them (a first sign-in: Settings
+        /// > General's window cards, TASK-0675).
+        #[qproperty(i32, ecs_loads)]
         type SettingsBackend = super::SettingsRust;
     }
 
@@ -167,6 +172,15 @@ pub(crate) fn setting(name: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Teams' live settings (ECS) loaded (from any thread): ecs_loads counts
+/// it, for the bindings that read them (TASK-0675).
+pub(crate) fn ecs_loaded() {
+    SETTINGS_BACKEND.queue(|mut s| {
+        let n = *s.as_ref().ecs_loads();
+        s.as_mut().set_ecs_loads(n.wrapping_add(1));
+    });
+}
+
 /// Save one of this device's settings, as QML's setSetting does.
 pub(crate) fn set_setting(name: &QString, value: &QString) {
     SETTINGS_BACKEND.with(|s| s.set_setting(name, value));
@@ -181,6 +195,7 @@ pub struct SettingsRust {
     update_json: QString,
     theme_mode: QString,
     read_receipts: bool,
+    ecs_loads: i32,
 }
 
 impl Drop for SettingsRust {
