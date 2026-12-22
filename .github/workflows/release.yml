@@ -515,7 +515,17 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - name: tar and gzip for the checkout and the cache
-        run: command -v dnf >/dev/null && dnf install -y -q tar gzip git || zypper -n -q install --force-resolution tar gzip git gawk
+        # A Tumbleweed mirror can serve a repomd.xml whose files it hasn't got yet while a snapshot is
+        # being published (trial dry run 51063488554, 2026-12-22: exit 104, "not found on medium"):
+        # refresh and try again, three times, a minute apart.
+        run: |
+          if command -v dnf >/dev/null; then dnf install -y -q tar gzip git; exit; fi
+          for try in 1 2 3; do
+            zypper -n -q install --force-resolution tar gzip git gawk && exit 0
+            echo "::warning::zypper failed (try $try of 3); refreshing the repositories"
+            [ "$try" = 3 ] || { sleep 60; zypper -n -q refresh -f || true; }
+          done
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -532,7 +542,7 @@ jobs:
         run: sh desktop/packaging/test-rpm-install.sh out
       - name: No test-support code in the .rpms
         run: |
-          command -v cpio >/dev/null || { command -v dnf >/dev/null && dnf install -y -q cpio || zypper -n -q install cpio; }
+          command -v cpio >/dev/null || { command -v dnf >/dev/null && dnf install -y -q cpio || sh desktop/packaging/zypper-retry.sh install cpio; }
           sh tools/ci/no-test-support.sh out/*.rpm
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
