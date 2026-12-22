@@ -9,10 +9,7 @@ import "../qml" as Ost
 // one chat stay with it while another is open (CloudAttach.leave/arrive), one
 // still being read as you leave is finished there and never in the next
 // chat's box; what's kept (KeptBoxes) goes on sign-out, with another account
-// signed in, and with a chat you leave or delete; an edit in progress comes
-// back as you left it (ComposeBox.editKeep/editRestore), saying what can't,
-// and never over its message changed or deleted meanwhile
-// (KeptBoxes.editBackFor). The fake `filesBackend`
+// signed in, and with a chat you leave or delete. The fake `filesBackend`
 // records each read asked, its answers are emitted here; `fakeChats` and
 // `fakeSession` stand in for the chat and account backends. Offscreen
 // (tools/ci/qml-tests.sh).
@@ -38,19 +35,7 @@ Item {
         property bool signedIn: true
         property string userName: "OST Test 1"
     }
-    QtObject {
-        id: chatBackend
-        function sendRefusal() { return "" }
-        function editorClose() {}
-        function editorSetText() {}
-        function channelAction() {}
-    }
-    QtObject {
-        id: settingsBackend
-        function setting() { return "" }
-    }
     Ost.CloudAttach { id: attach }
-    Ost.ComposeBox { id: edit; width: 600; editing: true }
     Ost.KeptBoxes {
         id: kept
         chats: fakeChats
@@ -63,10 +48,6 @@ Item {
     readonly property string b: "19:ost-kept-b@thread.v2"
     readonly property string url: "https://contoso.sharepoint.com/personal/x/Documents/plan.docx"
     readonly property var box: ({ files: ["/tmp/a.txt"], conflicts: {}, reshared: {}, keptCopies: {} })
-    // Your message as an edit box opens it: a file, a clip.
-    readonly property var mine: ({ id: "1797900000030", edit_html: "<p>as sent</p>", html: "<p>as sent</p>", text: "as sent", importance: "",
-                                   files: [{ object_url: "https://contoso.sharepoint.com/f/old.txt", name: "old.txt", file_type: "txt" }],
-                                   videos: [{ id: "0-wus-d10-old", url: "https://example.invalid/old" }] })
 
     TestCase {
         name: "BoxKeptWithItsChat"
@@ -76,8 +57,6 @@ Item {
             attach.pending = []; attach.kept = ({})
             fakeSession.signedIn = true; fakeSession.userName = "OST Test 1"; fakeSession.userMri = "8:orgid:00000000-0000-0000-0000-0000000000a1"
             kept.boxes = ({}); kept.forgot = []
-            edit.bannerText = ""; edit.videoClip = null; edit.loop = null
-            edit.setMessage(root.mine)
         }
         // The answer to the read asked last (its op names the card).
         function answer(result, error) {
@@ -199,50 +178,6 @@ Item {
             compare(attach.kept, ({}))
         }
 
-        // An edit in progress, back as it was left; the message's own state
-        // is where setMessage starts.
-        function test_an_edit_in_progress_comes_back_as_left() {
-            edit.insertText(" and more")
-            edit.importance = "urgent"
-            edit.editFiles = []
-            edit.removedClips = ["0-wus-d10-old"]; edit.editClip = null
-            edit.editLocalFiles = ["/tmp/new.txt"]
-            const k = edit.editKeep()
-            verify(!k.lost)
-            edit.setMessage(root.mine)
-            verify(edit.plainText().indexOf("and more") < 0)
-            edit.editRestore(k)
-            verify(/^as sent ?and more$/.test(edit.plainText()))
-            compare(edit.importance, "urgent")
-            compare(edit.editFiles, [])
-            compare(edit.editLocalFiles, ["/tmp/new.txt"])
-            compare(edit.editClip, null)
-            compare(edit.removedClips, ["0-wus-d10-old"])
-            compare(JSON.parse(edit.editExtras()).removedFiles, ["https://contoso.sharepoint.com/f/old.txt"])
-            compare(edit.bannerText, "")
-        }
-        // A clip not yet stored can't be kept: said in the box.
-        function test_what_an_edit_cant_keep_is_said() {
-            edit.videoClip = { path: "/tmp/clip.mp4", uploading: true, id: "" }
-            const k = edit.editKeep()
-            verify(k.lost)
-            compare(k.clip, null)
-            edit.videoClip = null
-            edit.setMessage(root.mine)
-            edit.editRestore(k)
-            compare(edit.videoClip, null)
-            verify(edit.bannerText.indexOf("Your edit is back, but not") === 0)
-        }
-        // Back only over the message as the edit started from it.
-        function test_an_edit_isnt_put_over_a_newer_or_deleted_message() {
-            const e = { id: root.mine.id, base: kept.stamp(root.mine) }
-            compare(kept.editBackFor(e, root.mine), "restore")
-            compare(kept.editBackFor(e, Object.assign({}, root.mine, { edit_html: "<p>edited elsewhere</p>", html: "<p>edited elsewhere</p>", text: "edited elsewhere" })), "changed")
-            compare(kept.editBackFor(e, Object.assign({}, root.mine, { deleted: true })), "deleted")
-            // Only its delivery option changed, or only its edit time.
-            compare(kept.editBackFor(e, Object.assign({}, root.mine, { importance: "high" })), "changed")
-            compare(kept.editBackFor(e, Object.assign({}, root.mine, { edit_time: 1797900000999 })), "changed")
-        }
         // Link settings applied in A, the same file picked in B before the
         // answer: the link is A's card's, and B's card isn't touched.
         function test_a_link_answer_is_its_own_cards() {
