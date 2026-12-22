@@ -1437,16 +1437,8 @@ pub(crate) fn compose_copilot_update(
 
 /// A chat's name in the chat list, if it's there (for the call code).
 pub(crate) fn chat_name(id: &str) -> Option<String> {
-    CHAT.with(|c| {
-        c.rust()
-            .chats
-            .iter()
-            .find(|c| c.get("id").and_then(|i| i.as_str()) == Some(id))
-            .and_then(|c| c.get("name").or_else(|| c.get("title")))
-            .and_then(|n| n.as_str())
-            .map(str::to_string)
-    })
-    .flatten()
+    CHAT.with(|c| chat_logic::call_chat_name(&c.rust().chats, id))
+        .flatten()
 }
 
 /// How many "changed the group profile picture" rows each chat's timeline
@@ -4667,11 +4659,7 @@ impl qobject::ChatBackend {
         let chat_name = if channel {
             self.channel_label(&m.conversation_id)
         } else {
-            self.rust()
-                .chats
-                .iter()
-                .find(|c| c["id"].as_str() == Some(m.conversation_id.as_str()))
-                .and_then(|c| c["name"].as_str().map(str::to_string))
+            listed_chat_name(&self.rust().chats, &Value::Null, &m.conversation_id)
                 .unwrap_or_default()
         };
         // Teams' wording (react-web-client 1920 `ir`): a 1:1 chat's
@@ -5067,13 +5055,7 @@ impl qobject::ChatBackend {
         if decision == Toast::Drop || desktop_dnd_holds(false) {
             return;
         }
-        let chat_name = self
-            .rust()
-            .chats
-            .iter()
-            .find(|c| c["id"].as_str() == Some(start.thread_id.as_str()))
-            .and_then(|c| c["name"].as_str().map(str::to_string))
-            .filter(|n| !n.is_empty())
+        let chat_name = listed_chat_name(&self.rust().chats, &Value::Null, &start.thread_id)
             .unwrap_or_else(|| tr("(No title)"));
         let who = if start.initiator_name.is_empty() {
             tr("Someone")
@@ -9403,6 +9385,27 @@ impl qobject::ChatBackend {
         self.start_messages_load_as(chat_id, false);
     }
 
+    fn recover_direct_title(mut self: Pin<&mut Self>, chat: &str) {
+        let Some(owner) = super::my_mri() else { return };
+        let title = server_timelines()
+            .lock()
+            .unwrap()
+            .get(chat)
+            .and_then(|messages| {
+                chat_logic::fill_unresolved(
+                    &mut self.as_mut().rust_mut().chats,
+                    chat,
+                    &owner,
+                    messages,
+                )
+            });
+        if let Some(title) = title {
+            self.as_mut()
+                .set_current_chat_name(QString::from(title.as_str()));
+            self.publish_chats();
+        }
+    }
+
     /// [`start_messages_load`], `page_only` reading the newest page alone.
     #[track_caller]
     fn start_messages_load_as(mut self: Pin<&mut Self>, chat_id: String, page_only: bool) {
@@ -9485,6 +9488,7 @@ impl qobject::ChatBackend {
                         let shown = this.messages_json().to_string();
                         super::prefetch_photos(message_senders(&shown));
                         crate::open_timing::mark("gui: set messages_json", watch.ms(), n);
+                        this.as_mut().recover_direct_title(&wanted);
                         // (A message shown from a push after this load kept
                         // its timeline is in the kept one, not in `json`.)
                         if has_pushed(&wanted) {

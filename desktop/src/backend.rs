@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use anyhow::Context;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
-use serde_json::json;
+use serde_json::{Value, json};
 use teams_cli::api::{
     self,
     client::{TeamsClient, retry_throttled},
@@ -6742,11 +6742,7 @@ fn notify_prefs(
 /// one opened without its name (from a notification, a call or a link):
 /// without it the conversation shows no header or compose box (TASK-0785).
 /// None when neither list has it.
-fn listed_chat_name(
-    chats: &[serde_json::Value],
-    teams: &serde_json::Value,
-    id: &str,
-) -> Option<String> {
+fn listed_chat_name(chats: &[Value], teams: &Value, id: &str) -> Option<String> {
     let channels = teams
         .as_array()
         .into_iter()
@@ -7574,7 +7570,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
     // aren't read yet (Teams free's chat list comes in TASK-0293).
     let personal = client.identity().is_some_and(|i| i.is_personal());
     let chats = match api::list_chats_data(&client, CHAT_LIMIT).await {
-        Ok(c) => c,
+        Ok(c) => chat_logic::recover_cached_titles(c, client.self_mri()).await?,
         Err(e) if personal => {
             tracing::warn!("personal account's chats: {}", short_error(&e));
             Vec::new()
@@ -7685,6 +7681,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "favorite": fav_rank(&c.id).is_some(),
                 "favoriteRank": fav_rank(&c.id),
             });
+            row["nameUnresolved"] = Value::Bool(c.name_unresolved);
             // A meeting chat muted (or not) by your meeting-chat
             // notification settings: its mute follows them
             // (remute_by_settings, TASK-0924). (Set apart: one more key

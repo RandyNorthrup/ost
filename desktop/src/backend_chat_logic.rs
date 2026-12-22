@@ -7,6 +7,7 @@
 use std::collections::HashSet;
 
 use serde_json::{Value, json};
+use teams_cli::{api::messages::MessageView, calling::outgoing};
 
 use super::{
     LOCALIZE_AT_ONCE, TeamsClient, api, in_conversation, localize_message, window_channel,
@@ -166,6 +167,78 @@ pub(crate) fn clear_channel_unread(teams: &mut Value, ids: &[String]) -> bool {
         }
     }
     changed
+}
+
+pub(super) fn call_chat_name(chats: &[Value], id: &str) -> Option<String> {
+    let row = chats.iter().find(|c| c["id"].as_str() == Some(id))?;
+    row.get("name")
+        .or_else(|| row.get("title"))?
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// The peer's most recent usable byline, not simply the last person to speak.
+/// Match the participant encoded in the direct chat ID before trusting a name.
+fn from_timeline(chat: &str, owner: &str, bot: bool, messages: &[MessageView]) -> Option<String> {
+    let oid = teams_cli::identity::work_object_id(owner)?;
+    let peer = outgoing::callee_mri_for_chat(chat, oid)?;
+    if peer.eq_ignore_ascii_case(owner) {
+        return None;
+    }
+    // The chat ID has only the GUID. A bot's byline uses 28:, not 8:orgid:.
+    let peer = if bot {
+        format!("28:{}", teams_cli::identity::work_object_id(&peer)?)
+    } else {
+        peer
+    };
+    messages.iter().rev().find_map(|m| {
+        let name = m.sender.trim();
+        (!m.deleted
+            && !m.mine
+            && m.kind == "message"
+            && m.sender_mri.eq_ignore_ascii_case(&peer)
+            && !name.is_empty())
+        .then(|| name.to_owned())
+    })
+}
+
+pub(super) fn fill_unresolved(
+    rows: &mut [Value],
+    chat: &str,
+    owner: &str,
+    messages: &[MessageView],
+) -> Option<String> {
+    let row = rows.iter_mut().find(|row| {
+        row["id"] == chat && row["isGroup"] == false && row["nameUnresolved"] == true
+    })?;
+    let title = from_timeline(chat, owner, row["bot"] == true, messages)?;
+    row["name"] = Value::String(title.clone());
+    row["nameUnresolved"] = Value::Bool(false);
+    Some(title)
+}
+
+fn fill_cached_title(chat: &mut api::ChatInfo, owner: &str, messages: &[MessageView]) {
+    if let Some(title) = from_timeline(&chat.id, owner, chat.bot, messages) {
+        chat.name = title;
+        chat.name_unresolved = false;
+    }
+}
+
+/// Read cached timelines in one blocking job, never on a Tokio worker.
+pub(super) async fn recover_cached_titles(
+    mut chats: Vec<teams_cli::api::ChatInfo>,
+    owner: Option<String>,
+) -> Result<Vec<teams_cli::api::ChatInfo>, tokio::task::JoinError> {
+    let Some(owner) = owner else { return Ok(chats) };
+    tokio::task::spawn_blocking(move || {
+        for chat in chats.iter_mut().filter(|c| c.name_unresolved) {
+            if let Some(timeline) = crate::timeline_cache::load(&chat.id, &owner) {
+                fill_cached_title(chat, &owner, &timeline);
+            }
+        }
+        chats
+    })
+    .await
 }
 
 /// When a message (as the chat service lists it) arrived: its arrival
@@ -329,6 +402,9 @@ pub(crate) fn settle_message_changes(
     }
     (changed, unsettled)
 }
+
+#[cfg(test)]
+mod direct_title_tests;
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
