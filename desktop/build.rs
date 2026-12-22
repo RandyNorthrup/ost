@@ -156,6 +156,7 @@ fn main() {
         "qml/CastWindow.qml",
         "qml/DownloadsFlyout.qml",
         "qml/MutedNotice.qml",
+        "qml/RosterPushNotice.qml",
         "qml/CompactCallWindow.qml",
         "qml/CallMonitorSuggestion.qml",
         "qml/AdmitSuspectedDialog.qml",

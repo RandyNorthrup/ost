@@ -5660,6 +5660,20 @@ Window {
         action: ""
         onDismissed: win.lockNoticeShown = false
     }
+    // The meeting's updates aren't reaching OST (TASK-0876): it can't show
+    // whether the meeting is being recorded, so it says so until a push
+    // comes.
+    RosterPushNotice {
+        id: rosterPushNotice
+        th: theme
+        missing: win.calls.callRosterPushesMissing
+        meeting: win.meeting
+        connected: win.calls.callState === "connected"
+        x: stage.x + (stage.width - width) / 2
+        y: win.belowBar + 10.7
+        z: 5
+        onAnnounce: text => win.contentItem.Accessible.announce(text, Accessible.Assertive)
+    }
     MutedNotice {
         id: recorderNotice
         visible: win.recorderFailure.length > 0
