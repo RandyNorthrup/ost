@@ -26,6 +26,7 @@ use teams_cli::api::{
 fn xdg_user_dir(name: &str) -> Option<std::path::PathBuf> {
     let out = std::process::Command::new("xdg-user-dir")
         .arg(name)
+        .envs(crate::qt_env::kept_envs())
         .output()
         .ok()?;
     let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -15270,6 +15271,8 @@ fn office_app() -> Option<(String, String)> {
         // files (the MIME cache xdg-open falls back to).
         let chosen = std::process::Command::new("xdg-mime")
             .args(["query", "default", DOCX])
+            // (on KDE it asks Qt programs: qt_env.rs)
+            .envs(crate::qt_env::kept_envs())
             .output()
             .ok()
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())

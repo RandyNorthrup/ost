@@ -11,8 +11,13 @@
 //! So in those builds (`cfg(ost_bundled_qt)`: build-appimage.sh's build,
 //! OST_BUNDLED_QT=1) `main` takes these variables out of OST's own
 //! environment before anything starts, and puts the user's values back on
-//! every program OST starts ([`restore_for_child`]): a browser, a file
-//! manager or system settings gets the environment it would have had.
+//! every program OST starts ([`restore_for_child`], [`kept_envs`]): a
+//! browser, a file manager, system settings, the desktop's own helpers and
+//! OST itself when it restarts (whose shield then keeps them again) get the
+//! environment they would have had. The one exception is the Copilot
+//! sandbox (ka_sandbox.rs), which starts with an empty environment on
+//! purpose. Links reach no program through Qt: QDesktopServices hands them
+//! to the Backend (native.cpp), which starts xdg-open with [`restore_for_child`].
 //! Every other package (.deb, .rpm, AUR `ost`, the Flatpak) uses the
 //! system's or its runtime's Qt and keeps them all.
 
@@ -70,9 +75,18 @@ pub fn take(
 /// Gives a program OST starts the user's values that [`shield`] took out of
 /// OST's own environment.
 pub fn restore_for_child(cmd: &mut std::process::Command) {
-    if let Some(kept) = KEPT.get() {
-        restore(cmd, kept);
-    }
+    restore(cmd, kept());
+}
+
+/// The values [`shield`] took out (none in other builds).
+pub fn kept() -> &'static [(&'static str, OsString)] {
+    KEPT.get().map_or(&[], Vec::as_slice)
+}
+
+/// [`kept`] as `Command::envs` takes them, for a command that isn't a
+/// `std::process::Command` (tokio's) or is built in one expression.
+pub fn kept_envs() -> impl Iterator<Item = (&'static str, &'static OsString)> {
+    kept().iter().map(|(name, value)| (*name, value))
 }
 
 /// `kept`'s values, set on `cmd`.

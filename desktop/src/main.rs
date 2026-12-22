@@ -566,6 +566,33 @@ mod qt_env_tests {
         assert!(!SYSTEM_QT_VARS.contains(&"LD_LIBRARY_PATH"));
     }
 
+    /// Save and restart starts OST again with the user's values back (its
+    /// shield keeps them again), without the link or --autostart.
+    #[test]
+    fn a_restart_gets_the_users_values_back() {
+        let kept = vec![
+            ("QT_PLUGIN_PATH", OsString::from("/usr/lib/qt6/plugins")),
+            ("QML_IMPORT_PATH", OsString::from("/usr/lib/qt6/qml")),
+        ];
+        let link = "msteams:/l/chat/0/0";
+        let args: Vec<String> = ["--x", link, super::AUTOSTART_FLAG]
+            .map(String::from)
+            .to_vec();
+        let cmd = super::restart_command("/opt/ost/ost".into(), &args, Some(link), &kept);
+        assert_eq!(cmd.get_program(), "/opt/ost/ost");
+        assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["--x"]);
+        let envs: HashMap<_, _> = cmd.get_envs().collect();
+        assert_eq!(envs.len(), 2);
+        assert_eq!(
+            envs[std::ffi::OsStr::new("QT_PLUGIN_PATH")],
+            Some(std::ffi::OsStr::new("/usr/lib/qt6/plugins"))
+        );
+        assert_eq!(
+            envs[std::ffi::OsStr::new("QML_IMPORT_PATH")],
+            Some(std::ffi::OsStr::new("/usr/lib/qt6/qml"))
+        );
+    }
+
     /// A program OST starts gets the user's values back.
     #[test]
     fn a_child_gets_the_users_values_back() {
@@ -1031,6 +1058,26 @@ fn video_filter_in_use(settings: &serde_json::Map<String, serde_json::Value>) ->
         .is_some_and(|f| !f.trim().is_empty())
 }
 
+/// What Save and restart (and Sign out) exec: the same arguments, but not
+/// the link (it was opened already) nor --autostart (a restart you asked
+/// for shows the window), and the user's Qt variables that `qt_env::shield`
+/// took out (`kept`) put back, so the new run's shield keeps them again for
+/// the programs it starts.
+fn restart_command(
+    exe: std::path::PathBuf,
+    args: &[String],
+    link: Option<&str>,
+    kept: &[(&'static str, std::ffi::OsString)],
+) -> std::process::Command {
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(
+        args.iter()
+            .filter(|a| Some(a.as_str()) != link && a.as_str() != AUTOSTART_FLAG),
+    );
+    qt_env::restore(&mut cmd, kept);
+    cmd
+}
+
 fn main() {
     // Copilot's code-mode sandbox (TASK-0379): before anything else starts
     // (no logging, settings, tokens or Qt), so the process holds nothing.
@@ -1407,14 +1454,7 @@ fn main() {
         if single {
             release_instance_socket();
         }
-        // The same arguments, but not the link: it was opened already.
-        let err =
-            std::process::Command::new(exe)
-                // (Nor --autostart: a restart you asked for shows the window.)
-                .args(args.iter().filter(|a| {
-                    Some(a.as_str()) != link.as_deref() && a.as_str() != AUTOSTART_FLAG
-                }))
-                .exec();
+        let err = restart_command(exe, &args, link.as_deref(), qt_env::kept()).exec();
         tracing::warn!("restart failed: {err}");
     }
     // Tear down our own Qt objects while the application still exists: the
