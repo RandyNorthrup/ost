@@ -87,6 +87,8 @@ Rectangle {
     signal codeInserted(string how)
     signal linkSettingsRequested()
     signal created(var info)
+    /// The page couldn't be loaded or made (Loop's host failed).
+    signal pageFailed(string message)
     signal titleChanged(string title)
     width: 616.7; height: 50.7 + frameHeight + 1.3
     radius: 12
@@ -227,6 +229,7 @@ Rectangle {
             channel: root.conversation
             componentUrl: root.makesPage ? "" : root.componentUrl
             onCreated: url => root.created(createdInfo)
+            onFailed: m => root.pageFailed(m)
             onComponentTitleChanged: root.titleChanged(componentTitle)
             onTitleText: t => root.titleRead(t)
             onCodeInserted: how => root.codeInserted(how)

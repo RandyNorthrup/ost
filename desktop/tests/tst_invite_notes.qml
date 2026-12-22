@@ -154,5 +154,23 @@ Item {
             compare(other.phase, "")
             compare(otherWanted.count, 0)
         }
+
+        function test_a_page_that_fails_to_be_made_brings_add_an_agenda_back() {
+            notes.add()
+            fakeBackend.callNotesReply(fakeBackend.sent[0].id, JSON.stringify({ create: true, title: "OST TEST A", iCalUid: "A" }))
+            compare(notes.phase, "creating")
+            // Loop's host fails before the page exists: Add an agenda again.
+            notes.pageFailed("The page couldn't be made")
+            compare(notes.phase, "error")
+            verify(!notes.create)
+            notes.add()
+            compare(notes.phase, "reserving")
+            compare(fakeBackend.sent[1].payload.make, "1")
+            // (A page already made isn't dropped: its commit is what's tried again.)
+            fakeBackend.callNotesReply(fakeBackend.sent[1].id, JSON.stringify({ create: true, title: "OST TEST A", iCalUid: "A" }))
+            notes.created("https://x/:fl:/made", { driveId: "d", itemId: "i" })
+            notes.pageFailed("late")
+            compare(notes.phase, "creating")
+        }
     }
 }

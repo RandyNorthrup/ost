@@ -2044,12 +2044,15 @@ Item {
                     id: notesCard
                     x: 74; y: 28; width: Math.min(647.5, parent.width - 32 - 16) - 42
                     mode: "notes"
-                    live: notesRow.visible
+                    // (Kept while the Details tab is away: the page made here
+                    // isn't made again when it's back, Codex on #843.)
+                    live: invNotes.phase === "creating" || invNotes.phase === "ready"
                     loopKey: invNotes.gen + ":" + (invNotes.create ? "made" : invNotes.url)
                     notesCreate: invNotes.create
                     componentUrl: invNotes.url
                     name: invNotes.title || root.event.subject || ""
                     onCreated: info => invNotes.created((info || {}).componentUrl || "", info)
+                    onPageFailed: m => invNotes.pageFailed(m)
                 }
                 // The page made but not yet given to the meeting: Teams' error
                 // words and Try again (the same page's commit asked again).
