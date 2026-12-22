@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-21T05:48:00Z'
-updated_date: '2026-12-22T07:22:00Z'
+updated_date: '2026-12-22T09:23:00Z'
 labels:
   - desktop
   - parity
@@ -64,4 +64,12 @@ Gaps after cal46, from Teams 26334's bundles (2026-12-22):
 - Glow: Teams' Loop container (module 765384) shows its outer layer's conic gradient (ComponentGlowBorder1-5, from 180deg) only while the pointer is on the card or it has focus (loopGlowBorderEnabled, on in messaging's settings). OST draws it with a Shape ConicalGradient in the 1 px edge.
 - Dark surface: not settled from the bundle. The calendar takes the v9 Loop theme path (fluentV9LoopThemeEnabled is on in messaging's settings). The harness now dumps the notes frame's tokens, backgrounds, Agenda's place and font, and fixed strings' widths. teams_loopinner_dump.js dumps the same in Teams.
 - Rebased on main for TASK-0666's typed theme (LoopCard: root.th / hb.th, and a root be property for the backend).
+
+cal47 (testpc2, 2026-12-22 09:00-09:20 UTC, Teams 26334.1703.5459.7547; OST integ build sha256 34dc44f5; llvmpipe, QTWEBENGINE_CHROMIUM_FLAGS empty):
+- Header glyphs (Fluent Clover, Copy Select) and the page's own logo are drawn; cleanup read back 0 left. NOT SET BACK: the meetings' collab object notes records (no API removes them).
+- Gap 1 (inset), vertical: matches. Agenda sits 0.1 px below the page top in both, and the header-to-Agenda gap is 36 px in OST and 37 px in Teams.
+- Gap 1 (inset), horizontal: still open. Agenda's container has padding-left 40px in OST and 24px in Teams. Agenda is 42 px from the card edge in OST and 27 px in Teams.
+  Likely cause: the medium visual spacing doesn't reach the render options (Loop's 40 instead of Teams' messaging 20 + 4). That needs a log of loop_host's renderOptions.
+- Gap 2 (Dark surface): still open. Loop's page background is rgb(31,31,31) in OST and rgb(41,41,41) in Teams (Teams' card div is #292929 too). Text is white in both.
+- Gap 5 (glow): not checked in this run (no hover in either app).
 <!-- SECTION:NOTES:END -->
