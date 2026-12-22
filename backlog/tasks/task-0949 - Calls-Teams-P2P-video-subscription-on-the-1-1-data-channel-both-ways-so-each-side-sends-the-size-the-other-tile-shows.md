@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-22T00:32:00Z'
+updated_date: '2026-12-22T00:36:00Z'
 labels:
   - calls
   - video
@@ -28,7 +29,6 @@ Built so far: OST's 1:1 data channel (meeting_media, the peer session); the came
 <!-- AC:BEGIN -->
 - [ ] #1 Both capability messages: OST answers a peer's p2p-capability with p2p-capability-ack and sends its own p2p-capability when the 1:1 data channel opens, so Teams doesn't fall back to a re-offer
 - [ ] #2 A peer's p2p-video-sub caps OST's camera (max-fs, max-mbps, max-fps) within the first second and on every change, never above the negotiated level or OST's own ceiling; 30 fps where max-fps allows
-- [ ] #3 OST as receiver sends p2p-video-sub for its own video tile (the rendered size rounded as Teams rounds it), again when the tile changes, and the SDP re-offer fallback only when the peer doesn't answer
-- [ ] #4 Input checked: a capped message length, missing, zero or absurd values rejected, stale or repeated sequence numbers ignored, unknown types ignored; tests for each, red drill
-- [ ] #5 Live, OST with Teams desktop and with Teams web on one link, window and test pattern: size, fps and bitrate each way against Teams desktop to Teams desktop, and no re-offer fallback in OST's log
+- [ ] #3 Input checked: a capped message length, missing, zero or absurd values rejected, stale or repeated sequence numbers ignored, unknown types ignored; tests for each, red drill
+- [ ] #4 Live, OST with Teams desktop and with Teams web on one link, window and test pattern: size, fps and bitrate each way against Teams desktop to Teams desktop, and no re-offer fallback in OST's log
 <!-- AC:END -->
