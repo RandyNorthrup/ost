@@ -11236,6 +11236,11 @@ struct OpenFreshness {
     /// chat's last load began: a loss or a write of ours since leaves its
     /// kept copy behind.
     loaded_at_losses: HashMap<String, (u64, u64)>,
+    /// Each chat's list row's newest message id when its last load began:
+    /// a row that still names it has nothing newer, whatever the timeline
+    /// shows (the row may name a message no page returns: the 2026-12-21
+    /// 14:12 re-check, 3 of 5 chats).
+    row_at_load: HashMap<String, String>,
 }
 
 fn open_freshness() -> &'static std::sync::Mutex<OpenFreshness> {
@@ -11289,7 +11294,10 @@ pub(crate) fn kept_is_current(chat_id: &str, newest: Option<&str>, row_last: Opt
     // nothing behind in it. The live check of 2026-12-21.)
     // (Nor a write of ours to the chat since: an edit's or a delete's
     // reload reads it; Codex on #824.)
-    let row = matches!((newest, row_last), (Some(n), Some(r)) if !r.is_empty() && n == r);
+    let row = match row_last.filter(|r| !r.is_empty()) {
+        Some(r) => newest == Some(r) || f.row_at_load.get(chat_id).is_some_and(|l| l == r),
+        None => false,
+    };
     let loaded = f.loaded_at_losses.get(chat_id).copied();
     let unchanged = loaded == Some((f.losses, api::messages::writes_to(chat_id)));
     let pushed = f.pushed.contains_key(chat_id);
@@ -11341,6 +11349,7 @@ pub(crate) fn forget_run_loads(chat_id: &str) {
     let mut f = open_freshness().lock().unwrap();
     f.loaded_at_losses.remove(chat_id);
     f.pushed.remove(chat_id);
+    f.row_at_load.remove(chat_id);
 }
 
 /// Whether `chat_id` was loaded in this run (not only shown from the copy
@@ -11364,13 +11373,17 @@ fn list_is_current() -> bool {
 /// A full load of `chat_id` began when the pushes' number was `seq` and
 /// they had been lost `losses` times: no push named it since, so its kept
 /// copy is current again, until a push names it or pushes are lost.
-fn note_loaded(chat_id: &str, seq: u64, losses: u64, writes: u64) {
+fn note_loaded(chat_id: &str, seq: u64, losses: u64, writes: u64, row_last: Option<&str>) {
     let mut f = open_freshness().lock().unwrap();
     if f.pushed.get(chat_id).is_some_and(|s| *s <= seq) {
         f.pushed.remove(chat_id);
     }
     f.loaded_at_losses
         .insert(chat_id.to_string(), (losses, writes));
+    match row_last.filter(|r| !r.is_empty()) {
+        Some(r) => f.row_at_load.insert(chat_id.to_string(), r.to_string()),
+        None => f.row_at_load.remove(chat_id),
+    };
 }
 
 fn push_seq() -> u64 {
@@ -12026,7 +12039,7 @@ async fn load_messages(
         })
         .flatten();
     keep_on_disk(&client, generation, snapshot, &chat_id, &timeline, open);
-    note_loaded(&chat_id, seq, losses_at, writes_at);
+    note_loaded(&chat_id, seq, losses_at, writes_at, row.last.as_deref());
     let timeline = with_lies(&chat_id, timeline);
     let json = serde_json::to_string(&timeline)?;
     mark("load: serialize", serialize_watch.ms(), json.len() as i64);

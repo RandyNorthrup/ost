@@ -1458,6 +1458,23 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
         .unwrap();
     assert_eq!(pages(), 7);
 
+    // A row naming a message no page returns (the 2026-12-21 14:12
+    // re-check: 3 of 5 chats): its copy is current while the row still
+    // names what it named at the load; a newer one there reads in full.
+    let hidden = Some("1797800000150".to_string());
+    load_messages(chat.into(), false, false, row(hidden.clone()))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 8);
+    load_messages(chat.into(), false, false, row(hidden))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 8);
+    load_messages(chat.into(), false, false, row(Some("1797800000160".into())))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 9);
+
     *crate::timeline_cache::TEST_DIR.lock().unwrap() = None;
     let _ = std::fs::remove_dir_all(&dir);
 }
