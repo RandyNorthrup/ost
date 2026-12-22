@@ -295,7 +295,9 @@ Rectangle {
     readonly property var chats: chatBackend
     readonly property var filesApi: filesBackend
     readonly property var callApi: callBackend
-    readonly property var win: window
+    // (Not win, as in ComposeBox: a window that is id: win and makes this in
+    // an unbound Component would reach this instead of its own, TASK-0972.)
+    readonly property var mainWindow: window
     function focusCompose() { if (compose.visible) input.forceActiveFocus() }
     /// Teams' Move focus to message pane (Ctrl+M): the newest messages.
     function focusMessages() {
@@ -1284,10 +1286,10 @@ Rectangle {
         case "removehistory": removeHistoryAsk.open(); break
         case "leavechat": leaveAsk.get().open(); break
         case "meetnow": if (!root.callsDisabled && root.callApi.callState === "") root.callApi.meetNow(); break
-        case "workflows": if (root.isChannel || root.threadChannel) root.win.openWorkflows(root.threadChannel || root.chatId); else root.win.chatWorkflowsFor(root.chatId, root.chatName); break
+        case "workflows": if (root.isChannel || root.threadChannel) root.mainWindow.openWorkflows(root.threadChannel || root.chatId); else root.mainWindow.chatWorkflowsFor(root.chatId, root.chatName); break
         case "notifications": if (root.isChannel) channelMenu.needNotifyDialog().start(channelMenu.channel); break
-        case "settings": root.win.launchSettingsGeneral(); break
-        case "shortcuts": root.win.needShortcutsDialog().open(); break
+        case "settings": root.mainWindow.launchSettingsGeneral(); break
+        case "shortcuts": root.mainWindow.needShortcutsDialog().open(); break
         }
     }
     // Go to a message (a quote card's target), if it is loaded.
@@ -1364,8 +1366,39 @@ Rectangle {
     /// forgotten: the chat can become a request again, when the other
     /// person deletes you and writes).
     property var requestAnswered: ({})
+    // A message that couldn't go keeps its quote, delivery option and
+    // schedule, also through the box's draft saves (0.6.1); `keep` leaves
+    // the box's own where it has one.
+    function restoreSendOptions(d, keep) {
+        if (!d) return
+        if (d.quote && !(keep && root.quoting)) root.quoting = d.quote
+        if (d.importance && !(keep && compose.importance)) compose.importance = d.importance
+        if (d.scheduleAt > 0 && !(keep && compose.scheduleAt > 0)) compose.scheduleAt = d.scheduleAt
+        if (d.quote || d.importance || d.scheduleAt > 0) root.sendOptionsFromDraft = true
+    }
+    // Options a draft brought into the box stay with that chat: they go
+    // when another chat's draft loads.
+    property bool sendOptionsFromDraft: false
+    // A message whose pictures couldn't upload, back in this box as at
+    // Send when its chat is shown (0.6.1). What was typed or pasted since
+    // stays whole, after it, pictures and all.
+    function returnToBox(d) {
+        const since = root.plainText().replace(/\uFFFC/g, "").trim() !== "" || compose.mediaInUse().length > 0
+        if (!since) {
+            compose.setDraftState(d)
+            root.restoreSendOptions(d, false)
+            return
+        }
+        const kept = compose.media
+        compose.insertHtmlAt(0, d.html || "")
+        compose.media = (d.media || []).concat(kept)
+        root.restoreSendOptions(d, true)
+    }
     Connections {
         target: chatBackend
+        function onComposeReturned(chatId, draftJson) {
+            if (!root.popout && chatId === root.draftChat) root.returnToBox(JSON.parse(draftJson))
+        }
         function onChatsJsonChanged() {
             const ids = Object.keys(root.requestAnswered)
             if (ids.length === 0) return
@@ -1691,7 +1724,12 @@ Rectangle {
     function loadDraft() {
         const kept = draftChat ? chatBackend.draftJson(draftChat) : ""
         const d = kept ? JSON.parse(kept) : null
+        if (root.sendOptionsFromDraft) {
+            root.quoting = null; compose.importance = ""; compose.scheduleAt = 0
+            root.sendOptionsFromDraft = false
+        }
         compose.setDraftState(d)
+        root.restoreSendOptions(d)
         compose.conflictDraft = d && d.conflict ? d.conflict : null
         compose.draftConflict = !!(d && d.conflict)
         draftShown = draftKey(compose.draftState())
@@ -1745,10 +1783,14 @@ Rectangle {
     // The compose box kept as the chat's draft, formatting and all (Teams
     // keeps a draft's formatting when you switch chats and restart).
     function saveDraft(chat) {
+        const backendChat = chatBackend
+        // A returned message's quote, flag and schedule as the box has them
+        // now: one cleared here stays cleared (0.6.1).
+        backendChat.setDraftOptions(chat, JSON.stringify({ quote: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt }))
         const d = compose.draftState()
         const key = draftKey(d)
         if (key === draftShown) return
-        chatBackend.saveDraft(chat, d.text, d.html, JSON.stringify(d.media))
+        backendChat.saveDraft(chat, d.text, d.html, JSON.stringify(d.media))
         draftShown = key
     }
     // Keep the draft current while typing (so it survives a quit): saved

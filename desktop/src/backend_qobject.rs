@@ -93,6 +93,8 @@ impl qobject::Backend {
         SETTINGS_BACKEND.with(|s| s.set_theme_mode(QString::from(theme.as_str())));
         apply_audio_devices(&load_settings());
         crate::video_effects::apply(&load_settings());
+        // (Another account's sends and drafts kept here go first: 0.6.1.)
+        forget_another_accounts_state();
         CHAT.with(|c| c.publish_drafts());
         let stored = teams_cli::auth::has_credentials();
         self.as_mut().set_has_credentials(stored);
@@ -279,6 +281,9 @@ impl qobject::Backend {
                         if this.as_mut().refuse_by_policy() {
                             return;
                         }
+                        // Another account's sends and drafts kept here go
+                        // before this one's load (0.6.1).
+                        forget_another_accounts_state();
                         this.as_mut().set_has_credentials(true);
                         this.as_mut().refresh();
                     }
@@ -460,6 +465,9 @@ impl qobject::Backend {
                         if this.as_mut().refuse_by_policy() {
                             return;
                         }
+                        // Another account's sends and drafts kept here go
+                        // before this one's load (0.6.1).
+                        forget_another_accounts_state();
                         this.as_mut().set_has_credentials(true);
                         // The start's load still reading: it carries on (and
                         // is done again should it fail on the old tokens).

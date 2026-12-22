@@ -1391,6 +1391,9 @@ fn clear_stored_sign_in() -> Result<()> {
     }
     // (And whatever an earlier involuntary end set aside: TASK-0886.)
     super::kept_aside::sign_out();
+    // The account's kept Trouter endpoint: its ids and the chat socket's
+    // saved connection parameters (TASK-0823).
+    crate::trouter::registrar::forget_kept_endpoint();
     cleared
 }
 

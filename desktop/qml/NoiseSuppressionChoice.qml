@@ -66,6 +66,8 @@ Column {
 
     component Choice: Item {
         id: ch
+        /// The window's theme, typed: read it as ch.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property string label
         property string tooltip
         property bool checked
@@ -78,11 +80,11 @@ Column {
             x: 8; y: 8; width: 16; height: 16; radius: 8
             color: "transparent"
             border.width: 0.67
-            border.color: !ch.usable ? theme.divider : ch.checked ? theme.checkedFill : hover.hovered ? theme.textStrong : theme.textSecondary
+            border.color: !ch.usable ? ch.th.divider : ch.checked ? ch.th.checkedFill : hover.hovered ? ch.th.textStrong : ch.th.textSecondary
             Rectangle {
                 visible: ch.checked
                 anchors.centerIn: parent; width: 10; height: 10; radius: 5
-                color: ch.usable ? theme.brandFill : theme.disabled
+                color: ch.usable ? ch.th.brandFill : ch.th.disabled
             }
         }
         // The radio itself (indicator and label) takes the click; the
@@ -100,8 +102,8 @@ Column {
                 verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 text: ch.label
-                font.family: theme.font; font.pixelSize: 14
-                color: ch.usable ? theme.text : theme.disabled
+                font.family: ch.th.font; font.pixelSize: 14
+                color: ch.usable ? ch.th.text : ch.th.disabled
             }
             Loader {
                 y: -2

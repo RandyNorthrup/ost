@@ -13,6 +13,8 @@ import QtQuick.Controls.Basic
 // every button 32 x 32; TASK-0785). The host is the Conversation.
 Item {
     id: bar
+    /// The window's theme, typed: read it as bar.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property var host
     property var message: ({})
     readonly property var reactions: message && message.reactions ? message.reactions : []
@@ -78,7 +80,7 @@ Item {
                 Rectangle {
                     visible: bar.activeFocus && bar.kbIndex === quickBtn.index
                     anchors.fill: parent; radius: 4; color: "transparent"
-                    border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+                    border.width: 2; border.color: bar.th.pick("#000000", "#FFFFFF", "#FFFFFF")
                 }
                 // Pressed when we reacted with exactly this id
                 // (Teams: aria-pressed, a 14 x 2 underline).
@@ -100,7 +102,7 @@ Item {
                     visible: quickHover.hovered; delay: 500
                     y: -height - 4; padding: 8
                     background: FluentSurface { depth: 16; radius: 4 }
-                    contentItem: Text { textFormat: Text.PlainText; text: quickBtn.refused ? host.limitText : backend.emoticonName(quickBtn.modelData); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                    contentItem: Text { textFormat: Text.PlainText; text: quickBtn.refused ? host.limitText : backend.emoticonName(quickBtn.modelData); font.family: bar.th.font; font.pixelSize: bar.th.small; color: bar.th.text }
                 }
                 Accessible.role: Accessible.Button
                 Accessible.name: backend.emoticonName(modelData)
@@ -118,7 +120,7 @@ Item {
         Item {
             visible: bar.reactionsShown
             width: 8; height: 32
-            Rectangle { x: 4; y: 5; width: 1; height: 21; color: theme.divider }
+            Rectangle { x: 4; y: 5; width: 1; height: 21; color: bar.th.divider }
         }
         Repeater {
             model: bar.shownActs

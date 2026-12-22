@@ -49,7 +49,10 @@ Item {
     readonly property var app: backend
     readonly property var chats: chatBackend
     readonly property var settingsApi: settingsBackend
-    readonly property var win: window
+    // (Not win: PostThread is id: win and makes its edit box in a Component
+    // of its own, where a property of that name hid its id: the box read
+    // Main's window, TASK-0972.)
+    readonly property var mainWindow: window
     readonly property var appHost: appHostBackend
     readonly property var calls: callBackend
     property bool editing: false
@@ -1104,6 +1107,8 @@ Item {
         // One taken from another device (Teams' roamed draft) is in a sent
         // message's form, so it loads as editing one does.
         if (d && d.editHtml) { setMessage({ edit_html: d.editHtml, edit_media: d.editMedia || [] }); refreshRichState(); return }
+        // A message that couldn't go comes back in the box's own HTML.
+        if (d && d.qtHtml) { setHtml(d.html || ""); refreshRichState(); return }
         if (d && d.html) { rich.importHtml(d.html, String(root.th.brandForeground1)); input.cursorPosition = input.length; refreshRichState() }
         else if (d && d.text) input.insert(0, escapeHtml(d.text))
     }
@@ -1142,6 +1147,9 @@ Item {
         setHtml(m.edit_html ? root.th.messageHtml(tokens) : (m.html || escapeHtml(m.text || "")))
     }
     function insertText(t) { input.insert(input.cursorPosition, t); input.forceActiveFocus() }
+    /// Rich text (the box's own HTML) put in at `pos` (a returned message
+    /// ahead of what was typed since, 0.6.1).
+    function insertHtmlAt(pos, html) { input.insert(pos, html) }
     // What the fun picker put in: [{src, kind, id, title, unicode, url, width,
     // height}], each shown as an <img> with that src and sent in Teams' form.
     property var media: []
@@ -1351,7 +1359,7 @@ Item {
         const d = slashDef(name) || {}
         if (d.status) {
             root.app.setMyStatus(d.status)
-            root.win.showToast({ text: d.done, intent: "success" })
+            root.mainWindow.showToast({ text: d.done, intent: "success" })
         }
         else if (name === "code") format("codeblock", "")
         else if (name === "goto") openGoto()
@@ -1412,7 +1420,7 @@ Item {
         input.forceActiveFocus()
     }
     function refreshGoto() {
-        gotoRows = root.win.gotoRowsFor ? root.win.gotoRowsFor(gotoField.text) : []
+        gotoRows = root.mainWindow.gotoRowsFor ? root.mainWindow.gotoRowsFor(gotoField.text) : []
         gotoCurrent = 0
         if (gotoRows.length && slashGoto) { if (!gotoList.opened) gotoList.open() }
         else if (gotoList.opened) gotoList.close()
@@ -1420,7 +1428,7 @@ Item {
     function pickGoto(i) {
         const r = gotoRows[i]
         closeGoto()
-        if (r && root.win.gotoPick) root.win.gotoPick(r)
+        if (r && root.mainWindow.gotoPick) root.mainWindow.gotoPick(r)
     }
     Connections {
         target: root.chats
@@ -2697,8 +2705,8 @@ Item {
                     // Keyboard shortcuts): Ctrl+E Insert link, Ctrl+Alt+
                     // Shift+C code block, Ctrl+Shift+9 quote.
                     else if (window.slackShortcuts && alt && shift && event.key === Qt.Key_C) root.format("codeblock", "")
-                    else if (root.win.slackShortcuts && shift && (event.key === Qt.Key_9 || event.key === Qt.Key_ParenLeft)) root.quoteShortcut()
-                    else if (root.win.slackShortcuts && !shift && !alt && event.key === Qt.Key_E) root.showLinkShortcut()
+                    else if (root.mainWindow.slackShortcuts && shift && (event.key === Qt.Key_9 || event.key === Qt.Key_ParenLeft)) root.quoteShortcut()
+                    else if (root.mainWindow.slackShortcuts && !shift && !alt && event.key === Qt.Key_E) root.showLinkShortcut()
                     else if (shift && event.key === Qt.Key_I && root.deliveryOptions) root.importance = root.importance === "high" ? "" : "high"
                     else if (alt && event.key === Qt.Key_X) root.inlineFormat("strike")
                     else if (!shift && !alt && event.key === Qt.Key_B) root.wrapSelection("b")

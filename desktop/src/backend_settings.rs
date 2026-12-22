@@ -526,6 +526,12 @@ impl qobject::SettingsBackend {
                     // (a call reads them from here).
                     mt["callingPolicy"] = api::preferences::meeting_gates(&client, &cache).await;
                 }
+                // The video effects follow the meeting policy's video
+                // filters mode (TASK-0721).
+                crate::video_effects::set_filters_policy(mt["callingPolicy"]["videoFiltersMode"].as_str());
+                // And blur is mandatory with the branding policy's
+                // requireBackgroundEffect (TASK-0934).
+                crate::video_effects::set_require_background_effect(mt["callingPolicy"]["requireBackgroundEffect"].as_bool() == Some(true));
                 // Teams Phone lines (TASK-0631): the Calls app's line and
                 // delegator tabs and the numbers to call from, from your
                 // numbers (teamsUserPhoneNumbers) and the people you take
