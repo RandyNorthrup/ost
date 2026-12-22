@@ -376,18 +376,24 @@ pub struct Enforcement {
     pub offered: Option<Vec<String>>,
     /// The video filters policy ([`video_filters_policy`]), None without one.
     pub filters: Option<String>,
+    /// The organization's images are offered under a restricted policy
+    /// (ECS enableMandatoryTenantBackground and
+    /// enableTenantMeetingBackgroundImages, as its tiles show them).
+    pub org_images: bool,
 }
 
 /// Whether the video filters policy lets `c` apply, as its tiles offer them
 /// (Teams 26334's _getGridContentMetaDataBasedOnPolicy): everything under
 /// AllFilters (or no policy, or a mode it doesn't know); None and the
-/// organization's images under every policy; Blur under BlurOnly and
+/// organization's images under every policy while it offers them
+/// (`org_images`: under a restricted policy only with ECS
+/// enableMandatoryTenantBackground, as the tiles); Blur under BlurOnly and
 /// BlurAndDefaultBackgrounds; Microsoft's backgrounds under
 /// BlurAndDefaultBackgrounds; your own uploads only under AllFilters.
-pub fn policy_allows(c: &Choice, policy: Option<&str>) -> bool {
+pub fn policy_allows(c: &Choice, policy: Option<&str>, org_images: bool) -> bool {
     match (policy, c) {
         (None | Some("AllFilters"), _) | (_, Choice::None) => true,
-        (_, Choice::Catalog(id)) if id.starts_with(TENANT_PREFIX) => true,
+        (_, Choice::Catalog(id)) if id.starts_with(TENANT_PREFIX) => org_images,
         (Some("NoFilters"), _) => false,
         (Some("BlurOnly"), c) => matches!(c, Choice::Blur(_)),
         (Some("BlurAndDefaultBackgrounds"), Choice::Catalog(id)) => !is_upload_id(id),
@@ -410,6 +416,8 @@ impl Enforcement {
                 && ecs_flag("enableMandatoryBackgroundPolicy", false),
             offered: list.map(|l| l.into_iter().map(|e| e.id).collect()),
             filters: video_filters_policy(),
+            org_images: ecs_flag("enableMandatoryTenantBackground", true)
+                && ecs_flag("enableTenantMeetingBackgroundImages", true),
         }
     }
 }
@@ -432,9 +440,9 @@ pub fn enforce(c: Choice, e: &Enforcement) -> Choice {
     // What the policy doesn't allow: Blur where it allows Blur (the
     // background stays hidden), else None.
     let policy = e.filters.as_deref();
-    let c = if policy_allows(&c, policy) {
+    let c = if policy_allows(&c, policy, e.org_images) {
         c
-    } else if policy_allows(&Choice::Blur(Blur::Standard), policy) {
+    } else if policy_allows(&Choice::Blur(Blur::Standard), policy, e.org_images) {
         Choice::Blur(Blur::Standard)
     } else {
         Choice::None
@@ -1621,6 +1629,7 @@ mod tests {
         let upload = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
         let under = |p: &str| Enforcement {
             filters: Some(p.into()),
+            org_images: true,
             ..Default::default()
         };
         // AllFilters and no policy: as chosen.
@@ -1651,9 +1660,27 @@ mod tests {
         let nf_offered = Enforcement {
             filters: Some("NoFilters".into()),
             offered: Some(vec!["tenant:a".into()]),
+            org_images: true,
             ..Default::default()
         };
         assert_eq!(enforce(cat("tenant:gone"), &nf_offered), Choice::None);
+        // The organization's images aren't offered under a restricted policy
+        // (ECS enableMandatoryTenantBackground off): not sent either.
+        let nf_no_org = Enforcement {
+            filters: Some("NoFilters".into()),
+            ..Default::default()
+        };
+        assert_eq!(enforce(cat("tenant:a"), &nf_no_org), Choice::None);
+        let bo_no_org = Enforcement {
+            filters: Some("BlurOnly".into()),
+            ..Default::default()
+        };
+        assert_eq!(enforce(cat("tenant:a"), &bo_no_org), blur);
+        // Under AllFilters the organization's image stands.
+        assert_eq!(
+            enforce(cat("tenant:a"), &Enforcement::default()),
+            cat("tenant:a")
+        );
         // Mandatory blur still turns None into Blur.
         let nf_mb = Enforcement {
             filters: Some("NoFilters".into()),

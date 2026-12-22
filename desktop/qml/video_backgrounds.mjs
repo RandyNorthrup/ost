@@ -79,9 +79,12 @@ export function offeredTenant(images, requiredOn) {
 
 /// Whether the video filters policy lets `c` ("none", "blur", "tenant:…",
 /// a catalog id or an upload's uuid) apply, as its tiles offer them
-/// (TASK-0721; video_effects::policy_allows is the same rule).
-export function policyAllows(c, policy) {
-    if (!policy || policy === ALL_FILTERS || c === "none" || c.indexOf("tenant:") === 0) return true;
+/// (TASK-0721; video_effects::policy_allows is the same rule). The
+/// organization's images count under a restricted policy only while it
+/// offers them there (`orgImages`: mandatoryTenant and tenantOn).
+export function policyAllows(c, policy, orgImages) {
+    if (!policy || policy === ALL_FILTERS || c === "none") return true;
+    if (c.indexOf("tenant:") === 0) return !!orgImages;
     if (policy === NO_FILTERS) return false;
     if (policy === BLUR_ONLY) return c === "blur";
     if (policy === BLUR_AND_DEFAULT) return !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(c);
@@ -93,12 +96,12 @@ export function policyAllows(c, policy) {
 /// organization image the organization no longer offers (once its images
 /// have loaded); then what the policy allows (else Blur where it allows
 /// Blur, else None); then Blur for None while blur is mandatory. `o`:
-/// {requiredId, mandatoryBlur, tenantLoaded, tenantIds, policy}.
+/// {requiredId, mandatoryBlur, tenantLoaded, tenantIds, policy, orgImages}.
 export function applied(current, o) {
     let c = current || "none";
     if (o.requiredId) return o.requiredId;
     if (c.indexOf("tenant:") === 0 && o.tenantLoaded && (o.tenantIds || []).indexOf(c) < 0) c = "blur";
-    if (!policyAllows(c, o.policy)) c = policyAllows("blur", o.policy) ? "blur" : "none";
+    if (!policyAllows(c, o.policy, o.orgImages)) c = policyAllows("blur", o.policy, o.orgImages) ? "blur" : "none";
     if (o.mandatoryBlur && c === "none") return "blur";
     return c;
 }

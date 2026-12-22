@@ -120,7 +120,7 @@ test("Animated backgrounds are Microsoft's: offered under All filters and Blur a
 
 test("What applies under the policy: a background it doesn't allow isn't sent (Blur where allowed, else None)", () => {
     const up = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
-    const at = (c, policy, extra) => applied(c, { policy, ...(extra || {}) });
+    const at = (c, policy, extra) => applied(c, { policy, orgImages: true, ...(extra || {}) });
     assert.equal(at("Microsoft_x", ALL_FILTERS), "Microsoft_x");
     assert.equal(at(up, ""), up);
     assert.equal(at(up, BLUR_AND_DEFAULT), "blur");
@@ -134,4 +134,8 @@ test("What applies under the policy: a background it doesn't allow isn't sent (B
     assert.equal(at("Microsoft_x", NO_FILTERS, { mandatoryBlur: true }), "blur");
     assert.equal(at("Microsoft_x", NO_FILTERS, { requiredId: "tenant:b" }), "tenant:b");
     assert.ok(policyAllows("none", NO_FILTERS));
+    // The organization's images only while it offers them under the policy.
+    assert.equal(at("tenant:a", NO_FILTERS, { orgImages: false }), "none");
+    assert.equal(at("tenant:a", BLUR_ONLY, { orgImages: false }), "blur");
+    assert.equal(at("tenant:a", ALL_FILTERS, { orgImages: false }), "tenant:a");
 });
