@@ -5,8 +5,9 @@
 // page picks them (desktop/qml/window_cards.mjs, TASK-0675):
 // `node --test desktop/tests/`.
 import { test } from "node:test";
+import fs from "node:fs";
 import assert from "node:assert/strict";
-import { readFlags, windowCards, flagValue, windowPopout, windowSave } from "../qml/window_cards.mjs";
+import { readFlags, windowCards, flagValue, windowPopout, windowSave, windowSearchFlags } from "../qml/window_cards.mjs";
 
 const ecs = (o) => (area, key) => (o[area + "." + key] === undefined ? "" : JSON.stringify(o[area + "." + key]));
 
@@ -67,4 +68,34 @@ test("each window choice's store: read and saved where Teams keeps it", () => {
     assert.equal(windowPopout("pages", get, props), true);
     // (Only a real true: Teams' own check.)
     assert.equal(windowPopout("chats", get, props), false);
+});
+
+test("Find in Settings finds the cards shown and no other, for every set of flags", () => {
+    // (Codex on #876: the consolidated card was found with Teams' defaults,
+    // which hide it.) Every ECS answer unset, true or false, and chat on,
+    // off or unknown by policy.
+    const answers = [undefined, true, false];
+    const policies = [{}, { "messaging.enableComposeDisabledBasedOnPolicy": true, "messaging.allowUserChat": false },
+        { "messaging.enableComposeDisabledBasedOnPolicy": true, "messaging.allowUserChat": true },
+        { "messaging.enableComposeDisabledBasedOnPolicy": true }];
+    const keys = ["core.enableConsolidatedWindowModeSetting", "core.enableWindowModeLayout", "core.enableFCMWindowModeSetting", "chat.enableNewChatPopOut"];
+    const byFlag = { windowConsolidated: "consolidated", windowContent: "content", windowPages: "pages", windowChats: "chats" };
+    let n = 0;
+    for (let i = 0; i < 3 ** keys.length; i++) {
+        for (const policy of policies) {
+            const o = { ...policy };
+            keys.forEach((k, j) => { const v = answers[Math.floor(i / 3 ** j) % 3]; if (v !== undefined) o[k] = v; });
+            const cards = windowCards(readFlags(ecs(o)));
+            const shown = cards.consolidated ? ["consolidated"] : cards.rows;
+            const found = windowSearchFlags(cards).map((f) => byFlag[f]);
+            assert.deepEqual(found, shown, JSON.stringify(o));
+            n++;
+        }
+    }
+    assert.equal(n, 324);
+    // The index has those flags, on those cards' entries.
+    const rs = fs.readFileSync(new URL("../src/settings_search.rs", import.meta.url), "utf8");
+    for (const [flag, id] of [["windowConsolidated", "window-mode-section"], ["windowContent", "new-window-section"], ["windowPages", "new-fcm-window-section"], ["windowChats", "new-chat-section"]]) {
+        assert.match(rs, new RegExp('e\\("general", "' + id + '", .*Flag\\("' + flag + '"\\)\\),'), flag);
+    }
 });

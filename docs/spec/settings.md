@@ -511,7 +511,14 @@ and a Copilot licence, and is in Targeted release):
     ("Open incoming notifications and links in the main window or a new window. This will only
     apply to this account."), "Open pages in Teams window" ("Open in the main window or a new
     window. ..."), "Starting chats" ("Create new chats in the main window or a new window. This
-    will only apply to this account.").
+    will only apply to this account."). Their sections are `new-window-section`,
+    `new-fcm-window-section` and `new-chat-section`. In Teams 26334's accessibility tree (testpc2,
+    2026-12-22) each card's group is a radiogroup with no name, and its radios are "Main window"
+    and "New window" with no description: native radios of one name, so the arrows stay in the
+    group.
+  - Find in Settings finds the cards the page shows and no other, by their titles and subtitles:
+    the one card (`window-mode-section`), or each separate card shown. Teams' index holds what its
+    General page renders.
   - Stores: content is the client preference windowing.shouldOpenContentInNewWindow (device; OST's
     local openContentIn); pages is the synced messagingSettings.shouldOpenFCMInNewWindow; new
     chats is the synced messagingSettings.alwaysPopOutNewChat.
