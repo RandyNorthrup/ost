@@ -60,7 +60,9 @@ QtObject {
             ["consolidated-no-row", { "core.enableConsolidatedWindowModeSetting": true, "chat.enableNewChatPopOut": false }, [], []]
         ]
         function sv() { return needSettings() }
-        function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(dir + "wcc-" + n + ".png")) }
+        // (Signed out, the sign-in page covers the window: Settings itself
+        // then, which renders under it.)
+        function shot(n) { (backend.hasCredentials ? window.contentItem : sv()).grabToImage(r => r.saveToFile(dir + "wcc-" + n + ".png")) }
         function check(name, want) {
             const got = shown()
             const w = { cards: want[0], rows: want[1].map(r => r.slice(0, 40)) }
