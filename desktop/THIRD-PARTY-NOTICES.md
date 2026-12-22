@@ -11238,6 +11238,7 @@ icons/clipboard-20.svg: 1.1.347 assets/Clipboard/SVG/ic_fluent_clipboard_20_regu
 icons/clipboard-task-list-20.svg: 1.1.347 assets/Clipboard Task List/SVG/ic_fluent_clipboard_task_list_20_regular_ltr.svg
 icons/clipboard-task-list-ltr-24-filled.svg: 1.1.347 assets/Clipboard Task List LTR/SVG/ic_fluent_clipboard_task_list_ltr_24_filled.svg
 icons/clipboard-task-list-ltr-24.svg: 1.1.347 assets/Clipboard Task List LTR/SVG/ic_fluent_clipboard_task_list_ltr_24_regular.svg
+icons/clover-20.svg: 1.1.347 assets/Clover/SVG/ic_fluent_clover_20_regular.svg
 icons/clock-12-filled.svg: 1.1.347 assets/Clock/SVG/ic_fluent_clock_12_filled.svg
 icons/clock-12.svg: 1.1.347 assets/Clock/SVG/ic_fluent_clock_12_regular.svg
 icons/clock-16.svg: 1.1.347 assets/Clock/SVG/ic_fluent_clock_16_regular.svg
@@ -11288,6 +11289,7 @@ icons/copilot-send-16.svg: 1.1.347 assets/Arrow Right/SVG/ic_fluent_arrow_right_
 icons/copy-16.svg: 1.1.347 assets/Copy/SVG/ic_fluent_copy_16_regular.svg
 icons/copy-20.svg: 1.1.347 assets/Copy/SVG/ic_fluent_copy_20_regular.svg
 icons/copy-add-20.svg: 1.1.347 assets/Copy Add/SVG/ic_fluent_copy_add_20_regular.svg
+icons/copy-select-20.svg: 1.1.347 assets/Copy Select/SVG/ic_fluent_copy_select_20_regular.svg
 icons/cursor-click-20.svg: 1.1.347 assets/Cursor Click/SVG/ic_fluent_cursor_click_20_regular.svg
 icons/cut-20.svg: 1.1.347 assets/Cut/SVG/ic_fluent_cut_20_regular.svg
 icons/dark-theme-20.svg: 1.1.347 assets/Dark Theme/SVG/ic_fluent_dark_theme_20_regular.svg

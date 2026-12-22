@@ -17,7 +17,8 @@ Item {
     /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
     readonly property Theme th: theme
     /// "fluidThread" (a chat's Notes), "channelPages" (a channel's Page),
-    /// "meetingNotes" (the call window's Notes), "compose" (a Loop
+    /// "meetingNotes" (the call window's Notes), "calendarNotes" (a
+    /// meeting's notes on its invitation's page), "compose" (a Loop
     /// component made in the compose box; `channel` is the conversation)
     /// or "message" (a Loop component in a message).
     property string kind: "fluidThread"
@@ -135,6 +136,8 @@ Item {
                 else typer.drag(r[0] * z + 1, y, (r[0] + r[2]) * z + 2, y)
             })
     }
+    // A script of the harness's in the page (its answer to `cb`).
+    function runForTest(js, cb) { web.runJavaScript(js, cb) }
     // Bold text in the page holding `text` (the harness's check).
     function boldForTest(text, cb) {
         web.runJavaScript("(() => { const f = document.querySelector('iframe'); const d = f && f.contentDocument; if (!d) return 'no page';"
