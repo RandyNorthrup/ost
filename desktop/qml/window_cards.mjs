@@ -68,3 +68,38 @@ export function windowCards(flags) {
     if (v.chats && flags.chatPolicy !== "Disabled") rows.push("chats");
     return { consolidated: v.consolidated && rows.length > 0, rows };
 }
+
+/**
+ * Where each window choice is kept: the content's on this device (OST's
+ * openContentIn, Teams' client preference
+ * windowing.shouldOpenContentInNewWindow), pages' and new chats' in your
+ * synced userPersonalSettings.messagingSettings.
+ */
+export const STORES = Object.freeze({
+    content: Object.freeze({ local: "openContentIn" }),
+    pages: Object.freeze({ synced: "shouldOpenFCMInNewWindow" }),
+    chats: Object.freeze({ synced: "alwaysPopOutNewChat" }),
+});
+
+/**
+ * Whether `key` opens in a new window: `local(name)` reads this device's
+ * setting ("" unset), `props` is Settings' synced props. Unset: the main
+ * window, as Teams.
+ */
+export function windowPopout(key, local, props) {
+    const s = STORES[key];
+    if (s.local) return local(s.local) === "popout";
+    const ms = props && props.userPersonalSettings && props.userPersonalSettings.messagingSettings;
+    return !!ms && ms[s.synced] === true;
+}
+
+/**
+ * The save for choosing a new window (`popout`) or the main one for `key`:
+ * ["setSetting", name, value] (this device's) or ["changeSetting", "prop",
+ * "userPersonalSettings", patch JSON] (synced), as SettingsBackend takes it.
+ */
+export function windowSave(key, popout) {
+    const s = STORES[key];
+    if (s.local) return ["setSetting", s.local, popout ? "popout" : "main"];
+    return ["changeSetting", "prop", "userPersonalSettings", JSON.stringify({ messagingSettings: { [s.synced]: popout } })];
+}

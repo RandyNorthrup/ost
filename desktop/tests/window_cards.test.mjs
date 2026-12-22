@@ -6,7 +6,7 @@
 // `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFlags, windowCards, flagValue } from "../qml/window_cards.mjs";
+import { readFlags, windowCards, flagValue, windowPopout, windowSave } from "../qml/window_cards.mjs";
 
 const ecs = (o) => (area, key) => (o[area + "." + key] === undefined ? "" : JSON.stringify(o[area + "." + key]));
 
@@ -49,4 +49,22 @@ test("ECS answers read as Teams reads them", () => {
     assert.equal(flagValue('"true"'), true);
     assert.equal(flagValue("1"), true);
     assert.equal(flagValue("0"), false);
+});
+
+test("each window choice's store: read and saved where Teams keeps it", () => {
+    const local = { openContentIn: "" };
+    const get = (n) => local[n] ?? "";
+    assert.equal(windowPopout("content", get, {}), false);
+    assert.equal(windowPopout("pages", get, {}), false);
+    assert.equal(windowPopout("chats", get, {}), false);
+    assert.deepEqual(windowSave("content", true), ["setSetting", "openContentIn", "popout"]);
+    assert.deepEqual(windowSave("content", false), ["setSetting", "openContentIn", "main"]);
+    assert.deepEqual(windowSave("pages", true), ["changeSetting", "prop", "userPersonalSettings", '{"messagingSettings":{"shouldOpenFCMInNewWindow":true}}']);
+    assert.deepEqual(windowSave("chats", false), ["changeSetting", "prop", "userPersonalSettings", '{"messagingSettings":{"alwaysPopOutNewChat":false}}']);
+    local.openContentIn = "popout";
+    const props = { userPersonalSettings: { messagingSettings: { shouldOpenFCMInNewWindow: true, alwaysPopOutNewChat: "true" } } };
+    assert.equal(windowPopout("content", get, props), true);
+    assert.equal(windowPopout("pages", get, props), true);
+    // (Only a real true: Teams' own check.)
+    assert.equal(windowPopout("chats", get, props), false);
 });
