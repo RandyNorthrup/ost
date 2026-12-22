@@ -169,9 +169,6 @@ Item {
                     joinUrl: root.event.join_url || "", iCalUid: root.event.ical_uid || "" })
         possible: root.notesPossible
         active: root.inviteLayout
-        onPageWanted: notesPage.setSource("LoopPage.qml", { kind: "meetingNotes", title: invNotes.title, create: invNotes.create,
-                                                            componentUrl: invNotes.create ? "" : invNotes.url })
-        onPageCleared: notesPage.source = ""
     }
     /// Teams' time-change banner (cal34): the new time, then the old one
     /// struck through, while they differ.
@@ -2033,29 +2030,33 @@ Item {
                     font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
                 }
             }
-            // The meeting's notes once made (or made already): its Loop page
-            // (Agenda, Meeting notes, Follow-up tasks) in the button's place.
+            // The meeting's notes once made (or made already), as Teams 26334
+            // shows them (cal44): a Loop component card in the button's place
+            // (74 in, to the banner's edge, 3 higher, 533 tall: the page's
+            // name and Shared locations, Copy component, See who has access
+            // over its 481 px frame), the notepad where it was.
             Item {
                 id: notesRow
                 visible: invNotes.phase === "creating" || invNotes.phase === "ready"
-                width: parent.width; height: visible ? 31 + notesPage.height + (commitNote.visible ? commitNote.height + 8 : 0) : 0
+                width: parent.width; height: visible ? 28 + notesCard.height + (commitNote.visible ? commitNote.height + 8 : 0) : 0
                 FluentIcon { x: 38; y: 40; name: "notepad-20"; size: 20; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
-                Loader {
-                    id: notesPage
-                    x: 74; y: 31; width: Math.min(647.5, parent.width - 32 - 16) - 42; height: 480
-                }
-                Connections {
-                    target: notesPage.item
-                    ignoreUnknownSignals: true
-                    function onCreated(u) { invNotes.created(u, (notesPage.item as LoopPage).createdInfo) }
-                    function onFailed(m) { console.info("INVITENOTES page error", m); invNotes.phase = "error" }
+                LoopCard {
+                    id: notesCard
+                    x: 74; y: 28; width: Math.min(647.5, parent.width - 32 - 16) - 42
+                    mode: "notes"
+                    live: notesRow.visible
+                    loopKey: invNotes.gen + ":" + (invNotes.create ? "made" : invNotes.url)
+                    notesCreate: invNotes.create
+                    componentUrl: invNotes.url
+                    name: invNotes.title || root.event.subject || ""
+                    onCreated: info => invNotes.created((info || {}).componentUrl || "", info)
                 }
                 // The page made but not yet given to the meeting: Teams' error
                 // words and Try again (the same page's commit asked again).
                 Row {
                     id: commitNote
                     visible: invNotes.commitFailed
-                    x: 74; y: 31 + notesPage.height + 8; spacing: 8
+                    x: 74; y: 28 + notesCard.height + 8; spacing: 8
                     Text { textFormat: Text.PlainText; text: qsTr("We couldn't add an agenda and notes.", "calendar:kbvjrlp4m"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                     Text {
                         id: commitRetry
@@ -5161,8 +5162,17 @@ Item {
     /// Add an agenda pressed (--activity-calendar-notes); the notes' state.
     function addNotesForTest() { invNotes.add(); return notesForTest() }
     function notesForTest() {
-        const p = notesPage.item as LoopPage
-        return { state: invNotes.phase, url: invNotes.url.split("?")[0], create: invNotes.create, committed: invNotes.committed, page: p ? JSON.parse(p.stateForTest()) : null }
+        const p = notesCard.page as LoopPage
+        const at = notesCard.mapToItem(null, 0, 0)
+        return { state: invNotes.phase, url: invNotes.url.split("?")[0], create: invNotes.create, committed: invNotes.committed,
+                 shown: notesRow.visible, card: [Math.round(at.x), Math.round(at.y), Math.round(notesCard.width), Math.round(notesCard.height)],
+                 page: p ? JSON.parse(p.stateForTest()) : null }
+    }
+    /// The page scrolled so the notes' card is in view (the harness's picture).
+    function showNotesForTest() {
+        const y = notesRow.mapToItem(scroller.contentItem, 0, 0).y
+        scroller.contentY = Math.max(0, Math.min(y - 40, scroller.contentHeight - scroller.height))
+        return scroller.contentY
     }
     function meetingTabDialogForTest() { return meetingTabDialog }
     function removePlaceForTest(name) { const i = places.findIndex(p => p.name === name); if (i >= 0) removePlace(i); return i >= 0 }
