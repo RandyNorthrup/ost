@@ -577,28 +577,43 @@ pub enum PostResult {
 /// tells: case aside, MRI or bare object ID, a personal account's cid form
 /// or Skype ID). Only a sure yes sends; a message with no sender recorded,
 /// or a sign-in whose identity isn't known, goes as before.
-pub fn sent_as_writer(client: &TeamsClient, o: &Outgoing) -> bool {
+/// `Some(true)` sends; `Some(false)` is another account's; `None` can't be
+/// told yet (a personal account whose Skype ID this sign-in doesn't know).
+pub fn sent_as_writer(client: &TeamsClient, o: &Outgoing) -> Option<bool> {
     match client.identity() {
         Some(me) if !o.sender_mri.trim().is_empty() && !me.object_id.trim().is_empty() => {
-            me.same_account(&o.sender_mri) == Some(true)
+            me.same_account(&o.sender_mri)
         }
-        _ => true,
+        _ => Some(true),
     }
 }
 
-/// A send refused for being another account's (or not surely this one's):
-/// shown as not sent in its chat, where Retry sends it once its own
-/// account is signed in.
-fn not_the_writer() -> PostResult {
-    tracing::warn!("a message written under another account: not sent");
-    PostResult::Failed {
+/// Why `o` isn't posted under this sign-in, if it isn't: another account's
+/// is shown as not sent in its chat (Retry sends it once its own account
+/// is signed in); one that can't be told yet waits, queued, for a replay
+/// once the identity is known.
+fn writer_refusal(client: &TeamsClient, o: &Outgoing) -> Option<PostResult> {
+    let body = match sent_as_writer(client, o) {
+        Some(true) => return None,
+        Some(false) => {
+            tracing::warn!("a message written under another account: not sent");
+            NOT_THE_WRITER
+        }
+        None => {
+            tracing::info!("a message whose writer can't be told yet: it waits");
+            WRITER_NOT_TOLD_YET
+        }
+    };
+    Some(PostResult::Failed {
         status: None,
-        body: NOT_THE_WRITER.into(),
-    }
+        body: body.into(),
+    })
 }
 
-/// The failure body of [`not_the_writer`].
+/// The failure body of a message another account wrote.
 pub const NOT_THE_WRITER: &str = "not the signed-in account's message";
+/// The failure body of a message whose writer can't be told yet.
+pub const WRITER_NOT_TOLD_YET: &str = "the signed-in account isn't known well enough yet";
 
 impl Outbox {
     /// The senders of the messages kept here (queued, failed or sent), for
@@ -638,8 +653,8 @@ pub async fn post(o: &Outgoing) -> PostResult {
     };
     // Only as the account that wrote it (0.6.1): a message queued or failed
     // under another sign-in waits for that account (a Retry too).
-    if !sent_as_writer(&client, o) {
-        return not_the_writer();
+    if let Some(refused) = writer_refusal(&client, o) {
+        return refused;
     }
     // Teams' send-time preview (URLPreviewSerializer): the first link,
     // within postSendTimeoutInMs (3 s).
@@ -702,8 +717,8 @@ pub async fn post(o: &Outgoing) -> PostResult {
     loop {
         // (Again before each POST: a 401's renewal takes the tokens signed
         // in now, which may be another account's.)
-        if !sent_as_writer(&client, o) {
-            return not_the_writer();
+        if let Some(refused) = writer_refusal(&client, o) {
+            return refused;
         }
         let url = format!(
             "{}/v1/users/ME/conversations/{}/messages",
@@ -1114,6 +1129,18 @@ impl Outbox {
                 });
                 self.save_and_notify();
                 true
+            }
+            PostResult::Failed { status, body }
+                if status.is_none() && body == WRITER_NOT_TOLD_YET =>
+            {
+                // Not a failure: queued as it was, for a replay once the
+                // identity is known (not counted, not shown as failed).
+                self.update(&o.client_message_id, |e| {
+                    e.state = SendState::Retrying;
+                    e.queued = true;
+                });
+                self.save_and_notify();
+                false
             }
             PostResult::Failed { status, body } => {
                 let (mut failure, pipeline) = classify(status, &body, has_url(&o.content));

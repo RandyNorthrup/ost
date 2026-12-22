@@ -696,3 +696,61 @@ async fn the_writing_accounts_own_message_still_goes_after_signing_in_again() {
     .await;
     assert_eq!(server.requests_to(&messages_url(conv)).len(), 3);
 }
+
+/// 0.6.1: a personal account's own queue, kept under its Skype ID, goes by
+/// itself after a restart (its identity, Skype ID included, was kept with
+/// the sign-in); and should the sign-in know only its cid form, the queue
+/// waits, still queued and not failed, and goes at the replay once the
+/// Skype ID is known: never a failed message to Retry.
+#[tokio::test]
+async fn a_personal_accounts_queue_under_its_skype_id_goes_by_itself() {
+    use crate::identity::{AccountIdentity, AccountKind};
+    let server = MockServer::start();
+    let personal = |mri: &str| {
+        let mut c = crate::test_support::signed_in_config();
+        c.set_identity(AccountIdentity {
+            kind: AccountKind::Personal,
+            mri: mri.into(),
+            object_id: "00000000-0000-0000-0ca2-738c364862c6".into(),
+            tenant_id: None,
+            display_name: None,
+            upn: None,
+        });
+        c
+    };
+    let conv = "19:obpersonal@thread.v2";
+    server.on("POST", &messages_url(conv), |_| created("1700000000920"));
+    // (OST keeps its own MRI lower-cased.)
+    let mut mine = outgoing(conv, "921");
+    mine.sender_mri = "8:live:someone_1".into();
+    // A restart: the kept identity knows the Skype ID.
+    server.sign_in_with(personal("8:live:Someone_1"));
+    let ob = Outbox::open(None);
+    ob.submit(mine.clone());
+    until(|| ob.for_conversation(conv)[0].state == SendState::Delivered).await;
+    // A sign-in that knows only the cid form: it waits, queued.
+    let mut later = mine.clone();
+    later.client_message_id = "922".into();
+    server.sign_in_with(personal("8:live:.cid.ca2738c364862c6"));
+    ob.submit(later);
+    until(|| !ob.running.lock().unwrap().contains(conv)).await;
+    let waiting = ob
+        .for_conversation(conv)
+        .into_iter()
+        .find(|e| e.client_message_id == "922")
+        .unwrap();
+    assert_eq!(waiting.state, SendState::Retrying);
+    assert!(waiting.queued);
+    assert_eq!(waiting.failures, 0);
+    assert_eq!(server.requests_to(&messages_url(conv)).len(), 1);
+    // The Skype ID known again: the replay sends it.
+    server.sign_in_with(personal("8:live:someone_1"));
+    ob.replay();
+    until(|| {
+        ob.for_conversation(conv)
+            .iter()
+            .all(|e| e.state == SendState::Delivered)
+    })
+    .await;
+    assert_eq!(server.requests_to(&messages_url(conv)).len(), 2);
+}
