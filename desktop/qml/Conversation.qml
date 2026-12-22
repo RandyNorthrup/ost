@@ -7886,6 +7886,10 @@ Rectangle {
         // bottom, or in the list's top card.
         y: atTop ? channelPosts.y + channelPosts.composerY : parent.height - height - bottomGap
         readonly property real bottomGap: post ? 27.7 : 6
+        // Room above it for 7.5rem of messages at least (Teams 26334's
+        // messagePaneLayout min-height): the box scrolls inside past that
+        // (TASK-0994).
+        maxHeight: post ? Infinity : parent.height - bottomGap - (externalBanner.visible ? externalBanner.y + externalBanner.height : header.y + header.height) - 75
         // Teams' post composer (a new channel post) lines up with the post
         // cards, 27.7 above the bottom.
         post: root.postsLayout && !root.threadRoot && !root.pane

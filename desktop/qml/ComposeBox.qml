@@ -830,10 +830,63 @@ Item {
     property real textScroll: 0
     readonly property real maxTextScroll: Math.max(0, input.contentHeight - textH)
     onMaxTextScrollChanged: if (textScroll > maxTextScroll) textScroll = maxTextScroll
+    // What is in the editor viewport, all of it (TASK-0994): the quote,
+    // clip, files, cards and the (capped) text.
+    readonly property real areaContentH: loopCard.visible ? loopCard.y + loopCard.height + 10
+        : editLoopCard.visible ? editLoopCard.y + editLoopCard.height + 10
+        : cloudCards.visible ? cloudCards.y + cloudCards.height + 13.9
+        : previewCard.visible ? previewCard.y + previewCard.height + 6
+        : appLinkCard.visible ? appLinkCard.y + appLinkCard.height + 8
+        : clipCardBox.visible ? root.textBottom + 8
+        : Math.max(root.fmtOn ? 104 : 38, quoteCard.visible ? 14.7 + quoteCard.height + 4 + root.textH + 8 : root.textH + 18)
+    /// The most the whole box may take (its host's room for it: Teams 26334
+    /// keeps the message list at least 7.5rem tall above it, its
+    /// messagePaneLayout's min-height). Past it what is in the editor
+    /// viewport scrolls, as Teams' box scrolls inside its border.
+    property real maxHeight: Infinity
+    // The viewport's room: the box's cap less its banners, header,
+    // formatting bar, subject and toolbar (a multiline box's: cards and
+    // files make it multiline); at least two lines. The post composer
+    // grows as before.
+    readonly property real areaMaxH: post || !multiline || !isFinite(maxHeight) ? 1e6
+        : Math.max(60, maxHeight - bannerShownH - 2 - 16 - headerH - (formatting ? 44 : 0) - subjectRowH - (twoRow ? 47 : 44.7))
+    property real areaScroll: 0
+    readonly property real maxAreaScroll: Math.max(0, areaContentH - editorArea.height)
+    onMaxAreaScrollChanged: if (areaScroll > maxAreaScroll) areaScroll = maxAreaScroll
+    // Scrolls the text first, then the viewport, by `d` (down positive).
+    function scrollBy(d) {
+        const t = Math.max(0, Math.min(maxTextScroll, textScroll + d))
+        const left = d - (t - textScroll)
+        textScroll = t
+        areaScroll = Math.max(0, Math.min(maxAreaScroll, areaScroll + left))
+    }
+    // Brings `top`..`bottom` (in the viewport's content) into view.
+    function showInArea(top, bottom) {
+        if (maxAreaScroll <= 0) return
+        if (top < areaScroll) areaScroll = Math.max(0, top - 4)
+        else if (bottom > areaScroll + editorArea.height) areaScroll = Math.min(maxAreaScroll, bottom - editorArea.height + 8)
+    }
+    // The caret, after the viewport has taken the new text's height.
+    function keepCaretInArea() {
+        const r = input.cursorRectangle
+        const top = inputTop - textScroll + r.y
+        showInArea(top, top + r.height)
+    }
+    // Ctrl+Home and Ctrl+End also take the viewport to its top (the quote,
+    // clip and files over the text) or its bottom (the cards under it), as
+    // far as the caret stays in view: from the keyboard all of the box can
+    // be reached.
+    function scrollAreaToEnd(end) {
+        const r = input.cursorRectangle
+        const top = inputTop - textScroll + r.y
+        areaScroll = end ? Math.min(maxAreaScroll, Math.max(0, top - 4))
+            : Math.max(0, Math.min(maxAreaScroll, top + r.height + 8 - editorArea.height))
+    }
     function keepCursorInView() {
         const r = input.cursorRectangle
         if (r.y < textScroll) textScroll = Math.max(0, r.y)
         else if (r.y + r.height > textScroll + textH) textScroll = Math.min(maxTextScroll, r.y + r.height - textH)
+        Qt.callLater(keepCaretInArea)
     }
     // Teams' Editor: this box's text is checked as you type (one tile of
     // the Editor session); misspellings are squiggled and clicking one
@@ -2193,565 +2246,574 @@ Item {
         Item {
             id: editorArea
             visible: !root.slashGoto
-            // Text scrolled out of Teams' viewport is covered (above the
-            // text, under the cards and quote).
-            Rectangle {
-                visible: root.maxTextScroll > 0
-                z: 1; width: parent.width; height: Math.max(0, root.inputTop)
-                color: box.color
-            }
-            Rectangle {
-                visible: root.maxTextScroll > 0
-                z: 1; y: root.textBottom; width: parent.width; height: Math.max(0, input.contentHeight - root.textScroll - root.textH + 8)
-                color: box.color
-            }
-            WheelHandler {
-                enabled: root.maxTextScroll > 0
-                onWheel: e => { root.textScroll = Math.max(0, Math.min(root.maxTextScroll, root.textScroll - e.angleDelta.y / 2)); e.accepted = true }
-            }
             // (Teams: the editor viewport 2.5 under the box's top on one
             // line, the text 13.6 in.)
             x: root.post ? 11.3 : 1.63
             y: root.headerH + (root.fmtOn ? (root.post ? 43 : 44) : root.twoRow ? 1 : root.multiline ? 0.67 : 2.5) + root.subjectRowH
             width: root.post ? parent.width - 11.3 : root.multiline ? parent.width - 2.63 : parent.width - 2.63 - sideTools.width
-            height: loopCard.visible ? loopCard.y + loopCard.height + 10
-                : editLoopCard.visible ? editLoopCard.y + editLoopCard.height + 10
-                : cloudCards.visible ? cloudCards.y + cloudCards.height + 13.9
-                : previewCard.visible ? previewCard.y + previewCard.height + 6
-                : appLinkCard.visible ? appLinkCard.y + appLinkCard.height + 8
-                : clipCardBox.visible ? root.textBottom + 8
-                : Math.max(root.fmtOn ? 104 : 38, quoteCard.visible ? 14.7 + quoteCard.height + 4 + root.textH + 8 : root.textH + 18)
-            // Teams' quote box and code card behind the text's quote and
-            // code runs (RichText marks them; their margins make room).
-            Repeater {
-                model: root.richRegions
-                Item {
-                    id: region
-                    required property var modelData
-                    readonly property rect r0: input.positionToRectangle(modelData.start)
-                    readonly property rect r1: input.positionToRectangle(modelData.end)
-                    readonly property bool code: modelData.kind === "code"
-                    x: input.x; width: input.width
-                    y: input.y + r0.y - (code ? 40 : 7)
-                    height: r1.y + r1.height + (code ? 8 : 7) - (r0.y - (code ? 40 : 7))
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: region.code ? 8 : 4
-                        color: root.th.surface
-                        border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                    }
-                    // The quote's bar.
-                    Rectangle { visible: !region.code; x: 3; y: 3; width: 2.67; height: parent.height - 6; radius: 1.5; color: root.th.pick("#D1D1D1", "#666666", "#000000") }
-                    // The code card's header: icon, language (a menu), and
-                    // the line under it; line numbers in the gutter.
+            // What is in the box (quote, clip, files, cards and text) scrolls
+            // inside it once the box would pass maxHeight, so the box stays in
+            // the window and its header, formatting bar and toolbar stay in
+            // view (TASK-0994; the text alone still stops at textMaxH). Clipped
+            // while anything is scrolled, so nothing scrolled paints over the
+            // header or the toolbar.
+            height: Math.min(root.areaContentH, root.areaMaxH)
+            clip: root.maxAreaScroll > 0 || root.maxTextScroll > 0
+            // The wheel scrolls the text, then the rest of the box.
+            WheelHandler {
+                enabled: root.maxTextScroll > 0 || root.maxAreaScroll > 0
+                onWheel: e => { root.scrollBy(-e.angleDelta.y / 2); e.accepted = true }
+            }
+            Item {
+                id: areaBody
+                y: -root.areaScroll
+                width: parent.width; height: root.areaContentH
+                // Text scrolled out of Teams' viewport is covered (above the
+                // text, under the cards and quote).
+                Rectangle {
+                    visible: root.maxTextScroll > 0
+                    z: 1; width: parent.width; height: Math.max(0, root.inputTop)
+                    color: box.color
+                }
+                Rectangle {
+                    visible: root.maxTextScroll > 0
+                    z: 1; y: root.textBottom; width: parent.width; height: Math.max(0, input.contentHeight - root.textScroll - root.textH + 8)
+                    color: box.color
+                }
+                // Teams' quote box and code card behind the text's quote and
+                // code runs (RichText marks them; their margins make room).
+                Repeater {
+                    model: root.richRegions
                     Item {
-                        visible: region.code
-                        width: parent.width; height: 32
-                        // Teams: the icon, language and chevron #424242
-                        // (measured 2026-11-10), More options at the end.
-                        FluentIcon { x: 10.7; anchors.verticalCenter: parent.verticalCenter; name: "code-block-20"; size: 20; color: root.th.textStrong }
-                        Row {
-                            x: 36.7; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                            Text {
-                                textFormat: Text.PlainText
-                                text: region.modelData.lang ? root.codeLanguageName(region.modelData.lang) : qsTr("Plain Text")
-                                font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong
-                            }
-                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.th.textStrong }
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { langMenu.region = region.modelData; const p = region.mapToItem(Overlay.overlay, 36.7, 32); langMenu.x = p.x; langMenu.y = p.y; langMenu.open() } }
-                        }
-                        Rectangle { y: 31.3; width: parent.width; height: 0.67; color: root.th.pick("#D1D1D1", "#666666", "#000000") }
-                        Rectangle {
-                            id: hcFill6
-                            x: parent.width - 3.7 - 32; y: 0; width: 32; height: 31.3; radius: 4
-                            color: codeMoreHover.hovered ? root.th.menuHover : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill6, codeMenu.opened && codeMenu.region === region.modelData ? root.th.brand : root.th.textStrong) }
-                            HoverHandler { id: codeMoreHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { codeMenu.region = region.modelData; const p = parent.mapToItem(Overlay.overlay, parent.width - codeMenu.width, parent.height + 4); codeMenu.x = p.x; codeMenu.y = p.y; codeMenu.open() } }
-                            Accessible.role: Accessible.ButtonMenu
-                            Accessible.name: qsTr("More options")
-                        }
-                    }
-                    Repeater {
-                        model: region.code ? region.modelData.lines : 0
-                        Text {
-                            required property int index
-                            x: 12; width: 30; height: 24
-                            y: 40 + index * 24
-                            horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
-                            textFormat: Text.PlainText
-                            text: index + 1
-                            font.family: root.th.mono; font.pixelSize: 14; color: root.th.pick("#8A8886", "#ADADAD", "#FFFFFF")
-                        }
-                    }
-                }
-            }
-            QuoteCard {
-                id: quoteCard
-                z: 2
-                visible: !!root.quote
-                x: 12.67; y: 14
-                quote: root.quote
-                dismissable: true
-                maxWidth: editorArea.width - 28
-                onDismissed: { root.quoteDismissed(); input.forceActiveFocus() }
-            }
-            // A recorded clip, as Teams' editor shows it: after an empty
-            // line, 14 in and 32 down, Teams' clip card ("Processing..."
-            // while it is stored; Remove video clip on hover); the text
-            // follows 2 under it.
-            Loader {
-                id: clipCardBox
-                z: 2
-                // (Editing: the message's own clip, as Teams' edit box shows
-                // it over the text, measured 2026-11-24; Remove video clip
-                // takes it out of the message.)
-                visible: !!root.videoClip || !!root.editClip
-                active: !!root.videoClip || !!root.editClip
-                x: 14; y: quoteCard.visible ? 14 + quoteCard.height + 4 + 22 : 32
-                sourceComponent: VideoClipCard {
-                    videoClip: root.videoClip ? ({ id: "", url: "", duration: root.videoClip.duration / 1000, width: root.videoClip.width || 1280, height: root.videoClip.height || 720, thumb_local: root.videoClip.thumb || "" })
-                        : root.editClip
-                    localPath: root.videoClip ? root.videoClip.path : ""
-                    processing: !!root.videoClip && !!root.videoClip.uploading
-                    removable: true
-                    uploadFailed: !!root.videoClip && !!root.videoClip.error
-                    background: root.th.surface
-                    onRemoveRequested: {
-                        if (root.videoClip) { root.clipRemoved(); return }
-                        if (root.editClip) { root.removedClips = root.removedClips.concat([root.editClip.id]); root.editClip = null }
-                    }
-                    onRetryUpload: root.clipRetry()
-                }
-            }
-            Flow {
-                id: fileChips
-                z: 2
-                visible: root.files.length > 0
-                x: 12; y: (quoteCard.visible ? 14 + quoteCard.height + 4 : 10); width: parent.width - 28
-                spacing: 8
-                Repeater {
-                    model: root.files
-                    // Teams free's chip (teams.live.com, 2026-11-28): 365 x
-                    // 48, white, the name over "Anyone with the link can
-                    // edit" (12 #616161), the link its upload makes.
-                    // A video's chip (2026-11-29): 240 wide, the video
-                    // file type icon and the name alone.
-                    Rectangle {
-                        required property string modelData
-                        readonly property bool video: root.personal && /\.(mp4|mov|m4v|wmv|avi|webm|mkv|3gp|3g2|3gpp|asf|m2ts|mts|ts|mp4v)$/i.test(modelData)
-                        height: root.personal ? 48 : 40; width: root.personal ? Math.min(video ? 240 : 365, parent.width) : Math.min(300, chipName.implicitWidth + 80)
-                        radius: root.personal ? 4 : 8
-                        color: root.personal ? root.th.surface : root.th.searchFill
-                        border.color: root.th.divider
-                        FluentIcon { x: root.personal ? 14 : 10; anchors.verticalCenter: parent.verticalCenter; name: parent.video ? "ft-video-32" : root.personal ? (/\.(png|jpe?g|gif|bmp|webp|heic|jfif|tif)$/i.test(parent.modelData) ? "image-20" : "document-20") : "file-32"; size: 24; color: root.th.textSecondary }
-                        Column {
-                            x: root.personal ? 52 : 40; anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - x - 36
-                            Text {
-                                id: chipName
-                                width: parent.width
-                                textFormat: Text.PlainText
-                                text: root.fileLabels[parent.parent.modelData] || parent.parent.modelData.split("/").pop()
-                                elide: Text.ElideMiddle
-                                font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold
-                                color: root.th.text
-                            }
-                            Text {
-                                visible: root.personal && !parent.parent.video
-                                width: parent.width
-                                text: qsTr("Anyone with the link can edit")
-                                elide: Text.ElideRight
-                                font.family: root.th.font; font.pixelSize: 12
-                                color: root.th.textSecondary
-                            }
-                        }
-                        ToolButton32 {
-                            anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
-                            icon: "dismiss-20"; label: qsTr("Remove %1").arg(parent.modelData.split("/").pop())
-                            onClicked: root.fileRemoved(parent.modelData)
-                        }
-                        // Uploading: Teams' 2 px bar along the bottom.
-                        Rectangle {
-                            id: upBar
-                            readonly property var up: root.fileUploads[parent.modelData] || null
-                            visible: !!up && !up.done && !up.error
-                            x: 1; anchors.bottom: parent.bottom; anchors.bottomMargin: 1
-                            width: parent.width - 2; height: 2
-                            color: root.th.pick("#E6E6E6", "#3D3D3D", "#FFFFFF")
-                            Rectangle { width: parent.width * Math.max(0, Math.min(1, upBar.up ? upBar.up.progress : 0)); height: 2; color: root.th.brand }
-                            Accessible.role: Accessible.ProgressBar
-                            Accessible.name: qsTr("Uploading")
-                        }
-                    }
-                }
-            }
-            // Teams' link preview in compose (url-preview-card, measured on
-            // winpc 2026-11-15): 11.4 in, 11 under the text.
-            UrlPreviewCard {
-                id: previewCard
-                z: 2
-                visible: root.previewShown
-                x: 11.4; y: root.textBottom + 11
-                preview: root.shownPreview
-                removable: true
-                // A collapsed app card: Expand preview beside the X.
-                expandable: root.appCardCollapsedShown
-                onExpandRequested: root.setAppCard({ collapsed: false })
-                onRemoveRequested: {
-                    if (root.appCardCollapsedShown) { root.setAppCard({ removed: true }); return }
-                    const p = Object.assign({}, root.urlPreview); p.enabled = false; root.urlPreview = p
-                }
-            }
-            // The app's link card in compose (app-based-link-preview-card,
-            // measured on winpc 2026-11-16): 16.67 in, 16.4 under the text.
-            AppLinkCard {
-                id: appLinkCard
-                z: 2
-                visible: root.appCardShown
-                x: 16.67; y: root.textBottom + 16.4
-                compose: true
-                appCard: root.appCard
-                onCollapseRequested: root.setAppCard({ collapsed: true })
-                onRemoveRequested: root.setAppCard({ removed: true })
-                onSettingsRequested: root.appCardSettingsRequested()
-                onPermissionsRequested: root.appCardPermissionsRequested(root.appCard ? root.appCard.app_id : "")
-                onOpenLink: url => backend.openExternal(url)
-                // Teams' permission card: Show Preview installs the app for
-                // you and asks it again; Sign in opens the app's sign-in
-                // window, and once its page reports success the app is
-                // asked again with the result (value.state). Closing the
-                // window keeps the sign-in card (Teams' CancelledByUser).
-                onShowPreviewRequested: root.showPreview()
-                onSignInRequested: u => {
-                    if (u.indexOf("https://") !== 0) { root.showPreview(); return }
-                    root.openAppAuth(u, root.appCard.valid_domains || [])
-                }
-            }
-            // Teams' attachment card for a cloud file (file-well, measured
-            // on winpc 2026-11-13): 320 x 237.3 under the text (13 in, 15
-            // under its line), radius 6, 0.67 #E0E0E0 and a soft shadow; a
-            // #FAFAFA header 56.7 tall with the type icon (32 at 16, 12),
-            // the name (14/600 at 60, 10.3) over the default link's
-            // description (12 #424242 at 60, 25) and Remove attachment
-            // (32 x 30 at 274.7, 13); then the file's picture (179.3 tall,
-            // #F5F5F5 behind it).
-            // Teams' Loop component in the box (measured 2026-11-20): under
-            // the text (16.7 in, 20.5 under its line), as wide as the box
-            // less 33.3; the box ends 10 under it.
-            LoopCard {
-                id: loopCard
-                z: 2
-                // (A sent one stays loaded, hidden, until its title is read.)
-                readonly property var shown: root.loop || root.loopSending
-                visible: !!root.loop
-                x: 16.7; y: root.textBottom + 20.5
-                width: parent.width - 33.3
-                mode: "compose"
-                live: !!shown
-                loopKey: shown ? shown.key : ""
-                // (A thread's box makes it in its channel's folder.)
-                conversation: String(root.chatId || chatBackend.currentChatId).split(";messageid=")[0]
-                componentUrl: shown ? shown.url : ""
-                createCode: shown && shown.code ? shown.code : null
-                name: shown && shown.title ? shown.title : shown && shown.code ? qsTr("Loop code block") : qsTr("Loop paragraph")
-                description: shown ? shown.description : ""
-                linking: !!shown && shown.linking
-                onTitleRead: t => root.loopTitleRead(t)
-                // Only one at a time; a new one starts over.
-                Component.onCompleted: {}
-                onCreated: info => {
-                    if (!root.loop) return
-                    root.setLoop({ driveId: info.driveId || "", itemId: info.itemId || "", linking: true })
-                    appHostBackend.loopHostRequest("composeLink", root.loop.key + ":link", JSON.stringify({ driveId: info.driveId, itemId: info.itemId, url: info.componentUrl }))
-                }
-                onTitleChanged: t => root.setLoop({ title: t })
-                onCodeInserted: how => root.collabCodeInserted(how)
-                onDiscardRequested: { root.discardingEditLoop = false; loopDiscardDialog.open() }
-                onLinkSettingsRequested: root.openLoopLinkSettings()
-            }
-            // The message's own Loop component in its edit box.
-            LoopCard {
-                id: editLoopCard
-                z: 2
-                visible: !!root.editLoop && !root.loop
-                x: 16.7; y: root.textBottom + 20.5
-                width: parent.width - 33.3
-                mode: "edit"
-                live: visible
-                conversation: String(root.chatId || chatBackend.currentChatId)
-                componentUrl: root.editLoop ? root.editLoop.url : ""
-                name: root.editLoop ? root.editLoop.name || "" : ""
-                description: root.editLoop ? root.editLoop.description || "" : ""
-                onDiscardRequested: { root.discardingEditLoop = true; loopDiscardDialog.open() }
-            }
-            Flow {
-                id: cloudCards
-                z: 2
-                visible: root.cloudFiles.length > 0
-                x: 13; y: root.textBottom + 15
-                width: parent.width - 30
-                spacing: 8
-                Repeater {
-                    model: root.cloudFiles
-                    Rectangle {
-                        id: cc
+                        id: region
                         required property var modelData
-                        // Teams free's is its file chip (no preview).
-                        width: root.personal ? Math.min(365, cloudCards.width) : 320; height: root.personal ? 48 : 237.3; radius: root.personal ? 4 : 6
-                        color: root.th.surface
-                        border.color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); border.width: 0.67
-                        FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 6 }
+                        readonly property rect r0: input.positionToRectangle(modelData.start)
+                        readonly property rect r1: input.positionToRectangle(modelData.end)
+                        readonly property bool code: modelData.kind === "code"
+                        x: input.x; width: input.width
+                        y: input.y + r0.y - (code ? 40 : 7)
+                        height: r1.y + r1.height + (code ? 8 : 7) - (r0.y - (code ? 40 : 7))
                         Rectangle {
-                            x: 0.67; y: 0.67; width: parent.width - 1.33; height: root.personal ? 46.7 : 56.7
-                            topLeftRadius: root.personal ? 4 : 6; topRightRadius: root.personal ? 4 : 6
-                            bottomLeftRadius: root.personal ? 4 : 0; bottomRightRadius: root.personal ? 4 : 0
-                            color: root.personal ? root.th.surface : root.th.pick("#FAFAFA", "#292929", "#000000")
-                            FluentIcon { visible: !root.personal; x: 16; y: 12; size: 32; name: root.cloudTypeIcon(cc.modelData.kind) }
-                            FluentIcon { visible: root.personal; x: 14; anchors.verticalCenter: parent.verticalCenter; size: 24; name: /^(png|jpe?g|gif|bmp|webp|heic)$/i.test(cc.modelData.kind || "") ? "image-20" : "document-20"; color: root.th.textSecondary }
-                            Text {
-                                x: root.personal ? 52 : 60; y: root.personal ? 5 : 10.3; width: root.personal ? parent.width - 52 - 44 : 206.4 - 4 - 60 + 12
-                                elide: Text.ElideMiddle
-                                textFormat: Text.PlainText
-                                text: cc.modelData.name
-                                lineHeight: 16; lineHeightMode: Text.FixedHeight
-                                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text
+                            anchors.fill: parent
+                            radius: region.code ? 8 : 4
+                            color: root.th.surface
+                            border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+                        }
+                        // The quote's bar.
+                        Rectangle { visible: !region.code; x: 3; y: 3; width: 2.67; height: parent.height - 6; radius: 1.5; color: root.th.pick("#D1D1D1", "#666666", "#000000") }
+                        // The code card's header: icon, language (a menu), and
+                        // the line under it; line numbers in the gutter.
+                        Item {
+                            visible: region.code
+                            width: parent.width; height: 32
+                            // Teams: the icon, language and chevron #424242
+                            // (measured 2026-11-10), More options at the end.
+                            FluentIcon { x: 10.7; anchors.verticalCenter: parent.verticalCenter; name: "code-block-20"; size: 20; color: root.th.textStrong }
+                            Row {
+                                x: 36.7; anchors.verticalCenter: parent.verticalCenter; spacing: 4
+                                Text {
+                                    textFormat: Text.PlainText
+                                    text: region.modelData.lang ? root.codeLanguageName(region.modelData.lang) : qsTr("Plain Text")
+                                    font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong
+                                }
+                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.th.textStrong }
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: { langMenu.region = region.modelData; const p = region.mapToItem(Overlay.overlay, 36.7, 32); langMenu.x = p.x; langMenu.y = p.y; langMenu.open() } }
                             }
-                            // The link's description: a button that opens
-                            // Link settings (Teams' file-permission-trigger;
-                            // #4F52B2 and underlined on hover).
+                            Rectangle { y: 31.3; width: parent.width; height: 0.67; color: root.th.pick("#D1D1D1", "#666666", "#000000") }
+                            Rectangle {
+                                id: hcFill6
+                                x: parent.width - 3.7 - 32; y: 0; width: 32; height: 31.3; radius: 4
+                                color: codeMoreHover.hovered ? root.th.menuHover : "transparent"
+                                FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill6, codeMenu.opened && codeMenu.region === region.modelData ? root.th.brand : root.th.textStrong) }
+                                HoverHandler { id: codeMoreHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: { codeMenu.region = region.modelData; const p = parent.mapToItem(Overlay.overlay, parent.width - codeMenu.width, parent.height + 4); codeMenu.x = p.x; codeMenu.y = p.y; codeMenu.open() } }
+                                Accessible.role: Accessible.ButtonMenu
+                                Accessible.name: qsTr("More options")
+                            }
+                        }
+                        Repeater {
+                            model: region.code ? region.modelData.lines : 0
                             Text {
-                                id: ccLink
-                                x: root.personal ? 52 : 60; y: root.personal ? 21 : 25; width: Math.min(implicitWidth, root.personal ? parent.width - 52 - 44 : 206.4)
-                                elide: Text.ElideRight
+                                required property int index
+                                x: 12; width: 30; height: 24
+                                y: 40 + index * 24
+                                horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
                                 textFormat: Text.PlainText
-                                text: cc.modelData.linking ? qsTr("Updating link settings...") : cc.modelData.file ? cc.modelData.file.link_description : ""
-                                lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                font.family: root.th.font; font.pixelSize: 12; font.underline: ccLinkHover.hovered
-                                color: ccLinkHover.hovered ? root.th.pick("#4F52B2", "#7F85F5", "#FFFF00") : root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
-                                HoverHandler { id: ccLinkHover; enabled: !root.personal && !!cc.modelData.file && !cc.modelData.linking; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { enabled: !root.personal && !!cc.modelData.file && !cc.modelData.linking; onTapped: root.cloudLinkRequested(cc.modelData.key) }
-                                Accessible.role: Accessible.Button
-                                Accessible.name: text
+                                text: index + 1
+                                font.family: root.th.mono; font.pixelSize: 14; color: root.th.pick("#8A8886", "#ADADAD", "#FFFFFF")
+                            }
+                        }
+                    }
+                }
+                QuoteCard {
+                    id: quoteCard
+                    z: 2
+                    visible: !!root.quote
+                    x: 12.67; y: 14
+                    quote: root.quote
+                    dismissable: true
+                    maxWidth: editorArea.width - 28
+                    onDismissed: { root.quoteDismissed(); input.forceActiveFocus() }
+                }
+                // A recorded clip, as Teams' editor shows it: after an empty
+                // line, 14 in and 32 down, Teams' clip card ("Processing..."
+                // while it is stored; Remove video clip on hover); the text
+                // follows 2 under it.
+                Loader {
+                    id: clipCardBox
+                    z: 2
+                    // (Editing: the message's own clip, as Teams' edit box shows
+                    // it over the text, measured 2026-11-24; Remove video clip
+                    // takes it out of the message.)
+                    visible: !!root.videoClip || !!root.editClip
+                    active: !!root.videoClip || !!root.editClip
+                    x: 14; y: quoteCard.visible ? 14 + quoteCard.height + 4 + 22 : 32
+                    sourceComponent: VideoClipCard {
+                        videoClip: root.videoClip ? ({ id: "", url: "", duration: root.videoClip.duration / 1000, width: root.videoClip.width || 1280, height: root.videoClip.height || 720, thumb_local: root.videoClip.thumb || "" })
+                            : root.editClip
+                        localPath: root.videoClip ? root.videoClip.path : ""
+                        processing: !!root.videoClip && !!root.videoClip.uploading
+                        removable: true
+                        uploadFailed: !!root.videoClip && !!root.videoClip.error
+                        background: root.th.surface
+                        onRemoveRequested: {
+                            if (root.videoClip) { root.clipRemoved(); return }
+                            if (root.editClip) { root.removedClips = root.removedClips.concat([root.editClip.id]); root.editClip = null }
+                        }
+                        onRetryUpload: root.clipRetry()
+                    }
+                }
+                Flow {
+                    id: fileChips
+                    z: 2
+                    visible: root.files.length > 0
+                    x: 12; y: (quoteCard.visible ? 14 + quoteCard.height + 4 : 10); width: parent.width - 28
+                    spacing: 8
+                    Repeater {
+                        model: root.files
+                        // Teams free's chip (teams.live.com, 2026-11-28): 365 x
+                        // 48, white, the name over "Anyone with the link can
+                        // edit" (12 #616161), the link its upload makes.
+                        // A video's chip (2026-11-29): 240 wide, the video
+                        // file type icon and the name alone.
+                        Rectangle {
+                            required property string modelData
+                            readonly property bool video: root.personal && /\.(mp4|mov|m4v|wmv|avi|webm|mkv|3gp|3g2|3gpp|asf|m2ts|mts|ts|mp4v)$/i.test(modelData)
+                            height: root.personal ? 48 : 40; width: root.personal ? Math.min(video ? 240 : 365, parent.width) : Math.min(300, chipName.implicitWidth + 80)
+                            radius: root.personal ? 4 : 8
+                            color: root.personal ? root.th.surface : root.th.searchFill
+                            border.color: root.th.divider
+                            FluentIcon { x: root.personal ? 14 : 10; anchors.verticalCenter: parent.verticalCenter; name: parent.video ? "ft-video-32" : root.personal ? (/\.(png|jpe?g|gif|bmp|webp|heic|jfif|tif)$/i.test(parent.modelData) ? "image-20" : "document-20") : "file-32"; size: 24; color: root.th.textSecondary }
+                            Column {
+                                x: root.personal ? 52 : 40; anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - x - 36
+                                Text {
+                                    id: chipName
+                                    width: parent.width
+                                    textFormat: Text.PlainText
+                                    text: root.fileLabels[parent.parent.modelData] || parent.parent.modelData.split("/").pop()
+                                    elide: Text.ElideMiddle
+                                    font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold
+                                    color: root.th.text
+                                }
+                                Text {
+                                    visible: root.personal && !parent.parent.video
+                                    width: parent.width
+                                    text: qsTr("Anyone with the link can edit")
+                                    elide: Text.ElideRight
+                                    font.family: root.th.font; font.pixelSize: 12
+                                    color: root.th.textSecondary
+                                }
+                            }
+                            ToolButton32 {
+                                anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
+                                icon: "dismiss-20"; label: qsTr("Remove %1").arg(parent.modelData.split("/").pop())
+                                onClicked: root.fileRemoved(parent.modelData)
+                            }
+                            // Uploading: Teams' 2 px bar along the bottom.
+                            Rectangle {
+                                id: upBar
+                                readonly property var up: root.fileUploads[parent.modelData] || null
+                                visible: !!up && !up.done && !up.error
+                                x: 1; anchors.bottom: parent.bottom; anchors.bottomMargin: 1
+                                width: parent.width - 2; height: 2
+                                color: root.th.pick("#E6E6E6", "#3D3D3D", "#FFFFFF")
+                                Rectangle { width: parent.width * Math.max(0, Math.min(1, upBar.up ? upBar.up.progress : 0)); height: 2; color: root.th.brand }
+                                Accessible.role: Accessible.ProgressBar
+                                Accessible.name: qsTr("Uploading")
+                            }
+                        }
+                    }
+                }
+                // Teams' link preview in compose (url-preview-card, measured on
+                // winpc 2026-11-15): 11.4 in, 11 under the text.
+                UrlPreviewCard {
+                    id: previewCard
+                    z: 2
+                    visible: root.previewShown
+                    x: 11.4; y: root.textBottom + 11
+                    preview: root.shownPreview
+                    removable: true
+                    // A collapsed app card: Expand preview beside the X.
+                    expandable: root.appCardCollapsedShown
+                    onExpandRequested: root.setAppCard({ collapsed: false })
+                    onRemoveRequested: {
+                        if (root.appCardCollapsedShown) { root.setAppCard({ removed: true }); return }
+                        const p = Object.assign({}, root.urlPreview); p.enabled = false; root.urlPreview = p
+                    }
+                }
+                // The app's link card in compose (app-based-link-preview-card,
+                // measured on winpc 2026-11-16): 16.67 in, 16.4 under the text.
+                AppLinkCard {
+                    id: appLinkCard
+                    z: 2
+                    visible: root.appCardShown
+                    x: 16.67; y: root.textBottom + 16.4
+                    compose: true
+                    appCard: root.appCard
+                    onCollapseRequested: root.setAppCard({ collapsed: true })
+                    onRemoveRequested: root.setAppCard({ removed: true })
+                    onSettingsRequested: root.appCardSettingsRequested()
+                    onPermissionsRequested: root.appCardPermissionsRequested(root.appCard ? root.appCard.app_id : "")
+                    onOpenLink: url => backend.openExternal(url)
+                    // Teams' permission card: Show Preview installs the app for
+                    // you and asks it again; Sign in opens the app's sign-in
+                    // window, and once its page reports success the app is
+                    // asked again with the result (value.state). Closing the
+                    // window keeps the sign-in card (Teams' CancelledByUser).
+                    onShowPreviewRequested: root.showPreview()
+                    onSignInRequested: u => {
+                        if (u.indexOf("https://") !== 0) { root.showPreview(); return }
+                        root.openAppAuth(u, root.appCard.valid_domains || [])
+                    }
+                }
+                // Teams' attachment card for a cloud file (file-well, measured
+                // on winpc 2026-11-13): 320 x 237.3 under the text (13 in, 15
+                // under its line), radius 6, 0.67 #E0E0E0 and a soft shadow; a
+                // #FAFAFA header 56.7 tall with the type icon (32 at 16, 12),
+                // the name (14/600 at 60, 10.3) over the default link's
+                // description (12 #424242 at 60, 25) and Remove attachment
+                // (32 x 30 at 274.7, 13); then the file's picture (179.3 tall,
+                // #F5F5F5 behind it).
+                // Teams' Loop component in the box (measured 2026-11-20): under
+                // the text (16.7 in, 20.5 under its line), as wide as the box
+                // less 33.3; the box ends 10 under it.
+                LoopCard {
+                    id: loopCard
+                    z: 2
+                    // (A sent one stays loaded, hidden, until its title is read.)
+                    readonly property var shown: root.loop || root.loopSending
+                    visible: !!root.loop
+                    x: 16.7; y: root.textBottom + 20.5
+                    width: parent.width - 33.3
+                    mode: "compose"
+                    live: !!shown
+                    loopKey: shown ? shown.key : ""
+                    // (A thread's box makes it in its channel's folder.)
+                    conversation: String(root.chatId || chatBackend.currentChatId).split(";messageid=")[0]
+                    componentUrl: shown ? shown.url : ""
+                    createCode: shown && shown.code ? shown.code : null
+                    name: shown && shown.title ? shown.title : shown && shown.code ? qsTr("Loop code block") : qsTr("Loop paragraph")
+                    description: shown ? shown.description : ""
+                    linking: !!shown && shown.linking
+                    onTitleRead: t => root.loopTitleRead(t)
+                    // Only one at a time; a new one starts over.
+                    Component.onCompleted: {}
+                    onCreated: info => {
+                        if (!root.loop) return
+                        root.setLoop({ driveId: info.driveId || "", itemId: info.itemId || "", linking: true })
+                        appHostBackend.loopHostRequest("composeLink", root.loop.key + ":link", JSON.stringify({ driveId: info.driveId, itemId: info.itemId, url: info.componentUrl }))
+                    }
+                    onTitleChanged: t => root.setLoop({ title: t })
+                    onCodeInserted: how => root.collabCodeInserted(how)
+                    onDiscardRequested: { root.discardingEditLoop = false; loopDiscardDialog.open() }
+                    onLinkSettingsRequested: root.openLoopLinkSettings()
+                }
+                // The message's own Loop component in its edit box.
+                LoopCard {
+                    id: editLoopCard
+                    z: 2
+                    visible: !!root.editLoop && !root.loop
+                    x: 16.7; y: root.textBottom + 20.5
+                    width: parent.width - 33.3
+                    mode: "edit"
+                    live: visible
+                    conversation: String(root.chatId || chatBackend.currentChatId)
+                    componentUrl: root.editLoop ? root.editLoop.url : ""
+                    name: root.editLoop ? root.editLoop.name || "" : ""
+                    description: root.editLoop ? root.editLoop.description || "" : ""
+                    onDiscardRequested: { root.discardingEditLoop = true; loopDiscardDialog.open() }
+                }
+                Flow {
+                    id: cloudCards
+                    z: 2
+                    visible: root.cloudFiles.length > 0
+                    x: 13; y: root.textBottom + 15
+                    width: parent.width - 30
+                    spacing: 8
+                    Repeater {
+                        model: root.cloudFiles
+                        Rectangle {
+                            id: cc
+                            required property var modelData
+                            // Teams free's is its file chip (no preview).
+                            width: root.personal ? Math.min(365, cloudCards.width) : 320; height: root.personal ? 48 : 237.3; radius: root.personal ? 4 : 6
+                            color: root.th.surface
+                            border.color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); border.width: 0.67
+                            FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 6 }
+                            Rectangle {
+                                x: 0.67; y: 0.67; width: parent.width - 1.33; height: root.personal ? 46.7 : 56.7
+                                topLeftRadius: root.personal ? 4 : 6; topRightRadius: root.personal ? 4 : 6
+                                bottomLeftRadius: root.personal ? 4 : 0; bottomRightRadius: root.personal ? 4 : 0
+                                color: root.personal ? root.th.surface : root.th.pick("#FAFAFA", "#292929", "#000000")
+                                FluentIcon { visible: !root.personal; x: 16; y: 12; size: 32; name: root.cloudTypeIcon(cc.modelData.kind) }
+                                FluentIcon { visible: root.personal; x: 14; anchors.verticalCenter: parent.verticalCenter; size: 24; name: /^(png|jpe?g|gif|bmp|webp|heic)$/i.test(cc.modelData.kind || "") ? "image-20" : "document-20"; color: root.th.textSecondary }
+                                Text {
+                                    x: root.personal ? 52 : 60; y: root.personal ? 5 : 10.3; width: root.personal ? parent.width - 52 - 44 : 206.4 - 4 - 60 + 12
+                                    elide: Text.ElideMiddle
+                                    textFormat: Text.PlainText
+                                    text: cc.modelData.name
+                                    lineHeight: 16; lineHeightMode: Text.FixedHeight
+                                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text
+                                }
+                                // The link's description: a button that opens
+                                // Link settings (Teams' file-permission-trigger;
+                                // #4F52B2 and underlined on hover).
+                                Text {
+                                    id: ccLink
+                                    x: root.personal ? 52 : 60; y: root.personal ? 21 : 25; width: Math.min(implicitWidth, root.personal ? parent.width - 52 - 44 : 206.4)
+                                    elide: Text.ElideRight
+                                    textFormat: Text.PlainText
+                                    text: cc.modelData.linking ? qsTr("Updating link settings...") : cc.modelData.file ? cc.modelData.file.link_description : ""
+                                    lineHeight: 20; lineHeightMode: Text.FixedHeight
+                                    font.family: root.th.font; font.pixelSize: 12; font.underline: ccLinkHover.hovered
+                                    color: ccLinkHover.hovered ? root.th.pick("#4F52B2", "#7F85F5", "#FFFF00") : root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
+                                    HoverHandler { id: ccLinkHover; enabled: !root.personal && !!cc.modelData.file && !cc.modelData.linking; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { enabled: !root.personal && !!cc.modelData.file && !cc.modelData.linking; onTapped: root.cloudLinkRequested(cc.modelData.key) }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: text
+                                }
+                                Rectangle {
+                                    id: hcFill7
+                                    x: root.personal ? parent.width - 40 : 274.7 - 0.67; y: root.personal ? 8.3 : 13 - 0.67; width: 32; height: 30; radius: 4
+                                    color: ccRemove.hovered ? root.th.menuHover : "transparent"
+                                    FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill7, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+                                    HoverHandler { id: ccRemove; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: root.cloudRemoved(cc.modelData.key) }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Remove attachment")
+                                }
                             }
                             Rectangle {
-                                id: hcFill7
-                                x: root.personal ? parent.width - 40 : 274.7 - 0.67; y: root.personal ? 8.3 : 13 - 0.67; width: 32; height: 30; radius: 4
-                                color: ccRemove.hovered ? root.th.menuHover : "transparent"
-                                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill7, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
-                                HoverHandler { id: ccRemove; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: root.cloudRemoved(cc.modelData.key) }
-                                Accessible.role: Accessible.Button
-                                Accessible.name: qsTr("Remove attachment")
-                            }
-                        }
-                        Rectangle {
-                            visible: !root.personal
-                            x: 0.67; y: 57.4; width: parent.width - 1.33; height: 179.3
-                            bottomLeftRadius: 6; bottomRightRadius: 6
-                            color: root.th.pick("#F5F5F5", "#1F1F1F", "#000000")
-                            clip: true
-                            Image {
-                                anchors.fill: parent
-                                fillMode: Image.PreserveAspectCrop; verticalAlignment: Image.AlignTop
-                                source: cc.modelData.thumbnail || ""
-                                asynchronous: true
-                            }
-                            BusyIndicator { anchors.centerIn: parent; running: !!cc.modelData.loading; visible: running }
-                        }
-                        Accessible.role: Accessible.Grouping
-                        Accessible.name: modelData.name
-                    }
-                }
-            }
-            TextEdit {
-                id: input
-                x: 12
-                y: root.inputTop - root.textScroll
-                onCursorRectangleChanged: root.keepCursorInView()
-                width: parent.width - 12 - 16
-                wrapMode: TextEdit.Wrap
-                textFormat: TextEdit.RichText
-                selectByMouse: true
-                persistentSelection: true
-                readOnly: !!root.blockedText
-                font.family: root.th.font; font.pixelSize: root.th.base
-                color: root.th.text
-                selectionColor: root.th.selectionFill
-                selectedTextColor: root.th.text
-                Text {
-                    // (A clip in the box is content: Teams hides it then.)
-                    visible: input.length === 0 && !input.preeditText && !root.videoClip
-                    textFormat: Text.PlainText
-                    text: root.blockedText || root.placeholder
-                    font: input.font; color: root.th.textSecondary
-                }
-                onTextChanged: {
-                    const grew = length - root.lastLength
-                    root.lastLength = length
-                    if (length > 0) root.typed(); else root.grown = false
-                    if (root.pastedPictures === "failed") root.pastedPictures = ""
-                    let formatted = false
-                    if (!root.applyingCaret && !root.untyped) {
-                        root.applyCaretFormat()
-                        if (grew === 1) formatted = root.autoformatTyped()
-                    }
-                    // (A change that isn't typing opens no suggestions, nor
-                    // does a mark that formatted: what it formatted stays.)
-                    if (formatted) root.closeEmoji()
-                    else if (!root.untyped) root.checkEmoji(grew === 1)
-                    if (!root.untyped) root.checkSlash()
-                    root.checkMention(); root.refreshRichState(); root.checkSpelling(); linkWatch.restart()
-                }
-                onCursorPositionChanged: {
-                    // Moving away drops a format waiting for the next text.
-                    if (root.caretFmt && !root.applyingCaret && cursorPosition !== root.caretFmt.pos && length === root.caretFmt.len) root.caretFmt = null
-                    if (!root.untyped) { root.checkEmoji(false); root.checkSlash() }
-                    root.checkMention(); root.refreshRichState()
-                }
-                // The formatting bar's commands act on this text's document.
-                RichText { id: rich }
-                // Teams' spelling squiggles: a wavy #EB0000 underline under each
-                // misspelt word (#FDE5E5 behind it while its card is open).
-                Repeater {
-                    model: root.critiques
-                    Item {
-                        id: sq
-                        required property var modelData
-                        readonly property rect a: { input.text; input.width; return input.positionToRectangle(modelData.start) }
-                        readonly property rect b: { input.text; input.width; return input.positionToRectangle(modelData.start + modelData.length) }
-                        readonly property bool open: root.openCritique !== null && root.openCritique.id === modelData.id
-                        // Behind the text (a negative z draws under the editor's own
-                        // text). A word broken over two lines underlines to the
-                        // line's end.
-                        z: -1
-                        x: a.x; y: a.y
-                        width: Math.max(1, (b.y === a.y ? b.x : input.width) - a.x); height: a.height
-                        Rectangle { anchors.fill: parent; visible: sq.open; color: root.th.pick("#FDE5E5", "#3E1F25", "#000000") }
-                        // Chromium's wavy underline as Teams shows it (measured): a
-                        // 7.3 px period, 2.7 px high, in the line's last 4 px.
-                        Canvas {
-                            y: parent.height - 4; width: parent.width; height: 4
-                            onWidthChanged: requestPaint()
-                            onPaint: {
-                                const ctx = getContext("2d")
-                                ctx.reset()
-                                ctx.strokeStyle = "#EB0000"
-                                ctx.lineWidth = 1
-                                ctx.beginPath()
-                                for (let x = 0; x <= width; x += 0.5) {
-                                    const y = 2 + 1.35 * Math.sin(2 * Math.PI * x / 7.3)
-                                    if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+                                visible: !root.personal
+                                x: 0.67; y: 57.4; width: parent.width - 1.33; height: 179.3
+                                bottomLeftRadius: 6; bottomRightRadius: 6
+                                color: root.th.pick("#F5F5F5", "#1F1F1F", "#000000")
+                                clip: true
+                                Image {
+                                    anchors.fill: parent
+                                    fillMode: Image.PreserveAspectCrop; verticalAlignment: Image.AlignTop
+                                    source: cc.modelData.thumbnail || ""
+                                    asynchronous: true
                                 }
-                                ctx.stroke()
+                                BusyIndicator { anchors.centerIn: parent; running: !!cc.modelData.loading; visible: running }
                             }
+                            Accessible.role: Accessible.Grouping
+                            Accessible.name: modelData.name
                         }
                     }
                 }
-                // Clicking a squiggled word opens its card (the click still
-                // places the cursor).
-                TapHandler {
-                    acceptedButtons: Qt.LeftButton
-                    onTapped: ev => {
-                        const pos = input.positionAt(ev.position.x, ev.position.y)
-                        const c = root.critiques.find(c => pos >= c.start && pos <= c.start + c.length)
-                        if (c && input.selectedText.length === 0) root.openEditorCard(c)
+                TextEdit {
+                    id: input
+                    x: 12
+                    y: root.inputTop - root.textScroll
+                    onCursorRectangleChanged: root.keepCursorInView()
+                    width: parent.width - 12 - 16
+                    wrapMode: TextEdit.Wrap
+                    textFormat: TextEdit.RichText
+                    selectByMouse: true
+                    persistentSelection: true
+                    readOnly: !!root.blockedText
+                    font.family: root.th.font; font.pixelSize: root.th.base
+                    color: root.th.text
+                    selectionColor: root.th.selectionFill
+                    selectedTextColor: root.th.text
+                    Text {
+                        // (A clip in the box is content: Teams hides it then.)
+                        visible: input.length === 0 && !input.preeditText && !root.videoClip
+                        textFormat: Text.PlainText
+                        text: root.blockedText || root.placeholder
+                        font: input.font; color: root.th.textSecondary
                     }
-                }
-                // A paste with HTML on the clipboard is sanitized and
-                // inserted by src/netguard.cpp, which asks this first, as
-                // Ctrl+V below does for other pastes: a picture goes in as
-                // a picture (true: taken), else what's pasted gets its
-                // links.
-                function ostBeforePaste() {
-                    if (root.blockedText) return true
-                    if (!root.textOnly && root.picturesAllowed && !root.editing && root.pastePicture()) return true
-                    root.pasteFrom = input.selectionStart; Qt.callLater(root.autoLinkPaste)
-                    return false
-                }
-                onLineCountChanged: if (lineCount > 1) root.grown = true
-                // (Read again on focus, the local setting having no
-                // notifier; the binding stays, so the roamed setting still
-                // updates it when it lands.)
-                onActiveFocusChanged: if (activeFocus) root.enterKeyTick++
-                Keys.onPressed: event => {
-                    // A box that takes no messages takes no keys either
-                    // (moving and selecting aside: readOnly allows those).
-                    if (root.blockedText && (event.modifiers & (Qt.ControlModifier | Qt.AltModifier) || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-                        && !((event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier)) === Qt.ControlModifier && (event.key === Qt.Key_C || event.key === Qt.Key_A))) { event.accepted = true; return }
-                    if (event.matches(StandardKey.Undo) || event.matches(StandardKey.Redo)) { root.undoRedo(event.matches(StandardKey.Redo)); event.accepted = true; return }
-                    if (event.key === Qt.Key_Space && !(event.modifiers & Qt.ControlModifier)) { root.autoLinkBeforeCursor(); return }
-                    if (event.key === Qt.Key_Backspace && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && root.backspaceMention()) { event.accepted = true; return }
-                    if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_V) {
-                        // A picture (and no text) on the clipboard goes in
-                        // as a picture, as Teams' box takes it.
-                        if (!root.textOnly && root.picturesAllowed && !root.editing && root.pastePicture()) { event.accepted = true; return }
-                        root.pasteFrom = input.selectionStart; Qt.callLater(root.autoLinkPaste); return
+                    onTextChanged: {
+                        const grew = length - root.lastLength
+                        root.lastLength = length
+                        if (length > 0) root.typed(); else root.grown = false
+                        if (root.pastedPictures === "failed") root.pastedPictures = ""
+                        let formatted = false
+                        if (!root.applyingCaret && !root.untyped) {
+                            root.applyCaretFormat()
+                            if (grew === 1) formatted = root.autoformatTyped()
+                        }
+                        // (A change that isn't typing opens no suggestions, nor
+                        // does a mark that formatted: what it formatted stays.)
+                        if (formatted) root.closeEmoji()
+                        else if (!root.untyped) root.checkEmoji(grew === 1)
+                        if (!root.untyped) root.checkSlash()
+                        root.checkMention(); root.refreshRichState(); root.checkSpelling(); linkWatch.restart()
                     }
-                    if (!(event.modifiers & Qt.ControlModifier)) return
-                    const shift = event.modifiers & Qt.ShiftModifier
-                    const alt = event.modifiers & Qt.AltModifier
-                    // Teams: Ctrl+Shift+X the bar, Ctrl+Shift+C inline code,
-                    // Ctrl+Shift+B code block, Ctrl+Alt+X strikethrough,
-                    // Ctrl+Shift+I Important.
-                    if (shift && event.key === Qt.Key_X) root.formatting = !root.formatting
-                    else if (shift && !alt && event.key === Qt.Key_C) root.inlineFormat("code")
-                    else if (shift && !alt && event.key === Qt.Key_B) root.format("codeblock", "")
-                    // Teams: Ctrl+K Insert link, Ctrl+Alt+4 Quote, Ctrl+Alt+
-                    // 1/2/3 Heading 1-3 (again: Paragraph), Ctrl+Alt+P
-                    // Paragraph (Teams web 2026-12-09).
-                    else if (!shift && !alt && event.key === Qt.Key_K) root.showLinkShortcut()
-                    else if (alt && !shift && event.key === Qt.Key_4) root.quoteShortcut()
-                    else if (alt && !shift && (event.key === Qt.Key_1 || event.key === Qt.Key_2 || event.key === Qt.Key_3))
-                        root.format("heading", String(root.richState.heading === event.key - Qt.Key_0 ? 0 : event.key - Qt.Key_0))
-                    else if (alt && !shift && event.key === Qt.Key_P) root.format("heading", "0")
-                    // Teams' Slack-style shortcuts (Settings ▸ General ▸
-                    // Keyboard shortcuts): Ctrl+E Insert link, Ctrl+Alt+
-                    // Shift+C code block, Ctrl+Shift+9 quote.
-                    else if (window.slackShortcuts && alt && shift && event.key === Qt.Key_C) root.format("codeblock", "")
-                    else if (root.mainWindow.slackShortcuts && shift && (event.key === Qt.Key_9 || event.key === Qt.Key_ParenLeft)) root.quoteShortcut()
-                    else if (root.mainWindow.slackShortcuts && !shift && !alt && event.key === Qt.Key_E) root.showLinkShortcut()
-                    else if (shift && event.key === Qt.Key_I && root.deliveryOptions) root.importance = root.importance === "high" ? "" : "high"
-                    else if (alt && event.key === Qt.Key_X) root.inlineFormat("strike")
-                    else if (!shift && !alt && event.key === Qt.Key_B) root.wrapSelection("b")
-                    else if (!shift && !alt && event.key === Qt.Key_I) root.wrapSelection("i")
-                    else if (!shift && !alt && event.key === Qt.Key_U) root.wrapSelection("u")
-                    else return
-                    event.accepted = true
-                }
-                Keys.onReturnPressed: event => {
-                    if (emojiSuggest.opened) { emojiSuggest.pick(); return }
-                    if (slashSuggest.opened) { slashSuggest.pick(); return }
-                    if (mentionPicker.opened) { mentionPicker.pick(); return }
-                    // Teams: Enter on an empty quote line leaves the quote.
-                    if (root.richState.quote && root.richState.empty && !(event.modifiers & Qt.ControlModifier)) { root.format("quote", ""); return }
-                    root.autoLinkBeforeCursor()
-                    root.enterPressed(event)
-                }
-                Keys.onEnterPressed: event => { if (emojiSuggest.opened) { emojiSuggest.pick(); return } if (slashSuggest.opened) { slashSuggest.pick(); return } if (mentionPicker.opened) { mentionPicker.pick(); return } root.enterPressed(event) }
-                // In a table Tab goes to the next cell (from the last one it
-                // adds a row, as Teams' editor does) and Shift+Tab back.
-                Keys.onTabPressed: event => {
-                    if (emojiSuggest.opened) { emojiSuggest.pick(); return }
-                    if (slashSuggest.opened) { slashSuggest.pick(); return }
-                    if (mentionPicker.opened) { mentionPicker.pick(); return }
-                    if (root.richState.table) {
-                        if (root.richState.nextCell < 0) { rich.apply(input.cursorPosition, input.cursorPosition, "table-row-below", ""); root.refreshRichState() }
-                        if (root.richState.nextCell >= 0) input.cursorPosition = root.richState.nextCell
-                        return
+                    onCursorPositionChanged: {
+                        // Moving away drops a format waiting for the next text.
+                        if (root.caretFmt && !root.applyingCaret && cursorPosition !== root.caretFmt.pos && length === root.caretFmt.len) root.caretFmt = null
+                        if (!root.untyped) { root.checkEmoji(false); root.checkSlash() }
+                        root.checkMention(); root.refreshRichState()
                     }
-                    event.accepted = false
+                    // The formatting bar's commands act on this text's document.
+                    RichText { id: rich }
+                    // Teams' spelling squiggles: a wavy #EB0000 underline under each
+                    // misspelt word (#FDE5E5 behind it while its card is open).
+                    Repeater {
+                        model: root.critiques
+                        Item {
+                            id: sq
+                            required property var modelData
+                            readonly property rect a: { input.text; input.width; return input.positionToRectangle(modelData.start) }
+                            readonly property rect b: { input.text; input.width; return input.positionToRectangle(modelData.start + modelData.length) }
+                            readonly property bool open: root.openCritique !== null && root.openCritique.id === modelData.id
+                            // Behind the text (a negative z draws under the editor's own
+                            // text). A word broken over two lines underlines to the
+                            // line's end.
+                            z: -1
+                            x: a.x; y: a.y
+                            width: Math.max(1, (b.y === a.y ? b.x : input.width) - a.x); height: a.height
+                            Rectangle { anchors.fill: parent; visible: sq.open; color: root.th.pick("#FDE5E5", "#3E1F25", "#000000") }
+                            // Chromium's wavy underline as Teams shows it (measured): a
+                            // 7.3 px period, 2.7 px high, in the line's last 4 px.
+                            Canvas {
+                                y: parent.height - 4; width: parent.width; height: 4
+                                onWidthChanged: requestPaint()
+                                onPaint: {
+                                    const ctx = getContext("2d")
+                                    ctx.reset()
+                                    ctx.strokeStyle = "#EB0000"
+                                    ctx.lineWidth = 1
+                                    ctx.beginPath()
+                                    for (let x = 0; x <= width; x += 0.5) {
+                                        const y = 2 + 1.35 * Math.sin(2 * Math.PI * x / 7.3)
+                                        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+                                    }
+                                    ctx.stroke()
+                                }
+                            }
+                        }
+                    }
+                    // Clicking a squiggled word opens its card (the click still
+                    // places the cursor).
+                    TapHandler {
+                        acceptedButtons: Qt.LeftButton
+                        onTapped: ev => {
+                            const pos = input.positionAt(ev.position.x, ev.position.y)
+                            const c = root.critiques.find(c => pos >= c.start && pos <= c.start + c.length)
+                            if (c && input.selectedText.length === 0) root.openEditorCard(c)
+                        }
+                    }
+                    // A paste with HTML on the clipboard is sanitized and
+                    // inserted by src/netguard.cpp, which asks this first, as
+                    // Ctrl+V below does for other pastes: a picture goes in as
+                    // a picture (true: taken), else what's pasted gets its
+                    // links.
+                    function ostBeforePaste() {
+                        if (root.blockedText) return true
+                        if (!root.textOnly && root.picturesAllowed && !root.editing && root.pastePicture()) return true
+                        root.pasteFrom = input.selectionStart; Qt.callLater(root.autoLinkPaste)
+                        return false
+                    }
+                    onLineCountChanged: if (lineCount > 1) root.grown = true
+                    // (Read again on focus, the local setting having no
+                    // notifier; the binding stays, so the roamed setting still
+                    // updates it when it lands.)
+                    onActiveFocusChanged: if (activeFocus) root.enterKeyTick++
+                    Keys.onPressed: event => {
+                        // A box that takes no messages takes no keys either
+                        // (moving and selecting aside: readOnly allows those).
+                        if (root.blockedText && (event.modifiers & (Qt.ControlModifier | Qt.AltModifier) || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                            && !((event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier)) === Qt.ControlModifier && (event.key === Qt.Key_C || event.key === Qt.Key_A))) { event.accepted = true; return }
+                        if (event.matches(StandardKey.Undo) || event.matches(StandardKey.Redo)) { root.undoRedo(event.matches(StandardKey.Redo)); event.accepted = true; return }
+                        if (event.key === Qt.Key_Space && !(event.modifiers & Qt.ControlModifier)) { root.autoLinkBeforeCursor(); return }
+                        if (event.key === Qt.Key_Backspace && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && root.backspaceMention()) { event.accepted = true; return }
+                        if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_V) {
+                            // A picture (and no text) on the clipboard goes in
+                            // as a picture, as Teams' box takes it.
+                            if (!root.textOnly && root.picturesAllowed && !root.editing && root.pastePicture()) { event.accepted = true; return }
+                            root.pasteFrom = input.selectionStart; Qt.callLater(root.autoLinkPaste); return
+                        }
+                        if (!(event.modifiers & Qt.ControlModifier)) return
+                        // (The editor moves the caret; TASK-0994.)
+                        if (event.key === Qt.Key_Home || event.key === Qt.Key_End) { const end = event.key === Qt.Key_End; Qt.callLater(() => root.scrollAreaToEnd(end)); return }
+                        const shift = event.modifiers & Qt.ShiftModifier
+                        const alt = event.modifiers & Qt.AltModifier
+                        // Teams: Ctrl+Shift+X the bar, Ctrl+Shift+C inline code,
+                        // Ctrl+Shift+B code block, Ctrl+Alt+X strikethrough,
+                        // Ctrl+Shift+I Important.
+                        if (shift && event.key === Qt.Key_X) root.formatting = !root.formatting
+                        else if (shift && !alt && event.key === Qt.Key_C) root.inlineFormat("code")
+                        else if (shift && !alt && event.key === Qt.Key_B) root.format("codeblock", "")
+                        // Teams: Ctrl+K Insert link, Ctrl+Alt+4 Quote, Ctrl+Alt+
+                        // 1/2/3 Heading 1-3 (again: Paragraph), Ctrl+Alt+P
+                        // Paragraph (Teams web 2026-12-09).
+                        else if (!shift && !alt && event.key === Qt.Key_K) root.showLinkShortcut()
+                        else if (alt && !shift && event.key === Qt.Key_4) root.quoteShortcut()
+                        else if (alt && !shift && (event.key === Qt.Key_1 || event.key === Qt.Key_2 || event.key === Qt.Key_3))
+                            root.format("heading", String(root.richState.heading === event.key - Qt.Key_0 ? 0 : event.key - Qt.Key_0))
+                        else if (alt && !shift && event.key === Qt.Key_P) root.format("heading", "0")
+                        // Teams' Slack-style shortcuts (Settings ▸ General ▸
+                        // Keyboard shortcuts): Ctrl+E Insert link, Ctrl+Alt+
+                        // Shift+C code block, Ctrl+Shift+9 quote.
+                        else if (window.slackShortcuts && alt && shift && event.key === Qt.Key_C) root.format("codeblock", "")
+                        else if (root.mainWindow.slackShortcuts && shift && (event.key === Qt.Key_9 || event.key === Qt.Key_ParenLeft)) root.quoteShortcut()
+                        else if (root.mainWindow.slackShortcuts && !shift && !alt && event.key === Qt.Key_E) root.showLinkShortcut()
+                        else if (shift && event.key === Qt.Key_I && root.deliveryOptions) root.importance = root.importance === "high" ? "" : "high"
+                        else if (alt && event.key === Qt.Key_X) root.inlineFormat("strike")
+                        else if (!shift && !alt && event.key === Qt.Key_B) root.wrapSelection("b")
+                        else if (!shift && !alt && event.key === Qt.Key_I) root.wrapSelection("i")
+                        else if (!shift && !alt && event.key === Qt.Key_U) root.wrapSelection("u")
+                        else return
+                        event.accepted = true
+                    }
+                    Keys.onReturnPressed: event => {
+                        if (emojiSuggest.opened) { emojiSuggest.pick(); return }
+                        if (slashSuggest.opened) { slashSuggest.pick(); return }
+                        if (mentionPicker.opened) { mentionPicker.pick(); return }
+                        // Teams: Enter on an empty quote line leaves the quote.
+                        if (root.richState.quote && root.richState.empty && !(event.modifiers & Qt.ControlModifier)) { root.format("quote", ""); return }
+                        root.autoLinkBeforeCursor()
+                        root.enterPressed(event)
+                    }
+                    Keys.onEnterPressed: event => { if (emojiSuggest.opened) { emojiSuggest.pick(); return } if (slashSuggest.opened) { slashSuggest.pick(); return } if (mentionPicker.opened) { mentionPicker.pick(); return } root.enterPressed(event) }
+                    // In a table Tab goes to the next cell (from the last one it
+                    // adds a row, as Teams' editor does) and Shift+Tab back.
+                    Keys.onTabPressed: event => {
+                        if (emojiSuggest.opened) { emojiSuggest.pick(); return }
+                        if (slashSuggest.opened) { slashSuggest.pick(); return }
+                        if (mentionPicker.opened) { mentionPicker.pick(); return }
+                        if (root.richState.table) {
+                            if (root.richState.nextCell < 0) { rich.apply(input.cursorPosition, input.cursorPosition, "table-row-below", ""); root.refreshRichState() }
+                            if (root.richState.nextCell >= 0) input.cursorPosition = root.richState.nextCell
+                            return
+                        }
+                        event.accepted = false
+                    }
+                    Keys.onBacktabPressed: event => {
+                        if (root.richState.table && root.richState.prevCell >= 0) { input.cursorPosition = root.richState.prevCell; return }
+                        event.accepted = false
+                    }
+                    Keys.onUpPressed: event => { if (emojiSuggest.opened) emojiSuggest.move(-1); else if (slashSuggest.opened) slashSuggest.move(-1); else if (mentionPicker.opened) mentionPicker.move(-1); else event.accepted = false }
+                    Keys.onDownPressed: event => { if (emojiSuggest.opened) emojiSuggest.move(1); else if (slashSuggest.opened) slashSuggest.move(1); else if (mentionPicker.opened) mentionPicker.move(1); else event.accepted = false }
+                    Keys.onEscapePressed: event => { if (emojiSuggest.opened) root.closeEmoji(); else if (slashSuggest.opened) root.closeSlash(); else if (mentionPicker.opened) mentionPicker.close(); else event.accepted = false }
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: root.placeholder
                 }
-                Keys.onBacktabPressed: event => {
-                    if (root.richState.table && root.richState.prevCell >= 0) { input.cursorPosition = root.richState.prevCell; return }
-                    event.accepted = false
-                }
-                Keys.onUpPressed: event => { if (emojiSuggest.opened) emojiSuggest.move(-1); else if (slashSuggest.opened) slashSuggest.move(-1); else if (mentionPicker.opened) mentionPicker.move(-1); else event.accepted = false }
-                Keys.onDownPressed: event => { if (emojiSuggest.opened) emojiSuggest.move(1); else if (slashSuggest.opened) slashSuggest.move(1); else if (mentionPicker.opened) mentionPicker.move(1); else event.accepted = false }
-                Keys.onEscapePressed: event => { if (emojiSuggest.opened) root.closeEmoji(); else if (slashSuggest.opened) root.closeSlash(); else if (mentionPicker.opened) mentionPicker.close(); else event.accepted = false }
-                Accessible.role: Accessible.EditableText
-                Accessible.name: root.placeholder
             }
             TapHandler { onTapped: input.forceActiveFocus() }
         }
