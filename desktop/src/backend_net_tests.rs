@@ -1598,6 +1598,82 @@ fn a_returned_messages_loop_component_comes_back_as_its_link() {
 /// comes back as typed, into its chat's or thread's kept draft when no box
 /// shows it: its text, pictures, quote, delivery option and time, ahead
 /// of a draft typed there since. Its box and draft were cleared at Send:
+/// TASK-1024: an announcement whose banner picture can't upload. Nothing of
+/// it is posted (the upload comes first, and its failure stops there), so
+/// it can't go twice; it goes back to its own channel's box or draft whole,
+/// with its subject, headline, banner, reply setting, text, pictures and
+/// time. In 0.6.3 it was lost, with only the error in the status bar.
+#[tokio::test]
+async fn a_post_whose_banner_cant_upload_posts_nothing_and_comes_back() {
+    use super::super::chat::{apply_post, needs_banner_upload, new_outgoing, upload_banner};
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json(
+        "POST",
+        "https://us-api.asm.skype.com/v1/objects",
+        500,
+        json!({}),
+    );
+    let channel = "19:banner-back-1024@thread.tacv2";
+    let dir = std::env::temp_dir().join(format!("ost-banner-1024-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let banner = dir.join("banner.png");
+    std::fs::write(&banner, b"\x89PNG\r\n\x1a\nnot really").unwrap();
+    let fields = json!({ "subject": "Quarterly plan", "title": "All hands", "theme": "3",
+        "image": banner.to_string_lossy(), "imageWidth": 1200, "imageHeight": 300,
+        "replyPermission": "AuthorAndOwners", "crossPost": [] });
+    let mut o = new_outgoing(
+        channel,
+        channel.into(),
+        "<p>see the plan</p>".into(),
+        String::new(),
+        None,
+        String::new(),
+    );
+    apply_post(&mut o, NextPost::from_json(&fields.to_string()).unwrap());
+    assert!(needs_banner_upload(&o));
+    let failed = upload_banner(&client, &mut o).await;
+    assert!(failed.is_err(), "the upload failed");
+    assert!(
+        o.banner_image.as_ref().is_some_and(|i| i.id.is_empty()),
+        "not marked uploaded"
+    );
+    assert!(
+        !server
+            .requests_to("https://us-api.asm.skype.com")
+            .is_empty()
+    );
+    assert!(
+        server.requests_to(CHAT_SVC).is_empty(),
+        "nothing posted before or after the banner's upload"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    // Its box's copy goes along to submit_outgoing_back, which hands it
+    // back on that failure (both send paths: plain and with pictures).
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("pub(super) fn submit_outgoing_back(").unwrap();
+    let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
+    let upload = body.find("upload_banner(&client, &mut o)").unwrap();
+    let submit = body.rfind("outbox().submit(o);").unwrap();
+    assert!(upload < submit, "posted only after the upload");
+    // (Posted at once only when it has no banner picture to upload.)
+    assert!(body.contains(
+        "if !needs_banner_upload(&o) {\n            let _rt = runtime().enter();\n            outbox().submit(o);\n            return;\n        }"
+    ));
+    let err = body.find("Err(e) => {").unwrap();
+    assert!(body[err..].contains("back.is_some_and(|b| this.as_mut().give_back(b))"));
+    assert!(src.contains("let back = (schedule.is_some() || banner).then(|| {"));
+    assert!(src.contains("None => self.submit_outgoing_back(o, back),"));
+    assert_eq!(
+        src.matches("None => self.submit_outgoing_back(o, back),")
+            .count(),
+        2
+    );
+    assert!(src.contains(".then(|| self.rust().rich_back(refused_back))"));
+    assert!(src.contains("let back = (schedule.is_some() || needs_banner_upload(&o))"));
+}
+
 /// TASK-1024: a channel post that comes back to its box (Teams refused it
 /// scheduled, or its pictures couldn't upload) or is left as a draft keeps
 /// the post composer's fields: its subject, an announcement's headline,
@@ -1650,7 +1726,9 @@ async fn a_channel_post_that_comes_back_keeps_its_post_fields() {
     );
     assert_eq!(plain["post"], fields);
     let src = include_str!("backend_chat.rs");
-    let at = src.find("let back = schedule.map(|ms| {").unwrap();
+    let at = src
+        .find("let back = (schedule.is_some() || banner).then(|| {")
+        .unwrap();
     let end = at + src[at..].find("let o = compose_outgoing(").unwrap();
     assert!(
         src[at..end].contains("compose.post.as_ref().and_then(NextPost::to_json)"),

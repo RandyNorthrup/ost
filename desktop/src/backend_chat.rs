@@ -2143,6 +2143,34 @@ pub(super) fn back_draft(
     })
 }
 
+/// Whether `o` carries a banner picture still to upload (an announcement's
+/// own picture, not yet in AMS).
+pub(super) fn needs_banner_upload(o: &api::outbox::Outgoing) -> bool {
+    o.banner_image.as_ref().is_some_and(|i| i.id.is_empty())
+}
+
+/// An announcement's banner picture up to AMS, readable in its channel, as
+/// Teams uploads it before posting: its `src` and `id` set on `o`. Nothing
+/// is posted here: a failure leaves `o` unsent, to go back to its box
+/// (TASK-1024).
+pub(super) async fn upload_banner(
+    client: &TeamsClient,
+    o: &mut api::outbox::Outgoing,
+) -> anyhow::Result<()> {
+    let conversation = o.conversation_id.clone();
+    let Some(img) = o.banner_image.as_mut().filter(|i| i.id.is_empty()) else {
+        return Ok(());
+    };
+    let base = client.ams_url().context("No media store address")?;
+    let bytes = std::fs::read(&img.path).context("Reading the banner picture")?;
+    let id = client
+        .ams_upload_image(&conversation, bytes, "image.png")
+        .await?;
+    img.src = format!("{base}/v1/objects/{id}/views/imgpsh_fullsize");
+    img.id = id;
+    Ok(())
+}
+
 /// A returned message's or a box's channel post fields (`v["post"]`, the
 /// box's postFields form), when it has them (TASK-1024).
 pub(super) fn post_of(v: &serde_json::Value) -> Option<serde_json::Value> {
@@ -8670,7 +8698,15 @@ impl qobject::ChatBackend {
         }
         // (Not scheduled after all: back in its chat's box or draft, as the
         // box had it (`box_state`: its HTML and pictures), else as sent.)
-        let back = schedule.map(|ms| {
+        // (Sent at once with a banner picture to upload first: back the same
+        // way if that upload fails, nothing of it posted, TASK-1024.)
+        let banner = schedule.is_none()
+            && compose
+                .post
+                .as_ref()
+                .is_some_and(|p| !p.image.is_empty() && !p.theme.is_empty());
+        let back = (schedule.is_some() || banner).then(|| {
+            let ms = schedule.unwrap_or(0);
             let (html, qt_html, media, clip) = match &box_state {
                 Some((h, m, c)) => (h.clone(), true, m.clone(), c.clone()),
                 None => (content.clone(), false, json!([]), serde_json::Value::Null),
@@ -8705,7 +8741,7 @@ impl qobject::ChatBackend {
         }
         match schedule {
             Some(ms) => self.schedule_outgoing(o, ms, back),
-            None => self.submit_outgoing(o),
+            None => self.submit_outgoing_back(o, back),
         }
         true
     }
@@ -9562,38 +9598,47 @@ impl qobject::ChatBackend {
 
     /// Send `o`: an announcement's picture goes to AMS first (readable in
     /// the channel), as Teams uploads it before posting.
-    pub(super) fn submit_outgoing(self: Pin<&mut Self>, mut o: api::outbox::Outgoing) {
-        let Some(img) = o.banner_image.clone().filter(|i| i.id.is_empty()) else {
+    pub(super) fn submit_outgoing(self: Pin<&mut Self>, o: api::outbox::Outgoing) {
+        self.submit_outgoing_back(o, None);
+    }
+
+    /// As [`Self::submit_outgoing`], with `back`, the post as its box had
+    /// it: when its banner picture can't upload, nothing of it has been
+    /// posted, and it goes back to its own channel's box or draft whole,
+    /// with its subject, headline, banner, reply setting, text, pictures
+    /// and time (TASK-1024; before, it was lost).
+    pub(super) fn submit_outgoing_back(
+        self: Pin<&mut Self>,
+        o: api::outbox::Outgoing,
+        back: Option<RichBack>,
+    ) {
+        if !needs_banner_upload(&o) {
             let _rt = runtime().enter();
             outbox().submit(o);
             return;
-        };
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let mut o = o;
             let result = async {
                 let client = TeamsClient::new().await?;
-                let base = client.ams_url().context("No media store address")?;
-                let bytes = std::fs::read(&img.path).context("Reading the banner picture")?;
-                let id = client
-                    .ams_upload_image(&o.conversation_id, bytes, "image.png")
-                    .await?;
-                anyhow::Ok((format!("{base}/v1/objects/{id}/views/imgpsh_fullsize"), id))
+                upload_banner(&client, &mut o).await
             }
             .await;
-            let _ = qt.queue(move |_| match result {
-                Ok((src, id)) => {
-                    if let Some(i) = o.banner_image.as_mut() {
-                        i.src = src;
-                        i.id = id;
-                    }
+            let _ = qt.queue(move |mut this| match result {
+                Ok(()) => {
                     let _rt = runtime().enter();
                     outbox().submit(o);
                 }
-                Err(e) => core_status(QString::from(
-                    tr("Couldn't upload the picture: %1")
-                        .replace("%1", &short_error(&e))
-                        .as_str(),
-                )),
+                Err(e) => {
+                    tracing::warn!("banner picture upload failed: {}", short_error(&e));
+                    let kept = back.is_some_and(|b| this.as_mut().give_back(b));
+                    core_status(QString::from(if kept {
+                        tr("Couldn't upload the banner picture. The post is back in its box.")
+                    } else {
+                        tr("Couldn't upload the picture: %1").replace("%1", &short_error(&e))
+                    }));
+                }
             });
         });
     }
@@ -12989,7 +13034,11 @@ impl qobject::ChatBackend {
         let mut o = o;
         o.local_files.extend(uploaded_picture_files(&media));
         // (Not scheduled after all: back where it was typed, as at Send.)
-        let back = schedule.and_then(|_| self.rust().rich_back(refused_back));
+        // (Or sent at once with a banner picture to upload first: back the
+        // same way if that upload fails, TASK-1024.)
+        let back = (schedule.is_some() || needs_banner_upload(&o))
+            .then(|| self.rust().rich_back(refused_back))
+            .flatten();
         // Sent: the draft for its chat is done, unless written since.
         if draft_done {
             self.as_mut()
@@ -12997,7 +13046,7 @@ impl qobject::ChatBackend {
         }
         match schedule {
             Some(ms) => self.schedule_outgoing(o, ms, back),
-            None => self.submit_outgoing(o),
+            None => self.submit_outgoing_back(o, back),
         }
     }
 
