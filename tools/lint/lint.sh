@@ -7,7 +7,8 @@
 #
 #   qml  the harness's modes in files of their own (tools/harness/harness_modes.py
 #        check), the typed theme (tools/qml/type_theme.py --check), then qmllint
-#        over desktop/qml, against tools/lint/qmllint-baseline.json
+#        over desktop/qml, against tools/lint/qmllint-baseline.json, then the
+#        keyboard and sub-pixel line baselines (qml_keyboard.py, qml_hairlines.py)
 #   cpp  clang-format (Qt style, .clang-format) and clang-tidy
 #        (desktop/src/.clang-tidy) over desktop/src/*.cpp and *.h;
 #        TIDY_FILES narrows clang-tidy to some of the .cpp files, or "none"
@@ -75,7 +76,13 @@ lint_qml() {
   # must work by keyboard too; the count per file may only shrink (TASK-0857).
   echo "== keyboard access of pointer-only buttons"
   python3 -m unittest tools/lint/test_qml_keyboard.py || return 1
-  python3 tools/lint/qml_keyboard.py
+  python3 tools/lint/qml_keyboard.py || return 1
+  # Lines thinner than a device pixel (a size literal under 1, not a border)
+  # vanish at 100 %: lines read the theme's tableBorder; the count per file
+  # may only shrink (TASK-0731).
+  echo "== sub-pixel lines"
+  python3 -m unittest tools/lint/test_qml_hairlines.py || return 1
+  python3 tools/lint/qml_hairlines.py
 }
 
 # The .cpp files clang-tidy checks: all of desktop/src/*.cpp, or those
