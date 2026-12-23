@@ -891,7 +891,11 @@ Item {
         // after it ("2026-11-27T00:00:00") by its date.
         const days = (p.daysOfWeek || []).map(d => dayNames.map(n => n.toLowerCase()).indexOf(String(d).toLowerCase())).filter(i => i >= 0)
         const parse = t => { if (!t || t.startsWith("0001")) return null; var a = String(t).slice(0, 10).split("-"); return new Date(+a[0], +a[1] - 1, +a[2]) }
-        return makeRecurrence(unit, p.interval || 1, days.length ? days : [s.getDay()], parse(rg.startDate) || dayStart(s), rg.type === "endDate" ? parse(rg.endDate) : null)
+        const read = makeRecurrence(unit, p.interval || 1, days.length ? days : [s.getDay()], parse(rg.startDate) || dayStart(s), rg.type === "endDate" ? parse(rg.endDate) : null)
+        // (As read: while only its Start date moves, its own pattern and range
+        // kind are what an update sends, not this reading of them; TASK-1015.)
+        read.read = true
+        return read
     }
     function makeRecurrence(unit, interval, days, start, end) {
         const r = { unit: unit, interval: Math.max(1, interval), days: days.slice().sort(), start: start, end: end }
@@ -980,6 +984,7 @@ Item {
             bodyHtml: bodyHtml(),
             bodyChanged: bodyHtml() !== bodyAtLoad,
             recurrenceChanged: recurrenceEdited,
+            recurrenceKept: recurrenceEdited && !!(recurrence && recurrence.read),
             targetAudience: audience || 0,
             scope: seriesScoped ? scope : "",
             online: channel || backend.personalAccount ? true : online,
@@ -5494,7 +5499,12 @@ Item {
         const was = startSeen, r = recurrence
         startSeen = new Date(startAt)
         const moved = r && SeriesStart.afterMove({ loading: loading, occurrence: isSeries && scope === "occurrence", start: r.start, end: r.end, from: was, to: startAt })
-        if (moved) recurrence = makeRecurrence(r.unit, r.interval, r.days, moved.start, moved.end)
+        if (moved) {
+            // (A series as read stays so: only its range's dates move.)
+            var n = makeRecurrence(r.unit, r.interval, r.days, moved.start, moved.end)
+            if (r.read) n.read = true
+            recurrence = n
+        }
         if (timeOpen) suggestTimer.restart()
     }
     onEndAtChanged: if (timeOpen) suggestTimer.restart()
