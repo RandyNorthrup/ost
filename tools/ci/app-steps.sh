@@ -557,7 +557,10 @@ def run_container(job_id, img, outputs, passthrough):
     # docker runs as root: what the job writes in the tree goes back to its owner (not the target
     # volume). Rootless podman's root is already the user.
     own = f"find /w -xdev -uid 0 -exec chown {os.getuid()}:{os.getgid()} {{}} + 2>/dev/null; " if eng == "docker" else ""
-    cmd = [eng, "run", "--rm", "-v", f"{os.getcwd()}:/w", "-w", "/w", "-v", f"ost-app-steps-{job_id}-target:/w/target",
+    # Rootless podman over ssh (macbook's VM, 2026-12-23): its default systemd cgroup manager asks
+    # the user's systemd over D-Bus, which refuses ("requires interactive authentication").
+    glob = ["--cgroup-manager=cgroupfs"] if eng == "podman" else []
+    cmd = [eng] + glob + ["run", "--rm", "-v", f"{os.getcwd()}:/w", "-w", "/w", "-v", f"ost-app-steps-{job_id}-target:/w/target",
            "-e", "APPSTEPS_IN_CONTAINER=1", img, "sh", "-c", f'sh /w/{inner} "$@"; rc=$?; {own}exit $rc', "sh"] + args
     print(f"app-steps: job {job_id} runs in {img} with {eng}: {' '.join(args)}", flush=True)
     try:
