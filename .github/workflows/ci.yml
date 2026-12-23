@@ -129,6 +129,11 @@ jobs:
       # build dependencies).
       - name: Task files name no later task
         run: sh tools/lint/lint.sh tasks
+      # CI installs packages only through tools/ci/apt-install.sh (a time
+      # limit per try, three tries, a report of what hung): here, as this
+      # job runs for a workflow-only change too.
+      - name: Every apt install goes through tools/ci/apt-install.sh
+        run: sh tools/lint/lint.sh apt
   audit:
     # The dependency policy (SECURITY.md, "Dependency policy";
     # tools/ci/dependency-audit.sh): every crate in Cargo.lock against the
@@ -216,9 +221,7 @@ jobs:
       - name: Install cargo and rustfmt
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
-          apt-get update -q
-          if [ -f tools/ci/apt-prefetch.sh ]; then sh tools/ci/apt-prefetch.sh install -y -q --no-install-recommends cargo rustfmt; fi
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends cargo rustfmt
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends cargo rustfmt
       - run: cargo fmt --all --check
 
   # The desktop app's own scripts that run in its web pages (desktop/src/*.js),
@@ -239,8 +242,7 @@ jobs:
       # and GIO's app list (desktop/tests/install_user.test.mjs).
       - name: Install desktop-file-utils and GIO's Python bindings
         run: |
-          sudo apt-get update -q
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends \
             desktop-file-utils python3-gi gir1.2-glib-2.0
       - run: node --test desktop/tests/*.test.mjs
         env:
@@ -292,9 +294,7 @@ jobs:
           sh desktop/packaging/build-deb.sh --deps-only
           linters="clang-format clang-tidy shellcheck nodejs npm python3-venv qml6-module-qttest"
           # shellcheck disable=SC2086  # one package per word
-          if [ -f tools/ci/apt-prefetch.sh ]; then sh tools/ci/apt-prefetch.sh install -y -q --no-install-recommends $linters; fi
-          # shellcheck disable=SC2086  # one package per word
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends $linters
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends $linters
           npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund
           python3 -m venv "$RUNNER_TEMP/lint-venv"
           # No pip cache: it would live in the container's HOME, which isn't
@@ -327,6 +327,9 @@ jobs:
       # Coverage workflow leaves out by name (docs/testing/coverage.md).
       - name: The release check finds test-support code (tools/ci/no-test-support.sh)
         run: sh tools/ci/test_no_test_support.sh
+      - name: A hung apt install is stopped, reported and tried again (tools/ci/apt-install.sh)
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/test_apt_install.sh
       - name: Rust test code is left out of coverage
         if: ${{ !cancelled() }}
         run: sh tools/lint/lint.sh cov
@@ -354,7 +357,7 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rust-clippy ccache
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends rust-clippy ccache
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -419,7 +422,7 @@ jobs:
             | sed -n '/^Depends:/,/^[A-Z][A-Za-z-]*:/p' | sed '1s/^Depends://; $d' \
             | tr ',' '\n' | sed 's/(.*)//; s/|.*//; s/[[:space:]]//g' | grep -v '^\${' | grep .)
           # shellcheck disable=SC2086  # one package per word
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ccache $run
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends ccache $run
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -508,7 +511,7 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ccache
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends ccache
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -593,7 +596,7 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ccache
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends ccache
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
