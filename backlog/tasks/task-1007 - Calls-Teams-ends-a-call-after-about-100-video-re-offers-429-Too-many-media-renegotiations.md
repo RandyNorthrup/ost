@@ -3,10 +3,10 @@ id: TASK-1007
 title: >-
   Calls: Teams ends a call after about 100 video re-offers (429 Too many media
   renegotiations)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-22T18:08:00Z'
-updated_date: '2026-12-23T01:19:00Z'
+updated_date: '2026-12-23T08:23:00Z'
 labels:
   - calls
   - video
@@ -78,4 +78,11 @@ Logs: ~/.cache/ost-agents/callbar/s860/outrep (cb860-C1/C2/K1/K2.log) and s860/o
 - Next: the same switches on a 0.6.2 base, plus sending 960x540@30 when asked.
 
 AC #1 (per-re-offer timing and answers) and AC #2 (the differences between legs) are done above.
+
+- 2026-12-23 (slots cbr3, cbr4, cbr5 on linuxlt → Teams desktop 26334.1708.5530.6563 on testpc2): the storm comes from the frame rate as sent, not the size or the bitrate. At 15 fps sent, 640x360 and 960x540 (even at 1350 kbit/s) reached the 99 in about 2 minutes. At 25 and 30 fps sent, calls settled at 4.6–6.5 re-offers a minute and stayed up.
+- Long calls on the fix: 21 min (30 fps camera) and 29 min (15 fps camera filled to 30) had 33 and 35 re-offers. After about two minutes they come in pairs (max-fs 2040, then 3600), and the gap before each pair doubles: 30, 62, 127, 256, 516 s. That is Teams backing off on its own; what we sent did not change at the flips.
+- OST camera off: 0 re-offers in each of three 60-s pauses. The storm came back after the camera went on again.
+- While an answer is held, Teams holds back its own changes too: its camera going on reached OST 23.8 s late with a 30-s hold (cbr3). So no answer waits more than 30 s, and our own changes send a held answer first.
+- Fix: PR #897 into release/0.6.3, stacked on #896. It sends a 1:1 camera at 30 fps (gaps filled with the last picture for up to 1 s), and paces limits-only re-offers by count (at once up to 10, 2 s up to 30, 5 s up to 60, then 30 s). After the merge back, main has it too.
+- 0.6.2 users who cannot update: leave the camera off in long calls (0.6.2 release page, after 0.6.3 is out).
 <!-- SECTION:NOTES:END -->
