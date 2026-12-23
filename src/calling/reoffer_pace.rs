@@ -17,8 +17,17 @@
 //! first few times, then later and later ([`PACE`]), so the 99 last for
 //! hours. Anything else (a hold, a resume, a share, a new track, new ICE)
 //! is answered at once, as before.
+//!
+//! Offer/answer lets neither side offer while an offer is open, so a held
+//! answer must never hold up our own changes: [`HeldAnswer::flush`], before
+//! each operation of ours on the call (a hold, the camera, a share), sends
+//! it first.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
+
+use tokio::sync::{Notify, watch};
 
 /// The fmtp parameters that only say how much video the other side takes
 /// (RFC 6184 8.1, Teams' subscription by re-offer).
@@ -72,6 +81,106 @@ impl ReofferPacer {
 
     fn limits_only(&self, offer: &str) -> bool {
         self.last.as_deref() == Some(shape(offer).as_str())
+    }
+}
+
+/// The answer held back now, if any, and the re-offers' order around it.
+#[derive(Default)]
+pub struct HeldAnswer {
+    /// Re-offers received: a held answer goes out only if none came after
+    /// its offer.
+    seq: AtomicU64,
+    held: std::sync::Mutex<Option<Held>>,
+}
+
+struct Held {
+    seq: u64,
+    wake: Arc<Notify>,
+    /// Closed once the held answer is sent, or left.
+    done: watch::Receiver<()>,
+}
+
+/// A held answer's turn to go out: keep it until the answer is sent;
+/// dropping it lets the operations [`HeldAnswer::flush`] held up go on.
+pub struct AnswerTurn<'a> {
+    owner: &'a HeldAnswer,
+    seq: u64,
+    _done: watch::Sender<()>,
+}
+
+impl Drop for AnswerTurn<'_> {
+    fn drop(&mut self) {
+        self.owner.forget(self.seq);
+    }
+}
+
+impl HeldAnswer {
+    pub const fn new() -> Self {
+        Self {
+            seq: AtomicU64::new(0),
+            held: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// A re-offer came: its number, for [`Self::wait`].
+    pub fn offered(&self) -> u64 {
+        self.seq.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    /// Holds the answer to re-offer `seq` back for `hold`, or until
+    /// [`Self::flush`]ed: its turn to go out, or None when a newer re-offer
+    /// came meanwhile (that one is answered instead).
+    pub async fn wait(&self, seq: u64, hold: Duration) -> Option<AnswerTurn<'_>> {
+        let wake = Arc::new(Notify::new());
+        let (tx, rx) = watch::channel(());
+        let older = self.lock().replace(Held {
+            seq,
+            wake: wake.clone(),
+            done: rx,
+        });
+        // An older held answer is left at once: this offer replaced it.
+        if let Some(o) = older {
+            o.wake.notify_one();
+        }
+        tokio::select! {
+            () = tokio::time::sleep(hold) => {}
+            () = wake.notified() => {}
+        }
+        if self.seq.load(Ordering::SeqCst) != seq {
+            self.forget(seq);
+            return None;
+        }
+        Some(AnswerTurn {
+            owner: self,
+            seq,
+            _done: tx,
+        })
+    }
+
+    /// Before an operation of ours on the call: an answer held back goes
+    /// out now (or is left, if a newer re-offer came), and this returns
+    /// once it has.
+    pub async fn flush(&self) {
+        let pending = self
+            .lock()
+            .as_ref()
+            .map(|h| (h.wake.clone(), h.done.clone()));
+        if let Some((wake, mut done)) = pending {
+            wake.notify_one();
+            // Closed when the answer is sent or left.
+            while done.changed().await.is_ok() {}
+        }
+    }
+
+    fn forget(&self, seq: u64) {
+        let mut held = self.lock();
+        if held.as_ref().is_some_and(|h| h.seq == seq) {
+            *held = None;
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Held>> {
+        self.held.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -176,6 +285,57 @@ mod tests {
         // The resume after a hold is answered at once too.
         p.answered(&offer(64, 2040, "sendonly"));
         assert_eq!(p.hold(&offer(65, 2040, "sendrecv")), Duration::ZERO);
+    }
+
+    /// A hold of ours while an answer is held: the answer goes out first,
+    /// at once, and only then our offer.
+    #[tokio::test(start_paused = true)]
+    async fn a_local_change_sends_the_held_answer_first() {
+        static HELD: HeldAnswer = HeldAnswer::new();
+        let order = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let start = tokio::time::Instant::now();
+        let seq = HELD.offered();
+        let o = order.clone();
+        let answer = tokio::spawn(async move {
+            let turn = HELD.wait(seq, Duration::from_secs(600)).await;
+            assert!(turn.is_some(), "no newer re-offer came: it is answered");
+            // Sending the answer takes a while.
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            o.lock().unwrap().push(("answer", start.elapsed()));
+        });
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        HELD.flush().await;
+        order.lock().unwrap().push(("our hold", start.elapsed()));
+        answer.await.unwrap();
+        let order = order.lock().unwrap().clone();
+        assert_eq!(
+            order.iter().map(|o| o.0).collect::<Vec<_>>(),
+            ["answer", "our hold"]
+        );
+        assert!(order[1].1 < Duration::from_secs(3), "{order:?}");
+        // Nothing held now: a flush goes straight on.
+        HELD.flush().await;
+    }
+
+    /// A newer re-offer while an answer is held: the held one is left, and
+    /// a flush for the newer one's answer doesn't wait for 10 minutes.
+    #[tokio::test(start_paused = true)]
+    async fn a_newer_re_offer_leaves_the_held_answer() {
+        static HELD: HeldAnswer = HeldAnswer::new();
+        let start = tokio::time::Instant::now();
+        let old = HELD.offered();
+        let held =
+            tokio::spawn(async move { HELD.wait(old, Duration::from_secs(600)).await.is_some() });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let _newer = HELD.offered();
+        HELD.flush().await;
+        assert!(!held.await.unwrap(), "the held answer is left");
+        assert!(start.elapsed() < Duration::from_secs(2));
+        // Unflushed, a held answer waits its time.
+        let seq = HELD.offered();
+        let t = tokio::time::Instant::now();
+        assert!(HELD.wait(seq, Duration::from_secs(30)).await.is_some());
+        assert_eq!(t.elapsed(), Duration::from_secs(30));
     }
 
     #[test]

@@ -2068,6 +2068,15 @@ impl<T: 'static> MediaOp<T> {
 async fn media_op<T: 'static>(
     prepare: impl FnOnce(&mut CallSlot, &OpQueue) -> Option<MediaOp<T>>,
 ) -> Option<anyhow::Result<T>> {
+    // A re-offer's answer held back goes out first (TASK-1007).
+    HELD_ANSWER.flush().await;
+    media_op_now(prepare).await
+}
+
+/// [`media_op`] without sending a held answer first: that answer itself.
+async fn media_op_now<T: 'static>(
+    prepare: impl FnOnce(&mut CallSlot, &OpQueue) -> Option<MediaOp<T>>,
+) -> Option<anyhow::Result<T>> {
     use teams_cli::calling::call_request::Apply;
     enum Sent<T> {
         Answered(Apply<ActiveCall, T>),
@@ -4110,6 +4119,7 @@ async fn queued_op<C: 'static, T: 'static>(
     locate: for<'a, 'b> fn(&'a mut CallSlot, &'b OpQueue) -> Option<&'a mut C>,
     prepare: impl FnOnce(&mut C) -> Option<Op<C, T>>,
 ) -> Option<anyhow::Result<T>> {
+    HELD_ANSWER.flush().await;
     let queue = find(&mut *call_slot().lock().await).map(|c| queue_of(c).clone())?;
     let _turn = queue.turn().await;
     let op = {
@@ -4129,6 +4139,7 @@ async fn queued_op_on<C: 'static, T: 'static>(
     locate: for<'a, 'b> fn(&'a mut CallSlot, &'b OpQueue) -> Option<&'a mut C>,
     prepare: impl FnOnce(&mut C) -> Op<C, T>,
 ) -> Option<anyhow::Result<T>> {
+    HELD_ANSWER.flush().await;
     let _turn = queue.turn().await;
     let op = prepare(locate(&mut *call_slot().lock().await, queue)?);
     apply_steps(queue, locate, op).await
@@ -10811,15 +10822,21 @@ async fn answer_lost(refused_as_taken: bool) -> bool {
     }
 }
 
-/// Re-offers received in this run: a paced answer goes out only if none came
-/// after its offer (TASK-1007).
-static REOFFER_SEQ: AtomicU64 = AtomicU64::new(0);
+/// The re-offer answer held back now (TASK-1007): our own operations on the
+/// call send it first ([`media_op`], [`queued_op`], [`queued_op_on`]).
+static HELD_ANSWER: teams_cli::calling::reoffer_pace::HeldAnswer =
+    teams_cli::calling::reoffer_pace::HeldAnswer::new();
 
-/// A re-offer answered in the call's queue ([`on_call_event`]).
+/// A re-offer answered in the call's queue ([`on_call_event`]); `held`: its
+/// answer was held back, and goes out now (no flush of itself).
 async fn answer_reoffer_event(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     event: &serde_json::Value,
+    held: bool,
 ) {
+    if !held {
+        HELD_ANSWER.flush().await;
+    }
     // In the call's queue (after a re-offer or hold of ours still
     // out), the slot locked only to prepare and apply it: a new
     // offer's media connects without it.
@@ -10827,7 +10844,7 @@ async fn answer_reoffer_event(
     // Its outcome is shown only while the call it was for is shown (a
     // waiting call may be taken while the re-answer is out).
     let generation = call_generation();
-    let result = media_op(|slot, queue| {
+    let result = media_op_now(|slot, queue| {
         Some(match media_by_queue(slot, queue)? {
             MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
                 Ok(auth) => call.answer_renegotiation_op(auth, event),
@@ -12180,11 +12197,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         // video limits, each 0.3 s after our answer, end the call at 99
         // (TASK-1007): those are answered later and later, off this loop,
         // and a newer re-offer meanwhile is answered instead.
-        let seq = REOFFER_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+        let seq = HELD_ANSWER.offered();
         let hold = MediaCall::of(&mut *call_slot().lock().await)
             .map_or(std::time::Duration::ZERO, |c| c.reoffer_hold(&event));
         if hold.is_zero() {
-            answer_reoffer_event(qt, &event).await;
+            answer_reoffer_event(qt, &event, false).await;
             return;
         }
         tracing::info!(
@@ -12194,12 +12211,17 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         let generation = call_generation();
         let qt = qt.clone();
         runtime().spawn(async move {
-            tokio::time::sleep(hold).await;
-            if REOFFER_SEQ.load(Ordering::SeqCst) != seq || call_generation() != generation {
-                tracing::info!("re-offer: a newer one, or another call, came first; left");
+            // Until its time, or until one of our own operations needs it
+            // sent; left if a newer re-offer came meanwhile.
+            let Some(_turn) = HELD_ANSWER.wait(seq, hold).await else {
+                tracing::info!("re-offer: a newer one came; this one is left");
+                return;
+            };
+            if call_generation() != generation {
+                tracing::info!("re-offer: its call is gone; left");
                 return;
             }
-            answer_reoffer_event(&qt, &event).await;
+            answer_reoffer_event(&qt, &event, true).await;
         });
         return;
     }
