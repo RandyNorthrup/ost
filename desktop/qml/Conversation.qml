@@ -13,6 +13,7 @@ import "timeline_nav.mjs" as TimelineNav
 import "message_group.mjs" as MessageGroup
 import "audio_dropin.mjs" as AudioDropIn
 import "chat_session.mjs" as ChatSession
+import "returned_message.mjs" as ReturnedMessage
 
 // The open chat: header with tabs and actions, message list, compose box.
 Rectangle {
@@ -1319,12 +1320,17 @@ Rectangle {
         const since = root.plainText().replace(/\uFFFC/g, "").trim() !== "" || compose.mediaInUse().length > 0
         if (!since) {
             compose.setDraftState(d)
+            // Its options as sent, one set back to normal too (not any the
+            // empty box was given since).
+            const o = ReturnedMessage.sentOptions(d)
+            root.quoting = o.quote; compose.importance = o.importance; compose.scheduleAt = o.scheduleAt
             root.restoreSendOptions(d, false)
             return
         }
-        const kept = compose.media
-        compose.insertHtmlAt(0, d.html || "")
-        compose.media = (d.media || []).concat(kept)
+        // (Through the importer, what's in the box since too: code blocks,
+        // quotes and inline code stay.)
+        compose.media = (d.media || []).concat(compose.media)
+        compose.prependHtml(d.html || "")
         root.restoreSendOptions(d, true)
     }
     Connections {

@@ -966,7 +966,7 @@ Item {
         if (d && d.editHtml) { setMessage({ edit_html: d.editHtml, edit_media: d.editMedia || [] }); refreshRichState(); return }
         // A message that couldn't go comes back in the box's own HTML.
         if (d && d.qtHtml) { setHtml(d.html || ""); refreshRichState(); return }
-        if (d && d.html) { rich.importHtml(d.html, String(theme.brandForeground1)); input.cursorPosition = input.length; refreshRichState() }
+        if (d && d.html) importRich(d.html)
         else if (d && d.text) input.insert(0, escapeHtml(d.text))
     }
     // One of your messages to edit: its edit form keeps the emoticons,
@@ -1006,7 +1006,17 @@ Item {
     function insertText(t) { input.insert(input.cursorPosition, t); input.forceActiveFocus() }
     /// Rich text (the box's own HTML) put in at `pos` (a returned message
     /// ahead of what was typed since, 0.6.1).
-    function insertHtmlAt(pos, html) { input.insert(pos, html) }
+    /// `html` (RichText's export: a message back from a failed send) ahead
+    /// of what the box holds, both through the importer, so code blocks,
+    /// quotes and inline code stay as they were.
+    function prependHtml(html) { importRich((html || "") + formattedText()) }
+    /// RichText's HTML into the box (replacing what it holds), the cursor
+    /// at its end.
+    function importRich(html) {
+        rich.importHtml(html, String(theme.brandForeground1))
+        input.cursorPosition = input.length
+        refreshRichState()
+    }
     // What the fun picker put in: [{src, kind, id, title, unicode, url, width,
     // height}], each shown as an <img> with that src and sent in Teams' form.
     property var media: []
@@ -3905,6 +3915,7 @@ Item {
     }
     function tableOpForTest(op) { format(op, "") }
     function exportForTest() { return rich.exportHtml() }
+    function richForTest() { return rich }
     /// Insert a mention at the cursor, as if picked after an "@".
     function insertMentionOf(person) {
         mentionAt = input.cursorPosition

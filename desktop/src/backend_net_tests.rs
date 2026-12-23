@@ -1237,7 +1237,7 @@ async fn a_rich_message_that_cant_upload_goes_back_to_its_own_chat() {
          <p>and <b>another</b> thing</p><img src=\"file:///tmp/newer-net061.png\" />\
          </body></html>"
     );
-    assert!(draft.qt_html);
+    assert!(!draft.qt_html, "RichText's export: read by the importer");
     assert_eq!(draft.quote, Some(quote.clone()));
     assert_eq!(draft.schedule_ms, later);
     assert_eq!(draft.importance, "high");
@@ -1267,6 +1267,63 @@ async fn a_rich_message_that_cant_upload_goes_back_to_its_own_chat() {
     let mut shown = super::super::chat::ChatRust::showing_for_tests(a);
     let send = shown.rich_send("<p>x</p>".into(), Vec::new()).unwrap();
     assert!(shown.rich_back(send).unwrap().open);
+}
+
+/// A message back from a failed send is what a second Send sends, field
+/// by field: its HTML (RichText's export) goes back for the box's importer,
+/// not as Qt's HTML (which keeps no code blocks, quotes or inline code),
+/// and a delivery option set back to normal comes back normal.
+#[tokio::test]
+async fn a_returned_message_comes_back_as_it_was_sent() {
+    // (Signed in: a send is given back only under its own sign-in.)
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let a = "19:back-rich-net063@thread.v2";
+    let html = "<p>run <code>ls -l</code> first</p><blockquote><p>the quoted words</p></blockquote>\
+                <p itemtype=\"http://schema.skype.com/CodeBlockEditor\" id=\"codeBlockEditor-1\">&nbsp;</p>\
+                <pre class=\"language-rust\" itemid=\"codeBlockEditor-1\"><code>let a = 1;</code></pre>";
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    // Important, then back to normal before Send.
+    chat.next_importance = "high".into();
+    chat.next_importance = String::new();
+    let send = chat.rich_send(html.into(), Vec::new()).unwrap();
+    let back = chat.rich_back(send).unwrap();
+    assert!(back.open);
+    let d = back.draft;
+    assert_eq!(d["html"], html);
+    assert_eq!(d["importance"], "");
+    assert_eq!(d["scheduleAt"], 0);
+    assert!(d["quote"].is_null(), "{d}");
+    assert_eq!(d["media"], json!([]));
+    assert!(d.get("qtHtml").is_none(), "{d}");
+    assert!(d.get("clip").is_none(), "{d}");
+    // What the box's importer makes of it: the code block, the quote and
+    // the inline code as the box's own.
+    let blocks = teams_cli::api::compose_blocks::compose_blocks(html);
+    assert!(
+        blocks
+            .iter()
+            .any(|b| b.kind == "code" && b.lang == "rust" && b.text == "let a = 1;"),
+        "{blocks:?}"
+    );
+    assert!(
+        blocks
+            .iter()
+            .any(|b| b.quote && b.html.contains("the quoted words")),
+        "{blocks:?}"
+    );
+    assert!(
+        blocks.iter().any(|b| b
+            .html
+            .contains(teams_cli::api::compose_blocks::INLINE_CODE_MARK)),
+        "{blocks:?}"
+    );
+    // Kept as its chat's draft (after a restart too): loaded the same way.
+    let kept = super::super::chat::returned_draft(d, Draft::default());
+    assert!(!kept.qt_html);
+    assert_eq!(kept.html, html);
+    assert_eq!(kept.importance, "");
+    assert_eq!(kept.schedule_ms, 0);
 }
 
 /// 0.6.1 (S4): signed out, or in as another account, while a rich

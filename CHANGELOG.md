@@ -17,6 +17,12 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   once. It goes away by itself when an update arrives, never shows in 1:1
   calls or the lobby, and comes in addition to a recording notice already
   shown, never instead of it (TASK-0876).
+- **A message that couldn't be sent comes back with its code blocks,
+  quotes and inline code.** When a message's pictures couldn't upload, it
+  went back into its box with those as ordinary text, so sending it again sent a
+  different message (0.6.1). It now comes back as it was, also when it is
+  kept as the chat's draft, and with the delivery option it was sent with:
+  one set back to normal stays normal.
 - **Files attached together with a recorded clip are no longer lost.** A
   clip's message carries no files, yet Send cleared the box's attached
   files with it (0.6.2). They now stay in the box, shown as before, for

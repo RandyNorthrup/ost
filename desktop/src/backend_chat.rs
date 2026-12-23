@@ -1710,10 +1710,12 @@ impl ChatRust {
         };
         Some(RichBack {
             loop_as_link: c.loop_component.is_some(),
+            // (Its HTML is RichText's export: the box reads it back with
+            // its importer, code blocks, quotes and inline code as they
+            // were. Not as Qt's HTML, which keeps none of them.)
             draft: json!({
                 "text": api::strip_html(&html),
                 "html": html,
-                "qtHtml": true,
                 "media": send.box_media,
                 "quote": c.quote,
                 "scheduleAt": c.schedule_ms.unwrap_or(0),
@@ -2085,7 +2087,8 @@ pub(super) fn returned_draft(back: serde_json::Value, kept: Draft) -> Draft {
         time: teams_cli::clock::now_ms().max(0) as u64,
         roam: kept.roam,
         conflict: kept.conflict,
-        qt_html: true,
+        // (RichText's export, as the box's own drafts: loaded by its
+        // importer.)
         quote: quote.or(kept.quote),
         schedule_ms: if schedule_ms > 0 {
             schedule_ms
