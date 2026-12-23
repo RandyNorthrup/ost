@@ -5592,6 +5592,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         assert_eq!(camera_ceiling(sdp, "2", 108, false), None);
     }
 
+    // (Video's own limits: the engine's tests also build without video,
+    // as tools/ci/dtls-openssl4.sh builds them with audio alone.)
+    #[cfg(feature = "video")]
     #[test]
     fn a_peers_level_reaches_the_camera_limits() {
         let line = |fmtp: &str| {
