@@ -7,6 +7,29 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+- **A message with files that can't be sent comes back to its box.** Its
+  text, quote, Important or Urgent and files return to the box you wrote it
+  in, or to that chat's draft; files already uploaded aren't uploaded again
+  unless you changed them. When OST can't tell whether it went, it says to
+  check the chat before you send it again (TASK-1014).
+- **A message with a picture or a clip keeps its code blocks, quotes and
+  inline code.** They went as plain lines and a white highlight
+  (TASK-1020).
+- **A channel post that comes back keeps its subject, headline, banner and
+  reply setting**, and so does a post you leave unsent when you go to
+  another chat, even before you've written its text. A post whose banner
+  picture can't be uploaded comes back whole instead of being lost
+  (TASK-1024).
+- **A scheduled announcement keeps its banner picture.** It arrived with a
+  plain colour banner (TASK-1025).
+- **A channel post with files and a subject, headline, banner or reply
+  setting isn't sent.** OST can't send those with files yet. Send says so,
+  and the box keeps everything: remove the files or clear those fields
+  (TASK-1024).
+- **A chat opened while Teams asks OST to slow down now loads by itself**
+  once Teams allows it again, often in the first minute after signing in.
+  It stayed empty until you opened another chat (TASK-1029).
+
 ## [0.6.3] - 2026-12-23
 
 A bug-fix release. One-to-one video calls with Teams on the desktop no
