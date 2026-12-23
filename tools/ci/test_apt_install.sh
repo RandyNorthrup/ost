@@ -47,7 +47,10 @@ for a; do
     Dir::Cache::Archives=*) arch=${a#*=} ;;
   esac
 done
+case " $* " in *" --reinstall "*) verb=reinstall ;; esac
 echo "apt-get ${verb:-?}" >> "$t/calls"
+# (Unpacked again: dpkg-query no longer reports it.)
+[ "${verb:-}" = reinstall ] && { rm -f "$t/reinst"; exit 0; }
 # (As Ubuntu's container images do after every update and dpkg run, in
 # apt's own folder: /etc/apt/apt.conf.d/docker-clean.)
 rm -f "$t/apt-archives"/*.deb
@@ -67,9 +70,21 @@ case $(cat "$t/mode") in
   always) hang "$t/usr/lib/apt/methods/http" ;;
   fail-once) [ "$n" -gt 1 ] || { echo "E: Failed to fetch http://stand-in/pool/x.deb  404  Not Found"; exit 100; } ;;
   # The first try fetches a file and then hangs; the next one needs it.
+  # (With what a stopped apt-prefetch.sh leaves in partial/.)
   keep)
-    if [ "$n" = 1 ]; then mkdir -p "$arch" && : > "$arch/weston_14.0.2-1_amd64.deb" && hang "$t/usr/lib/apt/methods/http"; fi
+    if [ "$n" = 1 ]; then
+      mkdir -p "$arch/partial/tmp.prefetch" && : > "$arch/weston_14.0.2-1_amd64.deb" && : > "$arch/partial/tmp.prefetch/libx_1_amd64.deb"
+      hang "$t/usr/lib/apt/methods/http"
+    fi
     [ -f "$arch/weston_14.0.2-1_amd64.deb" ] || { echo "E: weston_14.0.2-1_amd64.deb, fetched by try 1, is gone"; exit 100; }
+    [ ! -e "$arch/partial/tmp.prefetch" ] || { echo "E: try 1's apt-prefetch.sh leftovers are still in partial/"; exit 100; }
+    ;;
+  # The first try is stopped while dpkg unpacks weston, which dpkg then
+  # leaves "reinst-required": every later install fails until it is
+  # unpacked again.
+  half-unpacked)
+    if [ "$n" = 1 ]; then : > "$t/reinst"; hang setsid "$t/var/lib/dpkg/info/weston.postinst"; fi
+    [ ! -e "$t/reinst" ] || { echo "E: Sub-process /usr/bin/dpkg returned an error code (1)"; exit 100; }
     ;;
   # Setting up takes 3 of the 5 s (after an apt-prefetch.sh that took 4).
   slow-install) sleep 3 ;;
@@ -77,6 +92,8 @@ esac
 echo "Setting up weston (14.0.2-1) ..."
 EOF
 printf '#!/bin/sh\necho "dpkg $*" >> %s/calls\n' "$t" > "$t/bin/dpkg"
+# (dpkg-query's ${db:Status-Abbrev}: R third is reinst-required.)
+printf '#!/bin/sh\necho "ii  libc6:amd64"\n[ ! -e %s/reinst ] || echo "iHR weston:amd64"\n' "$t" > "$t/bin/dpkg-query"
 # (sudo as a hosted runner has it: the command, as is.)
 # shellcheck disable=SC2016  # the stand-in's own "$1" and "$@"
 printf '#!/bin/sh\necho sudo >> %s/calls\n[ "$1" = -E ] && shift\nexec "$@"\n' "$t" > "$t/bin/sudo"
@@ -163,6 +180,11 @@ run keep 0
 expect_count keep 'apt-get install' 2
 says keep "trying again, with the 1 files fetched so far"
 [ -z "$(find "$t/kept-archives" -name '*.deb')" ] || fail "keep: the kept files are still there after the install: $(find "$t/kept-archives" -name '*.deb')"
+
+run half-unpacked 0
+expect_count half-unpacked 'apt-get reinstall' 1
+expect_count half-unpacked 'apt-get install' 2
+says half-unpacked "unpacking again what dpkg was stopped in the middle of: weston:amd64"
 
 # An apt-prefetch.sh that takes 4 of the try's 5 s (a slow mirror) leaves
 # apt-get its own 5 s: the install isn't cut short.
