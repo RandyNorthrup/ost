@@ -1,0 +1,52 @@
+---
+id: TASK-1014
+title: A message with files that cannot go comes back to its box
+status: In Progress
+assignee:
+  - '@compose-agent'
+created_date: '2026-12-23T00:21:00Z'
+updated_date: '2026-12-23T00:29:00Z'
+labels:
+  - chat
+  - compose
+  - reliability
+dependencies: []
+priority: high
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+When a message with files (from a chat box, a chat window, the Shared tab or a channel reply) could not be sent (HTTP 429, no network, a failed upload, a full OneDrive), the client only showed a cut-off raw error: the text, quote, delivery option and file list were gone, with no failed bubble and no Retry. Teams keeps such a message. It should come back the way a rich message that cannot go does.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 A message with files that cannot be sent comes back into its chat box: text or formatted text, quote, delivery option and files, after anything typed since; never into another chat or under another sign-in
+- [ ] #2 When another chat is open, the text goes into that chat draft and the files into that chat kept box, back when the chat is opened
+- [ ] #3 A clear sentence replaces the raw error; a full OneDrive keeps its banner and the message still comes back
+- [ ] #4 A file already uploaded before the failure is not uploaded a second time on the next Send
+- [ ] #5 When the server may have taken the message (a timeout or a 5xx after the post), the text and files still come back and the client says to check the chat before sending again; HTTP 429 and no network count as not sent
+- [ ] #6 Chat box, chat window, Shared tab and both channel-reply paths use the same return
+- [ ] #7 Tests fail without the fix: HTTP 429, no network, a lost answer, a failure part-way through the uploads
+<!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. send_files_in: keep each file line; on any failure hand the message back through give_back (the path a scheduled message that Teams refused takes): text or formatted text, pictures, quote, delivery option, and the files, those uploaded already as "uploaded:" lines with their records.
+2. A box showing the chat claims it (take_returned now says whether it won, so one box only; a window's box when the main window isn't showing that chat). Otherwise the text goes to the chat's kept draft and the files are kept per chat (only while OST runs, under that sign-in) for the box that arrives there next (take_returned_files).
+3. Classify the failure: before the post, 429 or refusals, and no network (no connection) count as not sent; a timeout, a dropped connection or a 5xx after the post may have gone, so the message still comes back and the status says to check the chat first.
+4. QML: returned_files.mjs merges returned lines into the box (local, uploaded, reshare, cloud) and gives the line each path sends.
+5. Tests: Rust (classification with real reqwest errors, records, draft, kept files, a source check of every caller) and Node (merge, lineFor, Conversation wiring); a red drill for each.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- A channel reply's uploaded pictures are now removed only once the message has gone; on failure they come back with it (a one-line move).
+- Cloud files are shared again on the next Send (no copy is made); only files from this device keep their upload record.
+- A chat window's box takes a returned message only when the main window isn't showing that chat; the Shared tab has no box, so its files go to the chat's box or are kept for it.
+- Kept files are memory-only and cleared at sign-out (seal_signed_out_drafts).
+- The failure log line carries no error text (it can name a file): posted and throttled only.
+<!-- SECTION:NOTES:END -->

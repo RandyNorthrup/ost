@@ -1,0 +1,248 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! A message with files that can't go comes back where it was typed
+//! (TASK-1014): its text, quote, delivery option and files, those already
+//! uploaded as their records; never under another sign-in. Before, the
+//! status bar showed a cut-off error and everything was gone. When the
+//! post went out and its answer was lost, it comes back all the same and
+//! the status bar says to check the chat first.
+
+use super::{
+    FilesText, UPLOADED_LINE, files_back_draft, files_may_have_gone, files_not_sent_text,
+    keep_returned_files, returned_file_lines, returns_text, take_returned_files_of,
+};
+use serde_json::json;
+use std::collections::HashMap;
+use teams_cli::api;
+
+fn http(status: u16) -> anyhow::Error {
+    anyhow::Error::new(api::client::HttpError {
+        status,
+        url: "https://teams.example/v1/users/ME/conversations/c/messages".into(),
+        body: String::new(),
+        retry_after: None,
+    })
+    .context("Chat POST failed")
+}
+
+/// A request's error from reqwest, as the post gets it: `listen` set, to
+/// a port that takes the connection and never answers (a lost answer);
+/// else to a port nothing listens on (no network).
+fn reqwest_error(listen: bool) -> anyhow::Error {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    // (Not listening: closed before the request, so it's refused.)
+    let _kept = if listen {
+        Some(listener)
+    } else {
+        drop(listener);
+        None
+    };
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let e = rt
+        .block_on(async {
+            reqwest::Client::builder()
+                .timeout(std::time::Duration::from_millis(300))
+                .build()
+                .unwrap()
+                .post(format!("http://127.0.0.1:{port}/messages"))
+                .body("{}")
+                .send()
+                .await
+        })
+        .unwrap_err();
+    anyhow::Error::new(e).context("Chat POST failed")
+}
+
+#[test]
+fn a_throttled_or_refused_post_was_not_sent() {
+    assert!(!files_may_have_gone(&http(429), true));
+    assert!(!files_may_have_gone(&http(400), true));
+    assert!(!files_may_have_gone(&http(403), true));
+    // The shared chat-service gate refusing at once (its text only).
+    assert!(!files_may_have_gone(
+        &anyhow::anyhow!("chat service throttled: HTTP 429 (wait 30 s)"),
+        true
+    ));
+}
+
+#[test]
+fn no_network_means_not_sent() {
+    let e = reqwest_error(false);
+    assert!(!files_may_have_gone(&e, true), "{e:#}");
+}
+
+#[test]
+fn a_lost_answer_or_a_server_error_may_have_gone() {
+    let e = reqwest_error(true);
+    assert!(files_may_have_gone(&e, true), "{e:#}");
+    assert!(files_may_have_gone(&http(503), true));
+    assert!(files_may_have_gone(&http(500), true));
+    // Before the post (an upload failed), it didn't, whatever the error.
+    assert!(!files_may_have_gone(&e, false));
+    assert!(!files_may_have_gone(&http(503), false));
+    // Nothing reached the service (the sign-in, say).
+    assert!(!files_may_have_gone(
+        &anyhow::anyhow!("No skype token"),
+        true
+    ));
+}
+
+#[test]
+fn the_status_says_where_it_is_and_never_that_a_sent_one_wasnt() {
+    let maybe = files_not_sent_text(true, true);
+    assert!(
+        maybe.contains("check the chat before you send it again"),
+        "{maybe}"
+    );
+    assert!(!maybe.starts_with("Couldn't send"), "{maybe}");
+    assert!(files_not_sent_text(true, false).contains("It's back in its box"));
+    assert!(!files_not_sent_text(false, false).contains("back in its box"));
+}
+
+#[test]
+fn files_uploaded_before_a_failure_come_back_as_their_records() {
+    let lines = vec![
+        "/home/u/a.txt".to_string(),
+        format!("cloud:{}", json!({ "name": "plan.xlsx" })),
+        "file:///home/u/b%20c.txt".to_string(),
+        "/home/u/d.txt".to_string(),
+    ];
+    // Uploads stopped at the third file (the first two made their records).
+    let records = vec![
+        json!({ "fileName": "a.txt" }),
+        json!({ "fileName": "plan.xlsx" }),
+    ];
+    let back = returned_file_lines(&lines, &records);
+    assert_eq!(back.len(), 4);
+    let a: serde_json::Value =
+        serde_json::from_str(back[0].strip_prefix(UPLOADED_LINE).unwrap()).unwrap();
+    assert_eq!(
+        a,
+        json!({ "path": "/home/u/a.txt", "record": { "fileName": "a.txt" } })
+    );
+    // A cloud file is only shared again: its line as it was.
+    assert_eq!(back[1], lines[1]);
+    // Not uploaded yet: as they were.
+    assert_eq!(back[2], lines[2]);
+    assert_eq!(back[3], lines[3]);
+    // Every upload made, the post failed: all of them as records, a file
+    // address as its path.
+    let all = returned_file_lines(&lines[2..3], &[json!({ "fileName": "b c.txt" })]);
+    let b: serde_json::Value =
+        serde_json::from_str(all[0].strip_prefix(UPLOADED_LINE).unwrap()).unwrap();
+    assert_eq!(b["path"], "/home/u/b c.txt");
+    // A record from an earlier try stays as it is.
+    let again = returned_file_lines(&back[..1], &[json!({ "fileName": "a.txt" })]);
+    assert_eq!(again, back[..1].to_vec());
+}
+
+#[test]
+fn the_message_comes_back_as_its_box_had_it() {
+    let plain = files_back_draft("see the notes\nsecond line", None, "urgent");
+    assert_eq!(plain["text"], "see the notes\nsecond line");
+    assert_eq!(plain["html"], "<p>see the notes<br>second line</p>");
+    assert_eq!(plain["importance"], "urgent");
+    assert_eq!(plain["scheduleAt"], 0);
+    assert!(plain["quote"].is_null());
+    assert!(returns_text(&plain));
+
+    let quote = api::messages::Quote {
+        message_id: "1797900000001".into(),
+        sender_name: "OST Test 2".into(),
+        preview: "the quoted words".into(),
+        ..Default::default()
+    };
+    let rich = FilesText {
+        html: "<html><body><p>with <b>bold</b></p></body></html>".into(),
+        media: vec![api::messages::ComposeMedia {
+            src: "file:///home/u/.cache/ost/pasted/p.png".into(),
+            kind: "pasted".into(),
+            ..Default::default()
+        }],
+        quote: Some(quote),
+    };
+    let r = files_back_draft("", Some(&rich), "high");
+    assert_eq!(r["html"], rich.html);
+    assert_eq!(r["text"].as_str().unwrap().trim(), "with bold");
+    assert_eq!(r["quote"]["preview"], "the quoted words");
+    assert_eq!(r["media"][0]["kind"], "pasted");
+    assert_eq!(r["importance"], "high");
+
+    // Files alone: nothing for a draft (they're kept for the chat's box).
+    assert!(!returns_text(&files_back_draft("", None, "")));
+}
+
+#[test]
+fn kept_files_go_to_their_chat_once_under_the_same_sign_in() {
+    let mut kept = HashMap::new();
+    keep_returned_files(
+        &mut kept,
+        "19:a@thread.v2",
+        7,
+        vec!["/x".into(), "/y".into()],
+    );
+    keep_returned_files(
+        &mut kept,
+        "19:a@thread.v2",
+        7,
+        vec!["/y".into(), "/z".into()],
+    );
+    assert!(take_returned_files_of(&mut kept, "19:b@thread.v2", 7).is_empty());
+    assert_eq!(
+        take_returned_files_of(&mut kept, "19:a@thread.v2", 7),
+        vec!["/x", "/y", "/z"]
+    );
+    assert!(take_returned_files_of(&mut kept, "19:a@thread.v2", 7).is_empty());
+    // Signed in again since: not handed to the other sign-in.
+    keep_returned_files(&mut kept, "19:a@thread.v2", 7, vec!["/x".into()]);
+    assert!(take_returned_files_of(&mut kept, "19:a@thread.v2", 8).is_empty());
+    assert!(kept.is_empty());
+    // Kept under a newer sign-in, the older ones go.
+    keep_returned_files(&mut kept, "19:a@thread.v2", 7, vec!["/old".into()]);
+    keep_returned_files(&mut kept, "19:a@thread.v2", 8, vec!["/new".into()]);
+    assert_eq!(
+        take_returned_files_of(&mut kept, "19:a@thread.v2", 8),
+        vec!["/new"]
+    );
+}
+
+/// Every way a message with files goes (a chat's box, its formatted
+/// text, a chat window and the Shared tab, a thread's reply with or
+/// without formatting) ends in send_files_in, whose failure hands the
+/// message back through give_back; nothing is left as a raw error.
+#[test]
+fn every_file_send_hands_a_failure_back() {
+    let src = include_str!("backend_chat.rs");
+    let body = |name: &str| {
+        let at = src
+            .find(&format!("    pub(super) fn {name}("))
+            .or_else(|| src.find(&format!("    pub fn {name}(")))
+            .unwrap();
+        let b = &src[at..];
+        b[..b.find("\n    }\n").unwrap()].to_string()
+    };
+    for caller in [
+        "send_files",
+        "send_files_html",
+        "send_chat_window_files",
+        "send_thread_files",
+        "send_thread_files_html_as",
+    ] {
+        assert!(body(caller).contains("self.send_files_in("), "{caller}");
+    }
+    let f = body("send_files_in");
+    assert!(f.contains("this.as_mut().give_back(RichBack {"));
+    assert!(f.contains("files_back_draft(&text, editor_html.as_ref(), &importance)"));
+    assert!(f.contains("returned_file_lines(&lines, &files)"));
+    assert!(f.contains("files_may_have_gone(&e, posted)"));
+    assert!(!f.contains("Err(e) => core_status(QString::from(short_error(&e)"));
+    // A reply's uploaded pictures stay until it has gone (they come back
+    // with it otherwise).
+    assert!(!body("send_thread_files_html_as").contains("Self::remove_uploaded_pictures(&media)"));
+    assert!(f.contains("Self::remove_uploaded_pictures(&pictures)"));
+}

@@ -352,9 +352,14 @@ pub mod qobject {
         #[qinvokable]
         fn drop_edit_draft(self: Pin<&mut ChatBackend>, message_id: &QString);
         /// The box showing `chat_id` took the message compose_returned
-        /// handed back (else it goes to that chat's kept draft).
+        /// handed back (else it goes to that chat's kept draft): false when
+        /// another box took it first, which this one leaves (TASK-1014).
         #[qinvokable]
-        fn take_returned(self: Pin<&mut ChatBackend>, chat_id: &QString, clip_taken: bool);
+        fn take_returned(self: Pin<&mut ChatBackend>, chat_id: &QString, clip_taken: bool) -> bool;
+        /// The files of messages to `chat_id` that didn't go while no box
+        /// showed it, taken out (a JSON list of the box's file lines).
+        #[qinvokable]
+        fn take_returned_files(self: Pin<&mut ChatBackend>, chat_id: &QString) -> QString;
         /// Open a chat and load its messages.
         #[qinvokable]
         fn select_chat(self: Pin<&mut ChatBackend>, chat_id: &QString, chat_name: &QString);
@@ -1332,7 +1337,11 @@ pub(crate) fn set_current_chat_id(v: QString) {
 /// Sign-out: the drafts kept in memory go, none written until the next
 /// sign-in (`seal_drafts`).
 pub(crate) fn seal_signed_out_drafts() {
-    CHAT.with(|mut o| seal_drafts(&mut o.as_mut().rust_mut().drafts));
+    CHAT.with(|mut o| {
+        seal_drafts(&mut o.as_mut().rust_mut().drafts);
+        // (And the files of messages that didn't go: TASK-1014.)
+        o.as_mut().rust_mut().returned_files.clear();
+    });
 }
 /// Signed in: drafts written again (`unseal_drafts`).
 pub(crate) fn unseal_drafts_signed_in() {
@@ -1525,6 +1534,10 @@ pub struct ChatRust {
     /// The chat whose box took the message just handed back
     /// (take_returned, during compose_returned).
     pub(super) returned_taken: Option<(String, bool)>,
+    /// Files of messages that didn't go, for chats no box showed then
+    /// (keep_returned_files): each box arriving at its chat takes them
+    /// (take_returned_files). Only while OST runs.
+    pub(super) returned_files: HashMap<String, (u64, Vec<String>)>,
     /// The next message's pasted pictures' BlurHash (hash, AMS id).
     pub(super) next_blur_hash: Vec<(String, String)>,
     /// The next channel post's subject, headline and banner colour.
@@ -2223,6 +2236,157 @@ pub(super) fn uploaded_picture_files(media: &[api::messages::ComposeMedia]) -> V
         })
         .map(|m| crate::link_gate::file_url_to_path_string(&m.path))
         .collect()
+}
+
+/// A box's file line for a file uploaded for a try that didn't go:
+/// `uploaded:{"path": …, "record": …}` (its `properties.files` record as
+/// made then), sent as it is on the next Send, not uploaded again.
+pub(super) const UPLOADED_LINE: &str = "uploaded:";
+
+/// A message with files as its box had it at Send (draft_json's form, as
+/// [`RichBack`]'s): its text or formatted text with its pictures, quote
+/// and delivery option (files can't be scheduled).
+pub(super) fn files_back_draft(
+    text: &str,
+    rich: Option<&FilesText>,
+    importance: &str,
+) -> serde_json::Value {
+    let (text, html, media, quote) = match rich {
+        Some(t) => (
+            api::strip_html(&t.html),
+            t.html.clone(),
+            serde_json::to_value(&t.media).unwrap_or_default(),
+            serde_json::to_value(&t.quote).unwrap_or_default(),
+        ),
+        None => (
+            text.to_string(),
+            if text.trim().is_empty() {
+                String::new()
+            } else {
+                api::outbox::plain_html(text)
+            },
+            json!([]),
+            serde_json::Value::Null,
+        ),
+    };
+    json!({
+        "text": text,
+        "html": html,
+        "qtHtml": true,
+        "media": media,
+        "quote": quote,
+        "scheduleAt": 0,
+        "importance": importance,
+    })
+}
+
+/// Whether a message handed back (`draft`, [`RichBack`]'s) has anything
+/// for a draft: text, pictures or what its box set. (Files alone don't
+/// make one: they're kept for the chat's box.)
+pub(super) fn returns_text(draft: &serde_json::Value) -> bool {
+    let has = |k: &str| draft[k].as_str().is_some_and(|t| !t.trim().is_empty());
+    has("text")
+        || has("importance")
+        || draft["media"].as_array().is_some_and(|m| !m.is_empty())
+        || !draft["quote"].is_null()
+        || draft["scheduleAt"].as_i64().unwrap_or(0) > 0
+}
+
+/// The box's file `lines` for a message that didn't go, given the
+/// `records` made before it stopped (one for each of the first lines): a
+/// file from this device that was uploaded comes back with its record, so
+/// the next Send doesn't upload it again (another copy in OneDrive). Cloud
+/// and reshared files are only shared or read again.
+pub(super) fn returned_file_lines(lines: &[String], records: &[serde_json::Value]) -> Vec<String> {
+    lines
+        .iter()
+        .enumerate()
+        .map(|(i, l)| {
+            let local = !["cloud:", "reshare:", UPLOADED_LINE]
+                .iter()
+                .any(|p| l.starts_with(p));
+            match records.get(i) {
+                Some(r) if local => format!(
+                    "{UPLOADED_LINE}{}",
+                    json!({ "path": crate::link_gate::file_url_to_path_string(l), "record": r })
+                ),
+                _ => l.clone(),
+            }
+        })
+        .collect()
+}
+
+/// Whether a message with files that failed (`e`) may have reached Teams
+/// all the same: its post went out (`posted`) and its answer was lost (a
+/// timeout, a dropped connection) or was a server error. A throttle (429)
+/// or another refusal, no network (nothing connected), or a failure before
+/// the post (an upload, the sign-in) means it didn't.
+pub(super) fn files_may_have_gone(e: &anyhow::Error, posted: bool) -> bool {
+    if !posted || api::client::is_throttled(e) {
+        return false;
+    }
+    if let Some(h) = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<api::client::HttpError>())
+    {
+        return h.status >= 500;
+    }
+    e.chain()
+        .find_map(|c| c.downcast_ref::<reqwest::Error>())
+        .is_some_and(|r| !r.is_connect() && !r.is_builder())
+}
+
+/// What the status bar says when a message with files didn't go: whether
+/// it's back in its box (`given`), and whether it may have gone anyway.
+pub(super) fn files_not_sent_text(given: bool, maybe_sent: bool) -> String {
+    tr(match (given, maybe_sent) {
+        (true, true) => {
+            "Couldn't confirm that the message with files was sent. It's back in its box: check the chat before you send it again."
+        }
+        (false, true) => {
+            "Couldn't confirm that the message with files was sent. Check the chat before you send it again."
+        }
+        (true, false) => "Couldn't send the message with files. It's back in its box.",
+        (false, false) => "Couldn't send the message with files.",
+    })
+}
+
+/// Files of messages that didn't go, kept for their chat (`chat`: a draft
+/// key) when no box showing it took them, under the sign-in they were
+/// sent with: added after those kept already (none twice).
+pub(super) fn keep_returned_files(
+    kept: &mut HashMap<String, (u64, Vec<String>)>,
+    chat: &str,
+    session: u64,
+    lines: Vec<String>,
+) {
+    if lines.is_empty() {
+        return;
+    }
+    let entry = kept
+        .entry(chat.to_string())
+        .or_insert_with(|| (session, Vec::new()));
+    if entry.0 != session {
+        *entry = (session, Vec::new());
+    }
+    for l in lines {
+        if !entry.1.contains(&l) {
+            entry.1.push(l);
+        }
+    }
+}
+
+/// `chat`'s kept files (a JSON list of box lines), taken out; nothing kept
+/// under another sign-in.
+pub(super) fn take_returned_files_of(
+    kept: &mut HashMap<String, (u64, Vec<String>)>,
+    chat: &str,
+    session: u64,
+) -> Vec<String> {
+    match kept.remove(chat) {
+        Some((s, lines)) if s == session => lines,
+        _ => Vec::new(),
+    }
 }
 
 /// A clip's files on this device (`clip`: {path, thumb, ...} as its box
@@ -7497,15 +7661,36 @@ impl qobject::ChatBackend {
         if !back.clip.is_null() && !clip_taken {
             keep_unsent_clip(&back.clip_files);
         }
+        // Its files where no box took them: kept for its chat, for the box
+        // that shows it next (a draft can't hold them; TASK-1014).
+        let files: Vec<String> = back.draft["files"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|l| l.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !taken {
+            keep_returned_files(
+                &mut self.as_mut().rust_mut().returned_files,
+                &back.chat,
+                back.session,
+                files,
+            );
+        }
         let drafts = self.as_mut().drafts_mut();
         let changed = if taken {
             // Its quote, delivery option and schedule in the draft too: the
             // box's saves keep them from there (TASK-0978).
             returned_options_kept(drafts, &back.chat, &back.draft)
-        } else {
+        } else if returns_text(&back.draft) {
             let old = drafts.remove(&back.chat).unwrap_or_default();
             drafts.insert(back.chat.clone(), returned_draft(back.draft, old));
             true
+        } else {
+            // (Files alone: no draft to write.)
+            false
         };
         if changed {
             if let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
@@ -7513,14 +7698,31 @@ impl qobject::ChatBackend {
             }
             self.as_mut().publish_drafts();
         }
-        if !taken {
+        if !taken && changed {
             self.as_mut().roam_draft(back.chat);
         }
         true
     }
 
-    pub fn take_returned(mut self: Pin<&mut Self>, chat_id: &QString, clip_taken: bool) {
-        self.as_mut().rust_mut().returned_taken = Some((chat_id.to_string(), clip_taken));
+    pub fn take_returned(mut self: Pin<&mut Self>, chat_id: &QString, clip_taken: bool) -> bool {
+        let mut r = self.as_mut().rust_mut();
+        if r.returned_taken.is_some() {
+            return false;
+        }
+        r.returned_taken = Some((chat_id.to_string(), clip_taken));
+        true
+    }
+
+    pub fn take_returned_files(mut self: Pin<&mut Self>, chat_id: &QString) -> QString {
+        let lines = take_returned_files_of(
+            &mut self.as_mut().rust_mut().returned_files,
+            &chat_id.to_string(),
+            teams_cli::auth::session(),
+        );
+        if lines.is_empty() {
+            return QString::default();
+        }
+        QString::from(json!(lines).to_string().as_str())
     }
 
     /// Fetch the open chat's members (names and e-mail from Graph).
@@ -12146,8 +12348,7 @@ impl qobject::ChatBackend {
         // references set for them mustn't go with the next message.)
         self.as_mut().rust_mut().next_ams_refs.clear();
         self.as_mut().rust_mut().next_blur_hash.clear();
-        // (Its uploaded pictures' files are done with.)
-        Self::remove_uploaded_pictures(&media);
+        // (Its uploaded pictures' files go once it has: send_files_in.)
         let thread = format!("{channel};messageid={root}");
         self.send_files_in(
             channel,
@@ -12180,6 +12381,7 @@ impl qobject::ChatBackend {
         // caller's: taken at Send, 0.6.1).
         // (A quoted message goes first, as Teams' reply with a quote.)
         let rich = editor_html
+            .as_ref()
             .filter(|t| !t.html.trim().is_empty() || t.quote.is_some())
             .map(|t| {
                 let (html, mentions) = api::messages::teams_html_with_media(&t.html, &t.media);
@@ -12206,40 +12408,61 @@ impl qobject::ChatBackend {
             // A personal account's Reshare older file instead: the older
             // file of that name in its chat files, by Graph id.
             Reshare(String),
+            // A file uploaded for an earlier try that didn't go: its
+            // record as made then, not uploaded again (TASK-1014).
+            Uploaded(serde_json::Value),
         }
-        let parts: Vec<Part> = paths
+        // (Each with its line, for the box it goes back to if it can't go.)
+        let parts: Vec<(String, Part)> = paths
             .to_string()
             .lines()
             .map(str::trim)
             .filter(|l| !l.is_empty())
             .filter_map(|l| {
-                if let Some(j) = l.strip_prefix("cloud:") {
-                    return serde_json::from_str(j).ok().map(Part::Cloud);
-                }
-                if let Some(j) = l.strip_prefix("reshare:") {
+                let part = if let Some(j) = l.strip_prefix("cloud:") {
+                    serde_json::from_str(j).ok().map(Part::Cloud)?
+                } else if let Some(j) = l.strip_prefix("reshare:") {
                     let v: serde_json::Value = serde_json::from_str(j).ok()?;
-                    return v["id"]
+                    v["id"]
                         .as_str()
                         .filter(|i| !i.is_empty())
-                        .map(|i| Part::Reshare(i.to_string()));
-                }
-                Some(Part::Local(crate::link_gate::file_url_to_path(l)))
+                        .map(|i| Part::Reshare(i.to_string()))?
+                } else if let Some(j) = l.strip_prefix(UPLOADED_LINE) {
+                    let v: serde_json::Value = serde_json::from_str(j).ok()?;
+                    Some(v["record"].clone())
+                        .filter(serde_json::Value::is_object)
+                        .map(Part::Uploaded)?
+                } else {
+                    Part::Local(crate::link_gate::file_url_to_path(l))
+                };
+                Some((l.to_string(), part))
             })
             .collect();
         if chat_id.is_empty() || parts.is_empty() {
             return;
         }
+        // Back where it was typed if it can't go (TASK-1014): its chat's
+        // box or kept draft, under this sign-in only.
+        let back = files_back_draft(&text, editor_html.as_ref(), &importance);
+        let session = teams_cli::auth::session();
+        let lines: Vec<String> = parts.iter().map(|(l, _)| l.clone()).collect();
+        // (A reply's pictures are uploaded already: their files go once it
+        // has, else they're back in its box with it.)
+        let pictures: Vec<api::messages::ComposeMedia> = editor_html
+            .as_ref()
+            .map(|t| t.media.clone())
+            .unwrap_or_default();
         with_core(|b| b.set_busy(true));
         let names: Vec<String> = parts
             .iter()
-            .filter_map(|p| match p {
+            .filter_map(|(_, p)| match p {
                 Part::Local(p) => p.file_name().and_then(|n| n.to_str()).map(str::to_string),
-                Part::Cloud(_) | Part::Reshare(_) => None,
+                Part::Cloud(_) | Part::Reshare(_) | Part::Uploaded(_) => None,
             })
             .collect();
         let shared: Vec<String> = parts
             .iter()
-            .filter_map(|p| {
+            .filter_map(|(_, p)| {
                 if let Part::Cloud(f) = p {
                     Some(f.name.clone())
                 } else {
@@ -12254,10 +12477,13 @@ impl qobject::ChatBackend {
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            // The records made so far, and whether the message itself was
+            // posted (its answer lost or not).
+            let mut files = Vec::new();
+            let mut posted = false;
             let result = async {
                 let client = TeamsClient::new().await?;
-                let mut files = Vec::new();
-                for p in &parts {
+                for (_, p) in &parts {
                     files.push(match p {
                         Part::Local(p) => api::files::upload_for_chat(&client, &chat_id, p).await?,
                         // Shared with the chat as Teams does (a channel
@@ -12268,8 +12494,11 @@ impl qobject::ChatBackend {
                         Part::Reshare(id) => {
                             api::personal_files::reshare_record(&client, id).await?
                         }
+                        Part::Uploaded(r) => r.clone(),
                     });
                 }
+                posted = true;
+                let files = files.clone();
                 match &rich {
                     Some((html, mentions)) => {
                         api::files::send_html_with_files_as(
@@ -12299,28 +12528,58 @@ impl qobject::ChatBackend {
             let sent_to = chat_id.clone();
             let _ = qt.queue(move |mut this| {
                 with_core(|b| b.set_busy(false));
-                match result {
+                let e = match result {
                     Ok(()) => {
                         core_status(QString::default());
+                        Self::remove_uploaded_pictures(&pictures);
                         this.as_mut().reload_where(&sent_to);
                         // Teams' toast after sending a cloud file.
                         if let Some(name) = shared.first() {
                             core_toast(&tr("You've shared %1").replace("%1", name), "success");
                         }
+                        return;
                     }
-                    // A full OneDrive: Teams free's compose banner.
-                    Err(e) if api::personal_files::is_storage_full(&e) => {
-                        core_status(QString::default());
-                        FILES.with(|f| {
-                            f.drive_action_done(
-                                QString::from("personal-storage-full"),
-                                QString::from(json!({ "chat": sent_to }).to_string().as_str()),
-                                QString::default(),
-                            )
-                        });
-                    }
-                    Err(e) => core_status(QString::from(short_error(&e).as_str())),
+                    Err(e) => e,
+                };
+                // (Not its error's text: it can name a file.)
+                tracing::warn!(
+                    posted,
+                    throttled = api::client::is_throttled(&e),
+                    "message with files not sent"
+                );
+                // Back in its box (or its chat's kept draft) with its files,
+                // those uploaded already as their records (TASK-1014).
+                let mut draft = back;
+                draft["files"] = json!(returned_file_lines(&lines, &files));
+                let given = this.as_mut().give_back(RichBack {
+                    chat: conversation,
+                    open: false,
+                    session,
+                    clip: serde_json::Value::Null,
+                    clip_files: Vec::new(),
+                    draft,
+                    loop_as_link: false,
+                });
+                let maybe_sent = files_may_have_gone(&e, posted);
+                // (A lost answer: if it went after all, it shows.)
+                if maybe_sent {
+                    this.as_mut().reload_where(&sent_to);
                 }
+                // A full OneDrive: Teams free's compose banner.
+                if api::personal_files::is_storage_full(&e) {
+                    core_status(QString::default());
+                    FILES.with(|f| {
+                        f.drive_action_done(
+                            QString::from("personal-storage-full"),
+                            QString::from(json!({ "chat": sent_to }).to_string().as_str()),
+                            QString::default(),
+                        )
+                    });
+                    return;
+                }
+                core_status(QString::from(
+                    files_not_sent_text(given, maybe_sent).as_str(),
+                ));
             });
         });
     }
@@ -12869,6 +13128,9 @@ mod reach_tests;
 #[cfg(test)]
 #[path = "backend_chat_clip_tests.rs"]
 mod clip_tests;
+#[cfg(test)]
+#[path = "backend_chat_files_back_tests.rs"]
+mod files_back_tests;
 #[cfg(test)]
 #[path = "backend_chat_refusal_tests.rs"]
 mod refusal_tests;

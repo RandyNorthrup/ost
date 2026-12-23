@@ -12,6 +12,7 @@ import "bot_menu.mjs" as BotMenu
 import "timeline_nav.mjs" as TimelineNav
 import "message_group.mjs" as MessageGroup
 import "audio_dropin.mjs" as AudioDropIn
+import "returned_files.mjs" as ReturnedFiles
 import "chat_session.mjs" as ChatSession
 
 // The open chat: header with tabs and actions, message list, compose box.
@@ -1330,15 +1331,19 @@ Rectangle {
     Connections {
         target: chatBackend
         function onComposeReturned(chatId, draftJson) {
-            // (Taken here: else it goes to that chat's kept draft. Its clip
+            // (Taken here: else it goes to that chat's kept draft, and its
+            // files are kept for the box that shows the chat next. Its clip
             // goes back in the box when the box has none; else its
-            // recording is kept in Downloads.)
-            if (root.popout || chatId !== root.draftChat) return
+            // recording is kept in Downloads. A window's box takes it when
+            // the main window isn't showing that chat; one box only.)
+            if (chatId !== root.draftChat) return
+            if (root.popout && chatBackend.currentChatId === chatId) return
             const d = JSON.parse(draftJson)
+            const clipBack = !root.popout && !!d.clip && !compose.videoClip
+            if (!chatBackend.takeReturned(chatId, clipBack)) return
             root.returnToBox(d)
-            const clipBack = !!d.clip && !compose.videoClip
             if (clipBack) compose.videoClip = Object.assign({ uploading: false, error: "" }, d.clip)
-            chatBackend.takeReturned(chatId, clipBack)
+            if (d.files && d.files.length) root.addReturnedFiles(d.files)
         }
         function onChatsJsonChanged() {
             const ids = Object.keys(root.requestAnswered)
@@ -7016,7 +7021,7 @@ Rectangle {
     /// What the box holds besides its draft, gone: its files.
     function dropBox() { root.clearAttachments() }
     function leaveBox(chat) {
-        const k = { files: root.pendingFiles, conflicts: root.fileConflicts, reshared: root.reshared, keptCopies: root.keptCopies }
+        const k = { files: root.pendingFiles, conflicts: root.fileConflicts, reshared: root.reshared, keptCopies: root.keptCopies, uploaded: root.uploaded }
         if (cloudAttach.leave(chat) || k.files.length) keptBoxes.keep(chat, k)
         else keptBoxes.take(chat)
         root.pendingFiles = []
@@ -7024,10 +7029,26 @@ Rectangle {
     function arriveBox(chat) {
         cloudAttach.arrive(chat)
         const k = keptBoxes.take(chat)
-        if (!k || !k.files.length) return
-        root.fileConflicts = k.conflicts; root.reshared = k.reshared; root.keptCopies = k.keptCopies
-        root.pendingFiles = k.files
-        root.nextConflict()
+        if (k && k.files.length) {
+            root.fileConflicts = k.conflicts; root.reshared = k.reshared; root.keptCopies = k.keptCopies
+            root.uploaded = k.uploaded || ({})
+            root.pendingFiles = k.files
+            root.nextConflict()
+        }
+        // The files of a message to it that didn't go while no box showed
+        // it (TASK-1014).
+        const back = chat ? chatBackend.takeReturnedFiles(chat) : ""
+        if (back) root.addReturnedFiles(JSON.parse(back))
+    }
+    /// A message's files that didn't go, back in the box after what it
+    /// holds (TASK-1014): those uploaded already go as their records on the
+    /// next Send, not uploaded again.
+    function addReturnedFiles(lines) {
+        const m = ReturnedFiles.merge({ files: root.pendingFiles, uploaded: root.uploaded, reshared: root.reshared, cloud: cloudAttach.pending },
+                                      lines, () => ++cloudAttach.seq)
+        root.uploaded = m.uploaded; root.reshared = m.reshared
+        root.pendingFiles = m.files
+        if (m.cloud.length) cloudAttach.pending = cloudAttach.pending.concat(m.cloud)
     }
     /// Drop what is attached but not sent (local files and cloud files).
     function clearAttachments() { pendingFiles = []; cloudAttach.clear(); dropLinked() }
@@ -7047,9 +7068,12 @@ Rectangle {
     /// What the backend sends: local paths, then "cloud:" and each read
     /// cloud file.
     function fileLines() {
-        return pendingFiles.map(p => root.reshared[p] ? "reshare:" + JSON.stringify({ id: root.reshared[p].id, path: p }) : p)
+        return pendingFiles.map(p => ReturnedFiles.lineFor(p, root.uploaded, root.reshared))
             .concat(cloudAttach.lines()).join("\n")
     }
+    /// Files uploaded for a message that didn't go (path: its record,
+    /// TASK-1014): sent as they are, not uploaded again.
+    property var uploaded: ({})
     // Teams free's compose box uploads a file as it is picked; when your
     // chat files already hold its name, the copy gets "name 1.ext" and the
     // yellow banner "Uploading a copy because a file with the same name is
@@ -7099,6 +7123,7 @@ Rectangle {
         if (Object.keys(fileConflicts).some(k => pendingFiles.indexOf(k) < 0)) fileConflicts = keep(fileConflicts)
         if (Object.keys(reshared).some(k => pendingFiles.indexOf(k) < 0)) reshared = keep(reshared)
         if (Object.keys(keptCopies).some(k => pendingFiles.indexOf(k) < 0)) keptCopies = keep(keptCopies)
+        if (Object.keys(uploaded).some(k => pendingFiles.indexOf(k) < 0)) uploaded = keep(uploaded)
         if (conflictPath && pendingFiles.indexOf(conflictPath) < 0) nextConflict()
     }
     function fileConflictForTest() { return { path: root.conflictPath, conflicts: root.fileConflicts, reshared: root.reshared, lines: root.fileLines() } }
