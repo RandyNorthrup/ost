@@ -2248,6 +2248,13 @@ Window {
             window.breakoutUndo = null
             needCallWindow().retryReason = "notAllowedToJoinBreakoutRoom"
         }
+        function onCameraOffForCallLimit() {
+            console.warn("CALL camera off: near Teams' limit on video changes")
+            needCallWindow().showCameraNetNotice()
+        }
+        // The notice goes once the camera is on again or the call ends.
+        function onCallCameraOnChanged() { if (callBackend.callCameraOn && callWindow) callWindow.cameraNetNotice = false }
+        function onCallStateChanged() { if ((callBackend.callState === "ended" || callBackend.callState === "") && callWindow) callWindow.cameraNetNotice = false }
         function onBreakoutReturnWaiting() {
             console.warn("BREAKOUT back to the main meeting: in its lobby; staying in the room until let in")
             window.breakoutReturnWaiting = true

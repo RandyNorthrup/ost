@@ -3446,6 +3446,12 @@ impl OutgoingCall {
         super::incoming::reoffer_hold(&self.media, event)
     }
 
+    /// The net, when the camera should go off now
+    /// ([`super::webrtc_audio::WebRtcAudioSession::reoffer_net_due`]).
+    pub fn reoffer_net_due(&self) -> Option<super::reoffer_pace::NetDue> {
+        self.media.as_ref().and_then(|s| s.reoffer_net_due())
+    }
+
     /// [`Self::answer_renegotiation`] as an operation: the answer is sent,
     /// and a new offer's media session connects, without the call.
     pub fn answer_renegotiation_op(&mut self, event: &serde_json::Value) -> Op<Self, bool> {

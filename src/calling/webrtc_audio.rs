@@ -1966,8 +1966,10 @@ pub struct WebRtcAudioSession {
     /// The description we last sent (answer, re-answer or accepted
     /// re-offer): what our own re-offers start from.
     current_sdp: std::sync::Mutex<String>,
-    /// A 1:1 call's limits-only re-offers, paced (TASK-1007).
-    reoffer_pace: std::sync::Mutex<super::reoffer_pace::ReofferPacer>,
+    /// A 1:1 call leg's limits-only re-offers, paced, and its
+    /// renegotiations counted for the net (TASK-1007); shared with the
+    /// session a new offer moves the leg to.
+    reoffer_pace: super::reoffer_pace::LegPace,
     /// Our re-offer awaiting the other side's answer, its version, and
     /// what it changes.
     pending_offer: std::sync::Mutex<Option<(String, u64, Reoffer)>>,
@@ -2223,21 +2225,27 @@ impl WebRtcAudioSession {
         if self.meeting {
             return Duration::ZERO;
         }
-        self.reoffer_pace
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .hold(offer)
+        self.reoffer_pace.lock().hold(offer)
     }
 
-    /// The re-offers paced so far, carried into the session a new offer
-    /// moved the call to: Teams counts the call leg's, not the session's.
-    pub fn take_reoffer_pace(&self, from: &Self) {
-        let pace = from
-            .reoffer_pace
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        *self.reoffer_pace.lock().unwrap_or_else(|e| e.into_inner()) = pace;
+    /// The net when our camera should go off now to keep a 1:1 call from
+    /// Teams' renegotiation limit: due once a call, at
+    /// [`super::reoffer_pace::net_at`] (TASK-1007). Never in a meeting.
+    /// Only while our camera sends; it stays due until it's spent
+    /// ([`super::reoffer_pace::NetDue::spend`]), on this call's leg
+    /// whatever call is shown by then.
+    pub fn reoffer_net_due(&self) -> Option<super::reoffer_pace::NetDue> {
+        if self.meeting || !self.camera_negotiated() {
+            return None;
+        }
+        self.reoffer_pace.net_due(super::reoffer_pace::net_at())
+    }
+
+    /// A peer's new offer moved the call to this session: it takes the
+    /// leg's pacer over from `from`, and counts that offer, as Teams counts
+    /// the leg's renegotiations, not the session's.
+    pub fn take_reoffer_pace(&mut self, from: &Self) {
+        self.reoffer_pace.moved_from(&from.reoffer_pace);
     }
 
     /// Answer the peer's re-offer, noting whether it holds the call.
@@ -2261,10 +2269,7 @@ impl WebRtcAudioSession {
             .as_ref()
             .map(|m| m.to_ours(offer));
         if !self.meeting {
-            self.reoffer_pace
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .answered(offer);
+            self.reoffer_pace.lock().answered(offer);
         }
         let offer = mapped.as_deref().unwrap_or(offer);
         *self.current_sdp.lock().unwrap_or_else(|e| e.into_inner()) = sdp.clone();
@@ -2836,6 +2841,10 @@ impl WebRtcAudioSession {
                 sdp = with_unmixed(&sdp, on);
             }
             *pending = Some((sdp.clone(), version, change));
+            // Teams counts our offers towards the leg's limit too.
+            if !self.meeting {
+                self.reoffer_pace.lock().offered();
+            }
             Ok(sdp)
         }
         #[cfg(not(feature = "video"))]
@@ -3816,7 +3825,7 @@ impl WebRtcAudioSession {
             dtmf_tx,
             local_sdp: std::sync::Mutex::new((String::new(), 2)),
             current_sdp: std::sync::Mutex::new(String::new()),
-            reoffer_pace: std::sync::Mutex::default(),
+            reoffer_pace: super::reoffer_pace::LegPace::default(),
             held_by_peer: AtomicBool::new(false),
             offer_content_type: std::sync::Mutex::new(
                 super::signaling::OFFER_CONTENT_TYPE.to_string(),
