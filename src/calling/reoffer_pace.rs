@@ -14,9 +14,14 @@
 //! Teams waits for each answer before it offers again, so the time we take
 //! sets the pace. A re-offer that differs from the last one answered only
 //! in its session version (`o=`) and those limits is answered at once the
-//! first few times, then later and later ([`PACE`]), so the 99 last for
-//! hours. Anything else (a hold, a resume, a share, a new track, new ICE)
-//! is answered at once, as before.
+//! first few times, then later and later ([`PACE`]), up to 30 s: a storm
+//! that never stops then reaches the 99 after about 23 minutes instead of
+//! 2. (Teams accepted every answer held up to 30 s, the most tried, live
+//! 2026-12-23; while one is held, Teams holds back its own changes too, its
+//! camera going on for one, so no answer waits longer.) Sending the camera
+//! at 30 fps in a 1:1 call keeps the storm from starting most of the time
+//! (`webrtc_video::ONE_TO_ONE_FPS`). Anything else (a hold, a resume, a
+//! share, a new track, new ICE) is answered at once, as before.
 //!
 //! Offer/answer lets neither side offer while an offer is open, so a held
 //! answer must never hold up our own changes: [`HeldAnswer::flush`], before
@@ -42,8 +47,10 @@ const LIMIT_KEYS: [&str; 7] = [
 ];
 
 /// How long an answer to a limits-only re-offer waits, by how many were
-/// answered before it in the call: (below this many, wait seconds).
-pub const PACE: [(u32, u64); 5] = [(10, 0), (30, 5), (50, 30), (70, 120), (u32::MAX, 600)];
+/// answered before it in the call: (below this many, wait seconds). Never
+/// more than 30 s: Teams waits for the answer before it sends a change of
+/// its own (live 2026-12-23).
+pub const PACE: [(u32, u64); 4] = [(10, 0), (30, 2), (60, 5), (u32::MAX, 30)];
 
 /// A call's limits-only re-offers so far, and the last offer answered.
 #[derive(Debug, Default, Clone)]
@@ -250,15 +257,18 @@ mod tests {
     }
 
     #[test]
-    fn a_storm_of_limits_only_re_offers_never_reaches_teams_99_for_hours() {
+    fn a_storm_of_limits_only_re_offers_reaches_teams_99_after_20_minutes_not_2() {
         let sent = storm(200);
-        let first_hour = sent.iter().filter(|&&t| t < 3600.0).count();
-        assert!(first_hour <= 72, "{first_hour} answers in the first hour");
         // The 99th renegotiation ends the leg: our 98th answer (the first
-        // offer was the call's own) comes after more than 4 hours.
-        assert!(sent[97] > 4.0 * 3600.0, "98th answer at {} s", sent[97]);
+        // offer was the call's own) comes after more than 20 minutes (with
+        // every answer at once: 30 s).
+        assert!(sent[97] > 20.0 * 60.0, "98th answer at {} s", sent[97]);
         // The first few are answered at once (a tile resized once or twice).
         assert!(sent[9] < 5.0, "10th answer at {} s", sent[9]);
+        // No answer is ever held more than 30 s: Teams' own changes wait
+        // for it.
+        let longest = sent.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max);
+        assert!(longest <= 30.3 + 1e-9, "an answer held {longest} s");
     }
 
     #[test]
@@ -269,10 +279,7 @@ mod tests {
             p.answered(&o);
         }
         assert_eq!(p.paced(), 59);
-        assert_eq!(
-            p.hold(&offer(63, 2040, "sendrecv")),
-            Duration::from_secs(120)
-        );
+        assert_eq!(p.hold(&offer(63, 2040, "sendrecv")), Duration::from_secs(5));
         // A hold: the audio stops sending.
         assert_eq!(p.hold(&offer(63, 2040, "sendonly")), Duration::ZERO);
         // A share: a line added.
