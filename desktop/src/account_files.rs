@@ -283,6 +283,10 @@ fn remove_account_root(
 /// to when their account's files go.
 pub(crate) const EDITED_COPIES: &str = "OST edited copies";
 
+/// The folder in Downloads a clip's recording is moved to when its message
+/// couldn't be scheduled and no box took the clip back.
+pub(crate) const UNSENT_CLIPS: &str = "OST unsent clips";
+
 /// An app's lock file beside a document it has open (LibreOffice's
 /// `.~lock.<name>#`, Microsoft Office's `~$<name>`): never a document.
 fn app_lock_file(name: &str) -> bool {
@@ -349,13 +353,7 @@ fn rescue_edited_copies(dir: &Path, to: Option<&Path>) -> (usize, bool) {
 /// sign-out's way: its path. None when that failed (then any of them
 /// still in `root` is there).
 fn set_aside(root: &Path) -> Option<PathBuf> {
-    let kept = root
-        .parent()?
-        .join(format!("{KEPT_PREFIX}{}", uuid::Uuid::new_v4().simple()));
-    if let Err(e) = private_fs::create_private_dir(&kept) {
-        tracing::warn!("edited copies not set aside: {e}");
-        return None;
-    }
+    let kept = new_kept_folder(root)?;
     let mut all = true;
     for kind in COPY_FOLDERS {
         let from = root.join(kind);
@@ -373,6 +371,78 @@ fn set_aside(root: &Path) -> Option<PathBuf> {
         }
     }
     all.then_some(kept)
+}
+
+/// A new owner-only folder beside the account folder `root`
+/// (`kept-<id>`), which the start clean-up and later sign-outs never take:
+/// for what couldn't be moved to Downloads and mustn't be lost.
+fn new_kept_folder(root: &Path) -> Option<PathBuf> {
+    let kept = root
+        .parent()?
+        .join(format!("{KEPT_PREFIX}{}", uuid::Uuid::new_v4().simple()));
+    match private_fs::create_private_dir(&kept) {
+        Ok(()) => Some(kept),
+        Err(e) => {
+            tracing::warn!("account files not set aside: {e}");
+            None
+        }
+    }
+}
+
+/// Where [`keep_unsent`] put an unsent clip's files.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct UnsentKept {
+    /// Downloads' [`UNSENT_CLIPS`], when any went there.
+    pub downloads: Option<PathBuf>,
+    /// The folder set aside beside the account's, when any went there.
+    pub kept_in: Option<PathBuf>,
+}
+
+/// The files of a clip (`files`) whose message couldn't be scheduled and
+/// that no box took back: moved into `downloads`' [`UNSENT_CLIPS`], or,
+/// with no Downloads or when that fails, into a folder set aside beside
+/// the account folder `root` ([`new_kept_folder`]); never left where the
+/// start clean-up takes them.
+pub(crate) fn keep_unsent(
+    files: &[PathBuf],
+    root: Option<&Path>,
+    downloads: Option<&Path>,
+) -> UnsentKept {
+    let mut out = UnsentKept::default();
+    let to = downloads.map(|d| d.join(UNSENT_CLIPS));
+    let mut left = Vec::new();
+    for f in files {
+        let Some(name) = f.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !std::fs::symlink_metadata(f).is_ok_and(|m| m.file_type().is_file()) {
+            continue;
+        }
+        match to.as_deref().map(|to| move_into(f, to, name)) {
+            Some(Ok(())) => out.downloads.clone_from(&to),
+            Some(Err(e)) => {
+                tracing::warn!("an unsent clip's file couldn't be moved: {e}");
+                left.push((f, name));
+            }
+            None => left.push((f, name)),
+        }
+    }
+    if left.is_empty() {
+        return out;
+    }
+    let Some(kept) = root.and_then(new_kept_folder) else {
+        return out;
+    };
+    for (f, name) in left {
+        match move_into(f, &kept, name) {
+            Ok(()) => out.kept_in = Some(kept.clone()),
+            Err(e) => tracing::warn!("an unsent clip's file couldn't be set aside: {e}"),
+        }
+    }
+    if out.kept_in.is_none() {
+        let _ = std::fs::remove_dir(&kept);
+    }
+    out
 }
 
 /// Everything in the account folder `root` but the copies' folders goes.
@@ -1072,6 +1142,48 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(accounts.parent().unwrap().parent().unwrap());
         for d in [&dl, &blocked] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    /// A clip that couldn't be scheduled, with no Downloads folder: its
+    /// files are set aside beside the account's, and a start clean-up
+    /// hours later, with nothing naming them, leaves them (TASK-0999).
+    #[test]
+    fn an_unsent_clip_is_kept_without_downloads() {
+        let cache = tmp("uc");
+        let root = cache.join("ost/accounts/first");
+        let rec = root.join("recordings");
+        std::fs::create_dir_all(&rec).unwrap();
+        let (clip, frame) = ("recording-1766400000000.mp4", "frame-1766400000000-1.jpg");
+        for n in [clip, frame] {
+            std::fs::write(rec.join(n), b"x").unwrap();
+        }
+        let kept = keep_unsent(&[rec.join(clip), rec.join(frame)], Some(&root), None);
+        assert_eq!(kept.downloads, None);
+        let k = kept.kept_in.expect("set aside");
+        assert!(k.starts_with(cache.join("ost/accounts")) && !k.starts_with(&root));
+        for n in [clip, frame] {
+            old_file(&k.join(n), 1);
+        }
+        let state = tmp("uc-state");
+        clean_up_at_start(&state, &[], &cache, &root, "0.6.3", None);
+        assert!(k.join(clip).exists() && k.join(frame).exists());
+        // With Downloads: moved there.
+        let dl = tmp("uc-dl");
+        std::fs::write(rec.join(clip), b"y").unwrap();
+        assert_eq!(
+            keep_unsent(&[rec.join(clip)], Some(&root), Some(&dl)),
+            UnsentKept {
+                downloads: Some(dl.join(UNSENT_CLIPS)),
+                kept_in: None
+            }
+        );
+        assert_eq!(
+            std::fs::read(dl.join(UNSENT_CLIPS).join(clip)).unwrap(),
+            b"y"
+        );
+        for d in [&cache, &state, &dl] {
             let _ = std::fs::remove_dir_all(d);
         }
     }

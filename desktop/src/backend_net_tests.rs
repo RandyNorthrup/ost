@@ -1593,3 +1593,63 @@ fn a_returned_messages_loop_component_comes_back_as_its_link() {
     assert!(!back.loop_as_link);
     assert_eq!(back.draft["html"], html);
 }
+
+/// A scheduled message Teams didn't take (offline, throttled, refused)
+/// comes back as typed, into its chat's or thread's kept draft when no box
+/// shows it: its text, pictures, quote, delivery option and time, ahead
+/// of a draft typed there since. Its box and draft were cleared at Send:
+/// before, it was lost.
+#[test]
+fn a_message_that_couldnt_be_scheduled_comes_back_whole() {
+    use super::super::chat::{back_draft, returned_draft};
+    let quote = teams_cli::api::messages::Quote {
+        message_id: "1797900000001".into(),
+        sender_mri: "8:orgid:00000000-0000-0000-0000-0000000009a1".into(),
+        sender_name: "OST Test 2".into(),
+        preview: "the plan".into(),
+    };
+    let picture = json!({ "src": "file:///tmp/pasted-sched.png", "kind": "pasted", "path": "/tmp/pasted-sched.png" });
+    let at = 1_798_561_020_000_i64;
+    // The box's own HTML (a chat's message or a thread's reply).
+    let d = back_draft(
+        "<html><body><p>see this</p><img src=\"file:///tmp/pasted-sched.png\" /></body></html>",
+        true,
+        json!([picture]),
+        json!(quote),
+        at,
+        "urgent",
+    );
+    let draft = returned_draft(d, Draft::default());
+    assert_eq!(draft.text, "see this");
+    assert!(draft.qt_html && draft.html.contains("pasted-sched.png"));
+    assert_eq!(draft.media, vec![picture.clone()]);
+    assert_eq!(draft.quote, Some(quote.clone()));
+    assert_eq!(draft.schedule_ms, at);
+    assert_eq!(draft.importance, "urgent");
+    // Plain text as sent, over a draft typed since: both kept, it first.
+    let kept = Draft {
+        text: "and more".into(),
+        ..Default::default()
+    };
+    let plain = back_draft(
+        &teams_cli::api::outbox::plain_html("hello <there>"),
+        false,
+        json!([]),
+        json!(null),
+        at,
+        "",
+    );
+    let draft = returned_draft(plain, kept);
+    assert!(
+        draft.text.starts_with("hello") && draft.text.ends_with("\nand more"),
+        "{}",
+        draft.text
+    );
+    assert!(
+        draft.html.contains("hello &lt;there&gt;") && draft.html.contains("and more"),
+        "{}",
+        draft.html
+    );
+    assert_eq!(draft.schedule_ms, at);
+    assert_eq!(draft.quote, None);
+}

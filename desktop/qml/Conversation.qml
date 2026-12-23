@@ -1330,7 +1330,15 @@ Rectangle {
     Connections {
         target: chatBackend
         function onComposeReturned(chatId, draftJson) {
-            if (!root.popout && chatId === root.draftChat) root.returnToBox(JSON.parse(draftJson))
+            // (Taken here: else it goes to that chat's kept draft. Its clip
+            // goes back in the box when the box has none; else its
+            // recording is kept in Downloads.)
+            if (root.popout || chatId !== root.draftChat) return
+            const d = JSON.parse(draftJson)
+            root.returnToBox(d)
+            const clipBack = !!d.clip && !compose.videoClip
+            if (clipBack) compose.videoClip = Object.assign({ uploading: false, error: "" }, d.clip)
+            chatBackend.takeReturned(chatId, clipBack)
         }
         function onChatsJsonChanged() {
             const ids = Object.keys(root.requestAnswered)
