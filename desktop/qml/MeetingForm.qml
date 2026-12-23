@@ -1054,7 +1054,7 @@ Item {
     /// Close as a tap on it, Discard event shown, and its OK.
     function stripCloseForTest() { obCloseTap.tapped(null, Qt.LeftButton) }
     function discardShownForTest() { return discardDialog.visible }
-    function discardOkForTest() { discardOk.clicked() }
+    function discardOkForTest() { discardDialog.ok() }
     /// Leave the form for something else (another Activity item while it
     /// shows there): "Discard event" first when it holds changes; on OK it
     /// closes, then `then` runs.
@@ -1063,35 +1063,13 @@ Item {
         if (!root.readOnly && (root.dirty || root.outlookChanged)) { discardThen = then; discardDialog.open() }
         else then()
     }
-    // Discard event (Teams on the web, 2026-12-09): 600 x 174, radius 8;
-    // "Discard event" 20/600 at 25,25; "Are you sure you want to discard
-    // this event?" (14/20) at 25,75; OK (brand) and Cancel (white, a
-    // #D1D1D1 line), 96 x 32, radius 4, 8 apart, at 117 from the right
-    // edge 25 in; OK has the focus.
-    Popup {
+    // Discard event (Outlook's, DiscardEventDialog): Cancel and Escape
+    // drop the deferred destination; OK closes the form, then takes it.
+    DiscardEventDialog {
         id: discardDialog
-        parent: Overlay.overlay
-        modal: true; dim: true; focus: true
-        x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
-        width: 600; height: 174; padding: 0
-        closePolicy: Popup.CloseOnEscape
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
-        onOpened: discardOk.forceActiveFocus()
-        // Cancel and Escape both drop the deferred destination (OK takes it first).
-        onClosed: root.discardThen = null
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-        contentItem: Item {
-            Text { x: 25; y: 25; text: qsTr("Discard event"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-            Text { x: 25; y: 75; width: 550; wrapMode: Text.Wrap; text: qsTr("Are you sure you want to discard this event?"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-            Row {
-                anchors.right: parent.right; anchors.rightMargin: 25; y: 117
-                spacing: 8
-                FormButton { id: discardOk; width: 96; tabbable: true; label: qsTr("OK"); primary: true; onClicked: { const then = root.discardThen; root.discardThen = null; discardDialog.close(); root.closed(); if (then) then() } }
-                FormButton { width: 96; tabbable: true; label: qsTr("Cancel"); onClicked: discardDialog.close() }
-            }
-            Accessible.role: Accessible.Dialog
-            Accessible.name: qsTr("Discard event")
-        }
+        th: theme
+        onDismissed: root.discardThen = null
+        onDiscarded: { const then = root.discardThen; root.discardThen = null; root.closed(); if (then) then() }
     }
 
     // ── people ──────────────────────────────────────────────────────

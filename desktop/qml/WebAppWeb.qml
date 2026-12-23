@@ -120,6 +120,17 @@ WebEngineView {
         else console.info("WEBAPP print refused", web.app.appName)
     }
     onPdfPrintingFinished: (filePath, success) => web.app.printed(filePath, success)
+    // Closing the page as a browser tab closes (WebApp.requestPageClose):
+    // its beforeunload handlers run; a page that asks first (a form with
+    // changes, after the user typed in it) reaches the holder's own
+    // dialog, and a page that may close says so (window.close() too).
+    function requestClose() { web.triggerWebAction(WebEngineView.RequestClose) }
+    onWindowCloseRequested: web.app.pageCloseAllowed()
+    onJavaScriptDialogRequested: req => {
+        if (req.type !== JavaScriptDialogRequest.DialogTypeBeforeUnload || !web.app.asksBeforeClose) return
+        req.accepted = true
+        web.app.pageLeaveAsked(req)
+    }
     onNewWindowRequested: req => {
         const w = popup.createObject(null, {})
         // (createObject gives a QObject; the pop-up window has its view.)
