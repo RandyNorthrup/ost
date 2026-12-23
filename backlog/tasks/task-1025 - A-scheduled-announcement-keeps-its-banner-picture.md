@@ -4,11 +4,12 @@ title: A scheduled announcement keeps its banner picture
 status: To Do
 assignee: []
 created_date: '2026-12-23T10:06:00Z'
+updated_date: '2026-12-23T10:07:00Z'
 labels:
   - compose
   - channels
 dependencies: []
-priority: medium
+priority: high
 ---
 
 ## Description
