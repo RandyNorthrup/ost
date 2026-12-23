@@ -13,6 +13,7 @@ fn seen(admitted: bool, pushes: u64, reaches_us: bool) -> Seen {
         admitted,
         pushes,
         reaches_us,
+        relinks: 0,
     }
 }
 
@@ -153,6 +154,7 @@ async fn a_meeting_whose_pushes_never_come_turns_the_notice_on_then_a_push_turns
                         admitted: true,
                         pushes: pushes.get(),
                         reaches_us: true,
+                        relinks: 0,
                     };
                     async move { s }
                 },
@@ -237,6 +239,7 @@ async fn an_older_calls_watch_ending_leaves_the_newer_calls_notice_alone() {
                         admitted: true,
                         pushes: 0,
                         reaches_us: true,
+                        relinks: 0,
                     };
                     async move { s }
                 },
@@ -360,4 +363,106 @@ async fn a_watch_whose_call_never_shows_ends() {
     // It gave the call SHOWN_WAIT to show, and no longer.
     let waited = Instant::now().duration_since(start);
     assert!(waited >= SHOWN_WAIT && waited <= SHOWN_WAIT + LOOK_EVERY);
+}
+
+// --- Callbacks registered again at a new address (TASK-0914) -------------
+
+fn moved(pushes: u64, reaches_us: bool, relinks: u64) -> Seen {
+    Seen {
+        relinks,
+        ..seen(true, pushes, reaches_us)
+    }
+}
+
+/// The conversation answering the re-registration doesn't show the pushes
+/// reach us: only a push at the new address takes the notice away.
+#[test]
+fn callbacks_moved_to_a_new_address_still_show_it_until_a_push_comes_there() {
+    let mut w = PushWatch::default();
+    let t0 = Instant::now();
+    assert_eq!(w.look(t0, moved(3, true, 0)), None);
+    // The socket reconnects at 60 s; the conversation takes the callbacks
+    // at the new address 3 s later.
+    let t1 = t0 + S * 60;
+    assert_eq!(w.look(t1, moved(3, false, 0)), None);
+    assert_eq!(w.look(t1 + S * 3, moved(3, true, 1)), None);
+    assert_eq!(w.look(t1 + ADDRESS_GRACE - S, moved(3, true, 1)), None);
+    for s in 0..600 {
+        assert_eq!(
+            w.look(t1 + ADDRESS_GRACE + S * s, moved(3, true, 1)),
+            Some(Missing::AddressGone)
+        );
+    }
+    // A push there: off, for good.
+    let t2 = t1 + ADDRESS_GRACE + S * 600;
+    assert_eq!(w.look(t2, moved(4, true, 1)), None);
+    for s in 1..600 {
+        assert_eq!(w.look(t2 + S * s, moved(4, true, 1)), None);
+    }
+}
+
+/// A reconnect and its re-registration both between two looks.
+#[test]
+fn a_move_between_two_looks_still_waits_for_a_push() {
+    let mut w = PushWatch::default();
+    let t0 = Instant::now();
+    assert_eq!(w.look(t0, moved(3, true, 0)), None);
+    assert_eq!(w.look(t0 + S, moved(3, true, 1)), None);
+    assert_eq!(w.look(t0 + S + ADDRESS_GRACE - S, moved(3, true, 1)), None);
+    assert_eq!(
+        w.look(t0 + S + ADDRESS_GRACE, moved(3, true, 1)),
+        Some(Missing::AddressGone)
+    );
+    assert_eq!(w.look(t0 + S * 30, moved(5, true, 1)), None);
+}
+
+/// A push that came before the move (on its way as the socket went) isn't
+/// one at the new address.
+#[test]
+fn a_push_from_before_the_move_doesnt_bring_them_back() {
+    let mut w = PushWatch::default();
+    let t0 = Instant::now();
+    assert_eq!(w.look(t0, moved(3, true, 0)), None);
+    let t1 = t0 + S * 60;
+    assert_eq!(w.look(t1, moved(3, false, 0)), None);
+    assert_eq!(w.look(t1 + S, moved(4, false, 0)), None);
+    assert_eq!(w.look(t1 + S * 2, moved(4, true, 1)), None);
+    assert_eq!(
+        w.look(t1 + S + ADDRESS_GRACE, moved(4, true, 1)),
+        Some(Missing::AddressGone)
+    );
+}
+
+/// Moved again before any push came: still missing; a push at the second
+/// new address brings them back.
+#[test]
+fn moved_twice_waits_for_a_push_at_the_latest_address() {
+    let mut w = PushWatch::default();
+    let t0 = Instant::now();
+    assert_eq!(w.look(t0, moved(3, true, 0)), None);
+    assert_eq!(w.look(t0 + S, moved(3, true, 1)), None);
+    assert_eq!(w.look(t0 + S * 5, moved(3, false, 1)), None);
+    assert_eq!(w.look(t0 + S * 8, moved(3, true, 2)), None);
+    assert_eq!(
+        w.look(t0 + S + ADDRESS_GRACE, moved(3, true, 2)),
+        Some(Missing::AddressGone)
+    );
+    assert_eq!(w.look(t0 + S * 40, moved(4, true, 2)), None);
+}
+
+/// A resumed meeting (back from a breakout room) may have moved before:
+/// those moves aren't new to its watch.
+#[test]
+fn a_resumed_meetings_earlier_moves_arent_new() {
+    let mut w = PushWatch::resumed();
+    let t0 = Instant::now();
+    for s in 0..120 {
+        assert_eq!(w.look(t0 + S * s, moved(0, true, 2)), None);
+    }
+    // Its next one is.
+    assert_eq!(w.look(t0 + S * 120, moved(0, true, 3)), None);
+    assert_eq!(
+        w.look(t0 + S * 120 + ADDRESS_GRACE, moved(0, true, 3)),
+        Some(Missing::AddressGone)
+    );
 }
