@@ -184,9 +184,10 @@ main is fine since TASK-0866 split that file (the largest is now about
 0.7 GB). A build at home only warns, whatever its Qt; CI sets
 `OST_QMLCACHEGEN_LIMIT_FAIL=1`, which turns a file over the limit into a
 failed build that names it. A qmlcachegen killed by a signal says so, with the
-memory it had reached. The vendored crate isn't a workspace member, so its
-own test runs with
-`cargo test --manifest-path vendor/qt-build-utils/Cargo.toml ost_qmlcachegen`.
+memory it had reached. The vendored crate isn't a workspace member, and
+cargo won't build it in place from its own manifest (it sees the OST
+workspace above it), so its own tests run from a copy outside the tree:
+`cp -r vendor/qt-build-utils /tmp/qbu && cp Cargo.lock /tmp/qbu/ && (cd /tmp/qbu && cargo test ost_)` (its three tests).
 
 ## What the split does to start-up and idle memory
 
