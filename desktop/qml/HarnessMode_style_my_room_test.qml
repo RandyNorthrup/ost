@@ -63,7 +63,7 @@ QtObject {
             const pre = () => needPreJoin()
             const cap = tag => pre().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const fail = why => { log("FAIL " + why); step = 1 + themes.length * per }
-            const view = () => { const t = find(pre().contentItem, "styleMyRoomTitle"); return t ? t.parent.parent : null }
+            const view = () => { var t = find(pre().contentItem, "styleMyRoomTitle"); return t ? t.parent.parent : null }
             const theme = themes[Math.floor((step - 2) / per)]
             const k = (step - 2) % per
             if (step === 0) {
