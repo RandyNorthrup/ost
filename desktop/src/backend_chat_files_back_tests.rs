@@ -11,8 +11,8 @@
 use super::{
     FilesText, Returned, UPLOADED_LINE, current_upload, draft_row_name, file_line_names,
     file_stamp, files_back_draft, files_may_have_gone, files_not_sent_text, is_reply_key,
-    keep_returned_files, named_files, reply_channel, returned_draft, returned_file_lines,
-    returns_text, take_returned_files_of,
+    keep_returned_files, named_files, offer_ends, offer_starts, reply_channel, returned_draft,
+    returned_file_lines, returns_text, take_marker, take_returned_files_of,
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -497,4 +497,57 @@ fn every_file_send_hands_a_failure_back() {
     // with it otherwise).
     assert!(!body("send_thread_files_html_as").contains("Self::remove_uploaded_pictures(&media)"));
     assert!(f.contains("Self::remove_uploaded_pictures(&pictures)"));
+}
+
+/// A message that fails twice in a row comes back both times: each offer
+/// starts with no box having taken it and ends clearing the marker, and
+/// every way back (a message with pictures, with files, a scheduled one)
+/// offers it through hand_back. Before, a message with pictures left the
+/// marker set, so its second failure was refused by the box and only its
+/// options were kept: the text was lost.
+#[test]
+fn a_second_failure_in_a_row_comes_back_too() {
+    let mut marker = None;
+    for round in 0..2 {
+        offer_starts(&mut marker);
+        assert!(
+            take_marker(&mut marker, "19:a@thread.v2", false),
+            "round {round}"
+        );
+        // (One box only: a second box offered the same message refuses it.)
+        assert!(!take_marker(&mut marker, "19:a@thread.v2", false));
+        assert_eq!(
+            offer_ends(&mut marker, "19:a@thread.v2"),
+            (true, false),
+            "round {round}"
+        );
+        assert_eq!(marker, None);
+    }
+    // No box took it, or a box of another chat: kept, not shown.
+    offer_starts(&mut marker);
+    assert_eq!(offer_ends(&mut marker, "19:a@thread.v2"), (false, false));
+    offer_starts(&mut marker);
+    assert!(take_marker(&mut marker, "19:b@thread.v2", true));
+    assert_eq!(offer_ends(&mut marker, "19:a@thread.v2"), (false, false));
+    assert_eq!(marker, None);
+
+    // Every offer goes through hand_back, the only emitter.
+    let src = include_str!("backend_chat.rs");
+    assert_eq!(src.matches(".compose_returned(").count(), 1);
+    let body = |name: &str| {
+        let at = src.find(&format!("fn {name}(")).unwrap();
+        let b = &src[at..];
+        b[..b.find("\n    }\n").unwrap()].to_string()
+    };
+    assert!(body("hand_back").contains(".compose_returned("));
+    assert!(body("hand_back").contains("offer_starts("));
+    assert!(body("hand_back").contains("offer_ends("));
+    assert!(body("give_back_to").contains("self.as_mut().hand_back(&back.chat"));
+    // A message with pictures no box took goes on to its kept draft.
+    let rich = body("rich_failed");
+    assert!(rich.contains(
+        "let (taken, _) = self.as_mut().hand_back(&back.chat, &back.draft.to_string());"
+    ));
+    assert!(rich.contains("if taken {\n                return;"));
+    assert!(rich.contains("returned_draft(back.draft, old)"));
 }

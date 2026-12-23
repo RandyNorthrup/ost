@@ -2518,6 +2518,32 @@ pub(super) fn named_files(names: &[String]) -> String {
         .replace("%1", &names[..SHOWN].join(", "))
 }
 
+/// A box taking a returned message for `chat` (take_returned): only the
+/// first box offered it takes it (the marker was none), and says whether it
+/// took its clip too.
+pub(super) fn take_marker(marker: &mut Option<(String, bool)>, chat: &str, clip: bool) -> bool {
+    if marker.is_some() {
+        return false;
+    }
+    *marker = Some((chat.to_string(), clip));
+    true
+}
+
+/// A returned message about to be offered: no box has taken it yet.
+pub(super) fn offer_starts(marker: &mut Option<(String, bool)>) {
+    *marker = None;
+}
+
+/// The offer of a returned message for `chat` over: whether a box took it,
+/// and its clip. The marker is cleared, so the next message is offered
+/// afresh.
+pub(super) fn offer_ends(marker: &mut Option<(String, bool)>, chat: &str) -> (bool, bool) {
+    match marker.take() {
+        Some((c, clip)) if c == chat => (true, clip),
+        _ => (false, false),
+    }
+}
+
 /// Files of messages that didn't go, kept for their chat (`chat`: a draft
 /// key) when no box showing it took them, under the sign-in they were
 /// sent with: added after those kept already (none twice).
@@ -7802,20 +7828,11 @@ impl qobject::ChatBackend {
         if back.session != teams_cli::auth::session() {
             return Returned::Nowhere;
         }
-        self.as_mut().rust_mut().returned_taken = None;
         let mut handed = back.draft.clone();
         if !back.clip.is_null() {
             handed["clip"] = back.clip.clone();
         }
-        let json = handed.to_string();
-        self.as_mut().compose_returned(
-            QString::from(back.chat.as_str()),
-            QString::from(json.as_str()),
-        );
-        let (taken, clip_taken) = match self.as_mut().rust_mut().returned_taken.take() {
-            Some((chat, clip)) if chat == back.chat => (true, clip),
-            _ => (false, false),
-        };
+        let (taken, clip_taken) = self.as_mut().hand_back(&back.chat, &handed.to_string());
         // Its clip where no box took it (a draft can't hold one): its
         // recording to Downloads, never left for the clean-up to take.
         if !back.clip.is_null() && !clip_taken {
@@ -7867,12 +7884,23 @@ impl qobject::ChatBackend {
     }
 
     pub fn take_returned(mut self: Pin<&mut Self>, chat_id: &QString, clip_taken: bool) -> bool {
-        let mut r = self.as_mut().rust_mut();
-        if r.returned_taken.is_some() {
-            return false;
-        }
-        r.returned_taken = Some((chat_id.to_string(), clip_taken));
-        true
+        take_marker(
+            &mut self.as_mut().rust_mut().returned_taken,
+            &chat_id.to_string(),
+            clip_taken,
+        )
+    }
+
+    /// A message that didn't go (`json`, its draft) offered to the box
+    /// showing `chat` (compose_returned; that box calls take_returned):
+    /// whether one took it, and its clip. Every way back goes through here
+    /// (TASK-1014), so each is offered afresh: a second failure in a row
+    /// comes back too.
+    fn hand_back(mut self: Pin<&mut Self>, chat: &str, json: &str) -> (bool, bool) {
+        offer_starts(&mut self.as_mut().rust_mut().returned_taken);
+        self.as_mut()
+            .compose_returned(QString::from(chat), QString::from(json));
+        offer_ends(&mut self.as_mut().rust_mut().returned_taken, chat)
     }
 
     pub fn take_returned_files(mut self: Pin<&mut Self>, chat_id: &QString) -> QString {
@@ -12967,12 +12995,11 @@ impl qobject::ChatBackend {
                 }
                 self.as_mut().publish_drafts();
             }
-            let json = back.draft.to_string();
-            self.compose_returned(
-                QString::from(back.chat.as_str()),
-                QString::from(json.as_str()),
-            );
-            return;
+            // (No box took it, a window's say: its kept draft, below.)
+            let (taken, _) = self.as_mut().hand_back(&back.chat, &back.draft.to_string());
+            if taken {
+                return;
+            }
         }
         let drafts = self.as_mut().drafts_mut();
         let old = drafts.remove(&back.chat).unwrap_or_default();
