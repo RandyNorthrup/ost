@@ -7189,13 +7189,8 @@ impl qobject::ChatBackend {
                         };
                     });
                     this.as_mut().reload_where(&changed);
-                    // A message at the service's size limit takes no more
-                    // reactions (413); Teams' words for it.
-                    let text = if format!("{e:#}").contains("HTTP 413") {
-                        tr("Current message size limit reached. We can't add any more reactions.")
-                    } else {
-                        short_error(&e)
-                    };
+                    // (Saying which: added or taken off, TASK-1013.)
+                    let text = crate::failed_actions::reaction_not_sent(on, &e, &short_error);
                     core_status(QString::from(text.as_str()));
                 }
             });
@@ -13395,7 +13390,11 @@ impl qobject::ChatBackend {
             let _ = qt.queue(move |mut this| match result {
                 Ok(()) => this.as_mut().reload_where(&chat),
                 Err(e) => {
-                    tracing::warn!("reaction from a notification not sent: {}", short_error(&e))
+                    tracing::warn!("reaction from a notification not sent: {}", short_error(&e));
+                    // (The overlay played: the status line says it didn't
+                    // go, TASK-1013.)
+                    let text = crate::failed_actions::reaction_not_sent(true, &e, &short_error);
+                    core_status(QString::from(text.as_str()));
                 }
             });
         });

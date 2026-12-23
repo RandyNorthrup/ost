@@ -221,3 +221,42 @@ async fn a_chat_not_hidden_or_unhidden_shows_as_it_was_and_says_so() {
         .await;
     }
 }
+
+#[tokio::test]
+async fn a_reaction_not_sent_says_whether_it_was_added_or_taken_off() {
+    let react = |c: api::client::TeamsClient, on: bool| async move {
+        api::messages::set_reaction(&c, CHAT, "1700000000000", "like", on).await
+    };
+    for status in [429, 503] {
+        let server = MockServer::start();
+        serve(&server, "PUT", "/v1/users/ME/conversations/", status);
+        serve(&server, "DELETE", "/v1/users/ME/conversations/", status);
+        for (on, action) in [
+            (true, "Couldn't add your reaction: "),
+            (false, "Couldn't remove your reaction: "),
+        ] {
+            let e = react(server.sign_in(), on).await.unwrap_err();
+            let line = reaction_not_sent(on, &e, &cause);
+            assert!(line.starts_with(action), "{status}: {line}");
+            assert!(line.len() > action.len(), "{status}: {line}");
+            assert!(!line.contains("http") && !line.contains(CHAT), "{line}");
+        }
+    }
+    // No network: the same.
+    let server = MockServer::start();
+    let client = server.sign_in();
+    drop(server);
+    let e = react(client, true).await.unwrap_err();
+    assert!(
+        reaction_not_sent(true, &e, &cause).starts_with("Couldn't add your reaction: "),
+        "{e:#}"
+    );
+    // At the message's size limit: Teams' words.
+    let server = MockServer::start();
+    serve(&server, "PUT", "/v1/users/ME/conversations/", 413);
+    let e = react(server.sign_in(), true).await.unwrap_err();
+    assert_eq!(
+        reaction_not_sent(true, &e, &cause),
+        "Current message size limit reached. We can't add any more reactions."
+    );
+}

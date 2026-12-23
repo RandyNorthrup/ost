@@ -98,8 +98,40 @@ pub(crate) fn after_shown(
     };
     Some(Undo {
         put_back: unchanged,
-        line: action.map(|a| format!("{}: {}", crate::backend::tr(a), cause(e))),
+        line: action.map(|a| told(a, e, cause)),
     })
+}
+
+/// The line for an action that didn't happen: the action (in the app
+/// language), then why.
+pub(crate) fn told(
+    action: &str,
+    e: &anyhow::Error,
+    cause: &dyn Fn(&anyhow::Error) -> String,
+) -> String {
+    format!("{}: {}", crate::backend::tr(action), cause(e))
+}
+
+/// The line for a reaction that wasn't added (`on`) or taken off, from a
+/// message or its notification.
+pub(crate) fn reaction_not_sent(
+    on: bool,
+    e: &anyhow::Error,
+    cause: &dyn Fn(&anyhow::Error) -> String,
+) -> String {
+    // A message at the service's size limit takes no more reactions (413):
+    // Teams' words for it.
+    if format!("{e:#}").contains("HTTP 413") {
+        return crate::backend::tr(
+            "Current message size limit reached. We can't add any more reactions.",
+        );
+    }
+    let action = if on {
+        "Couldn't add your reaction"
+    } else {
+        "Couldn't remove your reaction"
+    };
+    told(action, e, cause)
 }
 
 #[cfg(test)]
