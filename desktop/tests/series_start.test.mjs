@@ -41,3 +41,21 @@ test("nothing moves while the form loads, for one occurrence, or without a previ
 test("a Start date moved onto the series' own start day changes nothing", () => {
     assert.equal(move({ start: at(2027, 1, 18), from: at(2027, 1, 11, 10), to: at(2027, 1, 18, 9) }), null);
 });
+
+test("a meeting made a series while editing starts on its own Start date", () => {
+    // Recurring on a one-off meeting on Wednesday Jan 13, 2027 at 10 AM.
+    const d = S.defaultSeries(at(2027, 1, 13, 10));
+    assert.deepEqual(d, { unit: "week", days: [3], start: at(2027, 1, 13), end: at(2027, 7, 7) });
+    // The repeat list on the same meeting: every choice from its own day.
+    for (const i of [1, 2, 3, 4, 5, 6]) assert.deepEqual(S.preset(i, at(2027, 1, 13, 10), null).start, at(2027, 1, 13), `choice ${i}`);
+    assert.deepEqual(S.preset(1, at(2027, 1, 13, 10), null).days, [1, 2, 3, 4, 5]);
+    assert.deepEqual(S.preset(2, at(2027, 1, 13, 10), null), { unit: "day", interval: 1, days: [3], start: at(2027, 1, 13), end: null });
+    assert.equal(S.preset(0, at(2027, 1, 13, 10), null), null);
+});
+
+test("Custom on a series keeps its own start and end; another choice starts it on the Start date", () => {
+    // A series read from elsewhere, its range a week after the event.
+    const series = { unit: "week", interval: 2, days: [3, 5], start: at(2027, 1, 20), end: at(2027, 3, 31) };
+    assert.deepEqual(S.preset(6, at(2027, 1, 13, 10), series), series);
+    assert.deepEqual(S.preset(3, at(2027, 1, 13, 10), series), { unit: "week", interval: 1, days: [3], start: at(2027, 1, 13), end: null });
+});

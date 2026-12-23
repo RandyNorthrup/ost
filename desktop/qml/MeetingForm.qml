@@ -1842,9 +1842,8 @@ Item {
     /// Series on a one-off event: weekly on its weekday, until the last
     /// such weekday within six months (Outlook's default).
     function defaultSeries() {
-        const s = dayStart(startAt), e = new Date(s); e.setMonth(e.getMonth() + 6)
-        while (e.getDay() !== s.getDay()) e.setDate(e.getDate() - 1)
-        return makeRecurrence("week", 1, [s.getDay()], s, e)
+        const d = SeriesStart.defaultSeries(startAt)
+        return makeRecurrence(d.unit, 1, d.days, d.start, d.end)
     }
     MenuPopup {
         id: seriesMenu
@@ -4165,15 +4164,8 @@ Item {
     }
     function pickRepeat(i) {
         if (i === 0) { if (!seriesScoped) { recurrence = null; markDirty() } return }
-        const s = dayStart(startAt)
-        const preset = [null,
-            { unit: "week", days: [1, 2, 3, 4, 5] },
-            { unit: "day", days: [s.getDay()] },
-            { unit: "week", days: [s.getDay()] },
-            { unit: "month", days: [s.getDay()] },
-            { unit: "year", days: [s.getDay()] },
-            recurrence ? { unit: recurrence.unit, days: recurrence.days } : { unit: "week", days: [s.getDay()] }][i]
-        recDialog.openWith(preset.unit, recurrence && i === 6 ? recurrence.interval : 1, preset.days, recurrence && i === 6 ? recurrence.start : s, recurrence && i === 6 ? recurrence.end : null)
+        const p = SeriesStart.preset(i, startAt, recurrence)
+        if (p) recDialog.openWith(p.unit, p.interval, p.days, p.start, p.end)
     }
 
     // ── popups ──────────────────────────────────────────────────────
