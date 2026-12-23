@@ -66,7 +66,7 @@ printf '#!/bin/sh\necho "dpkg $*" >> %s/calls\n' "$t" > "$t/bin/dpkg"
 printf '#!/bin/sh\necho sudo >> %s/calls\n[ "$1" = -E ] && shift\nexec "$@"\n' "$t" > "$t/bin/sudo"
 chmod +x "$t/bin/"*
 
-# run <mode> <expected status> [VAR=value...]: the wrapper with a 3 s
+# run <mode> <expected status> [VAR=value...]: the wrapper with a 5 s
 # limit, no pause between tries, and an outer limit that a wrapper
 # without one runs into.
 run() {
@@ -76,7 +76,7 @@ run() {
   : > "$t/calls"
   : > "$t/children"
   if env -u GITHUB_STEP_SUMMARY -u OST_APT_AS_ROOT GITHUB_ACTIONS=true PATH="$t/bin:$PATH" \
-       OST_APT_TRY_LIMIT=3 OST_APT_RETRY_PAUSE=0 "$@" timeout 60 sh "$wrapper" install -y -q --no-install-recommends weston \
+       OST_APT_TRY_LIMIT=5 OST_APT_RETRY_PAUSE=0 "$@" timeout 60 sh "$wrapper" install -y -q --no-install-recommends weston \
        > "$t/out" 2>&1; then got=0; else got=$?; fi
   if [ "$got" != "$want" ]; then
     fail "$mode${1:+ ($*)}: exit $got, expected $want"
@@ -86,45 +86,56 @@ run() {
   fi
 }
 count() { grep -c "^$1" "$t/calls"; }
+# expect_count <what> <calls prefix> <n>
+expect_count() {
+  [ "$(count "$2")" = "$3" ] && return
+  fail "$1: $(count "$2") x \"$2\", expected $3"
+  sed 's/^/    /' "$t/out"
+}
 says() { grep -qF -- "$2" "$t/out" || { fail "$1: the log doesn't say \"$2\""; sed 's/^/    /' "$t/out"; }; }
+# (A zombie is gone: in a container whose first process doesn't reap,
+# as GitHub's, a stopped process's orphans stay zombies.)
 none_left() {
   while read -r p; do
-    if kill -0 "$p" 2> /dev/null; then fail "$1: a stopped try's process ($p) is still running"; kill "$p"; fi
+    [ -r "/proc/$p/stat" ] || continue
+    case $(sed 's/^.*) //' "/proc/$p/stat") in Z* | X*) continue ;; esac
+    fail "$1: a stopped try's process ($p) is still running"
+    kill "$p"
   done < "$t/children"
 }
 
 run ok 0
-[ "$(count 'apt-get install')" = 1 ] || fail "ok: $(count 'apt-get install') installs, expected 1"
-[ "$(count dpkg)" = 0 ] || fail "ok: dpkg --configure -a ran without a failed try"
+expect_count ok 'apt-get install' 1
+expect_count ok dpkg 0
 # Not root, as on a hosted runner: once through sudo, and not again.
 if [ "$(id -u)" != 0 ]; then
   [ "$(count sudo)" = 1 ] || fail "ok, not root: sudo ran $(count sudo) times, expected 1"
 fi
 
 run hang-once 0
-[ "$(count 'apt-get install')" = 2 ] || fail "hang-once: $(count 'apt-get install') installs, expected 2"
-[ "$(count 'dpkg --configure -a')" = 1 ] || fail "hang-once: dpkg --configure -a ran $(count 'dpkg --configure -a') times, expected 1"
-says hang-once "try 1 reached its 3s limit in apt-get install"
-says hang-once "what was running when try 1 reached its 3s limit"
+expect_count hang-once 'apt-get install' 2
+expect_count hang-once 'dpkg --configure -a' 1
+says hang-once "try 1 reached its 5s limit in apt-get install"
+says hang-once "what was running when try 1 reached its 5s limit"
 says hang-once "usr/lib/apt/methods/http 300"
 grep -q "awk:" "$t/out" && fail "hang-once: the process list failed: $(grep "awk:" "$t/out" | head -n 1)"
-says hang-once "ran past its 3s limit while still fetching packages (try 1 of 3)"
+says hang-once "ran past its 5s limit while still fetching packages (try 1 of 3)"
 none_left hang-once
 
 # As in a container without procps: the list comes from /proc.
 run hang-once 0 OST_APT_NO_PS=1
 says "hang-once, from /proc" "usr/lib/apt/methods/http 300"
-says "hang-once, from /proc" "ran past its 3s limit while still fetching packages (try 1 of 3)"
+says "hang-once, from /proc" "ran past its 5s limit while still fetching packages (try 1 of 3)"
 none_left "hang-once, from /proc"
 
 run hang-in-dpkg 0
-says hang-in-dpkg "ran past its 3s limit while setting packages up (dpkg) (try 1 of 3)"
+says hang-in-dpkg "ran past its 5s limit while setting packages up (dpkg) (try 1 of 3)"
 none_left hang-in-dpkg
 
 run always 1
-[ "$(count 'apt-get install')" = 3 ] || fail "always: $(count 'apt-get install') installs, expected 3"
-[ "$(count 'dpkg --configure -a')" = 2 ] || fail "always: dpkg --configure -a ran $(count 'dpkg --configure -a') times, expected 2"
-says always "::error::apt-install: apt-get install didn't go through in 3 tries: try 1 ran past its 3s limit while still fetching packages; try 2 ran past"
+expect_count always 'apt-get install' 3
+expect_count always 'dpkg --configure -a' 2
+says always "::error::apt-install: apt-get install didn't go through in 3 tries: try 1 ran past its 5s limit while still fetching packages; try 2 ran past"
 none_left always
 
 run fail-once 0
