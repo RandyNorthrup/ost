@@ -160,6 +160,7 @@ on:
       - src/calling/recording.rs
       - src/calling/recording_consent.rs
       - src/calling/relays.rs
+      - src/calling/reoffer_pace.rs
       - src/calling/room_mode.rs
       - src/calling/roster.rs
       - src/calling/rtcp.rs
@@ -362,6 +363,7 @@ on:
       - src/calling/recording.rs
       - src/calling/recording_consent.rs
       - src/calling/relays.rs
+      - src/calling/reoffer_pace.rs
       - src/calling/room_mode.rs
       - src/calling/roster.rs
       - src/calling/rtcp.rs

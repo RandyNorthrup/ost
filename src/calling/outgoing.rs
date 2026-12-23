@@ -3440,6 +3440,12 @@ impl OutgoingCall {
         self.answer_renegotiation_op(event).run(self).await
     }
 
+    /// How long the answer to this re-offer waits
+    /// ([`super::incoming::reoffer_hold`]).
+    pub fn reoffer_hold(&self, event: &serde_json::Value) -> std::time::Duration {
+        super::incoming::reoffer_hold(&self.media, event)
+    }
+
     /// [`Self::answer_renegotiation`] as an operation: the answer is sent,
     /// and a new offer's media session connects, without the call.
     pub fn answer_renegotiation_op(&mut self, event: &serde_json::Value) -> Op<Self, bool> {
