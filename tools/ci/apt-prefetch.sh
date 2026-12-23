@@ -6,10 +6,10 @@
 # slowly no longer holds up all the others:
 #
 #   sh tools/ci/apt-prefetch.sh install -y -q --no-install-recommends <packages>
-#   apt-get install -y -q --no-install-recommends <packages>
 #
-# (the same apt-get arguments, as root, after apt-mirror.sh and
-# `apt-get update`). apt downloads one file at a time from a host. On
+# with the same apt-get arguments as the install after it, as root, after
+# `apt-get update`. tools/ci/apt-install.sh, CI's one way to install, runs
+# it in each of its tries. apt downloads one file at a time from a host. On
 # 2026-12-15 Azure's mirror served runs of 50-80 files at 50-100 kB/s to
 # some jobs while other jobs got the same files at 25 MB/s, and Lint spent
 # 24 of its 30 minutes in apt (#659, #650; Build and test, Clippy and the
