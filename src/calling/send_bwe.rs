@@ -686,8 +686,9 @@ struct Estimator {
     /// (WebRTC's DelayBasedBwe takes a probe's result only when not
     /// overusing).
     overusing: bool,
-    // Throughput of what arrived, for the decrease step.
-    acked: VecDeque<(i64, usize)>,
+    // Throughput of what arrived, for the decrease step: (arrival, size,
+    // when it was sent).
+    acked: VecDeque<(i64, usize, Instant)>,
     /// What the link carried when a probe last met its limit (arrived
     /// well under its send rate), and when: while we send far less than
     /// that, an overuse cut starts from it rather than from what we send,
@@ -737,11 +738,28 @@ impl Estimator {
         bytes as f64 * 8.0 / span
     }
 
+    /// The rate the packets of `acked_bps` were sent at (their send times'
+    /// span), 0 under 0.2 s.
+    fn sent_bps(&self) -> f64 {
+        let (Some(first), Some(last)) = (
+            self.acked.iter().map(|a| a.2).min(),
+            self.acked.iter().map(|a| a.2).max(),
+        ) else {
+            return 0.0;
+        };
+        let span = last.duration_since(first).as_secs_f64();
+        if span < 0.2 {
+            return 0.0;
+        }
+        let bytes: usize = self.acked.iter().map(|a| a.1).sum();
+        bytes as f64 * 8.0 / span
+    }
+
     fn update(&mut self, results: &[PacketResult], now: Instant) -> f64 {
         let mut sorted: Vec<&PacketResult> = results.iter().collect();
         sorted.sort_by_key(|r| r.send);
         for r in &sorted {
-            self.acked.push_back((r.arrival_us, r.size));
+            self.acked.push_back((r.arrival_us, r.size, r.send));
             self.packet(r.send, r.arrival_us);
         }
         while let (Some(f), Some(l)) = (self.acked.front(), self.acked.back()) {
@@ -870,15 +888,23 @@ impl Estimator {
         self.last_increase = Some(now);
         match self.usage {
             Usage::Over => {
+                // From what arrived (the acknowledged rate), as WebRTC's
+                // AIMD does.
                 let acked = self.acked_bps();
                 let mut base = if acked > 0.0 { acked } else { self.delay_bps };
-                // Application-limited: the link's last measured limit, if
-                // recent and above what we send (never above the estimate,
-                // nor, once cuts have brought the estimate under it, below
-                // what we send).
+                // Application-limited (we send under half the link's last
+                // measured limit, and what we send gets through): a queue
+                // is a probe's, not a narrower link, so the cut starts from
+                // that limit (never above the estimate, nor below what
+                // arrived). Sending at the estimate, or losing ground to a
+                // narrower link, it starts from what arrived.
+                let sent = self.sent_bps();
                 if let Some((link, at)) = self.link
                     && now.duration_since(at) < LINK_KEPT
                     && link > base
+                    && sent > 0.0
+                    && sent < 0.5 * link
+                    && acked >= 0.8 * sent
                 {
                     base = link.min(self.delay_bps).max(base);
                 }
@@ -1077,6 +1103,59 @@ mod tests {
         let with = app_limited_cut(Some(1_187_000.0), 60_000.0);
         let without = app_limited_cut(None, 60_000.0);
         assert!(with >= 0.99 * without, "{with} < {without}");
+    }
+
+    /// Sending at the estimate (1.9 Mbit/s) on a 2 Mbit/s link that
+    /// narrows to 500 kbit/s at 5 s, a probe having measured 2 Mbit/s just
+    /// before (`link`): seconds from the drop until the estimate is under
+    /// 500 kbit/s. Packets of 1200 bytes go out at the estimate, queue at the
+    /// link, and are reported as they arrive.
+    fn seconds_to_follow_a_narrowing_link(link: Option<f64>) -> f64 {
+        let mut e = Estimator::new(START_BPS);
+        let t0 = Instant::now();
+        let (mut send_us, mut last_arrival) = (0.0f64, 0.0f64);
+        let drop_us = 5_000_000.0;
+        while send_us < 20_000_000.0 {
+            if (1_000_000.0..1_010_000.0).contains(&send_us) {
+                // (Probes found the link: the estimate stands near it.)
+                e.delay_bps = 1_900_000.0;
+            }
+            if link.is_some() && e.link.is_none() && send_us >= drop_us - 100_000.0 {
+                e.link = link.map(|l| (l, t0 + Duration::from_micros(send_us as u64)));
+            }
+            let capacity = if send_us < drop_us {
+                2_000_000.0
+            } else {
+                500_000.0
+            };
+            let bits = 1200.0 * 8.0;
+            let arrival = send_us.max(last_arrival) + bits / capacity * 1e6;
+            last_arrival = arrival;
+            e.update(
+                &[PacketResult {
+                    send: t0 + Duration::from_micros(send_us as u64),
+                    size: 1200,
+                    arrival_us: arrival as i64,
+                }],
+                t0 + Duration::from_micros(arrival as u64),
+            );
+            if send_us > drop_us && e.delay_bps < 500_000.0 {
+                return (send_us - drop_us) / 1e6;
+            }
+            send_us += bits / e.delay_bps.clamp(MIN_BPS, MAX_BPS) * 1e6;
+        }
+        panic!("still over the narrowed link 15 s on");
+    }
+
+    /// A narrower link is followed as fast as main follows it (main's cut:
+    /// the one without a link limit), the probe's measure notwithstanding.
+    #[test]
+    fn a_narrowing_link_is_followed_as_fast_as_before() {
+        let main = seconds_to_follow_a_narrowing_link(None);
+        let with = seconds_to_follow_a_narrowing_link(Some(2_000_000.0));
+        eprintln!("under 500 kbit/s after the drop: {with:.2} s (main {main:.2} s)");
+        assert!(with <= main + 0.01, "{with} s against main's {main} s");
+        assert!(main < 10.0, "main {main} s");
     }
 
     #[test]
