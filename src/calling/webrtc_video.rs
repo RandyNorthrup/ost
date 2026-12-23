@@ -1493,19 +1493,98 @@ pub fn wants_keyframe(rtcp: &[u8], ours: u32) -> bool {
     false
 }
 
-/// Style my room's still (TASK-0778): set to ask the camera (the
-/// pre-join preview's or the call's) for one picture as the camera gives
-/// it, before the video effects, published once as the frame
-/// [`STILL_KEY`]. Nothing else is taken or kept: the taker clears it.
-pub static STILL_WANTED: AtomicBool = AtomicBool::new(false);
-/// The frame key Style my room's still is published under.
-pub const STILL_KEY: &str = "style-my-room-still";
+/// Style my room's still (TASK-0778): one picture of the camera (the
+/// pre-join preview's or the call's, before the video effects), asked for
+/// by a numbered request ([`ask_still`]) and handed back to that request
+/// only ([`take_still`]). It is never published: the slot holds at most
+/// the picture of the request still waiting, and [`drop_still`] (a
+/// request that gave up) empties it whether the camera has answered yet
+/// or not, so a picture taken just as its request gave up isn't kept.
+struct StillSlot {
+    /// The request waiting for a picture (0: none).
+    wanted: u64,
+    /// The picture taken for request `.0`.
+    taken: Option<(u64, super::frames::Frame)>,
+}
+static STILL: std::sync::Mutex<StillSlot> = std::sync::Mutex::new(StillSlot {
+    wanted: 0,
+    taken: None,
+});
+/// Whether a request waits (the camera threads look at this on every
+/// frame and take the lock only when it is set).
+static STILL_WANTED: AtomicBool = AtomicBool::new(false);
+static NEXT_STILL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-/// Publishes the camera picture `i420` as Style my room's still if one
-/// was asked for ([`STILL_WANTED`]).
+fn still_slot() -> std::sync::MutexGuard<'static, StillSlot> {
+    STILL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Asks the camera for one still; the request's number. A picture left
+/// from an earlier request is dropped.
+pub fn ask_still() -> u64 {
+    let id = NEXT_STILL.fetch_add(1, Ordering::SeqCst);
+    let mut s = still_slot();
+    s.wanted = id;
+    s.taken = None;
+    STILL_WANTED.store(true, Ordering::Release);
+    id
+}
+
+/// The still taken for request `id`, once (`None` until the camera gives
+/// it).
+pub fn take_still(id: u64) -> Option<super::frames::Frame> {
+    let mut s = still_slot();
+    match s.taken.take() {
+        Some((i, f)) if i == id => Some(f),
+        other => {
+            s.taken = other;
+            None
+        }
+    }
+}
+
+/// Request `id` gave up: no picture is taken for it any more, and one
+/// already taken is dropped.
+pub fn drop_still(id: u64) {
+    let mut s = still_slot();
+    if s.wanted == id {
+        s.wanted = 0;
+        STILL_WANTED.store(false, Ordering::Release);
+    }
+    if matches!(s.taken, Some((i, _)) if i == id) {
+        s.taken = None;
+    }
+}
+
+/// Whether a still is held (the request waiting's or one not taken yet).
+pub fn still_held() -> bool {
+    still_slot().taken.is_some()
+}
+
+/// Hands the camera picture `i420` to the request waiting for a still, if
+/// one waits.
 fn offer_still(i420: &[u8], w: u32, h: u32) {
-    if STILL_WANTED.swap(false, Ordering::AcqRel) {
-        publish_preview(STILL_KEY, i420, w, h);
+    if !STILL_WANTED.load(Ordering::Acquire) {
+        return;
+    }
+    let mut s = still_slot();
+    let id = std::mem::take(&mut s.wanted);
+    STILL_WANTED.store(false, Ordering::Release);
+    if id == 0 {
+        return;
+    }
+    let mut planes = super::frames::YuvBuilder::new(w, h, false);
+    match planes
+        .copy_i420(i420)
+        .then(|| super::frames::Frame::from_yuv(w, h, planes.finish()))
+        .flatten()
+    {
+        Some(f) => s.taken = Some((id, f)),
+        // Not a picture: the next frame answers instead.
+        None => {
+            s.wanted = id;
+            STILL_WANTED.store(true, Ordering::Release);
+        }
     }
 }
 
@@ -3552,6 +3631,48 @@ mod tests {
     }
 
     use super::*;
+
+    /// Style my room's still (TASK-0778) goes to the request that asked
+    /// for it only, and a request that gave up keeps nothing: not when the
+    /// camera answers after it gave up, nor when it answered just before.
+    /// One test, as the slot is one for the process.
+    #[test]
+    fn a_still_goes_to_its_request_and_a_dropped_request_keeps_nothing() {
+        // A 4 x 2 I420 picture: 8 luma bytes, 2 + 2 chroma.
+        let pic = &[16u8; 12][..];
+        // Nobody asked: nothing is taken.
+        offer_still(pic, 4, 2);
+        assert!(!still_held());
+        // Asked, answered, taken once.
+        let a = ask_still();
+        offer_still(pic, 4, 2);
+        let f = take_still(a).expect("the still");
+        assert_eq!((f.width, f.height), (4, 2));
+        assert!(take_still(a).is_none() && !still_held());
+        // Gave up before the camera answered: the camera keeps nothing.
+        let b = ask_still();
+        drop_still(b);
+        offer_still(pic, 4, 2);
+        assert!(!still_held() && take_still(b).is_none());
+        // The camera answered just as it gave up: dropped all the same.
+        let c = ask_still();
+        offer_still(pic, 4, 2);
+        drop_still(c);
+        assert!(!still_held() && take_still(c).is_none());
+        // An older request doesn't get a newer one's picture.
+        let d = ask_still();
+        drop_still(d);
+        let e = ask_still();
+        offer_still(pic, 4, 2);
+        assert!(take_still(d).is_none());
+        assert!(take_still(e).is_some());
+        // Not a picture (a short buffer): the request keeps waiting.
+        let g = ask_still();
+        offer_still(&pic[..3], 4, 2);
+        assert!(!still_held());
+        offer_still(pic, 4, 2);
+        assert!(take_still(g).is_some());
+    }
 
     /// A new bitrate is set in place; a new negotiated level takes a new
     /// encoder, whose level is chosen for it (a 320x240 camera at 600

@@ -455,11 +455,18 @@ pub mod qobject {
         #[qinvokable]
         fn style_my_room_info(self: &CallBackend) -> QString;
         /// Style my room's "Generate backgrounds" with the theme `theme`
-        /// (a chip key): one still of your camera, sent; `eventsReply(tag,
-        /// …)` answers {frames: [frame keys]} or {error: limit, camera or
-        /// service}. Nothing is taken or sent before this is called.
+        /// (a chip key): one still of your camera, sent. Gives the
+        /// request's tag (unique across views); `eventsReply(tag, …)`
+        /// answers {frames: [frame keys]}, {error: limit, camera or
+        /// service}, or {cancelled: true} when its view closed first (its
+        /// pictures are then forgotten). Nothing is taken or sent before
+        /// this is called.
         #[qinvokable]
-        fn style_my_room_generate(self: Pin<&mut CallBackend>, theme: &QString, tag: &QString);
+        fn style_my_room_generate(self: Pin<&mut CallBackend>, theme: &QString) -> QString;
+        /// Style my room: the view that asked for `tag` closed; its
+        /// answer's pictures are forgotten when they come.
+        #[qinvokable]
+        fn style_my_room_cancel(self: Pin<&mut CallBackend>, tag: &QString);
         /// Style my room's Clear: forget the generated pictures `frames`
         /// (a JSON list of their keys).
         #[qinvokable]
@@ -2826,7 +2833,7 @@ impl qobject::CallBackend {
             // policy's requireBackgroundEffect (TASK-0934).
             "mandatoryBlur": crate::video_effects::mandatory_blur(),
             // Teams' Style my room ("Decorate", TASK-0778): its gate in one
-            // place, pinned off until OST generates backgrounds.
+            // place, pinned off until saving works.
             "styleMyRoom": crate::video_effects::style_my_room_offered(),
         });
         QString::from(v.to_string().as_str())
@@ -3025,14 +3032,17 @@ impl qobject::CallBackend {
         QString::from(crate::style_my_room::info().to_string().as_str())
     }
 
-    pub fn style_my_room_generate(self: Pin<&mut Self>, theme: &QString, tag: &QString) {
+    pub fn style_my_room_generate(self: Pin<&mut Self>, theme: &QString) -> QString {
         let theme = theme.to_string();
-        let tag = tag.to_string();
+        let tag = crate::style_my_room::new_tag();
+        let reply = QString::from(tag.as_str());
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let out = match crate::style_my_room::generate(&theme).await {
-                Ok(keys) => serde_json::json!({ "frames": keys }),
-                Err(e) => serde_json::json!({ "error": e.code() }),
+            let got = crate::style_my_room::generate(&theme).await;
+            let out = match crate::style_my_room::settle(&tag, got) {
+                Some(Ok(keys)) => serde_json::json!({ "frames": keys }),
+                Some(Err(e)) => serde_json::json!({ "error": e.code() }),
+                None => serde_json::json!({ "cancelled": true }),
             };
             let _ = qt.queue(move |_| {
                 with_core(|b| {
@@ -3044,6 +3054,11 @@ impl qobject::CallBackend {
                 });
             });
         });
+        reply
+    }
+
+    pub fn style_my_room_cancel(self: Pin<&mut Self>, tag: &QString) {
+        crate::style_my_room::cancel(&tag.to_string());
     }
 
     pub fn style_my_room_clear(self: Pin<&mut Self>, frames: &QString) {
