@@ -1714,6 +1714,7 @@ impl qobject::Backend {
                         CHAT.with(|mut c| {
                             c.as_mut().rust_mut().chats = chats;
                             c.as_mut().publish_chats();
+                            c.as_mut().reload_chats_after_hold();
                         });
                         tracing::info!(
                             publish_ms = shown.elapsed().as_millis() as u64,

@@ -1218,6 +1218,21 @@ fn batch_names(
     out
 }
 
+/// The longest wait the chat service asks for that the names' reads wait
+/// out (as the gate does); a longer one leaves the rest (TASK-1031).
+const NAMES_WAIT_OUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The chat-service gate whose hold left group chats unnamed at the last
+/// list read (TASK-1031); the next list read paces its names.
+static NAMES_LEFT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Whether the last list read left group chats unnamed because the chat
+/// service asked to wait, and how much of that wait is left.
+pub fn chat_names_left() -> Option<std::time::Duration> {
+    let left = NAMES_LEFT.lock().unwrap_or_else(|e| e.into_inner());
+    left.as_deref().map(super::client::chat_gate::remaining)
+}
+
 /// The generated names of the group chats `chats` (id, roster version)
 /// that have none of their own. Chats whose members can't be read are left
 /// out.
@@ -1251,9 +1266,22 @@ async fn generated_titles(
         }
     }
     // A few at a time; the chat service throttles the burst of requests
-    // at start (429), so those are asked again after a pause.
+    // at start (429), so those are asked again after a pause. While it asks
+    // for a longer wait than the gate waits out, every read would be
+    // refused, and asking again the moment the wait ended drew another 429
+    // and the longest hold (a fresh sign-in on 0.6.3): the rest are left,
+    // and the names read so far kept (TASK-1031).
+    let gate = client.chat_service_url();
+    let held = || super::client::chat_gate::remaining(&gate) > NAMES_WAIT_OUT;
+    // (After a hold left some: one chunk a second, not all at once.)
+    let paced = NAMES_LEFT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+        .is_some();
+    let mut left = false;
     let read_members = !need.is_empty();
-    for attempt in 0..3 {
+    'attempts: for attempt in 0..3 {
         if need.is_empty() {
             break;
         }
@@ -1261,7 +1289,14 @@ async fn generated_titles(
             tokio::time::sleep(std::time::Duration::from_secs(3 * attempt)).await;
         }
         let mut again = Vec::new();
-        for chunk in need.chunks(4) {
+        for (n, chunk) in need.chunks(4).enumerate() {
+            if paced && n > 0 {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+            if held() {
+                left = true;
+                break 'attempts;
+            }
             let read = futures::future::join_all(
                 chunk.iter().map(|(id, _)| thread_member_ids(client, id)),
             )
@@ -1284,6 +1319,7 @@ async fn generated_titles(
         }
         need = again;
     }
+    *NAMES_LEFT.lock().unwrap_or_else(|e| e.into_inner()) = left.then_some(gate);
     // Their short profiles (one request per 50 people not known lately).
     let wanted: Vec<String> = members.values().flatten().cloned().collect();
     let read_profiles = fetch_title_profiles(client, &wanted).await;
@@ -1427,10 +1463,52 @@ pub async fn user_display_name(client: &TeamsClient, user: &str) -> Option<Strin
         .remove(&mri)
 }
 
+/// How long `teams-cli chats` waits in all for the group names a chat
+/// service hold left (TASK-1031).
+const PRINTED_NAMES_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// The chat list for printing once: the group names a chat-service hold
+/// left are read again after it ends (the rest of the hold plus 1 s), at
+/// most twice and within `budget` in all; a longer hold isn't waited for.
+/// True when names are still left. (The desktop and the TUI read the list
+/// again on their own timers.)
+async fn chats_to_print(
+    client: &TeamsClient,
+    limit: usize,
+    budget: std::time::Duration,
+) -> Result<(Vec<ChatInfo>, bool)> {
+    let mut chats = list_chats_data(client, limit).await?;
+    let mut left = budget;
+    for _ in 0..2 {
+        let Some(hold) = chat_names_left() else {
+            break;
+        };
+        let wait = hold + std::time::Duration::from_secs(1);
+        if wait > left {
+            break;
+        }
+        left -= wait;
+        tokio::time::sleep(wait).await;
+        // (A failed read keeps the list already read: its names are still
+        // left, and the stderr line says so.)
+        match list_chats_data(client, limit).await {
+            Ok(c) => chats = c,
+            Err(e) => {
+                tracing::debug!("chat list not read again for the names left: {e:#}");
+                break;
+            }
+        }
+    }
+    Ok((chats, chat_names_left().is_some()))
+}
+
 /// List recent chats using the native Teams API (prints to stdout).
 pub async fn list_chats(limit: usize) -> Result<()> {
     let client = TeamsClient::new().await?;
-    let chats = list_chats_data(&client, limit).await?;
+    let (chats, names_left) = chats_to_print(&client, limit, PRINTED_NAMES_WAIT).await?;
+    if names_left {
+        eprintln!("Teams asked OST to slow down: some group chat names couldn't be read.");
+    }
 
     println!("\nRecent Chats:");
     println!("{:-<60}", "");

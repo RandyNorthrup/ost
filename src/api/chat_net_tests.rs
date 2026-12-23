@@ -1978,8 +1978,222 @@ async fn the_chat_list_as_teams_lists_it() {
         );
     }
 
+    // 6. A first sign-in's names while the chat service asks to wait
+    // longer than the gate waits out (TASK-1031): the four reads refused,
+    // nothing more is sent (on 0.6.3 the rest were asked again 3 s on, and
+    // the retry the moment the wait ended drew the longest hold), the names
+    // read before are kept, and the list comes back at once. (A block of
+    // this test: the older slices it keeps for ten minutes are the
+    // process's.)
+    {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        mock_aad(&server, "test-mt");
+        let ids: Vec<String> = (0..12)
+            .map(|i| format!("19:hold-net1031-{i}@thread.v2"))
+            .collect();
+        server.json(
+            "GET",
+            CSA,
+            200,
+            json!({"conversations": ids.iter().map(|id| json!({"id": id,
+                "threadProperties": {"threadType": "chat", "rosterVersion": "1"}})).collect::<Vec<_>>()}),
+        );
+        let members = json!({"members": [{"id": me_mri()}, {"id": ANN}, {"id": BEN}]});
+        for (i, id) in ids.iter().enumerate() {
+            match i / 4 {
+                // The second four refused with a 4 s wait (more than the 2 s
+                // waited out), then read.
+                1 => {
+                    server.sequence(
+                        "GET",
+                        &thread_url(id),
+                        vec![
+                            Reply::json(429, json!({})).header("retry-after", "4"),
+                            Reply::json(200, members.clone()),
+                        ],
+                    );
+                }
+                _ => {
+                    server.json("GET", &thread_url(id), 200, members.clone());
+                }
+            }
+        }
+        mock_short_profiles(
+            &server,
+            SHORT_PROFILE,
+            vec![
+                json!({"mri": ANN, "displayName": "Ann Alpha", "givenName": "Ann", "surname": "Alpha"}),
+                json!({"mri": BEN, "displayName": "Ben Beta", "givenName": "Ben", "surname": "Beta"}),
+            ],
+        );
+        server.json(
+            "POST",
+            "https://graph.microsoft.com/v1.0/$batch",
+            200,
+            json!({"responses": []}),
+        );
+        let started = std::time::Instant::now();
+        let chats = list_chats_data(&client, 50).await.unwrap();
+        // At once: no 3 s and 6 s pauses, no waiting out the hold.
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
+        let sent = |i: usize| server.requests_to(&thread_url(&ids[i])).len();
+        for i in 0..8 {
+            assert_eq!(sent(i), 1, "chat {i}");
+        }
+        for i in 8..12 {
+            assert_eq!(sent(i), 0, "chat {i}");
+        }
+        for id in &ids[..4] {
+            assert_eq!(find(&chats, id).name, "Ann and Ben");
+        }
+        for id in &ids[4..] {
+            assert_ne!(find(&chats, id).name, "Ann and Ben");
+        }
+        // The desktop reads the list again after the hold: the rest are
+        // named then, one chunk of four a second.
+        let hold = chat_names_left().expect("names left for after the hold");
+        assert!(hold > std::time::Duration::from_secs(2), "{hold:?}");
+        tokio::time::sleep(hold + std::time::Duration::from_millis(100)).await;
+        let started = std::time::Instant::now();
+        let chats = list_chats_data(&client, 50).await.unwrap();
+        assert!(started.elapsed() >= std::time::Duration::from_secs(1));
+        for id in &ids {
+            assert_eq!(find(&chats, id).name, "Ann and Ben");
+        }
+        assert_eq!(sent(4), 2);
+        assert_eq!(sent(8), 1);
+        assert_eq!(chat_names_left(), None);
+    }
+
+    // 7–9. `teams-cli chats` prints the list once, so it reads the names a
+    // hold left itself (TASK-1031, Codex on #902): after the hold, within
+    // its bound; a longer hold isn't waited for; no hold, one read.
+    {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let ids = hold_list(&server, "7", 12, Some(4), false);
+        let (chats, left) = chats_to_print(&client, 50, std::time::Duration::from_secs(20))
+            .await
+            .unwrap();
+        assert!(!left);
+        for id in &ids {
+            assert_eq!(find(&chats, id).name, "Ann and Ben");
+        }
+        assert_eq!(server.requests_to(CSA).len(), 2, "one more list read");
+        assert_eq!(chat_names_left(), None);
+    }
+    {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let ids = hold_list(&server, "8", 12, Some(4), false);
+        let started = std::time::Instant::now();
+        let (chats, left) = chats_to_print(&client, 50, std::time::Duration::from_secs(2))
+            .await
+            .unwrap();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(left, "the stderr line");
+        assert_eq!(server.requests_to(CSA).len(), 1);
+        assert_ne!(find(&chats, &ids[4]).name, "Ann and Ben");
+    }
+    {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let ids = hold_list(&server, "9", 4, None, false);
+        let (chats, left) = chats_to_print(&client, 50, std::time::Duration::from_secs(20))
+            .await
+            .unwrap();
+        assert!(!left);
+        assert_eq!(find(&chats, &ids[0]).name, "Ann and Ben");
+        assert_eq!(server.requests_to(CSA).len(), 1);
+        assert_eq!(chat_names_left(), None);
+    }
+    // 10. The list read again fails: the first list comes back, names
+    // left (the stderr line), no error.
+    {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let ids = hold_list(&server, "10", 12, Some(4), true);
+        let (chats, left) = chats_to_print(&client, 50, std::time::Duration::from_secs(20))
+            .await
+            .expect("the first list");
+        assert!(left, "the stderr line");
+        assert!(server.requests_to(CSA).len() >= 2, "read again");
+        assert_eq!(find(&chats, &ids[0]).name, "Ann and Ben");
+        assert_ne!(find(&chats, &ids[4]).name, "Ann and Ben");
+        // (Cleared, not left to other tests' list reads.)
+        *NAMES_LEFT.lock().unwrap() = None;
+    }
+
     KEPT_NAMES_DIR.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `n` untitled group chats of the signed-in user with Ann and Ben, the
+/// second four refused first with a `hold` s wait (TASK-1031).
+/// With `list_fails_again`, list reads after the first are answered 500.
+fn hold_list(
+    server: &MockServer,
+    tag: &str,
+    n: usize,
+    hold: Option<u32>,
+    list_fails_again: bool,
+) -> Vec<String> {
+    mock_aad(server, "test-mt");
+    let ids: Vec<String> = (0..n)
+        .map(|i| format!("19:hold-cli1031-{tag}-{i}@thread.v2"))
+        .collect();
+    let list = Reply::json(
+        200,
+        json!({"conversations": ids.iter().map(|id| json!({"id": id,
+            "threadProperties": {"threadType": "chat", "rosterVersion": "1"}})).collect::<Vec<_>>()}),
+    );
+    let mut lists = vec![list];
+    if list_fails_again {
+        lists.push(Reply::status(500));
+    }
+    server.sequence("GET", CSA, lists);
+    let members = json!({"members": [{"id": me_mri()}, {"id": ANN}, {"id": BEN}]});
+    for (i, id) in ids.iter().enumerate() {
+        match hold {
+            Some(secs) if i / 4 == 1 => {
+                server.sequence(
+                    "GET",
+                    &thread_url(id),
+                    vec![
+                        Reply::json(429, json!({})).header("retry-after", &secs.to_string()),
+                        Reply::json(200, members.clone()),
+                    ],
+                );
+            }
+            _ => {
+                server.json("GET", &thread_url(id), 200, members.clone());
+            }
+        }
+    }
+    mock_short_profiles(
+        server,
+        SHORT_PROFILE,
+        vec![
+            json!({"mri": ANN, "displayName": "Ann Alpha", "givenName": "Ann", "surname": "Alpha"}),
+            json!({"mri": BEN, "displayName": "Ben Beta", "givenName": "Ben", "surname": "Beta"}),
+        ],
+    );
+    server.json(
+        "POST",
+        "https://graph.microsoft.com/v1.0/$batch",
+        200,
+        json!({"responses": []}),
+    );
+    ids
 }
 
 // A quick message (ChatBackend::send_quick_message: a profile card's, the

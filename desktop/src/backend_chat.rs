@@ -7420,6 +7420,36 @@ impl qobject::ChatBackend {
         });
     }
 
+    /// Group chats a chat-service hold left unnamed (TASK-1031): the list
+    /// is read once more 5 s after the hold ends, once per hold, under the
+    /// same sign-in (the open chat's own retry, TASK-1029, goes a second or
+    /// two after it ends).
+    pub(super) fn reload_chats_after_hold(self: Pin<&mut Self>) {
+        static ARMED: AtomicBool = AtomicBool::new(false);
+        let Some(hold) = api::chat_names_left() else {
+            return;
+        };
+        if ARMED.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let session = teams_cli::auth::session();
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            tokio::time::sleep(hold + std::time::Duration::from_secs(5)).await;
+            ARMED.store(false, Ordering::SeqCst);
+            let _ = qt.queue(move |mut this| {
+                if teams_cli::auth::session() == session {
+                    tracing::info!("chat list read again for the names a hold left");
+                    this.reload_chats();
+                } else {
+                    // (Another sign-in since: armed again for it if its own
+                    // list read left names, else nothing.)
+                    this.as_mut().reload_chats_after_hold();
+                }
+            });
+        });
+    }
+
     /// Reload the chat list quietly (new chats, new order), keeping unread
     /// flags. Pushes arriving while a reload runs are folded into it.
     pub(super) fn reload_chats(self: Pin<&mut Self>) {
@@ -7443,6 +7473,7 @@ impl qobject::ChatBackend {
                             this.as_mut().set_chats_failed(false);
                         }
                         this.as_mut().publish_chats();
+                        this.as_mut().reload_chats_after_hold();
                         tracing::info!(
                             read_ms,
                             publish_ms = shown.elapsed().as_millis() as u64,
