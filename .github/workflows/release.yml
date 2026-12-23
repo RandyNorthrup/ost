@@ -155,6 +155,18 @@ jobs:
             case "$v" in *-*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac
           } >> "$GITHUB_OUTPUT"
           echo "OST $v, dry run: $dry, attested: $attest" >> "$GITHUB_STEP_SUMMARY"
+      # The release page starts with the version's CHANGELOG.md summary
+      # (TASK-1009): a release without one stops here, before any package
+      # is built; a dry run only warns.
+      - name: The version has a CHANGELOG.md summary
+        env:
+          V: ${{ steps.v.outputs.version }}
+          DRY: ${{ steps.v.outputs.dry_run }}
+        run: |
+          if ! node tools/ci/changelog-summary.mjs "$V" "$GITHUB_SHA" > /dev/null; then
+            [ "$DRY" = true ] || exit 1
+            echo "::warning::a release of $V would stop here: CHANGELOG.md has no summary for it"
+          fi
       # Release tags are signed (git tag -s, an SSH key) by a key listed in
       # .github/release-tag-signers as it is on main, where changing it
       # takes a reviewed pull request; the tagged commit's own copy isn't
@@ -895,11 +907,27 @@ jobs:
           web="Embedded web content (sign-in, apps, Loop, Whiteboard, PDF previews) runs in QtWebEngine: the AppImage and the tarball bundle QtWebEngine $app_we (Chromium security fixes up to $app_cr); the Flatpak runs Flathub's QtWebEngine $FLATPAK_QTWEBENGINE (up to $FLATPAK_CHROMIUM); the .deb and .rpm use the distribution's own QtWebEngine, at the level its maintainers ship ([SECURITY.md](https://github.com/RandyNorthrup/ost/blob/main/SECURITY.md#embedded-web-content))."
           echo "$web" >> "$GITHUB_STEP_SUMMARY"
           echo "note=$web" >> "$GITHUB_OUTPUT"
+      # The release page's text (TASK-1009): the version's CHANGELOG.md
+      # summary and a link to its section at the tag, then what the files
+      # are. In a dry run it is shown in the run's summary, and the link
+      # points at the commit.
+      - id: page
+        name: The release page's text
+        env:
+          WEB_NOTE: ${{ steps.web.outputs.note }}
+          DRY: ${{ needs.version.outputs.dry_run }}
+        run: |
+          ref=$GITHUB_REF_NAME; [ "$DRY" = true ] && ref=$GITHUB_SHA
+          notes="$RUNNER_TEMP/release-notes.md"
+          if ! node tools/ci/changelog-summary.mjs "$V" "$ref" > "$notes"; then
+            [ "$DRY" = true ] || exit 1
+            echo "(No CHANGELOG.md summary for $V: a release would stop here.)" > "$notes"
+          fi
+          printf '\n%s\n' "OST $V. Packages: see [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation). Checksums are in SHA256SUMS and SHA512SUMS; SHA512SUMS and the CBOM carry post-quantum ML-DSA-87 signatures (\`*.mldsa87.sig\`, key ost-release-mldsa87.pub.pem, fingerprint dec8d6e10c462bd18e7ad2dc7c0d0c4dd1fc56a41af4c9d377ff8a5b9aa36088; check with [tools/verify-release.sh](https://github.com/RandyNorthrup/ost/blob/main/tools/verify-release.sh)); every file has a build-provenance attestation: \`gh attestation verify <file> -R RandyNorthrup/ost\` ([Verifying downloads](https://github.com/RandyNorthrup/ost/wiki/Installation#verifying-downloads)), and ost-$V.intoto.jsonl holds the signed attestations for offline checks. Software bills of materials (CycloneDX): ost-desktop-$V.cdx.json and teams-cli-$V.cdx.json list the crates compiled in, ost-$V-bundled-libraries.cdx.json the libraries the AppImage bundles, and ost-$V.cbom.cdx.json (a CBOM) the cryptography OST uses; ost-$V.openvex.json (OpenVEX) says which known vulnerabilities in the bundled libraries affect OST. The complete source of the libraries the AppImage and the tarball bundle (Ubuntu's source packages and the upstream releases, at the versions in BUNDLED-LIBRARIES.md) is ost-$V-bundled-libraries-source.tar; the FFmpeg they bundle is built with x264 and OpenSSL, so it is GPL-3.0-or-later (THIRD-PARTY-NOTICES.md). ost-$V-source.tar.gz is the tagged source. $WEB_NOTE" >> "$notes"
+          { echo "### The release page"; echo; cat "$notes"; } >> "$GITHUB_STEP_SUMMARY"
       - if: needs.version.outputs.dry_run != 'true'
         id: attach
         name: Attach to the release (created when the tag has none yet)
-        env:
-          WEB_NOTE: ${{ steps.web.outputs.note }}
         run: |
           # A release this job creates starts as a draft and is published
           # only once every file is attached: with immutable releases on,
@@ -915,7 +943,7 @@ jobs:
             pre=""; [ "$PRERELEASE" = true ] && pre=--prerelease
             created=true
             gh release create "$GITHUB_REF_NAME" $pre --draft --verify-tag --title "OST $V" \
-              --notes "OST $V. Packages: see [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation). Checksums are in SHA256SUMS and SHA512SUMS; SHA512SUMS and the CBOM carry post-quantum ML-DSA-87 signatures (\`*.mldsa87.sig\`, key ost-release-mldsa87.pub.pem, fingerprint dec8d6e10c462bd18e7ad2dc7c0d0c4dd1fc56a41af4c9d377ff8a5b9aa36088; check with [tools/verify-release.sh](https://github.com/RandyNorthrup/ost/blob/main/tools/verify-release.sh)); every file has a build-provenance attestation: \`gh attestation verify <file> -R RandyNorthrup/ost\` ([Verifying downloads](https://github.com/RandyNorthrup/ost/wiki/Installation#verifying-downloads)), and ost-$V.intoto.jsonl holds the signed attestations for offline checks. Software bills of materials (CycloneDX): ost-desktop-$V.cdx.json and teams-cli-$V.cdx.json list the crates compiled in, ost-$V-bundled-libraries.cdx.json the libraries the AppImage bundles, and ost-$V.cbom.cdx.json (a CBOM) the cryptography OST uses; ost-$V.openvex.json (OpenVEX) says which known vulnerabilities in the bundled libraries affect OST. The complete source of the libraries the AppImage and the tarball bundle (Ubuntu's source packages and the upstream releases, at the versions in BUNDLED-LIBRARIES.md) is ost-$V-bundled-libraries-source.tar; the FFmpeg they bundle is built with x264 and OpenSSL, so it is GPL-3.0-or-later (THIRD-PARTY-NOTICES.md). ost-$V-source.tar.gz is the tagged source. $WEB_NOTE"
+              --notes-file "$RUNNER_TEMP/release-notes.md"
           fi
           gh release upload "$GITHUB_REF_NAME" --clobber dist/*
           if [ "$created" = true ]; then
