@@ -1222,6 +1222,17 @@ fn batch_names(
 /// out (as the gate does); a longer one leaves the rest (TASK-1031).
 const NAMES_WAIT_OUT: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// The chat-service gate whose hold left group chats unnamed at the last
+/// list read (TASK-1031); the next list read paces its names.
+static NAMES_LEFT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Whether the last list read left group chats unnamed because the chat
+/// service asked to wait, and how much of that wait is left.
+pub fn chat_names_left() -> Option<std::time::Duration> {
+    let left = NAMES_LEFT.lock().unwrap_or_else(|e| e.into_inner());
+    left.as_deref().map(super::client::chat_gate::remaining)
+}
+
 /// The generated names of the group chats `chats` (id, roster version)
 /// that have none of their own. Chats whose members can't be read are left
 /// out.
@@ -1262,6 +1273,13 @@ async fn generated_titles(
     // and the names read so far kept (TASK-1031).
     let gate = client.chat_service_url();
     let held = || super::client::chat_gate::remaining(&gate) > NAMES_WAIT_OUT;
+    // (After a hold left some: one chunk a second, not all at once.)
+    let paced = NAMES_LEFT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+        .is_some();
+    let mut left = false;
     let read_members = !need.is_empty();
     'attempts: for attempt in 0..3 {
         if need.is_empty() {
@@ -1271,8 +1289,12 @@ async fn generated_titles(
             tokio::time::sleep(std::time::Duration::from_secs(3 * attempt)).await;
         }
         let mut again = Vec::new();
-        for chunk in need.chunks(4) {
+        for (n, chunk) in need.chunks(4).enumerate() {
+            if paced && n > 0 {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
             if held() {
+                left = true;
                 break 'attempts;
             }
             let read = futures::future::join_all(
@@ -1297,6 +1319,7 @@ async fn generated_titles(
         }
         need = again;
     }
+    *NAMES_LEFT.lock().unwrap_or_else(|e| e.into_inner()) = left.then_some(gate);
     // Their short profiles (one request per 50 people not known lately).
     let wanted: Vec<String> = members.values().flatten().cloned().collect();
     let read_profiles = fetch_title_profiles(client, &wanted).await;

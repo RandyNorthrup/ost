@@ -2054,6 +2054,20 @@ async fn the_chat_list_as_teams_lists_it() {
         for id in &ids[4..] {
             assert_ne!(find(&chats, id).name, "Ann and Ben");
         }
+        // The desktop reads the list again after the hold: the rest are
+        // named then, one chunk of four a second.
+        let hold = chat_names_left().expect("names left for after the hold");
+        assert!(hold > std::time::Duration::from_secs(2), "{hold:?}");
+        tokio::time::sleep(hold + std::time::Duration::from_millis(100)).await;
+        let started = std::time::Instant::now();
+        let chats = list_chats_data(&client, 50).await.unwrap();
+        assert!(started.elapsed() >= std::time::Duration::from_secs(1));
+        for id in &ids {
+            assert_eq!(find(&chats, id).name, "Ann and Ben");
+        }
+        assert_eq!(sent(4), 2);
+        assert_eq!(sent(8), 1);
+        assert_eq!(chat_names_left(), None);
     }
 
     KEPT_NAMES_DIR.with(|d| *d.borrow_mut() = None);

@@ -29,6 +29,12 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 - **A chat opened while Teams asks OST to slow down now loads by itself**
   once Teams allows it again, often in the first minute after signing in.
   It stayed empty until you opened another chat (TASK-1029).
+- **A first sign-in no longer makes OST wait minutes because Teams asked
+  for a short pause.** While naming your group chats, OST counted each of
+  several requests Teams turned away at once as a separate refusal, and
+  then held every chat request for over two minutes. It now waits as long
+  as Teams asks, stops naming chats during the pause, and names the rest a
+  few seconds after it (TASK-1031).
 - **A reply in Activity or Followed threads no longer takes over the
   previous post's time or Important mark.** Opening another post there
   kept the reply box's scheduled time and Important or Urgent, so the next
