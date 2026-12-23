@@ -239,6 +239,20 @@ def assemble(root, version, date, write=True):
     return "\n".join(section)
 
 
+def summary_reminder(version, date):
+    """What assemble says when it's done. The section it writes has no
+    summary yet, and the release can't go without one: release.yml's version
+    job stops it (tools/ci/changelog-summary.mjs), since the release page
+    opens with that paragraph (TASK-1009)."""
+    return (
+        f"\nwrote {CHANGELOG}'s {version} section and deleted the fragments.\n"
+        f"NEXT, REQUIRED: write the release's summary, one paragraph right under \"## [{version}] - {date}\" "
+        "and above its first list or ### heading, then read the section through and commit.\n"
+        "The release page opens with that paragraph, and without it release.yml stops the release. "
+        f"Check it with: node tools/ci/changelog-summary.mjs {version} HEAD"
+    )
+
+
 def git(root, *args):
     return subprocess.run(
         ["git", "-c", "safe.directory=*", "-C", str(root), *args], capture_output=True, text=True, check=False
@@ -348,11 +362,7 @@ def main(argv=None):
             if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.date):
                 raise Problem(f"date '{args.date}' isn't YYYY-MM-DD")
             print(assemble(args.root, args.version, args.date))
-            print(
-                f"\nwrote {CHANGELOG}'s {args.version} section and deleted the fragments; review it, add the "
-                "release's summary above its sections if it needs one, and commit",
-                file=sys.stderr,
-            )
+            print(summary_reminder(args.version, args.date), file=sys.stderr)
     except Problem as e:
         print(f"changelog: {e}", file=sys.stderr)
         return 1

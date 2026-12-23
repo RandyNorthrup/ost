@@ -38,7 +38,7 @@ the openSUSE .rpm uses OpenSSL 3 like every other package.
   calendar attachments, report screenshots and Recognition photos are now
   kept in a folder of the profile's own, which only you can open:
   `~/.cache/ost/accounts/`. A message's recording and pictures are deleted
-  once it has been sent.
+  once it has been sent (#896; advisory GHSA-2jp5-9f34-j65g).
   - Signing out also clears the shared picture caches for every profile on
     the computer, and the downloads list. The files you downloaded stay in
     Downloads.
