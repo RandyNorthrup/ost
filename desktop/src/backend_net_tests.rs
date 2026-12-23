@@ -2116,6 +2116,65 @@ async fn a_channel_post_that_comes_back_keeps_its_post_fields() {
     assert!(conv.contains("postKept: root.postKept(),"));
 }
 
+/// TASK-1024: each of a new post's fields (every property the box's
+/// postFields reads) restarts the draft's save, as the text, quote,
+/// delivery option and schedule do, and so does opening or closing the post
+/// composer: changed alone before a quit, they were lost (Codex on #901).
+#[test]
+fn a_posts_fields_changed_alone_are_saved_before_a_quit() {
+    let box_src = include_str!("../qml/ComposeBox.qml");
+    let at = box_src.find("    function postFields() {").unwrap();
+    let body = &box_src[at..at + box_src[at..].find("\n    }").unwrap()];
+    let conv = include_str!("../qml/Conversation.qml");
+    let fields = [
+        "subject",
+        "headline",
+        "announcement",
+        "bannerTheme",
+        "bannerImage",
+        "replyPermission",
+        "crossPost",
+        "crossChannels",
+    ];
+    for f in fields {
+        assert!(body.contains(f), "postFields no longer reads {f}");
+        let mut on = String::from("on");
+        on.push_str(&f[..1].to_uppercase());
+        on.push_str(&f[1..]);
+        on.push_str("Changed: draftSave.restart()");
+        assert!(conv.contains(&on), "{on}");
+    }
+    // (postFields reads nothing else of the box's that a change could miss:
+    // its sizes go with its picture.)
+    for word in body
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty() && w.chars().next().is_some_and(char::is_lowercase))
+    {
+        assert!(
+            fields.contains(&word)
+                || [
+                    "function",
+                    "postFields",
+                    "return",
+                    "stringify",
+                    "subject",
+                    "title",
+                    "theme",
+                    "image",
+                    "imageWidth",
+                    "imageHeight",
+                    "replace",
+                    "file",
+                    "bannerImageW",
+                    "bannerImageH",
+                ]
+                .contains(&word),
+            "postFields reads {word}: does a change of it restart the save?"
+        );
+    }
+    assert!(conv.contains("onPostingChanged: draftSave.restart()"));
+}
+
 /// before, it was lost.
 #[test]
 fn a_message_that_couldnt_be_scheduled_comes_back_whole() {

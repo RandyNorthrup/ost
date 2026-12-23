@@ -988,6 +988,8 @@ Rectangle {
     property var quoting: null
     // (A quote set or cleared in the open chat is kept with its draft: TASK-0997.)
     onQuotingChanged: draftSave.restart()
+    // (A post composer opened or closed, its fields with it: TASK-1024.)
+    onPostingChanged: draftSave.restart()
     function replyWithQuote(m) {
         quoting = { message_id: m.id, sender_mri: m.sender_mri || "", sender_name: m.sender || "", preview: m.quote_text || m.text || "" }
         input.forceActiveFocus()
@@ -7930,6 +7932,18 @@ Rectangle {
         // (TASK-0997).
         onImportanceChanged: draftSave.restart()
         onScheduleAtChanged: draftSave.restart()
+        // A new post's fields (postFields: its subject, headline, banner,
+        // reply setting and other channels) set or cleared: kept too, so a
+        // quit before the next save of the text doesn't lose them
+        // (TASK-1024).
+        onSubjectChanged: draftSave.restart()
+        onHeadlineChanged: draftSave.restart()
+        onAnnouncementChanged: draftSave.restart()
+        onBannerThemeChanged: draftSave.restart()
+        onBannerImageChanged: draftSave.restart()
+        onReplyPermissionChanged: draftSave.restart()
+        onCrossPostChanged: draftSave.restart()
+        onCrossChannelsChanged: draftSave.restart()
         onLoopLinkRequested: (fileRef, fileName, scope, edit) => cloudAttach.openLoopLink(compose, fileRef, fileName, scope, edit)
     }
     // A channel meeting's Attendance view, over the channel (Teams leaves
