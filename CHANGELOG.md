@@ -41,6 +41,12 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   reply could go at that time or flagged; in a channel's post view, a
   recorded clip stayed too. The box now starts empty for each post
   (TASK-1014).
+- **If Teams on the desktop still keeps asking to change your video in a
+  one-to-one call, OST turns your camera off before Teams would end the
+  call, and says so.** Teams ends a call after 99 such changes. Near that
+  point OST turns your camera off once, with a notice in the call window,
+  and the call goes on. You can turn the camera on again; OST won't turn it
+  off a second time in that call.
 
 ## [0.6.3] - 2026-12-23
 

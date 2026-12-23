@@ -2229,6 +2229,29 @@ impl WebRtcAudioSession {
             .hold(offer)
     }
 
+    /// Whether our camera should go off now to keep a 1:1 call from Teams'
+    /// renegotiation limit: true once a call, at
+    /// [`super::reoffer_pace::net_at`] (TASK-1007). Never in a meeting.
+    /// Only while our camera sends; it stays due until
+    /// [`Self::reoffer_net_spent`].
+    pub fn reoffer_net_due(&self) -> bool {
+        if self.meeting || !self.camera_negotiated() {
+            return false;
+        }
+        self.reoffer_pace
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .net_due(super::reoffer_pace::net_at())
+    }
+
+    /// The camera went off for the net: never again in this call.
+    pub fn reoffer_net_spent(&self) {
+        self.reoffer_pace
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .net_spent();
+    }
+
     /// The re-offers paced so far, carried into the session a new offer
     /// moved the call to: Teams counts the call leg's, not the session's.
     pub fn take_reoffer_pace(&self, from: &Self) {
@@ -2836,6 +2859,13 @@ impl WebRtcAudioSession {
                 sdp = with_unmixed(&sdp, on);
             }
             *pending = Some((sdp.clone(), version, change));
+            // Teams counts our offers towards the leg's limit too.
+            if !self.meeting {
+                self.reoffer_pace
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .offered();
+            }
             Ok(sdp)
         }
         #[cfg(not(feature = "video"))]

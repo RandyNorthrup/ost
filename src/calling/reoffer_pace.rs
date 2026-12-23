@@ -23,6 +23,12 @@
 //! (`webrtc_video::ONE_TO_ONE_FPS`). Anything else (a hold, a resume, a
 //! share, a new track, new ICE) is answered at once, as before.
 //!
+//! If a storm goes on anyway, the camera goes off once at [`NET_AT`]
+//! renegotiations on the call leg (ours counted too), with a notice: the
+//! re-offers are about our video, and the call is worth more than the
+//! picture. Turning it on again is the user's choice; it isn't turned off
+//! a second time in that call.
+//!
 //! Offer/answer lets neither side offer while an offer is open, so a held
 //! answer must never hold up our own changes: [`HeldAnswer::flush`], before
 //! each operation of ours on the call (a hold, the camera, a share), sends
@@ -52,11 +58,32 @@ const LIMIT_KEYS: [&str; 7] = [
 /// its own (live 2026-12-23).
 pub const PACE: [(u32, u64); 4] = [(10, 0), (30, 2), (60, 5), (u32::MAX, 30)];
 
+/// The renegotiations on a 1:1 call leg (the peer's re-offers answered and
+/// our own offers) at which our camera goes off, once: 14 short of Teams'
+/// 99, room for a hold, a share and turning the camera on again.
+pub const NET_AT: u32 = 85;
+
+/// [`NET_AT`], or lower in a test build (`OST_TEST_REOFFER_NET_AT`, so a
+/// test call reaches it in minutes); never higher.
+pub fn net_at() -> u32 {
+    net_at_from(crate::dev_env_string("OST_TEST_REOFFER_NET_AT").as_deref())
+}
+
+fn net_at_from(v: Option<&str>) -> u32 {
+    v.and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|&n| n > 0)
+        .map_or(NET_AT, |n| n.min(NET_AT))
+}
+
 /// A call's limits-only re-offers so far, and the last offer answered.
 #[derive(Debug, Default, Clone)]
 pub struct ReofferPacer {
     last: Option<String>,
     paced: u32,
+    /// Every renegotiation on the leg: re-offers answered, offers of ours.
+    renegotiations: u32,
+    /// The camera went off at [`NET_AT`] in this call.
+    net_fired: bool,
 }
 
 impl ReofferPacer {
@@ -78,7 +105,32 @@ impl ReofferPacer {
         if self.limits_only(offer) {
             self.paced = self.paced.saturating_add(1);
         }
+        self.renegotiations = self.renegotiations.saturating_add(1);
         self.last = Some(shape(offer));
+    }
+
+    /// An offer of ours went out (the camera, a share, a hold): Teams
+    /// counts it towards the leg's limit too.
+    pub fn offered(&mut self) {
+        self.renegotiations = self.renegotiations.saturating_add(1);
+    }
+
+    /// Renegotiations on the leg so far.
+    pub fn renegotiations(&self) -> u32 {
+        self.renegotiations
+    }
+
+    /// Whether the camera should go off now: from the leg's `at`-th
+    /// renegotiation until [`Self::net_spent`].
+    pub fn net_due(&self, at: u32) -> bool {
+        !self.net_fired && self.renegotiations >= at
+    }
+
+    /// The camera went off for the net: never again in this call. Only
+    /// once it really did (a camera still starting is left on, and the
+    /// next re-offer asks again).
+    pub fn net_spent(&mut self) {
+        self.net_fired = true;
     }
 
     /// Limits-only re-offers answered so far.
@@ -286,6 +338,78 @@ mod tests {
         // for it.
         let longest = sent.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max);
         assert!(longest <= 30.3 + 1e-9, "an answer held {longest} s");
+    }
+
+    #[test]
+    fn the_camera_goes_off_once_at_the_threshold_not_below_it_nor_again() {
+        let mut p = ReofferPacer::default();
+        for i in 0..(NET_AT - 2) {
+            p.answered(&offer(
+                i + 3,
+                if i % 2 == 0 { 2040 } else { 3600 },
+                "sendrecv",
+            ));
+            assert!(!p.net_due(NET_AT), "due after {} answers", i + 1);
+        }
+        // Our own camera change counts too.
+        p.offered();
+        assert!(!p.net_due(NET_AT));
+        p.answered(&offer(NET_AT + 2, 2040, "sendrecv"));
+        assert_eq!(p.renegotiations(), NET_AT);
+        assert!(p.net_due(NET_AT), "not due at {NET_AT}");
+        p.net_spent();
+        // The camera went off (our offer); the user turns it on again
+        // (ours too), and the storm goes on: never a second time.
+        p.offered();
+        p.offered();
+        for i in 0..20 {
+            p.answered(&offer(
+                NET_AT + 3 + i,
+                if i % 2 == 0 { 3600 } else { 2040 },
+                "sendrecv",
+            ));
+            assert!(!p.net_due(NET_AT), "due again after the user's camera");
+        }
+    }
+
+    #[test]
+    fn the_net_isnt_spent_while_nothing_went_off() {
+        let mut p = ReofferPacer::default();
+        for i in 0..NET_AT {
+            p.answered(&offer(i + 3, 2040, "sendrecv"));
+        }
+        // Due, but the camera was still starting: nothing went off, so the
+        // next re-offer asks again.
+        assert!(p.net_due(NET_AT));
+        p.answered(&offer(NET_AT + 3, 3600, "sendrecv"));
+        assert!(p.net_due(NET_AT), "spent with the camera left on");
+        p.net_spent();
+        p.answered(&offer(NET_AT + 4, 2040, "sendrecv"));
+        assert!(!p.net_due(NET_AT));
+    }
+
+    #[test]
+    fn a_new_call_counts_from_zero() {
+        let mut p = ReofferPacer::default();
+        for i in 0..NET_AT {
+            p.answered(&offer(i + 3, 2040, "sendrecv"));
+        }
+        assert!(p.net_due(NET_AT));
+        p.net_spent();
+        let fresh = ReofferPacer::default();
+        assert_eq!(fresh.renegotiations(), 0);
+        assert_eq!(fresh.paced(), 0);
+        assert!(!fresh.net_due(NET_AT));
+    }
+
+    #[test]
+    fn a_test_build_may_lower_the_threshold_never_raise_it() {
+        assert_eq!(net_at_from(None), NET_AT);
+        assert_eq!(net_at_from(Some("12")), 12);
+        assert_eq!(net_at_from(Some(" 12 ")), 12);
+        assert_eq!(net_at_from(Some("500")), NET_AT);
+        assert_eq!(net_at_from(Some("0")), NET_AT);
+        assert_eq!(net_at_from(Some("many")), NET_AT);
     }
 
     #[test]
