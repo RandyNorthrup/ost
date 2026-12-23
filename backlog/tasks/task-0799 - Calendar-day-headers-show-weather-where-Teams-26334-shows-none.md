@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-14T03:25:00Z'
-updated_date: '2026-12-23T09:36:00Z'
+updated_date: '2026-12-23T09:38:00Z'
 labels:
   - calendar
   - weather
@@ -46,4 +46,6 @@ Tests, 2026-12-23 (calendar agent):
 - ghbuild harness-tests "api::calendar" (run 51289942420): 136 passed, 0 failed. That covers all 132 tests in calendar.rs and its two net-test files.
 - Red drill, allows() always true (run 51295002422): exactly the three gate tests failed, the_weathers_gate_is_read_from_the_start_up_as_teams_reads_it, the_week_offers_the_weather_only_through_the_gate and outlooks_start_up_answer_sets_the_weathers_gate.
 - AC #1 stays open until cal56's OST runs show where Features sits in a real StartupData answer, and what the three values are for test2. AC #2 needs an account that Teams shows weather for.
+
+AC #2: no test account is known to get weather in Teams 26334 (OST Test 2 gets none in Teams desktop or on the web). If cal56's start-up read shows test2's gate shut as well, the next step is to look at whether a weather location set in Outlook on the web's Calendar settings turns it on, asked of the coordinator before anything outside the test accounts changes.
 <!-- SECTION:NOTES:END -->
