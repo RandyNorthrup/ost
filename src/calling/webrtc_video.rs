@@ -499,9 +499,10 @@ enum GpuNext {
 
 /// When a stream leaves the GPU for OpenH264: a stream the GPU refuses at
 /// once; after GPU_GIVE_UP failures in a row; after GPU_WAIT_LIMIT with
-/// nothing to start at; and after GPU_WAIT_LIMIT of damage without a
-/// picture shown (a stream the GPU keeps failing on). A pause in the
-/// stream starts none of these clocks.
+/// nothing to start at; and after GPU_WAIT_LIMIT of damage or failures
+/// without a picture shown (a stream the GPU keeps failing on, even when
+/// pictureless units such as SPS/PPS come back quiet in between). A pause
+/// in the stream starts none of these clocks.
 #[derive(Default)]
 struct GpuFallback {
     failures: u32,
@@ -538,6 +539,8 @@ impl GpuFallback {
                 self.failures += 1;
                 if self.failures >= GPU_GIVE_UP {
                     GpuNext::ToCpu("the GPU keeps failing")
+                } else if over(&mut self.failing) {
+                    GpuNext::ToCpu("the GPU shows nothing of this stream")
                 } else {
                     GpuNext::Stay
                 }
@@ -3542,7 +3545,7 @@ mod tests {
 
     /// When a stream leaves the GPU: refused at once; after three failures
     /// in a row; after 3 s of waiting for a picture to start at or of
-    /// damage without a picture shown; never because of a pause.
+    /// damage or failures without a picture shown; never because of a pause.
     #[test]
     fn a_stream_leaves_the_gpu_when_it_keeps_failing_there() {
         use GpuOutcome::*;
@@ -3575,6 +3578,19 @@ mod tests {
         let mut f = GpuFallback::default();
         assert!(stays(&mut f, Damaged, 0) && stays(&mut f, Quiet, 1_000));
         assert!(!stays(&mut f, Damaged, 3_000));
+
+        // Failures with quiet units in between (a driver that decodes but
+        // can't read its pictures back, and a stream that sends SPS/PPS on
+        // their own): each quiet unit ends the run of failures, but nothing
+        // has been shown, so the same clock as damage takes it off the GPU.
+        let mut f = GpuFallback::default();
+        for ms in (0..3_000).step_by(200) {
+            assert!(
+                stays(&mut f, Failed, ms) && stays(&mut f, Quiet, ms + 100),
+                "{ms} ms"
+            );
+        }
+        assert!(!stays(&mut f, Failed, 3_000));
 
         // A pause in the stream (no access units) is no failure: the
         // first damage after it starts the clock.
