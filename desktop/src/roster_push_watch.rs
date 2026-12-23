@@ -12,10 +12,13 @@
 //!   pushes a rosterUpdate on every join (us being added): in ten joins
 //!   measured 2026-12-20..22 (test PCs and linuxlt, preheated and not) the
 //!   first came 2 to 264 ms after the join's answer.
-//! - the call's callbacks no longer name the live Trouter session (the
-//!   socket reconnected: a new session has a new address, and a call's
-//!   links aren't registered again with it, TASK-0914), for ADDRESS_GRACE
-//!   with no push since (a push starts the grace over).
+//! - the conversation doesn't have the call's callbacks at the live
+//!   Trouter session (the socket reconnected: a new session has a new
+//!   address, and the conversation takes the callbacks there only when
+//!   asked, TASK-0914), for ADDRESS_GRACE with no push since (a push starts
+//!   the grace over). Once it took them at the new address, they still
+//!   count as missing until a push comes there: that the conversation
+//!   answered doesn't show they reach us.
 //!
 //! A push for the call takes the notice away, whichever way it came. It is
 //! never shown while the meeting's lobby holds us, nor for 1:1 or group
@@ -43,8 +46,10 @@ pub(super) struct Seen {
     pub admitted: bool,
     /// Roster pushes for the call so far (its callback tag's).
     pub pushes: u64,
-    /// Its callbacks name the live Trouter session.
+    /// The conversation has its callbacks at the live Trouter session.
     pub reaches_us: bool,
+    /// How many times the conversation took its callbacks at a new address.
+    pub relinks: u64,
 }
 
 /// Why the notice shows.
@@ -69,6 +74,12 @@ pub(super) struct PushWatch {
     /// When the call's address stopped being the live one, and the pushes
     /// counted then.
     lost: Option<(Instant, u64)>,
+    /// The re-registrations seen so far (from the first look: a resumed
+    /// meeting's earlier ones aren't new).
+    relinks: Option<u64>,
+    /// The callbacks moved to a new address since they were lost: only a
+    /// push there brings them back.
+    moved: bool,
 }
 
 impl PushWatch {
@@ -92,11 +103,27 @@ impl PushWatch {
         if !self.resumed && !self.pushed && now.duration_since(since) >= FIRST_PUSH_WAIT {
             return Some(Missing::NoFirstPush);
         }
-        if seen.reaches_us {
+        if self
+            .relinks
+            .replace(seen.relinks)
+            .is_some_and(|r| r != seen.relinks)
+        {
+            // At a new address: lost (from now, if it wasn't yet) until a
+            // push comes there.
+            self.moved = true;
+            self.lost.get_or_insert((now, seen.pushes));
+        }
+        if seen.reaches_us && !self.moved {
             self.lost = None;
             return None;
         }
         let (at, pushes) = *self.lost.get_or_insert((now, seen.pushes));
+        if seen.pushes != pushes && seen.reaches_us {
+            // A push at the address the conversation has: they're back.
+            self.lost = None;
+            self.moved = false;
+            return None;
+        }
         if seen.pushes != pushes {
             // A push came since (one still on its way as the socket went,
             // most likely: a stale address isn't one pushes reach): the

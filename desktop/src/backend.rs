@@ -1779,6 +1779,9 @@ mod call_end_logic;
 mod call_waiting;
 #[path = "content_share.rs"]
 mod content_share;
+/// A call's callbacks registered again at a new push address (TASK-0914).
+#[path = "links_update.rs"]
+mod links_update;
 #[path = "other_device.rs"]
 mod other_device;
 #[path = "presenting.rs"]
@@ -15007,7 +15010,161 @@ async fn look_at_watched_call(call_id: String, tag: String) -> roster_push_watch
         admitted: call.is_some_and(|c| !c.in_lobby()),
         pushes: roster_pushes_of(&tag),
         reaches_us: call.is_none_or(|c| c.pushes_reach_live_session()),
+        relinks: call.map_or(0, |c| c.relinks()),
     }
+}
+
+/// Started once with the push channel (TASK-0914): each Trouter session
+/// registered from now on has the calls' conversations take their
+/// callbacks there ([`move_call_links`]).
+pub(super) fn start_links_update(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
+    runtime().spawn(links_update::follow(
+        teams_cli::trouter::endpoint_changes(),
+        move |surl, epid| move_call_links(qt.clone(), surl, epid),
+    ));
+}
+
+/// The calls' conversations told to push to the Trouter session (`surl`,
+/// `epid`), as Teams' updateLinksToTrouter does when its Trouter URL
+/// changes: the call shown, and a meeting held under a breakout room. A
+/// call whose callbacks are there already isn't asked again. Once the
+/// call shown's conversation took them, what changed meanwhile is caught
+/// up: its recorder's state from the answer's roster (when it has one), and
+/// who joined or left from its participant list, read once.
+async fn move_call_links(
+    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    surl: String,
+    epid: String,
+) {
+    let (shown, held) = {
+        let mut slot = call_slot().lock().await;
+        let shown = slot.outgoing.as_mut().and_then(|c| {
+            let id = c.call_id().to_string();
+            c.links_update_for(&surl, &epid).map(|u| (id, u))
+        });
+        let held = slot.held_main.as_mut().and_then(|(c, _, _)| {
+            let id = c.call_id().to_string();
+            c.links_update_for(&surl, &epid).map(|u| (id, u))
+        });
+        (shown, held)
+    };
+    for (shown, (call_id, update)) in [(true, shown), (false, held)]
+        .into_iter()
+        .filter_map(|(s, u)| u.map(|u| (s, u)))
+    {
+        tracing::info!(
+            call = %call_id,
+            shown,
+            "calls: the push address changed; registering the call's callbacks there (UpdateConversationLinks)"
+        );
+        let started = std::time::Instant::now();
+        let wanted =
+            || teams_cli::trouter::current_endpoint() == Some((surl.clone(), epid.clone()));
+        let reply = match links_update::send_retried(|| update.send(), wanted).await {
+            Ok(reply) => reply,
+            Err(e) => {
+                // (The notice stays: the conversation still pushes to the
+                // old address.)
+                tracing::warn!(call = %call_id, "calls: the call's callbacks weren't registered at the new push address: {}", short_error(&e));
+                continue;
+            }
+        };
+        let roster = links_update::answer_roster(&reply);
+        tracing::info!(
+            call = %call_id,
+            took_ms = started.elapsed().as_millis() as u64,
+            answer = ?reply.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>()),
+            roster = roster.is_some(),
+            "calls: the conversation took the call's callbacks at the new push address"
+        );
+        tracing::debug!(answer = %reply.to_string().chars().take(4000).collect::<String>(), "UpdateConversationLinks answer");
+        let processing = {
+            let mut slot = call_slot().lock().await;
+            let call = if shown {
+                slot.outgoing.as_mut()
+            } else {
+                slot.held_main.as_mut().map(|(c, _, _)| c)
+            };
+            let Some(call) = call.filter(|c| c.call_id() == call_id) else {
+                continue;
+            };
+            call.links_moved_to(update.to());
+            roster
+                .as_ref()
+                .and_then(|r| call.apply_processing(r).then(|| call.processing()))
+        };
+        if !shown {
+            continue;
+        }
+        if let Some(p) = processing {
+            tracing::info!(
+                ?p,
+                "call recorder processing changed (caught up after the push address changed)"
+            );
+            let _ = qt.queue(move |mut this| this.as_mut().show_processing(p));
+        }
+        catch_up_roster(qt.clone(), call_id).await;
+    }
+}
+
+/// The call shown (`call_id`)'s participant list, read once after its
+/// conversation took its callbacks at a new push address, and what it
+/// changes applied (who joined, who left: roster::list_changes): what the
+/// gap's pushes would have said. A push that comes while it's read is newer
+/// than it: the list is dropped then.
+async fn catch_up_roster(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>, call_id: String) {
+    let (request, tag) = {
+        let slot = call_slot().lock().await;
+        let Some(call) = slot.outgoing.as_ref().filter(|c| c.call_id() == call_id) else {
+            return;
+        };
+        (call.participants_request(), call.call_tag().to_string())
+    };
+    let pushed_before = roster_pushes_of(&tag);
+    let people = match request {
+        Ok(r) => match r.await {
+            Ok(people) => people,
+            Err(e) => {
+                tracing::info!(
+                    "roster: the participant list after the push address changed: {}",
+                    short_error(&e)
+                );
+                return;
+            }
+        },
+        Err(e) => {
+            tracing::info!("roster: no participant list: {}", short_error(&e));
+            return;
+        }
+    };
+    let _ = qt.queue(move |mut this| {
+        let same_call = last_call_ids()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .placed
+            .as_ref()
+            .is_some_and(|p| p.0 == call_id);
+        if !same_call {
+            return;
+        }
+        if roster_pushes_of(&tag) != pushed_before {
+            tracing::info!(
+                "roster: a push came while the participant list was read; the list is dropped"
+            );
+            return;
+        }
+        let me = core_user_mri().to_ascii_lowercase();
+        let changes = teams_cli::calling::roster::list_changes(&this.rust().roster, &people, &me);
+        tracing::info!(
+            listed = people.len(),
+            changes = changes.len(),
+            "roster: the participant list read after the push address changed"
+        );
+        if !changes.is_empty() {
+            note_live_roster(&changes);
+            this.as_mut().apply_roster(changes);
+        }
+    });
 }
 
 /// While a placed call's participant list is being asked for

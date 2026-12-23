@@ -1193,6 +1193,10 @@ impl qobject::Backend {
                 }
             });
         }
+        // A new push address moves the calls' callbacks there (TASK-0914).
+        if let Some(call) = CALL.thread() {
+            start_links_update(call);
+        }
         // A meeting chat that Teams' answer to a send, a join, a mention or
         // the menu's unmute unmuted or listed again: shown at once, as
         // Teams' own store has it (TASK-0894).

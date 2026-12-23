@@ -1,0 +1,75 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! A call's conversation callbacks registered again when OST's Trouter
+//! address changes (TASK-0914), as Teams' updateLinksToTrouter does: on
+//! 0.6.x every reconnect of the push socket negotiates a new session with
+//! a new address, and the conversation keeps pushing the call's updates
+//! (who joins or leaves, mutes, recording) to the old one until it's told
+//! (UpdateConversationLinks). Each new address is handled once, one at a
+//! time, with one retry after a failure.
+
+use std::future::Future;
+use std::time::Duration;
+
+/// How long after a failed request it's sent once more.
+pub(super) const RETRY_AFTER: Duration = Duration::from_secs(3);
+
+/// Follows the call endpoints as sessions publish them: each address
+/// (`surl`, `epid`) is handed to `moved`, and the next waits until that's
+/// done (never two at once). Of addresses published meanwhile, only the
+/// newest is handled.
+pub(super) async fn follow<F: Future<Output = ()>>(
+    mut changes: tokio::sync::watch::Receiver<Option<(String, String)>>,
+    mut moved: impl FnMut(String, String) -> F,
+) {
+    loop {
+        let now = changes.borrow_and_update().clone();
+        if let Some((surl, epid)) = now {
+            moved(surl, epid).await;
+        }
+        if changes.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+/// `send`'s answer, sent once more RETRY_AFTER after a failure if it's
+/// still `wanted` then (the address it moves to is still the live one):
+/// the first success, else the last failure.
+pub(super) async fn send_retried<T, F: Future<Output = anyhow::Result<T>>>(
+    mut send: impl FnMut() -> F,
+    wanted: impl Fn() -> bool,
+) -> anyhow::Result<T> {
+    match send().await {
+        Ok(t) => Ok(t),
+        Err(e) => {
+            tracing::info!(
+                "calls: UpdateConversationLinks failed; once more in {} s: {e:#}",
+                RETRY_AFTER.as_secs()
+            );
+            tokio::time::sleep(RETRY_AFTER).await;
+            if !wanted() {
+                return Err(e.context("not sent again: the push address changed meanwhile"));
+            }
+            send().await
+        }
+    }
+}
+
+/// The conversation's roster in an UpdateConversationLinks answer (Teams
+/// reads it as a conversation response), in a join answer's form
+/// (`{"roster": {"participants": …}}`) for the call's recorder state.
+pub(super) fn answer_roster(reply: &serde_json::Value) -> Option<serde_json::Value> {
+    let roster = reply
+        .get("roster")
+        .or_else(|| reply.pointer("/conversationResponse/roster"))?;
+    roster
+        .get("participants")
+        .is_some_and(|p| p.is_object())
+        .then(|| serde_json::json!({ "roster": roster }))
+}
+
+#[cfg(test)]
+#[path = "links_update_tests.rs"]
+mod tests;

@@ -448,6 +448,7 @@ fn answered_with(
         meeting_media,
         preheat,
         links: CallLinks::read(body, true, None),
+        registered: serde_json::Value::Null,
     }
     .answered(acceptance, None)
 }
