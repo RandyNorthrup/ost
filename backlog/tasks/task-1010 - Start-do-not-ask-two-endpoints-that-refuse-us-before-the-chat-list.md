@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-22T21:00:00Z'
-updated_date: '2026-12-23T07:42:00Z'
+updated_date: '2026-12-23T23:26:00Z'
 labels:
   - performance
   - desktop
@@ -25,10 +25,8 @@ First find out why each one refuses. A wrong token audience or a missing header 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Why CSA and chatsvcagg answer 401 to OST is known (token audience, scopes, headers or tenant), recorded with the requests and answers (no tokens)
-- [ ] #2 If a refusing endpoint can work for OST (Teams own), the chat list uses it, with the same chats, order and unread counts
-- [ ] #3 Otherwise each account starts with the endpoint that worked for it last and falls back to the others when that one fails; an account where CSA works still gets CSA
-- [ ] #4 Tests: the same list, order and unread counts as before, with the remembered endpoint answering, refusing and failing
-- [ ] #5 Start-to-list measured before and after with the TASK-0944 phase marks: 12 alternating rounds, medians
+- [x] #2 Tests: the same list, order and unread counts as before, with the remembered endpoint answering, refusing and failing
+- [x] #3 Start-to-list measured before and after with the TASK-0944 phase marks: 12 alternating rounds, medians
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -48,4 +46,6 @@ Account kinds: a personal account went straight to the chat service already (is_
 Built (344ad0578): list_chats_data asks the chat service only. Tests: the list tests serve the chat service. Case 1: the chat service failing gives the error as before, and neither CSA nor the aggregator is asked instead, even when they would answer.
 
 Measured (linuxlt, quiet, test1, 2026-12-23 06:40-06:50 UTC; GitHub release test-harness builds: main 65bf1f076, branch 4da4b5d00; 12 rounds ABBA plus a prime each, all counted; ~/.cache/ost-agents/calls/t1010/out/ls-20261223T064010Z): chat list read, median ms from start, main 2759 (IQR 2287-3123) vs branch 1870 (1702-2007); list shown 3366 (3178-3786) vs 2716 (2422-3254); push channel listening 3160 vs 3050. Paired per round: the list is read 657 ms sooner (9 of 12 rounds) and shown 591 ms sooner (8 of 12). In main's 4 debug starts the two refusals took 657-981 ms before the chat service was asked. The same list on both: 493 conversations in 12 pages in all 34 starts.
+
+Acceptance criteria (the coordinator, 2026-12-23): the former #2 and #3 dropped. The probe showed no conversations list behind CSA or the aggregator for any credential (401 to the Skype token, 404 to their own AAD token), so no refusing endpoint can work (former #2) and there is nothing to remember (former #3); the chat service, the only one that answers, is asked alone. Former #4 (tests): the list tests serve the chat service's list (11 mocks moved from CSA, the direct-titles and TUI tests too) and give the same chats, order, unread and hidden state as before; case 1 has the chat service failing (502): the read fails as before and neither dropped endpoint is asked instead. Former #5: the 12 ABBA rounds above (list shown 591 ms sooner, median, 8 of 12 rounds; read 657 ms sooner, 9 of 12).
 <!-- SECTION:NOTES:END -->
