@@ -184,7 +184,8 @@ Item {
     property string mentionChannel: ""
     readonly property string mentionRoster: {
         if (!mentionChannel) return ""
-        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+        const teamsJson = chatBackend.teamsJson
+        const teams = teamsJson ? JSON.parse(teamsJson) : []
         for (const t of teams) {
             const c = (t.channels || []).find(c => c.id === mentionChannel)
             if (!c) continue
@@ -1145,6 +1146,62 @@ Item {
         const tokens = String(m.edit_html || "").replace(/<a href="(mention[^"]*)">/g, '<a href="$1" style="color:' + root.th.brandForeground1 + '; text-decoration:none">')
             .replace(/(<a href="mention[^"]*"[^>]*>(?:(?!<\/a>)[\s\S])*<\/a>)(?=<\/p>|<br|<\/li>|<\/td>|$)/g, "$1" + root.afterPick)
         setHtml(m.edit_html ? root.th.messageHtml(tokens) : (m.html || escapeHtml(m.text || "")))
+        // An edit of this message that wasn't saved comes back, over the
+        // message as it is now (edited elsewhere since or not: the person
+        // decides at Done; TASK-1012).
+        root.editDraftOf = root.editing ? String(m.id || "") : ""
+        if (root.editDraftOf) applyEditDraft(chatBackend.editDraftJson(root.editDraftOf))
+    }
+    /// The message whose edit this box holds (its kept draft goes when the
+    /// edit is cancelled; a saved edit drops it in the backend).
+    property string editDraftOf: ""
+    onCancelled: if (editDraftOf) chatBackend.dropEditDraft(editDraftOf)
+    /// An edit that wasn't saved, back in the box as Done left it
+    /// (chatBackend's editDraftJson: the box's own HTML, its quote and
+    /// pictures as JSON, and what else Done sent as `extras`). setMessage()
+    /// has laid the message out as it is; every field Done sends is set
+    /// over it as it was, "none" and "removed" included, so a second Done
+    /// sends what the first did (Codex on #892: a cleared importance, a
+    /// removed clip and code blocks came back as the message had them).
+    /// Not restored, so chosen again by hand: cloud files, a new Loop
+    /// component, other channels. A plain edit's comes back as text only.
+    function applyEditDraft(json) {
+        let d = null
+        try { d = json ? JSON.parse(json) : null } catch (e) { d = null }
+        if (!d) return
+        // The text: a rich edit's in RichText's own HTML, read back as a
+        // kept chat draft is (code blocks, quotes, inline code); a plain
+        // edit's is escaped text with breaks.
+        if (d.media) {
+            input.clear()
+            rich.importHtml(String(d.html || ""), String(root.th.brandForeground1))
+            input.cursorPosition = input.length
+            refreshRichState()
+            try { quote = d.quote ? JSON.parse(d.quote) : null } catch (e) { quote = null }
+            try { media = JSON.parse(d.media) } catch (e) { }
+        } else setHtml(d.html || "")
+        let x = null
+        try { x = d.extras ? JSON.parse(d.extras) : null } catch (e) { x = null }
+        if (!x) return
+        // (editExtras() writes importance, removedFiles and files always,
+        // and the rest only when set: a key it left out is "none".)
+        root.importance = x.importance === "high" || x.importance === "urgent" ? x.importance : ""
+        const removedFiles = x.removedFiles || []
+        root.editFiles = root.editFiles.filter(f => removedFiles.indexOf(f.key) < 0)
+        root.editLocalFiles = String(x.files || "").split("\n").filter(l => l && !l.startsWith("cloud:"))
+        // The message's clip taken off (its id in removedClips), and one
+        // recorded in the edit (already stored: it can't be made again).
+        root.removedClips = x.removedClips || []
+        if (root.editClip && root.removedClips.indexOf(root.editClip.id) >= 0) root.editClip = null
+        root.videoClip = x.clipBox && x.clipBox.id ? x.clipBox : null
+        // The message's Loop component discarded (its file is gone).
+        root.removedLoops = x.removedLoops || []
+        if (root.editLoop && root.removedLoops.indexOf(root.editLoop.url) >= 0) root.editLoop = null
+        if (root.post) {
+            root.subject = typeof x.subject === "string" ? x.subject : root.subject
+            // ("Everyone" is how a cleared choice goes.)
+            if (x.replyPermission) root.replyPermission = x.replyPermission === "AuthorAndOwners" ? "AuthorAndOwners" : ""
+        }
     }
     function insertText(t) { input.insert(input.cursorPosition, t); input.forceActiveFocus() }
     /// Rich text (the box's own HTML) put in at `pos` (a returned message
@@ -3251,6 +3308,9 @@ Item {
         const l = root.loopForSend()
         if (l) x.loop = JSON.parse(l)
         if (root.videoClip && root.videoClip.id && root.filesAllowed) x.clip = { id: root.videoClip.id, url: root.videoClip.url, duration: root.videoClip.duration, width: root.videoClip.width, height: root.videoClip.height }
+        // (The clip as the box holds it, for an edit that isn't saved to
+        // bring back whole, TASK-1012; the backend reads only `clip`.)
+        if (x.clip) x.clipBox = root.videoClip
         if (root.removedLoops.length) x.removedLoops = root.removedLoops
         if (root.removedClips.length) x.removedClips = root.removedClips
         // A post (Teams' post composer): its subject, who may reply (sent
@@ -3325,7 +3385,7 @@ Item {
         if (root.videoClip) {
             const c = root.videoClip
             chatBackend.setNextLoop(loopJson)
-            chatBackend.sendThreadClip(channel, rootId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), html, JSON.stringify(media), quote, !!alsoChannel)
+            chatBackend.sendThreadClip(channel, rootId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" }), html, JSON.stringify(media), quote, !!alsoChannel)
             // (Its files go after it, on their own.)
             if (files.length) chatBackend.sendThreadFilesHtml(channel, rootId, files.join("\n"), "", "[]", "")
         } else if (files.length) {
@@ -3484,6 +3544,7 @@ Item {
     }
     BannerImageDialog {
         id: bannerImageDialog
+        onPathWanted: bannerImageDialog.outPath = chatBackend.newPicturePath()
         onPicked: (path, w, h) => { root.bannerImage = path; root.bannerImageW = w; root.bannerImageH = h }
     }
     function enterPressed(event) {

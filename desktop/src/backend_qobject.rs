@@ -95,6 +95,34 @@ impl qobject::Backend {
         crate::video_effects::apply(&load_settings());
         // (Another account's sends and drafts kept here go first: 0.6.1.)
         forget_another_accounts_state();
+        // (Then what nothing names any more, off the GUI thread so the
+        // first paint never waits on it: TASK-0995/0996. Only files an
+        // hour old or more go, so a box filling meanwhile is safe.)
+        let qt = self.qt_thread();
+        if let Err(e) = std::thread::Builder::new()
+            .name("ost-cleanup".into())
+            .spawn(move || {
+                // (Documents earlier versions copied to open them, moved to
+                // Downloads: the person is told where, TASK-0998.)
+                let mut notices = Vec::new();
+                if let Some(to) = clean_up_account_files() {
+                    notices.push((
+                        tr("Documents you opened in their app with an earlier OST were moved to %1.")
+                            .replace("%1", &to.display().to_string()),
+                        "success",
+                    ));
+                }
+                // (And where a sign-out put edited documents: OST quit or
+                // restarted then, before a notice could be seen. One toast:
+                // a second would replace the first.)
+                notices.extend(take_sign_out_notices());
+                if let Some((msg, intent)) = one_toast(notices) {
+                    let _ = qt.queue(move |_| core_folder_toast(&msg, intent));
+                }
+            })
+        {
+            tracing::warn!("account files clean-up not started: {e}");
+        }
         CHAT.with(|c| c.publish_drafts());
         let stored = teams_cli::auth::has_credentials();
         self.as_mut().set_has_credentials(stored);
@@ -284,6 +312,7 @@ impl qobject::Backend {
                         // Another account's sends and drafts kept here go
                         // before this one's load (0.6.1).
                         forget_another_accounts_state();
+                        show_sign_out_notices();
                         this.as_mut().set_has_credentials(true);
                         this.as_mut().refresh();
                     }
@@ -468,6 +497,7 @@ impl qobject::Backend {
                         // Another account's sends and drafts kept here go
                         // before this one's load (0.6.1).
                         forget_another_accounts_state();
+                        show_sign_out_notices();
                         this.as_mut().set_has_credentials(true);
                         // The start's load still reading: it carries on (and
                         // is done again should it fail on the old tokens).
@@ -999,6 +1029,11 @@ impl qobject::Backend {
     }
 
     pub fn sign_out(mut self: Pin<&mut Self>) {
+        // (Its address first: signing out clears it, and its org pin goes
+        // with it below.)
+        let upn = teams_cli::config::Config::load()
+            .ok()
+            .and_then(|c| c.identity().and_then(|i| i.upn.clone()));
         let _ = teams_cli::config::record_account(None);
         // As Teams: remove this presence endpoint before the tokens go
         // (the request needs them).
@@ -1025,7 +1060,7 @@ impl qobject::Backend {
         crate::video_effects::forget_tenant();
         // And the queued sends, drafts and answered chat requests, of the
         // first account too (its profile stays for the next sign-in).
-        forget_signed_out_account_state();
+        forget_signed_out_account_state(upn.as_deref());
         // The drafts in memory too, before the window leaves its chat
         // (below): its box's save then writes nothing (Codex on #870).
         chat::seal_signed_out_drafts();
@@ -1427,6 +1462,7 @@ impl qobject::Backend {
                     });
                 let graph = api::video_clips::edit_graph(&segments, music.as_ref(), 1280, 720);
                 crate::clip_edit::render(&graph, &out, 1280, 720)?;
+                teams_cli::private_fs::make_private(std::path::Path::new(&out));
                 let duration: u64 = segments
                     .iter()
                     .map(|s| s.end_ms.saturating_sub(s.start_ms))
@@ -2014,7 +2050,7 @@ impl qobject::Backend {
         let dir = v["dir"]
             .as_str()
             .map(std::path::PathBuf::from)
-            .filter(|d| d.starts_with(feedback_base()));
+            .filter(|d| is_feedback_dir(d));
         // Copy text and open a blank form: GitHub gets nothing typed until
         // the reporter pastes it and submits.
         let blank = v["blank"].as_bool().unwrap_or(false);
@@ -2136,10 +2172,13 @@ impl qobject::Backend {
             &teams_cli::feedback::os_name(),
             "",
         );
-        let dir = new_feedback_dir();
-        let folder = save_feedback_details(&dir, &details)
-            .inspect_err(|e| tracing::warn!("saving the feedback details failed: {e}"))
-            .map(|_| dir.display().to_string())
+        let folder = new_feedback_dir()
+            .and_then(|dir| {
+                save_feedback_details(&dir, &details)
+                    .inspect_err(|e| tracing::warn!("saving the feedback details failed: {e}"))
+                    .ok()
+                    .map(|_| dir.display().to_string())
+            })
             .unwrap_or_default();
         api::ddv::record(
             "Ost.Feedback.SuggestedReplies",
@@ -2191,7 +2230,14 @@ impl qobject::Backend {
     }
 
     pub fn feedback_dir(&self) -> QString {
-        QString::from(new_feedback_dir().display().to_string().as_str())
+        // (Empty when no owner-only folder can be made: the form then
+        // keeps nothing on the device.)
+        QString::from(
+            new_feedback_dir()
+                .map(|d| d.display().to_string())
+                .unwrap_or_default()
+                .as_str(),
+        )
     }
 
     pub fn file_size(&self, path: &QString) -> i64 {
@@ -2242,6 +2288,14 @@ impl qobject::Backend {
     pub(super) fn toast(mut self: Pin<&mut Self>, text: &str, intent: &str) {
         let id = teams_cli::clock::now_ms();
         let v = json!({ "id": id, "text": text, "intent": intent }).to_string();
+        self.as_mut().set_toast_json(QString::from(v.as_str()));
+    }
+
+    /// [`Self::toast`] shown `ms` long: a text that names a folder, to be
+    /// read (the card has its close button).
+    pub(super) fn toast_for(mut self: Pin<&mut Self>, text: &str, intent: &str, ms: u64) {
+        let id = teams_cli::clock::now_ms();
+        let v = json!({ "id": id, "text": text, "intent": intent, "duration": ms }).to_string();
         self.as_mut().set_toast_json(QString::from(v.as_str()));
     }
 
@@ -3104,8 +3158,15 @@ impl qobject::Backend {
             return QString::default();
         }
         let id_key = format!("{id}\u{1f}{name}");
-        if let Some(known) = self.rust().photos.get(&id_key) {
-            return QString::from(with_picture_mark(&id, known.as_deref().unwrap_or("")).as_str());
+        if let Some(known) = self.rust().photos.get(&id_key).cloned() {
+            // (Its file gone, removed by another profile's sign-out: fetched
+            // again, TASK-0995.)
+            if !file_url_gone(known.as_deref()) {
+                return QString::from(
+                    with_picture_mark(&id, known.as_deref().unwrap_or("")).as_str(),
+                );
+            }
+            self.as_mut().rust_mut().photos.remove(&id_key);
         }
         // A bot (28:…): Teams shows its app's icon.
         if id.starts_with("28:") {
@@ -3314,8 +3375,13 @@ impl qobject::Backend {
 
     pub fn file_thumbnail(mut self: Pin<&mut Self>, url: &QString) -> QString {
         let url = url.to_string();
-        if let Some(known) = self.rust().thumbnails.get(&url) {
-            return QString::from(known.as_deref().unwrap_or(""));
+        if let Some(known) = self.rust().thumbnails.get(&url).cloned() {
+            // (Its file gone, removed by another profile's sign-out: fetched
+            // again, TASK-0995.)
+            if !file_url_gone(known.as_deref()) {
+                return QString::from(known.as_deref().unwrap_or(""));
+            }
+            self.as_mut().rust_mut().thumbnails.remove(&url);
         }
         if url.is_empty()
             || !self
@@ -4088,7 +4154,7 @@ impl qobject::Backend {
                         }
                         let content = p.get("content").and_then(|c| c.as_str()).filter(|_| kind == "highlightsPublish");
                         let body = api::event_highlights::recording_body(&g("name"), &g("objectUrl"), duration, &g("driveId"), &g("id"), content, kind != "highlightsPublish");
-                        tracing::warn!(kind = %kind, name = %g("name"), url = %g("objectUrl").split('?').next().unwrap_or_default(), drive = !g("driveId").is_empty(), item = !g("id").is_empty(), duration = ?duration, "event highlights: sending recording");
+                        tracing::warn!(kind = %kind, has_url = !g("objectUrl").is_empty(), drive = !g("driveId").is_empty(), item = !g("id").is_empty(), duration = ?duration, "event highlights: sending recording");
                         let v = api::events::add_session_recording(&client, &event, &session, &body).await?;
                         tracing::info!(kind = %kind, content = content.map(str::len).unwrap_or(0), status = %v.pointer("/publishProgress/status").and_then(|x| x.as_str()).unwrap_or_default(), "event highlights: recording sent");
                         Ok(json!({ "recording": v, "file": f }))
@@ -4103,7 +4169,7 @@ impl qobject::Backend {
                         let dir = download_dir().ok_or_else(|| anyhow::anyhow!("No Downloads folder"))?;
                         let docx = p.get("docx").and_then(|d| d.as_bool()).unwrap_or(false);
                         let path = api::event_highlights::download(&s("location"), docx, &s("name"), &dir).await?;
-                        tracing::info!(path = %path.display(), "event highlights: downloaded");
+                        tracing::info!("event highlights: downloaded");
                         Ok(json!({ "path": path.display().to_string() }))
                     }
                     "highlightsGenerate" => {
@@ -6029,23 +6095,11 @@ impl qobject::Backend {
             .and_then(|n| n.to_str())
             .unwrap_or("recording")
             .to_string();
-        let Some(base) = std::env::var_os("XDG_CACHE_HOME")
-            .map(std::path::PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache"))
-            })
-        else {
+        // This profile's own folder, owner-only and never through a link
+        // (TASK-0995): another account's recordings never share it.
+        let Some(dir) = recordings_dir() else {
             return QString::default();
         };
-        let dir = base.join("ost").join("recordings");
-        if std::fs::create_dir_all(&dir).is_err() {
-            return QString::default();
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
-        }
         QString::from(dir.join(safe).display().to_string().as_str())
     }
 
@@ -6135,6 +6189,13 @@ fn start_push_socket() -> Option<tokio::sync::broadcast::Receiver<teams_cli::eve
 }
 
 use std::sync::atomic::Ordering as AtomicOrdering;
+
+/// A remembered `file://` URL whose file is gone (another profile's
+/// sign-out removed the shared caches): to be fetched again.
+fn file_url_gone(url: Option<&str>) -> bool {
+    url.and_then(|u| u.strip_prefix("file://"))
+        .is_some_and(|p| !std::path::Path::new(p).exists())
+}
 
 /// A sign-in page's address without its query or fragment (for the log).
 fn sign_in_page_address(url: &str) -> &str {

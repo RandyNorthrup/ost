@@ -1021,6 +1021,56 @@ async fn glare_resends_are_bounded_and_an_answer_starts_them_over() {
     }
 }
 
+/// `sdp` again with its o= version `n` higher: Teams desktop's storm
+/// re-offer, the same offer under a new version (TASK-1007).
+#[cfg(feature = "video")]
+fn version_plus(sdp: &str, n: u64) -> String {
+    sdp.lines()
+        .map(|l| match l.strip_prefix("o=") {
+            Some(o) => {
+                let mut f: Vec<String> = o.split(' ').map(String::from).collect();
+                f[2] = (f[2].parse::<u64>().unwrap() + n).to_string();
+                format!("o={}\r\n", f.join(" "))
+            }
+            None => format!("{l}\r\n"),
+        })
+        .collect()
+}
+
+/// TASK-1007 with TASK-0906's glare: in a storm of limits-only re-offers,
+/// whose answers are held back, a re-offer of theirs that crosses one of
+/// ours is answered at once, and ours goes again straight after it: no
+/// held answer's wait in between.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn glare_in_a_reoffer_storm_answers_theirs_at_once_and_ours_goes_again() {
+    let (a, b) = video_pair().await;
+    let storm = b.reoffer(Reoffer::Camera(true)).unwrap();
+    b.take_reoffer_answer(&a.answer_reoffer(&storm).unwrap())
+        .unwrap();
+    let (paced_from, _) = super::super::reoffer_pace::PACE[0];
+    for n in 1..=u64::from(paced_from) {
+        a.answer_reoffer(&version_plus(&storm, n)).unwrap();
+    }
+    // The storm's next answer would be held back.
+    assert!(!a.reoffer_hold(&version_plus(&storm, 100)).is_zero());
+    // Ours goes out, and their next storm re-offer crosses it.
+    a.reoffer(Reoffer::Camera(true)).unwrap();
+    let theirs = version_plus(&storm, 101);
+    assert!(a.reoffer_hold(&theirs).is_zero());
+    a.answer_reoffer(&theirs).unwrap();
+    // Ours goes again at once, and is answered.
+    assert_eq!(a.take_glare_resend(), Some((Reoffer::Camera(true), true)));
+    let again = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let answered = b.answer_reoffer(&again).unwrap();
+    assert_eq!(
+        a.take_reoffer_answer(&answered).unwrap(),
+        (Reoffer::Camera(true), true)
+    );
+    // With ours answered, the storm's answers are held back again.
+    assert!(!a.reoffer_hold(&version_plus(&storm, 102)).is_zero());
+}
+
 fn material(seed: u8) -> srtp::SrtpKeyingMaterial {
     srtp::SrtpKeyingMaterial {
         master_key: std::array::from_fn(|i| seed.wrapping_add(i as u8)),

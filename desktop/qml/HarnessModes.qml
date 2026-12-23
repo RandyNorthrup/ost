@@ -307,6 +307,7 @@ QtObject {
         ["HarnessMode_profile_org_test.qml", ["--profile-org-test"]],
         ["HarnessMode_quick_access_test.qml", ["--quick-access-test"]],
         ["HarnessMode_quick_views_test.qml", ["--quick-views-test"]],
+        ["HarnessMode_quit_options_test.qml", ["--quit-options-test"]],
         ["HarnessMode_rail_reorder_test.qml", ["--rail-reorder-test"]],
         ["HarnessMode_react_test.qml", ["--react-test"]],
         ["HarnessMode_realtime_test.qml", ["--realtime-test"]],
