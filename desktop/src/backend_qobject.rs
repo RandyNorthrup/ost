@@ -98,9 +98,20 @@ impl qobject::Backend {
         // (Then what nothing names any more, off the GUI thread so the
         // first paint never waits on it: TASK-0995/0996. Only files an
         // hour old or more go, so a box filling meanwhile is safe.)
+        let qt = self.qt_thread();
         if let Err(e) = std::thread::Builder::new()
             .name("ost-cleanup".into())
-            .spawn(clean_up_account_files)
+            .spawn(move || {
+                // (Documents earlier versions copied to open them, moved to
+                // Downloads: the person is told where, TASK-0998.)
+                if let Some(to) = clean_up_account_files() {
+                    let msg = tr(
+                        "Documents you opened in their app with an earlier OST were moved to %1.",
+                    )
+                    .replace("%1", &to.display().to_string());
+                    let _ = qt.queue(move |_| core_toast(&msg, "success"));
+                }
+            })
         {
             tracing::warn!("account files clean-up not started: {e}");
         }

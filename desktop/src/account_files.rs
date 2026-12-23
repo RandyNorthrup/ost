@@ -117,7 +117,17 @@ pub(crate) fn clean_up_at_start(
     cache: &Path,
     root: &Path,
     version: &str,
-) {
+    downloads: Option<&Path>,
+) -> usize {
+    // Copies earlier versions handed to an app (documents opened in it,
+    // calendar attachments): moved to Downloads unless surely never edited
+    // (TASK-0998). How many were.
+    let moved = downloads.map_or(0, |d| {
+        COPY_FOLDERS
+            .iter()
+            .map(|k| move_old_copies(&cache.join("ost").join(k), &d.join(EDITED_COPIES)))
+            .sum()
+    });
     // (What a sign-out's deleting left when OST quit before it was done.)
     for d in [cache.join("ost"), cache.join("ost").join("accounts")] {
         remove_gone(&d);
@@ -133,10 +143,10 @@ pub(crate) fn clean_up_at_start(
     // on the day of the update is looked at again.)
     let mark = state.join(CLEANUP_MARK);
     if std::fs::read_to_string(&mark).is_ok_and(|v| v.trim() == version) {
-        return;
+        return moved;
     }
     let Some(text) = all_profiles_state(state).and_then(|f| state_text(&f)) else {
-        return;
+        return moved;
     };
     let legacy = cache.join("ost");
     let (rec, pasted) = (legacy.join("recordings"), legacy.join("pasted"));
@@ -146,7 +156,7 @@ pub(crate) fn clean_up_at_start(
     // screenshots (feedback/<date>/...), Recognition photos. (Not copies
     // handed to an app, open/ and attachments/: someone may have edited
     // and saved one there, and earlier versions didn't record what they
-    // wrote. They stay.)
+    // wrote. They are moved, above.)
     let trees = [("feedback", 1), ("capture", 0)];
     for (name, depth) in trees {
         gone += sweep_tree(&legacy.join(name), depth, LEGACY_MIN_AGE);
@@ -170,6 +180,7 @@ pub(crate) fn clean_up_at_start(
     {
         tracing::warn!("account files clean-up not recorded: {e}");
     }
+    moved
 }
 
 /// The files at least `age` old in `dir`, a folder only OST writes in, and
@@ -194,16 +205,337 @@ fn sweep_tree(dir: &Path, depth: u32, age: Duration) -> usize {
 
 /// Sign out: this profile's folders of account files go, all of it
 /// (never following a link in them): the cache's and the runtime
-/// folder's (a voicemail played).
-pub(crate) fn remove_at_sign_out() {
-    for root in [
+/// folder's (a voicemail played). Documents opened in an app and saved
+/// there since are moved to `downloads` first (a folder of their own);
+/// what can't be moved is set aside, never deleted ([`Rescue`]).
+pub(crate) fn remove_at_sign_out(downloads: Option<&Path>) -> Rescue {
+    remove_account_root(
         private_fs::account_root(),
         private_fs::account_runtime_root(),
-    ]
-    .into_iter()
-    .flatten()
-    {
+        downloads,
+    )
+}
+
+/// What [`remove_at_sign_out`] did with documents edited in their app.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Rescue {
+    /// How many were moved to Downloads' [`EDITED_COPIES`].
+    pub moved: usize,
+    /// Where those that couldn't be moved are (no Downloads folder, a
+    /// full or read-only disk, a folder that couldn't be read): their
+    /// folders set aside beside the account's, which the start clean-up
+    /// and later sign-outs never take; or, when even that failed, the
+    /// account's own folder, left with them in it.
+    pub kept_in: Option<PathBuf>,
+}
+
+/// The folders of copies handed to an app to open, where someone may
+/// have saved their own changes: documents opened in their app
+/// (`open/<item>/<name>`) and calendar attachments (`attachments/<name>`).
+const COPY_FOLDERS: [&str; 2] = ["open", "attachments"];
+
+/// The name a folder of edited copies set aside at a sign-out starts with.
+const KEPT_PREFIX: &str = "kept-";
+
+/// [`remove_at_sign_out`] for the account folder `root` and the runtime
+/// one `runtime`.
+fn remove_account_root(
+    root: Option<PathBuf>,
+    runtime: Option<PathBuf>,
+    downloads: Option<&Path>,
+) -> Rescue {
+    let mut rescue = Rescue::default();
+    let mut wipe_root = true;
+    if let Some(r) = &root {
+        let to = downloads.map(|d| d.join(EDITED_COPIES));
+        let mut stuck = false;
+        for kind in COPY_FOLDERS {
+            let (moved, left) = rescue_edited_copies(&r.join(kind), to.as_deref());
+            rescue.moved += moved;
+            stuck |= left;
+        }
+        if stuck {
+            rescue.kept_in = set_aside(r);
+            if rescue.kept_in.is_none() {
+                // (Not even that: the copies' folders stay where they
+                // are, everything else of the account goes.)
+                keep_only_copies(r);
+                rescue.kept_in = Some(r.clone());
+                wipe_root = false;
+            }
+            tracing::warn!("account files: edited copies kept on the device, not moved");
+        }
+    }
+    let roots = [root.filter(|_| wipe_root), runtime];
+    for root in roots.into_iter().flatten() {
         remove_soon(&root);
+    }
+    if rescue.moved > 0 {
+        tracing::info!(
+            "account files: {} edited copies moved to Downloads",
+            rescue.moved
+        );
+    }
+    rescue
+}
+
+/// The folder in Downloads that documents edited in their app are moved
+/// to when their account's files go.
+pub(crate) const EDITED_COPIES: &str = "OST edited copies";
+
+/// An app's lock file beside a document it has open (LibreOffice's
+/// `.~lock.<name>#`, Microsoft Office's `~$<name>`): never a document.
+fn app_lock_file(name: &str) -> bool {
+    (name.starts_with(".~lock.") && name.ends_with('#')) || name.starts_with("~$")
+}
+
+/// Copies handed to an app in `dir` (and the folders in it) that were
+/// changed since OST wrote them (saved from that app), or that OST has no
+/// record of: moved into `to` (None: there's no Downloads folder),
+/// owner-only, under a free name, so nothing typed there is lost with the
+/// account's folder. Unchanged copies, OST's records and part files, an
+/// app's lock files and links stay where they are. How many moved, and
+/// whether any changed copy is left (one that couldn't be moved, or a
+/// folder that couldn't be read).
+fn rescue_edited_copies(dir: &Path, to: Option<&Path>) -> (usize, bool) {
+    match std::fs::symlink_metadata(dir) {
+        Ok(m) if m.file_type().is_dir() => {}
+        Ok(_) => return (0, false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (0, false),
+        Err(_) => return (0, true),
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return (0, true);
+    };
+    let (mut moved, mut left) = (0, false);
+    for e in entries {
+        let Ok(e) = e else {
+            left = true;
+            continue;
+        };
+        let Ok(t) = e.file_type() else {
+            left = true;
+            continue;
+        };
+        let name = e.file_name().to_string_lossy().into_owned();
+        if t.is_dir() {
+            let (m, l) = rescue_edited_copies(&e.path(), to);
+            moved += m;
+            left |= l;
+            continue;
+        }
+        if !t.is_file()
+            || teams_cli::api::drive::is_copies_record(&name)
+            || (name.starts_with(".ost-") && name.ends_with(".part"))
+            || app_lock_file(&name)
+            || teams_cli::api::drive::copy_is_unchanged(dir, &name)
+        {
+            continue;
+        }
+        match to.map(|to| move_into(&e.path(), to, &name)) {
+            Some(Ok(())) => moved += 1,
+            Some(Err(e)) => {
+                tracing::warn!("an edited copy couldn't be moved: {e}");
+                left = true;
+            }
+            None => left = true,
+        }
+    }
+    (moved, left)
+}
+
+/// The copies' folders of the account folder `root` ([`COPY_FOLDERS`]),
+/// moved into a new owner-only folder beside it (`kept-<id>`), out of the
+/// sign-out's way: its path. None when that failed (then any of them
+/// still in `root` is there).
+fn set_aside(root: &Path) -> Option<PathBuf> {
+    let kept = root
+        .parent()?
+        .join(format!("{KEPT_PREFIX}{}", uuid::Uuid::new_v4().simple()));
+    if let Err(e) = private_fs::create_private_dir(&kept) {
+        tracing::warn!("edited copies not set aside: {e}");
+        return None;
+    }
+    let mut all = true;
+    for kind in COPY_FOLDERS {
+        let from = root.join(kind);
+        // (Only a folder that surely isn't there, or isn't a folder, is
+        // passed over: one that can't even be looked at may hold copies.)
+        let moved = match std::fs::symlink_metadata(&from) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Ok(m) if !m.file_type().is_dir() => Ok(()),
+            Ok(_) => std::fs::rename(&from, kept.join(kind)),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = moved {
+            tracing::warn!("edited copies not set aside: {e}");
+            all = false;
+        }
+    }
+    all.then_some(kept)
+}
+
+/// Everything in the account folder `root` but the copies' folders goes.
+fn keep_only_copies(root: &Path) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let name = e.file_name();
+        if COPY_FOLDERS.iter().any(|k| name == *k) {
+            continue;
+        }
+        if e.file_type().is_ok_and(|t| t.is_dir()) {
+            remove_soon(&e.path());
+        } else {
+            private_fs::remove_file_inside(root, &e.path());
+        }
+    }
+}
+
+/// Move the file `from` into the folder `to` (made owner-only when
+/// missing) as `name`, or `name (2)`... when that's taken: renamed, or
+/// copied and then removed across file systems. Never over a file.
+pub(crate) fn move_into(from: &Path, to: &Path, name: &str) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(to).is_err() {
+        private_fs::create_private_dir(to)?;
+    }
+    if !std::fs::symlink_metadata(to)?.file_type().is_dir() {
+        return Err(std::io::Error::other("not a folder"));
+    }
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+        _ => (name.to_string(), String::new()),
+    };
+    for i in 1..1000 {
+        let n = if i == 1 {
+            name.to_string()
+        } else {
+            format!("{stem} ({i}){ext}")
+        };
+        let target = to.join(&n);
+        // (Made first, empty and new, so nothing already there is ever
+        // replaced; then the file takes its place.)
+        match private_fs::create_private_file(to, &n) {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+        return match std::fs::rename(from, &target) {
+            Ok(()) => Ok(()),
+            Err(_) => std::fs::copy(from, &target)
+                .and_then(|_| std::fs::remove_file(from))
+                .inspect_err(|_| {
+                    let _ = std::fs::remove_file(&target);
+                }),
+        };
+    }
+    Err(std::io::Error::other("no free name"))
+}
+
+/// Copies earlier versions handed to an app (`<cache>/ost/open/<item>/
+/// <name>`, `<cache>/ost/attachments/<name>`), whose writes they didn't
+/// record: one surely never changed (its modification time within
+/// [`UNTOUCHED_WITHIN`] of its folder's making: written once, untouched
+/// since) goes
+/// once it's 7 days old; every other one, and all of them where the file
+/// system can't say when a folder was made, is moved to `to` (Downloads'
+/// edited copies). Emptied folders go. At every start until the folder is
+/// gone. How many were moved.
+pub(crate) fn move_old_copies(dir: &Path, to: &Path) -> usize {
+    let (moved, gone) = move_old_copies_in(dir, to, std::time::SystemTime::now());
+    if moved + gone > 0 {
+        tracing::info!("earlier versions' copies: {moved} moved to Downloads, {gone} removed");
+    }
+    moved
+}
+
+fn move_old_copies_in(dir: &Path, to: &Path, now: std::time::SystemTime) -> (usize, usize) {
+    let Ok(m) = std::fs::symlink_metadata(dir) else {
+        return (0, 0);
+    };
+    if !m.file_type().is_dir() {
+        return (0, 0);
+    }
+    let made = m.created().ok();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return (0, 0);
+    };
+    let (mut moved, mut gone) = (0, 0);
+    for f in entries.flatten() {
+        let Some(name) = f.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        let Ok(m) = f.path().symlink_metadata() else {
+            continue;
+        };
+        if m.file_type().is_dir() {
+            let (mv, g) = move_old_copies_in(&f.path(), to, now);
+            moved += mv;
+            gone += g;
+            continue;
+        }
+        if !m.file_type().is_file()
+            || (name.starts_with(".ost-") && name.ends_with(".part"))
+            || app_lock_file(&name)
+        {
+            continue;
+        }
+        let Ok(modified) = m.modified() else {
+            continue;
+        };
+        match old_copy_fate(made, modified, now) {
+            OldCopy::Stays => {}
+            OldCopy::Goes => gone += usize::from(std::fs::remove_file(f.path()).is_ok()),
+            OldCopy::Moves => match move_into(&f.path(), to, &name) {
+                Ok(()) => moved += 1,
+                Err(e) => tracing::warn!("an earlier version's copy couldn't be moved: {e}"),
+            },
+        }
+    }
+    let _ = std::fs::remove_dir(dir);
+    (moved, gone)
+}
+
+/// What happens to a document an earlier version copied to open it.
+#[derive(Debug, PartialEq)]
+enum OldCopy {
+    /// Surely never changed, younger than 7 days: looked at again later.
+    Stays,
+    /// Surely never changed, 7 days old: deleted.
+    Goes,
+    /// Maybe changed (or no way to tell): moved to Downloads.
+    Moves,
+}
+
+/// How close an earlier version's copy's last change must be to its
+/// folder's making for it to count as written once and never edited: no
+/// app opens, edits and saves a document this fast, while a slow download
+/// only means the copy is moved instead of deleted.
+const UNTOUCHED_WITHIN: Duration = Duration::from_secs(5);
+
+/// A copy modified at `modified` in a folder made at `made` (None where
+/// the file system can't say): untouched when the two are within
+/// [`UNTOUCHED_WITHIN`] of each other (written once, as the folder was
+/// made).
+fn old_copy_fate(
+    made: Option<std::time::SystemTime>,
+    modified: std::time::SystemTime,
+    now: std::time::SystemTime,
+) -> OldCopy {
+    let untouched = made.is_some_and(|b| {
+        let apart = modified.duration_since(b).unwrap_or_else(|e| e.duration());
+        apart <= UNTOUCHED_WITHIN
+    });
+    if !untouched {
+        OldCopy::Moves
+    } else if now
+        .duration_since(modified)
+        .is_ok_and(|a| a >= LEGACY_MIN_AGE)
+    {
+        OldCopy::Goes
+    } else {
+        OldCopy::Stays
     }
 }
 
@@ -472,7 +804,7 @@ mod tests {
         )
         .unwrap();
         let root = cache.join("ost/accounts/first");
-        clean_up_at_start(&state, &[], &cache, &root, "0.6.3");
+        clean_up_at_start(&state, &[], &cache, &root, "0.6.3", None);
         assert!(!pasted.join(PIC).exists() && !rec.join("clip-1.mp4").exists());
         assert!(
             pasted.join(PIC2).exists(),
@@ -497,7 +829,7 @@ mod tests {
             .unwrap()
             .set_modified(t)
             .unwrap();
-        clean_up_at_start(&state, &[], &cache, &root, "0.6.3");
+        clean_up_at_start(&state, &[], &cache, &root, "0.6.3", None);
         assert!(!pasted.join(PIC3).exists());
         // Once nothing is left, the folders go and the mark is set.
         for f in [
@@ -508,14 +840,14 @@ mod tests {
         ] {
             std::fs::remove_file(f).unwrap();
         }
-        clean_up_at_start(&state, &[], &cache, &root, "0.6.3");
+        clean_up_at_start(&state, &[], &cache, &root, "0.6.3", None);
         assert!(!pasted.exists() && !rec.exists());
         assert_eq!(
             std::fs::read_to_string(state.join(CLEANUP_MARK)).unwrap(),
             "0.6.3"
         );
         // (The same version then lists nothing.)
-        clean_up_at_start(&state, &[], &cache, &root, "0.6.3");
+        clean_up_at_start(&state, &[], &cache, &root, "0.6.3", None);
         for d in [&state, &cache, &out] {
             let _ = std::fs::remove_dir_all(d);
         }
@@ -553,6 +885,7 @@ mod tests {
             &cache,
             &cache.join("ost/accounts/first"),
             "0.6.3",
+            None,
         );
         assert!(
             ost.join("open/01ABC/Budget.xlsx").exists()
@@ -565,6 +898,244 @@ mod tests {
         // (The folders it cleans are gone: done for this version.)
         assert!(state.join(CLEANUP_MARK).exists());
         for d in [&state, &cache, &out] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    /// Sign out: a document opened in its app and saved there since is
+    /// moved to Downloads, under a free name; OST's unchanged copies, its
+    /// records, a link and what the link points to aren't.
+    #[test]
+    fn an_edited_copy_is_moved_to_downloads_not_deleted() {
+        let (open, dl, out) = (tmp("r-open"), tmp("r-dl"), tmp("r-out"));
+        let to = dl.join(EDITED_COPIES);
+        for d in ["01A", "02B"] {
+            std::fs::create_dir_all(open.join(d)).unwrap();
+        }
+        // OST's copy, unchanged: it goes with the folder.
+        std::fs::write(open.join("01A/Budget.xlsx"), b"as fetched").unwrap();
+        let rec = |dir: &Path, name: &str| {
+            let m = std::fs::metadata(dir.join(name)).unwrap();
+            let ns = m
+                .modified()
+                .unwrap()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            std::fs::write(
+                dir.join(".ost-copies.json"),
+                format!("{{\"{name}\":[{},\"{ns}\"]}}", m.len()),
+            )
+            .unwrap();
+        };
+        rec(&open.join("01A"), "Budget.xlsx");
+        // Saved from its app since: moved.
+        std::fs::write(open.join("02B/Plan.docx"), b"mine").unwrap();
+        rec(&open.join("02B"), "Plan.docx");
+        std::fs::write(open.join("02B/Plan.docx"), b"my edits").unwrap();
+        // A Plan.docx already in the folder there stays as it is.
+        std::fs::create_dir_all(&to).unwrap();
+        std::fs::write(to.join("Plan.docx"), b"older").unwrap();
+        std::fs::write(out.join("theirs.docx"), b"theirs").unwrap();
+        std::os::unix::fs::symlink(out.join("theirs.docx"), open.join("02B/link.docx")).unwrap();
+        // (An app's lock files beside it aren't documents: they stay.)
+        std::fs::write(open.join("02B/.~lock.Plan.docx#"), b"lock").unwrap();
+        std::fs::write(open.join("02B/~$Plan.docx"), b"lock").unwrap();
+        assert_eq!(rescue_edited_copies(&open, Some(&to)), (1, false));
+        assert!(!to.join(".~lock.Plan.docx#").exists() && !to.join("~$Plan.docx").exists());
+        assert_eq!(
+            std::fs::read(to.join("Plan (2).docx")).unwrap(),
+            b"my edits"
+        );
+        assert_eq!(std::fs::read(to.join("Plan.docx")).unwrap(), b"older");
+        assert!(!open.join("02B/Plan.docx").exists());
+        assert!(open.join("01A/Budget.xlsx").exists() && !to.join("Budget.xlsx").exists());
+        assert!(open.join("02B/link.docx").symlink_metadata().is_ok());
+        assert_eq!(std::fs::read(out.join("theirs.docx")).unwrap(), b"theirs");
+        // Nothing to move: nothing made.
+        assert_eq!(
+            rescue_edited_copies(&open.join("none"), Some(&dl.join("x"))),
+            (0, false)
+        );
+        assert!(!dl.join("x").exists());
+        for d in [&open, &dl, &out] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    /// Sign out: an edited copy that can't be moved to Downloads (there's
+    /// none, it can't be written, a folder can't be read) is set aside
+    /// beside the account's folder, never deleted with it; calendar
+    /// attachments are kept like documents opened in their app.
+    #[test]
+    fn sign_out_never_deletes_an_edited_copy_it_couldnt_move() {
+        use std::os::unix::fs::PermissionsExt;
+        let rec = |dir: &Path, name: &str| teams_cli::api::drive::record_copy(dir, name);
+        let account = |tag: &str| {
+            let accounts = tmp(tag).join("ost/accounts");
+            let root = accounts.join("first");
+            for d in ["open/01A", "attachments", "pasted"] {
+                std::fs::create_dir_all(root.join(d)).unwrap();
+            }
+            std::fs::write(root.join("open/01A/Plan.docx"), b"as fetched").unwrap();
+            rec(&root.join("open/01A"), "Plan.docx");
+            std::fs::write(root.join("open/01A/Plan.docx"), b"my edits").unwrap();
+            std::fs::write(root.join("open/01A/~$Plan.docx"), b"lock").unwrap();
+            std::fs::write(root.join("attachments/agenda.pdf"), b"as fetched").unwrap();
+            rec(&root.join("attachments"), "agenda.pdf");
+            std::fs::write(root.join("attachments/notes.docx"), b"x").unwrap();
+            rec(&root.join("attachments"), "notes.docx");
+            std::fs::write(root.join("attachments/notes.docx"), b"my notes").unwrap();
+            std::fs::write(root.join("pasted/p.png"), b"png").unwrap();
+            (accounts, root)
+        };
+        let kept_folders = |accounts: &Path| -> Vec<PathBuf> {
+            std::fs::read_dir(accounts)
+                .unwrap()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.file_name()
+                        .is_some_and(|n| n.to_string_lossy().starts_with(KEPT_PREFIX))
+                })
+                .collect()
+        };
+        // Downloads there: both edited copies moved, the rest goes.
+        let (accounts, root) = account("so-ok");
+        let dl = tmp("so-dl");
+        let r = remove_account_root(Some(root.clone()), None, Some(&dl));
+        assert_eq!(
+            r,
+            Rescue {
+                moved: 2,
+                kept_in: None
+            }
+        );
+        assert_eq!(
+            std::fs::read(dl.join(EDITED_COPIES).join("Plan.docx")).unwrap(),
+            b"my edits"
+        );
+        assert_eq!(
+            std::fs::read(dl.join(EDITED_COPIES).join("notes.docx")).unwrap(),
+            b"my notes"
+        );
+        assert!(!dl.join(EDITED_COPIES).join("agenda.pdf").exists());
+        assert!(!dl.join(EDITED_COPIES).join("~$Plan.docx").exists());
+        assert!(!root.exists() && kept_folders(&accounts).is_empty());
+        // No Downloads folder, or one that can't take them: set aside.
+        let blocked = tmp("so-blocked");
+        std::fs::write(blocked.join(EDITED_COPIES), b"a file, not a folder").unwrap();
+        for (tag, to) in [("so-none", None), ("so-full", Some(blocked.as_path()))] {
+            let (accounts, root) = account(tag);
+            let r = remove_account_root(Some(root.clone()), None, to);
+            let kept = r.kept_in.clone().expect("kept somewhere");
+            assert_eq!(r.moved, 0);
+            assert_eq!(kept_folders(&accounts), vec![kept.clone()]);
+            assert_eq!(
+                std::fs::read(kept.join("open/01A/Plan.docx")).unwrap(),
+                b"my edits"
+            );
+            assert_eq!(
+                std::fs::read(kept.join("attachments/notes.docx")).unwrap(),
+                b"my notes"
+            );
+            assert!(!root.exists(), "the rest of the account's files went");
+            // Never taken later: the start clean-up, another sign-out.
+            let cache = accounts.parent().unwrap().parent().unwrap();
+            let state = tmp("so-state");
+            clean_up_at_start(&state, &[], cache, &root, "0.6.3", None);
+            std::fs::create_dir_all(root.join("pasted")).unwrap();
+            remove_account_root(Some(root.clone()), None, None);
+            assert!(kept.join("open/01A/Plan.docx").exists());
+            let _ = std::fs::remove_dir_all(cache);
+            let _ = std::fs::remove_dir_all(&state);
+        }
+        // A folder that can't be read: can't tell, so kept.
+        let (accounts, root) = account("so-unreadable");
+        let item = root.join("open/01A");
+        std::fs::set_permissions(&item, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let readable = std::fs::read_dir(&item).is_ok();
+        let r = remove_account_root(Some(root.clone()), None, Some(&dl));
+        let kept = r.kept_in.clone();
+        if let Some(k) = &kept {
+            std::fs::set_permissions(k.join("open/01A"), std::fs::Permissions::from_mode(0o700))
+                .unwrap();
+            assert_eq!(
+                std::fs::read(k.join("open/01A/Plan.docx")).unwrap(),
+                b"my edits"
+            );
+        }
+        // (Running as root, the folder reads all the same: then it's moved.)
+        assert!(
+            readable || kept.is_some(),
+            "an unreadable folder was deleted"
+        );
+        let _ = std::fs::remove_dir_all(accounts.parent().unwrap().parent().unwrap());
+        for d in [&dl, &blocked] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    /// Documents earlier versions copied to open them: only one surely
+    /// never changed is ever deleted, and only once 7 days old; one changed
+    /// since, or anywhere the folder's making can't be told, is moved.
+    #[test]
+    fn earlier_versions_copies_are_deleted_only_when_surely_untouched() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let day = Duration::from_secs(24 * 3600);
+        let made = UNIX_EPOCH + Duration::from_secs(1_790_000_000);
+        let now = made + 30 * day;
+        let written = made + Duration::from_secs(2);
+        assert_eq!(old_copy_fate(Some(made), written, now), OldCopy::Goes);
+        assert_eq!(
+            old_copy_fate(Some(made), written, made + 3 * day),
+            OldCopy::Stays
+        );
+        // Saved again a day later (from its app, or opened again): moved.
+        assert_eq!(old_copy_fate(Some(made), made + day, now), OldCopy::Moves);
+        // Opened, a typo fixed and saved within a minute: moved, never
+        // deleted.
+        assert_eq!(
+            old_copy_fate(Some(made), made + Duration::from_secs(30), now),
+            OldCopy::Moves
+        );
+        // A clock that went back: a few seconds either way still count.
+        assert_eq!(
+            old_copy_fate(Some(made), made - Duration::from_secs(3), now),
+            OldCopy::Goes
+        );
+        // No birth time: never deleted.
+        assert_eq!(old_copy_fate(None, written, now), OldCopy::Moves);
+        // In the folder: one saved later is moved (nothing over what's in
+        // Downloads already), a link and its target stay, emptied folders go.
+        let (cache, dl, out) = (tmp("o-cache"), tmp("o-dl"), tmp("o-out"));
+        let open = cache.join("ost/open");
+        std::fs::create_dir_all(open.join("01A")).unwrap();
+        std::fs::write(open.join("01A/Plan.docx"), b"edited").unwrap();
+        let f = std::fs::File::options()
+            .write(true)
+            .open(open.join("01A/Plan.docx"))
+            .unwrap();
+        f.set_modified(SystemTime::now() + Duration::from_secs(600))
+            .unwrap();
+        drop(f);
+        std::fs::write(out.join("theirs.docx"), b"theirs").unwrap();
+        std::os::unix::fs::symlink(out.join("theirs.docx"), open.join("01A/l.docx")).unwrap();
+        let to = dl.join(EDITED_COPIES);
+        std::fs::create_dir_all(&to).unwrap();
+        std::fs::write(to.join("Plan.docx"), b"there before").unwrap();
+        assert_eq!(move_old_copies(&open, &to), 1);
+        assert_eq!(std::fs::read(to.join("Plan (2).docx")).unwrap(), b"edited");
+        assert_eq!(
+            std::fs::read(to.join("Plan.docx")).unwrap(),
+            b"there before"
+        );
+        assert!(open.join("01A/l.docx").symlink_metadata().is_ok());
+        assert_eq!(std::fs::read(out.join("theirs.docx")).unwrap(), b"theirs");
+        std::fs::remove_file(open.join("01A/l.docx")).unwrap();
+        assert_eq!(move_old_copies(&open, &to), 0);
+        assert!(!open.exists(), "emptied: gone");
+        for d in [&cache, &dl, &out] {
             let _ = std::fs::remove_dir_all(d);
         }
     }
@@ -750,6 +1321,7 @@ mod tests {
             &cache,
             &cache.join("ost/accounts/first"),
             "0.6.3",
+            None,
         );
         assert!(pasted.join(PIC).exists());
         assert!(!state.join(CLEANUP_MARK).exists());
@@ -784,6 +1356,7 @@ mod tests {
             &cache,
             &root,
             "0.6.3",
+            None,
         );
         assert!(
             !root.join("pasted").join(PIC).exists() && !root.join("recordings/clip-1.mp4").exists()

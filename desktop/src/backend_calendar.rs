@@ -782,6 +782,12 @@ impl qobject::CalendarBackend {
                             teams_cli::private_fs::account_dir("attachments")?
                         };
                         let path = teams_cli::api::files::save_unique(&dir, &s("name"), &bytes)?;
+                        // (Opened in its app: what OST wrote is recorded, so
+                        // one saved there since is kept at sign-out:
+                        // TASK-0998.)
+                        if !download && let Some(n) = path.file_name().and_then(|n| n.to_str()) {
+                            teams_cli::api::drive::record_copy(&dir, n);
+                        }
                         Ok(json!({ "path": path.display().to_string(), "download": download }))
                     }
                     // Tracking's Download as CSV (Outlook's event form): the

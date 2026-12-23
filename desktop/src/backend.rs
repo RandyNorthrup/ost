@@ -9172,9 +9172,29 @@ fn remove_profile_state_files() {
     remove_fetchable_account_content();
 }
 
-/// This profile's own account files (`account_files`).
+/// This profile's own account files (`account_files`): documents edited
+/// in their app since they were opened are moved to Downloads first, or
+/// kept aside when they can't be, and the person is told where.
 fn remove_account_files() {
-    crate::account_files::remove_at_sign_out();
+    let downloads = download_dir();
+    let rescue = crate::account_files::remove_at_sign_out(downloads.as_deref());
+    if rescue.moved > 0
+        && let Some(d) = downloads
+    {
+        let to = d.join(crate::account_files::EDITED_COPIES);
+        core_toast(
+            &tr("Documents you edited after opening them in their app were moved to %1.")
+                .replace("%1", &to.display().to_string()),
+            "success",
+        );
+    }
+    if let Some(kept) = rescue.kept_in {
+        core_toast(
+            &tr("Some documents you edited couldn't be moved to Downloads. They're kept in %1.")
+                .replace("%1", &kept.display().to_string()),
+            "error",
+        );
+    }
 }
 
 /// What can be fetched again, the shared caches for every profile, and
@@ -9194,18 +9214,32 @@ fn remove_fetchable_account_content() {
     tracing::info!("signed out: {gone} cached folders and files removed");
 }
 
-/// leftovers (`account_files`).
-pub(crate) fn clean_up_account_files() {
+/// At start: account files nothing names any more, and earlier versions'
+/// leftovers (`account_files`). Returns where earlier versions' documents
+/// opened in an app were moved, when any were (the person is told).
+pub(crate) fn clean_up_account_files() -> Option<std::path::PathBuf> {
     let (Some(state), Some(cache), Some(root)) = (
         teams_cli::private_fs::state_dir(),
         teams_cli::private_fs::cache_base(),
         teams_cli::private_fs::account_root(),
     ) else {
-        return;
+        return None;
     };
     let profile = teams_cli::config::profile();
     let own = [OUTBOX_STEM, DRAFTS_STEM].map(|s| profile_state_path(&state, s, profile.as_deref()));
-    crate::account_files::clean_up_at_start(&state, &own, &cache, &root, env!("CARGO_PKG_VERSION"));
+    let downloads = download_dir();
+    let moved = crate::account_files::clean_up_at_start(
+        &state,
+        &own,
+        &cache,
+        &root,
+        env!("CARGO_PKG_VERSION"),
+        downloads.as_deref(),
+    );
+    (moved > 0)
+        .then_some(downloads)
+        .flatten()
+        .map(|d| d.join(crate::account_files::EDITED_COPIES))
 }
 
 /// `remove_profile_state_files` in the state folder `dir`.

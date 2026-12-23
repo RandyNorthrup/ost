@@ -1564,9 +1564,19 @@ async fn open_in_app_saves_a_copy_in_the_cache() {
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600, "{mode:o}");
     }
-    // Replaced each time.
+    // Replaced each time, as long as nobody changed it.
     let again = local_copy(&client, &it).await.unwrap();
     assert_eq!(again, path);
+    // Saved from its app: kept as it is, the new copy beside it.
+    std::fs::write(&path, b"my edits").unwrap();
+    let third = local_copy(&client, &it).await.unwrap();
+    assert!(
+        third.ends_with(format!("open/{id}/Budget (2).xlsx")),
+        "{}",
+        third.display()
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), b"my edits");
+    assert_eq!(std::fs::read(&third).unwrap(), b"DOCX");
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     let mut folder = it.clone();
     folder.is_folder = true;
