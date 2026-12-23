@@ -275,7 +275,18 @@ impl Device {
         w: c_uint,
         h: c_uint,
     ) -> Option<[u32; N]> {
-        let mut surfaces = [0; N];
+        self.create_surface_list(rt, w, h, N)?.try_into().ok()
+    }
+
+    /// `n` surfaces of `w` x `h`, render-target format `rt`, made together.
+    pub fn create_surface_list(
+        &self,
+        rt: c_uint,
+        w: c_uint,
+        h: c_uint,
+        n: usize,
+    ) -> Option<Vec<u32>> {
+        let mut surfaces = vec![0; n];
         let s = call!(
             self,
             create_surfaces,
@@ -283,7 +294,7 @@ impl Device {
             w,
             h,
             surfaces.as_mut_ptr(),
-            N as c_uint,
+            n as c_uint,
             std::ptr::null_mut(),
             0
         );
