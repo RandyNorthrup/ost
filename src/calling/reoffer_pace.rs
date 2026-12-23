@@ -121,6 +121,27 @@ impl Drop for AnswerTurn<'_> {
     }
 }
 
+/// An answer held back ([`HeldAnswer::hold`]); dropped unwaited, it is
+/// left.
+pub struct Holding<'a> {
+    turn: AnswerTurn<'a>,
+    wake: Arc<Notify>,
+}
+
+impl<'a> Holding<'a> {
+    /// Waits `hold`, or until [`HeldAnswer::flush`]ed: the answer's turn to
+    /// go out, or None when a newer re-offer came meanwhile (that one is
+    /// answered instead).
+    pub async fn wait(self, hold: Duration) -> Option<AnswerTurn<'a>> {
+        tokio::select! {
+            () = tokio::time::sleep(hold) => {}
+            () = self.wake.notified() => {}
+        }
+        let owner = self.turn.owner;
+        (owner.seq.load(Ordering::SeqCst) == self.turn.seq).then_some(self.turn)
+    }
+}
+
 impl HeldAnswer {
     pub const fn new() -> Self {
         Self {
@@ -134,10 +155,10 @@ impl HeldAnswer {
         self.seq.fetch_add(1, Ordering::SeqCst) + 1
     }
 
-    /// Holds the answer to re-offer `seq` back for `hold`, or until
-    /// [`Self::flush`]ed: its turn to go out, or None when a newer re-offer
-    /// came meanwhile (that one is answered instead).
-    pub async fn wait(&self, seq: u64, hold: Duration) -> Option<AnswerTurn<'_>> {
+    /// Holds the answer to re-offer `seq` back from now on, before its task
+    /// runs, so that a [`Self::flush`] from this moment on waits for it;
+    /// [`Holding::wait`] then holds it for its time.
+    pub fn hold(&self, seq: u64) -> Holding<'_> {
         let wake = Arc::new(Notify::new());
         let (tx, rx) = watch::channel(());
         let older = self.lock().replace(Held {
@@ -149,19 +170,14 @@ impl HeldAnswer {
         if let Some(o) = older {
             o.wake.notify_one();
         }
-        tokio::select! {
-            () = tokio::time::sleep(hold) => {}
-            () = wake.notified() => {}
+        Holding {
+            turn: AnswerTurn {
+                owner: self,
+                seq,
+                _done: tx,
+            },
+            wake,
         }
-        if self.seq.load(Ordering::SeqCst) != seq {
-            self.forget(seq);
-            return None;
-        }
-        Some(AnswerTurn {
-            owner: self,
-            seq,
-            _done: tx,
-        })
     }
 
     /// Before an operation of ours on the call: an answer held back goes
@@ -304,7 +320,7 @@ mod tests {
         let seq = HELD.offered();
         let o = order.clone();
         let answer = tokio::spawn(async move {
-            let turn = HELD.wait(seq, Duration::from_secs(600)).await;
+            let turn = HELD.hold(seq).wait(Duration::from_secs(600)).await;
             assert!(turn.is_some(), "no newer re-offer came: it is answered");
             // Sending the answer takes a while.
             tokio::time::sleep(Duration::from_millis(300)).await;
@@ -324,6 +340,32 @@ mod tests {
         HELD.flush().await;
     }
 
+    /// A change of ours right after a re-offer, before the task holding its
+    /// answer has run at all: the answer is held from the moment it is
+    /// received, so it still goes out first, at once.
+    #[tokio::test(start_paused = true)]
+    async fn a_local_change_before_the_held_answers_task_runs_still_sends_it_first() {
+        static HELD: HeldAnswer = HeldAnswer::new();
+        let sent = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let start = tokio::time::Instant::now();
+        let seq = HELD.offered();
+        let holding = HELD.hold(seq);
+        let s = sent.clone();
+        let answer = tokio::spawn(async move {
+            let turn = holding.wait(Duration::from_secs(30)).await;
+            assert!(turn.is_some(), "no newer re-offer came: it is answered");
+            s.store(true, Ordering::SeqCst);
+        });
+        // No yield since the spawn: the task hasn't been polled yet.
+        HELD.flush().await;
+        assert!(
+            sent.load(Ordering::SeqCst),
+            "our change went before the answer"
+        );
+        assert!(start.elapsed() < Duration::from_secs(1));
+        answer.await.unwrap();
+    }
+
     /// A newer re-offer while an answer is held: the held one is left, and
     /// a flush for the newer one's answer doesn't wait for 10 minutes.
     #[tokio::test(start_paused = true)]
@@ -331,8 +373,12 @@ mod tests {
         static HELD: HeldAnswer = HeldAnswer::new();
         let start = tokio::time::Instant::now();
         let old = HELD.offered();
-        let held =
-            tokio::spawn(async move { HELD.wait(old, Duration::from_secs(600)).await.is_some() });
+        let held = tokio::spawn(async move {
+            HELD.hold(old)
+                .wait(Duration::from_secs(600))
+                .await
+                .is_some()
+        });
         tokio::time::sleep(Duration::from_secs(1)).await;
         let _newer = HELD.offered();
         HELD.flush().await;
@@ -341,7 +387,7 @@ mod tests {
         // Unflushed, a held answer waits its time.
         let seq = HELD.offered();
         let t = tokio::time::Instant::now();
-        assert!(HELD.wait(seq, Duration::from_secs(30)).await.is_some());
+        assert!(HELD.hold(seq).wait(Duration::from_secs(30)).await.is_some());
         assert_eq!(t.elapsed(), Duration::from_secs(30));
     }
 

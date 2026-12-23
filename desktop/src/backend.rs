@@ -12210,10 +12210,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         );
         let generation = call_generation();
         let qt = qt.clone();
+        // Held from now on, so an operation of ours that comes before the
+        // task runs still sends it first.
+        let holding = HELD_ANSWER.hold(seq);
         runtime().spawn(async move {
             // Until its time, or until one of our own operations needs it
             // sent; left if a newer re-offer came meanwhile.
-            let Some(_turn) = HELD_ANSWER.wait(seq, hold).await else {
+            let Some(_turn) = holding.wait(hold).await else {
                 tracing::info!("re-offer: a newer one came; this one is left");
                 return;
             };
