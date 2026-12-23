@@ -612,15 +612,18 @@ fn personal_update_body(
                     o.insert(k.into(), v.clone());
                 }
             }
-        } else if form.recurrence_kept
-            && let (Some(t), Some(p), Some(r)) = (
+        } else if form.recurrence_kept {
+            // Only its Start date moved: the pattern and the range's kind as
+            // they were, the range's dates the form's (TASK-1015); without a
+            // repeat to keep, nothing is sent rather than the form's lossy
+            // reading.
+            let (Some(t), Some(p), Some(r)) = (
                 cur.get("eventType").filter(|v| !v.is_null()),
                 cur.get("eventRecurrencePattern").filter(|v| v.is_object()),
                 cur.get("eventRecurrenceRange").filter(|v| v.is_object()),
-            )
-        {
-            // Only its Start date moved: the pattern and the range's kind as
-            // they were, the range's dates the form's (TASK-1015).
+            ) else {
+                bail!(KEPT_REPEAT_REFUSED);
+            };
             let moved = mt_moved_range(
                 r,
                 o.get("eventRecurrenceRange")
@@ -5427,6 +5430,21 @@ pub async fn send_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
         path_id = event_path_id(master)?.to_string();
         cur = get(path_id.clone()).await?;
     }
+    // This and all following events, its repeat kept as read: the series'
+    // own rule is its master's (Graph gives an occurrence no recurrence).
+    if form.recurrence_changed
+        && form.recurrence_kept
+        && cur.get("recurrence").is_none_or(|r| r.is_null())
+        && let Some(master) = cur
+            .get("seriesMasterId")
+            .and_then(|m| m.as_str())
+            .filter(|m| !m.is_empty())
+    {
+        let m = get(event_path_id(master)?.to_string()).await?;
+        if let Some(r) = m.get("recurrence").filter(|r| r.is_object()) {
+            cur["recurrence"] = r.clone();
+        }
+    }
     let tz = mailbox_time_zone().await;
     let body = update_event_request(&ews_id(&path_id), &cur, form, &tz)?;
     let v = owa_action("UpdateCalendarEvent", &body).await?;
@@ -5528,13 +5546,16 @@ fn update_event_request(
         let range = form.recurrence.as_ref()?.get("range")?;
         ews_moved_recurrence(cur.get("recurrence")?, range)
     };
-    if form.recurrence_changed
-        && let Some(mut r) = form
-            .recurrence_kept
-            .then(moved)
-            .flatten()
-            .or_else(|| form.recurrence.as_ref().and_then(ews_recurrence))
-    {
+    // (Kept but not something Outlook's form can send as read: nothing is
+    // sent rather than the form's lossy reading of it.)
+    let repeat = if !form.recurrence_changed {
+        None
+    } else if form.recurrence_kept {
+        Some(moved().ok_or_else(|| anyhow::anyhow!(KEPT_REPEAT_REFUSED))?)
+    } else {
+        form.recurrence.as_ref().and_then(ews_recurrence)
+    };
+    if let Some(mut r) = repeat {
         if following {
             r["RecurrenceRange"]["StartDate"] =
                 crate::clock::format(start.date(), "%Y-%m-%d").into();
@@ -5849,6 +5870,11 @@ fn ews_recurrence(r: &serde_json::Value) -> Option<serde_json::Value> {
         serde_json::json!({ "__type": "RecurrenceType:#Exchange", "RecurrencePattern": pattern, "RecurrenceRange": range }),
     )
 }
+
+/// A series whose own repeat stays while its Start date moves, but which
+/// can't be sent as it was read (TASK-1015): nothing is sent, and the form
+/// stays open with this.
+pub const KEPT_REPEAT_REFUSED: &str = "This series' start can't move here without changing its repeat. Change the repeat in OST, or move the series in Outlook. Nothing was sent.";
 
 /// A series' repeat as Graph read it (`{pattern: {type, interval, daysOfWeek,
 /// index, month, dayOfMonth, firstDayOfWeek}, range: {type, numberOfOccurrences,
@@ -6301,7 +6327,7 @@ pub async fn update_team_meeting(
         form
     };
     let changes = mt_event(form, me, Some(&mail))?;
-    team_event_changes(&mut ev, &changes, form, &mail);
+    team_event_changes(&mut ev, &changes, form, &mail)?;
     let kind = team_event_kind(event_type);
     let online = if form.online { "true" } else { "false" };
     let url = crate::auth::token_hosts::service_url(
@@ -6363,7 +6389,7 @@ fn team_event_changes(
     changes: &serde_json::Value,
     form: &MeetingForm,
     team_mail: &str,
-) {
+) -> Result<()> {
     for k in [
         "endTime",
         "eventTimeZone",
@@ -6398,6 +6424,9 @@ fn team_event_changes(
                 ev["eventRecurrenceRange"] =
                     mt_moved_range(&read, &changes["eventRecurrenceRange"]);
             }
+            // (Kept, but the loaded event has no repeat to keep: nothing is
+            // sent rather than the form's lossy reading.)
+            _ if form.recurrence_kept => bail!(KEPT_REPEAT_REFUSED),
             _ => {
                 for k in ["eventRecurrencePattern", "eventRecurrenceRange"] {
                     if let Some(v) = changes.get(k) {
@@ -6505,6 +6534,7 @@ fn team_event_changes(
         }
     }
     ev["attendees"] = serde_json::Value::Array(people);
+    Ok(())
 }
 
 /// A team event's places as the form lists them (`names`, Teams' location
@@ -8425,7 +8455,8 @@ mod older_tests {
             mri: "8:orgid:4287e791-1b98-4963-8b94-281c50472683".into(),
         };
         let changes = super::mt_event(&form, &me, Some("OSTTestTeam@scnetsolutions.com")).unwrap();
-        super::team_event_changes(&mut ev, &changes, &form, "OSTTestTeam@scnetsolutions.com");
+        super::team_event_changes(&mut ev, &changes, &form, "OSTTestTeam@scnetsolutions.com")
+            .unwrap();
         assert_eq!(ev["subject"], "Design review (moved)");
         assert_eq!(ev["location"], "Microsoft Teams Meeting");
         assert_eq!(ev["eventRecurrencePattern"]["patternType"], 4);
@@ -8504,7 +8535,8 @@ mod older_tests {
             mri: "8:orgid:4287e791-1b98-4963-8b94-281c50472683".into(),
         };
         let changes = super::mt_event(&form, &me, Some("OSTTestTeam@scnetsolutions.com")).unwrap();
-        super::team_event_changes(&mut ev, &changes, &form, "OSTTestTeam@scnetsolutions.com");
+        super::team_event_changes(&mut ev, &changes, &form, "OSTTestTeam@scnetsolutions.com")
+            .unwrap();
         assert_eq!(ev["location"], "Microsoft Teams Meeting");
         assert_eq!(
             ev["meetingLocations"][0]["displayName"],
@@ -8562,7 +8594,8 @@ mod older_tests {
         let apply = |f: &super::MeetingForm| {
             let mut ev = loaded.clone();
             let changes = super::mt_event(f, &me, Some("OSTTestTeam@scnetsolutions.com")).unwrap();
-            super::team_event_changes(&mut ev, &changes, f, "OSTTestTeam@scnetsolutions.com");
+            super::team_event_changes(&mut ev, &changes, f, "OSTTestTeam@scnetsolutions.com")
+                .unwrap();
             ev
         };
         let addresses = |ev: &serde_json::Value| -> Vec<String> {

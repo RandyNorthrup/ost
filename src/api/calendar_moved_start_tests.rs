@@ -207,7 +207,7 @@ fn a_team_series_keeps_its_relative_numbered_and_yearly_rules_when_its_start_dat
         ),
     ] {
         let (mut ev, changes) = team_series(pattern.clone(), range.clone());
-        team_event_changes(&mut ev, &changes, &form, "team@example.test");
+        team_event_changes(&mut ev, &changes, &form, "team@example.test").unwrap();
         assert_eq!(ev["eventRecurrencePattern"], pattern);
         let mut want = range.clone();
         want["startDate"] = json!("2027-01-11T00:00:00-08:00");
@@ -226,7 +226,7 @@ fn a_team_series_keeps_its_relative_numbered_and_yearly_rules_when_its_start_dat
         recurrence_kept: false,
         ..form
     };
-    team_event_changes(&mut ev, &changes, &edited, "team@example.test");
+    team_event_changes(&mut ev, &changes, &edited, "team@example.test").unwrap();
     assert_eq!(
         ev["eventRecurrencePattern"],
         changes["eventRecurrencePattern"]
@@ -276,4 +276,147 @@ fn a_personal_series_keeps_its_relative_numbered_rule_when_its_start_date_moves(
         b["updatedCalendarEvent"]["eventRecurrencePattern"],
         read["pattern"]
     );
+}
+
+/// The repeat kept but not one the update can send as read: refused, with
+/// nothing sent, rather than the form's lossy reading.
+fn refused(r: Result<serde_json::Value>) {
+    let e = r.expect_err("sent").to_string();
+    assert_eq!(e, KEPT_REPEAT_REFUSED);
+}
+
+#[test]
+fn a_kept_repeat_that_cant_be_sent_as_read_is_refused_on_your_calendar() {
+    let read = json!({"pattern": {"patternType": 3, "monthly": {"interval": 1, "dayOfMonth": 11}},
+                      "range": {"startDate": "2027-01-11T00:00:00-08:00", "endDate": null}});
+    let form = moved(
+        "2027-01-11T10:00:00-08:00",
+        "2027-01-11T10:30:00-08:00",
+        read,
+        true,
+    );
+    // The first Monday and Wednesday: no one relative day Outlook can name.
+    let m = master(json!({
+        "pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["monday", "wednesday"], "index": "first"},
+        "range": {"type": "numbered", "startDate": "2027-01-04", "numberOfOccurrences": 12}
+    }));
+    refused(update_event_request(
+        "M/1=",
+        &m,
+        &form,
+        "Pacific Standard Time",
+    ));
+    // An absolute monthly without its day, and no repeat read at all.
+    let m = master(
+        json!({"pattern": {"type": "absoluteMonthly", "interval": 1},
+                          "range": {"type": "noEnd", "startDate": "2027-01-04"}}),
+    );
+    refused(update_event_request(
+        "M/1=",
+        &m,
+        &form,
+        "Pacific Standard Time",
+    ));
+    let mut m = master(json!(null));
+    m.as_object_mut().unwrap().remove("recurrence");
+    refused(update_event_request(
+        "M/1=",
+        &m,
+        &form,
+        "Pacific Standard Time",
+    ));
+}
+
+#[test]
+fn a_kept_repeat_without_one_loaded_is_refused_for_a_team_event_and_for_personal_use() {
+    let form = MeetingForm {
+        online: true,
+        recurrence_changed: true,
+        recurrence_kept: true,
+        ..Default::default()
+    };
+    let (mut ev, changes) = team_series(json!(null), json!(null));
+    ev.as_object_mut().unwrap().remove("eventRecurrencePattern");
+    let e = team_event_changes(&mut ev, &changes, &form, "team@example.test").unwrap_err();
+    assert_eq!(e.to_string(), KEPT_REPEAT_REFUSED);
+    let me = Me {
+        name: "OST Personal 1".into(),
+        mail: "p1@outlook.com".into(),
+        mri: "8:live:.cid.1".into(),
+    };
+    let cur = json!({"subject": "Plan", "objectId": "AQMk1", "eventType": "RecurringMaster",
+                     "startTime": "2027-01-04T10:00:00-08:00", "endTime": "2027-01-04T10:30:00-08:00",
+                     "attendees": [{"type": "Organizer", "name": "OST Personal 1"}]});
+    let read = json!({"pattern": {"patternType": 3, "monthly": {"interval": 1, "dayOfMonth": 11}},
+                      "range": {"startDate": "2027-01-11T00:00:00-08:00", "endDate": null}});
+    let form = moved(
+        "2027-01-11T10:00:00-08:00",
+        "2027-01-11T10:30:00-08:00",
+        read,
+        true,
+    );
+    refused(personal_update_body(&form, &me, &cur));
+}
+
+#[test]
+fn this_and_following_keeps_the_series_own_rule_when_its_start_date_moves() {
+    // The occurrence of Monday February 1 (the second of "the first Monday,
+    // 12 times"), with its master's recurrence as send_event_update adds it
+    // (Graph gives an occurrence none).
+    let occ = json!({
+        "subject": "Plan", "isAllDay": false, "showAs": "busy", "type": "occurrence", "seriesMasterId": "M",
+        "start": {"dateTime": "2027-02-01T18:00:00.0000000", "timeZone": "UTC"},
+        "end": {"dateTime": "2027-02-01T18:30:00.0000000", "timeZone": "UTC"},
+        "location": {"displayName": ""}, "attendees": [],
+        "recurrence": {
+            "pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["monday"], "index": "first"},
+            "range": {"type": "numbered", "startDate": "2027-01-04", "numberOfOccurrences": 12}
+        }
+    });
+    // Only its title, this and following: no Recurrence at all.
+    let mut title = moved(
+        "2027-02-01T10:00:00-08:00",
+        "2027-02-01T10:30:00-08:00",
+        json!(null),
+        false,
+    );
+    title.subject = "Plan B".into();
+    title.recurrence_changed = false;
+    title.scope = "following".into();
+    let r = update_event_request("O/1=", &occ, &title, "Pacific Standard Time").unwrap();
+    assert_eq!(r["Body"]["EventScope"], 2);
+    assert_eq!(sent_recurrence(&r), json!(null));
+    // Its Start date moved a week later (the form's "every month on day 8"
+    // from the new day): the first Monday stays, from the occurrence's day.
+    // (The count is the series' 12 as read: whether Outlook wants the ones
+    // left is open until measured.)
+    let read = json!({"pattern": {"patternType": 3, "monthly": {"interval": 1, "dayOfMonth": 8}},
+                      "range": {"startDate": "2027-02-08T00:00:00-08:00", "endDate": null}});
+    let mut form = moved(
+        "2027-02-08T10:00:00-08:00",
+        "2027-02-08T10:30:00-08:00",
+        read,
+        true,
+    );
+    form.scope = "following".into();
+    let r = update_event_request("O/1=", &occ, &form, "Pacific Standard Time").unwrap();
+    let rec = sent_recurrence(&r);
+    assert_eq!(
+        rec["RecurrencePattern"]["__typename"],
+        "RelativeMonthlyRecurrence"
+    );
+    assert_eq!(rec["RecurrencePattern"]["DaysOfWeek"], "Monday");
+    assert_eq!(rec["RecurrencePattern"]["DayOfWeekIndex"], "First");
+    assert_eq!(rec["RecurrenceRange"]["__typename"], "NumberedRecurrence");
+    assert_eq!(rec["RecurrenceRange"]["NumberOfOccurrences"], 12);
+    assert_eq!(rec["RecurrenceRange"]["StartDate"], "2027-02-08");
+    // Without its master's rule (not read): refused, not the form's.
+    let mut bare = occ.clone();
+    bare.as_object_mut().unwrap().remove("recurrence");
+    refused(update_event_request(
+        "O/1=",
+        &bare,
+        &form,
+        "Pacific Standard Time",
+    ));
 }

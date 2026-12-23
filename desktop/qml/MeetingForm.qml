@@ -506,7 +506,12 @@ Item {
     /// This and all following events: the series' repeat, effective from
     /// this event's date.
     function scopedRecurrence(r) {
-        return r && scope === "following" ? makeRecurrence(r.unit, r.interval, r.days, dayStart(startAt), r.end) : r
+        if (!r || scope !== "following") return r
+        // (This and following: the series' own rule from this event's day;
+        // still the one read, so a moved Start date keeps it; TASK-1015.)
+        var f = makeRecurrence(r.unit, r.interval, r.days, dayStart(startAt), r.end)
+        if (r.read) f.read = true
+        return f
     }
     /// It was sent as a meeting (attendees or a Teams meeting), not saved as
     /// an appointment.
