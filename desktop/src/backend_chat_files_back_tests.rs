@@ -9,8 +9,9 @@
 //! the status bar says to check the chat first.
 
 use super::{
-    FilesText, UPLOADED_LINE, files_back_draft, files_may_have_gone, files_not_sent_text,
-    keep_returned_files, returned_file_lines, returns_text, take_returned_files_of,
+    FilesText, Returned, UPLOADED_LINE, current_upload, file_line_names, file_stamp,
+    files_back_draft, files_may_have_gone, files_not_sent_text, is_reply_key, keep_returned_files,
+    returned_file_lines, returns_text, take_returned_files_of,
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -94,14 +95,90 @@ fn a_lost_answer_or_a_server_error_may_have_gone() {
 
 #[test]
 fn the_status_says_where_it_is_and_never_that_a_sent_one_wasnt() {
-    let maybe = files_not_sent_text(true, true);
-    assert!(
-        maybe.contains("check the chat before you send it again"),
-        "{maybe}"
+    let names = vec!["report.docx".to_string(), "plan.xlsx".to_string()];
+    assert_eq!(
+        files_not_sent_text(Returned::Box, false, true, &names, true),
+        "Couldn't confirm that the message with files was sent. It's back in its box. \
+         Check the chat before you send it again."
     );
-    assert!(!maybe.starts_with("Couldn't send"), "{maybe}");
-    assert!(files_not_sent_text(true, false).contains("It's back in its box"));
-    assert!(!files_not_sent_text(false, false).contains("back in its box"));
+    assert_eq!(
+        files_not_sent_text(Returned::Box, false, true, &names, false),
+        "Couldn't send the message with files. It's back in its box."
+    );
+    // No box showed the chat: its draft and files are there when it opens.
+    assert_eq!(
+        files_not_sent_text(Returned::Kept, false, false, &names, false),
+        "Couldn't send the message with files. It's back in its box when you open the chat."
+    );
+    // A channel post's reply: its reply box doesn't take it back. Its text
+    // is in Drafts; its files are named to attach again.
+    assert_eq!(
+        files_not_sent_text(Returned::Kept, true, true, &names, false),
+        "Couldn't send the message with files. Its text is in Drafts. \
+         Attach report.docx, plan.xlsx again."
+    );
+    assert_eq!(
+        files_not_sent_text(Returned::Kept, true, false, &names, false),
+        "Couldn't send the message with files. Attach report.docx, plan.xlsx again."
+    );
+    // Signed out since: nowhere, never "back in its box".
+    let gone = files_not_sent_text(Returned::Nowhere, false, true, &names, false);
+    assert!(
+        !gone.contains("back in its box") && gone.contains("Attach"),
+        "{gone}"
+    );
+}
+
+#[test]
+fn a_reply_is_told_apart_and_its_files_named() {
+    assert!(is_reply_key("19:abc@thread.tacv2;messageid=1797900000001"));
+    assert!(!is_reply_key("19:abc@thread.tacv2"));
+    assert!(!is_reply_key("19:a_b@unq.gbl.spaces"));
+    let lines = vec![
+        "file:///home/u/my%20notes.txt".to_string(),
+        format!(
+            "{UPLOADED_LINE}{}",
+            json!({ "path": "/home/u/report.docx", "record": {} })
+        ),
+        format!(
+            "reshare:{}",
+            json!({ "id": "o", "path": "/home/u/photo.png" })
+        ),
+        format!("cloud:{}", json!({ "name": "plan.xlsx" })),
+    ];
+    assert_eq!(
+        file_line_names(&lines),
+        vec!["my notes.txt", "report.docx", "photo.png", "plan.xlsx"]
+    );
+}
+
+/// An upload's record goes again only for the file as it was uploaded:
+/// changed on disk since (its size or time), or gone, it's uploaded again.
+#[test]
+fn a_file_changed_since_its_upload_is_uploaded_again() {
+    let dir = std::env::temp_dir().join(format!("ost-files-back-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("report.txt");
+    std::fs::write(&f, b"first").unwrap();
+    let (size, at) = file_stamp(&f).unwrap();
+    let path = f.to_str().unwrap().to_string();
+    let line = |size: u64, at: u64| json!({ "path": path, "record": { "fileName": "report.txt" }, "size": size, "mtime": at });
+    assert_eq!(
+        current_upload(&line(size, at)),
+        Some(json!({ "fileName": "report.txt" }))
+    );
+    // Corrected since: same name, other content.
+    assert_eq!(current_upload(&line(size + 1, at)), None);
+    assert_eq!(current_upload(&line(size, at + 1)), None);
+    std::fs::write(&f, b"corrected!").unwrap();
+    assert_eq!(current_upload(&line(size, at)), None);
+    // No size or time kept, or the file gone: uploaded again.
+    let mut bare = line(size, at);
+    bare.as_object_mut().unwrap().remove("mtime");
+    assert_eq!(current_upload(&bare), None);
+    std::fs::remove_file(&f).unwrap();
+    assert_eq!(current_upload(&line(size, at)), None);
+    std::fs::remove_dir(&dir).unwrap();
 }
 
 #[test]
@@ -117,13 +194,24 @@ fn files_uploaded_before_a_failure_come_back_as_their_records() {
         json!({ "fileName": "a.txt" }),
         json!({ "fileName": "plan.xlsx" }),
     ];
-    let back = returned_file_lines(&lines, &records);
+    let stamps = vec![Some((5, 1_797_900_000_000_000_000)), None];
+    let back = returned_file_lines(&lines, &records, &stamps);
     assert_eq!(back.len(), 4);
     let a: serde_json::Value =
         serde_json::from_str(back[0].strip_prefix(UPLOADED_LINE).unwrap()).unwrap();
     assert_eq!(
         a,
-        json!({ "path": "/home/u/a.txt", "record": { "fileName": "a.txt" } })
+        json!({
+            "path": "/home/u/a.txt",
+            "record": { "fileName": "a.txt" },
+            "size": 5,
+            "mtime": 1_797_900_000_000_000_000_u64,
+        })
+    );
+    // Its size and time unread as it went up: not kept as uploaded.
+    assert_eq!(
+        returned_file_lines(&lines[..1], &records[..1], &[None]),
+        lines[..1].to_vec()
     );
     // A cloud file is only shared again: its line as it was.
     assert_eq!(back[1], lines[1]);
@@ -132,12 +220,16 @@ fn files_uploaded_before_a_failure_come_back_as_their_records() {
     assert_eq!(back[3], lines[3]);
     // Every upload made, the post failed: all of them as records, a file
     // address as its path.
-    let all = returned_file_lines(&lines[2..3], &[json!({ "fileName": "b c.txt" })]);
+    let all = returned_file_lines(
+        &lines[2..3],
+        &[json!({ "fileName": "b c.txt" })],
+        &[Some((3, 4))],
+    );
     let b: serde_json::Value =
         serde_json::from_str(all[0].strip_prefix(UPLOADED_LINE).unwrap()).unwrap();
     assert_eq!(b["path"], "/home/u/b c.txt");
     // A record from an earlier try stays as it is.
-    let again = returned_file_lines(&back[..1], &[json!({ "fileName": "a.txt" })]);
+    let again = returned_file_lines(&back[..1], &[json!({ "fileName": "a.txt" })], &[None]);
     assert_eq!(again, back[..1].to_vec());
 }
 
@@ -236,9 +328,11 @@ fn every_file_send_hands_a_failure_back() {
         assert!(body(caller).contains("self.send_files_in("), "{caller}");
     }
     let f = body("send_files_in");
-    assert!(f.contains("this.as_mut().give_back(RichBack {"));
+    assert!(f.contains("this.as_mut().give_back_to(RichBack {"));
     assert!(f.contains("files_back_draft(&text, editor_html.as_ref(), &importance)"));
-    assert!(f.contains("returned_file_lines(&lines, &files)"));
+    assert!(f.contains("returned_file_lines(&lines, &files, &stamps)"));
+    // A changed file's upload isn't sent: its record only while current.
+    assert!(f.contains("match current_upload(&v) {"));
     assert!(f.contains("files_may_have_gone(&e, posted)"));
     assert!(!f.contains("Err(e) => core_status(QString::from(short_error(&e)"));
     // A reply's uploaded pictures stay until it has gone (they come back

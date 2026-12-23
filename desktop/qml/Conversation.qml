@@ -7123,7 +7123,7 @@ Rectangle {
         if (Object.keys(fileConflicts).some(k => pendingFiles.indexOf(k) < 0)) fileConflicts = keep(fileConflicts)
         if (Object.keys(reshared).some(k => pendingFiles.indexOf(k) < 0)) reshared = keep(reshared)
         if (Object.keys(keptCopies).some(k => pendingFiles.indexOf(k) < 0)) keptCopies = keep(keptCopies)
-        if (Object.keys(uploaded).some(k => pendingFiles.indexOf(k) < 0)) uploaded = keep(uploaded)
+        if (Object.keys(uploaded).some(k => pendingFiles.indexOf(k) < 0)) uploaded = ReturnedFiles.only(uploaded, pendingFiles)
         if (conflictPath && pendingFiles.indexOf(conflictPath) < 0) nextConflict()
     }
     function fileConflictForTest() { return { path: root.conflictPath, conflicts: root.fileConflicts, reshared: root.reshared, lines: root.fileLines() } }

@@ -2238,6 +2238,80 @@ pub(super) fn uploaded_picture_files(media: &[api::messages::ComposeMedia]) -> V
         .collect()
 }
 
+/// Where a message that didn't go was put ([`ChatBackend::give_back_to`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Returned {
+    /// Signed out or in again since: nowhere.
+    Nowhere,
+    /// Into the box showing its chat.
+    Box,
+    /// Its chat's kept draft, and its files kept for that chat's box.
+    Kept,
+}
+
+/// Whether a draft key is a channel post's reply ("{channel};messageid=
+/// {post}"): a reply box in the channel (or its thread window) sends it,
+/// and only a thread view showing that post takes a returned one.
+pub(super) fn is_reply_key(chat: &str) -> bool {
+    chat.contains(";messageid=")
+}
+
+/// A file's size and modification time (ns since 1970), as uploaded:
+/// a file changed since (or gone) is uploaded again, not sent as the
+/// record of what it was.
+pub(super) fn file_stamp(path: &std::path::Path) -> Option<(u64, u64)> {
+    let m = std::fs::metadata(path).ok()?;
+    let at = m
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    Some((m.len(), u64::try_from(at).ok()?))
+}
+
+/// An `uploaded:` line's record, if its file is still as it was uploaded
+/// (same size and modification time); else None, and it's uploaded again.
+pub(super) fn current_upload(v: &serde_json::Value) -> Option<serde_json::Value> {
+    let record = Some(v["record"].clone()).filter(serde_json::Value::is_object)?;
+    let path = v["path"].as_str().filter(|p| !p.is_empty())?;
+    let (size, at) = file_stamp(std::path::Path::new(path))?;
+    (v["size"].as_u64() == Some(size) && v["mtime"].as_u64() == Some(at)).then_some(record)
+}
+
+/// The names of a message's files (its box's lines), for "attach … again".
+pub(super) fn file_line_names(lines: &[String]) -> Vec<String> {
+    let base = |p: &str| {
+        let p = crate::link_gate::file_url_to_path_string(p);
+        std::path::Path::new(&p)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    lines
+        .iter()
+        .filter_map(|l| {
+            let json = |pre: &str| -> serde_json::Value {
+                serde_json::from_str(&l[pre.len()..]).unwrap_or_default()
+            };
+            let name = if l.starts_with("cloud:") {
+                json("cloud:")["name"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string()
+            } else if l.starts_with("reshare:") {
+                base(json("reshare:")["path"].as_str().unwrap_or_default())
+            } else if l.starts_with(UPLOADED_LINE) {
+                base(json(UPLOADED_LINE)["path"].as_str().unwrap_or_default())
+            } else {
+                base(l)
+            };
+            Some(name).filter(|n| !n.is_empty())
+        })
+        .collect()
+}
+
 /// A box's file line for a file uploaded for a try that didn't go:
 /// `uploaded:{"path": …, "record": …}` (its `properties.files` record as
 /// made then), sent as it is on the next Send, not uploaded again.
@@ -2297,7 +2371,11 @@ pub(super) fn returns_text(draft: &serde_json::Value) -> bool {
 /// file from this device that was uploaded comes back with its record, so
 /// the next Send doesn't upload it again (another copy in OneDrive). Cloud
 /// and reshared files are only shared or read again.
-pub(super) fn returned_file_lines(lines: &[String], records: &[serde_json::Value]) -> Vec<String> {
+pub(super) fn returned_file_lines(
+    lines: &[String],
+    records: &[serde_json::Value],
+    stamps: &[Option<(u64, u64)>],
+) -> Vec<String> {
     lines
         .iter()
         .enumerate()
@@ -2305,10 +2383,17 @@ pub(super) fn returned_file_lines(lines: &[String], records: &[serde_json::Value
             let local = !["cloud:", "reshare:", UPLOADED_LINE]
                 .iter()
                 .any(|p| l.starts_with(p));
-            match records.get(i) {
-                Some(r) if local => format!(
+            // (With the file's size and time as uploaded: changed since,
+            // it's uploaded again. Unread then, it isn't kept.)
+            match (records.get(i), stamps.get(i).copied().flatten()) {
+                (Some(r), Some((size, at))) if local => format!(
                     "{UPLOADED_LINE}{}",
-                    json!({ "path": crate::link_gate::file_url_to_path_string(l), "record": r })
+                    json!({
+                        "path": crate::link_gate::file_url_to_path_string(l),
+                        "record": r,
+                        "size": size,
+                        "mtime": at,
+                    })
                 ),
                 _ => l.clone(),
             }
@@ -2336,19 +2421,39 @@ pub(super) fn files_may_have_gone(e: &anyhow::Error, posted: bool) -> bool {
         .is_some_and(|r| !r.is_connect() && !r.is_builder())
 }
 
-/// What the status bar says when a message with files didn't go: whether
-/// it's back in its box (`given`), and whether it may have gone anyway.
-pub(super) fn files_not_sent_text(given: bool, maybe_sent: bool) -> String {
-    tr(match (given, maybe_sent) {
-        (true, true) => {
-            "Couldn't confirm that the message with files was sent. It's back in its box: check the chat before you send it again."
+/// What the status bar says when a message with files didn't go: where
+/// it went (`to`), whether it was a post's reply (`reply`: its reply box
+/// doesn't take it back; its text, if it `has_text`, goes to Drafts and
+/// its files, `names`, are to be attached again), and whether it may have
+/// gone anyway.
+pub(super) fn files_not_sent_text(
+    to: Returned,
+    reply: bool,
+    has_text: bool,
+    names: &[String],
+    maybe_sent: bool,
+) -> String {
+    let mut out = vec![tr(if maybe_sent {
+        "Couldn't confirm that the message with files was sent."
+    } else {
+        "Couldn't send the message with files."
+    })];
+    match (to, reply) {
+        (Returned::Box, _) => out.push(tr("It's back in its box.")),
+        (Returned::Kept, false) => out.push(tr("It's back in its box when you open the chat.")),
+        (Returned::Kept, true) | (Returned::Nowhere, _) => {
+            if to == Returned::Kept && has_text {
+                out.push(tr("Its text is in Drafts."));
+            }
+            if !names.is_empty() {
+                out.push(tr("Attach %1 again.").replace("%1", &names.join(", ")));
+            }
         }
-        (false, true) => {
-            "Couldn't confirm that the message with files was sent. Check the chat before you send it again."
-        }
-        (true, false) => "Couldn't send the message with files. It's back in its box.",
-        (false, false) => "Couldn't send the message with files.",
-    })
+    }
+    if maybe_sent {
+        out.push(tr("Check the chat before you send it again."));
+    }
+    out.join(" ")
 }
 
 /// Files of messages that didn't go, kept for their chat (`chat`: a draft
@@ -7638,9 +7743,14 @@ impl qobject::ChatBackend {
     /// its chat takes it (compose_returned; that box calls take_returned),
     /// else it goes to that chat's kept draft, after what's there. Never
     /// under another sign-in. Whether it was put back.
-    pub(super) fn give_back(mut self: Pin<&mut Self>, back: RichBack) -> bool {
+    pub(super) fn give_back(self: Pin<&mut Self>, back: RichBack) -> bool {
+        self.give_back_to(back) != Returned::Nowhere
+    }
+
+    /// [`Self::give_back`], saying where it went.
+    pub(super) fn give_back_to(mut self: Pin<&mut Self>, back: RichBack) -> Returned {
         if back.session != teams_cli::auth::session() {
-            return false;
+            return Returned::Nowhere;
         }
         self.as_mut().rust_mut().returned_taken = None;
         let mut handed = back.draft.clone();
@@ -7671,7 +7781,9 @@ impl qobject::ChatBackend {
                     .collect()
             })
             .unwrap_or_default();
-        if !taken {
+        // (Not for a channel post's reply: its reply box doesn't take kept
+        // files, and the status names them to attach again.)
+        if !taken && !is_reply_key(&back.chat) {
             keep_returned_files(
                 &mut self.as_mut().rust_mut().returned_files,
                 &back.chat,
@@ -7701,7 +7813,7 @@ impl qobject::ChatBackend {
         if !taken && changed {
             self.as_mut().roam_draft(back.chat);
         }
-        true
+        if taken { Returned::Box } else { Returned::Kept }
     }
 
     pub fn take_returned(mut self: Pin<&mut Self>, chat_id: &QString, clip_taken: bool) -> bool {
@@ -12428,10 +12540,20 @@ impl qobject::ChatBackend {
                         .filter(|i| !i.is_empty())
                         .map(|i| Part::Reshare(i.to_string()))?
                 } else if let Some(j) = l.strip_prefix(UPLOADED_LINE) {
+                    // (Changed since, or gone: uploaded again, as it is now.)
+                    // (Its line then is its path: if this try fails too,
+                    // the new upload's record comes back.)
                     let v: serde_json::Value = serde_json::from_str(j).ok()?;
-                    Some(v["record"].clone())
-                        .filter(serde_json::Value::is_object)
-                        .map(Part::Uploaded)?
+                    match current_upload(&v) {
+                        Some(record) => Part::Uploaded(record),
+                        None => {
+                            let path = v["path"].as_str()?;
+                            return Some((
+                                path.to_string(),
+                                Part::Local(std::path::PathBuf::from(path)),
+                            ));
+                        }
+                    }
                 } else {
                     Part::Local(crate::link_gate::file_url_to_path(l))
                 };
@@ -12480,10 +12602,16 @@ impl qobject::ChatBackend {
             // The records made so far, and whether the message itself was
             // posted (its answer lost or not).
             let mut files = Vec::new();
+            let mut stamps = Vec::new();
             let mut posted = false;
             let result = async {
                 let client = TeamsClient::new().await?;
                 for (_, p) in &parts {
+                    // (A file's size and time as it's uploaded.)
+                    stamps.push(match p {
+                        Part::Local(p) => file_stamp(p),
+                        _ => None,
+                    });
                     files.push(match p {
                         Part::Local(p) => api::files::upload_for_chat(&client, &chat_id, p).await?,
                         // Shared with the chat as Teams does (a channel
@@ -12550,8 +12678,12 @@ impl qobject::ChatBackend {
                 // Back in its box (or its chat's kept draft) with its files,
                 // those uploaded already as their records (TASK-1014).
                 let mut draft = back;
-                draft["files"] = json!(returned_file_lines(&lines, &files));
-                let given = this.as_mut().give_back(RichBack {
+                let lines = returned_file_lines(&lines, &files, &stamps);
+                let names = file_line_names(&lines);
+                let has_text = returns_text(&draft);
+                draft["files"] = json!(lines);
+                let reply = is_reply_key(&conversation);
+                let to = this.as_mut().give_back_to(RichBack {
                     chat: conversation,
                     open: false,
                     session,
@@ -12578,7 +12710,7 @@ impl qobject::ChatBackend {
                     return;
                 }
                 core_status(QString::from(
-                    files_not_sent_text(given, maybe_sent).as_str(),
+                    files_not_sent_text(to, reply, has_text, &names, maybe_sent).as_str(),
                 ));
             });
         });

@@ -8,8 +8,9 @@
 // under Node.
 //
 // A line is a path on this device, "uploaded:" with a file uploaded for
-// the try that didn't go ({path, record}: its record goes on the next Send,
-// the file isn't uploaded again), "reshare:" ({id, path}: a personal
+// the try that didn't go ({path, record, size, mtime}: its record goes on
+// the next Send, not uploaded again, unless the file changed since: the
+// backend checks its size and time), "reshare:" ({id, path}: a personal
 // account's older file sent instead) or "cloud:" (a OneDrive or SharePoint
 // file, shared again on the next Send).
 
@@ -40,7 +41,7 @@ export function merge(box, lines, nextSeq) {
         if (l.startsWith(UPLOADED)) {
             const v = parse(l.slice(UPLOADED.length))
             if (!v || !v.path || !v.record) continue
-            if (addPath(v.path) || !reshared[v.path]) uploaded[v.path] = v.record
+            if (addPath(v.path) || !reshared[v.path]) uploaded[v.path] = { record: v.record, size: v.size, mtime: v.mtime }
         } else if (l.startsWith("reshare:")) {
             const v = parse(l.slice("reshare:".length))
             if (!v || !v.path || !v.id) continue
@@ -63,7 +64,17 @@ export function merge(box, lines, nextSeq) {
 /// it was uploaded for an earlier try, its older file when reshared, else
 /// the path.
 export function lineFor(path, uploaded, reshared) {
-    if (uploaded[path]) return UPLOADED + JSON.stringify({ path: path, record: uploaded[path] })
+    const u = uploaded[path]
+    if (u) return UPLOADED + JSON.stringify({ path: path, record: u.record, size: u.size, mtime: u.mtime })
     if (reshared[path]) return "reshare:" + JSON.stringify({ id: reshared[path].id, path: path })
     return path
+}
+
+/// `map` (path: what the box knows of it) for the box's `files` only: a
+/// file taken out of the box takes its upload (and the rest) with it, so
+/// adding it again uploads it again.
+export function only(map, files) {
+    const out = {}
+    for (const k in map) if (files.indexOf(k) >= 0) out[k] = map[k]
+    return out
 }

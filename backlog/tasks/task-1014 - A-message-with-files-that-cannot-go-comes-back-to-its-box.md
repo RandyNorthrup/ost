@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-23T00:21:00Z'
-updated_date: '2026-12-23T00:29:00Z'
+updated_date: '2026-12-23T00:34:00Z'
 labels:
   - chat
   - compose
@@ -49,4 +49,9 @@ When a message with files (from a chat box, a chat window, the Shared tab or a c
 - A chat window's box takes a returned message only when the main window isn't showing that chat; the Shared tab has no box, so its files go to the chat's box or are kept for it.
 - Kept files are memory-only and cleared at sign-out (seal_signed_out_drafts).
 - The failure log line carries no error text (it can name a file): posted and throttled only.
+
+- Review round 1:
+  - An uploaded record carries the file's size and modification time as uploaded. At the next Send a file changed since, gone, or unreadable is uploaded again.
+  - A channel post's reply box (ChannelPosts, PostThread) doesn't take a returned message: only a thread view or pane showing that post does. Otherwise the status says what is true: its text is in Drafts, and it names the files to attach again. Files aren't kept for a reply key. Having the reply boxes take it back would need their own uploaded/record handling, and reopening a closed reply box: left for later.
+  - A file removed from the box loses its record (ReturnedFiles.only), so adding it again uploads it again. Going to another chat keeps the record with the chat it was kept for.
 <!-- SECTION:NOTES:END -->
