@@ -95,10 +95,11 @@ Item {
             compare(box.st, st)
         }
 
-        // 0.6.4: files (and a clip's message) can't carry a new post's
-        // subject, headline, banner, reply setting or other channels, so
-        // with any of them set Send says so and nothing goes; the box keeps
-        // it all. An untouched post composer's files go as before.
+        // 0.6.4: files can't carry a new post's subject, headline, banner,
+        // reply setting or other channels, nor a clip's message while files
+        // are attached, so with any of them set Send says so and nothing
+        // goes; the box keeps it all. An untouched post composer's files go
+        // as before; a post's fields without files go with it.
         function test_files_dont_go_without_a_posts_fields_unannounced() {
             const post = { subject: "", title: "", theme: "", image: "", imageWidth: 0, imageHeight: 0, replyPermission: "", crossPost: [] }
             const withFiles = q => boxState({ chatId: "19:p@thread.tacv2", hasFiles: true, fileLines: "/tmp/a.txt", postKept: q })
@@ -111,7 +112,8 @@ Item {
                 compare(chats.calls, [], k)
                 compare(box.emptied, 0, k)
                 compare(box.st, st, k)
-                // With a clip too (its message carries no post fields).
+                // With a clip too (with files attached the box gives it
+                // no post fields).
                 box.st = Object.assign({}, st, { clip: { id: "c1", url: "https://x/c1", duration: 3000, width: 640, height: 360 } })
                 compare(sender.sendFrom(box), sender.filesWithPost, k + " clip")
                 compare(chats.calls, [], k + " clip")

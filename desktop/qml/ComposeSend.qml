@@ -63,9 +63,11 @@ QtObject {
         const set = k => String(p[k] || "").trim().length > 0
         return set("subject") || set("title") || set("theme") || set("image") || set("replyPermission") || (p.crossPost || []).length > 0
     }
-    /// Files (and a clip's message) can't carry a post's fields yet: said
-    /// at Send, before anything goes, so a post doesn't go without them
-    /// unannounced (0.6.4); the box keeps it all.
+    /// Files can't carry a post's fields yet, nor a clip's message while
+    /// files are attached (the box gives a post's fields only without
+    /// files; a clip alone goes with them): said at Send, before anything
+    /// goes, so a post doesn't go without them unannounced (0.6.4); the box
+    /// keeps it all.
     readonly property string filesWithPost: qsTr("Files can't go with a post's subject, headline, banner or reply setting yet. Remove the files or clear those, then send.")
 
     /// Why the backend would refuse `p` (Teams' words), or "".
