@@ -158,7 +158,8 @@ Item {
     property string mentionChannel: ""
     readonly property string mentionRoster: {
         if (!mentionChannel) return ""
-        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+        const teamsJson = chatBackend.teamsJson
+        const teams = teamsJson ? JSON.parse(teamsJson) : []
         for (const t of teams) {
             const c = (t.channels || []).find(c => c.id === mentionChannel)
             if (!c) continue
@@ -2736,7 +2737,7 @@ Item {
         if (root.videoClip) {
             const c = root.videoClip
             chatBackend.setNextLoop(loopJson)
-            chatBackend.sendThreadClip(channel, rootId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), html, JSON.stringify(media), quote, !!alsoChannel)
+            chatBackend.sendThreadClip(channel, rootId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" }), html, JSON.stringify(media), quote, !!alsoChannel)
             // (Its files go after it, on their own.)
             if (files.length) chatBackend.sendThreadFilesHtml(channel, rootId, files.join("\n"), "", "[]", "")
         } else if (files.length) {
@@ -2893,6 +2894,7 @@ Item {
     }
     BannerImageDialog {
         id: bannerImageDialog
+        onPathWanted: bannerImageDialog.outPath = chatBackend.newPicturePath()
         onPicked: (path, w, h) => { root.bannerImage = path; root.bannerImageW = w; root.bannerImageH = h }
     }
     function enterPressed(event) {

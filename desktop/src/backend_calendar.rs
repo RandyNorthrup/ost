@@ -383,8 +383,8 @@ impl qobject::CalendarBackend {
             }
             .await;
             let msg = match result {
-                Ok(path) => {
-                    tracing::info!(path = %path.display(), "attendance report saved");
+                Ok(_) => {
+                    tracing::info!("attendance report saved");
                     file_downloaded(true)
                 }
                 Err(e) => {
@@ -777,11 +777,17 @@ impl qobject::CalendarBackend {
                         } else {
                             // Opened in its app: kept in OST's cache, one of the
                             // folders open_local_path opens.
-                            let d = ost_cache_dir().join("attachments");
-                            std::fs::create_dir_all(&d)?;
-                            d
+                            // (This profile's own folder, gone at sign-out:
+                            // TASK-0996.)
+                            teams_cli::private_fs::account_dir("attachments")?
                         };
                         let path = teams_cli::api::files::save_unique(&dir, &s("name"), &bytes)?;
+                        // (Opened in its app: what OST wrote is recorded, so
+                        // one saved there since is kept at sign-out:
+                        // TASK-0998.)
+                        if !download && let Some(n) = path.file_name().and_then(|n| n.to_str()) {
+                            teams_cli::api::drive::record_copy(&dir, n);
+                        }
                         Ok(json!({ "path": path.display().to_string(), "download": download }))
                     }
                     // Tracking's Download as CSV (Outlook's event form): the

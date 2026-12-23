@@ -1429,6 +1429,17 @@ pub(crate) fn core_toast(text: &str, intent: &str) {
     with_core(|b| b.toast(text, intent));
 }
 
+/// How long a toast that names a folder stays: long enough to read its
+/// path (an error toast is otherwise gone in 2 s, another in 5 s, often
+/// while the window is still opening).
+pub(crate) const FOLDER_TOAST_MS: u64 = 15_000;
+
+/// A toast that names a folder (where documents or a recording went),
+/// shown [`FOLDER_TOAST_MS`], from a domain's code on the Qt thread.
+pub(crate) fn core_folder_toast(text: &str, intent: &str) {
+    with_core(|b| b.toast_for(text, intent, FOLDER_TOAST_MS));
+}
+
 /// [`set_status`] with a QString.
 pub(crate) fn core_status(text: QString) {
     with_core(|b| b.set_status_text(text));
@@ -4651,7 +4662,7 @@ async fn room_incoming(
                 .filter(|e| !e.is_empty() && !e.starts_with("0001-"))
         })
         .unwrap_or_default();
-    tracing::info!(%title, %meeting_end, auto_exit, "room mode: call title");
+    tracing::info!(title_len = title.chars().count(), %meeting_end, auto_exit, "room mode: call title");
     let accept = match decision {
         Decision::Accept { video } => Some(video),
         Decision::Ring(reason) => {
@@ -7138,14 +7149,17 @@ pub(crate) fn open_with(program: &str, arg: impl AsRef<std::ffi::OsStr>) -> std:
     spawn_reaped(cmd)
 }
 
-/// Where pasted (and Attach media) pictures wait for their upload.
-fn pasted_dir() -> std::path::PathBuf {
-    std::env::var_os("XDG_CACHE_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
-        .unwrap_or_else(std::env::temp_dir)
-        .join("ost")
-        .join("pasted")
+/// Where pasted (and Attach media) pictures wait for their upload: this
+/// profile's own `pasted` folder, owner-only and never through a link,
+/// never the shared temp folder (TASK-0996). None when there's none.
+fn pasted_dir() -> Option<std::path::PathBuf> {
+    match teams_cli::private_fs::account_dir("pasted") {
+        Ok(d) => Some(d),
+        Err(e) => {
+            tracing::warn!("pasted pictures folder: {e}");
+            None
+        }
+    }
 }
 
 /// Set status's last request, for Teams' presence manager's repeat rule.
@@ -8943,9 +8957,23 @@ pub fn machine_lock_changed(locked: bool) {
     });
 }
 
-/// Where feedback reports are put together: ~/.cache/ost/feedback.
-fn feedback_base() -> std::path::PathBuf {
-    ost_cache_dir().join("feedback")
+/// Where feedback reports are put together: this profile's own
+/// `feedback` folder, owner-only and never through a link, gone at
+/// sign-out (TASK-0996; ~/.cache/ost/feedback before). None when it can't
+/// be made so: then no report folder is made at all.
+fn feedback_base() -> Option<std::path::PathBuf> {
+    teams_cli::private_fs::account_dir("feedback")
+        .inspect_err(|e| tracing::warn!("no folder for feedback reports: {e}"))
+        .ok()
+}
+
+/// `dir` is a report folder OST made: directly in [`feedback_base`], named
+/// by no `..`.
+fn is_feedback_dir(dir: &std::path::Path) -> bool {
+    feedback_base().is_some_and(|base| {
+        dir.parent() == Some(base.as_path())
+            && dir.file_name().is_some_and(|n| n != ".." && n != ".")
+    })
 }
 
 /// OST's own cache folder ($XDG_CACHE_HOME/ost): feedback reports, files
@@ -8976,20 +9004,14 @@ fn local_open_roots() -> Vec<std::path::PathBuf> {
     roots
 }
 
-/// A new report's folder (its screenshots and details), owner-only.
-fn new_feedback_dir() -> std::path::PathBuf {
-    let dir = feedback_base().join(teams_cli::clock::format(
-        &teams_cli::clock::local_now(),
-        "%Y-%m-%d %H-%M-%S",
-    ));
-    let mut b = std::fs::DirBuilder::new();
-    b.recursive(true);
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        b.mode(0o700);
-    }
-    let _ = b.create(&dir);
-    dir
+/// A new report's folder (its screenshots and details), owner-only, never
+/// through a link. None when it can't be made.
+fn new_feedback_dir() -> Option<std::path::PathBuf> {
+    let base = feedback_base()?;
+    let name = teams_cli::clock::format(&teams_cli::clock::local_now(), "%Y-%m-%d %H-%M-%S");
+    teams_cli::private_fs::private_dirs_below(&base, &[name.as_str()])
+        .inspect_err(|e| tracing::warn!("no folder for the report: {e}"))
+        .ok()
 }
 
 /// The report's details for the reporter to review and attach.
@@ -9154,6 +9176,126 @@ fn remove_profile_state_files() {
         remove_state_files_in(&dir, teams_cli::config::profile().as_deref());
     }
     api::emoticons::forget_fun_media(&cache_base());
+    // (Its clip recordings and pasted pictures, and its meetings in the
+    // launcher: TASK-0995/0996.)
+    remove_account_files();
+    crate::launcher_badge::clear_own_up_next();
+    remove_fetchable_account_content();
+}
+
+/// This profile's own account files (`account_files`): documents edited
+/// in their app since they were opened are moved to Downloads first, or
+/// kept aside when they can't be. Where they went is kept for the next
+/// start of any profile, which tells the person ([`show_sign_out_notices`]):
+/// OST quits or restarts in the same turn as a sign-out.
+fn remove_account_files() {
+    use crate::account_files::{SignOutNotice, keep_sign_out_notice};
+    let downloads = download_dir();
+    let rescue = crate::account_files::remove_at_sign_out(downloads.as_deref());
+    let Some(state) = teams_cli::private_fs::state_dir() else {
+        return;
+    };
+    if rescue.moved > 0
+        && let Some(d) = downloads
+    {
+        let to = d.join(crate::account_files::EDITED_COPIES);
+        keep_sign_out_notice(&state, SignOutNotice::Moved(to));
+    }
+    if let Some(kept) = rescue.kept_in {
+        keep_sign_out_notice(&state, SignOutNotice::Kept(kept));
+    }
+}
+
+/// The texts of what sign-outs did with edited documents since this was
+/// last called (each once), as toasts: (text, intent).
+pub(crate) fn take_sign_out_notices() -> Vec<(String, &'static str)> {
+    use crate::account_files::SignOutNotice;
+    let Some(state) = teams_cli::private_fs::state_dir() else {
+        return Vec::new();
+    };
+    crate::account_files::take_sign_out_notices(&state)
+        .into_iter()
+        .map(|n| match n {
+            SignOutNotice::Moved(to) => (
+                tr("Documents you edited after opening them in their app were moved to %1.")
+                    .replace("%1", &to.display().to_string()),
+                "success",
+            ),
+            SignOutNotice::Kept(kept) => (
+                tr("Some documents you edited couldn't be moved to Downloads. They're kept in %1.")
+                    .replace("%1", &kept.display().to_string()),
+                "error",
+            ),
+        })
+        .collect()
+}
+
+/// [`take_sign_out_notices`] shown now, on the Qt thread, as one toast.
+pub(crate) fn show_sign_out_notices() {
+    if let Some((text, intent)) = one_toast(take_sign_out_notices()) {
+        core_folder_toast(&text, intent);
+    }
+}
+
+/// Notices of one moment as one toast: the window shows one toast at a
+/// time, so a second would replace the first before its folder could be
+/// read (Codex on #896). An error when any is one; None for none.
+pub(crate) fn one_toast(notices: Vec<(String, &'static str)>) -> Option<(String, &'static str)> {
+    if notices.is_empty() {
+        return None;
+    }
+    let intent = if notices.iter().any(|(_, i)| *i == "error") {
+        "error"
+    } else {
+        "success"
+    };
+    let texts: Vec<String> = notices.into_iter().map(|(t, _)| t).collect();
+    Some((texts.join(" "), intent))
+}
+
+/// What can be fetched again, the shared caches for every profile, and
+/// this profile's settings and lists (`account_files`, TASK-0995).
+fn remove_fetchable_account_content() {
+    let Some(cache) = teams_cli::private_fs::cache_base() else {
+        return;
+    };
+    let gone =
+        crate::account_files::remove_fetchable_at_sign_out(&crate::account_files::SignOutPlaces {
+            qt_cache: cache.join(crate::account_files::QT_CACHE_DIR),
+            cache,
+            config: teams_cli::config::Config::config_dir().ok(),
+            state: teams_cli::private_fs::state_dir(),
+            profile: teams_cli::config::profile(),
+        });
+    tracing::info!("signed out: {gone} cached folders and files removed");
+}
+
+/// At start: account files nothing names any more, and earlier versions'
+/// leftovers (`account_files`). Returns where earlier versions' documents
+/// opened in an app were moved, when any were (the person is told).
+pub(crate) fn clean_up_account_files() -> Option<std::path::PathBuf> {
+    let (Some(state), Some(cache), Some(root)) = (
+        teams_cli::private_fs::state_dir(),
+        teams_cli::private_fs::cache_base(),
+        teams_cli::private_fs::account_root(),
+    ) else {
+        return None;
+    };
+    let profile = teams_cli::config::profile();
+    let own = [OUTBOX_STEM, DRAFTS_STEM].map(|s| profile_state_path(&state, s, profile.as_deref()));
+    let downloads = download_dir();
+    let moved = crate::account_files::clean_up_at_start(
+        &state,
+        &own,
+        &cache,
+        &root,
+        env!("CARGO_PKG_VERSION"),
+        downloads.as_deref(),
+    );
+    (moved > 0)
+        .then_some(downloads)
+        .flatten()
+        .map(|d| d.join(crate::account_files::EDITED_COPIES))
 }
 
 /// `remove_profile_state_files` in the state folder `dir`.
@@ -9172,7 +9314,15 @@ fn remove_state_files_in(dir: &std::path::Path, profile: Option<&str>) {
 /// profile stays): the messages queued to send, the drafts and the
 /// answered chat requests go, in memory and on disk, so a later sign-in
 /// here neither shows nor sends them under another account.
-pub(crate) fn forget_signed_out_account_state() {
+/// `upn`: the account's address, read before the sign-out cleared it.
+pub(crate) fn forget_signed_out_account_state(upn: Option<&str>) {
+    // (Its org pinned to the app bar: its address is no longer an
+    // account here, TASK-0995.)
+    if let Some(upn) = upn
+        && let Err(e) = teams_cli::config::set_hub_pin(upn, false)
+    {
+        tracing::warn!("pinned org not removed: {e}");
+    }
     outbox().clear();
     // (The edits that weren't saved, kept in memory, TASK-1012.)
     crate::edit_drafts::clear();
@@ -9268,6 +9418,9 @@ pub(crate) fn forget_another_accounts_state() {
         m.clear();
     }
     api::emoticons::forget_fun_media(&cache_base());
+    remove_account_files();
+    crate::launcher_badge::clear_own_up_next();
+    remove_fetchable_account_content();
     crate::timeline_cache::clear();
     roam_slots().lock().unwrap().clear();
     CHAT.with(|c| c.forget_kept_drafts());
@@ -12376,7 +12529,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // A meeting states update's answer (such as the notes' claim or link):
     // its outcome per state.
     if json.contains("\"updateMeetingStatesResponse\"") {
-        tracing::info!(answer = %json.chars().take(700).collect::<String>(), "meeting states: answer");
+        // (Its length only: it can carry the notes' link and file name.)
+        tracing::info!(answer_len = json.len(), "meeting states: answer");
     }
     tracing::debug!(payload = %json, "call event payload");
 }
@@ -14477,28 +14631,24 @@ fn file_inside(path_or_url: &str, dir: Option<std::path::PathBuf>) -> Option<std
     crate::link_gate::local_path(path_or_url, &[dir?]).filter(|p| p.is_file())
 }
 
-/// The recorder's own folder: ~/.cache/ost/recordings.
+/// The recorder's own folder: this profile's `recordings` (TASK-0995;
+/// ~/.cache/ost/accounts/<profile>/recordings, owner-only, made without
+/// following a link). Earlier versions' shared ~/.cache/ost/recordings is
+/// [`LEGACY_RECORDINGS`], cleaned up once.
 fn recordings_dir() -> Option<std::path::PathBuf> {
-    std::env::var_os("XDG_CACHE_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
-        .map(|b| b.join("ost").join("recordings"))
+    match teams_cli::private_fs::account_dir("recordings") {
+        Ok(d) => Some(d),
+        Err(e) => {
+            tracing::warn!("recordings folder: {e}");
+            None
+        }
+    }
 }
 
-/// Where Recognition's photos wait while they are checked:
-/// ~/.cache/ost/capture (owner-only).
+/// Where Recognition's photos wait while they are checked: this
+/// profile's own `capture` folder, owner-only, gone at sign-out (TASK-0996).
 fn capture_dir() -> Option<std::path::PathBuf> {
-    let dir = std::env::var_os("XDG_CACHE_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
-        .map(|b| b.join("ost").join("capture"))?;
-    std::fs::create_dir_all(&dir).ok()?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
-    }
-    Some(dir)
+    teams_cli::private_fs::account_dir("capture").ok()
 }
 
 /// Where pictures are cached: ~/.cache/ost/photos (owner-only).
@@ -14684,6 +14834,8 @@ struct ThreadReply {
     loop_component: Option<teams_cli::api::outbox::LoopEmbed>,
     schedule_ms: Option<i64>,
     clip: Option<(String, String)>,
+    /// The clip's files on this device, deleted once the reply has gone.
+    clip_files: Vec<String>,
 }
 
 /// A stored clip's card for a message (its HTML and media store id), from

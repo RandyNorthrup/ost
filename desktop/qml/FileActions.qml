@@ -345,7 +345,9 @@ Item {
             }
             if (kind === "open_app") {
                 if (error) root.notice("error", qsTr("The file couldn't be opened"), error)
-                else { toast.visible = false; backend.openLocalPath(v.path) }
+                // (The app edits a copy on this device: saying so keeps
+                // anyone from believing a saved change is in Teams.)
+                else { root.notice("done", qsTr("You're editing a copy. Changes you save don't go to Teams.")); backend.openLocalPath(v.path) }
                 return
             }
             // OneDrive's strings: "Moved {0} item||Moved {0} items", "{0} item

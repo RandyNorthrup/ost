@@ -9266,7 +9266,7 @@ impl qobject::CallBackend {
                     "[]".to_string()
                 }
             };
-            tracing::info!(query = %query, rooms = %json, "rooms found");
+            tracing::info!(query_len = query.chars().count(), "rooms found");
             let _ = qt.queue(move |mut this| {
                 this.as_mut()
                     .tenant_rooms_ready(QString::from(query.as_str()), QString::from(json.as_str()))
@@ -10714,8 +10714,8 @@ impl qobject::CallBackend {
             teams_cli::calling::meeting_options::utf16le_with_bom(&self.rust().attendance.tsv());
         let msg =
             match teams_cli::api::files::save_unique(&dir, "meetingAttendanceList.csv", &bytes) {
-                Ok(path) => {
-                    tracing::info!(path = %path.display(), "attendance list saved");
+                Ok(_) => {
+                    tracing::info!("attendance list saved");
                     file_downloaded(true)
                 }
                 Err(e) => {
@@ -10838,9 +10838,12 @@ impl qobject::CallBackend {
                 if !latest(&key) {
                     return Ok(None);
                 }
-                // One at a time, in OST's private runtime folder.
-                let path =
-                    teams_cli::private_files::write_new(&format!("voicemail.{ext}"), &bytes)?;
+                // One at a time, in this profile's own part of OST's
+                // private runtime folder, gone at sign-out (TASK-0996).
+                let dir = teams_cli::private_fs::account_runtime_dir()?;
+                let (path, mut f) =
+                    teams_cli::private_files::create_new_in(&dir, &format!("voicemail.{ext}"))?;
+                std::io::Write::write_all(&mut f, &bytes)?;
                 anyhow::Ok(Some(serde_json::json!({
                     "key": key,
                     "transcript": vm.transcript,

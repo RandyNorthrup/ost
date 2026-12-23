@@ -1330,7 +1330,15 @@ Rectangle {
     Connections {
         target: chatBackend
         function onComposeReturned(chatId, draftJson) {
-            if (!root.popout && chatId === root.draftChat) root.returnToBox(JSON.parse(draftJson))
+            // (Taken here: else it goes to that chat's kept draft. Its clip
+            // goes back in the box when the box has none; else its
+            // recording is kept in Downloads.)
+            if (root.popout || chatId !== root.draftChat) return
+            const d = JSON.parse(draftJson)
+            root.returnToBox(d)
+            const clipBack = !!d.clip && !compose.videoClip
+            if (clipBack) compose.videoClip = Object.assign({ uploading: false, error: "" }, d.clip)
+            chatBackend.takeReturned(chatId, clipBack)
         }
         function onChatsJsonChanged() {
             const ids = Object.keys(root.requestAnswered)
@@ -7396,7 +7404,7 @@ Rectangle {
             media: compose.mediaInUse(), loop: !!compose.loop, loopJson: compose.loopForSend(),
             appCardFromApp: !!(compose.appCard && compose.appCard.fromApp),
             preview: compose.previewForSend(), appCard: compose.appCardForSend(),
-            clip: c ? { id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height } : null,
+            clip: c ? { id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" } : null,
             quoting: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt,
             post: compose.post && !root.hasFiles ? compose.postFields() : root.threadsLayout ? JSON.stringify({ threads: true, subject: compose.formatting ? compose.subject : "" }) : ""
         }

@@ -832,7 +832,7 @@ impl qobject::FilesBackend {
             api::drive_speed::timing("download", started, usize::from(result.is_ok()));
             let msg = match result {
                 Ok(path) => {
-                    tracing::info!(path = %path.display(), "file downloaded");
+                    tracing::info!(kind = %path.extension().and_then(|e| e.to_str()).unwrap_or(""), "file downloaded");
                     file_downloaded(false)
                 }
                 Err(e) => short_error(&e),
@@ -1849,6 +1849,11 @@ impl qobject::FilesBackend {
             match result {
                 Ok(path) => {
                     let _ = open_with("xdg-open", &path);
+                    // (Its app edits a copy on this device: TASK-0998.)
+                    let msg = tr("You're editing a copy. Changes you save don't go to Teams.");
+                    let _ = qt.queue(move |_| {
+                        with_core(|b| b.toast(&msg, "success"));
+                    });
                 }
                 Err(e) => {
                     let msg = tr("%1 didn't open: %2")
@@ -1904,7 +1909,7 @@ impl qobject::FilesBackend {
             .await;
             let msg = match result {
                 Ok(path) => {
-                    tracing::info!(path = %path.display(), "file downloaded");
+                    tracing::info!(kind = %path.extension().and_then(|e| e.to_str()).unwrap_or(""), "file downloaded");
                     file_downloaded(false)
                 }
                 Err(e) => short_error(&e),

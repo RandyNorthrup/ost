@@ -34,11 +34,13 @@ Item {
         // send_with_clip_to's answer: false as its box's Send refuses (a
         // schedule in the past, too large).
         property bool accepts: true
+        property var sentClipFiles: []
         function draftJson(chat) { return drafts[chat] ? JSON.stringify(drafts[chat]) : "" }
         function setDraft(chat, text) { const d = Object.assign({}, drafts); if (text) d[chat] = { text: text, html: "<p>" + text + "</p>", media: [] }; else delete d[chat]; drafts = d }
         function sendWithClipTo(chat, clip, html, media, options) {
             if (!accepts) return false
             sentTo = sentTo.concat([[chat, JSON.parse(clip).id, html]])
+            sentClipFiles = sentClipFiles.concat([[JSON.parse(clip).path, JSON.parse(clip).thumb]])
             sentMedia = sentMedia.concat([JSON.parse(media)])
             sentOptions = sentOptions.concat([JSON.parse(options)])
             return true
@@ -139,7 +141,7 @@ Item {
     TestCase {
         name: "FirstMessageClip"
         function init() {
-            chats.drafts = ({}); chats.keptOptions = []; chats.sentTo = []; chats.sentMedia = []; chats.sentOptions = []; chats.uploads = []; chats.accepts = true; renderer.removed = []; renderer.renders = []; renderer.signedIn = true; renderer.userMri = "8:orgid:me"
+            chats.drafts = ({}); chats.keptOptions = []; chats.sentTo = []; chats.sentClipFiles = []; chats.sentMedia = []; chats.sentOptions = []; chats.uploads = []; chats.accepts = true; renderer.removed = []; renderer.renders = []; renderer.signedIn = true; renderer.userMri = "8:orgid:me"
             first.waitingIn = ""; first.held = ({})
             conv.chat = ""; conv.text = ""; conv.media = []; conv.videoClip = null; conv.sendAfterClip = false; conv.boxWaits = false; conv.sentFromBox = []
             conv.importance = ""; conv.scheduleAt = 0; conv.quoting = null
@@ -160,6 +162,9 @@ Item {
             root.stored()
             compare(conv.sentFromBox, [])
             compare(chats.sentTo, [[root.t2, "clip-1", "<p>hi test2</p>"]])
+            // Its files go with it, for the backend to delete once it has
+            // gone (TASK-0995).
+            compare(chats.sentClipFiles, [["/rec/clip1.mp4", "/rec/clip1.jpg"]])
             // test1's draft is untouched; test2's, this message, is done.
             compare(chats.drafts[root.t1].text, "not yet for test1")
             compare(conv.text, "not yet for test1")
