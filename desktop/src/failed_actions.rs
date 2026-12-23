@@ -52,6 +52,49 @@ pub(crate) fn after_rename(
     }
 }
 
+/// A change shown at once, before its request went (TASK-1013).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Shown {
+    /// The chat list's Mark as unread (`true`) or Mark as read (`false`).
+    ChatUnread(bool),
+    /// A message's Mark as unread (its chat shows unread in the list).
+    MessageUnread,
+}
+
+/// What a shown change whose request failed leaves behind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Undo {
+    /// Show it as it was again (nothing has changed it since).
+    pub put_back: bool,
+    /// The line saying which action didn't happen; `None` where the control
+    /// going back says it (Teams' settings app only logs a refused save,
+    /// TASK-0728).
+    pub line: Option<String>,
+}
+
+/// How a change shown at once (`what`) ends, given its request's `result`;
+/// `unchanged`: the change is still shown as this request made it (nobody
+/// has changed it since). `cause` words an error, as in [`after_rename`].
+pub(crate) fn after_shown(
+    what: Shown,
+    unchanged: bool,
+    result: &anyhow::Result<()>,
+    cause: &dyn Fn(&anyhow::Error) -> String,
+) -> Option<Undo> {
+    let Err(e) = result else {
+        return None;
+    };
+    let action = match what {
+        Shown::ChatUnread(true) => Some("Couldn't mark the chat as unread"),
+        Shown::ChatUnread(false) => Some("Couldn't mark the chat as read"),
+        Shown::MessageUnread => Some("Couldn't mark the message as unread"),
+    };
+    Some(Undo {
+        put_back: unchanged,
+        line: action.map(|a| format!("{}: {}", crate::backend::tr(a), cause(e))),
+    })
+}
+
 #[cfg(test)]
 #[path = "failed_actions_tests.rs"]
 mod tests;
