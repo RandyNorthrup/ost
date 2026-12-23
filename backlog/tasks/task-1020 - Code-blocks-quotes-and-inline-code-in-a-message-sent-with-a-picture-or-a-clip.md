@@ -4,7 +4,7 @@ title: Code blocks, quotes and inline code in a message sent with a picture or a
 status: To Do
 assignee: []
 created_date: '2026-12-23T04:55:00Z'
-updated_date: '2026-12-23T09:32:00Z'
+updated_date: '2026-12-23T10:53:00Z'
 labels:
   - compose
 dependencies: []
@@ -35,4 +35,6 @@ Prepared 2026-12-23 (read of the send path on 0.6.3's #896 head, nothing run):
 - No test covers these formats with media: formatting_bar_output_is_sent_as_teams_sends_it has no media; picked_items_are_sent_as_teams_sends_them and editor_html_becomes_teams_html have no code, quote or inline code.
 - Short live check: inline code + a code block (an indented line, a blank line) + a quoted line, sent once with a picture, once with a clip, once with neither. Read the sent content for <pre class="language-", CodeBlockEditor, <blockquote>, <code>.
 - Likely fix if confirmed: send box.formatted (RichText's export already writes <img src> and mention links) on both media paths and in FirstMessageClip, and update tst_compose_send's two editorHtml tests.
+
+Live check 2026-12-23 10:32 UTC (testpc1, test3, harness 301fda550 + live timer): with a picture, the message OST posted had <span style="background-color:#ffffff">cargo test</span> where the box had <code>cargo test</code>, and the box's code block (CodeBlockEditor paragraph + pre) was gone. The clip and quote cases weren't shown cleanly (the test typed the lines as one paragraph); the send path is the same. Read the server's edit_html in the next check.
 <!-- SECTION:NOTES:END -->
