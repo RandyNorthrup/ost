@@ -188,5 +188,26 @@ Item {
             compare(box.maxAreaScroll, 0)
             compare(box.areaScroll, 0)
         }
+        // A box given two lines and emptied before its deferred growth
+        // runs (a draft loaded, then replaced on a quick switch of chats)
+        // stays small: the growth counts its lines again (TASK-1037).
+        function test_emptied_before_it_grows_stays_small() {
+            box.clear()
+            waitForRendering(box)
+            verify(!box.grown, "starts small")
+            const ed = editor()
+            let emptied = false
+            const empty = () => { if (ed.lineCount > 1 && !emptied) { emptied = true; box.setDraftState({ text: "" }) } }
+            ed.lineCountChanged.connect(empty)
+            box.setDraftState({ text: "one\ntwo\nthree" })
+            tryVerify(() => emptied, 2000, "the lines were counted")
+            ed.lineCountChanged.disconnect(empty)
+            wait(50)
+            compare(ed.length, 0)
+            verify(!box.grown, "an empty box grown")
+            // (Two lines kept: it grows.)
+            box.setDraftState({ text: "one\ntwo" })
+            tryVerify(() => box.grown, 2000, "two lines grow it")
+        }
     }
 }
