@@ -95,6 +95,38 @@ Item {
             compare(box.st, st)
         }
 
+        // 0.6.4: files (and a clip's message) can't carry a new post's
+        // subject, headline, banner, reply setting or other channels, so
+        // with any of them set Send says so and nothing goes; the box keeps
+        // it all. An untouched post composer's files go as before.
+        function test_files_dont_go_without_a_posts_fields_unannounced() {
+            const post = { subject: "", title: "", theme: "", image: "", imageWidth: 0, imageHeight: 0, replyPermission: "", crossPost: [] }
+            const withFiles = q => boxState({ chatId: "19:p@thread.tacv2", hasFiles: true, fileLines: "/tmp/a.txt", postKept: q })
+            for (const [k, v] of [["subject", "Plans"], ["title", "Headline"], ["theme", "0"], ["image", "/tmp/banner.png"],
+                                  ["replyPermission", "AuthorAndOwners"], ["crossPost", [{ id: "19:o@thread.tacv2" }]]]) {
+                const q = Object.assign({}, post); q[k] = v
+                const st = withFiles(q)
+                box.st = st
+                compare(sender.sendFrom(box), sender.filesWithPost, k)
+                compare(chats.calls, [], k)
+                compare(box.emptied, 0, k)
+                compare(box.st, st, k)
+                // With a clip too (its message carries no post fields).
+                box.st = Object.assign({}, st, { clip: { id: "c1", url: "https://x/c1", duration: 3000, width: 640, height: 360 } })
+                compare(sender.sendFrom(box), sender.filesWithPost, k + " clip")
+                compare(chats.calls, [], k + " clip")
+            }
+            // An untouched post composer (a blank subject): the files go.
+            box.st = withFiles(Object.assign({}, post, { subject: "  " }))
+            compare(sender.sendFrom(box), "")
+            verify(names().indexOf("sendFiles") >= 0, JSON.stringify(names()))
+            compare(box.emptied, 1)
+            // A post's fields without files go with it as before.
+            chats.calls = []
+            box.st = boxState({ chatId: "19:p@thread.tacv2", postKept: Object.assign({}, post, { subject: "Plans" }), post: JSON.stringify(Object.assign({}, post, { subject: "Plans" })) })
+            compare(sender.sendFrom(box), "")
+            verify(chats.calls.some(c => c[0] === "setNextPost" && c[1].indexOf("Plans") >= 0), JSON.stringify(chats.calls))
+        }
         function test_plain_text_is_checked_as_a_message_and_kept_when_refused() {
             refusedKeepsAll(boxState({ text: "too much", formatted: "<p>too much</p>", quoting: root.quote }), "message", root.tooLarge)
             // (The message path measures the text, not its quote.)

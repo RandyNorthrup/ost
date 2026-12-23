@@ -55,6 +55,19 @@ QtObject {
         return root.formattedHtml.test(box.formatted) ? p("rich", "rich", box.formatted, []) : p("message", "message", box.text, [])
     }
 
+    /// Whether a new channel post's fields (`p`: Conversation.postKept)
+    /// hold any the writer set: a subject, headline, banner, reply setting
+    /// or other channels (the backend's post_set).
+    function postFieldsSet(p) {
+        if (!p) return false
+        const set = k => String(p[k] || "").trim().length > 0
+        return set("subject") || set("title") || set("theme") || set("image") || set("replyPermission") || (p.crossPost || []).length > 0
+    }
+    /// Files (and a clip's message) can't carry a post's fields yet: said
+    /// at Send, before anything goes, so a post doesn't go without them
+    /// unannounced (0.6.4); the box keeps it all.
+    readonly property string filesWithPost: qsTr("Files can't go with a post's subject, headline, banner or reply setting yet. Remove the files or clear those, then send.")
+
     /// Why the backend would refuse `p` (Teams' words), or "".
     function refusal(p) {
         return root.chats.sendRefusal(p.kind, p.body || "", JSON.stringify(p.media || []), p.quote ? JSON.stringify(p.quote) : "", p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "", p.clip ? JSON.stringify(p.clip) : "")
@@ -92,6 +105,7 @@ QtObject {
     /// Send the box's message (`box`: its state) unless the backend
     /// refuses it: "" when it went, else why (nothing sent or staged).
     function go(box) {
+        if (box.hasFiles && root.postFieldsSet(box.postKept)) return root.filesWithPost
         const p = root.plan(box)
         const why = root.refusal(p)
         if (why) return why
