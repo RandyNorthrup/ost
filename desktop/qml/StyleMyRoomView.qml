@@ -378,7 +378,10 @@ Column {
                     required property int index
                     readonly property bool on: view.selected === modelData.key
                     width: 158.5; height: 89; radius: 2
-                    color: view.th.menuHover
+                    // Until its picture draws: an outline, not a fill (High
+                    // contrast's hover fill is cyan).
+                    color: "transparent"
+                    border.width: 1; border.color: view.th.stroke
                     VideoFrame { anchors.fill: parent; radius: 2; source: pic.modelData.key }
                     Rectangle {
                         visible: pic.on
@@ -421,6 +424,7 @@ Column {
                 th: view.th
                 objectName: "styleMyRoomGenerateMore"
                 Layout.fillWidth: true
+                Layout.minimumWidth: 112
                 enabledButton: !view.atLimit
                 label: qsTr("Generate more", "calling:kc3qazs1b")
                 // Teams' Dark fill for it.
@@ -430,7 +434,10 @@ Column {
             Button {
                 th: view.th
                 objectName: "styleMyRoomApply"
-                Layout.fillWidth: true; primary: true
+                // Its label's width: the longer label keeps its words.
+                Layout.preferredWidth: applyLabel.advanceWidth + 24
+                primary: true
+                TextMetrics { id: applyLabel; font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; text: qsTr("Apply and save background", "calling:k9todnuuq") }
                 // Saving a background isn't built yet.
                 enabledButton: false
                 label: qsTr("Apply and save background", "calling:k9todnuuq")
