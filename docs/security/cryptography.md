@@ -345,7 +345,7 @@ Columns:
 | Data channel (remote control, meeting control) | SCTP inside the same DTLS session | `sctp-proto` over OpenSSL DTLS | Microsoft | as DTLS |
 | E2EE security code | SHA-512 of the sorted DTLS fingerprints, then PBKDF2-HMAC-SHA-512 (16384 iterations, empty salt, 64 bytes); the last 16 bytes are shown | OpenSSL | **Microsoft** (Teams' formula) | no |
 | ICE connectivity checks | STUN MESSAGE-INTEGRITY HMAC-SHA1 (ICE password). FINGERPRINT is CRC-32, which isn't cryptographic | RustCrypto | Microsoft (RFC 8445/8489) | no |
-| TURN relays | Long-term credential key MD5(user:realm:password), then HMAC-SHA1 per message | RustCrypto `md-5`, `hmac`, `sha1` | **Microsoft** (RFC 8656, Teams' relays) | no (MD5 is a protocol-mandated key derivation, not a signature) |
+| TURN relays | Long-term credential key MD5(user:realm:password), then HMAC-SHA1 per message | RustCrypto `md-5`, `hmac`, `sha1` | **Microsoft** (RFC 8656, Teams' relays) | no (MD5 is a protocol-mandated key derivation, not a signature). Risks and limits: [below](#md5-in-turn-and-hmac-sha1-in-stun-risks-and-what-limits-them) |
 
 ### Hashes and random numbers inside OST
 
@@ -366,6 +366,96 @@ Columns:
 | Flatpak | The bundle is unsigned and is checked through SHA256SUMS, SHA512SUMS and the attestations. Runtimes come from Flathub, verified with Flathub's OpenPGP key, pinned by SHA-256 in release.yml | flatpak job | distribution (Flathub) | yes |
 | .deb and .rpm packages, build containers | The distributions' signed archives (OpenPGP, RSA) for every build dependency. OST's packages are verified through the release files above | release.yml | distribution | yes |
 | Updates | OST doesn't install updates. It only asks api.github.com for the newest release version (HTTPS). Packages update through the distribution, Flatpak or AUR | `src/api/updates.rs` | OST, then the package manager | as TLS |
+
+## MD5 in TURN and HMAC-SHA1 in STUN: risks and what limits them
+
+**Where they are used.**
+
+- *TURN (Teams' media relays).* A call that goes through a relay
+  allocates there (`src/calling/turn.rs`). The relay checks each request
+  with MESSAGE-INTEGRITY: HMAC-SHA1 under the long-term key
+  MD5(username:realm:password). The username and password are the relays'
+  TRAP token (`src/calling/relays.rs`), and the realm is `rtcmedia`.
+- *STUN in ICE.* ICE connectivity checks carry MESSAGE-INTEGRITY, HMAC-SHA1
+  keyed with the ICE password (`a=ice-pwd`) from the call's SDP
+  (RFC 8445).
+
+**Why OST can't choose anything else.**
+
+- TURN's specification (RFC 8656, with STUN in RFC 8489) keeps the MD5
+  long-term key as the default. Its SHA-256 alternative is an option the
+  server must offer, through a PASSWORD-ALGORITHMS attribute and a nonce
+  cookie.
+- On 2026-12-08, an unauthenticated Allocate to
+  `worldaz.relay.teams.microsoft.com:3478` was answered with REALM
+  `rtcmedia` and a NONCE, but with neither of those. So Teams' relays
+  accept only the MD5 key.
+- RFC 8656 is the TURN that Teams' relays and WebRTC clients speak. OST
+  has to speak it to use Microsoft's relays at all.
+- Whether Teams' peers accept STUN's MESSAGE-INTEGRITY-SHA256 in ICE
+  checks has not been tested.
+
+**What someone could do.**
+
+- *Guess the relay password offline.* OST allocates on UDP, TCP and TLS
+  at once and keeps one (`relays::allocate`). So each relayed call sends
+  a signed Allocate in the clear over UDP and TCP, even when TLS works.
+  - Someone on the network path who captures one has the username, realm,
+    nonce and HMAC, and can test password guesses against them offline.
+  - How hard that is depends on the password's length and randomness.
+    Microsoft generates the password, and its length and randomness have
+    not been measured, so how hard the guess is isn't known.
+- *Use the relays as this account.* With a recovered password, someone
+  could allocate on Teams' relays as this account until the token
+  expires. That uses Microsoft's relay capacity under the account's name.
+  - Per RFC 8656 an allocation belongs to the client's own address and
+    port. So someone at another address can't refresh or delete OST's
+    allocation.
+  - Allocations of their own could reach a per-account quota, if the
+    relays have one, and keep a call from getting a relay. This has not
+    been tried against Teams' relays.
+- *What they could **not** do: read or change call media.*
+  - The relay only forwards packets. Media is SRTP, with keys that never
+    touch TURN.
+  - With DTLS-SRTP, the keys come from a DTLS handshake whose certificate
+    fingerprint arrives in TLS-protected signalling. With SDES, the keys
+    are sent in that signalling.
+  - The TURN password gives no access to either.
+- *HMAC-SHA1 itself.* HMAC's security doesn't rest on SHA-1's collision
+  resistance, which is what is broken. No practical forgery of HMAC-SHA1
+  is known.
+  - For ICE, the key is the ICE password, which only the two ends see, in
+    TLS-protected signalling.
+  - An on-path attacker without it can't forge a connectivity check that
+    OST accepts.
+
+**What limits the risk.**
+
+- *Where the credentials come from.* OST fetches the TRAP token from
+  `https://teams.microsoft.com/trap/tokens` over HTTPS. The request
+  carries the account's calling token, which is marked sensitive in the
+  request headers. The username and password are Microsoft's; OST never
+  chooses or stores them on disk. They are kept in memory only, for the
+  account.
+- *How long they last.* The TRAP answer gives the token's lifetime
+  (`expires`). A capture of a personal account's answer showed 604800
+  seconds (7 days). A work account's lifetime hasn't been recorded here.
+- *When OST renews them.* OST fetches the token again after
+  max(expires − 9720 min, expires × 4 %), which is Teams' own rule
+  (`relays::refresh_after`). For a 7-day token that is about 6.7 hours.
+  Microsoft decides whether a new token also means a new password. That
+  isn't known.
+- *TURN over TLS.* OST tries `turns:` on TLS 443 for every relayed call,
+  alongside UDP 3478 and TCP 443.
+  - TLS is at least 1.2, and the relay's certificate is checked against
+    the system's roots (native-tls).
+  - UDP is kept when it works, as Teams does. So the TLS connection
+    protects the messages it carries, but not the UDP and TCP Allocates
+    sent at the same time.
+- *The log masks them.* `Credentials`' debug output shows only the realm
+  and expiry. OST logs the token's lifetime, never the username or
+  password. The log scrubber (`src/redact.rs`) removes any `…password`
+  or `credential` field.
 
 ## What's quantum-vulnerable and dictated by Microsoft
 
