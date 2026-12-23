@@ -34,22 +34,33 @@ Column {
     /// "Generate backgrounds" needs your camera's picture: the pane starts
     /// its preview when your camera is off.
     signal wantCamera()
+    /// In a meeting, Start: your meeting video goes off, as Teams'
+    /// confirmation says, before anything else (the pane turns your camera
+    /// off; Generate then uses the pane's own preview). Leaving the view
+    /// doesn't turn it back on: OST never switches your camera on by
+    /// itself, and whether Teams does there isn't measured yet.
+    signal videoOff()
     width: 341.3
     spacing: 0
 
     /// confirm (a meeting's first step), choose, generating, results.
     property string phase: inCall ? "confirm" : "choose"
-    /// The chosen chip's key (src/style_my_room.rs THEMES).
-    property string theme: "clean_up"
-    /// The generated pictures: [{key (a frame), theme}], newest last.
+    /// The chosen chip's key (src/style_my_room.rs THEMES). Not named
+    /// theme: that would hide the window's theme from the icons inside.
+    property string mood: "clean_up"
+    /// The generated pictures: [{key (a frame), mood}], newest last.
     property var results: []
     /// The picture selected to preview ("" none).
     property string selected: ""
     /// OST's own error: "" none, limit, camera or service.
     property string error: ""
     property var info: ({})
-    property int seq: 0
+    /// The request waiting for its answer ("" none): its tag, unique
+    /// across views (the backend gives it).
     property string pending: ""
+    /// This view's requests not answered yet, kept after the view closes so
+    /// a late answer's pictures are forgotten (with styleMyRoomCancel).
+    property var sent: []
     readonly property int contentX: 3
     readonly property real contentW: width - 6.3
     readonly property bool atLimit: (info.generatedToday || 0) + (info.parallel || 2) > (info.generationLimit || 100)
@@ -68,9 +79,15 @@ Column {
         if (phase === "generating" || atLimit) return
         error = ""
         wantCamera()
-        pending = "styleMyRoom:" + (++seq)
         phase = "generating"
-        Backends.call.styleMyRoomGenerate(theme, pending)
+        pending = Backends.call.styleMyRoomGenerate(mood)
+        sent = sent.concat([pending])
+    }
+    /// The view closes or goes: its request waiting has its pictures
+    /// forgotten when they come.
+    function abandon() {
+        if (pending !== "") Backends.call.styleMyRoomCancel(pending)
+        pending = ""
     }
     function clearAll() {
         Backends.call.styleMyRoomClear(JSON.stringify(results.map(r => r.key)))
@@ -83,18 +100,25 @@ Column {
             : e === "camera" ? qsTr("There was a problem generating options. Let's try again.", "calling:kcjdyduva")
             : qsTr("There was a problem generating options. Try again in a few minutes.", "calling:kaqwe2s2w")
     }
-    onVisibleChanged: if (visible) refresh(); else { pending = ""; if (results.length) clearAll(); phase = inCall ? "confirm" : "choose"; error = "" }
-    Component.onDestruction: if (results.length) Backends.call.styleMyRoomClear(JSON.stringify(results.map(r => r.key)))
+    onVisibleChanged: if (visible) refresh(); else { abandon(); if (results.length) clearAll(); phase = inCall ? "confirm" : "choose"; error = "" }
+    Component.onDestruction: { abandon(); if (results.length) Backends.call.styleMyRoomClear(JSON.stringify(results.map(r => r.key))) }
     Connections {
         target: Backends.core
         function onEventsReply(id, json) {
-            if (id !== view.pending) return
-            view.pending = ""
+            if (view.sent.indexOf(id) < 0) return
+            view.sent = view.sent.filter(t => t !== id)
             let r = {}
             try { r = JSON.parse(json) } catch (e) { r = { error: "service" } }
+            // An answer to this view's request after it closed (or after
+            // another one): its pictures are forgotten, not shown.
+            if (id !== view.pending) {
+                if (r.frames && r.frames.length) Backends.call.styleMyRoomClear(JSON.stringify(r.frames))
+                return
+            }
+            view.pending = ""
             view.refresh()
             if (r.frames && r.frames.length) {
-                view.results = view.results.concat(r.frames.map(k => ({ key: k, theme: view.theme })))
+                view.results = view.results.concat(r.frames.map(k => ({ key: k, mood: view.mood })))
                 view.selected = r.frames[0]
                 view.phase = "results"
             } else {
@@ -207,7 +231,7 @@ Column {
             objectName: "styleMyRoomStart"
             width: parent.width; primary: true
             label: qsTr("Start", "calling:k1wyjimzt")
-            onClicked: view.phase = "choose"
+            onClicked: { view.videoOff(); view.phase = "choose" }
         }
     }
 
@@ -250,7 +274,7 @@ Column {
                 delegate: Rectangle {
                     id: chip
                     required property string modelData
-                    readonly property bool on: view.theme === chip.modelData
+                    readonly property bool on: view.mood === chip.modelData
                     objectName: "styleMyRoomTheme_" + chip.modelData
                     width: chipText.implicitWidth + 16; height: 24; radius: 12
                     color: chip.on ? view.th.brandFill : chipHover.hovered ? view.th.menuHover : "transparent"
@@ -266,17 +290,17 @@ Column {
                     }
                     HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
                     // Choosing a theme sends nothing.
-                    TapHandler { enabled: view.phase === "choose"; onTapped: view.theme = chip.modelData }
+                    TapHandler { enabled: view.phase === "choose"; onTapped: view.mood = chip.modelData }
                     activeFocusOnTab: true
-                    Keys.onReturnPressed: if (view.phase === "choose") view.theme = chip.modelData
-                    Keys.onEnterPressed: if (view.phase === "choose") view.theme = chip.modelData
-                    Keys.onSpacePressed: if (view.phase === "choose") view.theme = chip.modelData
+                    Keys.onReturnPressed: if (view.phase === "choose") view.mood = chip.modelData
+                    Keys.onEnterPressed: if (view.phase === "choose") view.mood = chip.modelData
+                    Keys.onSpacePressed: if (view.phase === "choose") view.mood = chip.modelData
                     Rectangle { visible: chip.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: chip.radius + 2; color: "transparent"; border.width: 2; border.color: view.th.text }
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: chipText.text
                     Accessible.checkable: true
                     Accessible.checked: chip.on
-                    Accessible.onPressAction: if (view.phase === "choose") view.theme = chip.modelData
+                    Accessible.onPressAction: if (view.phase === "choose") view.mood = chip.modelData
                 }
             }
         }
@@ -401,7 +425,7 @@ Column {
                     Keys.onSpacePressed: view.selected = pic.modelData.key
                     Rectangle { visible: pic.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: pic.radius + 2; color: "transparent"; border.width: 2; border.color: view.th.text }
                     Accessible.role: Accessible.CheckBox
-                    Accessible.name: view.themeName(pic.modelData.theme) + "-" + (pic.index + 1)
+                    Accessible.name: view.themeName(pic.modelData.mood) + "-" + (pic.index + 1)
                     Accessible.checkable: true
                     Accessible.checked: pic.on
                     Accessible.onPressAction: view.selected = pic.modelData.key

@@ -8,17 +8,22 @@
 //! (teams_cli::api::style_my_room); each answers one background picture.
 //!
 //! Nothing is taken or sent before that button: the still is asked of the
-//! camera only by [`generate`] (webrtc_video's `STILL_WANTED`), and is
+//! camera only by [`generate`] (webrtc_video's numbered still request,
+//! handed back to that request only and dropped when it gives up), and is
 //! kept in memory only, as the JPEG the calls send. The pictures that come
 //! back are shown from memory too (the frames store, keys
-//! `style-my-room-<n>`), until Clear or the view closes.
+//! `style-my-room-<n>`), until Clear or the view closes; a request whose
+//! view closed before its answer came ([`cancel`]) drops its pictures as
+//! they come ([`settle`]).
 
+use std::collections::HashMap;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
 use teams_cli::api::style_my_room as api;
 use teams_cli::calling::frames;
-use teams_cli::calling::webrtc_video::{STILL_KEY, STILL_WANTED};
+use teams_cli::calling::webrtc_video::{ask_still, drop_still, take_still as taken_still};
 
 /// Teams' chips in its order, by `styleMyRoomMoodIdI18nKeyMap` key, with
 /// Teams' own moodIds for when ECS sends no map. (Its map also has
@@ -53,6 +58,48 @@ static STILLS: AtomicU32 = AtomicU32::new(0);
 static REQUESTS: AtomicU32 = AtomicU32::new(0);
 /// The next result's frame key number.
 static NEXT: AtomicU64 = AtomicU64::new(1);
+/// The next request's tag number (one count for every view: the pre-join's
+/// and the meeting's).
+static NEXT_TAG: AtomicU64 = AtomicU64::new(1);
+/// The requests not answered yet, by tag: whether their view closed.
+static OPEN: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
+
+fn open_requests<R>(f: impl FnOnce(&mut HashMap<String, bool>) -> R) -> R {
+    let mut g = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+    f(g.get_or_insert_with(HashMap::new))
+}
+
+/// A new request's tag, unique in the process (`eventsReply`'s id).
+pub fn new_tag() -> String {
+    let tag = format!("styleMyRoom:{}", NEXT_TAG.fetch_add(1, Ordering::SeqCst));
+    open_requests(|m| m.insert(tag.clone(), false));
+    tag
+}
+
+/// The view that sent `tag` closed: its answer's pictures are dropped as
+/// they come.
+pub fn cancel(tag: &str) {
+    open_requests(|m| {
+        if let Some(c) = m.get_mut(tag) {
+            *c = true;
+        }
+    });
+}
+
+/// `tag`'s answer, for its view: `None` (its pictures forgotten) when the
+/// view closed first.
+pub fn settle(
+    tag: &str,
+    out: Result<Vec<String>, Failure>,
+) -> Option<Result<Vec<String>, Failure>> {
+    if open_requests(|m| m.remove(tag)).unwrap_or(false) {
+        if let Ok(keys) = &out {
+            clear(keys);
+        }
+        return None;
+    }
+    Some(out)
+}
 
 unsafe extern "C" {
     // vfxpicture.cpp: the RGBA picture, cut to cover out_w x out_h, as a
@@ -176,20 +223,19 @@ pub fn info() -> serde_json::Value {
 /// One still of the camera (the preview's or the call's, before the video
 /// effects), as a JPEG in memory. Only [`generate`] asks for it.
 fn take_still() -> anyhow::Result<Vec<u8>> {
-    frames::clear(STILL_KEY);
-    STILL_WANTED.store(true, Ordering::Release);
+    let id = ask_still();
     let until = std::time::Instant::now() + STILL_WAIT;
     let frame = loop {
-        if let Some(f) = frames::latest(STILL_KEY) {
+        if let Some(f) = taken_still(id) {
             break f;
         }
         if std::time::Instant::now() >= until {
-            STILL_WANTED.store(false, Ordering::Release);
+            // Also drops a picture the camera took just now.
+            drop_still(id);
             anyhow::bail!("no picture from the camera");
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    frames::clear(STILL_KEY);
     STILLS.fetch_add(1, Ordering::SeqCst);
     let rgba = frame.rgba();
     let mut jpeg: Vec<u8> = Vec::new();
@@ -364,16 +410,40 @@ mod tests {
         frames::clear("self-test-a");
     }
 
-    /// Nothing asks the camera for a still but [`generate`]: the flag is
-    /// down at rest and only take_still raises it.
+    /// Nothing asks the camera for a still but [`generate`]: take_still
+    /// alone asks, and nothing is held at rest.
     #[test]
     fn only_generate_asks_the_camera() {
         let src = include_str!("style_my_room.rs");
-        let raised = src.matches("STILL_WANTED.store(true").count();
+        let asks = src.matches(concat!("ask_", "still()")).count();
+        assert_eq!(asks, 1, "take_still alone asks the camera");
+        assert!(!teams_cli::calling::webrtc_video::still_held());
+    }
+
+    /// Tags are unique across views; a request whose view closed before
+    /// its answer drops the answer's pictures, and the others' answers go
+    /// to their views as they are.
+    #[test]
+    fn a_closed_view_s_answer_drops_its_pictures() {
+        let (a, b) = (new_tag(), new_tag());
+        assert_ne!(a, b);
+        frames::publish("style-my-room-test-late", 1, 1, vec![0, 0, 0, 255]);
+        frames::publish("style-my-room-test-kept", 1, 1, vec![0, 0, 0, 255]);
+        cancel(&a);
+        assert_eq!(settle(&a, Ok(vec!["style-my-room-test-late".into()])), None);
+        assert!(frames::latest("style-my-room-test-late").is_none());
         assert_eq!(
-            raised, 2,
-            "take_still alone raises the flag (and this test names it)"
+            settle(&b, Ok(vec!["style-my-room-test-kept".into()])),
+            Some(Ok(vec!["style-my-room-test-kept".to_string()]))
         );
-        assert!(!STILL_WANTED.load(Ordering::SeqCst));
+        assert!(frames::latest("style-my-room-test-kept").is_some());
+        frames::clear("style-my-room-test-kept");
+        // Answered: nothing is kept for it, and a late cancel changes nothing.
+        cancel(&b);
+        assert!(open_requests(|m| m.is_empty() || !m.contains_key(&b)));
+        // A failure's answer of a closed view: nothing to drop.
+        let c = new_tag();
+        cancel(&c);
+        assert_eq!(settle(&c, Err(Failure::Service)), None);
     }
 }

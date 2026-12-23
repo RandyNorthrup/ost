@@ -104,9 +104,9 @@ QtObject {
                 cap("view-" + theme)
             } else if (k === 4) {
                 // Choosing a theme (what the chip's tap does) sends nothing.
-                view().theme = "fancy"
+                view().mood = "fancy"
                 const now = sent()
-                log(theme, "chose", view().theme, "sent nothing", JSON.stringify(now) === JSON.stringify(counts), now)
+                log(theme, "chose", view().mood, "sent nothing", JSON.stringify(now) === JSON.stringify(counts), now)
                 if (JSON.stringify(now) !== JSON.stringify(counts)) { fail("something was asked before the button"); return }
                 cap("chosen-" + theme)
             } else if (k === 5) {

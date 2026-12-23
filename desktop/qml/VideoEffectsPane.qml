@@ -200,6 +200,9 @@ Rectangle {
             // Generate needs your camera's picture: with your camera off,
             // the pane's own preview (it shows in the view too).
             onWantCamera: if (!root.cameraOn) root.setPreview(true)
+            // A meeting's Start: your meeting video off first (CallWindow
+            // turns the camera off); it stays off when the view closes.
+            onVideoOff: root.turnOffVideo()
         }
         // Video effects.
         Column {
