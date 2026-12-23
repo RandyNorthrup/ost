@@ -37,7 +37,7 @@ QtObject {
         property var before: null
         property var counts: null
         readonly property var themes: ["light", "dark", "highContrast"]
-        readonly property int per: 9
+        readonly property int per: 10
         function find(item, name) {
             if (!item) return null
             if (item.objectName === name && item.visible) return item
@@ -120,15 +120,18 @@ QtObject {
                 const more = find(pre().contentItem, "styleMyRoomGenerateMore")
                 log(theme, "results", !!find(pre().contentItem, "styleMyRoomResults"), "line read before Generate more", readBefore(line, more))
                 if (!readBefore(line, more)) { fail("the line isn't before Generate more"); return }
+                // The picture is drawn on the next frame: change the view
+                // on the next tick, or the picture shows the change.
                 cap("results-" + theme)
+            } else if (k === 7) {
                 view().clearAll()
                 view().error = "service"
-            } else if (k === 7) {
+            } else if (k === 8) {
                 const err = find(pre().contentItem, "styleMyRoomError")
                 log(theme, "error", err ? err.text : null)
                 if (!err) { fail("no error shown"); return }
                 cap("error-" + theme)
-            } else if (k === 8) {
+            } else if (k === 9) {
                 view().back()
                 log(theme, "back; tile again", !!find(pre().contentItem, "styleMyRoomTile"))
             }
