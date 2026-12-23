@@ -9,6 +9,7 @@ import com.ost.desktop
 import "calendar_place.mjs" as CalPlace
 import "title_nav.mjs" as TitleNav
 import "activity_menu.mjs" as ActivityMenu
+import "draft_keys.mjs" as DraftKeys
 
 Window {
     id: window
@@ -5177,7 +5178,15 @@ Window {
         visible: rail.current === "chat" && chatList.draftsOpen
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
         drafts: chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []
-        onOpenDraft: (id, name) => { chatList.draftsOpen = false; chatBackend.selectChat(id, name) }
+        // A channel reply's draft opens its post in its channel, as a
+        // message link does (its thread, whose box has the text), not as a
+        // chat of that key (TASK-1014).
+        onOpenDraft: (id, name) => {
+            chatList.draftsOpen = false
+            const link = DraftKeys.openLink(id)
+            if (link) window.openTeamsLink(link)
+            else chatBackend.selectChat(id, name)
+        }
     }
     // While your newest message in the open chat is still unread, re-check
     // the other person's read horizon now and then (push covers most cases).

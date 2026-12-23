@@ -352,9 +352,14 @@ pub mod qobject {
         #[qinvokable]
         fn drop_edit_draft(self: Pin<&mut ChatBackend>, message_id: &QString);
         /// The box showing `chat_id` took the message compose_returned
-        /// handed back (else it goes to that chat's kept draft).
+        /// handed back (else it goes to that chat's kept draft): false when
+        /// another box took it first, which this one leaves (TASK-1014).
         #[qinvokable]
-        fn take_returned(self: Pin<&mut ChatBackend>, chat_id: &QString, clip_taken: bool);
+        fn take_returned(self: Pin<&mut ChatBackend>, chat_id: &QString, clip_taken: bool) -> bool;
+        /// The files of messages to `chat_id` that didn't go while no box
+        /// showed it, taken out (a JSON list of the box's file lines).
+        #[qinvokable]
+        fn take_returned_files(self: Pin<&mut ChatBackend>, chat_id: &QString) -> QString;
         /// Open a chat and load its messages.
         #[qinvokable]
         fn select_chat(self: Pin<&mut ChatBackend>, chat_id: &QString, chat_name: &QString);
@@ -1332,7 +1337,11 @@ pub(crate) fn set_current_chat_id(v: QString) {
 /// Sign-out: the drafts kept in memory go, none written until the next
 /// sign-in (`seal_drafts`).
 pub(crate) fn seal_signed_out_drafts() {
-    CHAT.with(|mut o| seal_drafts(&mut o.as_mut().rust_mut().drafts));
+    CHAT.with(|mut o| {
+        seal_drafts(&mut o.as_mut().rust_mut().drafts);
+        // (And the files of messages that didn't go: TASK-1014.)
+        o.as_mut().rust_mut().returned_files.clear();
+    });
 }
 /// Signed in: drafts written again (`unseal_drafts`).
 pub(crate) fn unseal_drafts_signed_in() {
@@ -1473,6 +1482,14 @@ pub struct ChatRust {
     pub(super) messages_load: Option<(String, u64)>,
     pub(super) messages_load_again: bool,
     pub(super) messages_load_seq: u64,
+    /// The open chat's failed loads in a row, and the retry waiting to ask
+    /// for it again (its number: a newer one, or another chat opened,
+    /// replaces it). Main's issue #671 retry, its part for 0.6.4.
+    pub(super) messages_failures: u32,
+    pub(super) messages_retry_seq: u64,
+    /// What the open chat's failed load put on the status line: cleared
+    /// once a load works only while the line still says it.
+    pub(super) messages_error_status: String,
     /// The open chat's scheduled messages are asked for once its messages
     /// are in: off the open's critical path (TASK-0493).
     pub(super) scheduled_after_load: bool,
@@ -1525,6 +1542,10 @@ pub struct ChatRust {
     /// The chat whose box took the message just handed back
     /// (take_returned, during compose_returned).
     pub(super) returned_taken: Option<(String, bool)>,
+    /// Files of messages that didn't go, for chats no box showed then
+    /// (keep_returned_files): each box arriving at its chat takes them
+    /// (take_returned_files). Only while OST runs.
+    pub(super) returned_files: HashMap<String, (u64, Vec<String>)>,
     /// The next message's pasted pictures' BlurHash (hash, AMS id).
     pub(super) next_blur_hash: Vec<(String, String)>,
     /// The next channel post's subject, headline and banner colour.
@@ -1747,14 +1768,18 @@ impl ChatRust {
         };
         Some(RichBack {
             loop_as_link: c.loop_component.is_some(),
+            // (RichText's export, as the box sent it: back through the
+            // importer, its code blocks, quotes and inline code with it,
+            // TASK-1020.)
             draft: json!({
                 "text": api::strip_html(&html),
                 "html": html,
-                "qtHtml": true,
+                "richExport": true,
                 "media": send.box_media,
                 "quote": c.quote,
                 "scheduleAt": c.schedule_ms.unwrap_or(0),
                 "importance": c.importance,
+                "post": c.post.as_ref().and_then(NextPost::to_json),
             }),
             chat: send.chat,
             open,
@@ -2104,26 +2129,92 @@ fn keep_unsent_clip(files: &[String]) {
     }
 }
 
+/// A clip's message as it goes: the clip's card, then the box's text
+/// (`editor_html`, RichText's export as without a clip, TASK-1020) with
+/// its pictures (`media`) in their places; its mentions, and the clip's
+/// id. None when `clip` isn't one that can be sent.
+pub(super) fn clip_send_html(
+    clip: &serde_json::Value,
+    editor_html: &str,
+    media: &[api::messages::ComposeMedia],
+) -> Option<(String, Vec<api::messages::OutMention>, String)> {
+    let (clip_html, id) = clip_message_html(clip)?;
+    let (text, mentions) = api::messages::teams_html_with_media(editor_html, media);
+    Some((clip_html + &text, mentions, id))
+}
+
 /// A scheduled message Teams didn't take, as its box gets it back
-/// (draft_json's form): `html` the box's own (`qt_html`) or as sent, its
-/// pictures (`media`, the box's), quote, time and delivery option.
+/// (draft_json's form): `html` the box's RichText export or as sent, read
+/// back by the importer so its code blocks, quotes and inline code stay
+/// (TASK-1020), its pictures (`media`, the box's), quote, time and
+/// delivery option, and a channel post's composer fields (`post`,
+/// TASK-1024).
 pub(super) fn back_draft(
     html: &str,
-    qt_html: bool,
     media: serde_json::Value,
     quote: serde_json::Value,
     schedule_ms: i64,
     importance: &str,
+    post: Option<serde_json::Value>,
 ) -> serde_json::Value {
     json!({
         "text": api::strip_html(html),
         "html": html,
-        "qtHtml": qt_html,
+        "richExport": true,
         "media": media,
         "quote": quote,
         "scheduleAt": schedule_ms,
         "importance": importance,
+        "post": post,
     })
+}
+
+/// Whether `o` carries a banner picture still to upload (an announcement's
+/// own picture, not yet in AMS).
+pub(super) fn needs_banner_upload(o: &api::outbox::Outgoing) -> bool {
+    o.banner_image.as_ref().is_some_and(|i| i.id.is_empty())
+}
+
+/// An announcement's banner picture up to AMS, readable in its channel, as
+/// Teams uploads it before posting: its `src` and `id` set on `o`. Nothing
+/// is posted here: a failure leaves `o` unsent, to go back to its box
+/// (TASK-1024).
+pub(super) async fn upload_banner(
+    client: &TeamsClient,
+    o: &mut api::outbox::Outgoing,
+) -> anyhow::Result<()> {
+    let conversation = o.conversation_id.clone();
+    let Some(img) = o.banner_image.as_mut().filter(|i| i.id.is_empty()) else {
+        return Ok(());
+    };
+    let base = client.ams_url().context("No media store address")?;
+    let bytes = std::fs::read(&img.path).context("Reading the banner picture")?;
+    let id = client
+        .ams_upload_image(&conversation, bytes, "image.png")
+        .await?;
+    img.src = format!("{base}/v1/objects/{id}/views/imgpsh_fullsize");
+    img.id = id;
+    Ok(())
+}
+
+/// Schedule `o` for `at_ms` (Teams' scheduled drafts), its announcement's
+/// banner picture uploaded first, as a post sent at once uploads it: the
+/// draft then references the picture, which before went missing, the post
+/// arriving with a colour banner and nobody told. Nothing is scheduled when
+/// that upload fails (TASK-1025). The draft's id.
+pub(super) async fn schedule_with_banner(
+    client: &TeamsClient,
+    o: &mut api::outbox::Outgoing,
+    at_ms: i64,
+) -> anyhow::Result<String> {
+    upload_banner(client, o).await?;
+    api::scheduled::schedule(client, o, at_ms).await
+}
+
+/// A returned message's or a box's channel post fields (`v["post"]`, the
+/// box's postFields form), when it has them (TASK-1024).
+pub(super) fn post_of(v: &serde_json::Value) -> Option<serde_json::Value> {
+    Some(v["post"].clone()).filter(|p| p.is_object())
 }
 
 /// A rich message that couldn't go (`back`, [`RichBack`]'s draft) as its
@@ -2134,8 +2225,11 @@ pub(super) fn returned_draft(back: serde_json::Value, kept: Draft) -> Draft {
     let field = |k: &str| back[k].as_str().unwrap_or_default().to_string();
     let mut text = field("text");
     let mut html = field("html");
-    if text.trim().is_empty() {
-        // (Its pictures alone: the Drafts list shows one.)
+    let pictures = back["media"].as_array().is_some_and(|m| !m.is_empty());
+    if text.trim().is_empty() && (!html.trim().is_empty() || pictures) {
+        // (Its pictures alone: the Drafts list shows one. Not for a post's
+        // fields or options alone: with nothing for the importer, the box
+        // would take it as its text.)
         text = "\u{1F5BC}".into();
     }
     // The draft kept since, whole (its formatting and pictures), after it:
@@ -2158,13 +2252,18 @@ pub(super) fn returned_draft(back: serde_json::Value, kept: Draft) -> Draft {
         }
         media.extend(kept_media);
         let kept_text = kept.text.trim();
-        if !kept_text.is_empty() {
+        if text.trim().is_empty() {
+            // (A post's fields alone came back: the text typed since is its
+            // text, with no empty line before it.)
+            text = kept_text.to_string();
+        } else if !kept_text.is_empty() {
             text = format!("{text}\n{kept_text}");
         }
     }
     let quote = serde_json::from_value(back["quote"].clone()).ok();
     let schedule_ms = back["scheduleAt"].as_i64().unwrap_or(0);
     let importance = field("importance");
+    let post = post_of(&back).or(kept.post);
     Draft {
         text,
         html,
@@ -2172,7 +2271,9 @@ pub(super) fn returned_draft(back: serde_json::Value, kept: Draft) -> Draft {
         time: teams_cli::clock::now_ms().max(0) as u64,
         roam: kept.roam,
         conflict: kept.conflict,
-        qt_html: true,
+        // (A message with files is RichText's export, read back by the
+        // importer: `richExport`, TASK-1014.)
+        qt_html: !back["richExport"].as_bool().unwrap_or(false),
         quote: quote.or(kept.quote),
         schedule_ms: if schedule_ms > 0 {
             schedule_ms
@@ -2184,6 +2285,7 @@ pub(super) fn returned_draft(back: serde_json::Value, kept: Draft) -> Draft {
         } else {
             importance
         },
+        post,
         ..Default::default()
     }
 }
@@ -2209,6 +2311,7 @@ pub(super) fn saved_draft(
         quote: old.quote,
         schedule_ms: old.schedule_ms,
         importance: old.importance,
+        post: old.post,
         ..Default::default()
     }
 }
@@ -2223,6 +2326,351 @@ pub(super) fn uploaded_picture_files(media: &[api::messages::ComposeMedia]) -> V
         })
         .map(|m| crate::link_gate::file_url_to_path_string(&m.path))
         .collect()
+}
+
+/// Where a message that didn't go was put ([`ChatBackend::give_back_to`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Returned {
+    /// Signed out or in again since: nowhere.
+    Nowhere,
+    /// Into the box showing its chat.
+    Box,
+    /// Its chat's kept draft, and its files kept for that chat's box.
+    Kept,
+}
+
+/// Whether a draft key is a channel post's reply ("{channel};messageid=
+/// {post}"): a reply box in the channel (or its thread window) sends it,
+/// and only a thread view showing that post takes a returned one.
+pub(super) fn is_reply_key(chat: &str) -> bool {
+    chat.contains(";messageid=")
+}
+
+/// The channel of a reply's draft key (any other key as it is).
+pub(super) fn reply_channel(chat: &str) -> &str {
+    chat.split_once(";messageid=").map_or(chat, |(c, _)| c)
+}
+
+/// A file's size and modification time (ns since 1970), as uploaded:
+/// a file changed since (or gone) is uploaded again, not sent as the
+/// record of what it was. (The time goes to the box as a string: in
+/// JavaScript a number above 2^53 isn't kept exactly.)
+pub(super) fn file_stamp(path: &std::path::Path) -> Option<(u64, u64)> {
+    let m = std::fs::metadata(path).ok()?;
+    let at = m
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    Some((m.len(), u64::try_from(at).ok()?))
+}
+
+/// An `uploaded:` line's record, if its file is still as it was uploaded
+/// (same size and modification time); else None, and it's uploaded again.
+pub(super) fn current_upload(v: &serde_json::Value) -> Option<serde_json::Value> {
+    let record = Some(v["record"].clone()).filter(serde_json::Value::is_object)?;
+    let path = v["path"].as_str().filter(|p| !p.is_empty())?;
+    let (size, at) = file_stamp(std::path::Path::new(path))?;
+    (v["size"].as_u64() == Some(size) && v["mtime"].as_str() == Some(at.to_string().as_str()))
+        .then_some(record)
+}
+
+/// The names of a message's files (its box's lines), for "attach … again".
+pub(super) fn file_line_names(lines: &[String]) -> Vec<String> {
+    let base = |p: &str| {
+        let p = crate::link_gate::file_url_to_path_string(p);
+        std::path::Path::new(&p)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    lines
+        .iter()
+        .filter_map(|l| {
+            let json = |pre: &str| -> serde_json::Value {
+                serde_json::from_str(&l[pre.len()..]).unwrap_or_default()
+            };
+            let name = if l.starts_with("cloud:") {
+                json("cloud:")["name"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string()
+            } else if l.starts_with("reshare:") {
+                base(json("reshare:")["path"].as_str().unwrap_or_default())
+            } else if l.starts_with(UPLOADED_LINE) {
+                base(json(UPLOADED_LINE)["path"].as_str().unwrap_or_default())
+            } else {
+                base(l)
+            };
+            Some(name).filter(|n| !n.is_empty())
+        })
+        .collect()
+}
+
+/// A box's file line for a file uploaded for a try that didn't go:
+/// `uploaded:{"path": …, "record": …}` (its `properties.files` record as
+/// made then), sent as it is on the next Send, not uploaded again.
+pub(super) const UPLOADED_LINE: &str = "uploaded:";
+
+/// A message with files as its box had it at Send (draft_json's form, as
+/// [`RichBack`]'s): its text or formatted text with its pictures, quote
+/// and delivery option (files can't be scheduled).
+pub(super) fn files_back_draft(
+    text: &str,
+    rich: Option<&FilesText>,
+    importance: &str,
+) -> serde_json::Value {
+    let (text, html, media, quote) = match rich {
+        Some(t) => (
+            api::strip_html(&t.html),
+            t.html.clone(),
+            serde_json::to_value(&t.media).unwrap_or_default(),
+            serde_json::to_value(&t.quote).unwrap_or_default(),
+        ),
+        None => (
+            text.to_string(),
+            if text.trim().is_empty() {
+                String::new()
+            } else {
+                api::outbox::plain_html(text)
+            },
+            json!([]),
+            serde_json::Value::Null,
+        ),
+    };
+    // (Its HTML is RichText's export, read back by the box's importer:
+    // code blocks, quotes and inline code come back as they were. Not as
+    // Qt's own HTML, which keeps none of them.)
+    json!({
+        "text": text,
+        "html": html,
+        "richExport": true,
+        "media": media,
+        "quote": quote,
+        "scheduleAt": 0,
+        "importance": importance,
+    })
+}
+
+/// Whether a message handed back (`draft`, [`RichBack`]'s) has anything
+/// for a draft: text, pictures or what its box set. (Files alone don't
+/// make one: they're kept for the chat's box.)
+pub(super) fn returns_text(draft: &serde_json::Value) -> bool {
+    let has = |k: &str| draft[k].as_str().is_some_and(|t| !t.trim().is_empty());
+    has("text")
+        || has("importance")
+        || draft["media"].as_array().is_some_and(|m| !m.is_empty())
+        || !draft["quote"].is_null()
+        || draft["scheduleAt"].as_i64().unwrap_or(0) > 0
+        // (A post's fields alone, a clip's announcement with no text:
+        // TASK-1024, Codex on #901.)
+        || post_set(post_of(draft).as_ref())
+}
+
+/// The box's file `lines` for a message that didn't go, given the
+/// `records` made before it stopped (one for each of the first lines): a
+/// file from this device that was uploaded comes back with its record, so
+/// the next Send doesn't upload it again (another copy in OneDrive). Cloud
+/// and reshared files are only shared or read again.
+pub(super) fn returned_file_lines(
+    lines: &[String],
+    records: &[serde_json::Value],
+    stamps: &[Option<(u64, u64)>],
+) -> Vec<String> {
+    lines
+        .iter()
+        .enumerate()
+        .map(|(i, l)| {
+            let local = !["cloud:", "reshare:", UPLOADED_LINE]
+                .iter()
+                .any(|p| l.starts_with(p));
+            // (With the file's size and time as uploaded: changed since,
+            // it's uploaded again. Unread then, it isn't kept.)
+            match (records.get(i), stamps.get(i).copied().flatten()) {
+                (Some(r), Some((size, at))) if local => format!(
+                    "{UPLOADED_LINE}{}",
+                    json!({
+                        "path": crate::link_gate::file_url_to_path_string(l),
+                        "record": r,
+                        "size": size,
+                        "mtime": at.to_string(),
+                    })
+                ),
+                _ => l.clone(),
+            }
+        })
+        .collect()
+}
+
+/// Whether a message with files that failed (`e`) may have reached Teams
+/// all the same: its post went out (`posted`) and its answer was lost (a
+/// timeout, a dropped connection) or was a server error. A throttle (429)
+/// or another refusal, no network (nothing connected), or a failure before
+/// the post (an upload, the sign-in) means it didn't.
+pub(super) fn files_may_have_gone(e: &anyhow::Error, posted: bool) -> bool {
+    if !posted || api::client::is_throttled(e) {
+        return false;
+    }
+    if let Some(h) = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<api::client::HttpError>())
+    {
+        return h.status >= 500;
+    }
+    e.chain()
+        .find_map(|c| c.downcast_ref::<reqwest::Error>())
+        .is_some_and(|r| !r.is_connect() && !r.is_builder())
+}
+
+/// What the status bar says when a message with files didn't go: where
+/// it went (`to`), whether it was a post's reply (`reply`: its reply box
+/// doesn't take it back; its files, `names`, are to be attached again,
+/// and its text is in Drafts if `in_drafts`: its draft opens with its
+/// post), and whether it may have gone anyway.
+pub(super) fn files_not_sent_text(
+    to: Returned,
+    reply: bool,
+    in_drafts: bool,
+    names: &[String],
+    maybe_sent: bool,
+) -> String {
+    let mut out = vec![tr(if maybe_sent {
+        "Couldn't confirm that the message with files was sent."
+    } else {
+        "Couldn't send the message with files."
+    })];
+    match (to, reply) {
+        (Returned::Box, _) => out.push(tr("It's back in its box.")),
+        (Returned::Kept, false) => out.push(tr("It's back in its box when you open the chat.")),
+        (Returned::Kept, true) | (Returned::Nowhere, _) => {
+            if to == Returned::Kept && in_drafts {
+                out.push(tr("Its text is in Drafts."));
+            }
+            if !names.is_empty() {
+                out.push(tr("Attach %1 again.").replace("%1", &named_files(names)));
+            }
+        }
+    }
+    if maybe_sent {
+        out.push(tr("Check the chat before you send it again."));
+    }
+    out.join(" ")
+}
+
+/// "Team > Channel" for a channel id, from `teams` (the teams list).
+pub(super) fn channel_label_in(teams: &serde_json::Value, id: &str) -> String {
+    teams
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|t| {
+            let ch = t["channels"].as_array()?.iter().find(|c| c["id"] == id)?;
+            Some(format!(
+                "{} > {}",
+                t["name"].as_str().unwrap_or_default(),
+                ch["name"].as_str().unwrap_or_default()
+            ))
+        })
+        .unwrap_or_default()
+}
+
+/// A Drafts row's name and the other person's MRI: its chat's, from
+/// `chats`; a channel post's reply ("{channel};messageid={post}") is named
+/// by its channel ("Team > Channel", from `teams`), as Teams' Drafts.
+pub(super) fn draft_row_name(
+    id: &str,
+    chats: &[serde_json::Value],
+    teams: &serde_json::Value,
+) -> (String, String) {
+    let chat = chats.iter().find(|c| c["id"].as_str() == Some(id));
+    let field = |k: &str| {
+        chat.and_then(|c| c[k].as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    if chat.is_none() && is_reply_key(id) {
+        return (channel_label_in(teams, reply_channel(id)), String::new());
+    }
+    (field("name"), field("peerMri"))
+}
+
+/// Files named in a status line: all of them up to three, else the first
+/// three "and N more" (the status bar stays readable).
+pub(super) fn named_files(names: &[String]) -> String {
+    const SHOWN: usize = 3;
+    if names.len() <= SHOWN {
+        return names.join(", ");
+    }
+    // (The count first: a name with "%2" in it stays as it is.)
+    tr("%1 and %2 more")
+        .replace("%2", &(names.len() - SHOWN).to_string())
+        .replace("%1", &names[..SHOWN].join(", "))
+}
+
+/// A box taking a returned message for `chat` (take_returned): only the
+/// first box offered it takes it (the marker was none), and says whether it
+/// took its clip too.
+pub(super) fn take_marker(marker: &mut Option<(String, bool)>, chat: &str, clip: bool) -> bool {
+    if marker.is_some() {
+        return false;
+    }
+    *marker = Some((chat.to_string(), clip));
+    true
+}
+
+/// A returned message about to be offered: no box has taken it yet.
+pub(super) fn offer_starts(marker: &mut Option<(String, bool)>) {
+    *marker = None;
+}
+
+/// The offer of a returned message for `chat` over: whether a box took it,
+/// and its clip. The marker is cleared, so the next message is offered
+/// afresh.
+pub(super) fn offer_ends(marker: &mut Option<(String, bool)>, chat: &str) -> (bool, bool) {
+    match marker.take() {
+        Some((c, clip)) if c == chat => (true, clip),
+        _ => (false, false),
+    }
+}
+
+/// Files of messages that didn't go, kept for their chat (`chat`: a draft
+/// key) when no box showing it took them, under the sign-in they were
+/// sent with: added after those kept already (none twice).
+pub(super) fn keep_returned_files(
+    kept: &mut HashMap<String, (u64, Vec<String>)>,
+    chat: &str,
+    session: u64,
+    lines: Vec<String>,
+) {
+    if lines.is_empty() {
+        return;
+    }
+    let entry = kept
+        .entry(chat.to_string())
+        .or_insert_with(|| (session, Vec::new()));
+    if entry.0 != session {
+        *entry = (session, Vec::new());
+    }
+    for l in lines {
+        if !entry.1.contains(&l) {
+            entry.1.push(l);
+        }
+    }
+}
+
+/// `chat`'s kept files (a JSON list of box lines), taken out; nothing kept
+/// under another sign-in.
+pub(super) fn take_returned_files_of(
+    kept: &mut HashMap<String, (u64, Vec<String>)>,
+    chat: &str,
+    session: u64,
+) -> Vec<String> {
+    match kept.remove(chat) {
+        Some((s, lines)) if s == session => lines,
+        _ => Vec::new(),
+    }
 }
 
 /// A clip's files on this device (`clip`: {path, thumb, ...} as its box
@@ -2240,7 +2688,7 @@ pub(super) fn clip_local_files(clip: &serde_json::Value) -> Vec<String> {
 /// scheduleAt}), so one the user cleared stays cleared (0.6.1). A draft
 /// that carries none (any other draft) takes none. Whether it changed.
 pub(super) fn draft_options_from_box(d: &mut Draft, box_options: &serde_json::Value) -> bool {
-    if d.quote.is_none() && d.schedule_ms == 0 && d.importance.is_empty() {
+    if d.quote.is_none() && d.schedule_ms == 0 && d.importance.is_empty() && d.post.is_none() {
         return false;
     }
     keep_options_in_draft(d, box_options)
@@ -2259,10 +2707,165 @@ pub(super) fn keep_options_in_draft(d: &mut Draft, options: &serde_json::Value) 
         .as_str()
         .unwrap_or_default()
         .to_string();
-    let changed = d.quote != quote || d.schedule_ms != schedule_ms || d.importance != importance;
+    let post = post_of(options);
+    let changed = d.quote != quote
+        || d.schedule_ms != schedule_ms
+        || d.importance != importance
+        || d.post != post;
     d.quote = quote;
     d.schedule_ms = schedule_ms;
     d.importance = importance;
+    d.post = post;
+    changed
+}
+
+/// How long before the open chat's messages are asked for again after
+/// `failures` failed loads in a row (main's issue #671, its part for
+/// 0.6.4): a throttle's own wait (the chat-service gate opening, at most its
+/// 144 s hold) and a second or two more, spread; else 5, 15, 30 and 60 s
+/// (a network error, a timeout, the service failing). None once those are
+/// spent, or for an error waiting won't change (forbidden, not found, a
+/// bad request).
+pub(super) fn messages_retry_wait(e: &anyhow::Error, failures: u32) -> Option<std::time::Duration> {
+    use std::time::Duration;
+    if failures > 4 {
+        return None;
+    }
+    if teams_cli::api::client::is_throttled(e) {
+        let left = e
+            .chain()
+            .find_map(|c| c.downcast_ref::<teams_cli::api::client::HttpError>())
+            .and_then(|h| h.retry_after)
+            .unwrap_or(Duration::from_secs(10));
+        let spread = Duration::from_millis((uuid::Uuid::new_v4().as_u128() % 1000) as u64);
+        return Some(left.min(Duration::from_secs(144)) + Duration::from_secs(1) + spread);
+    }
+    let status = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<teams_cli::api::client::HttpError>())
+        .map(|h| h.status);
+    if status.is_some_and(|s| (400..500).contains(&s) && s != 408) {
+        return None;
+    }
+    Some(Duration::from_secs(match failures {
+        0 | 1 => 5,
+        2 => 15,
+        3 => 30,
+        _ => 60,
+    }))
+}
+
+/// Whether the status line (`shown`) still says what the open chat's
+/// failed load put there (`ours`), so a load that works may clear it;
+/// another message set since (a send's) stays.
+pub(super) fn status_still_ours(shown: &str, ours: &str) -> bool {
+    !ours.is_empty() && shown == ours
+}
+
+/// Whether a retry asked for `chat` (its number `seq`, asked under the
+/// sign-in `asked`) still goes: the same chat open, no newer retry or other
+/// chat since, and the same sign-in (`now`; none after a sign-out).
+pub(super) fn messages_retry_due(
+    chat_rust: &ChatRust,
+    chat: &str,
+    seq: u64,
+    asked: u64,
+    now: u64,
+) -> bool {
+    chat_rust.messages_retry_seq == seq
+        && asked == now
+        && !chat.is_empty()
+        && chat_rust.current_chat_id.to_string() == chat
+}
+
+/// Whether a channel post's composer fields (postFields' form) hold any of
+/// the writer's: a subject, headline, announcement banner (its colour or
+/// picture), reply setting or other channels. An untouched composer's
+/// don't.
+pub(super) fn post_set(p: Option<&serde_json::Value>) -> bool {
+    let Some(p) = p else {
+        return false;
+    };
+    let set = |k: &str| !p[k].as_str().unwrap_or_default().trim().is_empty();
+    set("subject")
+        || set("title")
+        || set("theme")
+        || set("image")
+        || set("replyPermission")
+        || p["crossPost"].as_array().is_some_and(|a| !a.is_empty())
+}
+
+/// A draft of a channel post's composer fields alone, no text yet: kept on
+/// this device for its channel's box, not in Drafts nor roamed (what Teams
+/// does with one isn't measured).
+pub(super) fn post_fields_only(d: &Draft) -> bool {
+    d.text.trim().is_empty()
+        && d.html.is_empty()
+        && d.media.is_empty()
+        && d.edit_html.is_empty()
+        && d.edit_media.is_empty()
+        && d.conflict.is_none()
+}
+
+/// A draft with nothing left to come back to: no text, send option or
+/// post field set.
+fn bare_draft(d: &Draft) -> bool {
+    post_fields_only(d)
+        && d.quote.is_none()
+        && d.schedule_ms == 0
+        && d.importance.is_empty()
+        && !post_set(d.post.as_ref())
+}
+
+/// The box's send options (`options`: {quote, importance, scheduleAt,
+/// post}) into `chat`'s draft as it is kept or left (keepOptions). With no
+/// draft (an empty box keeps none), a channel post with one of its fields
+/// set is kept as a draft of its own; an untouched post composer makes
+/// none. A draft left with nothing in it goes (TASK-1024). Whether they
+/// were kept, and whether the drafts changed.
+pub(super) fn options_into_drafts(
+    drafts: &mut HashMap<String, Draft>,
+    chat: &str,
+    options: &serde_json::Value,
+    now: u64,
+) -> (bool, bool) {
+    match drafts.get_mut(chat) {
+        Some(d) => {
+            let changed = keep_options_in_draft(d, options);
+            if bare_draft(d) {
+                drafts.remove(chat);
+                return (true, true);
+            }
+            (true, changed)
+        }
+        None if post_set(post_of(options).as_ref()) => {
+            let mut d = Draft {
+                time: now,
+                ..Default::default()
+            };
+            keep_options_in_draft(&mut d, options);
+            drafts.insert(chat.to_string(), d);
+            (true, true)
+        }
+        None => (false, false),
+    }
+}
+
+/// The box's options as it saves (`box_options`, draft_options_from_box)
+/// into `chat`'s draft; one left with nothing in it goes (a post's fields
+/// cleared or its composer closed, TASK-1024). Whether the drafts changed.
+pub(super) fn box_options_into_drafts(
+    drafts: &mut HashMap<String, Draft>,
+    chat: &str,
+    box_options: &serde_json::Value,
+) -> bool {
+    let Some(d) = drafts.get_mut(chat) else {
+        return false;
+    };
+    let changed = draft_options_from_box(d, box_options);
+    if changed && bare_draft(d) {
+        drafts.remove(chat);
+    }
     changed
 }
 
@@ -2279,7 +2882,8 @@ pub(super) fn returned_options_kept(
 ) -> bool {
     let set = !back["quote"].is_null()
         || back["scheduleAt"].as_f64().unwrap_or(0.0) > 0.0
-        || !back["importance"].as_str().unwrap_or_default().is_empty();
+        || !back["importance"].as_str().unwrap_or_default().is_empty()
+        || post_of(back).is_some();
     if !set {
         return false;
     }
@@ -4296,14 +4900,12 @@ impl qobject::ChatBackend {
     ) -> bool {
         let clip: serde_json::Value =
             serde_json::from_str(&clip_json.to_string()).unwrap_or_default();
-        let Some((clip_html, id)) = clip_message_html(&clip) else {
-            return false;
-        };
         let media: Vec<api::messages::ComposeMedia> =
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
-        let (text, mentions) =
-            api::messages::teams_html_with_media(&editor_html.to_string(), &media);
-        let html = clip_html + &text;
+        let Some((html, mentions, id)) = clip_send_html(&clip, &editor_html.to_string(), &media)
+        else {
+            return false;
+        };
         if chat_id.is_empty() {
             return false;
         }
@@ -5545,19 +6147,7 @@ impl qobject::ChatBackend {
     pub(super) fn channel_label(&self, id: &str) -> String {
         let teams: serde_json::Value =
             serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default();
-        teams
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find_map(|t| {
-                let ch = t["channels"].as_array()?.iter().find(|c| c["id"] == id)?;
-                Some(format!(
-                    "{} > {}",
-                    t["name"].as_str().unwrap_or_default(),
-                    ch["name"].as_str().unwrap_or_default()
-                ))
-            })
-            .unwrap_or_default()
+        channel_label_in(&teams, id)
     }
 
     pub(super) fn on_typing(mut self: Pin<&mut Self>, t: teams_cli::event_hub::Typing) {
@@ -6888,6 +7478,8 @@ impl qobject::ChatBackend {
             .rust_mut()
             .marked_read
             .reopened(&chat_id.to_string());
+        // (Another chat's retry stops: this one's own load starts now.)
+        self.as_mut().clear_messages_retry();
         if !chat_id.is_empty() {
             self.as_mut().start_messages_load(chat_id.to_string());
         }
@@ -7441,11 +8033,14 @@ impl qobject::ChatBackend {
     ) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let mut o = o;
             let result = async {
                 let client = TeamsClient::new().await?;
-                api::scheduled::schedule(&client, &o, at_ms).await
+                schedule_with_banner(&client, &mut o, at_ms).await
             }
             .await;
+            // (Its banner picture still not uploaded: nothing reached Teams.)
+            let banner_failed = result.is_err() && needs_banner_upload(&o);
             // (In Teams' drafts now: its device copies are done with,
             // TASK-0995. Not scheduled: they stay for the box it's back in.)
             if result.is_ok() {
@@ -7459,11 +8054,15 @@ impl qobject::ChatBackend {
                     // (The request may have reached Teams all the same (a
                     // timeout, a lost answer): if it did, it's listed with
                     // the scheduled messages too, to delete one of the two.)
-                    this.as_mut().load_scheduled();
-                    core_status(QString::from(tr(if kept {
-                        "Couldn't schedule the message. It's back in its box."
-                    } else {
-                        "Failed to schedule."
+                    if !banner_failed {
+                        this.as_mut().load_scheduled();
+                    }
+                    core_status(QString::from(tr(match (kept, banner_failed) {
+                        (true, true) => {
+                            "Couldn't upload the banner picture. The post is back in its box."
+                        }
+                        (true, false) => "Couldn't schedule the message. It's back in its box.",
+                        (false, _) => "Failed to schedule.",
                     })))
                 }
             });
@@ -7474,38 +8073,57 @@ impl qobject::ChatBackend {
     /// its chat takes it (compose_returned; that box calls take_returned),
     /// else it goes to that chat's kept draft, after what's there. Never
     /// under another sign-in. Whether it was put back.
-    pub(super) fn give_back(mut self: Pin<&mut Self>, back: RichBack) -> bool {
+    pub(super) fn give_back(self: Pin<&mut Self>, back: RichBack) -> bool {
+        self.give_back_to(back) != Returned::Nowhere
+    }
+
+    /// [`Self::give_back`], saying where it went.
+    pub(super) fn give_back_to(mut self: Pin<&mut Self>, back: RichBack) -> Returned {
         if back.session != teams_cli::auth::session() {
-            return false;
+            return Returned::Nowhere;
         }
-        self.as_mut().rust_mut().returned_taken = None;
         let mut handed = back.draft.clone();
         if !back.clip.is_null() {
             handed["clip"] = back.clip.clone();
         }
-        let json = handed.to_string();
-        self.as_mut().compose_returned(
-            QString::from(back.chat.as_str()),
-            QString::from(json.as_str()),
-        );
-        let (taken, clip_taken) = match self.as_mut().rust_mut().returned_taken.take() {
-            Some((chat, clip)) if chat == back.chat => (true, clip),
-            _ => (false, false),
-        };
+        let (taken, clip_taken) = self.as_mut().hand_back(&back.chat, &handed.to_string());
         // Its clip where no box took it (a draft can't hold one): its
         // recording to Downloads, never left for the clean-up to take.
         if !back.clip.is_null() && !clip_taken {
             keep_unsent_clip(&back.clip_files);
+        }
+        // Its files where no box took them: kept for its chat, for the box
+        // that shows it next (a draft can't hold them; TASK-1014).
+        let files: Vec<String> = back.draft["files"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|l| l.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        // (Not for a channel post's reply: its reply box doesn't take kept
+        // files, and the status names them to attach again.)
+        if !taken && !is_reply_key(&back.chat) {
+            keep_returned_files(
+                &mut self.as_mut().rust_mut().returned_files,
+                &back.chat,
+                back.session,
+                files,
+            );
         }
         let drafts = self.as_mut().drafts_mut();
         let changed = if taken {
             // Its quote, delivery option and schedule in the draft too: the
             // box's saves keep them from there (TASK-0978).
             returned_options_kept(drafts, &back.chat, &back.draft)
-        } else {
+        } else if returns_text(&back.draft) {
             let old = drafts.remove(&back.chat).unwrap_or_default();
             drafts.insert(back.chat.clone(), returned_draft(back.draft, old));
             true
+        } else {
+            // (Files alone: no draft to write.)
+            false
         };
         if changed {
             if let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
@@ -7513,14 +8131,42 @@ impl qobject::ChatBackend {
             }
             self.as_mut().publish_drafts();
         }
-        if !taken {
+        if !taken && changed {
             self.as_mut().roam_draft(back.chat);
         }
-        true
+        if taken { Returned::Box } else { Returned::Kept }
     }
 
-    pub fn take_returned(mut self: Pin<&mut Self>, chat_id: &QString, clip_taken: bool) {
-        self.as_mut().rust_mut().returned_taken = Some((chat_id.to_string(), clip_taken));
+    pub fn take_returned(mut self: Pin<&mut Self>, chat_id: &QString, clip_taken: bool) -> bool {
+        take_marker(
+            &mut self.as_mut().rust_mut().returned_taken,
+            &chat_id.to_string(),
+            clip_taken,
+        )
+    }
+
+    /// A message that didn't go (`json`, its draft) offered to the box
+    /// showing `chat` (compose_returned; that box calls take_returned):
+    /// whether one took it, and its clip. Every way back goes through here
+    /// (TASK-1014), so each is offered afresh: a second failure in a row
+    /// comes back too.
+    fn hand_back(mut self: Pin<&mut Self>, chat: &str, json: &str) -> (bool, bool) {
+        offer_starts(&mut self.as_mut().rust_mut().returned_taken);
+        self.as_mut()
+            .compose_returned(QString::from(chat), QString::from(json));
+        offer_ends(&mut self.as_mut().rust_mut().returned_taken, chat)
+    }
+
+    pub fn take_returned_files(mut self: Pin<&mut Self>, chat_id: &QString) -> QString {
+        let lines = take_returned_files_of(
+            &mut self.as_mut().rust_mut().returned_files,
+            &chat_id.to_string(),
+            teams_cli::auth::session(),
+        );
+        if lines.is_empty() {
+            return QString::default();
+        }
+        QString::from(json!(lines).to_string().as_str())
     }
 
     /// Fetch the open chat's members (names and e-mail from Graph).
@@ -8158,13 +8804,16 @@ impl qobject::ChatBackend {
             clip: serde_json::Value::Null,
             clip_files: Vec::new(),
             loop_as_link: false,
+            // (The reply box's RichText export: back through the importer,
+            // TASK-1020.)
             draft: back_draft(
                 &reply.html,
-                true,
                 json!(media),
                 json!(quote),
                 ms,
                 &reply.importance,
+                // (A reply is no post: no post fields.)
+                None,
             ),
         });
         let mut o = new_outgoing(
@@ -8257,10 +8906,20 @@ impl qobject::ChatBackend {
         }
         // (Not scheduled after all: back in its chat's box or draft, as the
         // box had it (`box_state`: its HTML and pictures), else as sent.)
-        let back = schedule.map(|ms| {
-            let (html, qt_html, media, clip) = match &box_state {
-                Some((h, m, c)) => (h.clone(), true, m.clone(), c.clone()),
-                None => (content.clone(), false, json!([]), serde_json::Value::Null),
+        // (Sent at once with a banner picture to upload first: back the same
+        // way if that upload fails, nothing of it posted, TASK-1024.)
+        let banner = schedule.is_none()
+            && compose
+                .post
+                .as_ref()
+                .is_some_and(|p| !p.image.is_empty() && !p.theme.is_empty());
+        let back = (schedule.is_some() || banner).then(|| {
+            let ms = schedule.unwrap_or(0);
+            // (The box's text in RichText's export, back through the
+            // importer, TASK-1020.)
+            let (html, media, clip) = match &box_state {
+                Some((h, m, c)) => (h.clone(), m.clone(), c.clone()),
+                None => (content.clone(), json!([]), serde_json::Value::Null),
             };
             RichBack {
                 chat: chat.clone(),
@@ -8275,11 +8934,11 @@ impl qobject::ChatBackend {
                 loop_as_link: false,
                 draft: back_draft(
                     &html,
-                    qt_html,
                     media,
                     json!(compose.quote),
                     ms,
                     &compose.importance,
+                    compose.post.as_ref().and_then(NextPost::to_json),
                 ),
             }
         });
@@ -8291,7 +8950,7 @@ impl qobject::ChatBackend {
         }
         match schedule {
             Some(ms) => self.schedule_outgoing(o, ms, back),
-            None => self.submit_outgoing(o),
+            None => self.submit_outgoing_back(o, back),
         }
         true
     }
@@ -9148,38 +9807,47 @@ impl qobject::ChatBackend {
 
     /// Send `o`: an announcement's picture goes to AMS first (readable in
     /// the channel), as Teams uploads it before posting.
-    pub(super) fn submit_outgoing(self: Pin<&mut Self>, mut o: api::outbox::Outgoing) {
-        let Some(img) = o.banner_image.clone().filter(|i| i.id.is_empty()) else {
+    pub(super) fn submit_outgoing(self: Pin<&mut Self>, o: api::outbox::Outgoing) {
+        self.submit_outgoing_back(o, None);
+    }
+
+    /// As [`Self::submit_outgoing`], with `back`, the post as its box had
+    /// it: when its banner picture can't upload, nothing of it has been
+    /// posted, and it goes back to its own channel's box or draft whole,
+    /// with its subject, headline, banner, reply setting, text, pictures
+    /// and time (TASK-1024; before, it was lost).
+    pub(super) fn submit_outgoing_back(
+        self: Pin<&mut Self>,
+        o: api::outbox::Outgoing,
+        back: Option<RichBack>,
+    ) {
+        if !needs_banner_upload(&o) {
             let _rt = runtime().enter();
             outbox().submit(o);
             return;
-        };
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let mut o = o;
             let result = async {
                 let client = TeamsClient::new().await?;
-                let base = client.ams_url().context("No media store address")?;
-                let bytes = std::fs::read(&img.path).context("Reading the banner picture")?;
-                let id = client
-                    .ams_upload_image(&o.conversation_id, bytes, "image.png")
-                    .await?;
-                anyhow::Ok((format!("{base}/v1/objects/{id}/views/imgpsh_fullsize"), id))
+                upload_banner(&client, &mut o).await
             }
             .await;
-            let _ = qt.queue(move |_| match result {
-                Ok((src, id)) => {
-                    if let Some(i) = o.banner_image.as_mut() {
-                        i.src = src;
-                        i.id = id;
-                    }
+            let _ = qt.queue(move |mut this| match result {
+                Ok(()) => {
                     let _rt = runtime().enter();
                     outbox().submit(o);
                 }
-                Err(e) => core_status(QString::from(
-                    tr("Couldn't upload the picture: %1")
-                        .replace("%1", &short_error(&e))
-                        .as_str(),
-                )),
+                Err(e) => {
+                    tracing::warn!("banner picture upload failed: {}", short_error(&e));
+                    let kept = back.is_some_and(|b| this.as_mut().give_back(b));
+                    core_status(QString::from(if kept {
+                        tr("Couldn't upload the banner picture. The post is back in its box.")
+                    } else {
+                        tr("Couldn't upload the picture: %1").replace("%1", &short_error(&e))
+                    }));
+                }
             });
         });
     }
@@ -9341,6 +10009,16 @@ impl qobject::ChatBackend {
                 }
                 match result {
                     Ok((json, last_id, has_older)) => {
+                        // (Loaded after failing: its error line goes, unless
+                        // something else has said something since: a send's
+                        // "Couldn't confirm" stays.)
+                        this.as_mut().rust_mut().messages_failures = 0;
+                        let ours =
+                            std::mem::take(&mut this.as_mut().rust_mut().messages_error_status);
+                        let shown = core_get(|b| b.status_text().to_string());
+                        if status_still_ours(&shown, &ours) {
+                            core_status(QString::default());
+                        }
                         let banner = pinned_banner_json(&wanted);
                         this.as_mut()
                             .set_pinned_json(QString::from(banner.as_str()));
@@ -9377,9 +10055,58 @@ impl qobject::ChatBackend {
                     }
                     Err(e) => {
                         this.as_mut().set_messages_cached(false);
-                        core_status(QString::from(short_error(&e).as_str()));
+                        let text = short_error(&e);
+                        core_status(QString::from(text.as_str()));
+                        this.as_mut().rust_mut().messages_error_status = text;
+                        // Asked for again by itself while it's still the
+                        // open chat: when a throttle's hold ends, else 5,
+                        // 15, 30 and 60 s on; never for an error waiting
+                        // won't change (a chat opened while throttled stayed
+                        // empty, 0.6.3).
+                        let failures = this.rust().messages_failures + 1;
+                        this.as_mut().rust_mut().messages_failures = failures;
+                        if let Some(wait) = messages_retry_wait(&e, failures) {
+                            tracing::info!(
+                                failures,
+                                wait_ms = wait.as_millis() as u64,
+                                "messages not loaded: asking again"
+                            );
+                            this.as_mut().schedule_messages_retry(wanted.clone(), wait);
+                        }
                     }
                 }
+            });
+        });
+    }
+
+    /// The open chat's automatic retry, gone (another chat opened).
+    pub(super) fn clear_messages_retry(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().messages_failures = 0;
+        self.as_mut().rust_mut().messages_retry_seq += 1;
+        self.as_mut().rust_mut().messages_error_status.clear();
+    }
+
+    /// Ask for `chat`'s messages again after `wait`, while it's still the
+    /// open chat under the same sign-in and nothing has replaced this retry
+    /// (main's issue #671). A load of it running then takes it as one more
+    /// (start_messages_load): never two at once.
+    pub(super) fn schedule_messages_retry(
+        mut self: Pin<&mut Self>,
+        chat: String,
+        wait: std::time::Duration,
+    ) {
+        let seq = self.rust().messages_retry_seq + 1;
+        self.as_mut().rust_mut().messages_retry_seq = seq;
+        let session = teams_cli::auth::session();
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            tokio::time::sleep(wait).await;
+            let _ = qt.queue(move |mut this| {
+                if !messages_retry_due(this.rust(), &chat, seq, session, teams_cli::auth::session())
+                {
+                    return;
+                }
+                this.as_mut().reload_messages();
             });
         });
     }
@@ -9548,26 +10275,19 @@ impl qobject::ChatBackend {
         let options: serde_json::Value =
             serde_json::from_str(&options_json.to_string()).unwrap_or_default();
         let id = chat_id.to_string();
-        let Some(d) = self.as_mut().drafts_mut().get_mut(&id) else {
-            return false;
-        };
-        if keep_options_in_draft(d, &options)
-            && let Err(e) = save_drafts(self.as_mut().drafts_mut())
-        {
+        let now = teams_cli::clock::now_ms().max(0) as u64;
+        let (kept, changed) = options_into_drafts(self.as_mut().drafts_mut(), &id, &options, now);
+        if changed && let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
             tracing::warn!("saving drafts failed: {}", short_error(&e));
         }
-        true
+        kept
     }
 
     pub fn set_draft_options(mut self: Pin<&mut Self>, chat_id: &QString, options_json: &QString) {
         let box_options: serde_json::Value =
             serde_json::from_str(&options_json.to_string()).unwrap_or_default();
         let id = chat_id.to_string();
-        let changed = self
-            .as_mut()
-            .drafts_mut()
-            .get_mut(&id)
-            .is_some_and(|d| draft_options_from_box(d, &box_options));
+        let changed = box_options_into_drafts(self.as_mut().drafts_mut(), &id, &box_options);
         if changed && let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
             tracing::warn!("saving drafts failed: {}", short_error(&e));
         }
@@ -9637,7 +10357,13 @@ impl qobject::ChatBackend {
         }
         let now = teams_cli::clock::now_ms();
         let name = core_user_name();
-        let draft = self.as_mut().drafts_mut().get(&chat).cloned();
+        // (A post's fields alone, no text yet, don't roam: as none.)
+        let draft = self
+            .as_mut()
+            .drafts_mut()
+            .get(&chat)
+            .filter(|d| !post_fields_only(d))
+            .cloned();
         // A stable clientmessageid for the draft's life.
         let cmid = match draft
             .as_ref()
@@ -9650,7 +10376,12 @@ impl qobject::ChatBackend {
                 + 1_000_000_000_000_000_000)
                 .to_string(),
         };
-        if let Some(d) = self.as_mut().drafts_mut().get_mut(&chat) {
+        if let Some(d) = self
+            .as_mut()
+            .drafts_mut()
+            .get_mut(&chat)
+            .filter(|d| !post_fields_only(d))
+        {
             let r = d.roam.get_or_insert_with(Default::default);
             r.client_message_id = cmid.clone();
         }
@@ -10068,10 +10799,15 @@ impl qobject::ChatBackend {
                 if d.qt_html {
                     j["qtHtml"] = true.into();
                 }
-                if d.quote.is_some() || d.schedule_ms > 0 || !d.importance.is_empty() {
+                if d.quote.is_some()
+                    || d.schedule_ms > 0
+                    || !d.importance.is_empty()
+                    || d.post.is_some()
+                {
                     j["quote"] = json!(d.quote);
                     j["scheduleAt"] = d.schedule_ms.into();
                     j["importance"] = d.importance.clone().into();
+                    j["post"] = json!(d.post);
                 }
                 j.to_string()
             })
@@ -10092,18 +10828,22 @@ impl qobject::ChatBackend {
             .as_mut()
             .drafts_mut()
             .iter()
+            // (A post's fields alone, no text yet: its channel's box only.)
+            .filter(|(_, d)| !post_fields_only(d))
             .map(|(id, d)| (id.clone(), draft_preview(&d.text), d.time))
             .collect();
         list.sort_by_key(|a| std::cmp::Reverse(a.2));
         let chats = &self.rust().chats;
+        let teams: serde_json::Value =
+            serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default();
         let json: Vec<serde_json::Value> = list
             .into_iter()
             .map(|(id, text, t)| {
-                let chat = chats.iter().find(|c| c["id"].as_str() == Some(id.as_str()));
+                let (name, peer) = draft_row_name(&id, chats, &teams);
                 json!({
                     "id": id,
-                    "name": chat.and_then(|c| c["name"].as_str()).unwrap_or(""),
-                    "peerMri": chat.and_then(|c| c["peerMri"].as_str()).unwrap_or(""),
+                    "name": name,
+                    "peerMri": peer,
                     "text": text,
                     "time": t,
                 })
@@ -12146,8 +12886,7 @@ impl qobject::ChatBackend {
         // references set for them mustn't go with the next message.)
         self.as_mut().rust_mut().next_ams_refs.clear();
         self.as_mut().rust_mut().next_blur_hash.clear();
-        // (Its uploaded pictures' files are done with.)
-        Self::remove_uploaded_pictures(&media);
+        // (Its uploaded pictures' files go once it has: send_files_in.)
         let thread = format!("{channel};messageid={root}");
         self.send_files_in(
             channel,
@@ -12180,6 +12919,7 @@ impl qobject::ChatBackend {
         // caller's: taken at Send, 0.6.1).
         // (A quoted message goes first, as Teams' reply with a quote.)
         let rich = editor_html
+            .as_ref()
             .filter(|t| !t.html.trim().is_empty() || t.quote.is_some())
             .map(|t| {
                 let (html, mentions) = api::messages::teams_html_with_media(&t.html, &t.media);
@@ -12206,40 +12946,71 @@ impl qobject::ChatBackend {
             // A personal account's Reshare older file instead: the older
             // file of that name in its chat files, by Graph id.
             Reshare(String),
+            // A file uploaded for an earlier try that didn't go: its
+            // record as made then, not uploaded again (TASK-1014).
+            Uploaded(serde_json::Value),
         }
-        let parts: Vec<Part> = paths
+        // (Each with its line, for the box it goes back to if it can't go.)
+        let parts: Vec<(String, Part)> = paths
             .to_string()
             .lines()
             .map(str::trim)
             .filter(|l| !l.is_empty())
             .filter_map(|l| {
-                if let Some(j) = l.strip_prefix("cloud:") {
-                    return serde_json::from_str(j).ok().map(Part::Cloud);
-                }
-                if let Some(j) = l.strip_prefix("reshare:") {
+                let part = if let Some(j) = l.strip_prefix("cloud:") {
+                    serde_json::from_str(j).ok().map(Part::Cloud)?
+                } else if let Some(j) = l.strip_prefix("reshare:") {
                     let v: serde_json::Value = serde_json::from_str(j).ok()?;
-                    return v["id"]
+                    v["id"]
                         .as_str()
                         .filter(|i| !i.is_empty())
-                        .map(|i| Part::Reshare(i.to_string()));
-                }
-                Some(Part::Local(crate::link_gate::file_url_to_path(l)))
+                        .map(|i| Part::Reshare(i.to_string()))?
+                } else if let Some(j) = l.strip_prefix(UPLOADED_LINE) {
+                    // (Changed since, or gone: uploaded again, as it is now.)
+                    // (Its line then is its path: if this try fails too,
+                    // the new upload's record comes back.)
+                    let v: serde_json::Value = serde_json::from_str(j).ok()?;
+                    match current_upload(&v) {
+                        Some(record) => Part::Uploaded(record),
+                        None => {
+                            let path = v["path"].as_str()?;
+                            return Some((
+                                path.to_string(),
+                                Part::Local(std::path::PathBuf::from(path)),
+                            ));
+                        }
+                    }
+                } else {
+                    Part::Local(crate::link_gate::file_url_to_path(l))
+                };
+                Some((l.to_string(), part))
             })
             .collect();
         if chat_id.is_empty() || parts.is_empty() {
             return;
         }
+        // Back where it was typed if it can't go (TASK-1014): its chat's
+        // box or kept draft, under this sign-in only.
+        let back = files_back_draft(&text, editor_html.as_ref(), &importance);
+        let session = teams_cli::auth::session();
+        let lines: Vec<String> = parts.iter().map(|(l, _)| l.clone()).collect();
+        // (A reply's pictures are uploaded already: their files go once it
+        // has, else they're back in its box with it.)
+        let pictures: Vec<api::messages::ComposeMedia> = editor_html
+            .as_ref()
+            .map(|t| t.media.clone())
+            .unwrap_or_default();
         with_core(|b| b.set_busy(true));
         let names: Vec<String> = parts
             .iter()
-            .filter_map(|p| match p {
+            .filter_map(|(_, p)| match p {
                 Part::Local(p) => p.file_name().and_then(|n| n.to_str()).map(str::to_string),
-                Part::Cloud(_) | Part::Reshare(_) => None,
+                Part::Cloud(_) | Part::Reshare(_) | Part::Uploaded(_) => None,
             })
             .collect();
         let shared: Vec<String> = parts
             .iter()
-            .filter_map(|p| {
+            .filter_map(|(_, p)| {
                 if let Part::Cloud(f) = p {
                     Some(f.name.clone())
                 } else {
@@ -12254,10 +13025,19 @@ impl qobject::ChatBackend {
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            // The records made so far, and whether the message itself was
+            // posted (its answer lost or not).
+            let mut files = Vec::new();
+            let mut stamps = Vec::new();
+            let mut posted = false;
             let result = async {
                 let client = TeamsClient::new().await?;
-                let mut files = Vec::new();
-                for p in &parts {
+                for (_, p) in &parts {
+                    // (A file's size and time as it's uploaded.)
+                    stamps.push(match p {
+                        Part::Local(p) => file_stamp(p),
+                        _ => None,
+                    });
                     files.push(match p {
                         Part::Local(p) => api::files::upload_for_chat(&client, &chat_id, p).await?,
                         // Shared with the chat as Teams does (a channel
@@ -12268,8 +13048,11 @@ impl qobject::ChatBackend {
                         Part::Reshare(id) => {
                             api::personal_files::reshare_record(&client, id).await?
                         }
+                        Part::Uploaded(r) => r.clone(),
                     });
                 }
+                posted = true;
+                let files = files.clone();
                 match &rich {
                     Some((html, mentions)) => {
                         api::files::send_html_with_files_as(
@@ -12299,28 +13082,65 @@ impl qobject::ChatBackend {
             let sent_to = chat_id.clone();
             let _ = qt.queue(move |mut this| {
                 with_core(|b| b.set_busy(false));
-                match result {
+                let e = match result {
                     Ok(()) => {
                         core_status(QString::default());
+                        Self::remove_uploaded_pictures(&pictures);
                         this.as_mut().reload_where(&sent_to);
                         // Teams' toast after sending a cloud file.
                         if let Some(name) = shared.first() {
                             core_toast(&tr("You've shared %1").replace("%1", name), "success");
                         }
+                        return;
                     }
-                    // A full OneDrive: Teams free's compose banner.
-                    Err(e) if api::personal_files::is_storage_full(&e) => {
-                        core_status(QString::default());
-                        FILES.with(|f| {
-                            f.drive_action_done(
-                                QString::from("personal-storage-full"),
-                                QString::from(json!({ "chat": sent_to }).to_string().as_str()),
-                                QString::default(),
-                            )
-                        });
-                    }
-                    Err(e) => core_status(QString::from(short_error(&e).as_str())),
+                    Err(e) => e,
+                };
+                // (Not its error's text: it can name a file.)
+                tracing::warn!(
+                    posted,
+                    throttled = api::client::is_throttled(&e),
+                    "message with files not sent"
+                );
+                // Back in its box (or its chat's kept draft) with its files,
+                // those uploaded already as their records (TASK-1014).
+                let mut draft = back;
+                let lines = returned_file_lines(&lines, &files, &stamps);
+                let names = file_line_names(&lines);
+                let reply = is_reply_key(&conversation);
+                // (A reply's draft opens with its post: a threads channel's
+                // thread view keeps it, a posts channel's reply box takes it
+                // when it opens empty.)
+                let in_drafts = reply && returns_text(&draft);
+                draft["files"] = json!(lines);
+                let to = this.as_mut().give_back_to(RichBack {
+                    chat: conversation,
+                    open: false,
+                    session,
+                    clip: serde_json::Value::Null,
+                    clip_files: Vec::new(),
+                    draft,
+                    loop_as_link: false,
+                });
+                let maybe_sent = files_may_have_gone(&e, posted);
+                // (A lost answer: if it went after all, it shows.)
+                if maybe_sent {
+                    this.as_mut().reload_where(&sent_to);
                 }
+                // A full OneDrive: Teams free's compose banner.
+                if api::personal_files::is_storage_full(&e) {
+                    core_status(QString::default());
+                    FILES.with(|f| {
+                        f.drive_action_done(
+                            QString::from("personal-storage-full"),
+                            QString::from(json!({ "chat": sent_to }).to_string().as_str()),
+                            QString::default(),
+                        )
+                    });
+                    return;
+                }
+                core_status(QString::from(
+                    files_not_sent_text(to, reply, in_drafts, &names, maybe_sent).as_str(),
+                ));
             });
         });
     }
@@ -12488,7 +13308,11 @@ impl qobject::ChatBackend {
         let mut o = o;
         o.local_files.extend(uploaded_picture_files(&media));
         // (Not scheduled after all: back where it was typed, as at Send.)
-        let back = schedule.and_then(|_| self.rust().rich_back(refused_back));
+        // (Or sent at once with a banner picture to upload first: back the
+        // same way if that upload fails, TASK-1024.)
+        let back = (schedule.is_some() || needs_banner_upload(&o))
+            .then(|| self.rust().rich_back(refused_back))
+            .flatten();
         // Sent: the draft for its chat is done, unless written since.
         if draft_done {
             self.as_mut()
@@ -12496,7 +13320,7 @@ impl qobject::ChatBackend {
         }
         match schedule {
             Some(ms) => self.schedule_outgoing(o, ms, back),
-            None => self.submit_outgoing(o),
+            None => self.submit_outgoing_back(o, back),
         }
     }
 
@@ -12521,12 +13345,11 @@ impl qobject::ChatBackend {
                 }
                 self.as_mut().publish_drafts();
             }
-            let json = back.draft.to_string();
-            self.compose_returned(
-                QString::from(back.chat.as_str()),
-                QString::from(json.as_str()),
-            );
-            return;
+            // (No box took it, a window's say: its kept draft, below.)
+            let (taken, _) = self.as_mut().hand_back(&back.chat, &back.draft.to_string());
+            if taken {
+                return;
+            }
         }
         let drafts = self.as_mut().drafts_mut();
         let old = drafts.remove(&back.chat).unwrap_or_default();
@@ -12869,6 +13692,9 @@ mod reach_tests;
 #[cfg(test)]
 #[path = "backend_chat_clip_tests.rs"]
 mod clip_tests;
+#[cfg(test)]
+#[path = "backend_chat_files_back_tests.rs"]
+mod files_back_tests;
 #[cfg(test)]
 #[path = "backend_chat_refusal_tests.rs"]
 mod refusal_tests;

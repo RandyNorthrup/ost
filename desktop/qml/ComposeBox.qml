@@ -8,6 +8,7 @@ import QtQuick.Dialogs
 import com.ost.desktop
 import "mention_query.mjs" as MentionQuery
 import "bot_menu.mjs" as BotMenu
+import "draft_keys.mjs" as DraftKeys
 
 // Teams' simplified compose (266342), measured on winpc. The same box is the
 // chat's compose and the in-place editor of a message (Teams edits in place
@@ -489,6 +490,10 @@ Item {
     property string enterKey: settingsBackend.setting("enterKey") || "send"
     readonly property alias editor: input
     readonly property bool empty: input.length === 0 && files.length === 0 && cloudFiles.length === 0 && !quote && !videoClip && !loop
+    /// A reply's kept draft this box took (DraftKeys.takeKept), cleared once
+    /// the box is empty again (TASK-1014).
+    property string keptDraftKey: ""
+    onEmptyChanged: DraftKeys.boxEmptied(chatBackend, root)
     // Once the text wraps the box stays multiline until it is empty again
     // (Teams 461103 / 458473).
     property bool grown: false
@@ -967,7 +972,7 @@ Item {
         if (d && d.editHtml) { setMessage({ edit_html: d.editHtml, edit_media: d.editMedia || [] }); refreshRichState(); return }
         // A message that couldn't go comes back in the box's own HTML.
         if (d && d.qtHtml) { setHtml(d.html || ""); refreshRichState(); return }
-        if (d && d.html) { rich.importHtml(d.html, String(theme.brandForeground1)); input.cursorPosition = input.length; refreshRichState() }
+        if (d && d.html) importRich(d.html)
         else if (d && d.text) input.insert(0, escapeHtml(d.text))
     }
     // One of your messages to edit: its edit form keeps the emoticons,
@@ -1061,9 +1066,24 @@ Item {
         }
     }
     function insertText(t) { input.insert(input.cursorPosition, t); input.forceActiveFocus() }
-    /// Rich text (the box's own HTML) put in at `pos` (a returned message
-    /// ahead of what was typed since, 0.6.1).
+    /// A returned message (`html`) ahead of what was typed since: Qt's own
+    /// HTML (`qtHtml`: a message with pictures or a clip, as it was sent)
+    /// put in as it is; RichText's export (a message with files) through
+    /// the importer with what the box holds, so code blocks, quotes and
+    /// inline code stay (TASK-1014).
+    function prependHtml(html, qtHtml) {
+        if (qtHtml) insertHtmlAt(0, html || "")
+        else importRich((html || "") + formattedText())
+    }
+    /// Qt's own HTML put in at `pos`, as it is.
     function insertHtmlAt(pos, html) { input.insert(pos, html) }
+    /// RichText's HTML into the box (replacing what it holds), the cursor
+    /// at its end.
+    function importRich(html) {
+        rich.importHtml(html, String(theme.brandForeground1))
+        input.cursorPosition = input.length
+        refreshRichState()
+    }
     // What the fun picker put in: [{src, kind, id, title, unicode, url, width,
     // height}], each shown as an <img> with that src and sent in Teams' form.
     property var media: []
@@ -2530,7 +2550,7 @@ Item {
     // Write with Copilot (Teams' compose Copilot): for a Microsoft 365
     // Copilot licence where Teams' settings turn it on, between Attach
     // files and Loop components, in chats, channel posts and replies.
-    readonly property var copilotState: chatBackend.composeCopilotJson ? JSON.parse(chatBackend.composeCopilotJson) : ({})
+    readonly property var copilotState: { const j = chatBackend.composeCopilotJson; return j ? JSON.parse(j) : ({}) }
     readonly property bool copilotAllowed: !!copilotState.allowed
     function openCopilot(anchor) {
         if (!root.copilotAllowed) return
@@ -2885,6 +2905,17 @@ Item {
     function resetPost() {
         subject = ""; headline = ""; bannerTheme = "0"; announcement = false; bannerImage = ""; bannerImageW = 0; bannerImageH = 0
         replyPermission = ""; crossPost = false; crossChannels = []
+    }
+    /// A post that came back or was kept as a draft (postFields' form):
+    /// its subject, headline, banner colour and picture, reply setting and
+    /// other channels back in the composer (TASK-1024).
+    function restorePost(p) {
+        resetPost()
+        subject = p.subject || ""; headline = p.title || ""
+        announcement = !!p.theme; bannerTheme = p.theme || "0"
+        bannerImage = p.image ? "file://" + p.image : ""; bannerImageW = p.imageWidth || 0; bannerImageH = p.imageHeight || 0
+        replyPermission = p.replyPermission || ""
+        crossChannels = p.crossPost || []; crossPost = crossChannels.length > 0
     }
     /// The next post's fields for chatBackend.setNextPost.
     function postFields() {
@@ -3966,6 +3997,7 @@ Item {
     }
     function tableOpForTest(op) { format(op, "") }
     function exportForTest() { return rich.exportHtml() }
+    function richForTest() { return rich }
     /// Insert a mention at the cursor, as if picked after an "@".
     function insertMentionOf(person) {
         mentionAt = input.cursorPosition

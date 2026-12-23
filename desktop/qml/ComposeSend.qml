@@ -39,16 +39,36 @@ QtObject {
         const scheduleAt = box.hasFiles && !box.clip ? 0 : (box.scheduleAt || 0)
         const p = (path, kind, body, m) => ({ path: path, kind: kind, body: body, media: m, quote: box.quoting || null, scheduleAt: scheduleAt, clip: null })
         // (Its card counts: the clip's message is its card, then the text.)
-        if (box.clip) return Object.assign(p("clip", "html", box.editorHtml, media), { clip: box.clip })
+        // With a clip or pictures, the text goes in RichText's export as
+        // without them: Qt's own HTML has no code blocks, quotes or inline
+        // code (the box keeps them as its own properties), so they went as
+        // plain lines and a white span (TASK-1020). The export writes the
+        // pictures in their places, at their sizes.
+        if (box.clip) return Object.assign(p("clip", "html", box.formatted, media), { clip: box.clip })
         if (box.hasFiles) return p(text && root.formattedHtml.test(box.formatted) ? "filesHtml" : "files", "html", box.formatted, media)
         // Picked emoticons, GIFs and stickers go in Teams' own form.
-        if (media.length > 0) return p("rich", "rich", box.editorHtml, media)
+        if (media.length > 0) return p("rich", "rich", box.formatted, media)
         // A Loop component goes as Teams' HTML (the text, then the
         // FluidEmbedCard span), even with no text.
         if (box.loop || box.appCardFromApp) return p("rich", "rich", text ? box.formatted : "", [])
         if (!text) return p("", "html", "", [])
         return root.formattedHtml.test(box.formatted) ? p("rich", "rich", box.formatted, []) : p("message", "message", box.text, [])
     }
+
+    /// Whether a new channel post's fields (`p`: Conversation.postKept)
+    /// hold any the writer set: a subject, headline, banner, reply setting
+    /// or other channels (the backend's post_set).
+    function postFieldsSet(p) {
+        if (!p) return false
+        const set = k => String(p[k] || "").trim().length > 0
+        return set("subject") || set("title") || set("theme") || set("image") || set("replyPermission") || (p.crossPost || []).length > 0
+    }
+    /// Files can't carry a post's fields yet, nor a clip's message while
+    /// files are attached (the box gives a post's fields only without
+    /// files; a clip alone goes with them): said at Send, before anything
+    /// goes, so a post doesn't go without them unannounced (0.6.4); the box
+    /// keeps it all.
+    readonly property string filesWithPost: qsTr("Files can't go with a post's subject, headline, banner or reply setting yet. Remove the files or clear those, then send.")
 
     /// Why the backend would refuse `p` (Teams' words), or "".
     function refusal(p) {
@@ -66,8 +86,10 @@ QtObject {
         const quote = box.quoting || null
         const importance = box.importance || ""
         const scheduleAt = box.scheduleAt > 0 ? box.scheduleAt : 0
-        if (!quote && !importance && !scheduleAt) return ""
-        if (root.chats.keepDraftOptions(chat, JSON.stringify({ quote: quote, importance: importance, scheduleAt: scheduleAt }))) return ""
+        // (A channel post's composer fields, TASK-1024.)
+        const post = box.postKept || null
+        if (!quote && !importance && !scheduleAt && !post) return ""
+        if (root.chats.keepDraftOptions(chat, JSON.stringify({ quote: quote, importance: importance, scheduleAt: scheduleAt, post: post }))) return ""
         return scheduleAt ? qsTr("Its scheduled time stays only while this chat is open.") : ""
     }
 
@@ -85,6 +107,7 @@ QtObject {
     /// Send the box's message (`box`: its state) unless the backend
     /// refuses it: "" when it went, else why (nothing sent or staged).
     function go(box) {
+        if (box.hasFiles && root.postFieldsSet(box.postKept)) return root.filesWithPost
         const p = root.plan(box)
         const why = root.refusal(p)
         if (why) return why

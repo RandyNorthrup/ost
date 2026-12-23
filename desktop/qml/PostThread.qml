@@ -6,6 +6,7 @@ import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import "hover_bar.js" as HoverPlace
+import "draft_keys.mjs" as DraftKeys
 
 // A channel post's conversation: Teams' post view. It fills the channel's
 // pane ("See details", inPane) or a window of its own (ThreadWindow,
@@ -320,6 +321,9 @@ Item {
         if (openedKey) { const p = openedKey.split(";messageid="); chatBackend.closeThreadWindow(p[0], p[1]) }
         openedKey = key
         if (openedKey) chatBackend.openThreadWindow(channelId, rootId)
+        // The post's kept reply draft into the (empty) reply box; a threads
+        // channel's thread is a Conversation, which keeps its own (TASK-1014).
+        if (openedKey && !win.chatThread) DraftKeys.takeKept(chatBackend, compose, openedKey)
     }
     // Opening the thread changes threadWindowsJson, which `thread` reads.
     // threadKey can change while `thread` itself is being worked out (the
@@ -332,10 +336,27 @@ Item {
     // empty, so nothing typed or attached for one post goes to another.
     onThreadKeyChanged: { resetCompose(); reopenLater.restart() }
     function resetCompose() {
+        // (The last post's kept draft stays kept: not emptied by the person.)
+        compose.keptDraftKey = ""
+        emptyReply()
+    }
+    /// The reply box emptied of all a reply sends (sendAsReply): its text,
+    /// pictures, Loop component and previews, quote, delivery option and
+    /// schedule, files, cloud files and clip. Discard, and another post in
+    /// a view that keeps its box (Activity, Followed threads, a channel's
+    /// post view): the last post's Important or time went with the next
+    /// one's reply (0.6.3), as a clip recorded for it did.
+    function emptyReply() {
         compose.quote = null
+        compose.importance = ""
+        compose.scheduleAt = 0
         compose.clear()
-        pendingFiles = []
+        win.pendingFiles = []
         cloudAttach.clear()
+        // (Its recording deleted, one still being stored too: its upload
+        // finds no box. A view with no recorder has none to drop.)
+        if (compose.videoClip) win.clipDropRequested(compose)
+        compose.videoClip = null
     }
     Component.onCompleted: reopen()
     Component.onDestruction: if (openedKey) { const p = openedKey.split(";messageid="); chatBackend.closeThreadWindow(p[0], p[1]) }
@@ -1265,7 +1286,8 @@ Item {
             return general ? { id: general.id, name: win.teamName, groupId: win.teamId } : null
         }
         tagMentions: {
-            const all = chatBackend.teamTagsJson ? JSON.parse(chatBackend.teamTagsJson) : {}
+            const tags = chatBackend.teamTagsJson
+            const all = tags ? JSON.parse(tags) : {}
             return teamMention ? (all[teamMention.id] || []) : []
         }
         files: win.pendingFiles
@@ -1281,7 +1303,7 @@ Item {
         onAttachRequested: a => win.openAttach(a)
         onSubmit: win.send()
         // Discard: its delivery option and scheduled time go too.
-        onCancelled: { quote = null; importance = ""; scheduleAt = 0; win.pendingFiles = []; cloudAttach.clear(); if (videoClip) win.clipDropRequested(compose) }
+        onCancelled: win.emptyReply()
         onLoopLinkRequested: (fileRef, fileName, scope, edit) => cloudAttach.openLoopLink(compose, fileRef, fileName, scope, edit)
         Component.onCompleted: if (!win.inPane) focusEditor()
     }
