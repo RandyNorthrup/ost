@@ -683,18 +683,18 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let card = |id: &str, title: &str| (id.to_string(), title.to_string(), title.to_string());
-        let content = card("new-window-section", "Opening content in OST windows");
-        let pages = card("new-fcm-window-section", "Open pages in OST window");
-        let chats = card("new-chat-section", "Starting chats");
-        let consolidated = card("window-mode-section", "Opening content in OST windows");
+        let content = || card("new-window-section", "Opening content in OST windows");
+        let pages = || card("new-fcm-window-section", "Open pages in OST window");
+        let chats = || card("new-chat-section", "Starting chats");
+        let consolidated = || card("window-mode-section", "Opening content in OST windows");
         assert!(with(&[]).is_empty());
-        assert_eq!(with(&["windowChats"]), [chats.clone()]);
+        assert_eq!(with(&["windowChats"]), [chats()]);
         assert_eq!(
             with(&["windowContent", "windowPages", "windowChats"]),
-            [content.clone(), pages, chats]
+            [content(), pages(), chats()]
         );
-        assert_eq!(with(&["windowContent"]), [content]);
-        assert_eq!(with(&["windowConsolidated"]), [consolidated]);
+        assert_eq!(with(&["windowContent"]), [content()]);
+        assert_eq!(with(&["windowConsolidated"]), [consolidated()]);
         // Each card's own subtitle finds it.
         let mut cx = work();
         cx.flags.push("windowChats".into());
