@@ -9,9 +9,10 @@
 //! the status bar says to check the chat first.
 
 use super::{
-    FilesText, Returned, UPLOADED_LINE, current_upload, file_line_names, file_stamp,
-    files_back_draft, files_may_have_gone, files_not_sent_text, is_reply_key, keep_returned_files,
-    returned_file_lines, returns_text, take_returned_files_of,
+    FilesText, Returned, UPLOADED_LINE, current_upload, draft_row_name, file_line_names,
+    file_stamp, files_back_draft, files_may_have_gone, files_not_sent_text, is_reply_key,
+    keep_returned_files, named_files, reply_channel, returned_file_lines, returns_text,
+    take_returned_files_of,
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -111,15 +112,25 @@ fn the_status_says_where_it_is_and_never_that_a_sent_one_wasnt() {
         "Couldn't send the message with files. It's back in its box when you open the chat."
     );
     // A channel post's reply: its reply box doesn't take it back. Its text
-    // is in Drafts; its files are named to attach again.
+    // is in Drafts (a threads channel's, whose draft opens in its thread);
+    // its files are named to attach again.
     assert_eq!(
         files_not_sent_text(Returned::Kept, true, true, &names, false),
         "Couldn't send the message with files. Its text is in Drafts. \
          Attach report.docx, plan.xlsx again."
     );
+    // (A posts channel's reply box keeps no draft: not sent to Drafts.)
     assert_eq!(
         files_not_sent_text(Returned::Kept, true, false, &names, false),
         "Couldn't send the message with files. Attach report.docx, plan.xlsx again."
+    );
+    // Many files: the first three, and how many more.
+    let many: Vec<String> = ["a.pdf", "b.pdf", "c.pdf", "d.pdf", "e.pdf"]
+        .map(String::from)
+        .to_vec();
+    assert_eq!(
+        files_not_sent_text(Returned::Kept, true, false, &many, false),
+        "Couldn't send the message with files. Attach a.pdf, b.pdf, c.pdf and 2 more again."
     );
     // Signed out since: nowhere, never "back in its box".
     let gone = files_not_sent_text(Returned::Nowhere, false, true, &names, false);
@@ -130,10 +141,57 @@ fn the_status_says_where_it_is_and_never_that_a_sent_one_wasnt() {
 }
 
 #[test]
+fn three_files_are_named_and_more_are_counted() {
+    let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(named_files(&names(&["a"])), "a");
+    assert_eq!(named_files(&names(&["a", "b", "c"])), "a, b, c");
+    assert_eq!(
+        named_files(&names(&["a", "b", "c", "d"])),
+        "a, b, c and 1 more"
+    );
+    // A name with "%2" in it is left as it is.
+    assert_eq!(
+        named_files(&names(&["50%2.xlsx", "b", "c", "d", "e", "f"])),
+        "50%2.xlsx, b, c and 3 more"
+    );
+}
+
+/// A channel reply's draft in Drafts: named by its channel, as Teams'
+/// Drafts (before, by the chats list, which has no such id: no name).
+#[test]
+fn a_reply_draft_is_named_by_its_channel() {
+    let teams = json!([{
+        "name": "OST Team",
+        "channels": [{ "id": "19:ch@thread.tacv2", "name": "General" }],
+    }]);
+    let chats = vec![
+        json!({ "id": "19:a_b@unq.gbl.spaces", "name": "OST Test 2", "peerMri": "8:orgid:b" }),
+    ];
+    assert_eq!(
+        draft_row_name("19:ch@thread.tacv2;messageid=1797900000001", &chats, &teams),
+        ("OST Team > General".to_string(), String::new())
+    );
+    assert_eq!(
+        draft_row_name("19:a_b@unq.gbl.spaces", &chats, &teams),
+        ("OST Test 2".to_string(), "8:orgid:b".to_string())
+    );
+    // Its channel not listed (yet): no name, as before.
+    assert_eq!(
+        draft_row_name("19:other@thread.tacv2;messageid=1", &chats, &teams).0,
+        ""
+    );
+}
+
+#[test]
 fn a_reply_is_told_apart_and_its_files_named() {
     assert!(is_reply_key("19:abc@thread.tacv2;messageid=1797900000001"));
     assert!(!is_reply_key("19:abc@thread.tacv2"));
     assert!(!is_reply_key("19:a_b@unq.gbl.spaces"));
+    assert_eq!(
+        reply_channel("19:abc@thread.tacv2;messageid=1797900000001"),
+        "19:abc@thread.tacv2"
+    );
+    assert_eq!(reply_channel("19:abc@thread.tacv2"), "19:abc@thread.tacv2");
     let lines = vec![
         "file:///home/u/my%20notes.txt".to_string(),
         format!(
@@ -160,16 +218,33 @@ fn a_file_changed_since_its_upload_is_uploaded_again() {
     std::fs::create_dir_all(&dir).unwrap();
     let f = dir.join("report.txt");
     std::fs::write(&f, b"first").unwrap();
+    // A time in ns is above 2^53: JavaScript would make this one
+    // 1797900000123456800, so it goes to the box and back as a string.
+    std::fs::File::options()
+        .write(true)
+        .open(&f)
+        .unwrap()
+        .set_modified(
+            std::time::UNIX_EPOCH + std::time::Duration::from_nanos(1_797_900_000_123_456_789),
+        )
+        .unwrap();
     let (size, at) = file_stamp(&f).unwrap();
+    assert_eq!(at, 1_797_900_000_123_456_789);
     let path = f.to_str().unwrap().to_string();
-    let line = |size: u64, at: u64| json!({ "path": path, "record": { "fileName": "report.txt" }, "size": size, "mtime": at });
+    let line = |size: u64, at: &str| json!({ "path": path, "record": { "fileName": "report.txt" }, "size": size, "mtime": at });
+    let at = "1797900000123456789";
     assert_eq!(
         current_upload(&line(size, at)),
         Some(json!({ "fileName": "report.txt" }))
     );
+    // As a number it isn't taken (JavaScript's, rounded, never matches).
+    let mut number = line(size, at);
+    number["mtime"] = json!(1_797_900_000_123_456_789_u64);
+    assert_eq!(current_upload(&number), None);
+    assert_eq!(current_upload(&line(size, "1797900000123456800")), None);
     // Corrected since: same name, other content.
     assert_eq!(current_upload(&line(size + 1, at)), None);
-    assert_eq!(current_upload(&line(size, at + 1)), None);
+    assert_eq!(current_upload(&line(size, "1797900000123456790")), None);
     std::fs::write(&f, b"corrected!").unwrap();
     assert_eq!(current_upload(&line(size, at)), None);
     // No size or time kept, or the file gone: uploaded again.
@@ -194,7 +269,7 @@ fn files_uploaded_before_a_failure_come_back_as_their_records() {
         json!({ "fileName": "a.txt" }),
         json!({ "fileName": "plan.xlsx" }),
     ];
-    let stamps = vec![Some((5, 1_797_900_000_000_000_000)), None];
+    let stamps = vec![Some((5, 1_797_900_000_123_456_789)), None];
     let back = returned_file_lines(&lines, &records, &stamps);
     assert_eq!(back.len(), 4);
     let a: serde_json::Value =
@@ -205,8 +280,14 @@ fn files_uploaded_before_a_failure_come_back_as_their_records() {
             "path": "/home/u/a.txt",
             "record": { "fileName": "a.txt" },
             "size": 5,
-            "mtime": 1_797_900_000_000_000_000_u64,
+            "mtime": "1797900000123456789",
         })
+    );
+    // As text in the line (its time as a string, JavaScript keeps it).
+    assert!(
+        back[0].contains(r#""mtime":"1797900000123456789""#),
+        "{}",
+        back[0]
     );
     // Its size and time unread as it went up: not kept as uploaded.
     assert_eq!(
@@ -334,6 +415,8 @@ fn every_file_send_hands_a_failure_back() {
     // A changed file's upload isn't sent: its record only while current.
     assert!(f.contains("match current_upload(&v) {"));
     assert!(f.contains("files_may_have_gone(&e, posted)"));
+    // "In Drafts" only for a threads channel's reply.
+    assert!(f.contains("this.channel_is_threads(reply_channel(&conversation))"));
     assert!(!f.contains("Err(e) => core_status(QString::from(short_error(&e)"));
     // A reply's uploaded pictures stay until it has gone (they come back
     // with it otherwise).

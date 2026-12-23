@@ -16,13 +16,13 @@ const CLOUD = { name: "plan.xlsx", kind: "xlsx", object_url: "https://contoso.sh
 test("each kind of line comes back as the box holds it", () => {
     const lines = [
         "/home/u/notes.txt",
-        "uploaded:" + JSON.stringify({ path: "/home/u/report.docx", record: RECORD, size: 120, mtime: 1797900000000000000 }),
+        "uploaded:" + JSON.stringify({ path: "/home/u/report.docx", record: RECORD, size: 120, mtime: "1797900000123456789" }),
         "reshare:" + JSON.stringify({ id: "older-1", path: "/home/u/photo.png" }),
         "cloud:" + JSON.stringify(CLOUD),
     ];
     const m = merge(empty(), lines, counter());
     assert.deepEqual(m.files, ["/home/u/notes.txt", "/home/u/report.docx", "/home/u/photo.png"]);
-    assert.deepEqual(m.uploaded, { "/home/u/report.docx": { record: RECORD, size: 120, mtime: 1797900000000000000 } });
+    assert.deepEqual(m.uploaded, { "/home/u/report.docx": { record: RECORD, size: 120, mtime: "1797900000123456789" } });
     assert.deepEqual(m.reshared, { "/home/u/photo.png": { id: "older-1", name: "photo.png" } });
     assert.equal(m.cloud.length, 1);
     assert.equal(m.cloud[0].key, CLOUD.object_url);
@@ -31,7 +31,7 @@ test("each kind of line comes back as the box holds it", () => {
 });
 
 test("the next Send sends an uploaded file's record with its size and time (no second upload)", () => {
-    const up = { path: "/home/u/report.docx", record: RECORD, size: 120, mtime: 1797900000000000000 };
+    const up = { path: "/home/u/report.docx", record: RECORD, size: 120, mtime: "1797900000123456789" };
     const m = merge(empty(), ["uploaded:" + JSON.stringify(up)], counter());
     const line = lineFor("/home/u/report.docx", m.uploaded, m.reshared);
     assert.ok(line.startsWith("uploaded:"), line);
@@ -41,6 +41,40 @@ test("the next Send sends an uploaded file's record with its size and time (no s
     // (A file never uploaded goes as its path, a reshared one as before.)
     assert.equal(lineFor("/home/u/new.txt", m.uploaded, m.reshared), "/home/u/new.txt");
     assert.equal(lineFor("/a.png", {}, { "/a.png": { id: "o", name: "a.png" } }), 'reshare:{"id":"o","path":"/a.png"}');
+});
+
+// The backend's line, as Rust writes it: a time in ns is above 2^53, so
+// it's a string (as a number JSON.parse makes 1797900000123456789 into
+// 1797900000123456800, which never matches the file, and every retry
+// would upload it again).
+const NS = "1797900000123456789";
+const RUST_LINE = 'uploaded:{"path":"/home/u/report.docx","record":{"fileName":"report.docx"},"size":120,"mtime":"' + NS + '"}';
+
+test("an upload's time in ns comes back exactly: merge, lineFor, leave and arrive", () => {
+    // From composeReturned's draft JSON (and takeReturnedFiles' list).
+    const d = JSON.parse(JSON.stringify({ text: "x", files: [RUST_LINE] }));
+    const m = merge(empty(), d.files, counter());
+    assert.equal(m.uploaded["/home/u/report.docx"].mtime, NS);
+    const line = lineFor("/home/u/report.docx", m.uploaded, m.reshared);
+    assert.ok(line.indexOf('"mtime":"' + NS + '"') > 0, line);
+    // Left for another chat and back (KeptBoxes: leaveBox keeps `uploaded`,
+    // arriveBox takes it), even through JSON on the way.
+    const kept = JSON.parse(JSON.stringify({ files: m.files, uploaded: m.uploaded }));
+    const again = lineFor("/home/u/report.docx", kept.uploaded, {});
+    assert.equal(again, line);
+    assert.equal(JSON.parse(again.slice("uploaded:".length)).mtime, NS);
+    // Merged again into a box that has it (a second failure): still exact.
+    const twice = merge({ files: kept.files, uploaded: kept.uploaded, reshared: {}, cloud: [] }, [again], counter());
+    assert.equal(twice.uploaded["/home/u/report.docx"].mtime, NS);
+});
+
+test("a time that came as a number (rounded) is never sent as the file's", () => {
+    const numeric = RUST_LINE.replace('"' + NS + '"', NS);
+    assert.equal(JSON.parse(numeric.slice("uploaded:".length)).mtime, 1797900000123456800);
+    const m = merge(empty(), [numeric], counter());
+    // Not the rounded number: no time, so the backend uploads it again.
+    assert.equal(m.uploaded["/home/u/report.docx"].mtime, "");
+    assert.equal(JSON.parse(lineFor("/home/u/report.docx", m.uploaded, {}).slice("uploaded:".length)).mtime, "");
 });
 
 test("files come back after what the box holds now, none twice", () => {
@@ -74,7 +108,7 @@ test("Conversation takes the files back, once, from either way they come", () =>
 });
 
 test("a file taken out of the box takes its upload with it: added again, it's uploaded again", () => {
-    const m = merge(empty(), ["uploaded:" + JSON.stringify({ path: "/home/u/report.docx", record: RECORD, size: 1, mtime: 2 })], counter());
+    const m = merge(empty(), ["uploaded:" + JSON.stringify({ path: "/home/u/report.docx", record: RECORD, size: 1, mtime: "2" })], counter());
     // Removed (onPendingFilesChanged keeps only the box's files' entries).
     const after = only(m.uploaded, []);
     assert.deepEqual(after, {});

@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-23T00:21:00Z'
-updated_date: '2026-12-23T00:34:00Z'
+updated_date: '2026-12-23T00:45:00Z'
 labels:
   - chat
   - compose
@@ -29,6 +29,8 @@ When a message with files (from a chat box, a chat window, the Shared tab or a c
 - [ ] #5 When the server may have taken the message (a timeout or a 5xx after the post), the text and files still come back and the client says to check the chat before sending again; HTTP 429 and no network count as not sent
 - [ ] #6 Chat box, chat window, Shared tab and both channel-reply paths use the same return
 - [ ] #7 Tests fail without the fix: HTTP 429, no network, a lost answer, a failure part-way through the uploads
+- [ ] #8 A channel reply's draft shows in Drafts under Channels with its channel's name and opens its post in its channel; the status sends people to Drafts only where that shows the text (a threads channel's reply)
+- [ ] #9 The status names up to three files, then the first three and how many more
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -54,4 +56,10 @@ When a message with files (from a chat box, a chat window, the Shared tab or a c
   - An uploaded record carries the file's size and modification time as uploaded. At the next Send a file changed since, gone, or unreadable is uploaded again.
   - A channel post's reply box (ChannelPosts, PostThread) doesn't take a returned message: only a thread view or pane showing that post does. Otherwise the status says what is true: its text is in Drafts, and it names the files to attach again. Files aren't kept for a reply key. Having the reply boxes take it back would need their own uploaded/record handling, and reopening a closed reply box: left for later.
   - A file removed from the box loses its record (ReturnedFiles.only), so adding it again uploads it again. Going to another chat keeps the record with the chat it was kept for.
+
+Round 2 (coordinator review):
+- An upload's time (ns, above 2^53) goes to the box and back as a string: as a number JavaScript rounded it (1797900000123456789 to ...800), so the record never matched and every retry uploaded again. A time that isn't a string is dropped in the box (uploaded again). Node test with "1797900000123456789" through merge, lineFor and leave/arrive (JSON both ways); Rust test with that exact file time (set_modified) and the number form refused.
+- Drafts: a reply's draft (channel;messageid=post) had no name ("Chat"), sat under Chats, and a click selected a chat of that key. Now named "Team > Channel" (draft_row_name), under Channels (draft_keys.mjs), and opened as a message link (its channel, then its thread: a threads channel's thread pane keeps the reply's draft, so the text is in its box). A posts channel's reply box keeps no draft, so the status says "Its text is in Drafts." only for a threads channel's reply.
+- Names: more than three files name the first three "and N more".
+- --draft-reply-test harness mode checks Drafts live (row, Channels chip, opened thread with the text).
 <!-- SECTION:NOTES:END -->

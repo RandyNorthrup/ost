@@ -2256,9 +2256,15 @@ pub(super) fn is_reply_key(chat: &str) -> bool {
     chat.contains(";messageid=")
 }
 
+/// The channel of a reply's draft key (any other key as it is).
+pub(super) fn reply_channel(chat: &str) -> &str {
+    chat.split_once(";messageid=").map_or(chat, |(c, _)| c)
+}
+
 /// A file's size and modification time (ns since 1970), as uploaded:
 /// a file changed since (or gone) is uploaded again, not sent as the
-/// record of what it was.
+/// record of what it was. (The time goes to the box as a string: in
+/// JavaScript a number above 2^53 isn't kept exactly.)
 pub(super) fn file_stamp(path: &std::path::Path) -> Option<(u64, u64)> {
     let m = std::fs::metadata(path).ok()?;
     let at = m
@@ -2276,7 +2282,8 @@ pub(super) fn current_upload(v: &serde_json::Value) -> Option<serde_json::Value>
     let record = Some(v["record"].clone()).filter(serde_json::Value::is_object)?;
     let path = v["path"].as_str().filter(|p| !p.is_empty())?;
     let (size, at) = file_stamp(std::path::Path::new(path))?;
-    (v["size"].as_u64() == Some(size) && v["mtime"].as_u64() == Some(at)).then_some(record)
+    (v["size"].as_u64() == Some(size) && v["mtime"].as_str() == Some(at.to_string().as_str()))
+        .then_some(record)
 }
 
 /// The names of a message's files (its box's lines), for "attach … again".
@@ -2392,7 +2399,7 @@ pub(super) fn returned_file_lines(
                         "path": crate::link_gate::file_url_to_path_string(l),
                         "record": r,
                         "size": size,
-                        "mtime": at,
+                        "mtime": at.to_string(),
                     })
                 ),
                 _ => l.clone(),
@@ -2423,13 +2430,14 @@ pub(super) fn files_may_have_gone(e: &anyhow::Error, posted: bool) -> bool {
 
 /// What the status bar says when a message with files didn't go: where
 /// it went (`to`), whether it was a post's reply (`reply`: its reply box
-/// doesn't take it back; its text, if it `has_text`, goes to Drafts and
-/// its files, `names`, are to be attached again), and whether it may have
-/// gone anyway.
+/// doesn't take it back; its files, `names`, are to be attached again,
+/// and its text is in Drafts if `in_drafts`: a threads channel's reply,
+/// whose draft opens in its thread with the text), and whether it may
+/// have gone anyway.
 pub(super) fn files_not_sent_text(
     to: Returned,
     reply: bool,
-    has_text: bool,
+    in_drafts: bool,
     names: &[String],
     maybe_sent: bool,
 ) -> String {
@@ -2442,11 +2450,11 @@ pub(super) fn files_not_sent_text(
         (Returned::Box, _) => out.push(tr("It's back in its box.")),
         (Returned::Kept, false) => out.push(tr("It's back in its box when you open the chat.")),
         (Returned::Kept, true) | (Returned::Nowhere, _) => {
-            if to == Returned::Kept && has_text {
+            if to == Returned::Kept && in_drafts {
                 out.push(tr("Its text is in Drafts."));
             }
             if !names.is_empty() {
-                out.push(tr("Attach %1 again.").replace("%1", &names.join(", ")));
+                out.push(tr("Attach %1 again.").replace("%1", &named_files(names)));
             }
         }
     }
@@ -2454,6 +2462,56 @@ pub(super) fn files_not_sent_text(
         out.push(tr("Check the chat before you send it again."));
     }
     out.join(" ")
+}
+
+/// "Team > Channel" for a channel id, from `teams` (the teams list).
+pub(super) fn channel_label_in(teams: &serde_json::Value, id: &str) -> String {
+    teams
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|t| {
+            let ch = t["channels"].as_array()?.iter().find(|c| c["id"] == id)?;
+            Some(format!(
+                "{} > {}",
+                t["name"].as_str().unwrap_or_default(),
+                ch["name"].as_str().unwrap_or_default()
+            ))
+        })
+        .unwrap_or_default()
+}
+
+/// A Drafts row's name and the other person's MRI: its chat's, from
+/// `chats`; a channel post's reply ("{channel};messageid={post}") is named
+/// by its channel ("Team > Channel", from `teams`), as Teams' Drafts.
+pub(super) fn draft_row_name(
+    id: &str,
+    chats: &[serde_json::Value],
+    teams: &serde_json::Value,
+) -> (String, String) {
+    let chat = chats.iter().find(|c| c["id"].as_str() == Some(id));
+    let field = |k: &str| {
+        chat.and_then(|c| c[k].as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    if chat.is_none() && is_reply_key(id) {
+        return (channel_label_in(teams, reply_channel(id)), String::new());
+    }
+    (field("name"), field("peerMri"))
+}
+
+/// Files named in a status line: all of them up to three, else the first
+/// three "and N more" (the status bar stays readable).
+pub(super) fn named_files(names: &[String]) -> String {
+    const SHOWN: usize = 3;
+    if names.len() <= SHOWN {
+        return names.join(", ");
+    }
+    // (The count first: a name with "%2" in it stays as it is.)
+    tr("%1 and %2 more")
+        .replace("%2", &(names.len() - SHOWN).to_string())
+        .replace("%1", &names[..SHOWN].join(", "))
 }
 
 /// Files of messages that didn't go, kept for their chat (`chat`: a draft
@@ -5814,19 +5872,7 @@ impl qobject::ChatBackend {
     pub(super) fn channel_label(&self, id: &str) -> String {
         let teams: serde_json::Value =
             serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default();
-        teams
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find_map(|t| {
-                let ch = t["channels"].as_array()?.iter().find(|c| c["id"] == id)?;
-                Some(format!(
-                    "{} > {}",
-                    t["name"].as_str().unwrap_or_default(),
-                    ch["name"].as_str().unwrap_or_default()
-                ))
-            })
-            .unwrap_or_default()
+        channel_label_in(&teams, id)
     }
 
     pub(super) fn on_typing(mut self: Pin<&mut Self>, t: teams_cli::event_hub::Typing) {
@@ -10410,14 +10456,16 @@ impl qobject::ChatBackend {
             .collect();
         list.sort_by_key(|a| std::cmp::Reverse(a.2));
         let chats = &self.rust().chats;
+        let teams: serde_json::Value =
+            serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default();
         let json: Vec<serde_json::Value> = list
             .into_iter()
             .map(|(id, text, t)| {
-                let chat = chats.iter().find(|c| c["id"].as_str() == Some(id.as_str()));
+                let (name, peer) = draft_row_name(&id, chats, &teams);
                 json!({
                     "id": id,
-                    "name": chat.and_then(|c| c["name"].as_str()).unwrap_or(""),
-                    "peerMri": chat.and_then(|c| c["peerMri"].as_str()).unwrap_or(""),
+                    "name": name,
+                    "peerMri": peer,
                     "text": text,
                     "time": t,
                 })
@@ -12680,9 +12728,14 @@ impl qobject::ChatBackend {
                 let mut draft = back;
                 let lines = returned_file_lines(&lines, &files, &stamps);
                 let names = file_line_names(&lines);
-                let has_text = returns_text(&draft);
-                draft["files"] = json!(lines);
                 let reply = is_reply_key(&conversation);
+                // (A reply's text is told to be in Drafts only where its
+                // draft opens with it: a threads channel's thread view keeps
+                // a reply's draft, a posts channel's reply box none.)
+                let in_drafts = reply
+                    && returns_text(&draft)
+                    && this.channel_is_threads(reply_channel(&conversation));
+                draft["files"] = json!(lines);
                 let to = this.as_mut().give_back_to(RichBack {
                     chat: conversation,
                     open: false,
@@ -12710,7 +12763,7 @@ impl qobject::ChatBackend {
                     return;
                 }
                 core_status(QString::from(
-                    files_not_sent_text(to, reply, has_text, &names, maybe_sent).as_str(),
+                    files_not_sent_text(to, reply, in_drafts, &names, maybe_sent).as_str(),
                 ));
             });
         });

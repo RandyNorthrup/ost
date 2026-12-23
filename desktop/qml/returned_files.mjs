@@ -10,7 +10,8 @@
 // A line is a path on this device, "uploaded:" with a file uploaded for
 // the try that didn't go ({path, record, size, mtime}: its record goes on
 // the next Send, not uploaded again, unless the file changed since: the
-// backend checks its size and time), "reshare:" ({id, path}: a personal
+// backend checks its size and time; the time, in ns, is a string, kept as
+// it is: as a number above 2^53 JavaScript would round it), "reshare:" ({id, path}: a personal
 // account's older file sent instead) or "cloud:" (a OneDrive or SharePoint
 // file, shared again on the next Send).
 
@@ -41,7 +42,9 @@ export function merge(box, lines, nextSeq) {
         if (l.startsWith(UPLOADED)) {
             const v = parse(l.slice(UPLOADED.length))
             if (!v || !v.path || !v.record) continue
-            if (addPath(v.path) || !reshared[v.path]) uploaded[v.path] = { record: v.record, size: v.size, mtime: v.mtime }
+            // (A time that isn't a string was rounded: it never matches,
+            // and the file is uploaded again.)
+            if (addPath(v.path) || !reshared[v.path]) uploaded[v.path] = { record: v.record, size: v.size, mtime: typeof v.mtime === "string" ? v.mtime : "" }
         } else if (l.startsWith("reshare:")) {
             const v = parse(l.slice("reshare:".length))
             if (!v || !v.path || !v.id) continue

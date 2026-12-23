@@ -1215,6 +1215,66 @@ QtObject {
         }
     },
 
+    // --draft-reply-test (TASK-1014): a reply's draft in "OST threads test"
+    // (OST Test Team; its first thread) as a message with files that
+    // couldn't go leaves it, from another chat: what Drafts shows for it
+    // (its name, under Channels), then the row opened as a click does: its
+    // channel, its thread and the text in the thread's box. Logs DRAFTREPLY
+    // lines and dr-*.png shots; nothing is sent, the draft is cleared.
+    Timer {
+        readonly property var args: Qt.application.arguments
+        running: args.indexOf("--draft-reply-test") >= 0 && backend.signedIn && chatList.chats.length > 1
+        interval: 2000; repeat: true
+        property int step: 0
+        property var channel: null
+        property string key: ""
+        readonly property string text: "OST draft reply test, not sent (TASK-1014)"
+        onTriggered: {
+            const dir = (args.find(a => a.startsWith("--shots=")) || "--shots=/tmp/draftreply").slice(8) + "/"
+            const shot = tag => window.contentItem.grabToImage(r => r.saveToFile(dir + "dr-" + tag + ".png"))
+            const log = (tag, x) => console.warn("DRAFTREPLY", tag, JSON.stringify(x))
+            const row = () => (chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []).find(d => d.id === key) || null
+            if (step === 0) {
+                const t = JSON.parse(chatBackend.teamsJson || "[]").find(t => t.name === "OST Test Team")
+                channel = t ? (t.channels || []).find(c => c.name === "OST threads test") || null : null
+                if (!channel) return
+                rail.current = "chat"; chatBackend.selectChat(channel.id, channel.name)
+            } else if (step === 4) {
+                const root = conversation.threadStarters(conversation.messages)[0]
+                if (!root) { log("no thread", channel.id); Qt.quit(); return }
+                key = channel.id + ";messageid=" + root.id
+                log("layout", conversation.channelLayout)
+                chatBackend.setDraft(key, text)
+                const other = chatList.chats.find(c => !c.id.endsWith("@thread.tacv2"))
+                chatBackend.selectChat(other.id, other.name)
+            } else if (step === 6) {
+                chatList.openDrafts()
+            } else if (step === 7) {
+                log("row", row())
+                draftsView.chip = "channels"
+            } else if (step === 8) {
+                log("under channels", draftsView.shown.some(d => d.id === key))
+                shot("drafts")
+                draftsView.chip = ""
+            } else if (step === 9) {
+                const r = row()
+                draftsView.openDraft(r.id, r.name)
+            } else if (step === 14) {
+                const box = threadsPane.thread
+                log("opened", { chat: chatBackend.currentChatId === channel.id, drafts: chatList.draftsOpen, pane: threadsPane.shown, thread: threadsPane.threadKey === key,
+                                box: box ? box.composeText() : null, mainBox: conversation.composeText() })
+                shot("opened")
+            } else if (step === 15) {
+                if (threadsPane.thread) threadsPane.thread.setComposeText("")
+                chatBackend.setDraft(key, "")
+            } else if (step === 17) {
+                log("cleared", row())
+                Qt.quit()
+            }
+            step++
+        }
+    },
+
     // --send-file=<path>: attach a file in the open chat and send it, then
     // download the newest received attachment (end-to-end files check).
     Timer {
