@@ -164,6 +164,20 @@ where
 }
 
 #[tokio::test]
+async fn read_receipts_not_saved_go_back_as_teams_puts_its_toggle_back() {
+    for on in [true, false] {
+        fails_as(
+            Shown::ReadReceipts(on),
+            "PUT",
+            "/v1/users/ME/properties",
+            None,
+            move |c| async move { api::messages::set_read_receipts_enabled(&c, on).await },
+        )
+        .await;
+    }
+}
+
+#[tokio::test]
 async fn a_chat_or_message_not_marked_read_or_unread_shows_as_it_was_and_says_so() {
     fails_as(
         Shown::ChatUnread(true),
