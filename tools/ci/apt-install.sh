@@ -11,9 +11,14 @@
 # after tools/ci/apt-mirror.sh in a container job). Each try runs
 # `apt-get update`, tools/ci/apt-prefetch.sh (the files fetched eight at a
 # time, each with its own time limit, from archive.ubuntu.com when the
-# mirror is slow) and then apt-get itself, all within one time limit:
+# mirror is slow) and then apt-get itself, each try within a time limit:
 # OST_APT_TRY_LIMIT seconds, 300 on GitHub Actions (an install takes 1-2
-# minutes there), none elsewhere. A try that fails or runs past the limit
+# minutes there), none elsewhere. `apt-get update` and apt-prefetch.sh
+# share one limit; once apt-prefetch.sh has run to its end, apt-get gets a
+# limit of its own, so slow downloads never cut an install short and dpkg
+# is only stopped when it hangs itself. (At most 2 limits per try, and one
+# for `dpkg --configure -a` between tries: 40 minutes for three tries that
+# all hang, against 25 before.) A try that fails or runs past the limit
 # is followed by `dpkg --configure -a` and another try, up to OST_APT_TRIES
 # (3); after the last one the step fails with an error saying what went
 # wrong.
@@ -31,6 +36,15 @@
 # dpkg's latest log lines and the downloads in progress, and says whether
 # the try was still fetching or setting packages up. apt-get, and all it
 # started, run in a session of their own, which is stopped as a whole.
+#
+# On GitHub Actions apt keeps the files it fetches in a folder of its own,
+# OST_APT_KEEP_DIR (/var/cache/ost-apt/archives), until the install is
+# over, so a later try fetches only what an earlier one didn't. Ubuntu's
+# container images delete /var/cache/apt/archives/*.deb after every dpkg
+# run and every `apt-get update` (/etc/apt/apt.conf.d/docker-clean), so
+# there each try started from nothing: on 2026-12-23 a slow
+# archive.ubuntu.com took 287 of a try's 300 s for build-deb.sh's 455 MB,
+# and all three tries ran out the same way.
 #
 # The packages and where they come from don't change: apt reads the same
 # sources and checks every file against Ubuntu's signed indexes, as before
@@ -55,6 +69,30 @@ case "$limit$tries" in *[!0-9]*) echo "::error::apt-install: OST_APT_TRY_LIMIT (
 # A lock held by another apt (a hosted runner's own updates) is waited for,
 # not failed on; a server that sends nothing for 30 s is a failed fetch.
 opts="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o DPkg::Lock::Timeout=120"
+# The kept files (see above); apt-prefetch.sh fetches into the same folder.
+# (If it can't be made, apt uses its own as before.) Emptied at the end.
+# Made here as apt has its own: owned by root and writable by no one else
+# (apt-get trusts a cached file of the right size without checking its hash
+# again, so only files apt-helper checked, in apt-prefetch.sh, or apt-get
+# fetched itself go in), and partial/ owned by _apt, which downloads.
+keep=""
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  keep=${OST_APT_KEEP_DIR:-/var/cache/ost-apt/archives}
+  if mkdir -p "$keep/partial" 2> /dev/null; then
+    if [ "$(id -u)" = 0 ]; then
+      chown root:root "$keep" && chmod 755 "$keep" && chown _apt:root "$keep/partial" && chmod 700 "$keep/partial" ||
+        echo "apt-install: couldn't set $keep's owner and mode"
+    fi
+    opts="$opts -o Dir::Cache::Archives=$keep/"
+    OST_APT_ARCHIVES=$keep
+    export OST_APT_ARCHIVES
+  else
+    keep=""
+  fi
+fi
+# (Also what a stopped apt-prefetch.sh left in partial/.)
+forget() { [ -z "$keep" ] || { rm -f "$keep"/*.deb; find "$keep/partial" -name '*.deb' -delete; } 2> /dev/null || true; }
+kept() { [ -z "$keep" ] || find "$keep" -maxdepth 1 -name '*.deb' | wc -l; }
 
 say() { echo "apt-install: $*"; [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "apt install: $*" >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true; }
 
@@ -123,8 +161,8 @@ report() {
   [ ! -s /var/log/dpkg.log ] || since=$(awk -v s="$began" '$1 " " $2 >= s' /var/log/dpkg.log | tail -n 15)
   [ -z "${since:-}" ] || printf -- '--- dpkg.log since this step began\n%s\n' "$since"
   [ ! -s /var/log/apt/term.log ] || { echo "--- the last lines of /var/log/apt/term.log"; tail -n 15 /var/log/apt/term.log; }
-  partial=$(find /var/cache/apt/archives/partial -name '*.deb' -printf '%10s bytes so far  %f\n' 2> /dev/null | tail -n 15)
-  [ -z "$partial" ] || printf -- '--- downloads in progress (/var/cache/apt/archives/partial)\n%s\n' "$partial"
+  partial=$(find "${keep:-/var/cache/apt/archives}/partial" -name '*.deb' -printf '%10s bytes so far  %f\n' 2> /dev/null | tail -n 15)
+  [ -z "$partial" ] || printf -- '--- downloads in progress (%s)\n%s\n' "${keep:-/var/cache/apt/archives}/partial" "$partial"
   echo "::endgroup::"
   # dpkg or a maintainer script running: packages were being set up;
   # otherwise apt was still fetching (or waiting for a lock or an index).
@@ -181,7 +219,7 @@ bounded() {
 }
 
 # A job that is cancelled takes apt's session with it.
-trap '[ -z "${pid:-}" ] || kill -TERM "-$pid" $(tree "$pid") 2> /dev/null; exit 130' INT TERM
+trap '[ -z "${pid:-}" ] || kill -TERM "-$pid" $(tree "$pid") 2> /dev/null; forget; exit 130' INT TERM
 
 began=$(date '+%Y-%m-%d %H:%M:%S')
 try=1
@@ -198,6 +236,8 @@ while :; do
       bounded "apt-prefetch.sh" sh "$here/apt-prefetch.sh" "$@"
       rc=$?
       [ "$rc" = 124 ] || rc=0
+      # (The install's own limit: see above.)
+      [ "$rc" != 0 ] || deadline=$(($(date +%s) + limit))
     fi
     if [ "$rc" = 0 ]; then
       # shellcheck disable=SC2086  # apt's options, one per word
@@ -207,6 +247,7 @@ while :; do
   fi
   if [ "$rc" = 0 ]; then
     [ "$try" = 1 ] || say "apt-get $verb went through on try $try of $tries ($history)"
+    forget
     exit 0
   fi
   if [ "$rc" = 124 ]; then what="ran past its ${limit}s limit ${phase:-while still fetching packages}"; else what="failed (exit $rc)"; fi
@@ -214,9 +255,10 @@ while :; do
   if [ "$try" -ge "$tries" ]; then
     echo "::error::apt-install: apt-get $verb didn't go through in $tries tries: $history. What was running at each limit is in the log above."
     say "apt-get $verb failed: $history"
+    forget
     exit 1
   fi
-  echo "::warning::apt-install: apt-get $verb $what (try $try of $tries); finishing what dpkg had begun and trying again"
+  echo "::warning::apt-install: apt-get $verb $what (try $try of $tries); finishing what dpkg had begun and trying again${keep:+, with the $(kept) files fetched so far}"
   # Packages unpacked but not set up when the try stopped are set up now
   # (the next apt-get refuses to run until they are).
   deadline=$(($(date +%s) + limit))
