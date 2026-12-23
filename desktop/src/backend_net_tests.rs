@@ -1511,6 +1511,131 @@ fn a_kept_messages_options_go_into_a_plain_draft() {
     assert!(d.importance.is_empty() && d.schedule_ms == 1_900_000_000_000);
 }
 
+/// 0.6.4: a chat opened while the chat service holds calls (a 429 seconds
+/// into a first sign-in) is asked for again when the hold ends, and loads:
+/// 0.6.3 left it empty until another chat was opened. Asked before then,
+/// it isn't sent.
+#[tokio::test]
+async fn a_chat_opened_while_throttled_loads_when_the_hold_ends() {
+    use super::super::chat::messages_retry_wait;
+    use std::time::Duration;
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let chat = "19:retry-064@thread.v2";
+    let url = format!(
+        "{CHAT_SVC}/v1/users/ME/conversations/{}/messages",
+        api::path_segment(chat)
+    );
+    server.sequence(
+        "GET",
+        &url,
+        vec![
+            Reply::json(429, json!({})).header("retry-after", "4"),
+            Reply::json(200, json!({ "messages": [] })),
+        ],
+    );
+    let e = api::messages::read_timeline_page(&client, chat, 20, None)
+        .await
+        .unwrap_err();
+    let wait = messages_retry_wait(&e, 1).expect("throttled: asked again");
+    assert!(
+        wait > Duration::from_secs(4) && wait <= Duration::from_secs(6),
+        "{wait:?}"
+    );
+    // Asked again during the hold (more than the 2 s the gate waits out):
+    // refused here, before it goes, its own wait the hold's end too.
+    let e = api::messages::read_timeline_page(&client, chat, 20, None)
+        .await
+        .unwrap_err();
+    assert!(format!("{e:#}").contains("throttled"), "{e:#}");
+    assert!(
+        messages_retry_wait(&e, 2)
+            .is_some_and(|w| w > Duration::from_secs(3) && w <= Duration::from_secs(6))
+    );
+    assert_eq!(server.requests_to(&url).len(), 1);
+    tokio::time::sleep(wait).await;
+    assert!(
+        api::messages::read_timeline_page(&client, chat, 20, None)
+            .await
+            .is_ok()
+    );
+    assert_eq!(server.requests_to(&url).len(), 2);
+}
+
+/// 0.6.4: how long before the open chat is asked for again: a throttle's
+/// own wait (at most its 144 s hold) and a little more; an error that may
+/// pass 5, 15, 30 and 60 s on, then no more; never for one waiting won't
+/// change (forbidden, not found, a bad request).
+#[test]
+fn a_chats_failed_load_is_asked_again_only_when_it_may_pass() {
+    use super::super::chat::messages_retry_wait;
+    use std::time::Duration;
+    let http = |status: u16, retry_after: Option<u64>| -> anyhow::Error {
+        teams_cli::api::client::HttpError {
+            status,
+            url: format!("{CHAT_SVC}/v1/users/ME/conversations/c/messages"),
+            body: String::new(),
+            retry_after: retry_after.map(Duration::from_secs),
+        }
+        .into()
+    };
+    let within = |w: Option<Duration>, lo: u64, hi: u64| {
+        w.is_some_and(|w| w >= Duration::from_secs(lo) && w <= Duration::from_secs(hi))
+    };
+    assert!(within(messages_retry_wait(&http(429, Some(20)), 1), 21, 22));
+    assert!(within(messages_retry_wait(&http(429, None), 1), 11, 12));
+    assert!(within(
+        messages_retry_wait(&http(429, Some(900)), 1),
+        145,
+        146
+    ));
+    for status in [400, 401, 403, 404, 410] {
+        assert_eq!(
+            messages_retry_wait(&http(status, None), 1),
+            None,
+            "{status}"
+        );
+    }
+    for (failures, secs) in [(1, 5), (2, 15), (3, 30), (4, 60)] {
+        assert_eq!(
+            messages_retry_wait(&http(503, None), failures),
+            Some(Duration::from_secs(secs))
+        );
+    }
+    assert_eq!(
+        messages_retry_wait(&http(408, None), 1),
+        Some(Duration::from_secs(5))
+    );
+    assert_eq!(
+        messages_retry_wait(&anyhow::anyhow!("operation timed out"), 2),
+        Some(Duration::from_secs(15))
+    );
+    // Then it stops, a throttle too: the pane's chat can be opened again.
+    assert_eq!(messages_retry_wait(&http(503, None), 5), None);
+    assert_eq!(messages_retry_wait(&http(429, Some(3)), 5), None);
+}
+
+/// 0.6.4: a retry goes only for the chat still open, the newest one asked
+/// for, under the sign-in it was asked under: not after another chat was
+/// opened, a sign-out or another account's sign-in.
+#[test]
+fn a_chats_retry_goes_only_while_it_is_open_under_the_same_sign_in() {
+    use super::super::chat::{ChatRust, messages_retry_due};
+    let chat = "19:retry-due-064@thread.v2";
+    let mut c = ChatRust::showing_for_tests(chat);
+    c.messages_retry_seq = 3;
+    assert!(messages_retry_due(&c, chat, 3, 7, 7));
+    // A newer retry (or another chat's) replaced it.
+    assert!(!messages_retry_due(&c, chat, 2, 7, 7));
+    // Signed out, or signed in again (as anyone), while it waited.
+    assert!(!messages_retry_due(&c, chat, 3, 7, 8));
+    // The chat left while it waited.
+    c.select_for_tests("19:retry-other-064@thread.v2");
+    assert!(!messages_retry_due(&c, chat, 3, 7, 7));
+    c.select_for_tests("");
+    assert!(!messages_retry_due(&c, "", 3, 7, 7));
+}
+
 /// TASK-1024: a channel post with only its subject (or headline, banner,
 /// reply setting or other channels) and no text yet is kept when you leave
 /// the channel, as a draft of its own: an empty box keeps no draft, and

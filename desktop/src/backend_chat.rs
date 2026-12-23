@@ -1482,6 +1482,11 @@ pub struct ChatRust {
     pub(super) messages_load: Option<(String, u64)>,
     pub(super) messages_load_again: bool,
     pub(super) messages_load_seq: u64,
+    /// The open chat's failed loads in a row, and the retry waiting to ask
+    /// for it again (its number: a newer one, or another chat opened,
+    /// replaces it). Main's issue #671 retry, its part for 0.6.4.
+    pub(super) messages_failures: u32,
+    pub(super) messages_retry_seq: u64,
     /// The open chat's scheduled messages are asked for once its messages
     /// are in: off the open's critical path (TASK-0493).
     pub(super) scheduled_after_load: bool,
@@ -2699,6 +2704,58 @@ pub(super) fn keep_options_in_draft(d: &mut Draft, options: &serde_json::Value) 
     d.importance = importance;
     d.post = post;
     changed
+}
+
+/// How long before the open chat's messages are asked for again after
+/// `failures` failed loads in a row (main's issue #671, its part for
+/// 0.6.4): a throttle's own wait (the chat-service gate opening, at most its
+/// 144 s hold) and a second or two more, spread; else 5, 15, 30 and 60 s
+/// (a network error, a timeout, the service failing). None once those are
+/// spent, or for an error waiting won't change (forbidden, not found, a
+/// bad request).
+pub(super) fn messages_retry_wait(e: &anyhow::Error, failures: u32) -> Option<std::time::Duration> {
+    use std::time::Duration;
+    if failures > 4 {
+        return None;
+    }
+    if teams_cli::api::client::is_throttled(e) {
+        let left = e
+            .chain()
+            .find_map(|c| c.downcast_ref::<teams_cli::api::client::HttpError>())
+            .and_then(|h| h.retry_after)
+            .unwrap_or(Duration::from_secs(10));
+        let spread = Duration::from_millis((uuid::Uuid::new_v4().as_u128() % 1000) as u64);
+        return Some(left.min(Duration::from_secs(144)) + Duration::from_secs(1) + spread);
+    }
+    let status = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<teams_cli::api::client::HttpError>())
+        .map(|h| h.status);
+    if status.is_some_and(|s| (400..500).contains(&s) && s != 408) {
+        return None;
+    }
+    Some(Duration::from_secs(match failures {
+        0 | 1 => 5,
+        2 => 15,
+        3 => 30,
+        _ => 60,
+    }))
+}
+
+/// Whether a retry asked for `chat` (its number `seq`, asked under the
+/// sign-in `asked`) still goes: the same chat open, no newer retry or other
+/// chat since, and the same sign-in (`now`; none after a sign-out).
+pub(super) fn messages_retry_due(
+    chat_rust: &ChatRust,
+    chat: &str,
+    seq: u64,
+    asked: u64,
+    now: u64,
+) -> bool {
+    chat_rust.messages_retry_seq == seq
+        && asked == now
+        && !chat.is_empty()
+        && chat_rust.current_chat_id.to_string() == chat
 }
 
 /// Whether a channel post's composer fields (postFields' form) hold any of
@@ -7401,6 +7458,8 @@ impl qobject::ChatBackend {
             .rust_mut()
             .marked_read
             .reopened(&chat_id.to_string());
+        // (Another chat's retry stops: this one's own load starts now.)
+        self.as_mut().clear_messages_retry();
         if !chat_id.is_empty() {
             self.as_mut().start_messages_load(chat_id.to_string());
         }
@@ -9930,6 +9989,10 @@ impl qobject::ChatBackend {
                 }
                 match result {
                     Ok((json, last_id, has_older)) => {
+                        // (Loaded after failing: its error line goes.)
+                        if std::mem::take(&mut this.as_mut().rust_mut().messages_failures) > 0 {
+                            core_status(QString::default());
+                        }
                         let banner = pinned_banner_json(&wanted);
                         this.as_mut()
                             .set_pinned_json(QString::from(banner.as_str()));
@@ -9967,8 +10030,54 @@ impl qobject::ChatBackend {
                     Err(e) => {
                         this.as_mut().set_messages_cached(false);
                         core_status(QString::from(short_error(&e).as_str()));
+                        // Asked for again by itself while it's still the
+                        // open chat: when a throttle's hold ends, else 5,
+                        // 15, 30 and 60 s on; never for an error waiting
+                        // won't change (a chat opened while throttled stayed
+                        // empty, 0.6.3).
+                        let failures = this.rust().messages_failures + 1;
+                        this.as_mut().rust_mut().messages_failures = failures;
+                        if let Some(wait) = messages_retry_wait(&e, failures) {
+                            tracing::info!(
+                                failures,
+                                wait_ms = wait.as_millis() as u64,
+                                "messages not loaded: asking again"
+                            );
+                            this.as_mut().schedule_messages_retry(wanted.clone(), wait);
+                        }
                     }
                 }
+            });
+        });
+    }
+
+    /// The open chat's automatic retry, gone (another chat opened).
+    pub(super) fn clear_messages_retry(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().messages_failures = 0;
+        self.as_mut().rust_mut().messages_retry_seq += 1;
+    }
+
+    /// Ask for `chat`'s messages again after `wait`, while it's still the
+    /// open chat under the same sign-in and nothing has replaced this retry
+    /// (main's issue #671). A load of it running then takes it as one more
+    /// (start_messages_load): never two at once.
+    pub(super) fn schedule_messages_retry(
+        mut self: Pin<&mut Self>,
+        chat: String,
+        wait: std::time::Duration,
+    ) {
+        let seq = self.rust().messages_retry_seq + 1;
+        self.as_mut().rust_mut().messages_retry_seq = seq;
+        let session = teams_cli::auth::session();
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            tokio::time::sleep(wait).await;
+            let _ = qt.queue(move |mut this| {
+                if !messages_retry_due(this.rust(), &chat, seq, session, teams_cli::auth::session())
+                {
+                    return;
+                }
+                this.as_mut().reload_messages();
             });
         });
     }
