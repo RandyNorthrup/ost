@@ -8,7 +8,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-22T23:25:00Z'
-updated_date: '2026-12-23T03:57:00Z'
+updated_date: '2026-12-23T17:56:00Z'
 labels:
   - messaging
   - bug
@@ -32,9 +32,9 @@ The closed-gate audit (2026-12-22) found actions that, when their request fails 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Rename, schedule, edit-scheduled and Forward keep the typed text after a failure, for the person to send again
-- [ ] #2 The busy notice names the action it refused
-- [ ] #3 Read receipts, read/unread and hide are rolled back or shown as failed when the request fails
-- [ ] #4 A reaction from a notification that fails is reported
+- [x] #2 The busy notice names the action it refused
+- [x] #3 Read receipts, read/unread and hide are rolled back or shown as failed when the request fails
+- [x] #4 A reaction from a notification that fails is reported
 - [ ] #5 Each change has a test that fails without it, with the service answering 429 and with no network
 <!-- AC:END -->
 
@@ -48,3 +48,15 @@ The closed-gate audit (2026-12-22) found actions that, when their request fails 
 5. A notification's reaction that fails is reported.
 Each with a test against 429 and no network, red-drilled.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (first PR, for main):
+- Rename: a failed rename puts the old name back in the header (unless it changed since) and opens the rename box again with the typed name; its notice names the rename.
+- The busy notice names the action it refused for chat mute/unmute, message requests, a scheduled message's Cancel, files sent in a chat, contacts, and channel and OneDrive file actions. A message's own actions (message_action) wait for 0.6.3's changes there to reach main.
+- Read receipts go back when saving fails (unless toggled again); read/unread (chat and message) and hide/unhide show the chat as it was and say which action failed.
+- A reaction from a notification that fails says so; a chat reaction's failure says whether adding or removing failed.
+- Tests: desktop/src/failed_actions_tests.rs (throttled 429 and no network, each red-drilled), the identity-mask tests, tst_rename_failed.qml.
+- Still to do: schedule, edit-scheduled and Forward's note keeping their text (after the compose changes land), and message_action's notice.
+<!-- SECTION:NOTES:END -->
