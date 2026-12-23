@@ -161,7 +161,14 @@ Device code is tested against real system services too, private to the
 test run: [`tools/coverage/fixtures.sh`](../../tools/coverage/fixtures.sh)
 starts a D-Bus session bus, a PipeWire server and WirePlumber in a
 directory of their own (their sockets in its `run/`, never a desktop
-session's), and adds what the tests use:
+session's), and adds what the tests use. WirePlumber runs without its
+device monitors (ALSA, Bluetooth, V4L2, libcamera), so on a machine with
+a sound card or camera the fixtures never open it: a second WirePlumber
+with the ALSA monitor opens the real card and applies its own (empty)
+state to it, which unmutes the speakers. `start` fails if a real device
+shows up anyway, and `stop` fails if a real card's mute switches, as
+`amixer` reads them, changed while the fixtures ran. After a run on a
+machine with speakers, read back that they're still muted.
 
 - a camera: SPA's `videotestsrc` as a PipeWire Video/Source node in the
   Camera role, `node.name` `ost-fixture-camera` (`OST_FIXTURE_CAMERA_NODE`);
