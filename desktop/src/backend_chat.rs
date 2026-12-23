@@ -9578,6 +9578,10 @@ impl qobject::ChatBackend {
         if changed {
             self.as_mut().publish_chats();
         }
+        // (Its change count: anything since, a push or another mark, and
+        // what it left stands.)
+        let mark = self.rust().unread.marks(vec![chat_id.clone()]);
+        let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -9588,10 +9592,45 @@ impl qobject::ChatBackend {
                 }
             }
             .await;
-            if let Err(e) = result {
-                tracing::warn!("mark read/unread failed: {}", short_error(&e));
+            if let Err(e) = &result {
+                tracing::warn!("mark read/unread failed: {}", short_error(e));
             }
+            // (Not marked: the list shows it as it was, and says so, TASK-1013.)
+            let _ = qt.queue(move |mut this| {
+                let still = this.rust().unread.marks(vec![chat_id.clone()]) == mark;
+                let what = crate::failed_actions::Shown::ChatUnread(unread);
+                if let Some(undo) = crate::failed_actions::after_shown(
+                    what,
+                    changed && still,
+                    &result,
+                    &short_error,
+                ) {
+                    this.as_mut().put_unread_back(&chat_id, unread, undo);
+                }
+            });
         });
+    }
+
+    /// A Mark as read or unread of `chat_id` that failed (`unread`: what it
+    /// tried): the list shows the chat as it was, and the line says which
+    /// didn't happen (TASK-1013).
+    fn put_unread_back(
+        mut self: Pin<&mut Self>,
+        chat_id: &str,
+        unread: bool,
+        undo: crate::failed_actions::Undo,
+    ) {
+        if undo.put_back {
+            if unread {
+                self.as_mut().rust_mut().unread.remove(chat_id);
+            } else {
+                self.as_mut().rust_mut().unread.insert(chat_id.to_string());
+            }
+            self.as_mut().publish_chats();
+        }
+        if let Some(line) = undo.line {
+            core_status(QString::from(line.as_str()));
+        }
     }
 
     pub fn add_chat_members(self: Pin<&mut Self>, mris_json: &QString, days: i32) {
@@ -9918,18 +9957,32 @@ impl qobject::ChatBackend {
             return;
         };
         // The chat shows as unread in the list (Teams' bookmark).
-        if self.as_mut().rust_mut().unread.insert(chat_id.clone()) {
+        let changed = self.as_mut().rust_mut().unread.insert(chat_id.clone());
+        if changed {
             self.as_mut().publish_chats();
         }
+        let mark = self.rust().unread.marks(vec![chat_id.clone()]);
+        let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
                 api::msgactions::mark_unread(&client, &chat_id, arrival, &cmid).await
             }
             .await;
-            if let Err(e) = result {
-                tracing::warn!("mark as unread failed: {}", short_error(&e));
+            if let Err(e) = &result {
+                tracing::warn!("mark as unread failed: {}", short_error(e));
             }
+            let _ = qt.queue(move |mut this| {
+                let still = this.rust().unread.marks(vec![chat_id.clone()]) == mark;
+                if let Some(undo) = crate::failed_actions::after_shown(
+                    crate::failed_actions::Shown::MessageUnread,
+                    changed && still,
+                    &result,
+                    &short_error,
+                ) {
+                    this.as_mut().put_unread_back(&chat_id, true, undo);
+                }
+            });
         });
     }
 

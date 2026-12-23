@@ -95,3 +95,98 @@ async fn a_rename_that_fails_puts_the_name_back_and_the_typed_one_in_the_box() {
         RenameAfter::Saved
     );
 }
+
+/// Every request to the chat service's `<path>` (a prefix) by `method`
+/// answered `status`.
+fn serve(server: &MockServer, method: &str, path: &str, status: u16) {
+    server.on(method, &format!("{CHAT_SVC}{path}"), move |_| {
+        Reply::json(status, json!({})).header("retry-after", "0")
+    });
+}
+
+/// A shown change's request throttled, then with no network: each time its
+/// change goes back and, where `told`, the line starts with `told`; saved,
+/// nothing comes back. `request` makes the request against a client.
+async fn fails_as<F, Fut>(what: Shown, method: &str, path: &str, told: Option<&str>, request: F)
+where
+    F: Fn(api::client::TeamsClient) -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<()>>,
+{
+    let conversation = || {
+        Reply::json(
+            200,
+            json!({ "id": CHAT, "lastMessage": { "id": "1700000000000", "clientmessageid": "8811" } }),
+        )
+    };
+    let throttled = MockServer::start();
+    serve(&throttled, method, path, 429);
+    throttled.on(
+        "GET",
+        &format!("{CHAT_SVC}/v1/users/ME/conversations/"),
+        move |_| conversation(),
+    );
+    let offline = MockServer::start();
+    let offline_client = offline.sign_in();
+    drop(offline);
+    for (how, r) in [
+        ("429", request(throttled.sign_in()).await),
+        ("no network", request(offline_client).await),
+    ] {
+        assert!(r.is_err(), "{how}: {r:?}");
+        let undo = after_shown(what, true, &r, &cause).unwrap_or_else(|| panic!("{how}"));
+        assert!(undo.put_back, "{how}: {undo:?}");
+        match (told, &undo.line) {
+            (Some(told), Some(line)) => {
+                assert!(line.starts_with(&format!("{told}: ")), "{how}: {line}");
+                assert!(line.len() > told.len() + 2, "{how}: {line}");
+                assert!(
+                    !line.contains("http") && !line.contains(CHAT),
+                    "{how}: {line}"
+                );
+            }
+            (None, None) => {}
+            _ => panic!("{how}: {undo:?}"),
+        }
+        // Changed again since: that stands; the line still says it.
+        let later = after_shown(what, false, &r, &cause).unwrap();
+        assert_eq!((later.put_back, later.line), (false, undo.line));
+    }
+    let saved = MockServer::start();
+    serve(&saved, method, path, 200);
+    saved.on(
+        "GET",
+        &format!("{CHAT_SVC}/v1/users/ME/conversations/"),
+        move |_| conversation(),
+    );
+    let r = request(saved.sign_in()).await;
+    assert!(r.is_ok(), "{r:?}");
+    assert_eq!(after_shown(what, true, &r, &cause), None);
+}
+
+#[tokio::test]
+async fn a_chat_or_message_not_marked_read_or_unread_shows_as_it_was_and_says_so() {
+    fails_as(
+        Shown::ChatUnread(true),
+        "PUT",
+        "/v1/users/ME/conversations/",
+        Some("Couldn't mark the chat as unread"),
+        |c| async move { api::messages::mark_chat_unread_from_latest(&c, CHAT).await },
+    )
+    .await;
+    fails_as(
+        Shown::ChatUnread(false),
+        "PUT",
+        "/v1/users/ME/conversations/",
+        Some("Couldn't mark the chat as read"),
+        |c| async move { api::messages::mark_chat_read_to_latest(&c, CHAT).await },
+    )
+    .await;
+    fails_as(
+        Shown::MessageUnread,
+        "PUT",
+        "/v1/users/ME/conversations/",
+        Some("Couldn't mark the message as unread"),
+        |c| async move { api::msgactions::mark_unread(&c, CHAT, 1_700_000_000_000, "8811").await },
+    )
+    .await;
+}
