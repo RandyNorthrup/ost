@@ -1070,188 +1070,244 @@ pub fn zone_named(name: &str) -> Option<jiff::tz::TimeZone> {
     iana_zone(name)
 }
 
-/// Windows' time zone ids, the names Graph's dateTimeTimeZone takes:
-/// CLDR's windowsZones list as jiff 1.0.3 carries it
-/// (src/tz/system/windows/windows_zones.rs, Unlicense OR MIT), and the two
-/// older ids Teams' list still has (Kamchatka, Mid-Atlantic).
-const WINDOWS_IDS: [&str; 144] = [
-    "Afghanistan Standard Time",
-    "Alaskan Standard Time",
-    "Alberta Standard Time",
-    "Aleutian Standard Time",
-    "Altai Standard Time",
-    "Arab Standard Time",
-    "Arabian Standard Time",
-    "Arabic Standard Time",
-    "Argentina Standard Time",
-    "Astrakhan Standard Time",
-    "Atlantic Standard Time",
-    "AUS Central Standard Time",
-    "Aus Central W. Standard Time",
-    "AUS Eastern Standard Time",
-    "Azerbaijan Standard Time",
-    "Azores Standard Time",
-    "Bahia Standard Time",
-    "Bangladesh Standard Time",
-    "Belarus Standard Time",
-    "Bougainville Standard Time",
-    "British Columbia Standard Time",
-    "Canada Central Standard Time",
-    "Cape Verde Standard Time",
-    "Caucasus Standard Time",
-    "Cen. Australia Standard Time",
-    "Central America Standard Time",
-    "Central Asia Standard Time",
-    "Central Brazilian Standard Time",
-    "Central Europe Standard Time",
-    "Central European Standard Time",
-    "Central Pacific Standard Time",
-    "Central Standard Time",
-    "Central Standard Time (Mexico)",
-    "Chatham Islands Standard Time",
-    "China Standard Time",
-    "Cuba Standard Time",
-    "Dateline Standard Time",
-    "E. Africa Standard Time",
-    "E. Australia Standard Time",
-    "E. Europe Standard Time",
-    "E. South America Standard Time",
-    "Easter Island Standard Time",
-    "Eastern Standard Time",
-    "Eastern Standard Time (Mexico)",
-    "Egypt Standard Time",
-    "Ekaterinburg Standard Time",
-    "Fiji Standard Time",
-    "FLE Standard Time",
-    "Georgian Standard Time",
-    "GMT Standard Time",
-    "Greenland Standard Time",
-    "Greenwich Standard Time",
-    "GTB Standard Time",
-    "Haiti Standard Time",
-    "Hawaiian Standard Time",
-    "India Standard Time",
-    "Iran Standard Time",
-    "Israel Standard Time",
-    "Jordan Standard Time",
-    "Kaliningrad Standard Time",
-    "Korea Standard Time",
-    "Libya Standard Time",
-    "Line Islands Standard Time",
-    "Lord Howe Standard Time",
-    "Magadan Standard Time",
-    "Magallanes Standard Time",
-    "Manitoba Standard Time",
-    "Marquesas Standard Time",
-    "Mauritius Standard Time",
-    "Middle East Standard Time",
-    "Montevideo Standard Time",
-    "Morocco Standard Time",
-    "Mountain Standard Time",
-    "Mountain Standard Time (Mexico)",
-    "Myanmar Standard Time",
-    "N. Central Asia Standard Time",
-    "Namibia Standard Time",
-    "Nepal Standard Time",
-    "New Zealand Standard Time",
-    "Newfoundland Standard Time",
-    "Norfolk Standard Time",
-    "North Asia East Standard Time",
-    "North Asia Standard Time",
-    "North Korea Standard Time",
-    "Omsk Standard Time",
-    "Pacific SA Standard Time",
-    "Pacific Standard Time",
-    "Pacific Standard Time (Mexico)",
-    "Pakistan Standard Time",
-    "Paraguay Standard Time",
-    "Qyzylorda Standard Time",
-    "Romance Standard Time",
-    "Russia Time Zone 10",
-    "Russia Time Zone 11",
-    "Russia Time Zone 3",
-    "Russian Standard Time",
-    "SA Eastern Standard Time",
-    "SA Pacific Standard Time",
-    "SA Western Standard Time",
-    "Saint Pierre Standard Time",
-    "Sakhalin Standard Time",
-    "Samoa Standard Time",
-    "Sao Tome Standard Time",
-    "Saratov Standard Time",
-    "SE Asia Standard Time",
-    "Singapore Standard Time",
-    "South Africa Standard Time",
-    "South Sudan Standard Time",
-    "Sri Lanka Standard Time",
-    "Sudan Standard Time",
-    "Syria Standard Time",
-    "Taipei Standard Time",
-    "Tasmania Standard Time",
-    "Tocantins Standard Time",
-    "Tokyo Standard Time",
-    "Tomsk Standard Time",
-    "Tonga Standard Time",
-    "Transbaikal Standard Time",
-    "Turkey Standard Time",
-    "Turks And Caicos Standard Time",
-    "Ulaanbaatar Standard Time",
-    "US Eastern Standard Time",
-    "US Mountain Standard Time",
-    "UTC",
-    "UTC+12",
-    "UTC+13",
-    "UTC-02",
-    "UTC-08",
-    "UTC-09",
-    "UTC-11",
-    "Venezuela Standard Time",
-    "Vladivostok Standard Time",
-    "Volgograd Standard Time",
-    "W. Australia Standard Time",
-    "W. Central Africa Standard Time",
-    "W. Europe Standard Time",
-    "W. Mongolia Standard Time",
-    "West Asia Standard Time",
-    "West Bank Standard Time",
-    "West Pacific Standard Time",
-    "Yakutsk Standard Time",
-    "Yukon Standard Time",
-    "Kamchatka Standard Time",
-    "Mid-Atlantic Standard Time",
+/// Windows' time zone ids, the names Graph's dateTimeTimeZone takes, each
+/// with the zone Windows itself means by it: CLDR's windowsZones list as
+/// jiff 1.0.3 carries it (src/tz/system/windows/windows_zones.rs, Unlicense
+/// OR MIT), and the two older ids Teams' list still has (Kamchatka,
+/// Mid-Atlantic), which CLDR doesn't map, so they're never chosen.
+const WINDOWS_IDS: [(&str, Option<&str>); 144] = [
+    ("Afghanistan Standard Time", Some("Asia/Kabul")),
+    ("Alaskan Standard Time", Some("America/Anchorage")),
+    ("Alberta Standard Time", Some("America/Edmonton")),
+    ("Aleutian Standard Time", Some("America/Adak")),
+    ("Altai Standard Time", Some("Asia/Barnaul")),
+    ("Arab Standard Time", Some("Asia/Riyadh")),
+    ("Arabian Standard Time", Some("Asia/Dubai")),
+    ("Arabic Standard Time", Some("Asia/Baghdad")),
+    ("Argentina Standard Time", Some("America/Buenos_Aires")),
+    ("Astrakhan Standard Time", Some("Europe/Astrakhan")),
+    ("Atlantic Standard Time", Some("America/Halifax")),
+    ("AUS Central Standard Time", Some("Australia/Darwin")),
+    ("Aus Central W. Standard Time", Some("Australia/Eucla")),
+    ("AUS Eastern Standard Time", Some("Australia/Sydney")),
+    ("Azerbaijan Standard Time", Some("Asia/Baku")),
+    ("Azores Standard Time", Some("Atlantic/Azores")),
+    ("Bahia Standard Time", Some("America/Bahia")),
+    ("Bangladesh Standard Time", Some("Asia/Dhaka")),
+    ("Belarus Standard Time", Some("Europe/Minsk")),
+    ("Bougainville Standard Time", Some("Pacific/Bougainville")),
+    ("British Columbia Standard Time", Some("America/Vancouver")),
+    ("Canada Central Standard Time", Some("America/Regina")),
+    ("Cape Verde Standard Time", Some("Atlantic/Cape_Verde")),
+    ("Caucasus Standard Time", Some("Asia/Yerevan")),
+    ("Cen. Australia Standard Time", Some("Australia/Adelaide")),
+    ("Central America Standard Time", Some("America/Guatemala")),
+    ("Central Asia Standard Time", Some("Asia/Bishkek")),
+    ("Central Brazilian Standard Time", Some("America/Cuiaba")),
+    ("Central Europe Standard Time", Some("Europe/Budapest")),
+    ("Central European Standard Time", Some("Europe/Warsaw")),
+    ("Central Pacific Standard Time", Some("Pacific/Guadalcanal")),
+    ("Central Standard Time", Some("America/Chicago")),
+    (
+        "Central Standard Time (Mexico)",
+        Some("America/Mexico_City"),
+    ),
+    ("Chatham Islands Standard Time", Some("Pacific/Chatham")),
+    ("China Standard Time", Some("Asia/Shanghai")),
+    ("Cuba Standard Time", Some("America/Havana")),
+    ("Dateline Standard Time", Some("Etc/GMT+12")),
+    ("E. Africa Standard Time", Some("Africa/Nairobi")),
+    ("E. Australia Standard Time", Some("Australia/Brisbane")),
+    ("E. Europe Standard Time", Some("Europe/Chisinau")),
+    ("E. South America Standard Time", Some("America/Sao_Paulo")),
+    ("Easter Island Standard Time", Some("Pacific/Easter")),
+    ("Eastern Standard Time", Some("America/New_York")),
+    ("Eastern Standard Time (Mexico)", Some("America/Cancun")),
+    ("Egypt Standard Time", Some("Africa/Cairo")),
+    ("Ekaterinburg Standard Time", Some("Asia/Yekaterinburg")),
+    ("Fiji Standard Time", Some("Pacific/Fiji")),
+    ("FLE Standard Time", Some("Europe/Kiev")),
+    ("Georgian Standard Time", Some("Asia/Tbilisi")),
+    ("GMT Standard Time", Some("Europe/London")),
+    ("Greenland Standard Time", Some("America/Godthab")),
+    ("Greenwich Standard Time", Some("Atlantic/Reykjavik")),
+    ("GTB Standard Time", Some("Europe/Bucharest")),
+    ("Haiti Standard Time", Some("America/Port-au-Prince")),
+    ("Hawaiian Standard Time", Some("Pacific/Honolulu")),
+    ("India Standard Time", Some("Asia/Calcutta")),
+    ("Iran Standard Time", Some("Asia/Tehran")),
+    ("Israel Standard Time", Some("Asia/Jerusalem")),
+    ("Jordan Standard Time", Some("Asia/Amman")),
+    ("Kaliningrad Standard Time", Some("Europe/Kaliningrad")),
+    ("Korea Standard Time", Some("Asia/Seoul")),
+    ("Libya Standard Time", Some("Africa/Tripoli")),
+    ("Line Islands Standard Time", Some("Pacific/Kiritimati")),
+    ("Lord Howe Standard Time", Some("Australia/Lord_Howe")),
+    ("Magadan Standard Time", Some("Asia/Magadan")),
+    ("Magallanes Standard Time", Some("America/Punta_Arenas")),
+    ("Manitoba Standard Time", Some("America/Winnipeg")),
+    ("Marquesas Standard Time", Some("Pacific/Marquesas")),
+    ("Mauritius Standard Time", Some("Indian/Mauritius")),
+    ("Middle East Standard Time", Some("Asia/Beirut")),
+    ("Montevideo Standard Time", Some("America/Montevideo")),
+    ("Morocco Standard Time", Some("Africa/Casablanca")),
+    ("Mountain Standard Time", Some("America/Denver")),
+    ("Mountain Standard Time (Mexico)", Some("America/Mazatlan")),
+    ("Myanmar Standard Time", Some("Asia/Rangoon")),
+    ("N. Central Asia Standard Time", Some("Asia/Novosibirsk")),
+    ("Namibia Standard Time", Some("Africa/Windhoek")),
+    ("Nepal Standard Time", Some("Asia/Katmandu")),
+    ("New Zealand Standard Time", Some("Pacific/Auckland")),
+    ("Newfoundland Standard Time", Some("America/St_Johns")),
+    ("Norfolk Standard Time", Some("Pacific/Norfolk")),
+    ("North Asia East Standard Time", Some("Asia/Irkutsk")),
+    ("North Asia Standard Time", Some("Asia/Krasnoyarsk")),
+    ("North Korea Standard Time", Some("Asia/Pyongyang")),
+    ("Omsk Standard Time", Some("Asia/Omsk")),
+    ("Pacific SA Standard Time", Some("America/Santiago")),
+    ("Pacific Standard Time", Some("America/Los_Angeles")),
+    ("Pacific Standard Time (Mexico)", Some("America/Tijuana")),
+    ("Pakistan Standard Time", Some("Asia/Karachi")),
+    ("Paraguay Standard Time", Some("America/Asuncion")),
+    ("Qyzylorda Standard Time", Some("Asia/Qyzylorda")),
+    ("Romance Standard Time", Some("Europe/Paris")),
+    ("Russia Time Zone 10", Some("Asia/Srednekolymsk")),
+    ("Russia Time Zone 11", Some("Asia/Kamchatka")),
+    ("Russia Time Zone 3", Some("Europe/Samara")),
+    ("Russian Standard Time", Some("Europe/Moscow")),
+    ("SA Eastern Standard Time", Some("America/Cayenne")),
+    ("SA Pacific Standard Time", Some("America/Bogota")),
+    ("SA Western Standard Time", Some("America/La_Paz")),
+    ("Saint Pierre Standard Time", Some("America/Miquelon")),
+    ("Sakhalin Standard Time", Some("Asia/Sakhalin")),
+    ("Samoa Standard Time", Some("Pacific/Apia")),
+    ("Sao Tome Standard Time", Some("Africa/Sao_Tome")),
+    ("Saratov Standard Time", Some("Europe/Saratov")),
+    ("SE Asia Standard Time", Some("Asia/Bangkok")),
+    ("Singapore Standard Time", Some("Asia/Singapore")),
+    ("South Africa Standard Time", Some("Africa/Johannesburg")),
+    ("South Sudan Standard Time", Some("Africa/Juba")),
+    ("Sri Lanka Standard Time", Some("Asia/Colombo")),
+    ("Sudan Standard Time", Some("Africa/Khartoum")),
+    ("Syria Standard Time", Some("Asia/Damascus")),
+    ("Taipei Standard Time", Some("Asia/Taipei")),
+    ("Tasmania Standard Time", Some("Australia/Hobart")),
+    ("Tocantins Standard Time", Some("America/Araguaina")),
+    ("Tokyo Standard Time", Some("Asia/Tokyo")),
+    ("Tomsk Standard Time", Some("Asia/Tomsk")),
+    ("Tonga Standard Time", Some("Pacific/Tongatapu")),
+    ("Transbaikal Standard Time", Some("Asia/Chita")),
+    ("Turkey Standard Time", Some("Europe/Istanbul")),
+    ("Turks And Caicos Standard Time", Some("America/Grand_Turk")),
+    ("Ulaanbaatar Standard Time", Some("Asia/Ulaanbaatar")),
+    ("US Eastern Standard Time", Some("America/Indianapolis")),
+    ("US Mountain Standard Time", Some("America/Phoenix")),
+    ("UTC", Some("Etc/UTC")),
+    ("UTC+12", Some("Etc/GMT-12")),
+    ("UTC+13", Some("Etc/GMT-13")),
+    ("UTC-02", Some("Etc/GMT+2")),
+    ("UTC-08", Some("Etc/GMT+8")),
+    ("UTC-09", Some("Etc/GMT+9")),
+    ("UTC-11", Some("Etc/GMT+11")),
+    ("Venezuela Standard Time", Some("America/Caracas")),
+    ("Vladivostok Standard Time", Some("Asia/Vladivostok")),
+    ("Volgograd Standard Time", Some("Europe/Volgograd")),
+    ("W. Australia Standard Time", Some("Australia/Perth")),
+    ("W. Central Africa Standard Time", Some("Africa/Lagos")),
+    ("W. Europe Standard Time", Some("Europe/Berlin")),
+    ("W. Mongolia Standard Time", Some("Asia/Hovd")),
+    ("West Asia Standard Time", Some("Asia/Tashkent")),
+    ("West Bank Standard Time", Some("Asia/Hebron")),
+    ("West Pacific Standard Time", Some("Pacific/Port_Moresby")),
+    ("Yakutsk Standard Time", Some("Asia/Yakutsk")),
+    ("Yukon Standard Time", Some("America/Whitehorse")),
+    ("Kamchatka Standard Time", None),
+    ("Mid-Atlantic Standard Time", None),
 ];
 
-/// The Windows id Graph takes for a zone named any way [`zone_named`]
-/// reads (IANA, Windows or Teams' key): the id of that zone in Teams'
-/// list, checked to keep the same time. None for a name nothing knows or
-/// a zone without such an id, never UTC in its place.
-pub fn windows_id(name: &str) -> Option<&'static str> {
-    let name = name.trim();
-    let tz = zone_named(name)?;
-    // (Any other name zone_named reads is an IANA one, with a slash or
-    // without: "Asia/Tokyo", "Japan", "CET", "GMT".)
-    let key = key_for_windows(name).unwrap_or_else(|| key_for_iana(name));
-    let id = WINDOWS_IDS
+/// The zone Windows means by one of its ids (CLDR's): what Graph reads a
+/// time named by it in. None for an id CLDR doesn't map.
+pub fn windows_zone(id: &str) -> Option<jiff::tz::TimeZone> {
+    WINDOWS_IDS
         .iter()
-        .copied()
-        .find(|w| key_for_windows(w) == Some(key))?;
-    // (key_for_iana's last resort is "Utc" or a zone with the same
-    // standard offset: only a zone with the same offsets all year counts.)
-    let theirs = zone_named(id)?;
+        .find(|w| w.0 == id)
+        .and_then(|w| w.1)
+        .and_then(iana_zone)
+}
+
+/// Whether two zones keep the same offsets on the 15th of every third
+/// month, this year and next.
+fn same_offsets(a: &jiff::tz::TimeZone, b: &jiff::tz::TimeZone) -> bool {
     let year = crate::clock::local_now().year();
-    let same = (0..8i16).all(|q| {
+    (0..8i16).all(|q| {
         jiff::civil::date(year + q / 4, (q % 4) as i8 * 3 + 1, 15)
             .at(12, 0, 0, 0)
             .to_zoned_datetime(jiff::tz::TimeZone::UTC)
-            .is_ok_and(|t| tz.to_offset(t.timestamp()) == theirs.to_offset(t.timestamp()))
-    });
-    same.then_some(id)
+            .is_ok_and(|t| a.to_offset(t.timestamp()) == b.to_offset(t.timestamp()))
+    })
 }
 
-/// Teams' key for a zone named any way [`windows_id`] reads, checked the
-/// same way: the middle tier's name for it.
+/// The Windows id Graph takes for a zone named any way [`zone_named`]
+/// reads (IANA, Windows or Teams' key), checked against the zone Windows
+/// means by it ([`windows_zone`]), never against Teams' list. A Windows
+/// id is itself. Otherwise: the id of that zone in Teams' list when its
+/// Windows zone keeps the same time; else, of the ids in Teams' list,
+/// one whose Windows zone is that very zone, else one of the same country
+/// ("(Mexico)"), else the first that keeps the same time. None for a name
+/// nothing knows or a zone no such id keeps the time of, never UTC in its
+/// place. (Teams' list maps
+/// "Mountain Standard Time (Mexico)" to America/Chihuahua, UTC-6 since
+/// 2022, where Windows means America/Mazatlan, UTC-7; Kamchatka's and
+/// Mid-Atlantic's ids aren't Windows' any more. Codex on #882.)
+pub fn windows_id(name: &str) -> Option<&'static str> {
+    let name = name.trim();
+    let bare = name.strip_prefix("tzone://Microsoft/").unwrap_or(name);
+    if let Some(w) = WINDOWS_IDS
+        .iter()
+        .find(|w| w.1.is_some() && w.0.eq_ignore_ascii_case(bare))
+    {
+        return windows_zone(w.0).map(|_| w.0);
+    }
+    let tz = zone_named(name)?;
+    // (Any other name zone_named reads is a Teams key or an IANA name,
+    // with a slash or without: "Asia/Tokyo", "Japan", "CET", "GMT".)
+    let key = key_for_windows(name).unwrap_or_else(|| key_for_iana(name));
+    // (Only ids of Teams' list: the ones Teams itself sends Exchange.)
+    let keeps = |w: &&(&'static str, Option<&'static str>)| {
+        key_for_windows(w.0).is_some() && windows_zone(w.0).is_some_and(|z| same_offsets(&tz, &z))
+    };
+    let own = WINDOWS_IDS
+        .iter()
+        .find(|w| key_for_windows(w.0) == Some(key));
+    let named = tz.iana_name().map(str::to_owned);
+    let itself = |w: &&(&'static str, Option<&'static str>)| {
+        named.is_some()
+            && w.1
+                .and_then(iana_zone)
+                .is_some_and(|z| z.iana_name().map(str::to_owned) == named)
+    };
+    let country = own.and_then(|o| o.0.rfind(" (").map(|i| &o.0[i..]));
+    own.filter(keeps)
+        .or_else(|| WINDOWS_IDS.iter().filter(keeps).find(itself))
+        .or_else(|| {
+            country.and_then(|c| WINDOWS_IDS.iter().filter(keeps).find(|w| w.0.ends_with(c)))
+        })
+        .or_else(|| WINDOWS_IDS.iter().find(keeps))
+        .map(|w| w.0)
+}
+
+/// Teams' key for a zone named any way [`zone_named`] reads, when the zone
+/// Teams' list gives that key keeps the same time: the middle tier's name
+/// for it.
 pub fn teams_key(name: &str) -> Option<&'static str> {
-    windows_id(name).and_then(key_for_windows)
+    // (Teams' own key for the zone, by Teams' own list, as before: which
+    // zone the middle tier reads for "MountainStMexico", Teams' list's or
+    // Windows', is untried, so its key isn't moved to a neighbour's.)
+    let tz = zone_named(name.trim())?;
+    let key = key_for_windows(name.trim()).unwrap_or_else(|| key_for_iana(name.trim()));
+    zone_for_key(key)
+        .filter(|z| same_offsets(&tz, z))
+        .map(|_| key)
 }
 
 /// The zones of [`ZONES`] that jiff can read, in order.
@@ -1500,11 +1556,54 @@ mod tests {
     fn every_zone_of_teams_list_has_the_windows_id_graph_takes() {
         // (A new event on another calendar goes to Graph in its zone by
         // this id, TASK-1004.)
+        // Every key, checked against the zone Windows means by its id
+        // (CLDR's), not against Teams' own list: three keys' own ids mean
+        // another time, or nothing Windows still has (Codex on #882).
+        let mut not_their_own = vec![];
         for z in ZONES.iter().filter(|z| zone_for_key(z.0).is_some()) {
             let id = windows_id(z.0).unwrap_or_else(|| panic!("{} has no Windows id", z.0));
-            assert_eq!(key_for_windows(id), Some(z.0), "{id}");
-            assert!(WINDOWS_IDS.contains(&id));
+            let theirs = windows_zone(id).unwrap_or_else(|| panic!("{id}: no Windows zone"));
+            assert!(
+                same_offsets(&zone_for_key(z.0).unwrap(), &theirs),
+                "{} -> {id}",
+                z.0
+            );
+            assert!(key_for_windows(id).is_some(), "{id}");
+            if key_for_windows(id) != Some(z.0) {
+                not_their_own.push((z.0, id));
+            }
         }
+        assert_eq!(
+            not_their_own,
+            [
+                ("MountainStMexico", "Central Standard Time (Mexico)"),
+                ("MidAtlanticSt", "UTC-02"),
+                ("KamchatkaSt", "Russia Time Zone 11"),
+            ]
+        );
+        // A Windows id is the zone Windows means by it.
+        assert_eq!(
+            windows_id("Mountain Standard Time (Mexico)"),
+            Some("Mountain Standard Time (Mexico)")
+        );
+        let mazatlan = windows_zone("Mountain Standard Time (Mexico)").unwrap();
+        let jan = jiff::Timestamp::from_second(1_800_000_000).unwrap();
+        assert_eq!(mazatlan.to_offset(jan).seconds(), -7 * 3600);
+        assert_eq!(
+            windows_id("America/Chihuahua"),
+            Some("Central Standard Time (Mexico)")
+        );
+        assert_eq!(windows_id("Asia/Kamchatka"), Some("Russia Time Zone 11"));
+        assert_eq!(
+            windows_id("Kamchatka Standard Time"),
+            Some("Russia Time Zone 11")
+        );
+        assert_eq!(windows_zone("Kamchatka Standard Time"), None);
+        // Teams' key stays Teams' own: which zone the middle tier reads for
+        // it is untried.
+        assert_eq!(teams_key("MountainStMexico"), Some("MountainStMexico"));
+        assert_eq!(teams_key("America/Chihuahua"), Some("MountainStMexico"));
+        assert_eq!(teams_key("Asia/Kamchatka"), Some("KamchatkaSt"));
         for (name, id) in [
             ("PacificSt", "Pacific Standard Time"),
             ("Pacific Standard Time", "Pacific Standard Time"),
@@ -1531,7 +1630,7 @@ mod tests {
         assert_eq!(teams_key("Japan"), Some("TokyoSt"));
         for name in ["CET", "GMT", "EST5EDT", "Asia/Saigon"] {
             let id = windows_id(name).unwrap_or_else(|| panic!("{name} has no Windows id"));
-            let (ours, theirs) = (zone_named(name).unwrap(), zone_named(id).unwrap());
+            let (ours, theirs) = (zone_named(name).unwrap(), windows_zone(id).unwrap());
             for month in [1, 7] {
                 let t = jiff::civil::date(2027, month, 15)
                     .at(12, 0, 0, 0)
@@ -1566,20 +1665,6 @@ mod tests {
         assert_eq!(key_for_iana("Japan"), "TokyoSt");
     }
 
-    /// Whether two zones keep the same offsets on the 15th of every third
-    /// month this year and next.
-    fn same_offsets(a: &jiff::tz::TimeZone, b: &jiff::tz::TimeZone) -> bool {
-        let year = crate::clock::local_now().year();
-        (0..8i16).all(|q| {
-            let t = jiff::civil::date(year + q / 4, (q % 4) as i8 * 3 + 1, 15)
-                .at(12, 0, 0, 0)
-                .to_zoned_datetime(jiff::tz::TimeZone::UTC)
-                .unwrap()
-                .timestamp();
-            a.to_offset(t) == b.to_offset(t)
-        })
-    }
-
     #[test]
     fn an_old_name_gets_its_zones_id_or_none_never_a_neighbours() {
         // (tzdata 2026d links "Canada/Mountain" to America/Edmonton, which
@@ -1590,7 +1675,10 @@ mod tests {
             let id = windows_id(old);
             assert_eq!(id.is_some(), windows_id(now).is_some(), "{old} -> {now}");
             if let Some(id) = id {
-                assert!(same_offsets(&tz, &zone_named(id).unwrap()), "{old} -> {id}");
+                assert!(
+                    same_offsets(&tz, &windows_zone(id).unwrap()),
+                    "{old} -> {id}"
+                );
             }
             if !listed().iter().any(|(_, z)| same_offsets(&tz, z)) {
                 assert_eq!(id, None, "{old} -> {now}: no zone of Teams' list");

@@ -75,9 +75,31 @@ fn an_early_morning_in_tokyo_and_a_form_at_another_offset_go_as_tokyos_wall_cloc
     assert_eq!(e["startTime"], "2026-12-23T07:30:00+09:00");
     assert_eq!(e["utcOffset"], 540);
     // The same moment written at another offset: Tokyo's wall clock.
-    let f = form("2026-12-22T22:30:00Z", "2026-12-22T23:00:00Z", None);
+    let f = form(
+        "2026-12-22T22:30:00Z",
+        "2026-12-22T23:00:00Z",
+        Some(weekly(&[3], "2026-12-23T00:00:00+09:00")),
+    );
     let e = mt_event_in(&f, &me(), None, &tokyo).unwrap();
     assert_eq!(e["startTime"], "2026-12-23T07:30:00+09:00");
+    // A single timed event goes in UTC, as v0.6.2 sent it (Codex on #882:
+    // in the repeated hour of a clock change, wall times lose its order).
+    let f = form("2026-12-22T22:30:00Z", "2026-12-22T23:00:00Z", None);
+    let e = mt_event_in(&f, &me(), None, &tokyo).unwrap();
+    assert_eq!(
+        (
+            &e["eventTimeZone"],
+            &e["startTime"],
+            &e["endTime"],
+            &e["utcOffset"]
+        ),
+        (
+            &json!("UTC"),
+            &json!("2026-12-22T22:30:00+00:00"),
+            &json!("2026-12-22T23:00:00+00:00"),
+            &json!(0)
+        )
+    );
 }
 
 #[test]

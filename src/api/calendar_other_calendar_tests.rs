@@ -294,22 +294,110 @@ fn a_half_hour_zone_keeps_its_half_hour_and_its_day() {
 }
 
 #[test]
-fn a_zone_outlook_cant_name_is_refused_never_sent_as_utc() {
-    let form = other_calendar_form(
+fn a_series_goes_in_the_zone_windows_means_by_its_id() {
+    // Teams' list maps "Mountain Standard Time (Mexico)" to Chihuahua
+    // (UTC-6 since 2022), Windows to Mazatlan (UTC-7): a series in
+    // Chihuahua goes by an id Windows reads as UTC-6, and one named by
+    // that id goes at Mazatlan's time (Codex on #882).
+    let form = |offset: &str| {
+        other_calendar_form(
+            &format!("2026-12-23T17:00:00{offset}"),
+            &format!("2026-12-23T17:30:00{offset}"),
+            Some(weekly(&[3], &format!("2026-12-23T00:00:00{offset}"), None)),
+        )
+    };
+    for zone in ["America/Chihuahua", "MountainStMexico"] {
+        let b = graph_event_from_form(&form("-06:00"), zone).unwrap();
+        assert_eq!(
+            (&b["start"], &b["recurrence"]["range"]["recurrenceTimeZone"]),
+            (
+                &json!({"dateTime": "2026-12-23T17:00:00", "timeZone": "Central Standard Time (Mexico)"}),
+                &json!("Central Standard Time (Mexico)")
+            ),
+            "{zone}"
+        );
+    }
+    let b = graph_event_from_form(&form("-07:00"), "Mountain Standard Time (Mexico)").unwrap();
+    assert_eq!(
+        b["start"],
+        json!({"dateTime": "2026-12-23T17:00:00", "timeZone": "Mountain Standard Time (Mexico)"})
+    );
+    // Kamchatka's and Mid-Atlantic's ids are no longer Windows': ones that
+    // keep the same time.
+    let b = graph_event_from_form(&form("+12:00"), "KamchatkaSt").unwrap();
+    assert_eq!(
+        b["start"],
+        json!({"dateTime": "2026-12-23T17:00:00", "timeZone": "Russia Time Zone 11"})
+    );
+    let b = graph_event_from_form(&form("-02:00"), "MidAtlanticSt").unwrap();
+    assert_eq!(
+        b["start"],
+        json!({"dateTime": "2026-12-23T17:00:00", "timeZone": "UTC-02"})
+    );
+}
+
+#[test]
+fn a_repeat_or_all_day_event_in_a_zone_outlook_cant_name_is_refused_never_sent_as_utc() {
+    let weekly_form = other_calendar_form(
         "2026-12-23T17:00:00-08:00",
         "2026-12-23T17:30:00-08:00",
+        Some(weekly(&[3], "2026-12-23T00:00:00-08:00", None)),
+    );
+    let mut all_day = other_calendar_form(
+        "2026-12-24T00:00:00-08:00",
+        "2026-12-25T00:00:00-08:00",
         None,
     );
-    for zone in ["", "Mars/Olympus", "Nowhere Standard Time"] {
-        let e = graph_event_from_form(&form, zone).unwrap_err();
-        assert_eq!(
-            e.to_string(),
-            format!("Outlook has no time zone for {zone:?}")
-        );
+    all_day.all_day = true;
+    for form in [&weekly_form, &all_day] {
+        for zone in ["", "Mars/Olympus", "Nowhere Standard Time"] {
+            let e = graph_event_from_form(form, zone).unwrap_err();
+            assert_eq!(
+                e.to_string(),
+                format!("Outlook has no time zone for {zone:?}")
+            );
+        }
     }
     // A time that isn't one is refused too.
     let form = other_calendar_form("soon", "2026-12-23T17:30:00-08:00", None);
     assert!(graph_event_from_form(&form, "PacificSt").is_err());
+    let mut form = weekly_form.clone();
+    form.start = "soon".into();
+    assert!(graph_event_from_form(&form, "PacificSt").is_err());
+}
+
+/// What v0.6.2 sent Graph for a single timed event (its
+/// graph_event_from_form, run on 02d1d0173 on a box): this build sends the
+/// same bytes, whatever the zone, known or not (TASK-1004; Codex on #882
+/// found a single event in the repeated hour sent as local times lost its
+/// order).
+#[test]
+fn a_single_timed_event_goes_byte_for_byte_as_v0_6_2_sent_it() {
+    for (start, end, v0_6_2) in [
+        // The repeated hour of November 7, 2027 in Pacific: 01:30 PDT to
+        // 01:00 PST, half an hour later.
+        (
+            "2027-11-07T01:30:00-07:00",
+            "2027-11-07T01:00:00-08:00",
+            r#"{"attendees":[],"body":{"content":"","contentType":"html"},"end":{"dateTime":"2027-11-07T09:00:00","timeZone":"UTC"},"isAllDay":false,"start":{"dateTime":"2027-11-07T08:30:00","timeZone":"UTC"},"subject":"Plan"}"#,
+        ),
+        // A plain day.
+        (
+            "2026-12-23T17:00:00-08:00",
+            "2026-12-23T17:30:00-08:00",
+            r#"{"attendees":[],"body":{"content":"","contentType":"html"},"end":{"dateTime":"2026-12-24T01:30:00","timeZone":"UTC"},"isAllDay":false,"start":{"dateTime":"2026-12-24T01:00:00","timeZone":"UTC"},"subject":"Plan"}"#,
+        ),
+    ] {
+        // (A zone with a Windows id, its IANA name, one without, none.)
+        for zone in ["PacificSt", "America/Los_Angeles", "Mars/Olympus", ""] {
+            let b = graph_event_from_form(&other_calendar_form(start, end, None), zone).unwrap();
+            assert_eq!(
+                serde_json::to_string(&b).unwrap(),
+                v0_6_2,
+                "{start} {zone:?}"
+            );
+        }
+    }
 }
 
 #[tokio::test]
@@ -328,10 +416,11 @@ async fn an_event_in_another_calendar_goes_in_the_forms_zone_and_an_unknown_zone
         mail: "test.user@example.test".into(),
         mri: format!("8:orgid:{}", ts::ME_OID),
     };
+    // (A weekly series: a single timed event goes in UTC, below.)
     let mut form = other_calendar_form(
         "2026-12-01T18:00:00-05:00",
         "2026-12-01T18:30:00-05:00",
-        None,
+        Some(weekly(&[2], "2026-12-01T00:00:00-05:00", None)),
     );
     form.time_zone = "EasternSt".into();
     schedule(&client, &form, &me).await.unwrap();
@@ -351,4 +440,22 @@ async fn an_event_in_another_calendar_goes_in_the_forms_zone_and_an_unknown_zone
     let e = schedule(&client, &form, &me).await.unwrap_err();
     assert!(e.to_string().contains("Outlook has no time zone"), "{e}");
     assert_eq!(posts(&server).len(), 1);
+    // A single timed event there goes in UTC, as it always has, and
+    // without asking the mailbox for its zone.
+    form.recurrence = None;
+    form.time_zone.clear();
+    schedule(&client, &form, &me).await.unwrap();
+    let sent = posts(&server);
+    assert_eq!(
+        (sent.len(), &sent[1].json()["start"]),
+        (
+            2,
+            &json!({"dateTime": "2026-12-01T23:00:00", "timeZone": "UTC"})
+        )
+    );
+    assert!(
+        server
+            .requests_to(&format!("{GRAPH}/me/mailboxSettings"))
+            .is_empty()
+    );
 }

@@ -4075,37 +4075,53 @@ pub fn offset_to_utc(t: &str) -> Result<String> {
 
 /// A new event for Graph from the form (another of your calendars):
 /// subject, details, times, all day, place, people, show as, a Teams
-/// meeting. Its times go as local times in `zone` (the form's zone, any
-/// name [`super::events_tz::windows_id`] reads), named by its Windows id:
-/// Graph reads a repeat's weekdays and dates in the event's zone, and a
-/// series keeps its time of day across daylight saving changes only in a
-/// zone that has them. (Sent in UTC, a Wednesday 17:00 Pacific weekly
-/// repeated on Tuesdays and moved an hour in March, TASK-1004.) A zone
-/// without a Windows id is refused, never sent as UTC.
+/// meeting. A single timed event's times go in UTC, the instants the form
+/// gives, as they always have. A repeating or all-day one goes in local
+/// times in `zone` (the form's zone, any name
+/// [`super::events_tz::windows_id`] reads), named by a Windows id whose
+/// Windows zone keeps that zone's time: Graph reads a repeat's weekdays and
+/// dates, and an all-day event's days, in the event's zone, and a series
+/// keeps its time of day across daylight saving changes only in a zone
+/// that has them. (Sent in UTC, a Wednesday 17:00 Pacific weekly repeated
+/// on Tuesdays and moved an hour in March, TASK-1004.) Such an event in a
+/// zone without a Windows id is refused, never sent as UTC.
 pub fn graph_event_from_form(form: &MeetingForm, zone: &str) -> Result<serde_json::Value> {
-    let windows = super::events_tz::windows_id(zone)
-        .with_context(|| format!("Outlook has no time zone for {zone:?}"))?;
-    let tz = super::events_tz::zone_named(windows)
-        .with_context(|| format!("Outlook has no time zone for {zone:?}"))?;
-    let local = |t: &str| -> Result<String> {
-        let at = crate::clock::parse_rfc3339(t).with_context(|| format!("Not a time: {t}"))?;
-        Ok(crate::clock::format(
-            &at.timestamp().to_zoned_datetime(tz.clone()),
-            "%Y-%m-%dT%H:%M:%S",
-        ))
-    };
-    // An all-day event: midnight to midnight of the form's days, in the
-    // same zone.
-    let (start, end) = if form.all_day {
-        let day = |t: &str| {
-            t.get(..10)
-                .filter(|d| crate::clock::parse_date(d, "%Y-%m-%d").is_some())
-                .map(|d| format!("{d}T00:00:00"))
-                .with_context(|| format!("Not a date: {t}"))
+    let (start, end, windows) = if form.all_day || form.recurrence.is_some() {
+        let windows = super::events_tz::windows_id(zone)
+            .with_context(|| format!("Outlook has no time zone for {zone:?}"))?;
+        // (The zone Windows means by that id: what Graph reads the times
+        // in.)
+        let tz = super::events_tz::windows_zone(windows)
+            .with_context(|| format!("Outlook has no time zone for {zone:?}"))?;
+        let local = |t: &str| -> Result<String> {
+            let at = crate::clock::parse_rfc3339(t).with_context(|| format!("Not a time: {t}"))?;
+            Ok(crate::clock::format(
+                &at.timestamp().to_zoned_datetime(tz.clone()),
+                "%Y-%m-%dT%H:%M:%S",
+            ))
         };
-        (day(&form.start)?, day(&form.end)?)
+        // An all-day event: midnight to midnight of the form's days, in
+        // the same zone.
+        if form.all_day {
+            let day = |t: &str| {
+                t.get(..10)
+                    .filter(|d| crate::clock::parse_date(d, "%Y-%m-%d").is_some())
+                    .map(|d| format!("{d}T00:00:00"))
+                    .with_context(|| format!("Not a date: {t}"))
+            };
+            (day(&form.start)?, day(&form.end)?, windows)
+        } else {
+            (local(&form.start)?, local(&form.end)?, windows)
+        }
     } else {
-        (local(&form.start)?, local(&form.end)?)
+        // (A single timed event in the repeated hour of a daylight saving
+        // change, 01:30-07:00 to 01:00-08:00, keeps its order only as
+        // instants: Codex on #882.)
+        (
+            offset_to_utc(&form.start)?,
+            offset_to_utc(&form.end)?,
+            "UTC",
+        )
     };
     let mut body = serde_json::json!({
         "subject": form.subject,
@@ -4343,17 +4359,15 @@ fn mt_event_in(
     // sends, by its Teams key ("Utc" only for a system on UTC). The middle
     // tier reads a repeat's weekdays and an all-day event's days in that
     // zone, so one that has neither name is refused (TASK-1004: sent in
-    // UTC, a weekly evening meeting repeated on the day before); a single
-    // timed event can still go as UTC instants.
-    let system_key = if form.time_zone.is_empty() {
+    // UTC, a weekly evening meeting repeated on the day before). A single
+    // timed event without the form's zone goes in UTC, as it always has.
+    let zoned = form.recurrence.is_some() || form.all_day;
+    let system_key = if form.time_zone.is_empty() && zoned {
         system.iana_name().and_then(super::events_tz::teams_key)
     } else {
         None
     };
-    if form.time_zone.is_empty()
-        && system_key.is_none()
-        && (form.recurrence.is_some() || form.all_day)
-    {
+    if form.time_zone.is_empty() && system_key.is_none() && zoned {
         bail!(
             "Outlook has no time zone for {:?}",
             system.iana_name().unwrap_or_default()
@@ -4413,8 +4427,8 @@ fn mt_event_in(
         .collect::<Vec<_>>()
         .join("-");
     // The middle tier reads the times as wall-clock times in
-    // eventTimeZone: the form's as they are, else in the system's zone,
-    // else in UTC.
+    // eventTimeZone: the form's as they are, else (a repeating or all-day
+    // event) in the system's zone, else in UTC.
     let in_zone = |t: &str| {
         if !form.time_zone.is_empty() {
             return t.to_string();
@@ -4520,10 +4534,13 @@ pub async fn schedule(
     };
     // Another of your calendars (the form's picker): Graph's create in it.
     if !form.calendar_id.is_empty() && form.channel.is_none() {
-        // (The form's zone, else your mailbox's as the rest of the
-        // calendar reads it; an unread mailbox zone is the system's, as
-        // update_event_request takes it, never UTC in its place.)
-        let zone = if form.time_zone.is_empty() {
+        // (A repeating or all-day event's zone: the form's, else your
+        // mailbox's as the rest of the calendar reads it; an unread mailbox
+        // zone is the system's, as update_event_request takes it, never UTC
+        // in its place. A single timed event needs none: it goes in UTC.)
+        let zone = if !form.all_day && form.recurrence.is_none() {
+            String::new()
+        } else if form.time_zone.is_empty() {
             let mailbox = mailbox_time_zone().await;
             if mailbox == "UTC" {
                 crate::clock::local_zone()
