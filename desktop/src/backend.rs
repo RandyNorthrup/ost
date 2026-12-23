@@ -1620,6 +1620,9 @@ mod content_share;
 mod other_device;
 #[path = "presenting.rs"]
 mod presenting;
+/// A joined meeting's roster pushes, watched (TASK-0876).
+#[path = "roster_push_watch.rs"]
+mod roster_push_watch;
 
 /// The meeting a move between meetings left (its link, title and breakout
 /// state), to go back to when the move fails.
@@ -10653,6 +10656,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // consult, one we moved out of, the preheat, the kept or held main
     // meeting, the lobby return) it belongs to.
     let call_tag = event_call_tag(json);
+    // Each call's roster pushes, counted whoever they're for (the
+    // preheat's too): whether that call's pushes reach us (TASK-0876).
+    if let Some(tag) = call_tag.as_deref()
+        && json.contains("conversation/rosterUpdate")
+    {
+        note_roster_push(tag);
+    }
     // The consult call's events (its own callback tag): its end takes us
     // back to the held call; the rest is its own.
     if let Some(tag) = call_tag.clone() {
@@ -12539,6 +12549,9 @@ async fn resume_roster(
         Vec::new()
     });
     tracing::info!(count = people.len(), "resumed roster");
+    // Its push address watched (TASK-0876; a resume may bring no push, so
+    // not its first push).
+    watch_meeting_pushes(qt, call, roster_push_watch::PushWatch::resumed());
     let _ = qt.queue(move |mut this| {
         this.as_mut().apply_roster(people);
         let mine = std::mem::take(&mut this.as_mut().rust_mut().held_self);
@@ -12667,6 +12680,9 @@ fn seed_roster(
         .map(|p| p.server_muted);
     tracing::info!(count = joined.len(), ?own_server_muted, "joined roster");
     let _ = qt.queue(move |mut this| this.as_mut().apply_roster(joined));
+    // A meeting's pushes watched (TASK-0876): the window says when they
+    // don't come.
+    watch_meeting_pushes(qt, call, roster_push_watch::PushWatch::default());
     // Everyone else in the conversation: asked for without waiting, so the
     // call is stored and shown connected first (TASK-0497, TASK-0498), and
     // added once the answer comes, while it's still this call.
@@ -12727,6 +12743,96 @@ fn seed_roster(
             this.as_mut().apply_roster(missing)
         });
     });
+}
+
+/// The pushed rosterUpdates seen this run, per call tag (TASK-0876).
+fn roster_pushes() -> &'static std::sync::Mutex<HashMap<String, u64>> {
+    static PUSHES: OnceLock<std::sync::Mutex<HashMap<String, u64>>> = OnceLock::new();
+    PUSHES.get_or_init(Default::default)
+}
+
+/// A pushed rosterUpdate for the call tagged `tag`.
+fn note_roster_push(tag: &str) {
+    let mut pushes = roster_pushes().lock().unwrap_or_else(|e| e.into_inner());
+    // (A few calls' worth: an old call's count is never asked about again.)
+    if pushes.len() > 32 && !pushes.contains_key(tag) {
+        pushes.clear();
+    }
+    *pushes.entry(tag.to_string()).or_default() += 1;
+}
+
+/// How many rosterUpdates were pushed for the call tagged `tag`.
+fn roster_pushes_of(tag: &str) -> u64 {
+    roster_pushes()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(tag)
+        .copied()
+        .unwrap_or(0)
+}
+
+/// The push watches: only the newest sets the notice (a breakout room's
+/// main meeting, a meeting left for another or rejoined, no longer does).
+static PUSH_WATCHES: roster_push_watch::Watches = roster_push_watch::Watches::new();
+
+/// The joined call `call`'s roster pushes watched while it's the call
+/// shown, when it's a meeting ([`roster_push_watch`]); the notice off for
+/// any other call.
+fn watch_meeting_pushes(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    call: &outgoing::OutgoingCall,
+    state: roster_push_watch::PushWatch,
+) {
+    let watch = PUSH_WATCHES.begin();
+    let _ = qt.queue(|_| calling::set_call_roster_pushes_missing(false));
+    if call.meeting_info().is_none() {
+        return;
+    }
+    let (qt, call_id, tag) = (
+        qt.clone(),
+        call.call_id().to_string(),
+        call.call_tag().to_string(),
+    );
+    runtime().spawn(async move {
+        roster_push_watch::watch(
+            state,
+            || look_at_watched_call(call_id.clone(), tag.clone()),
+            |missing| {
+                match missing {
+                    Some(why) => tracing::warn!(
+                        ?why,
+                        pushes = roster_pushes_of(&tag),
+                        "roster: this meeting's updates aren't reaching OST (who joins or leaves, mutes, recording); the call window says so"
+                    ),
+                    None => tracing::info!("roster: the updates notice is off (an update came, the call left the screen or it ended)"),
+                }
+                if PUSH_WATCHES.is_latest(watch) {
+                    let on = missing.is_some();
+                    let _ = qt.queue(move |_| calling::set_call_roster_pushes_missing(on));
+                }
+            },
+        )
+        .await;
+    });
+}
+
+/// One look at the watched call `call_id` (tagged `tag`).
+async fn look_at_watched_call(call_id: String, tag: String) -> roster_push_watch::Seen {
+    let current = last_call_ids()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .placed
+        .as_ref()
+        .is_some_and(|p| p.0 == call_id);
+    let slot = call_slot().lock().await;
+    // (Not stored yet just after the join: not let in yet, for the watch.)
+    let call = slot.outgoing.as_ref().filter(|c| c.call_id() == call_id);
+    roster_push_watch::Seen {
+        current,
+        admitted: call.is_some_and(|c| !c.in_lobby()),
+        pushes: roster_pushes_of(&tag),
+        reaches_us: call.is_none_or(|c| c.pushes_reach_live_session()),
+    }
 }
 
 /// While a placed call's participant list is being asked for

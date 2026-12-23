@@ -1018,6 +1018,12 @@ fn bring_back(
     slot.active = held.active;
     slot.outgoing = held.outgoing;
     slot.superseded_untagged = held.superseded_untagged;
+    // A meeting's push watch ended when it left the window: watched again
+    // (TASK-0876), its push address only, as a resumed meeting's (a hold
+    // may bring no push; Codex).
+    if let Some(call) = slot.outgoing.as_ref() {
+        watch_meeting_pushes(qt, call, roster_push_watch::PushWatch::resumed());
+    }
     // The second call's media may have taken the echo canceller with it
     // (a session that ends stops it): the held call gets it back.
     if teams_cli::calling::apm::current().is_none() {

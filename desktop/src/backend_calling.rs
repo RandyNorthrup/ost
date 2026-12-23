@@ -76,6 +76,9 @@ pub mod qobject {
         #[qproperty(QString, call_language_mismatch)]
         /// The meeting is locked (Teams' Lock the meeting).
         #[qproperty(bool, call_meeting_locked)]
+        /// The meeting's updates (roster pushes) aren't reaching OST, so
+        /// it can't show who joins or whether it's recorded (TASK-0876).
+        #[qproperty(bool, call_roster_pushes_missing)]
         /// The call is a scheduled meeting joined from its link (not a
         /// chat's group call or Meet now).
         #[qproperty(bool, call_scheduled)]
@@ -1675,6 +1678,9 @@ pub(crate) fn call_meeting_locked() -> bool {
 pub(crate) fn set_call_meeting_locked(v: bool) {
     CALL.with(|o| o.set_call_meeting_locked(v));
 }
+pub(crate) fn set_call_roster_pushes_missing(v: bool) {
+    CALL.with(|o| o.set_call_roster_pushes_missing(v));
+}
 pub(crate) fn call_scheduled() -> bool {
     CALL.with(|o| *o.call_scheduled()).unwrap_or_default()
 }
@@ -2231,6 +2237,7 @@ pub struct CallRust {
     chat_live_roster_json: QString,
     call_muted_remotely: i32,
     call_meeting_locked: bool,
+    call_roster_pushes_missing: bool,
     call_network_strength: QString,
     call_language_mismatch: QString,
     call_scheduled: bool,
