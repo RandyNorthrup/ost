@@ -11,8 +11,8 @@
 use super::{
     FilesText, Returned, UPLOADED_LINE, current_upload, draft_row_name, file_line_names,
     file_stamp, files_back_draft, files_may_have_gone, files_not_sent_text, is_reply_key,
-    keep_returned_files, named_files, reply_channel, returned_file_lines, returns_text,
-    take_returned_files_of,
+    keep_returned_files, named_files, reply_channel, returned_draft, returned_file_lines,
+    returns_text, take_returned_files_of,
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -348,6 +348,81 @@ fn the_message_comes_back_as_its_box_had_it() {
 
     // Files alone: nothing for a draft (they're kept for the chat's box).
     assert!(!returns_text(&files_back_draft("", None, "")));
+}
+
+/// A box with every field set, its send failed: what comes back is what a
+/// second Send sends, field by field. Its HTML (RichText's export) goes
+/// back through the importer (not as Qt's HTML, which drops code blocks,
+/// quotes and inline code); a delivery option set back to normal comes
+/// back normal; a message with files has no clip to bring back (a clip
+/// goes on its own first, and one taken off stays off).
+#[test]
+fn every_field_comes_back_as_it_was_sent() {
+    let html = "<p>run <code>ls -l</code> first</p><blockquote><p>the quoted words</p></blockquote>\
+                <p itemtype=\"http://schema.skype.com/CodeBlockEditor\" id=\"codeBlockEditor-1\">&nbsp;</p>\
+                <pre class=\"language-rust\" itemid=\"codeBlockEditor-1\"><code>let a = 1;</code></pre>\
+                <p><img src=\"file:///home/u/.cache/ost/pasted/p.png\"></p>";
+    let rich = FilesText {
+        html: html.into(),
+        media: vec![api::messages::ComposeMedia {
+            src: "file:///home/u/.cache/ost/pasted/p.png".into(),
+            kind: "pasted".into(),
+            ..Default::default()
+        }],
+        quote: Some(api::messages::Quote {
+            message_id: "1797900000001".into(),
+            sender_name: "OST Test 2".into(),
+            preview: "quoted".into(),
+            ..Default::default()
+        }),
+    };
+    // Important set back to normal before Send: "".
+    let d = files_back_draft("", Some(&rich), "");
+    assert_eq!(d["html"], html);
+    assert_eq!(d["media"], serde_json::to_value(&rich.media).unwrap());
+    assert_eq!(d["quote"], serde_json::to_value(&rich.quote).unwrap());
+    assert_eq!(d["importance"], "");
+    assert_eq!(d["scheduleAt"], 0);
+    assert!(d.get("clip").is_none(), "{d}");
+    // Read by the importer (setDraftState's importRich), not Qt's HTML.
+    assert!(d.get("qtHtml").is_none(), "{d}");
+    assert_eq!(d["richExport"], true);
+    // What the importer gets from it: the code block, the quote and the
+    // inline code as the box's own.
+    let blocks = api::compose_blocks::compose_blocks(html);
+    assert!(
+        blocks
+            .iter()
+            .any(|b| b.kind == "code" && b.lang == "rust" && b.text == "let a = 1;"),
+        "{blocks:?}"
+    );
+    assert!(
+        blocks
+            .iter()
+            .any(|b| b.quote && b.html.contains("the quoted words")),
+        "{blocks:?}"
+    );
+    assert!(
+        blocks
+            .iter()
+            .any(|b| b.html.contains(api::compose_blocks::INLINE_CODE_MARK)),
+        "{blocks:?}"
+    );
+    // Kept for its chat (no box showed it): the draft is RichText's too,
+    // with nothing it didn't have.
+    let kept = returned_draft(d.clone(), Default::default());
+    assert!(!kept.qt_html);
+    assert_eq!(kept.html, html);
+    assert_eq!(kept.importance, "");
+    assert_eq!(kept.schedule_ms, 0);
+    assert_eq!(kept.quote, rich.quote);
+    // A plain one too.
+    let plain = files_back_draft("a\nb", None, "urgent");
+    assert!(
+        plain.get("qtHtml").is_none() && plain["richExport"] == true,
+        "{plain}"
+    );
+    assert!(!returned_draft(plain, Default::default()).qt_html);
 }
 
 #[test]

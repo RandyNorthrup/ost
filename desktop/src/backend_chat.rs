@@ -2185,7 +2185,9 @@ pub(super) fn returned_draft(back: serde_json::Value, kept: Draft) -> Draft {
         time: teams_cli::clock::now_ms().max(0) as u64,
         roam: kept.roam,
         conflict: kept.conflict,
-        qt_html: true,
+        // (A message with files is RichText's export, read back by the
+        // importer: `richExport`, TASK-1014.)
+        qt_html: !back["richExport"].as_bool().unwrap_or(false),
         quote: quote.or(kept.quote),
         schedule_ms: if schedule_ms > 0 {
             schedule_ms
@@ -2350,10 +2352,13 @@ pub(super) fn files_back_draft(
             serde_json::Value::Null,
         ),
     };
+    // (Its HTML is RichText's export, read back by the box's importer:
+    // code blocks, quotes and inline code come back as they were. Not as
+    // Qt's own HTML, which keeps none of them.)
     json!({
         "text": text,
         "html": html,
-        "qtHtml": true,
+        "richExport": true,
         "media": media,
         "quote": quote,
         "scheduleAt": 0,

@@ -122,3 +122,4 @@ test("a file taken out of the box takes its upload with it: added again, it's up
     assert.ok(conv.indexOf("uploaded = ReturnedFiles.only(uploaded, pendingFiles)") > 0);
     assert.ok(conv.indexOf("root.uploaded = k.uploaded || ({})") > 0);
 });
+

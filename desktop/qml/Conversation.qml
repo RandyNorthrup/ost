@@ -1323,9 +1323,10 @@ Rectangle {
             root.restoreSendOptions(d, false)
             return
         }
-        const kept = compose.media
-        compose.insertHtmlAt(0, d.html || "")
-        compose.media = (d.media || []).concat(kept)
+        // (Qt's own HTML goes in as it is; RichText's export, a message
+        // with files, through the importer with what's there since.)
+        compose.media = (d.media || []).concat(compose.media)
+        compose.prependHtml(d.html || "", !!d.qtHtml)
         root.restoreSendOptions(d, true)
     }
     Connections {
