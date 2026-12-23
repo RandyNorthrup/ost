@@ -4,7 +4,7 @@ title: Code blocks, quotes and inline code in a message sent with a picture or a
 status: To Do
 assignee: []
 created_date: '2026-12-23T04:55:00Z'
-updated_date: '2026-12-23T10:53:00Z'
+updated_date: '2026-12-23T11:14:00Z'
 labels:
   - compose
 dependencies: []
@@ -20,7 +20,7 @@ A message with picked or pasted pictures, or with a recorded clip, is sent from 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Measured: what goes over the wire and what Teams shows for a message with a code block, a quote and inline code sent together with a picture, and together with a clip
-- [ ] #2 If anything is lost or changed, such a message goes as the box had it (as a message without pictures does), with a test on the sent HTML
+- [x] #2 If anything is lost or changed, such a message goes as the box had it (as a message without pictures does), with a test on the sent HTML
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -37,4 +37,6 @@ Prepared 2026-12-23 (read of the send path on 0.6.3's #896 head, nothing run):
 - Likely fix if confirmed: send box.formatted (RichText's export already writes <img src> and mention links) on both media paths and in FirstMessageClip, and update tst_compose_send's two editorHtml tests.
 
 Live check 2026-12-23 10:32 UTC (testpc1, test3, harness 301fda550 + live timer): with a picture, the message OST posted had <span style="background-color:#ffffff">cargo test</span> where the box had <code>cargo test</code>, and the box's code block (CodeBlockEditor paragraph + pre) was gone. The clip and quote cases weren't shown cleanly (the test typed the lines as one paragraph); the send path is the same. Read the server's edit_html in the next check.
+
+Fix (local-1020 c4a7e5c14, stacked on the post banner fixes): the picture and clip paths and a first message held for its clip send RichText's export (box.formatted), as without media; a message that comes back (rich_back, back_draft, the held clip message) is that export, read back by the importer (richExport). Tests: teams-cli formats_go_out_the_same_with_a_picture_as_without (pasted, uploaded, GIF, sticker: the same HTML apart from the picture, in its place and at its size; mention and custom emoji kept), desktop a_clips_message_keeps_the_texts_formats, tst_compose_send's each-format test, tst_compose_box_returned, tst_first_message_clip. QML red drills q1-q4 red locally; Rust drills e1-e5 in the box run. AC #1 for the clip and the fixed build: the 13:20 UTC slot (G0 without media, G1 picture, G2 clip; edit_html compared).
 <!-- SECTION:NOTES:END -->
