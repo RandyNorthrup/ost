@@ -29,6 +29,12 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 - **A chat opened while Teams asks OST to slow down now loads by itself**
   once Teams allows it again, often in the first minute after signing in.
   It stayed empty until you opened another chat (TASK-1029).
+- **A reply in Activity or Followed threads no longer takes over the
+  previous post's time or Important mark.** Opening another post there
+  kept the reply box's scheduled time and Important or Urgent, so the next
+  reply could go at that time or flagged; in a channel's post view, a
+  recorded clip stayed too. The box now starts empty for each post
+  (TASK-1014).
 
 ## [0.6.3] - 2026-12-23
 

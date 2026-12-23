@@ -338,10 +338,25 @@ Item {
     function resetCompose() {
         // (The last post's kept draft stays kept: not emptied by the person.)
         compose.keptDraftKey = ""
+        emptyReply()
+    }
+    /// The reply box emptied of all a reply sends (sendAsReply): its text,
+    /// pictures, Loop component and previews, quote, delivery option and
+    /// schedule, files, cloud files and clip. Discard, and another post in
+    /// a view that keeps its box (Activity, Followed threads, a channel's
+    /// post view): the last post's Important or time went with the next
+    /// one's reply (0.6.3), as a clip recorded for it did.
+    function emptyReply() {
         compose.quote = null
+        compose.importance = ""
+        compose.scheduleAt = 0
         compose.clear()
-        pendingFiles = []
+        win.pendingFiles = []
         cloudAttach.clear()
+        // (Its recording deleted, one still being stored too: its upload
+        // finds no box. A view with no recorder has none to drop.)
+        if (compose.videoClip) win.clipDropRequested(compose)
+        compose.videoClip = null
     }
     Component.onCompleted: reopen()
     Component.onDestruction: if (openedKey) { const p = openedKey.split(";messageid="); chatBackend.closeThreadWindow(p[0], p[1]) }
@@ -1288,7 +1303,7 @@ Item {
         onAttachRequested: a => win.openAttach(a)
         onSubmit: win.send()
         // Discard: its delivery option and scheduled time go too.
-        onCancelled: { quote = null; importance = ""; scheduleAt = 0; win.pendingFiles = []; cloudAttach.clear(); if (videoClip) win.clipDropRequested(compose) }
+        onCancelled: win.emptyReply()
         onLoopLinkRequested: (fileRef, fileName, scope, edit) => cloudAttach.openLoopLink(compose, fileRef, fileName, scope, edit)
         Component.onCompleted: if (!win.inPane) focusEditor()
     }

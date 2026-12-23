@@ -124,3 +124,67 @@ test("ChannelPosts' and PostThread's reply boxes take it; ComposeBox clears it o
     const box = readFileSync(new URL("../qml/ComposeBox.qml", import.meta.url), "utf8");
     assert.ok(box.indexOf("onEmptyChanged: DraftKeys.boxEmptied(chatBackend, root)") > 0);
 });
+
+// A function's body from QML source, by its declaration line.
+function body(src, decl) {
+    const at = src.indexOf(decl);
+    assert.ok(at >= 0, decl);
+    return src.slice(at, src.indexOf("\n    }", at) + 6);
+}
+
+test("another post in a view that keeps its reply box gets it empty of all a reply sends", () => {
+    const box = readFileSync(new URL("../qml/ComposeBox.qml", import.meta.url), "utf8");
+    const post = readFileSync(new URL("../qml/PostThread.qml", import.meta.url), "utf8");
+    const send = body(box, "    function sendAsReply(channel, rootId, files, alsoChannel) {");
+    const clear = body(box, "    function clear() {");
+    const empty = body(post, "    function emptyReply() {");
+    // What emptyReply (or the box's clear, which it calls) sets back for
+    // each thing of the box's sendAsReply reads; its own calls that hold
+    // nothing of the reply's.
+    const resets = {
+        quote: [empty, "compose.quote = null"],
+        importance: [empty, 'compose.importance = ""'],
+        scheduleAt: [empty, "compose.scheduleAt = 0"],
+        videoClip: [empty, "compose.videoClip = null"],
+        clipForCheck: [empty, "compose.videoClip = null"],
+        plainText: [clear, "input.clear()"],
+        formattedText: [clear, "input.clear()"],
+        mediaInUse: [clear, "media = []"],
+        loop: [clear, "loop = null"],
+        loopForSend: [clear, "loop = null"],
+        previewForSend: [clear, "urlPreview = null"],
+        appCardForSend: [clear, "appCard = null"],
+    };
+    const calls = ["clear", "sendRefusal", "showBanner", "loopSent", "formatting"];
+    const reads = new Set(send.match(/root\.[A-Za-z_]+/g).map(r => r.slice(5)));
+    for (const r of reads) {
+        if (calls.includes(r)) continue;
+        assert.ok(resets[r], `sendAsReply reads root.${r}: does emptyReply set it back?`);
+        assert.ok(resets[r][0].includes(resets[r][1]), `${r}: ${resets[r][1]}`);
+    }
+    assert.ok(empty.includes("compose.clear()") && clear.includes("previewUrl = \"\""));
+    // Its files and cloud files (the view's, given to sendAsReply).
+    assert.ok(empty.includes("win.pendingFiles = []") && empty.includes("cloudAttach.clear()"));
+    assert.ok(empty.includes("if (compose.videoClip) win.clipDropRequested(compose)"));
+
+    // Run: everything set, then another post.
+    const fn = new Function("compose", "win", "cloudAttach", empty.slice(empty.indexOf("{") + 1, -1));
+    const dropped = [];
+    const compose = { quote: { preview: "q" }, importance: "urgent", scheduleAt: 1798561020000, videoClip: { id: "c" },
+        text: "typed", clear() { this.text = "" } };
+    const cloud = { n: 2, clear() { this.n = 0 } };
+    const win = { pendingFiles: ["/tmp/a.txt"], clipDropRequested(b) { dropped.push(b) } };
+    fn(compose, win, cloud);
+    assert.deepEqual([compose.quote, compose.importance, compose.scheduleAt, compose.videoClip, compose.text, win.pendingFiles, cloud.n],
+        [null, "", 0, null, "", [], 0]);
+    assert.deepEqual(dropped, [compose]);
+
+    // Discard and another post use it; another post keeps the last one's
+    // kept draft kept, then takes its own (takeKept, after).
+    assert.ok(post.includes("onCancelled: win.emptyReply()"));
+    const reset = body(post, "    function resetCompose() {");
+    assert.ok(reset.indexOf('compose.keptDraftKey = ""') < reset.indexOf("emptyReply()"));
+    assert.ok(post.includes("onThreadKeyChanged: { resetCompose(); reopenLater.restart() }"));
+    assert.ok(body(post, "    function reopen() {").includes("DraftKeys.takeKept(chatBackend, compose, openedKey)"));
+});
+
