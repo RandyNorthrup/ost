@@ -5,7 +5,10 @@
 // summary from CHANGELOG.md, and a release without one stops (TASK-1009).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { changelogSummary, headingAnchor, pageOpening } from "../../tools/ci/changelog-summary.mjs";
 
 const LOG = `# Changelog
@@ -84,4 +87,22 @@ test("CHANGELOG.md's 0.6 releases each have a summary", () => {
   // (0.5.0 and earlier have only items: their pages were written by hand.)
   const log = readFileSync(new URL("../../CHANGELOG.md", import.meta.url), "utf8");
   for (const v of ["0.6.0", "0.6.1", "0.6.2"]) assert.equal(changelogSummary(log, v).ok, true, v);
+});
+
+test("the script's error goes to stderr, nothing to stdout", () => {
+  // release.yml sends stdout to the notes file or /dev/null: an error
+  // there would leave the failed release without a reason.
+  const dir = mkdtempSync(join(tmpdir(), "changelog-summary-"));
+  const file = join(dir, "CHANGELOG.md");
+  writeFileSync(file, LOG);
+  const script = new URL("../../tools/ci/changelog-summary.mjs", import.meta.url).pathname;
+  const run = (v) => spawnSync(process.execPath, [script, v, `v${v}`, file], { encoding: "utf8" });
+  const bad = run("0.6.4");
+  assert.equal(bad.status, 1);
+  assert.equal(bad.stdout, "");
+  assert.match(bad.stderr, /^::error::CHANGELOG\.md has no section for 0\.6\.4/);
+  const good = run("0.6.3");
+  assert.equal(good.status, 0);
+  assert.equal(good.stderr, "");
+  assert.ok(good.stdout.startsWith("A hotfix release."));
 });

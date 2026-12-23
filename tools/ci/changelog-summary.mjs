@@ -9,8 +9,9 @@
 // <version> is the release's (0.6.3; a pre-release or dry-run suffix,
 // 0.6.3-rc1 or 0.6.3-dryrun12, reads 0.6.3's section). <ref> is what the
 // link points at: the tag, or a dry run's commit. It prints the summary and
-// the link, or exits 1 with a GitHub error naming the version when
-// CHANGELOG.md has no section for it or the section has no summary. The
+// the link on stdout, or exits 1 with a GitHub error on stderr naming the
+// version when CHANGELOG.md has no section for it or the section has no
+// summary. The
 // extraction is changelogSummary, tested in
 // desktop/tests/changelog_summary.test.mjs.
 
@@ -70,7 +71,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
   }
   const r = pageOpening(readFileSync(file, "utf8"), version, ref);
   if (!r.ok) {
-    console.log(`::error::${r.error}: a release page starts with it (TASK-1009)`);
+    // (On stderr: the callers send stdout to the notes file or /dev/null,
+    // and GitHub reads workflow commands from stderr too.)
+    console.error(`::error::${r.error}: a release page starts with it (TASK-1009)`);
     process.exit(1);
   }
   console.log(r.text);
