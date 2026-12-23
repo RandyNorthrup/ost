@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-21T14:10:00Z'
-updated_date: '2026-12-22T20:57:00Z'
+updated_date: '2026-12-23T02:05:00Z'
 labels:
   - desktop
   - chat
@@ -25,9 +25,9 @@ Both of OST's Trouter paths (socket.io on main, v4/c since TASK-0823) start only
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Trouter's check request and v4/c connect start alongside the chat list's load, not after it, and nothing that needs the chat list (its kept state, the chat sync after a message loss) runs before it's ready
+- [x] #1 Trouter's check request and v4/c connect start alongside the chat list's load, not after it, and nothing that needs the chat list (its kept state, the chat sync after a message loss) runs before it's ready
 - [ ] #2 Time from OST's start to registered and listening is measured live against main and against Teams desktop's 184 ms check-to-socket, and is no slower on any leg
-- [ ] #3 Pushes that arrive before the chat list is ready are applied once it is, not lost (checked live: a message sent in the first seconds of a start shows)
+- [x] #3 Pushes that arrive before the chat list is ready are applied once it is, not lost (checked live: a message sent in the first seconds of a start shows)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -62,4 +62,6 @@ Live check 2026-12-22 13:14-13:26 UTC (linuxlt, test3 profile meetx3, test1 send
 - Chat list shown, branch minus main per round: +1120 +185 +440 -1652 -306 -197 -1122 +294 -96 +429 -423 -125 ms (median -110, mean -121); the branch was later in 5 of 12. Medians: main 3277, branch 3146. The list read alone: median difference -10 ms. No delay: the +125 ms of the 4-start run was noise (the spread between rounds is +-1.6 s).
 - Listening: branch sooner in all 12 rounds, by 581-4640 ms (median 1512); medians main 4706, branch 3156. AC #2 holds.
 - Main's chat-list phases (4 starts with Qt's start-up marks; ms after the start command): first chat-list request at 493-1417 (QML ready ~600, first frame ~1000); the CSA endpoint 401 (140-340 ms) and the chatsvcagg 401 (150-300 ms) before the endpoint that works; reading 486 chats in 12 pages 900-1200 ms; the meeting-chat-kinds read 430-640 ms; to "overview loaded" ~300 ms; shown 20-80 ms later. The two refused endpoints cost ~0.4-0.6 s of every start: a separate task.
+
+Built so far (PR #891, 064a2af40): the socket starts alongside the chat list's load. Boxes: the full suite on testpc2, e4e3fabea: 4045 passed; 1 failed (the port-9 test, fixed in 064a2af40); both clippys green. net::timing_tests 5/5 on macmini with the fix, both clippys green. CI green, Codex clean. AC #1 and #3 hold. AC #2 holds against main (12-round ABBA above). Still open: the Teams leg, i.e. OST's check-to-socket time against Teams desktop's 184 ms. OST's log doesn't time its Trouter check request, so this needs one more start with the net timing on (the check request and the socket's open in one log).
 <!-- SECTION:NOTES:END -->
