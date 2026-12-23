@@ -1,9 +1,11 @@
 ---
 id: TASK-1010
 title: 'Start: do not ask two endpoints that refuse us before the chat list'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@calls-agent'
 created_date: '2026-12-22T21:00:00Z'
+updated_date: '2026-12-23T03:14:00Z'
 labels:
   - performance
   - desktop
