@@ -4,9 +4,10 @@ title: >-
   New event as Teams 26334: Outlook's New event window with Series, the time
   panel, time zones and Discard event
 status: In Progress
-assignee: []
+assignee:
+  - '@calendar-agent'
 created_date: '2026-12-12T07:09:00Z'
-updated_date: '2026-12-23T02:37:00Z'
+updated_date: '2026-12-23T19:57:00Z'
 labels:
   - calendar
   - event-form
@@ -28,6 +29,7 @@ Teams 26334's New (and New ▾ ▸ Event) opens "New event" in the same 1122 x 7
 - [ ] #4 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
 - [x] #5 A slot's double click opens the New event window at that slot's time, as Teams 26334's (Mon 12/14/2026 10:00 AM - 10:30 AM from a 10 AM slot)
 - [ ] #6 Close with nothing changed closes at once, as Teams
+- [ ] #7 A list of everything Teams 26334 shows on New event (toolbar, fields, panels, menus), and for each of OST's entry points to New event (toolbar New, New ▸ Event, More options' New, a slot's double click or Enter, the event page's Copy, any other) where it lands today and where it should land, in the notes
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -41,4 +43,6 @@ Built so far: the toolbar's New and New ▸ Event (and More options' New) open O
 
 Close (AC #3, #6), read in Teams desktop 26334.1708.5530.6563 on testpc2 as OST Test 2 (cal53, 2026-12-23 ~02:1x UTC): New event opens in the hosted calendar's frame. Close on an untouched form closes with no dialog. With a title typed, Close asks "Discard event" / "Are you sure you want to discard this event?" with OK and Cancel. Cancel keeps the form and its title; OK discards it and nothing is saved.
 Built (64a38b62b, local): the New event bar's Close asks the hosted page as a closing tab does (RequestClose, its beforeunload). It closes when the page may go, shows Outlook's Discard event when the page asks, and closes after 5 s if the page doesn't answer. tst_page_close_guard.qml: 8 tests pass; the red drill fails 5. Still to read live: that Outlook's compose page asks in its beforeunload once it holds changes.
+
+Taken over by the calendar agent (2026-12-23, after cal56). Next: the New event list (AC #7), from cal54/cal56/cal57's dumps of Teams 26334's form and from OST's entry points in the code; then #3 and #6 after cal58's legs B and C (OST's Close, 2026-12-24 03:00 UTC).
 <!-- SECTION:NOTES:END -->
