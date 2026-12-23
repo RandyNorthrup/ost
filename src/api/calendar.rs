@@ -4193,6 +4193,38 @@ pub async fn owa_action(action: &str, body: &serde_json::Value) -> Result<serde_
     Ok(v)
 }
 
+/// Whether an Outlook action's answer confirms it (TASK-0836): its
+/// `ResponseCode` (in the first response message, or on the body itself as
+/// `CancelCalendarEvent` puts it, with or without the `Body` wrapper) is
+/// `NoError`, or it has none and its `ResponseClass` says `Success`. Any
+/// other code fails with that code; an answer with neither (empty, a page,
+/// another shape) fails too, as nothing says Outlook did it. `what` is what
+/// was asked ("cancel the event").
+pub(crate) fn owa_confirmed(v: &serde_json::Value, what: &str) -> Result<()> {
+    let first = |paths: &[&str]| {
+        paths
+            .iter()
+            .find_map(|p| v.pointer(p).and_then(|c| c.as_str()))
+    };
+    let code = first(&[
+        "/Body/ResponseMessages/Items/0/ResponseCode",
+        "/Body/ResponseCode",
+        "/ResponseMessages/Items/0/ResponseCode",
+        "/ResponseCode",
+    ]);
+    let class = first(&[
+        "/Body/ResponseMessages/Items/0/ResponseClass",
+        "/Body/ResponseClass",
+        "/ResponseMessages/Items/0/ResponseClass",
+        "/ResponseClass",
+    ]);
+    match (code, class) {
+        (Some("NoError"), _) | (None, Some("Success")) => Ok(()),
+        (Some(code), _) => bail!("Outlook didn't {what}: {code}"),
+        (None, _) => bail!("Outlook didn't confirm that it could {what}"),
+    }
+}
+
 /// One Outlook web service request (`https://outlook.office.com/<path>`) as
 /// Teams' hosted calendar sends it: its token (the hosted calendar's app,
 /// through Teams' broker), `x-anchormailbox`, the session id,
@@ -5972,14 +6004,7 @@ pub async fn send_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
     let tz = mailbox_time_zone().await;
     let body = update_event_request(&ews_id(&path_id), &cur, form, &tz)?;
     let v = owa_action("UpdateCalendarEvent", &body).await?;
-    let code = v
-        .pointer("/Body/ResponseMessages/Items/0/ResponseCode")
-        .and_then(|c| c.as_str())
-        .unwrap_or("NoError");
-    if code != "NoError" {
-        bail!("Outlook didn't update the event: {code}");
-    }
-    Ok(())
+    owa_confirmed(&v, "update the event")
 }
 
 /// The `UpdateCalendarEvent` request for [`send_event_update`]: the event as
@@ -7195,15 +7220,7 @@ pub async fn cancel_event(ev: &serde_json::Value, scope: &str, note: &str) -> Re
     let tz = mailbox_time_zone().await;
     let body = cancel_event_request(&ews_id(event_path_id(&id)?), scope, note, &tz);
     let v = owa_action("CancelCalendarEvent", &body).await?;
-    let code = v
-        .pointer("/Body/ResponseMessages/Items/0/ResponseCode")
-        .or_else(|| v.pointer("/Body/ResponseCode"))
-        .and_then(|c| c.as_str())
-        .unwrap_or("NoError");
-    if code != "NoError" {
-        bail!("Outlook didn't cancel the event: {code}");
-    }
-    Ok(())
+    owa_confirmed(&v, "cancel the event")
 }
 
 /// The `CancelCalendarEvent` request for [`cancel_event`]. The message goes
