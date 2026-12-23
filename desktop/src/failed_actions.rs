@@ -11,24 +11,28 @@ pub(crate) enum RenameAfter {
     Saved,
     /// Not saved, the chat still open: the header shows `name` again (when
     /// it still shows the typed one), and the rename box opens again with
-    /// `typed`, saying `why`.
+    /// `typed`, saying `why`; a box open again with another name being
+    /// typed keeps that, and says `named` (which names `typed`).
     BackInBox {
         name: Option<String>,
         typed: String,
         why: String,
+        named: String,
     },
     /// Not saved, another chat open by now: its header isn't touched, and
     /// the person is told which name didn't go.
     Told { line: String },
 }
 
-/// How a rename of `chat` from `before` to `typed` ends, given its
-/// request's `result`, the chat open now (`open`) and the name its header
-/// shows (`shown`). `cause` words an error (the app's short error: no URL,
-/// no id).
+/// How a rename of `chat` to `typed` ends, given its request's `result`,
+/// the chat open now (`open`) and the name its header shows (`shown`).
+/// `back`: the name the service last confirmed, when this rename is the
+/// latest of the chat's ([`Confirmed::settled`]); an earlier one failing
+/// while a later one is on its way only says so. `cause` words an error
+/// (the app's short error: no URL, no id).
 pub(crate) fn after_rename(
     chat: &str,
-    before: &str,
+    back: Option<&str>,
     typed: &str,
     open: &str,
     shown: &str,
@@ -38,21 +42,108 @@ pub(crate) fn after_rename(
     let Err(e) = result else {
         return RenameAfter::Saved;
     };
-    let cause = cause(e);
-    if open == chat {
-        RenameAfter::BackInBox {
-            name: (shown == typed).then(|| before.to_string()),
+    match back {
+        Some(back) if open == chat => RenameAfter::BackInBox {
+            name: (shown == typed).then(|| back.to_string()),
             typed: typed.to_string(),
-            why: format!("Couldn't rename the chat: {cause}"),
-        }
-    } else {
-        RenameAfter::Told {
-            line: format!("Couldn't rename the chat to \u{201c}{typed}\u{201d}: {cause}"),
-        }
+            why: told("Couldn't rename the chat", e, cause),
+            named: rename_not_saved(typed, e, cause),
+        },
+        _ => RenameAfter::Told {
+            line: rename_not_saved(typed, e, cause),
+        },
     }
 }
 
-/// A change shown at once, before its request went (TASK-1013).
+/// The line for a rename to `typed` that wasn't saved, naming the name (in
+/// the app language).
+pub(crate) fn rename_not_saved(
+    typed: &str,
+    e: &anyhow::Error,
+    cause: &dyn Fn(&anyhow::Error) -> String,
+) -> String {
+    let action =
+        crate::backend::tr("Couldn't rename the chat to \u{201c}%1\u{201d}").replace("%1", typed);
+    format!("{action}: {}", cause(e))
+}
+
+/// A value shown at once and saved after (a chat's name, Read receipts):
+/// the one the service last confirmed (loaded or saved) and the changes
+/// made since, so a change that fails goes back to what the service has,
+/// never to a value only shown on its way there (TASK-1013).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Confirmed<T> {
+    /// The value the service last confirmed.
+    value: T,
+    /// The change it came from (0, or the changes made by then: loaded).
+    at: u64,
+    /// The changes made so far.
+    made: u64,
+    /// The change whose value shows (`at` once one went back).
+    shown: u64,
+    /// Changes not answered yet.
+    waiting: u64,
+}
+
+impl<T: Clone> Confirmed<T> {
+    /// Loaded: what the service has, shown.
+    pub(crate) fn new(value: T) -> Self {
+        Confirmed {
+            value,
+            at: 0,
+            made: 0,
+            shown: 0,
+            waiting: 0,
+        }
+    }
+
+    /// The service's value, loaded again and shown: it stands over every
+    /// change made before.
+    pub(crate) fn loaded(&mut self, value: T) {
+        self.value = value;
+        self.at = self.made;
+        self.shown = self.made;
+    }
+
+    /// A change shown, its request on its way: its number.
+    pub(crate) fn change(&mut self) -> u64 {
+        self.made += 1;
+        self.shown = self.made;
+        self.waiting += 1;
+        self.made
+    }
+
+    /// Change `n` (to `value`) answered: `saved` or not. What to show now,
+    /// if anything: a failed change that still shows goes back to the
+    /// confirmed value; a saved one shows when the value showing is older
+    /// (a later change failed and went back before this one was saved).
+    pub(crate) fn settled(&mut self, n: u64, value: T, saved: bool) -> Option<T> {
+        self.waiting = self.waiting.saturating_sub(1);
+        if saved {
+            if n > self.at {
+                self.value = value.clone();
+                self.at = n;
+            }
+            if self.shown < n {
+                self.shown = n;
+                return Some(value);
+            }
+            None
+        } else if n == self.shown {
+            self.shown = self.at;
+            Some(self.value.clone())
+        } else {
+            None
+        }
+    }
+
+    /// No change on its way.
+    pub(crate) fn idle(&self) -> bool {
+        self.waiting == 0
+    }
+}
+
+/// A chat list change shown at once, before its request went (TASK-1013).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Shown {
     /// The chat list's Mark as unread (`true`) or Mark as read (`false`).
@@ -61,45 +152,29 @@ pub(crate) enum Shown {
     MessageUnread,
     /// The chat list's Hide (`true`) or Unhide (`false`).
     ChatHidden(bool),
-    /// Settings' Read receipts turned on (`true`) or off (`false`).
-    ReadReceipts(bool),
 }
 
-/// What a shown change whose request failed leaves behind.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Undo {
-    /// Show it as it was again (nothing has changed it since).
-    pub put_back: bool,
-    /// The line saying which action didn't happen; `None` where the control
-    /// going back says it (Teams' settings app only logs a refused save,
-    /// TASK-0728).
-    pub line: Option<String>,
-}
-
-/// How a change shown at once (`what`) ends, given its request's `result`;
-/// `unchanged`: the change is still shown as this request made it (nobody
-/// has changed it since). `cause` words an error, as in [`after_rename`].
+/// How a list change shown at once (`what`) ends, given its request's
+/// `result`: `None` saved, else the line saying which action didn't
+/// happen. The list isn't put back from what it showed before (that may
+/// be only another change on its way): it is read back from the service.
+/// `cause` words an error, as in [`after_rename`].
 pub(crate) fn after_shown(
     what: Shown,
-    unchanged: bool,
     result: &anyhow::Result<()>,
     cause: &dyn Fn(&anyhow::Error) -> String,
-) -> Option<Undo> {
+) -> Option<String> {
     let Err(e) = result else {
         return None;
     };
     let action = match what {
-        Shown::ChatUnread(true) => Some("Couldn't mark the chat as unread"),
-        Shown::ChatUnread(false) => Some("Couldn't mark the chat as read"),
-        Shown::MessageUnread => Some("Couldn't mark the message as unread"),
-        Shown::ChatHidden(true) => Some("Couldn't hide the chat"),
-        Shown::ChatHidden(false) => Some("Couldn't unhide the chat"),
-        Shown::ReadReceipts(_) => None,
+        Shown::ChatUnread(true) => "Couldn't mark the chat as unread",
+        Shown::ChatUnread(false) => "Couldn't mark the chat as read",
+        Shown::MessageUnread => "Couldn't mark the message as unread",
+        Shown::ChatHidden(true) => "Couldn't hide the chat",
+        Shown::ChatHidden(false) => "Couldn't unhide the chat",
     };
-    Some(Undo {
-        put_back: unchanged,
-        line: action.map(|a| told(a, e, cause)),
-    })
+    Some(told(action, e, cause))
 }
 
 /// The line for an action that didn't happen: the action (in the app

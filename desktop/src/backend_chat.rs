@@ -454,10 +454,18 @@ pub mod qobject {
         /// Rename the open group chat (Teams' Name group chat).
         #[qinvokable]
         fn rename_chat(self: Pin<&mut ChatBackend>, topic: &QString);
-        /// A rename of the open chat wasn't saved: the name typed, for the
-        /// rename box again, and why, naming the rename (TASK-1013).
+        /// A rename of the open chat (`chat`) wasn't saved: the name typed,
+        /// for the rename box again, and why, naming the rename; `named`
+        /// says it with the name, for a box with another name being typed
+        /// (TASK-1013).
         #[qsignal]
-        fn rename_failed(self: Pin<&mut ChatBackend>, typed: QString, why: QString);
+        fn rename_failed(
+            self: Pin<&mut ChatBackend>,
+            chat: QString,
+            typed: QString,
+            why: QString,
+            named: QString,
+        );
         /// Name a Meet now you started (its pre-join's title field, as
         /// Teams: "<you> named the meeting <title>.").
         #[qinvokable]
@@ -1889,6 +1897,9 @@ pub struct ChatRust {
     pub(super) last_typing_sent: Option<std::time::Instant>,
     /// Chats with messages pushed since the user last opened them.
     pub(super) unread: UnreadChats,
+    /// Renames on their way, by chat: the name the service last confirmed
+    /// (TASK-1013).
+    pub(super) renames: HashMap<String, crate::failed_actions::Confirmed<String>>,
     /// The chat list as loaded, before unread flags are applied.
     pub(super) chats: Vec<serde_json::Value>,
     /// The newest message id in the open chat.
@@ -9598,9 +9609,6 @@ impl qobject::ChatBackend {
         if changed {
             self.as_mut().publish_chats();
         }
-        // (Its change count: anything since, a push or another mark, and
-        // what it left stands.)
-        let mark = self.rust().unread.marks(vec![chat_id.clone()]);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -9615,42 +9623,26 @@ impl qobject::ChatBackend {
             if let Err(e) = &result {
                 tracing::warn!("mark read/unread failed: {}", short_error(e));
             }
-            // (Not marked: the list shows it as it was, and says so, TASK-1013.)
-            let _ = qt.queue(move |mut this| {
-                let still = this.rust().unread.marks(vec![chat_id.clone()]) == mark;
-                let what = crate::failed_actions::Shown::ChatUnread(unread);
-                if let Some(undo) = crate::failed_actions::after_shown(
-                    what,
-                    changed && still,
-                    &result,
-                    &short_error,
-                ) {
-                    this.as_mut().put_unread_back(&chat_id, unread, undo);
-                }
-            });
+            // (Not marked: the list shows what the service has, and says
+            // so, TASK-1013.)
+            let what = crate::failed_actions::Shown::ChatUnread(unread);
+            if let Some(line) = crate::failed_actions::after_shown(what, &result, &short_error) {
+                let _ = qt.queue(move |this| this.unread_not_marked(chat_id, line));
+            }
         });
     }
 
-    /// A Mark as read or unread of `chat_id` that failed (`unread`: what it
-    /// tried): the list shows the chat as it was, and the line says which
-    /// didn't happen (TASK-1013).
-    fn put_unread_back(
-        mut self: Pin<&mut Self>,
-        chat_id: &str,
-        unread: bool,
-        undo: crate::failed_actions::Undo,
-    ) {
-        if undo.put_back {
-            if unread {
-                self.as_mut().rust_mut().unread.remove(chat_id);
-            } else {
-                self.as_mut().rust_mut().unread.insert(chat_id.to_string());
-            }
-            self.as_mut().publish_chats();
+    /// A Mark as read or unread of `chat_id` that failed: the line says
+    /// which didn't happen, and the chat's unread state is read back from
+    /// the service (not put back from what the list showed before: that may
+    /// be only another mark on its way), unless something marks it
+    /// meanwhile (TASK-1013).
+    fn unread_not_marked(self: Pin<&mut Self>, chat_id: String, line: String) {
+        core_status(QString::from(line.as_str()));
+        if let Ok(mut s) = unread_to_check().lock() {
+            s.insert(chat_id);
         }
-        if let Some(line) = undo.line {
-            core_status(QString::from(line.as_str()));
-        }
+        self.check_unread();
     }
 
     pub fn add_chat_members(self: Pin<&mut Self>, mris_json: &QString, days: i32) {
@@ -9861,9 +9853,17 @@ impl qobject::ChatBackend {
         {
             return;
         }
-        // (The header shows the new name at once; a failure puts the old one
-        // back and the typed one in the rename box, TASK-1013.)
+        // (The header shows the new name at once; a failure puts back the
+        // name the service has and the typed one in the rename box,
+        // TASK-1013.)
         let before = self.rust().current_chat_name.to_string();
+        let n = self
+            .as_mut()
+            .rust_mut()
+            .renames
+            .entry(chat_id.clone())
+            .or_insert_with(|| crate::failed_actions::Confirmed::new(before))
+            .change();
         self.as_mut()
             .set_current_chat_name(QString::from(topic.as_str()));
         let qt = self.qt_thread();
@@ -9876,25 +9876,45 @@ impl qobject::ChatBackend {
             let _ = qt.queue(move |mut this| {
                 let open = this.rust().current_chat_id.to_string();
                 let shown = this.rust().current_chat_name.to_string();
+                let back = (this.as_mut().rust_mut().renames.get_mut(&chat_id))
+                    .and_then(|t| t.settled(n, topic.clone(), result.is_ok()));
+                if this.rust().renames.get(&chat_id).is_some_and(|t| t.idle()) {
+                    this.as_mut().rust_mut().renames.remove(&chat_id);
+                }
                 use crate::failed_actions::{RenameAfter, after_rename};
                 match after_rename(
                     &chat_id,
-                    &before,
+                    back.as_deref(),
                     &topic,
                     &open,
                     &shown,
                     &result,
                     &short_error,
                 ) {
-                    RenameAfter::Saved => this.as_mut().reload_chats(),
-                    RenameAfter::BackInBox { name, typed, why } => {
+                    RenameAfter::Saved => {
+                        // (Saved after a later rename failed and went back:
+                        // this name is the service's.)
+                        if let Some(name) = back.filter(|_| open == chat_id) {
+                            this.as_mut()
+                                .set_current_chat_name(QString::from(name.as_str()));
+                        }
+                        this.as_mut().reload_chats()
+                    }
+                    RenameAfter::BackInBox {
+                        name,
+                        typed,
+                        why,
+                        named,
+                    } => {
                         if let Some(name) = name {
                             this.as_mut()
                                 .set_current_chat_name(QString::from(name.as_str()));
                         }
                         this.as_mut().rename_failed(
+                            QString::from(chat_id.as_str()),
                             QString::from(typed.as_str()),
                             QString::from(why.as_str()),
+                            QString::from(named.as_str()),
                         );
                     }
                     RenameAfter::Told { line } => core_status(QString::from(line.as_str())),
@@ -9979,11 +9999,9 @@ impl qobject::ChatBackend {
             return;
         };
         // The chat shows as unread in the list (Teams' bookmark).
-        let changed = self.as_mut().rust_mut().unread.insert(chat_id.clone());
-        if changed {
+        if self.as_mut().rust_mut().unread.insert(chat_id.clone()) {
             self.as_mut().publish_chats();
         }
-        let mark = self.rust().unread.marks(vec![chat_id.clone()]);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -9994,17 +10012,10 @@ impl qobject::ChatBackend {
             if let Err(e) = &result {
                 tracing::warn!("mark as unread failed: {}", short_error(e));
             }
-            let _ = qt.queue(move |mut this| {
-                let still = this.rust().unread.marks(vec![chat_id.clone()]) == mark;
-                if let Some(undo) = crate::failed_actions::after_shown(
-                    crate::failed_actions::Shown::MessageUnread,
-                    changed && still,
-                    &result,
-                    &short_error,
-                ) {
-                    this.as_mut().put_unread_back(&chat_id, true, undo);
-                }
-            });
+            let what = crate::failed_actions::Shown::MessageUnread;
+            if let Some(line) = crate::failed_actions::after_shown(what, &result, &short_error) {
+                let _ = qt.queue(move |this| this.unread_not_marked(chat_id, line));
+            }
         });
     }
 
@@ -11751,35 +11762,12 @@ impl qobject::ChatBackend {
                 if let Err(e) = &result {
                     tracing::warn!("hide chat failed: {}", short_error(e));
                 }
-                // (Not hidden or unhidden: the list shows it as it was, and
-                // says so, TASK-1013.)
-                let still = this
-                    .rust()
-                    .chats
-                    .iter()
-                    .find(|c| c["id"].as_str() == Some(id.as_str()))
-                    .is_some_and(|c| c["hidden"].as_bool().unwrap_or(false) == hidden);
-                if let Some(undo) = crate::failed_actions::after_shown(
-                    crate::failed_actions::Shown::ChatHidden(hidden),
-                    still,
-                    &result,
-                    &short_error,
-                ) {
-                    if undo.put_back {
-                        if let Some(c) = this
-                            .as_mut()
-                            .rust_mut()
-                            .chats
-                            .iter_mut()
-                            .find(|c| c["id"].as_str() == Some(id.as_str()))
-                        {
-                            c["hidden"] = json!(!hidden);
-                        }
-                        this.as_mut().publish_chats();
-                    }
-                    if let Some(line) = undo.line {
-                        core_status(QString::from(line.as_str()));
-                    }
+                // (Not hidden or unhidden: says so; the list read back just
+                // below shows what the service has, TASK-1013.)
+                let what = crate::failed_actions::Shown::ChatHidden(hidden);
+                if let Some(line) = crate::failed_actions::after_shown(what, &result, &short_error)
+                {
+                    core_status(QString::from(line.as_str()));
                 }
                 this.as_mut().reload_chats_soon(true);
             });

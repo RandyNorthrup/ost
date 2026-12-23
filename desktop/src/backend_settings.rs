@@ -195,9 +195,10 @@ pub struct SettingsRust {
     update_json: QString,
     theme_mode: QString,
     read_receipts: bool,
-    /// Read receipts' toggles so far: a failed save puts the toggle back
-    /// only when it's the latest (TASK-1013).
-    read_receipts_changes: u64,
+    /// Read receipts as the service last confirmed them (loaded or saved),
+    /// and the toggles since: a failed save puts the toggle back to that
+    /// (TASK-1013).
+    read_receipts_saved: crate::failed_actions::Confirmed<bool>,
     ecs_loads: i32,
 }
 
@@ -991,7 +992,10 @@ impl qobject::SettingsBackend {
             .await;
             match result {
                 Ok(on) => {
-                    let _ = qt.queue(move |mut this| this.as_mut().set_read_receipts(on));
+                    let _ = qt.queue(move |mut this| {
+                        this.as_mut().rust_mut().read_receipts_saved.loaded(on);
+                        this.as_mut().set_read_receipts(on)
+                    });
                 }
                 Err(e) => tracing::warn!("read receipts setting: {}", short_error(&e)),
             }
@@ -999,10 +1003,8 @@ impl qobject::SettingsBackend {
     }
 
     pub fn change_read_receipts(mut self: Pin<&mut Self>, on: bool) {
-        let before = self.rust().read_receipts;
         self.as_mut().set_read_receipts(on);
-        self.as_mut().rust_mut().read_receipts_changes += 1;
-        let mark = self.rust().read_receipts_changes;
+        let n = self.as_mut().rust_mut().read_receipts_saved.change();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -1013,19 +1015,16 @@ impl qobject::SettingsBackend {
             if let Err(e) = &result {
                 tracing::warn!("saving read receipts failed: {}", short_error(e));
             }
-            // (Not saved: the toggle goes back, as Teams' settings app does,
-            // and settings_error names it as for change_setting, TASK-1013.)
+            // (Not saved: the toggle goes back to what the service has, as
+            // Teams' settings app does, and settings_error names it as for
+            // change_setting, TASK-1013.)
+            let saved = result.is_ok();
             let _ = qt.queue(move |mut this| {
-                let latest = this.rust().read_receipts_changes == mark;
-                if let Some(undo) = crate::failed_actions::after_shown(
-                    crate::failed_actions::Shown::ReadReceipts(on),
-                    latest,
-                    &result,
-                    &short_error,
-                ) {
-                    if undo.put_back {
-                        this.as_mut().set_read_receipts(before);
-                    }
+                let show = (this.as_mut().rust_mut().read_receipts_saved).settled(n, on, saved);
+                if let Some(show) = show {
+                    this.as_mut().set_read_receipts(show);
+                }
+                if !saved {
                     this.as_mut()
                         .set_settings_error(QString::from("readReceiptsEnabled"));
                 }

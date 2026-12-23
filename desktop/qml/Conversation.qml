@@ -118,6 +118,7 @@ Rectangle {
     function postRepliesForTest(rootId) { return channelPosts.repliesForTest(rootId) }
     // The rename box as shown: open, the name in it, its notice (TASK-1013).
     function renameBoxForTest() { return { open: renamePopup.opened, text: nameField.text, notice: renameError.visible ? renameError.text : "" } }
+    function openRenameForTest() { renamePopup.open() }
     function channelPeopleForTest() { return { welcome: channelPosts.welcomeForTest(), people: channelPosts.presenceForTest() } }
     /// An agent's meeting (createMeeting): "schedule" or "edit".
     signal agentMeeting(string op, var message, var entry, var command)
@@ -2407,19 +2408,31 @@ Rectangle {
                 height: 16 + 20 + 4 + 32 + (renameError.visible ? 4 + 16 : 0) + 16 + 32 + 16
                 focus: true
                 background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
-                onOpened: { nameField.text = renamePopup.failedText || root.chatName; nameField.selectAll(); nameField.forceActiveFocus() }
+                onOpened: { nameField.text = renamePopup.failedText || root.chatName; openedText = nameField.text; nameField.selectAll(); nameField.forceActiveFocus() }
                 // A rename that wasn't saved (throttled, no network): the box
                 // opens again with the name typed, saying why; the header
                 // shows the old name again (ChatBackend, TASK-1013).
+                // A box open again with another name being typed keeps it,
+                // and says which name didn't go (`named`). Only the window
+                // whose box sent the rename, showing that chat, answers
+                // (a pop-out shows another; Codex on #908).
+                property string sentFor: ""
+                function send() { sentFor = root.chatId; chatBackend.renameChat(nameField.text); close() }
                 property string failedText: ""
                 property string failedWhy: ""
+                property string openedText: ""
                 onClosed: { failedText = ""; failedWhy = "" }
                 Connections {
                     target: chatBackend
-                    function onRenameFailed(typed, why) {
+                    function onRenameFailed(chat, typed, why, named) {
+                        if (chat !== root.chatId || renamePopup.sentFor !== chat) return
+                        if (renamePopup.opened && nameField.text !== renamePopup.openedText) {
+                            renamePopup.failedWhy = named
+                            return
+                        }
                         renamePopup.failedText = typed
                         renamePopup.failedWhy = why
-                        if (renamePopup.opened) nameField.text = typed
+                        if (renamePopup.opened) { nameField.text = typed; renamePopup.openedText = typed }
                         else renamePopup.open()
                     }
                 }
@@ -2436,7 +2449,7 @@ Rectangle {
                         x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
                         font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
                         Text { visible: !nameField.text; text: qsTr("Type a group name"); font: nameField.font; color: root.th.textSecondary }
-                        Keys.onReturnPressed: if (!renamePopup.error && nameField.text.trim()) { chatBackend.renameChat(nameField.text); renamePopup.close() }
+                        Keys.onReturnPressed: if (!renamePopup.error && nameField.text.trim()) renamePopup.send()
                         Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("Group name")
                     }
@@ -2463,7 +2476,7 @@ Rectangle {
                         color: !can ? root.th.bgDisabled : rsHover.hovered ? root.th.brandHover : root.th.brandFill
                         Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, parent.can ? "white" : root.th.disabledStrong) }
                         HoverHandler { id: rsHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { enabled: parent.can; onTapped: { chatBackend.renameChat(nameField.text); renamePopup.close() } }
+                        TapHandler { enabled: parent.can; onTapped: renamePopup.send() }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Save")
                     }
