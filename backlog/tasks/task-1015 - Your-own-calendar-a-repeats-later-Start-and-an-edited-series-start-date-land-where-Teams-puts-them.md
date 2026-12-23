@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-23T02:03:00Z'
-updated_date: '2026-12-23T05:58:00Z'
+updated_date: '2026-12-23T16:51:00Z'
 labels:
   - calendar
 dependencies: []
@@ -63,4 +63,6 @@ Built so far (calendar agent, 2026-12-23, branch cal-series-start, the first of 
 - AC #6: a series read from elsewhere whose range starts later opens and saves unchanged. Loading never moves its start, so recurrenceEdited stays false and nothing about its repeat is sent. A time-only change keeps it too (the tests above).
 - AC #5 is in part: there is no separate Start any more, and a new series starts on its Start date. The new-meeting form still has its repeat list rather than Teams' panel; that panel, shared with the event page's, is the second PR, after cal54's pictures.
 - Still to pin, after cal54's edit leg: what OST sends when a later-starting series' Start date is moved, against what Teams sends (a Rust test of update_event_request).
+
+Pinned for the first PR (calendar agent, 2026-12-23): cal54's Teams create bodies (CreateCalendarEvent, Teams 26334, test2, Pacific). A daily series on Wed Dec 23, 2026 10:00 sent DailyRecurrence Interval 1 with EndDateRecurrence StartDate 2026-12-23, EndDate 2027-03-23 (Teams' default Until for a daily, three months). A weekly one at 17:00 sent WeeklyRecurrence DaysOfWeek Wednesday, FirstDayOfWeek Sunday, with NoEndRecurrence StartDate 2026-12-23. Both ranges start on the event's own day, and Graph's masters start there. series_start.test.mjs pins OST's Daily and Weekly choices for the same events to that (8 tests; the red drill, a range a day later, failed 3). cal54's OST legs (the old build with a later Custom Start): a Mon Jan 4 event with a daily Start of Jan 11 became a master on Mon Jan 11, nothing left on Jan 4; a Wed Jan 6 weekly with Start Fri Jan 8 became a master on Wed Jan 13. The edit leg (Teams moving a series' Start date, daily and on a day that isn't its weekday) follows in cal57, 2026-12-24 02:00 UTC; what OST sends for it is pinned after that.
 <!-- SECTION:NOTES:END -->

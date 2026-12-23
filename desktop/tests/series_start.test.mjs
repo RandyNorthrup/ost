@@ -59,3 +59,13 @@ test("Custom on a series keeps its own start and end; another choice starts it o
     assert.deepEqual(S.preset(6, at(2027, 1, 13, 10), series), series);
     assert.deepEqual(S.preset(3, at(2027, 1, 13, 10), series), { unit: "week", interval: 1, days: [3], start: at(2027, 1, 13), end: null });
 });
+
+test("a new series starts where Teams 26334's form starts one: on the event's own day", () => {
+    // cal54 (testpc2, OST Test 2, 2026-12-23): Teams' CreateCalendarEvent for a daily series on
+    // Wed Dec 23, 2026 10:00 sent RecurrenceRange StartDate "2026-12-23", and for a weekly one
+    // at 17:00 WeeklyRecurrence DaysOfWeek "Wednesday" with StartDate "2026-12-23"; Graph's
+    // masters started on Dec 23. OST's Daily and Weekly choices for the same events agree.
+    assert.deepEqual(S.preset(2, at(2026, 12, 23, 10), null), { unit: "day", interval: 1, days: [3], start: at(2026, 12, 23), end: null });
+    assert.deepEqual(S.preset(3, at(2026, 12, 23, 17), null), { unit: "week", interval: 1, days: [3], start: at(2026, 12, 23), end: null });
+    assert.deepEqual(S.defaultSeries(at(2026, 12, 23, 17)).start, at(2026, 12, 23));
+});
