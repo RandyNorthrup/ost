@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-23T09:40:00Z'
+updated_date: '2026-12-23T10:03:00Z'
 labels:
   - compose
   - reliability
@@ -25,4 +26,5 @@ A channel post (or announcement) that comes back to its box loses everything the
 - [ ] #2 A channel post whose picture can't upload comes back the same way
 - [ ] #3 A channel post's draft, left and opened again, has its subject, headline, banner picture and reply setting
 - [ ] #4 Tests cover each field (subject, announcement headline, banner picture, reply permissions) on each return path, each with a red drill
+- [ ] #5 A channel post whose banner picture can't upload comes back to its own channel's box or draft with its subject, headline, banner picture, reply setting, text, pictures and schedule, and nothing of it is posted
 <!-- AC:END -->
