@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T04:40:00Z'
+updated_date: '2026-12-23T20:47:00Z'
 labels:
   - parity
   - desktop
@@ -26,3 +27,13 @@ OST draws most hairlines as filled Rectangles 0.67 tall (194 in desktop/qml on m
 - [ ] #1 Every 0.67 line (filled Rectangle, not a border) is at least one device pixel tall or wide at any scale (one shared hairline value, e.g. Theme's tableBorder), and none is skipped at 1x
 - [ ] #2 Checked at 100 % and 150 % on Settings, search results and the chat list
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Real pixels under WSLg, 2026-12-23 20:42–20:43 UTC (testpc2, slot s0945a; a qmltestrunner scene of replicas, no account: a Settings list of 15 rows 42.7 tall from a 23.7 gap, search results' header line and three cards' dividers at fractional y, ten 0.67-wide toolbar separators at fractional x), main's 0.67 beside Theme's tableBorder (max(0.67, 1/dpr)), at QT_SCALE_FACTOR 1, 1.25 and 1.5:
+- Settings dividers drawn: 0.67 gives 10/15 at 100 %, 13/15 at 125 %, 15/15 at 150 %; tableBorder 15/15 at each.
+- Search results lines: 0.67 gives 8, 9 and 10 of 10; tableBorder 10 at each.
+- Toolbar separators: 0.67 gives 10, 9 and 10 of 10; tableBorder 10 at each.
+- So 0.67 skips lines at 100 % and 125 % and tableBorder draws every one at all three scales, each one device pixel (#E0E0E0, no faint half-covered rows). This is the replica scene; AC #2 still wants OST's own Settings, search results and chat list at 100 % and 150 %. Pictures: ~/.cache/ost-agents/shell-logs/s0945a-hl/.
+<!-- SECTION:NOTES:END -->
