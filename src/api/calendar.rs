@@ -8945,8 +8945,8 @@ mod team_event_tests;
 mod other_calendar_tests;
 
 #[cfg(test)]
-#[path = "calendar_event_zone_tests.rs"]
-mod event_zone_tests;
-#[cfg(test)]
 #[path = "calendar_cal52_pin_tests.rs"]
 mod cal52_pin_tests;
+#[cfg(test)]
+#[path = "calendar_event_zone_tests.rs"]
+mod event_zone_tests;
