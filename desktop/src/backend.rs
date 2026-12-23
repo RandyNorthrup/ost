@@ -14987,11 +14987,19 @@ fn watch_meeting_pushes(
         call.call_id().to_string(),
         call.call_tag().to_string(),
     );
+    let resend_id = call_id.clone();
+    let mut resent = false;
     runtime().spawn(async move {
         roster_push_watch::watch(
             state,
             || look_at_watched_call(call_id.clone(), tag.clone()),
             |missing| {
+                // No first push: the call's callbacks registered again
+                // once (TASK-0876's case (a)), as a new address would be.
+                if missing == Some(roster_push_watch::Missing::NoFirstPush) && !resent {
+                    resent = true;
+                    runtime().spawn(resend_call_links(resend_id.clone()));
+                }
                 match missing {
                     Some(why) => tracing::warn!(
                         ?why,
@@ -15008,6 +15016,40 @@ fn watch_meeting_pushes(
         )
         .await;
     });
+}
+
+/// The call shown (`call_id`)'s callbacks registered again where they are,
+/// once, when its first roster push never came (TASK-0876's case (a)): the
+/// same request and retry as a move to a new address, in the same turn
+/// (never two at once). The notice stays until a push comes.
+async fn resend_call_links(call_id: String) {
+    let _turn = links_update::turn().lock().await;
+    let update = {
+        let slot = call_slot().lock().await;
+        slot.outgoing
+            .as_ref()
+            .filter(|c| c.call_id() == call_id)
+            .and_then(|c| c.links_update_here())
+    };
+    let Some(update) = update else {
+        return;
+    };
+    tracing::info!(call = %call_id, "roster: no roster push since the join; registering the call's callbacks again once (UpdateConversationLinks)");
+    let to = update.to().clone();
+    let wanted = || {
+        teams_cli::trouter::current_endpoint()
+            .is_some_and(|(s, e)| to.1 == e && to.0.starts_with(s.trim_end_matches('/')))
+    };
+    match links_update::send_retried(|| update.send(), wanted).await {
+        Ok(reply) => tracing::info!(
+            call = %call_id,
+            answer = ?reply.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>()),
+            "roster: the conversation took the call's callbacks again"
+        ),
+        Err(e) => {
+            tracing::warn!(call = %call_id, "roster: registering the call's callbacks again: {}", short_error(&e))
+        }
+    }
 }
 
 /// One look at the watched call `call_id` (tagged `tag`).
@@ -15053,6 +15095,7 @@ async fn move_call_links(
     surl: String,
     epid: String,
 ) {
+    let _turn = links_update::turn().lock().await;
     let (shown, held) = {
         let mut slot = call_slot().lock().await;
         let shown = slot.outgoing.as_mut().and_then(|c| {

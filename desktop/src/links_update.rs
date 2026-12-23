@@ -39,6 +39,13 @@ pub(super) async fn follow<F: Future<Output = ()>>(
     }
 }
 
+/// Held while a call's UpdateConversationLinks is out, so a move to a new
+/// address and a re-send are never out at once.
+pub(super) fn turn() -> &'static tokio::sync::Mutex<()> {
+    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    &TURN
+}
+
 /// Wakes [`follow`] when a call in the slot has callbacks at an older
 /// address than the live session's (checked each time the slot is let go).
 pub(super) fn nudge() -> &'static tokio::sync::Notify {

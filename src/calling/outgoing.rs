@@ -1698,6 +1698,16 @@ impl OutgoingCall {
         let from = std::mem::replace(&mut self.callbacks, to.clone());
         self.registered = rebase_callbacks(&self.registered, &from, &to);
         self.me.1 = rebase_callback(&self.me.1, &from, &to);
+        self.links_update_here()
+    }
+
+    /// The same UpdateConversationLinks at the call's callbacks as they
+    /// are: also sent once when a meeting's first roster push never came
+    /// (TASK-0876's case (a); Teams has no such re-send, but it's the
+    /// request Teams registers a conversation's callbacks again with, and a
+    /// meeting with no roster pushes can't show its recording). None without
+    /// a notificationLinks link.
+    pub fn links_update_here(&self) -> Option<LinksUpdate> {
         let link = self.notification_link.clone()?;
         let cb = self.callback_fn();
         let roster = match &self.registered["roster"] {
@@ -1717,7 +1727,7 @@ impl OutgoingCall {
             body,
             http: self.http.clone(),
             token: self.skype_token(),
-            to,
+            to: self.callbacks.clone(),
         })
     }
 
