@@ -10090,6 +10090,25 @@ struct NextPost {
 }
 
 impl NextPost {
+    /// The post composer's fields as the box gives them (postFields), for
+    /// a post that comes back to its box; None for a Threads-layout
+    /// channel's message, which has no post composer (TASK-1024).
+    pub(crate) fn to_json(&self) -> Option<serde_json::Value> {
+        if self.threads {
+            return None;
+        }
+        Some(serde_json::json!({
+            "subject": self.subject,
+            "title": self.title,
+            "theme": self.theme,
+            "image": self.image,
+            "imageWidth": self.image_w,
+            "imageHeight": self.image_h,
+            "replyPermission": self.reply_permission,
+            "crossPost": self.cross_post,
+        }))
+    }
+
     fn from_json(s: &str) -> Option<NextPost> {
         let v: serde_json::Value = serde_json::from_str(s).ok()?;
         let f = |k: &str| {
@@ -13641,6 +13660,12 @@ struct Draft {
     schedule_ms: i64,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     importance: String,
+    /// A channel post's composer fields (the box's postFields form:
+    /// subject, headline, banner colour and picture, reply setting, other
+    /// channels), kept with a post that came back or was left unsent, so
+    /// the post composer opens again with them (TASK-1024).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    post: Option<serde_json::Value>,
 }
 
 fn is_zero_i64(v: &i64) -> bool {

@@ -1768,6 +1768,7 @@ impl ChatRust {
                 "quote": c.quote,
                 "scheduleAt": c.schedule_ms.unwrap_or(0),
                 "importance": c.importance,
+                "post": c.post.as_ref().and_then(NextPost::to_json),
             }),
             chat: send.chat,
             open,
@@ -2119,7 +2120,8 @@ fn keep_unsent_clip(files: &[String]) {
 
 /// A scheduled message Teams didn't take, as its box gets it back
 /// (draft_json's form): `html` the box's own (`qt_html`) or as sent, its
-/// pictures (`media`, the box's), quote, time and delivery option.
+/// pictures (`media`, the box's), quote, time and delivery option, and a
+/// channel post's composer fields (`post`, TASK-1024).
 pub(super) fn back_draft(
     html: &str,
     qt_html: bool,
@@ -2127,6 +2129,7 @@ pub(super) fn back_draft(
     quote: serde_json::Value,
     schedule_ms: i64,
     importance: &str,
+    post: Option<serde_json::Value>,
 ) -> serde_json::Value {
     json!({
         "text": api::strip_html(html),
@@ -2136,7 +2139,14 @@ pub(super) fn back_draft(
         "quote": quote,
         "scheduleAt": schedule_ms,
         "importance": importance,
+        "post": post,
     })
+}
+
+/// A returned message's or a box's channel post fields (`v["post"]`, the
+/// box's postFields form), when it has them (TASK-1024).
+pub(super) fn post_of(v: &serde_json::Value) -> Option<serde_json::Value> {
+    Some(v["post"].clone()).filter(|p| p.is_object())
 }
 
 /// A rich message that couldn't go (`back`, [`RichBack`]'s draft) as its
@@ -2178,6 +2188,7 @@ pub(super) fn returned_draft(back: serde_json::Value, kept: Draft) -> Draft {
     let quote = serde_json::from_value(back["quote"].clone()).ok();
     let schedule_ms = back["scheduleAt"].as_i64().unwrap_or(0);
     let importance = field("importance");
+    let post = post_of(&back).or(kept.post);
     Draft {
         text,
         html,
@@ -2199,6 +2210,7 @@ pub(super) fn returned_draft(back: serde_json::Value, kept: Draft) -> Draft {
         } else {
             importance
         },
+        post,
         ..Default::default()
     }
 }
@@ -2224,6 +2236,7 @@ pub(super) fn saved_draft(
         quote: old.quote,
         schedule_ms: old.schedule_ms,
         importance: old.importance,
+        post: old.post,
         ..Default::default()
     }
 }
@@ -2597,7 +2610,7 @@ pub(super) fn clip_local_files(clip: &serde_json::Value) -> Vec<String> {
 /// scheduleAt}), so one the user cleared stays cleared (0.6.1). A draft
 /// that carries none (any other draft) takes none. Whether it changed.
 pub(super) fn draft_options_from_box(d: &mut Draft, box_options: &serde_json::Value) -> bool {
-    if d.quote.is_none() && d.schedule_ms == 0 && d.importance.is_empty() {
+    if d.quote.is_none() && d.schedule_ms == 0 && d.importance.is_empty() && d.post.is_none() {
         return false;
     }
     keep_options_in_draft(d, box_options)
@@ -2616,10 +2629,15 @@ pub(super) fn keep_options_in_draft(d: &mut Draft, options: &serde_json::Value) 
         .as_str()
         .unwrap_or_default()
         .to_string();
-    let changed = d.quote != quote || d.schedule_ms != schedule_ms || d.importance != importance;
+    let post = post_of(options);
+    let changed = d.quote != quote
+        || d.schedule_ms != schedule_ms
+        || d.importance != importance
+        || d.post != post;
     d.quote = quote;
     d.schedule_ms = schedule_ms;
     d.importance = importance;
+    d.post = post;
     changed
 }
 
@@ -2636,7 +2654,8 @@ pub(super) fn returned_options_kept(
 ) -> bool {
     let set = !back["quote"].is_null()
         || back["scheduleAt"].as_f64().unwrap_or(0.0) > 0.0
-        || !back["importance"].as_str().unwrap_or_default().is_empty();
+        || !back["importance"].as_str().unwrap_or_default().is_empty()
+        || post_of(back).is_some();
     if !set {
         return false;
     }
@@ -8557,6 +8576,8 @@ impl qobject::ChatBackend {
                 json!(quote),
                 ms,
                 &reply.importance,
+                // (A reply is no post: no post fields.)
+                None,
             ),
         });
         let mut o = new_outgoing(
@@ -8672,6 +8693,7 @@ impl qobject::ChatBackend {
                     json!(compose.quote),
                     ms,
                     &compose.importance,
+                    compose.post.as_ref().and_then(NextPost::to_json),
                 ),
             }
         });
@@ -10460,10 +10482,15 @@ impl qobject::ChatBackend {
                 if d.qt_html {
                     j["qtHtml"] = true.into();
                 }
-                if d.quote.is_some() || d.schedule_ms > 0 || !d.importance.is_empty() {
+                if d.quote.is_some()
+                    || d.schedule_ms > 0
+                    || !d.importance.is_empty()
+                    || d.post.is_some()
+                {
                     j["quote"] = json!(d.quote);
                     j["scheduleAt"] = d.schedule_ms.into();
                     j["importance"] = d.importance.clone().into();
+                    j["post"] = json!(d.post);
                 }
                 j.to_string()
             })

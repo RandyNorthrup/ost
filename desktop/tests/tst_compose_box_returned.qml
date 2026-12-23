@@ -122,5 +122,34 @@ Item {
             verify(box.plainText().indexOf("typed since") > 0, box.plainText())
             verify(since !== box.editorHtml())
         }
+        // TASK-1024: a channel post that came back (or was kept as a draft)
+        // opens its composer again as it was: subject, an announcement's
+        // headline, banner colour and picture, who can reply and the other
+        // channels, so a second Post sends the same fields.
+        function test_a_post_comes_back_with_its_composer_fields() {
+            box.post = true
+            const fields = { subject: "Quarterly plan", title: "All hands on Friday", theme: "3",
+                image: "/tmp/ost-1024-banner.png", imageWidth: 1200, imageHeight: 300,
+                replyPermission: "AuthorAndOwners", crossPost: ["19:other0123456789abcdef0123456789@thread.tacv2"] }
+            box.restorePost(fields)
+            compare(box.subject, "Quarterly plan")
+            compare(box.headline, "All hands on Friday")
+            verify(box.announcement)
+            compare(box.bannerTheme, "3")
+            compare(box.bannerImage, "file:///tmp/ost-1024-banner.png")
+            compare([box.bannerImageW, box.bannerImageH], [1200, 300])
+            compare(box.replyPermission, "AuthorAndOwners")
+            verify(box.crossPost)
+            compare(JSON.parse(box.postFields()), fields)
+            // A plain post (no announcement, everyone replies, this channel
+            // only) comes back plain, over whatever the composer held.
+            const plain = { subject: "Just a subject", title: "", theme: "", image: "", imageWidth: 0, imageHeight: 0, replyPermission: "", crossPost: [] }
+            box.restorePost(plain)
+            verify(!box.announcement)
+            compare(box.bannerImage, "")
+            verify(!box.crossPost)
+            compare(JSON.parse(box.postFields()), plain)
+            box.resetPost(); box.post = false
+        }
     }
 }

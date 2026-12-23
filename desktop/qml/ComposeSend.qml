@@ -66,8 +66,10 @@ QtObject {
         const quote = box.quoting || null
         const importance = box.importance || ""
         const scheduleAt = box.scheduleAt > 0 ? box.scheduleAt : 0
-        if (!quote && !importance && !scheduleAt) return ""
-        if (root.chats.keepDraftOptions(chat, JSON.stringify({ quote: quote, importance: importance, scheduleAt: scheduleAt }))) return ""
+        // (A channel post's composer fields, TASK-1024.)
+        const post = box.postKept || null
+        if (!quote && !importance && !scheduleAt && !post) return ""
+        if (root.chats.keepDraftOptions(chat, JSON.stringify({ quote: quote, importance: importance, scheduleAt: scheduleAt, post: post }))) return ""
         return scheduleAt ? qsTr("Its scheduled time stays only while this chat is open.") : ""
     }
 

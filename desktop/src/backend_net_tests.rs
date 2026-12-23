@@ -1598,6 +1598,115 @@ fn a_returned_messages_loop_component_comes_back_as_its_link() {
 /// comes back as typed, into its chat's or thread's kept draft when no box
 /// shows it: its text, pictures, quote, delivery option and time, ahead
 /// of a draft typed there since. Its box and draft were cleared at Send:
+/// TASK-1024: a channel post that comes back to its box (Teams refused it
+/// scheduled, or its pictures couldn't upload) or is left as a draft keeps
+/// the post composer's fields: its subject, an announcement's headline,
+/// banner colour and picture, who can reply and the other channels. In
+/// 0.6.3 only its text, pictures, quote, Urgent and time came back.
+#[tokio::test]
+async fn a_channel_post_that_comes_back_keeps_its_post_fields() {
+    use super::super::chat::{
+        back_draft, draft_options_from_box, keep_options_in_draft, returned_draft,
+        returned_options_kept, saved_draft,
+    };
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let channel = "19:post-back-1024@thread.tacv2";
+    let other = "19:post-other-1024@thread.tacv2";
+    let banner = "/tmp/ost-1024-banner.png";
+    let fields = json!({ "subject": "Quarterly plan", "title": "All hands on Friday",
+        "theme": "3", "image": banner, "imageWidth": 1200, "imageHeight": 300,
+        "replyPermission": "AuthorAndOwners", "crossPost": [other] });
+    let later = teams_cli::clock::now_ms() + 3_600_000;
+    // The box's postFields, as setNextPost takes them, come back the same.
+    let post = NextPost::from_json(&fields.to_string()).unwrap();
+    assert_eq!(post.to_json(), Some(fields.clone()));
+    // A Threads-layout channel's message has no post composer: none.
+    let threads = NextPost::from_json(r#"{"threads":true,"subject":"x"}"#).unwrap();
+    assert_eq!(threads.to_json(), None);
+
+    // The picture path (rich_back): a refused scheduled post or one whose
+    // pictures couldn't upload.
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(channel);
+    chat.next_post = Some(post);
+    chat.next_schedule_ms = Some(later);
+    let html = "<html><body><p>see the plan</p></body></html>";
+    let send = chat.rich_send(html.into(), Vec::new()).unwrap();
+    let back = chat.rich_back(send).unwrap();
+    assert_eq!(back.draft["post"], fields, "rich_back's draft");
+    let draft = returned_draft(back.draft, Draft::default());
+    assert_eq!(draft.post, Some(fields.clone()));
+    assert_eq!(draft.schedule_ms, later);
+
+    // The plain-text scheduled path (send_composed's back_draft).
+    let plain = back_draft(
+        &teams_cli::api::outbox::plain_html("see the plan"),
+        false,
+        json!([]),
+        json!(null),
+        later,
+        "",
+        Some(fields.clone()),
+    );
+    assert_eq!(plain["post"], fields);
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("let back = schedule.map(|ms| {").unwrap();
+    let end = at + src[at..].find("let o = compose_outgoing(").unwrap();
+    assert!(
+        src[at..end].contains("compose.post.as_ref().and_then(NextPost::to_json)"),
+        "send_composed's scheduled back carries the post fields"
+    );
+    // A post kept with its draft only (no quote, flag or time) is kept.
+    let mut drafts = std::collections::HashMap::new();
+    assert!(returned_options_kept(&mut drafts, channel, &plain));
+    assert_eq!(drafts[channel].post, Some(fields.clone()));
+
+    // Through the box's saves, a restart (drafts.json) and draft_json.
+    let saved = saved_draft(
+        draft.clone(),
+        "see the plan".into(),
+        String::new(),
+        Vec::new(),
+        9,
+    );
+    assert_eq!(saved.post, Some(fields.clone()));
+    let stored: Draft = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+    assert_eq!(stored.post, Some(fields.clone()));
+    let mut kept = Draft {
+        text: "see the plan".into(),
+        ..Default::default()
+    };
+    // The box's own post fields kept with its draft (keepOptions, saveDraft),
+    // whatever else it set; cleared there, they go.
+    assert!(keep_options_in_draft(&mut kept, &json!({ "post": fields })));
+    assert_eq!(kept.post, Some(fields.clone()));
+    assert!(draft_options_from_box(&mut kept, &json!({ "post": null })));
+    assert_eq!(kept.post, None);
+    // A plain draft with none takes none from the box.
+    assert!(!draft_options_from_box(
+        &mut kept,
+        &json!({ "post": fields })
+    ));
+    assert_eq!(kept.post, None);
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("pub fn draft_json(").unwrap();
+    let given = src[at..].find(r#"j["post"] = json!(d.post);"#);
+    assert!(given.is_some_and(|i| i < 3000), "draft_json gives it");
+    // The box: its composer opens again with them, kept with its channel's
+    // draft as you leave it (then emptied and closed for the next chat).
+    let conv = include_str!("../qml/Conversation.qml");
+    assert!(conv.contains(
+        "if (d.post && compose.post && !(keep && root.posting)) { compose.restorePost(d.post); root.posting = true }"
+    ));
+    let leave = conv
+        .find("if (draftChat) composeSend.keepOptions(draftChat, root.composeState())")
+        .unwrap();
+    let reset = conv[leave..].find("compose.resetPost(); root.posting = false");
+    assert!(reset.is_some_and(|i| i < 600), "{reset:?}");
+    assert!(conv.contains("scheduleAt: compose.scheduleAt, post: post }))"));
+    assert!(conv.contains("postKept: root.postKept(),"));
+}
+
 /// before, it was lost.
 #[test]
 fn a_message_that_couldnt_be_scheduled_comes_back_whole() {
@@ -1618,6 +1727,7 @@ fn a_message_that_couldnt_be_scheduled_comes_back_whole() {
         json!(quote),
         at,
         "urgent",
+        None,
     );
     let draft = returned_draft(d, Draft::default());
     assert_eq!(draft.text, "see this");
@@ -1638,6 +1748,7 @@ fn a_message_that_couldnt_be_scheduled_comes_back_whole() {
         json!(null),
         at,
         "",
+        None,
     );
     let draft = returned_draft(plain, kept);
     assert!(

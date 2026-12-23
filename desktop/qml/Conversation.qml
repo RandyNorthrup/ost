@@ -1308,7 +1308,10 @@ Rectangle {
         if (d.quote && !(keep && root.quoting)) root.quoting = d.quote
         if (d.importance && !(keep && compose.importance)) compose.importance = d.importance
         if (d.scheduleAt > 0 && !(keep && compose.scheduleAt > 0)) compose.scheduleAt = d.scheduleAt
-        if (d.quote || d.importance || d.scheduleAt > 0) root.sendOptionsFromDraft = true
+        // A channel post: its composer open again with its subject,
+        // headline, banner and reply setting (TASK-1024).
+        if (d.post && compose.post && !(keep && root.posting)) { compose.restorePost(d.post); root.posting = true }
+        if (d.quote || d.importance || d.scheduleAt > 0 || d.post) root.sendOptionsFromDraft = true
     }
     // Options a draft brought into the box stay with that chat: they go
     // when another chat's draft loads.
@@ -1616,7 +1619,7 @@ Rectangle {
         tabExpanded = false
         tabConversationTab = null
         openedAt = new Date()
-        tab = ""; finding = false; findMark = { id: "", terms: [] }; seekId = ""; participants.visible = false; posting = false
+        tab = ""; finding = false; findMark = { id: "", terms: [] }; seekId = ""; participants.visible = false
         channelPosts.heldPost = ""
         // (Teams closes a chat's Copilot when another chat opens.)
         copilotOpen = false; copilotHistoryOpen = false; copilotUnread = 0
@@ -1637,6 +1640,10 @@ Rectangle {
         // (0.6.0 and 0.6.1 left them in the box for it) (TASK-0978).
         if (draftChat) composeSend.keepOptions(draftChat, root.composeState())
         root.quoting = null; compose.importance = ""; compose.scheduleAt = 0; root.sendOptionsFromDraft = false
+        // A channel post's composer (its subject, headline, banner, reply
+        // setting) is its channel's too, kept with its draft just above
+        // (TASK-1024): the next chat's composer starts empty and closed.
+        compose.resetPost(); root.posting = false
         if (draftChat) root.leaveBox(draftChat)
         // (A thread view's chatId is its thread's key already: threadRoot,
         // bound to the same root, may not have followed it yet, and taken
@@ -1657,6 +1664,7 @@ Rectangle {
         const d = kept ? JSON.parse(kept) : null
         if (root.sendOptionsFromDraft) {
             root.quoting = null; compose.importance = ""; compose.scheduleAt = 0
+            compose.resetPost(); root.posting = false
             root.sendOptionsFromDraft = false
         }
         compose.setDraftState(d)
@@ -1693,7 +1701,8 @@ Rectangle {
         const backendChat = chatBackend
         // A returned message's quote, flag and schedule as the box has them
         // now: one cleared here stays cleared (0.6.1).
-        backendChat.setDraftOptions(chat, JSON.stringify({ quote: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt }))
+        const post = root.postKept()
+        backendChat.setDraftOptions(chat, JSON.stringify({ quote: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt, post: post }))
         const d = compose.draftState()
         const key = draftKey(d)
         if (key !== draftShown) {
@@ -1703,8 +1712,11 @@ Rectangle {
         // A quote, flag or schedule set in the open chat is kept with its
         // draft at once, not only when you leave the chat: a quit before
         // then lost it, and a schedule lost sends at once (TASK-0997).
-        if (root.quoting || compose.importance || compose.scheduleAt > 0) composeSend.keepOptions(chat, root.composeState())
+        if (root.quoting || compose.importance || compose.scheduleAt > 0 || post) composeSend.keepOptions(chat, root.composeState())
     }
+    // The open post composer's fields, kept with its channel's draft
+    // (TASK-1024); null when no post is being written.
+    function postKept() { return root.posting && compose.post && !root.hasFiles ? JSON.parse(compose.postFields()) : null }
     // Keep the draft current while typing (so it survives a quit).
     Timer {
         id: draftSave
@@ -7431,7 +7443,7 @@ Rectangle {
             appCardFromApp: !!(compose.appCard && compose.appCard.fromApp),
             preview: compose.previewForSend(), appCard: compose.appCardForSend(),
             clip: c ? { id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" } : null,
-            quoting: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt,
+            quoting: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt, postKept: root.postKept(),
             post: compose.post && !root.hasFiles ? compose.postFields() : root.threadsLayout ? JSON.stringify({ threads: true, subject: compose.formatting ? compose.subject : "" }) : ""
         }
     }

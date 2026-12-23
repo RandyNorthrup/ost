@@ -2906,6 +2906,17 @@ Item {
         subject = ""; headline = ""; bannerTheme = "0"; announcement = false; bannerImage = ""; bannerImageW = 0; bannerImageH = 0
         replyPermission = ""; crossPost = false; crossChannels = []
     }
+    /// A post that came back or was kept as a draft (postFields' form):
+    /// its subject, headline, banner colour and picture, reply setting and
+    /// other channels back in the composer (TASK-1024).
+    function restorePost(p) {
+        resetPost()
+        subject = p.subject || ""; headline = p.title || ""
+        announcement = !!p.theme; bannerTheme = p.theme || "0"
+        bannerImage = p.image ? "file://" + p.image : ""; bannerImageW = p.imageWidth || 0; bannerImageH = p.imageHeight || 0
+        replyPermission = p.replyPermission || ""
+        crossChannels = p.crossPost || []; crossPost = crossChannels.length > 0
+    }
     /// The next post's fields for chatBackend.setNextPost.
     function postFields() {
         return JSON.stringify({ subject: subject, title: headline, theme: announcement ? bannerTheme : "",

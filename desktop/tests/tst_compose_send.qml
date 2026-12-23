@@ -226,12 +226,19 @@ Item {
         function test_a_refused_messages_options_are_kept_in_its_draft() {
             const q = { message_id: "1797900000008", sender_mri: "8:orgid:bbbb", sender_name: "Bee", preview: "q" }
             compare(sender.keepOptions("19:a@thread.v2", boxState({ quoting: q, importance: "urgent", scheduleAt: 1900000000000 })), "")
-            compare(chats.kept, [["19:a@thread.v2", { quote: q, importance: "urgent", scheduleAt: 1900000000000 }]])
+            compare(chats.kept, [["19:a@thread.v2", { quote: q, importance: "urgent", scheduleAt: 1900000000000, post: null }]])
             chats.kept = []
             compare(sender.keepOptions("19:a@thread.v2", boxState()), "")
             compare(sender.keepOptions("19:a@thread.v2", boxState({ popout: true, scheduleAt: 1900000000000 })), "")
             compare(sender.keepOptions("", boxState({ scheduleAt: 1900000000000 })), "")
             compare(chats.kept, [])
+        }
+        // TASK-1024: an open post composer's fields are kept with its
+        // channel's draft, alone too (no quote, flag or schedule).
+        function test_a_posts_composer_fields_are_kept_in_its_draft() {
+            const post = { subject: "Quarterly plan", title: "All hands", theme: "3", image: "/tmp/b.png", imageWidth: 1200, imageHeight: 300, replyPermission: "AuthorAndOwners", crossPost: [] }
+            compare(sender.keepOptions("19:p@thread.tacv2", boxState({ postKept: post })), "")
+            compare(chats.kept, [["19:p@thread.tacv2", { quote: null, importance: "", scheduleAt: 0, post: post }]])
         }
         // With no draft to keep it in, a schedule can't be kept: the box
         // says so (it's never sent at once without you seeing it); a quote
