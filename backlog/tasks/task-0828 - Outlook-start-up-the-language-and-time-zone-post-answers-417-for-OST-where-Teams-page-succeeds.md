@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-15T12:21:00Z'
+updated_date: '2026-12-23T05:53:00Z'
 labels:
   - calendar
   - outlook
@@ -26,3 +27,12 @@ priority: medium
 - [ ] #2 OST's post matches it and answers 2xx on a fresh mailbox
 - [ ] #3 Graph's mailboxSettings show the time zone and language saved after OST's first run
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+What the 417 costs (calendar agent, 2026-12-23, from main's outlook_boot and the runs above):
+- Seen so far: nothing. On OST Test 5 the post answered 417 twice, yet every Outlook action after it answered 200, and Graph's mailboxSettings read the same time zone and language as OST Test 6's (set up by Teams on the web). OST logs a warning ("Outlook refused the language and time zone post"), asks StartupData again and carries on.
+- The cost if a mailbox really stays without them (not seen yet): StartupData keeps naming the language error, the start-up gives up after its four tries (about 6 s), and the first Outlook request waits for it (never more than 15 s), again every 5 minutes. Every Outlook action then answers an empty 204, which OST shows as "Outlook gave no answer (204)": an event's Outlook details (GetCalendarEvent), the week from Outlook (GetCalendarView), Accept/Tentative/Decline (RespondToCalendarEvent), saving an event (UpdateCalendarEvent), Cancel meeting (CancelCalendarEvent), the charm and categories (UpdateItem, UpdateMasterCategoryList), removing an attachment (DeleteAttachment), the groups list (GetUserUnifiedGroups) and Outlook's settings (GetOwaUserConfiguration). That lasts until the mailbox is opened once in Outlook on the web or in Teams' own calendar. This is TASK-0809's symptom on OST Test 3, 4 and 6 before their start-up was made.
+- So the open question is the live one (AC #1): Teams' own post on a mailbox never opened in Outlook, to see what OST's lacks (417 is "Expectation Failed"; no X-OWA-Error said why). It needs a fresh test mailbox whose sign-in OST can complete (OST Test PK's needs its MFA). No code changes until that capture exists.
+<!-- SECTION:NOTES:END -->
