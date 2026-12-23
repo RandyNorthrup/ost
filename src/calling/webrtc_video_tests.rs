@@ -34,6 +34,7 @@ const TEST_CFG: SendConfig = SendConfig {
     repeat: Some(Duration::from_millis(300)),
     health: super::super::call_health::Kind::VideoSend,
     effects: false,
+    fill: false,
 };
 
 /// The sender's loop on its own thread, as the camera's sender runs it.
@@ -377,4 +378,115 @@ fn a_one_to_one_calls_camera_goes_at_30_fps_and_a_meetings_at_15() {
     assert_eq!(one(avatar, false), (1280, 720, 30, 30, 1500));
     // The camera's picture before a call: 0.6.2's.
     assert_eq!(capture_format(None), (SEND_W, SEND_H, 15));
+}
+
+/// A camera's sender as a call starts it, without effects or a preview.
+fn camera_sender(one_to_one: bool) -> Sender {
+    let (_, cfg) = camera_send(None, one_to_one);
+    start_sender(
+        SendConfig {
+            preview: None,
+            effects: false,
+            ..cfg
+        },
+        0xF111,
+    )
+}
+
+/// Pictures the sender has sent so far (access units, one marked packet
+/// each).
+fn sent_so_far(tx: &mut Sender) -> usize {
+    let mut units = 0;
+    while let Ok(p) = tx.out.try_recv() {
+        if p[1] & 0x80 != 0 {
+            units += 1;
+        }
+    }
+    units
+}
+
+/// Gives the sender `fps` new pictures a second for `secs`, on a schedule
+/// (no drift), and returns how many it was given and how many it sent.
+fn feed_at(tx: &mut Sender, fps: f64, secs: f64) -> (usize, usize) {
+    let start = Instant::now();
+    let n = (fps * secs).round() as usize;
+    for i in 0..n {
+        let at = start + Duration::from_secs_f64(i as f64 / fps);
+        std::thread::sleep(at.saturating_duration_since(Instant::now()));
+        tx.frames
+            .as_ref()
+            .unwrap()
+            .send(frame(i as u8, W, H))
+            .unwrap();
+    }
+    let end = start + Duration::from_secs_f64(secs);
+    std::thread::sleep(end.saturating_duration_since(Instant::now()));
+    (n, sent_so_far(tx))
+}
+
+/// TASK-1007: a 1:1 call's camera that gives 15 or 16.5 fps (a laptop's in
+/// dim light, though its mode says 30) is still sent at about 30: the gaps
+/// are filled with the last picture again (live, 2026-12-23: Teams
+/// desktop's re-offers ended a call sent at 15 fps and settled at 25 and 30).
+#[test]
+fn a_one_to_one_camera_giving_15_or_16_5_fps_is_sent_at_about_30() {
+    for fps in [15.0, 16.5] {
+        let mut tx = camera_sender(true);
+        let (given, sent) = feed_at(&mut tx, fps, 3.0);
+        tx.finish();
+        let rate = sent as f64 / 3.0;
+        assert!(
+            (26.0..=36.0).contains(&rate),
+            "{fps} fps in: {sent} pictures sent for {given} given, {rate:.1} a second"
+        );
+    }
+}
+
+/// A 1:1 camera that gives 30 fps is sent as it comes, nothing filled in
+/// (a frame a little late isn't a gap).
+#[test]
+fn a_one_to_one_camera_giving_30_fps_is_sent_as_it_comes() {
+    let mut tx = camera_sender(true);
+    let (given, sent) = feed_at(&mut tx, 30.0, 3.0);
+    tx.finish();
+    assert!(
+        sent + 3 >= given && sent <= given + given / 10,
+        "{sent} pictures sent for {given} given"
+    );
+}
+
+/// A 1:1 camera that stops: its last picture is sent again for a second at
+/// most, then nothing, so a stopped camera doesn't look alive.
+#[test]
+fn a_stopped_one_to_one_camera_is_sent_again_for_a_second_at_most() {
+    let mut tx = camera_sender(true);
+    feed_at(&mut tx, 15.0, 1.0);
+    std::thread::sleep(Duration::from_millis(1500));
+    let after = sent_so_far(&mut tx);
+    std::thread::sleep(Duration::from_millis(1000));
+    let later = sent_so_far(&mut tx);
+    tx.finish();
+    assert!(
+        (10..=31).contains(&after),
+        "{after} pictures sent again after the camera stopped"
+    );
+    assert_eq!(
+        later, 0,
+        "still sending more than a second after it stopped"
+    );
+}
+
+/// A meeting's camera is as it was: what the camera gives, nothing filled
+/// in, at 10 fps as at 15 (the meeting's media processor asks for its own).
+#[test]
+fn a_meetings_camera_is_sent_as_it_comes() {
+    for fps in [10.0, 15.0] {
+        let mut tx = camera_sender(false);
+        let (given, sent) = feed_at(&mut tx, fps, 2.0);
+        tx.finish();
+        assert!(
+            sent <= given && sent + 2 >= given,
+            "{fps} fps in: {sent} pictures sent for {given} given"
+        );
+    }
 }

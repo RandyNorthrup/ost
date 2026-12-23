@@ -993,6 +993,11 @@ struct SendConfig {
     /// Apply the chosen video effects (background, brightness): the
     /// camera's picture, not a shared screen.
     effects: bool,
+    /// Send `fps` frames a second when the camera gives fewer: a gap of
+    /// more than one and a half frames is filled with the last picture
+    /// again, as it was sent, for up to [`FILL_FOR`] after the camera's last
+    /// one ([`fill_due`]). A 1:1 call's camera (TASK-1007).
+    fill: bool,
 }
 
 /// Your avatar as the camera: Teams has the Avatars app draw at 1280 x 720
@@ -1008,6 +1013,7 @@ const AVATAR: SendConfig = SendConfig {
     repeat: None,
     health: super::call_health::Kind::VideoSend,
     effects: true,
+    fill: false,
 };
 
 /// The capture size and rate for a camera device (the avatar's own).
@@ -1026,6 +1032,7 @@ const CAMERA: SendConfig = SendConfig {
     repeat: None,
     health: super::call_health::Kind::VideoSend,
     effects: true,
+    fill: false,
 };
 
 /// A 1:1 call's camera: the same 640x360, at 30 fps (TASK-1007). At 15 fps
@@ -1034,10 +1041,31 @@ const CAMERA: SendConfig = SendConfig {
 /// renegotiations; at 30 fps it settled (live 2026-12-23: two 15 fps calls
 /// ended within about 2 minutes, at 640x360 and at 960x540; two 30 fps
 /// calls stayed at about 6 re-offers a minute and went on). The camera is
-/// asked for 30 fps and whatever it gives is sent. 800 kbit/s keeps each
-/// picture close to 0.6.2's 600 kbit/s at 15 fps.
+/// asked for 30 fps, but many give fewer (a laptop's camera in dim light
+/// gave 16.5 although its mode said 30), so what is sent is filled up to
+/// 30 with the last picture again ([`SendConfig::fill`]): what Teams sees
+/// is 30 fps whatever the camera gives. A picture sent again costs next to
+/// nothing, so the 800 kbit/s goes mostly to the new pictures.
 pub const ONE_TO_ONE_FPS: u32 = 30;
 const ONE_TO_ONE_KBPS: u32 = 800;
+
+/// How long a filling sender ([`SendConfig::fill`]) sends the last picture
+/// again after the camera's last one: a camera that has stopped mustn't
+/// look as if it were still going.
+const FILL_FOR: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// When a filling sender sends its last picture again: one and a half
+/// frames after the camera's last picture (a camera that gives the full
+/// rate, a little late now and then, isn't filled), then one frame after
+/// the one before; never later than [`FILL_FOR`] after the camera's last.
+fn fill_due(
+    camera: std::time::Instant,
+    sent: std::time::Instant,
+    frame: std::time::Duration,
+) -> Option<std::time::Instant> {
+    let at = (camera + frame * 3 / 2).max(sent + frame);
+    (at <= camera + FILL_FOR).then_some(at)
+}
 
 /// A call's camera: what to capture (width, height, fps) and how to send
 /// it. Meetings keep 15 fps (their media processor asks for what it wants).
@@ -1049,6 +1077,7 @@ fn camera_send(device: Option<&str>, one_to_one: bool) -> ((u32, u32, u32), Send
         let cfg = SendConfig {
             fps: ONE_TO_ONE_FPS,
             kbps: ONE_TO_ONE_KBPS,
+            fill: true,
             ..CAMERA
         };
         return ((SEND_W, SEND_H, ONE_TO_ONE_FPS), cfg);
@@ -1074,6 +1103,7 @@ const SCREEN: SendConfig = SendConfig {
     repeat: Some(std::time::Duration::from_secs(1)),
     health: super::call_health::Kind::ShareSend,
     effects: false,
+    fill: false,
 };
 
 /// What a meeting's media processor asks our camera for (Teams' `vdclc`):
@@ -1353,6 +1383,10 @@ fn send_loop(
     // TASK-0342 research: the camera in X-H264UC once negotiated.
     let mut pacsi = NativePacsi::new(ssrc);
     let mut was_native = false;
+    // Pictures sent again to fill a slow camera, and what went out, since
+    // the last "video frames sent" line.
+    let mut filled = 0u64;
+    let (mut out_bytes, mut out_since) = (0usize, std::time::Instant::now());
     while !stop.load(Ordering::Relaxed) {
         // A meeting's processor may ask for less (Teams' vdclc).
         let limits = control.as_ref().and_then(|c| c.get());
@@ -1380,8 +1414,30 @@ fn send_loop(
         };
         // A little under the frame interval, so 15 fps cameras aren't halved.
         let min_gap = std::time::Duration::from_millis(1000 / fps as u64 * 8 / 10);
-        let f = match frames.recv_timeout(std::time::Duration::from_millis(250)) {
+        // A slow camera's gaps filled with its last picture, as sent.
+        let fill_at = match (last_frame, &last) {
+            (Some(camera), Some(_)) if cfg.fill => {
+                fill_due(camera, last_sent, std::time::Duration::from_secs(1) / fps)
+            }
+            _ => None,
+        };
+        let wait = fill_at.map_or(std::time::Duration::from_millis(250), |at| {
+            at.saturating_duration_since(std::time::Instant::now())
+        });
+        let mut again = false;
+        let f = match frames.recv_timeout(wait) {
             Ok(f) => f,
+            Err(mpsc::RecvTimeoutError::Timeout)
+                if fill_at.is_some_and(|at| std::time::Instant::now() >= at) =>
+            {
+                match last.take() {
+                    Some(l) => {
+                        again = true;
+                        l
+                    }
+                    None => continue,
+                }
+            }
             // Nothing new: resend the last picture now and then, if asked.
             Err(mpsc::RecvTimeoutError::Timeout) => match (&last, cfg.repeat) {
                 (Some(l), Some(every)) if last_sent.elapsed() >= every => super::camera::YuvFrame {
@@ -1398,23 +1454,26 @@ fn send_loop(
         }
         // Cameras may ignore the frame rate asked for: pace to SEND_FPS.
         let now = std::time::Instant::now();
-        if last_frame.is_some_and(|t: std::time::Instant| now - t < min_gap) {
-            continue;
+        if !again {
+            if last_frame.is_some_and(|t: std::time::Instant| now - t < min_gap) {
+                continue;
+            }
+            last_frame = Some(now);
         }
-        last_frame = Some(now);
         last_sent = now;
-        // Your background and brightness, as chosen in Video effects.
+        // Your background and brightness, as chosen in Video effects; a
+        // picture sent again has them already.
         let mut f = f;
-        if let Some(fx) = effects.as_mut() {
+        if !again && let Some(fx) = effects.as_mut() {
             fx.process(f.width, f.height, &mut f.data);
         }
-        if let Some(key) = cfg.preview {
+        if !again && let Some(key) = cfg.preview {
             publish_preview(key, &f.data, f.width, f.height);
         }
         // Presenter modes Standout and Reporter: the background cut out
         // into the picture (Teams' Weatherperson effect); you still see
         // yourself as usual.
-        if let Some(fx) = effects.as_mut() {
+        if !again && let Some(fx) = effects.as_mut() {
             fx.presenter_effect(f.width, f.height, &mut f.data);
         }
         // The size the processor allows (16x16 macroblocks a frame).
@@ -1507,6 +1566,7 @@ fn send_loop(
             }
             (pt, packetize(&nals, MTU))
         };
+        out_bytes += packets.iter().map(|(p, _)| p.len()).sum::<usize>();
         for (payload, marker) in packets {
             if out
                 .send(rtp_packet(
@@ -1522,10 +1582,27 @@ fn send_loop(
                 return;
             }
         }
+        // A picture sent again isn't a frame from the camera: Call health
+        // and the count see only the camera's.
+        if again {
+            filled += 1;
+            last = Some(f);
+            continue;
+        }
         sent += 1;
         health.frame(f.width, f.height);
         if sent == 1 || sent.is_multiple_of(300) {
-            tracing::info!(sent, w = f.width, h = f.height, "video frames sent");
+            let secs = out_since.elapsed().as_secs_f64().max(0.001);
+            let kbps = (out_bytes as f64 * 8.0 / 1000.0 / secs).round() as u64;
+            tracing::info!(
+                sent,
+                filled,
+                w = f.width,
+                h = f.height,
+                kbps,
+                "video frames sent"
+            );
+            (filled, out_bytes, out_since) = (0, 0, std::time::Instant::now());
         }
         tracing::debug!(
             sent,
@@ -1533,7 +1610,7 @@ fn send_loop(
             nals = ?nals.iter().map(|n| n.first().map(|b| b & 0x1f).unwrap_or(0)).collect::<Vec<_>>(),
             "video frame sent"
         );
-        if cfg.repeat.is_some() {
+        if cfg.repeat.is_some() || cfg.fill {
             last = Some(f);
         }
     }
