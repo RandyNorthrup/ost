@@ -76,6 +76,9 @@ const ALR_EVERY: Duration = Duration::from_secs(5);
 const PROBE_DROP: f64 = 0.66;
 const PROBE_AFTER_DROP: f64 = 0.85;
 const PROBE_DROP_WINDOW: Duration = Duration::from_secs(5);
+/// How long a probe's measure of the link's limit stands for an overuse
+/// cut (probes go out every ALR_EVERY while application-limited).
+const LINK_KEPT: Duration = Duration::from_secs(10);
 
 /// The estimate for this process's call (bit/s; 0 when nothing yet): Call
 /// health and the video encoder read it.
@@ -411,7 +414,7 @@ impl SendSide {
     /// lower of the rate it was sent at and the rate it arrived at, or, if
     /// it arrived well under its send rate (it met the link's limit), 95 %
     /// of the rate it arrived at.
-    fn probe_result(&mut self) -> Option<f64> {
+    fn probe_result(&mut self) -> Option<(f64, bool)> {
         let p = self.prober.pending.as_ref()?;
         // Only once it has all gone, against what actually went (all of it
         // normally): feedback on its first packets alone says nothing of
@@ -439,7 +442,8 @@ impl SendSide {
         }
         let send_bps = (total - by_send.last()?.2) as f64 * 8.0 / send_s;
         let recv_bps = (total - by_arrival.first()?.2) as f64 * 8.0 / recv_s;
-        let result = if recv_bps < PROBE_SATURATED * send_bps {
+        let saturated = recv_bps < PROBE_SATURATED * send_bps;
+        let result = if saturated {
             PROBE_UTILIZATION * recv_bps
         } else {
             send_bps.min(recv_bps)
@@ -447,7 +451,7 @@ impl SendSide {
         if result >= PROBE_FURTHER * p.cluster.bps && p.cluster.bps < MAX_BPS {
             self.prober.further = Some((2.0 * result).min(MAX_BPS));
         }
-        Some(result)
+        Some((result, saturated))
     }
 
     /// Feed a decrypted RTCP compound packet; returns the new estimate
@@ -480,10 +484,16 @@ impl SendSide {
                     }
                 }
             }
+            // A probe whose feedback is all in: a limit it met is the
+            // link's, known before this feedback's own overuse cut.
+            let probe = self.probe_result();
+            if let Some((bps, true)) = probe {
+                self.estimator.link = Some((bps, now));
+            }
             if !results.is_empty() {
                 updated = Some(self.estimator.update(&results, now));
             }
-            if let Some(bps) = self.probe_result() {
+            if let Some((bps, _)) = probe {
                 if self.estimator.overusing {
                     // Its feedback (this one included) says the queues are
                     // growing: its rate doesn't count, and nothing higher is
@@ -678,6 +688,13 @@ struct Estimator {
     overusing: bool,
     // Throughput of what arrived, for the decrease step.
     acked: VecDeque<(i64, usize)>,
+    /// What the link carried when a probe last met its limit (arrived
+    /// well under its send rate), and when: while we send far less than
+    /// that, an overuse cut starts from it rather than from what we send,
+    /// so a probe's own queue doesn't take the estimate (and the video
+    /// target) down to our application-limited rate (TASK-0845's
+    /// 600 -> 52-84 kbit/s dips after a probe under a cap).
+    link: Option<(f64, Instant)>,
     last_increase: Option<Instant>,
     last_loss_update: Option<Instant>,
     lost_window: (usize, usize),
@@ -701,6 +718,7 @@ impl Estimator {
             usage: Usage::Normal,
             overusing: false,
             acked: VecDeque::new(),
+            link: None,
             last_increase: None,
             last_loss_update: None,
             lost_window: (0, 0),
@@ -853,7 +871,15 @@ impl Estimator {
         match self.usage {
             Usage::Over => {
                 let acked = self.acked_bps();
-                let base = if acked > 0.0 { acked } else { self.delay_bps };
+                let mut base = if acked > 0.0 { acked } else { self.delay_bps };
+                // Application-limited: the link's last measured limit, if
+                // recent and above what we send (never above the estimate).
+                if let Some((link, at)) = self.link
+                    && now.duration_since(at) < LINK_KEPT
+                    && link > base
+                {
+                    base = link.min(self.delay_bps);
+                }
                 self.delay_bps = (0.85 * base).max(MIN_BPS);
                 // One cut per overuse episode.
                 self.usage = Usage::Normal;
@@ -994,6 +1020,47 @@ mod tests {
             );
         }
         assert!(e.delay_bps < grown, "{} < {grown}", e.delay_bps);
+    }
+
+    /// An application-limited sender (100 kbit/s) whose queues build:
+    /// with a recent probe that met the link's limit, the cut starts from
+    /// that limit; with none, from what we send (as before).
+    fn app_limited_cut(link: Option<f64>) -> f64 {
+        let mut e = Estimator::new(START_BPS);
+        let t0 = Instant::now();
+        let mut arrival = 0i64;
+        let mut feed = |e: &mut Estimator, i: u64, gap: i64| {
+            let send = t0 + Duration::from_millis(i * 10);
+            arrival += gap;
+            e.update(
+                &[PacketResult {
+                    send,
+                    size: 125,
+                    arrival_us: arrival,
+                }],
+                send,
+            );
+        };
+        for i in 0..200 {
+            feed(&mut e, i, 10_000);
+        }
+        // Probes found more (the estimate stands at 2.8 Mbit/s).
+        e.delay_bps = 2_800_000.0;
+        if let Some(l) = link {
+            e.link = Some((l, t0 + Duration::from_millis(1990)));
+        }
+        for i in 200..400 {
+            feed(&mut e, i, 13_000);
+        }
+        e.delay_bps
+    }
+
+    #[test]
+    fn an_application_limited_cut_starts_from_the_links_measured_limit() {
+        let with = app_limited_cut(Some(1_187_000.0));
+        assert!((400_000.0..2_800_000.0).contains(&with), "{with}");
+        let without = app_limited_cut(None);
+        assert!(without < 200_000.0, "{without}");
     }
 
     #[test]
