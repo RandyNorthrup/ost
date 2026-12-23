@@ -1721,11 +1721,21 @@ impl OutgoingCall {
         })
     }
 
+    /// Whether a Trouter session newer than the call's callbacks is live:
+    /// one that registered while the call was being joined (or moved), so
+    /// [`Self::links_update_for`] has the conversation take them there.
+    pub fn callbacks_behind_live_session(&self) -> bool {
+        crate::trouter::current_endpoint()
+            .is_some_and(|(surl, epid)| !callbacks_name_endpoint(&self.callbacks, &surl, &epid))
+    }
+
     /// The conversation took our callbacks at `to` (it answered the
     /// [`LinksUpdate`] that moved them there): the call's pushes come to
     /// that session now.
     pub fn links_moved_to(&mut self, to: &(String, String)) {
-        if self.links_at != *to {
+        // (Only where they were last asked to go: an older answer that
+        // comes late doesn't take them back.)
+        if self.links_at != *to && self.callbacks == *to {
             self.links_at = to.clone();
             self.relinks += 1;
         }

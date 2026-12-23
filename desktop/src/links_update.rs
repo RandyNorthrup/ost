@@ -18,9 +18,11 @@ pub(super) const RETRY_AFTER: Duration = Duration::from_secs(3);
 /// Follows the call endpoints as sessions publish them: each address
 /// (`surl`, `epid`) is handed to `moved`, and the next waits until that's
 /// done (never two at once). Of addresses published meanwhile, only the
-/// newest is handled.
+/// newest is handled. `nudged` hands the live one over again: a call that
+/// was being joined as a session registered lands with the older address.
 pub(super) async fn follow<F: Future<Output = ()>>(
     mut changes: tokio::sync::watch::Receiver<Option<(String, String)>>,
+    nudged: &tokio::sync::Notify,
     mut moved: impl FnMut(String, String) -> F,
 ) {
     loop {
@@ -28,10 +30,20 @@ pub(super) async fn follow<F: Future<Output = ()>>(
         if let Some((surl, epid)) = now {
             moved(surl, epid).await;
         }
-        if changes.changed().await.is_err() {
-            return;
+        tokio::select! {
+            changed = changes.changed() => if changed.is_err() {
+                return;
+            },
+            () = nudged.notified() => {}
         }
     }
+}
+
+/// Wakes [`follow`] when a call in the slot has callbacks at an older
+/// address than the live session's (checked each time the slot is let go).
+pub(super) fn nudge() -> &'static tokio::sync::Notify {
+    static NUDGE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+    &NUDGE
 }
 
 /// `send`'s answer, sent once more RETRY_AFTER after a failure if it's
