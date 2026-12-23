@@ -500,7 +500,7 @@ Item {
     // (Codex). Opened again, they ask through the masking.
     readonly property int maskingGeneration: chatBackend.maskingGeneration
     onMaskingGenerationChanged: {
-        if (whoReactedObj) { whoReactedObj.close(); whoReactedObj.fetched = []; whoReactedObj.fetchedFor = "" }
+        if (whoReactedObj) { whoReactedObj.close(); whoReactedObj.fetched = []; whoReactedObj.fetchedFor = ""; whoReactedObj.incompleteFor = "" }
         // (A who-reacted list about to open from a hover holds the users it
         // copied: it doesn't open; Codex.)
         whoOpenTimer.stop(); whoPending = null
@@ -858,6 +858,7 @@ Item {
         target: chatBackend
         enabled: !!root.whoReactedObj
         function onReactionUsersLoaded(id, key, json) { root.whoReactedObj.usersLoaded(id, key, json) }
+        function onReactionUsersIncomplete(id, key) { root.whoReactedObj.usersIncomplete(id, key) }
     }
     function whoReactedNow() { if (!whoReactedObj) whoReactedObj = whoReactedC.createObject(root); return whoReactedObj }
     property var whoPending: null
