@@ -109,7 +109,12 @@ impl qobject::Backend {
                         "Documents you opened in their app with an earlier OST were moved to %1.",
                     )
                     .replace("%1", &to.display().to_string());
-                    let _ = qt.queue(move |_| core_toast(&msg, "success"));
+                    let _ = qt.queue(move |_| core_folder_toast(&msg, "success"));
+                }
+                // (And where a sign-out put edited documents: OST quit or
+                // restarted then, before a notice could be seen.)
+                for (msg, intent) in take_sign_out_notices() {
+                    let _ = qt.queue(move |_| core_folder_toast(&msg, intent));
                 }
             })
         {
@@ -304,6 +309,7 @@ impl qobject::Backend {
                         // Another account's sends and drafts kept here go
                         // before this one's load (0.6.1).
                         forget_another_accounts_state();
+                        show_sign_out_notices();
                         this.as_mut().set_has_credentials(true);
                         this.as_mut().refresh();
                     }
@@ -488,6 +494,7 @@ impl qobject::Backend {
                         // Another account's sends and drafts kept here go
                         // before this one's load (0.6.1).
                         forget_another_accounts_state();
+                        show_sign_out_notices();
                         this.as_mut().set_has_credentials(true);
                         // The start's load still reading: it carries on (and
                         // is done again should it fail on the old tokens).
@@ -2084,6 +2091,14 @@ impl qobject::Backend {
     pub(super) fn toast(mut self: Pin<&mut Self>, text: &str, intent: &str) {
         let id = teams_cli::clock::now_ms();
         let v = json!({ "id": id, "text": text, "intent": intent }).to_string();
+        self.as_mut().set_toast_json(QString::from(v.as_str()));
+    }
+
+    /// [`Self::toast`] shown `ms` long: a text that names a folder, to be
+    /// read (the card has its close button).
+    pub(super) fn toast_for(mut self: Pin<&mut Self>, text: &str, intent: &str, ms: u64) {
+        let id = teams_cli::clock::now_ms();
+        let v = json!({ "id": id, "text": text, "intent": intent, "duration": ms }).to_string();
         self.as_mut().set_toast_json(QString::from(v.as_str()));
     }
 

@@ -1429,6 +1429,17 @@ pub(crate) fn core_toast(text: &str, intent: &str) {
     with_core(|b| b.toast(text, intent));
 }
 
+/// How long a toast that names a folder stays: long enough to read its
+/// path (an error toast is otherwise gone in 2 s, another in 5 s, often
+/// while the window is still opening).
+pub(crate) const FOLDER_TOAST_MS: u64 = 15_000;
+
+/// A toast that names a folder (where documents or a recording went),
+/// shown [`FOLDER_TOAST_MS`], from a domain's code on the Qt thread.
+pub(crate) fn core_folder_toast(text: &str, intent: &str) {
+    with_core(|b| b.toast_for(text, intent, FOLDER_TOAST_MS));
+}
+
 /// [`set_status`] with a QString.
 pub(crate) fn core_status(text: QString) {
     with_core(|b| b.set_status_text(text));
@@ -9174,26 +9185,55 @@ fn remove_profile_state_files() {
 
 /// This profile's own account files (`account_files`): documents edited
 /// in their app since they were opened are moved to Downloads first, or
-/// kept aside when they can't be, and the person is told where.
+/// kept aside when they can't be. Where they went is kept for the next
+/// start of any profile, which tells the person ([`show_sign_out_notices`]):
+/// OST quits or restarts in the same turn as a sign-out.
 fn remove_account_files() {
+    use crate::account_files::{SignOutNotice, keep_sign_out_notice};
     let downloads = download_dir();
     let rescue = crate::account_files::remove_at_sign_out(downloads.as_deref());
+    let Some(state) = teams_cli::private_fs::state_dir() else {
+        return;
+    };
     if rescue.moved > 0
         && let Some(d) = downloads
     {
         let to = d.join(crate::account_files::EDITED_COPIES);
-        core_toast(
-            &tr("Documents you edited after opening them in their app were moved to %1.")
-                .replace("%1", &to.display().to_string()),
-            "success",
-        );
+        keep_sign_out_notice(&state, SignOutNotice::Moved(to));
     }
     if let Some(kept) = rescue.kept_in {
-        core_toast(
-            &tr("Some documents you edited couldn't be moved to Downloads. They're kept in %1.")
-                .replace("%1", &kept.display().to_string()),
-            "error",
-        );
+        keep_sign_out_notice(&state, SignOutNotice::Kept(kept));
+    }
+}
+
+/// The texts of what sign-outs did with edited documents since this was
+/// last called (each once), as toasts: (text, intent).
+pub(crate) fn take_sign_out_notices() -> Vec<(String, &'static str)> {
+    use crate::account_files::SignOutNotice;
+    let Some(state) = teams_cli::private_fs::state_dir() else {
+        return Vec::new();
+    };
+    crate::account_files::take_sign_out_notices(&state)
+        .into_iter()
+        .map(|n| match n {
+            SignOutNotice::Moved(to) => (
+                tr("Documents you edited after opening them in their app were moved to %1.")
+                    .replace("%1", &to.display().to_string()),
+                "success",
+            ),
+            SignOutNotice::Kept(kept) => (
+                tr("Some documents you edited couldn't be moved to Downloads. They're kept in %1.")
+                    .replace("%1", &kept.display().to_string()),
+                "error",
+            ),
+        })
+        .collect()
+}
+
+/// [`take_sign_out_notices`] shown now, on the Qt thread.
+pub(crate) fn show_sign_out_notices() {
+    for (text, intent) in take_sign_out_notices() {
+        core_folder_toast(&text, intent);
     }
 }
 

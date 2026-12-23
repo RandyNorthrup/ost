@@ -283,6 +283,54 @@ fn remove_account_root(
 /// to when their account's files go.
 pub(crate) const EDITED_COPIES: &str = "OST edited copies";
 
+/// The state file that keeps what a sign-out did with edited documents
+/// until the next start: OST quits or restarts in the same turn as the
+/// sign-out, so a notice shown then would never be seen (TASK-0998).
+const SIGN_OUT_NOTICES: &str = "sign-out-notices.json";
+
+/// Where a sign-out put the documents edited after they were opened in
+/// their app.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) enum SignOutNotice {
+    /// Moved to this folder (Downloads' [`EDITED_COPIES`]).
+    Moved(PathBuf),
+    /// Kept in this owner-only `kept-<id>` folder: they couldn't be moved.
+    Kept(PathBuf),
+}
+
+/// The notices kept in `path` (none when it's missing or unreadable).
+fn read_sign_out_notices(path: &Path) -> Vec<SignOutNotice> {
+    std::fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// Keeps `notice` in the state folder `state` (an owner-only file), after
+/// those not shown yet, for the next start of any profile.
+pub(crate) fn keep_sign_out_notice(state: &Path, notice: SignOutNotice) {
+    let path = state.join(SIGN_OUT_NOTICES);
+    let mut all = read_sign_out_notices(&path);
+    if !all.contains(&notice) {
+        all.push(notice);
+    }
+    let written = serde_json::to_vec(&all)
+        .map_err(std::io::Error::other)
+        .and_then(|b| private_fs::write_private(&path, &b));
+    if let Err(e) = written {
+        tracing::warn!("sign-out notice not kept: {e}");
+    }
+}
+
+/// The notices sign-outs kept since they were last shown; the file goes
+/// as they're read, so each is shown once.
+pub(crate) fn take_sign_out_notices(state: &Path) -> Vec<SignOutNotice> {
+    let path = state.join(SIGN_OUT_NOTICES);
+    let all = read_sign_out_notices(&path);
+    private_fs::remove_file_inside(state, &path);
+    all
+}
+
 /// The folder in Downloads a clip's recording is moved to when its message
 /// couldn't be scheduled and no box took the clip back.
 pub(crate) const UNSENT_CLIPS: &str = "OST unsent clips";
@@ -781,6 +829,68 @@ pub(crate) fn clean_up_old_logs(
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// A sign-out's notices wait in an owner-only state file, in order,
+    /// each once, until the next start takes them; then the file is gone.
+    #[test]
+    fn sign_out_notices_wait_for_the_next_start() {
+        use std::os::unix::fs::PermissionsExt;
+        let state = tmp("notices");
+        assert!(take_sign_out_notices(&state).is_empty());
+        let moved = SignOutNotice::Moved(state.join("Downloads/OST edited copies"));
+        let kept = SignOutNotice::Kept(state.join("accounts/kept-1"));
+        keep_sign_out_notice(&state, moved.clone());
+        keep_sign_out_notice(&state, kept.clone());
+        keep_sign_out_notice(&state, moved.clone());
+        let file = state.join(SIGN_OUT_NOTICES);
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(take_sign_out_notices(&state), vec![moved, kept]);
+        assert!(!file.exists());
+        assert!(take_sign_out_notices(&state).is_empty());
+        // (A file that can't be read is dropped, not shown.)
+        std::fs::write(&file, b"not json").unwrap();
+        assert!(take_sign_out_notices(&state).is_empty());
+        assert!(!file.exists());
+        std::fs::remove_dir_all(&state).unwrap();
+    }
+
+    /// The four notices that name a folder stay long enough to read the
+    /// path (FOLDER_TOAST_MS), not an error toast's 2 s.
+    #[test]
+    fn notices_naming_a_folder_stay_to_be_read() {
+        let srcs = [
+            include_str!("backend.rs"),
+            include_str!("backend_qobject.rs"),
+            include_str!("backend_chat.rs"),
+        ];
+        let body = |name: &str| {
+            let s = srcs
+                .iter()
+                .find(|s| s.contains(&format!("fn {name}(")))
+                .unwrap();
+            let b = &s[s.find(&format!("fn {name}(")).unwrap()..];
+            b[..b.find("\n}\n").unwrap_or(b.len())].to_string()
+        };
+        assert!(body("show_sign_out_notices").contains("core_folder_toast(&text, intent)"));
+        assert!(!body("show_sign_out_notices").contains("core_toast("));
+        assert!(body("keep_unsent_clip").contains("core_folder_toast("));
+        assert!(!body("keep_unsent_clip").contains("core_toast("));
+        let start = srcs[1];
+        let at = start
+            .find("if let Some(to) = clean_up_account_files() {")
+            .unwrap();
+        let cleanup = &start[at..at
+            + start[at..]
+                .find("account files clean-up not started")
+                .unwrap()];
+        assert_eq!(cleanup.matches("core_folder_toast(").count(), 2);
+        assert!(!cleanup.contains("core_toast("));
+        assert_eq!(crate::backend::FOLDER_TOAST_MS, 15_000);
+        assert!(body("toast_for").contains("\"duration\": ms"));
+    }
 
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!(

@@ -2089,7 +2089,7 @@ fn keep_unsent_clip(files: &[String]) {
         super::download_dir().as_deref(),
     );
     if let Some(at) = kept.kept_in.or(kept.downloads) {
-        core_toast(
+        core_folder_toast(
             &tr("The video clip couldn't be scheduled. Its recording is in %1.")
                 .replace("%1", &at.display().to_string()),
             "error",
