@@ -18,7 +18,12 @@ Item {
     height: 200
 
     Ost.Theme { id: theme }
-    CallBackend { id: callBackend }
+    // RecordingConsent reads its call backend as Backends.call (TASK-0846):
+    // the stand-in registry's member is this test's.
+    CallBackend {
+        id: callBackend
+        Component.onCompleted: Backends.call = callBackend
+    }
 
     Ost.RecordingConsent {
         id: recordingConsent
