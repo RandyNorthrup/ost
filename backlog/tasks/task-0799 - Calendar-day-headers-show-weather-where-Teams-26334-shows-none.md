@@ -1,9 +1,11 @@
 ---
 id: TASK-0799
 title: Calendar day headers show weather where Teams 26334 shows none
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-14T03:25:00Z'
+updated_date: '2026-12-23T06:07:00Z'
 labels:
   - calendar
   - weather
@@ -22,3 +24,21 @@ OST shows each day's weather in the Calendar's day headers when Calendar setting
 - [ ] #1 OST follows Teams' exact weather gate: WeatherEnabled not Disabled, the flight cal-mf-calendarWeatherDetails on, and neither privacy switch off (experiences that download online content; optional connected experiences), each read for the account as the hosted calendar reads it
 - [ ] #2 Checked against Teams desktop 26334 for an account with weather on
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-23 (calendar agent): Teams' gate, read further in the hosted calendar's code (cached from cal44; names only):
+- Flight cal-mf-calendarWeatherDetails, from the start-up's Features.
+- Privacy: both checks apply only with the privacy-settings feature on. For a work account (not a personal Microsoft account), "experiences that download online content" isn't checked. Optional connected experiences is read from StartupData PrimeSettings ▸ PrivacyConfiguration ▸ settings.enableOptionalConnectedExperiences. When settings-privacySettingsRoaming is on, it's read from local storage or Outlook's roaming service instead.
+- Module 202333 (the organization's optional-connected-experiences policy) passes whenever privacy roaming is off (module 998966). With roaming on, it reads a policy OST can't see.
+- WeatherEnabled: 1 Disabled, 2 Enabled, 0 FirstRun. OST's old rule (!= 0) showed weather for "Disabled" and hid it for FirstRun.
+
+Rule built (agreed with the coordinator), on local branch weather-gate-0799:
+- The weather shows only when all of these hold: the flight is on, privacy roaming is off, enableOptionalConnectedExperiences is true, and WeatherEnabled isn't Disabled.
+- Anything missing or unreadable hides it: no start-up, no Features, roaming on, a value that isn't a boolean.
+- When hidden, no forecast request is made and no place is sent (QML's loadWeather already needs enabled; weather() now refuses too).
+- From the start-up's answer, only the three booleans are kept. The test build logs names and booleans of privacy/connected-experience keys, for the live check.
+- Not checked: the organization policy (202333) when roaming is on, because roaming on already hides the weather. "Download online content" isn't read, as Teams reads it only for personal accounts.
+- Where Features sits in the answer isn't confirmed. The code takes the first Features within two levels, and the test build logs its path. The OST-only leg of cal56 confirms it.
+<!-- SECTION:NOTES:END -->
