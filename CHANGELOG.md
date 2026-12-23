@@ -29,6 +29,12 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   After the update, the LibreSSL libraries (`libssl60`, `libcrypto57`) stay
   installed; OST no longer uses them. docs/security/cryptography.md has the
   details.
+- **A /chat message or a Meet now title that can't be saved is no longer
+  lost.** A /chat message that didn't go (refused, throttled, no network)
+  was dropped without a word; it is now kept as an unsent message you're
+  told about and can retry, as the profile card's quick message is. When
+  Meet now's title isn't saved, a notice says the meeting started without
+  it and shows the title you typed (TASK-1012).
 
 ## [0.6.2] - 2026-12-22
 
