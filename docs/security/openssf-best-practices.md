@@ -13,9 +13,14 @@ checked against the criteria in
 [17461](https://www.bestpractices.dev/projects/17461) on bestpractices.dev
 and has the **passing** badge (2026-12-03). **Silver** stops at 98%: its
 one unmet MUST is `crypto_weaknesses`, because Teams' media relays require
-MD5 for TURN authentication ([below](#security-and-analysis)); whether a
-protocol-mandated use like this one counts is an open question to the
-badge team ([ossf/best-practices-badge#3181](https://github.com/ossf/best-practices-badge/issues/3181)).
+MD5 for TURN authentication ([below](#security-and-analysis)). The badge
+team answered [ossf/best-practices-badge#3181](https://github.com/ossf/best-practices-badge/issues/3181):
+under today's text Unmet is right, but not what they meant; [PR 3192](https://github.com/ossf/best-practices-badge/pull/3192) gives
+`crypto_weaknesses` the interoperable-protocol exception `crypto_working`
+has, and they don't count HMAC-SHA1 as a known serious weakness. Agreed in
+principle, waiting for [PR 3192](https://github.com/ossf/best-practices-badge/pull/3192): the answer stays Unmet until it is merged and
+live. The risks and mitigations its new text asks for are in
+[cryptography.md, "MD5 in TURN and HMAC-SHA1 in STUN"](cryptography.md#md5-in-turn-and-hmac-sha1-in-stun-risks-and-what-limits-them).
 **Gold** stands at 74% on the form (2026-12-22). Of its 6 unmet MUSTs:
 - **2 can't be met by a one-person project**, and stay **No**: a second
   maintainer (`bus_factor`) and review by a person other than the author on
@@ -25,7 +30,7 @@ badge team ([ossf/best-practices-badge#3181](https://github.com/ossf/best-practi
   has been done; the December 2026 review was by an AI tool, which doesn't
   count. The criterion allows the project's own members to do it.
 - **1 waits on the badge team**: `achieve_silver`, through
-  `crypto_weaknesses` (#3181 above).
+  `crypto_weaknesses`: agreed in principle, waiting for PR 3192 (above).
 - **2 are work in progress**: 90% of lines (`test_statement_coverage90`, at
   89.04%) and 80% of branches (`test_branch_coverage80`, at 78.06%), TASK-0657.
 
@@ -115,7 +120,7 @@ Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 | `crypto_floss` | MUST | Yes | OpenSSL (Apache-2.0), RustCrypto (MIT/Apache-2.0) |
 | `crypto_keylength`: NIST minimum key lengths by default | MUST | Yes | TLS keys and suites from the system OpenSSL's defaults (which meet NIST 2030 minimums; Microsoft's endpoints pick P-384/P-521 and AES-256-GCM); call media uses AEAD_AES_256_GCM SRTP with ECDSA P-384 DTLS certificates and P-384 ECDHE, as Teams accepts, with AES-128-CM only for a peer without it; release signatures are ML-DSA-87 ([cryptography.md](cryptography.md)) |
 | `crypto_working`: no broken algorithms by default | MUST | Yes | MD5 and HMAC-SHA1 appear only where the protocol requires them: TURN's long-term credential key (RFC 5766: MD5 of user, realm and password, a key derivation, not a signature) and STUN/SRTP message authentication (HMAC-SHA1, still unbroken as a MAC). Neither is used for anything else. |
-| `crypto_weaknesses`: no algorithms with known serious weaknesses | SHOULD | Partly | As in [silver](#security-and-analysis): MD5 (TURN's credential key) and HMAC-SHA1 (STUN) are required by the protocols Microsoft's media servers use; OST can't choose others. Whether a protocol-mandated use counts is asked in [ossf/best-practices-badge#3181](https://github.com/ossf/best-practices-badge/issues/3181) |
+| `crypto_weaknesses`: no algorithms with known serious weaknesses | SHOULD | Partly | As in [silver](#security-and-analysis): MD5 (TURN's credential key) and HMAC-SHA1 (STUN) are required by the protocols Microsoft's media servers use; OST can't choose others. Agreed in principle, waiting for [PR 3192](https://github.com/ossf/best-practices-badge/pull/3192) (the interoperable-protocol exception, from [ossf/best-practices-badge#3181](https://github.com/ossf/best-practices-badge/issues/3181)); risks and mitigations in [cryptography.md, "MD5 in TURN and HMAC-SHA1 in STUN"](cryptography.md#md5-in-turn-and-hmac-sha1-in-stun-risks-and-what-limits-them) |
 | `crypto_pfs`: perfect forward secrecy for key agreement | SHOULD | Partly | TLS 1.2/1.3 with ECDHE for every service connection, offering the post-quantum hybrid X25519MLKEM768 first ([cryptography.md](cryptography.md#measured-tls-key-exchange)); WebRTC call media with DTLS-SRTP (ECDHE). Media keyed by SDES (Teams' desktop dialect) carries its keys in the TLS-protected signalling, which has no forward secrecy of its own. |
 | `crypto_password_storage` | MUST | N/A | OST never stores user passwords: sign-in is OAuth 2.0 in Microsoft's page; only tokens are kept, in the system keyring (SECURITY.md "Token storage") |
 | `crypto_random`: a cryptographically secure RNG for keys and nonces | MUST | Yes | `getrandom` (the OS CSPRNG) for SRTP keys, SDP crypto keys and other secrets (`src/calling/srtp.rs`, `src/calling/sdp.rs`) |
@@ -208,7 +213,7 @@ rows marked **No** below are MUST criteria that don't hold today.
 | Criterion | Level | Met | Evidence |
 |---|---|---|---|
 | `implement_secure_design` | MUST | Yes | [assurance-case.md "Secure design principles"](assurance-case.md#secure-design-principles) |
-| `crypto_weaknesses`: no algorithms with known serious weaknesses | MUST | **No** | Call media through Microsoft's relays depends on MD5: TURN's long-term credential key is MD5(username:realm:password) (RFC 5389/5766), and Teams' relays offer nothing else. On 2026-12-08 an unauthenticated Allocate to `worldaz.relay.teams.microsoft.com:3478` was answered with REALM `rtcmedia` and a NONCE, but no PASSWORD-ALGORITHMS attribute and no RFC 8489 nonce cookie, so the SHA-256 alternative isn't available. STUN's MESSAGE-INTEGRITY is HMAC-SHA1 by protocol (ICE, RFC 8445/8489). SRTP now uses AEAD_AES_256_GCM with Teams; HMAC-SHA1-80 remains only as the fallback for a peer without it ([cryptography.md](cryptography.md)). None of these uses depends on collision resistance, the property that is broken, but MD5 and SHA-1 are the algorithms the criterion names, so this stays **No** while Teams' relays require MD5, unless the badge team decides otherwise: whether a use the protocol mandates, and that doesn't rely on collision resistance, counts is asked in [ossf/best-practices-badge#3181](https://github.com/ossf/best-practices-badge/issues/3181) (opened 2026-12-21). Everything OST chooses itself (TLS, its own hashes, token sealing, release signing) uses SHA-2 or stronger |
+| `crypto_weaknesses`: no algorithms with known serious weaknesses | MUST | **No** | Call media through Microsoft's relays depends on MD5: TURN's long-term credential key is MD5(username:realm:password) (RFC 5389/5766), and Teams' relays offer nothing else. On 2026-12-08 an unauthenticated Allocate to `worldaz.relay.teams.microsoft.com:3478` was answered with REALM `rtcmedia` and a NONCE, but no PASSWORD-ALGORITHMS attribute and no RFC 8489 nonce cookie, so the SHA-256 alternative isn't available. STUN's MESSAGE-INTEGRITY is HMAC-SHA1 by protocol (ICE, RFC 8445/8489). SRTP now uses AEAD_AES_256_GCM with Teams; HMAC-SHA1-80 remains only as the fallback for a peer without it ([cryptography.md](cryptography.md)). None of these uses depends on collision resistance, the property that is broken, but MD5 and SHA-1 are the algorithms the criterion names, so the answer stays **No** under today's text. The badge team agreed in [ossf/best-practices-badge#3181](https://github.com/ossf/best-practices-badge/issues/3181) that this isn't what the criterion means, and [PR 3192](https://github.com/ossf/best-practices-badge/pull/3192) gives it `crypto_working`'s interoperable-protocol exception; they don't count HMAC-SHA1 as a known serious weakness. Agreed in principle, waiting for [PR 3192](https://github.com/ossf/best-practices-badge/pull/3192): Met only once it is merged and live, citing [cryptography.md, "MD5 in TURN and HMAC-SHA1 in STUN"](cryptography.md#md5-in-turn-and-hmac-sha1-in-stun-risks-and-what-limits-them), which describes the risks and mitigations the new text requires. Everything OST chooses itself (TLS, its own hashes, token sealing, release signing) uses SHA-2 or stronger |
 | `crypto_algorithm_agility` | SHOULD | Partly | TLS negotiates among OpenSSL's suites; SRTP and TURN algorithms are fixed by Teams' protocols |
 | `crypto_credential_agility` | MUST | Yes | Tokens live in the system keyring (or a separate 0600 file, or the Flatpak's sealed file), apart from configuration and logs; signing out and in replaces them, no rebuild needed |
 | `crypto_used_network`: secure protocols only by default | SHOULD | Yes | Only encrypted protocols on the network: HTTPS for every service and Graph request (the shared client in [token_hosts.rs](../../src/auth/token_hosts.rs) is `https_only`), WSS for the Trouter socket, and SRTP (keys exchanged in the TLS signalling) for call media, which STUN/TURN only carry. The last plain-text path, Trouter turning an `http://` socket address from Microsoft's negotiate reply into `ws://`, is gone: `secure_ws_url` ([websocket.rs](../../src/trouter/websocket.rs)) opens the socket only as `wss://` at a Microsoft host and refuses `http://` and `ws://` (TASK-0467, [threat model TB1](threat-model.md#tb1-microsoft-services-over-tls)). OST's only HTTP listeners are bound to 127.0.0.1, for its own in-app pages |
@@ -234,7 +239,7 @@ Gold needs silver plus these. **Not reachable today**: the form reads 74%
 - **Not done yet**: a human security review (`security_review`). It may be
   done by the project's own members; the December 2026 review was by an AI
   tool, which doesn't count.
-- **Waiting on the badge team**: `achieve_silver`, blocked by `crypto_weaknesses`
+- **Waiting on the badge team**: `achieve_silver`, blocked by `crypto_weaknesses` (agreed in principle, waiting for PR 3192)
   ([ossf/best-practices-badge#3181](https://github.com/ossf/best-practices-badge/issues/3181)).
 - **In progress**: 90% of lines and 80% of branches (TASK-0657).
 
@@ -360,7 +365,7 @@ blocked. Only the repository owner can bypass them.
 | Gap | Level | Who can close it |
 |---|---|---|
 | Statement coverage to 80% (`test_statement_coverage80`) | Silver | Done 2026-12-05 (TASK-0529..0537); on app code only (test code left out since 2026-12-11), 89.04% with the files in docs/testing/coverage.md left out and 73.93% of all app code (2026-12-22, Coverage run 50943343108); the Coverage workflow's floor (88.9%) keeps it |
-| MD5 in TURN and HMAC-SHA1 in STUN (`crypto_weaknesses`) | Silver | Not OST's choice: Teams' relays require them (re-checked 2026-12-08: no RFC 8489 SHA-256 offered). Stays **No** until Microsoft's relays offer SHA-256, and silver stays at 98% with it |
+| MD5 in TURN and HMAC-SHA1 in STUN (`crypto_weaknesses`) | Silver | Not OST's choice: Teams' relays require them (re-checked 2026-12-08: no RFC 8489 SHA-256 offered). Agreed in principle, waiting for [PR 3192](https://github.com/ossf/best-practices-badge/pull/3192) (the interoperable-protocol exception); stays **No** until it is merged and live, then Met with [cryptography.md, "MD5 in TURN and HMAC-SHA1 in STUN"](cryptography.md#md5-in-turn-and-hmac-sha1-in-stun-risks-and-what-limits-them). Silver stays at 98% until then |
 | A second maintainer (`bus_factor`) | Silver (SHOULD), gold | The maintainer, per [GOVERNANCE.md](../../GOVERNANCE.md#becoming-a-maintainer) |
 | Review by a second person on half of the changes (`two_person_review`) | Gold | Needs a second human reviewer |
 | A non-author human approval of every change (OSPS-QA-07.01) | Baseline 3 | The same |

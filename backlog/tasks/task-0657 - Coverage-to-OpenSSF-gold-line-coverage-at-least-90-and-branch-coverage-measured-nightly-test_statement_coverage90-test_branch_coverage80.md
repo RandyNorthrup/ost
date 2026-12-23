@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-23T22:33:00Z'
+updated_date: '2026-12-24T00:45:00Z'
 labels:
   - testing
   - openssf
@@ -108,4 +108,6 @@ Built so far (OpenSSF doc PR, 2026-12-22): docs/security/openssf-best-practices.
 Built so far (#879): three packages: start_tagged's decisions moved into tested plain functions (outgoing.rs), incoming.rs's re-answers and WebRTC answer paths tested, the room remote's room side moved into tested RoomSide methods (room_remote.rs); 25 behaviour tests, 13 red drills. Measured on linuxlt (unit tests, the branch job's setup and coverage.yml's ignore lists), main 40103a9af before, c1d43c0ef after: lines 86.50% -> 86.97% (18,451 -> 17,818 missed), branches 77.89% -> 78.21% (6,097 -> 6,011 missed); each file's figures are in its package's task. The packages stay In Progress until main's Coverage run after the merge quotes their figures.
 
 Built so far (cov90-oauth PR, 2026-12-23): src/auth/oauth.rs's renewals and sign-in, tested against a mock Azure AD / middle tier (oauth_renew_net_tests.rs, 10 tests; tests only, no behaviour change). Covered: a personal refresh with one token throttled or offline keeps the rest and the rotated refresh token; the same token refused fails as an ended session; a lapsed renewal names the token it couldn't get; a work refresh keeps the IC3 and recorder tokens it couldn't renew; a sign-in names each missing token, and without a refresh token asks nothing; the web view is loaded ahead of a browser sign-in's renewal only; a token asked before a sign-out isn't minted after it; a sign-out removes only its profile's desktop files; a throttled or offline work renewal keeps every token, is asked once, and signs nobody out. Runs: renew_net_tests 10/10 (51416901048), clippy green (51416900829); drills: eight mutations of oauth.rs together red 9/9 (51329076405), Graph-failure-ends-the-refresh red 2/10 (51339832439).
+
+Built so far (crypto risks docs PR, 2026-12-23): docs/security/cryptography.md gains "MD5 in TURN and HMAC-SHA1 in STUN: risks and what limits them" (where they're used, why OST can't choose others, what an attacker could and couldn't do, what limits it), the description the badge team's proposed crypto_weaknesses exception asks for at silver. openssf-best-practices.md: crypto_weaknesses and achieve_silver agreed in principle, waiting for the badge team's PR 3192; the form's answer stays Unmet until it is merged and live.
 <!-- SECTION:NOTES:END -->
