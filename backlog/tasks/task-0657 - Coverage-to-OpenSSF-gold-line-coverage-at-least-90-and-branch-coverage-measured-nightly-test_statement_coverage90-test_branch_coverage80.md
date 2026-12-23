@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-22T18:18:00Z'
+updated_date: '2026-12-23T22:33:00Z'
 labels:
   - testing
   - openssf
@@ -106,4 +106,6 @@ After (PR #844's own Coverage run 50815030483, on main d96e44fb4): 89.06% of app
 Built so far (OpenSSF doc PR, 2026-12-22): docs/security/openssf-best-practices.md in step with the live form: gold 74% with its 6 unmet MUSTs named (3 not possible for one person: bus_factor, two_person_review, security_review; achieve_silver waiting on ossf/best-practices-badge#3181 about MD5 in TURN; the 2 coverage ones), Baseline levels 1 and 2 at 100%, signed tags since v0.6.0, DCO a required check, and today's figures: 89.04% of lines (run 50943343108) and 78.06% of branches, 6,031 of 27,485 missed (run 50944804516).
 
 Built so far (#879): three packages: start_tagged's decisions moved into tested plain functions (outgoing.rs), incoming.rs's re-answers and WebRTC answer paths tested, the room remote's room side moved into tested RoomSide methods (room_remote.rs); 25 behaviour tests, 13 red drills. Measured on linuxlt (unit tests, the branch job's setup and coverage.yml's ignore lists), main 40103a9af before, c1d43c0ef after: lines 86.50% -> 86.97% (18,451 -> 17,818 missed), branches 77.89% -> 78.21% (6,097 -> 6,011 missed); each file's figures are in its package's task. The packages stay In Progress until main's Coverage run after the merge quotes their figures.
+
+Built so far (cov90-oauth PR, 2026-12-23): src/auth/oauth.rs's renewals and sign-in, tested against a mock Azure AD / middle tier (oauth_renew_net_tests.rs, 10 tests; tests only, no behaviour change). Covered: a personal refresh with one token throttled or offline keeps the rest and the rotated refresh token; the same token refused fails as an ended session; a lapsed renewal names the token it couldn't get; a work refresh keeps the IC3 and recorder tokens it couldn't renew; a sign-in names each missing token, and without a refresh token asks nothing; the web view is loaded ahead of a browser sign-in's renewal only; a token asked before a sign-out isn't minted after it; a sign-out removes only its profile's desktop files; a throttled or offline work renewal keeps every token, is asked once, and signs nobody out. Runs: renew_net_tests 10/10 (51416901048), clippy green (51416900829); drills: eight mutations of oauth.rs together red 9/9 (51329076405), Graph-failure-ends-the-refresh red 2/10 (51339832439).
 <!-- SECTION:NOTES:END -->
