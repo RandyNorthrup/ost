@@ -4,7 +4,7 @@ title: 'Calls: the send-side estimate grows when we send less than it allows (pr
 status: To Do
 assignee: []
 created_date: '2026-12-17T00:24:00Z'
-updated_date: '2026-12-22T21:00:00Z'
+updated_date: '2026-12-23T20:42:00Z'
 labels:
   - calls
 dependencies: []
@@ -35,4 +35,9 @@ Live check 2026-12-22 20:30-20:53 UTC (testpc1 WSL OST test3 -> Teams web test1 
 - Both builds briefly cut the video target 600 -> 52-84 kbit/s for 70-250 ms after a probe result under the cap (main L2 6 times, L3 1; branch L1 6, L4 4), then back to 600 with a keyframe: existing behaviour, not the branch's.
 
 - Follow-up (coordinator 2026-12-22): the brief video target cut after a probe result under a cap is in both builds; it is a separate follow-up, not part of this task. The 720p check also stays open here until the video agent's stack is under this branch.
+
+Live check 2 (2026-12-23 18:30-19:02 UTC; testpc1 ost-c OST test4 -> Teams web test1 in winpc Chrome :9563, transport-wide feedback; GitHub release test-harness builds: branch e44568617 on main 2b0b7cbe9 vs that main; ~/.cache/ost-agents/calls/t0845live2/out; estimate sampled once a second):
+- Capped good link, 1000 kbit/s on testpc1's WSL egress for 120 s, ball pattern (application-limited): estimate samples under 300 kbit/s, branch 0/120 and 0/120 (lowest 1050, 960 kbit/s), main 0/120 and 1/120 (lowest 1110, 170).
+- Narrowing link, snow pattern at full rate, then 300 kbit/s for 60 s: the estimate under 300 kbit/s 1.2 and 1.9 s after the cap on the branch, 2.8 and 2.0 s on main (the unit test: 0.840 s both). While throttled the branch climbs back to about the link (0.20-0.33 Mbit/s) while main sits at the 80 kbit/s floor; once the cap lifts the branch is at 1.2 Mbit/s within ~3 s and 3.6 within ~25 s, main still at 0.12-0.27 Mbit/s 30 s on. The video target under 300 within 0.07-0.56 s in all four legs.
+- Unit test (seconds_to_follow_a_narrowing_link): 2 Mbit/s -> 500 kbit/s under a full-rate sender, under 500 kbit/s 0.840 s after the drop on the branch and on main.
 <!-- SECTION:NOTES:END -->
