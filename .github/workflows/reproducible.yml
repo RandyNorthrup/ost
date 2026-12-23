@@ -75,7 +75,8 @@ jobs:
       # the binary would differ from machine to machine
       # (docs/security/reproducible-builds.md).
       options: --tmpfs /cargo:exec,size=4g
-    timeout-minutes: 120
+    # Each build now takes 100-108 minutes, the AppImage alone 47-54.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:

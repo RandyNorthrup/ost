@@ -7,6 +7,22 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-24
+
+A bug-fix release. A message or channel post that can't be sent now comes
+back to its box whole, with its text, files and a post's subject,
+headline, banner and reply setting, instead of being lost. A message with
+a picture or a clip keeps its code blocks, quotes and inline code, and a
+scheduled announcement keeps its banner picture. A channel post with both
+files and a subject, headline, banner or reply setting can't be sent yet;
+OST now says so and keeps it, instead of sending it without them. A first
+sign-in no longer waits minutes when Teams asks for a short pause, and a
+chat opened during such a pause loads by itself once it ends. If Teams on
+the desktop keeps asking to change your video in a one-to-one call, OST
+turns your camera off once before Teams would end the call, and says so. A
+reply in Activity or Followed threads no longer takes over the previous
+post's time or Important mark.
+
 - **A message with files that can't be sent comes back to its box.** Its
   text, quote, Important or Urgent and files return to the box you wrote it
   in, or to that chat's draft; files already uploaded aren't uploaded again
@@ -46,7 +62,7 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   call, and says so.** Teams ends a call after 99 such changes. Near that
   point OST turns your camera off once, with a notice in the call window,
   and the call goes on. You can turn the camera on again; OST won't turn it
-  off a second time in that call.
+  off a second time in that call (TASK-1007).
 
 ## [0.6.3] - 2026-12-23
 
