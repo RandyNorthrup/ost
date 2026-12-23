@@ -44,7 +44,8 @@
 # Nothing is attached unless CI (ci.yml, called here) passed on the tag's
 # exact commit, and a published release's files are never replaced
 # (tools/ci/release-gate.mjs). Then the AUR packages are updated, when the
-# AUR_SSH_KEY secret is set.
+# AUR_SSH_KEY secret is set; without it they are built and checked, not
+# pushed (update-aur.sh --check).
 #
 # A dry run builds every package the same way and keeps them, with
 # SHA256SUMS, as the run's "release-files" artifact, without attesting,
@@ -947,19 +948,16 @@ jobs:
       - id: key
         env:
           HAS_KEY: ${{ secrets.AUR_SSH_KEY != '' }}
-        run: '[ "$HAS_KEY" = true ] && echo "yes=true" >> "$GITHUB_OUTPUT" || echo "::notice::AUR_SSH_KEY is not set: the AUR packages were not updated"'
+        run: '[ "$HAS_KEY" = true ] && echo "yes=true" >> "$GITHUB_OUTPUT" || echo "::notice::AUR_SSH_KEY is not set: the AUR packages are built and checked (update-aur.sh --check), not pushed"'
       # One full upgrade with every package the job needs (Arch doesn't
       # support partial upgrades: -Sy without -u).
-      - if: steps.key.outputs.yes == 'true'
-        run: pacman -Syu --noconfirm --needed git github-cli
-      - if: steps.key.outputs.yes == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: pacman -Syu --noconfirm --needed git github-cli
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # The release's SHA256SUMS, checked against its build-provenance
       # attestation: update-aur.sh holds the AUR's sums to it.
-      - if: steps.key.outputs.yes == 'true'
-        name: The release's attested SHA256SUMS
+      - name: The release's attested SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -973,6 +971,12 @@ jobs:
         env:
           AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
         run: SHA256SUMS="$RUNNER_TEMP/release/SHA256SUMS" sh desktop/packaging/update-aur.sh "$V"
+      # No key (TASK-0282: no AUR package is published yet): everything but
+      # the AUR, so the scripts keep working release to release. No key in
+      # this step's environment; --check never clones or pushes.
+      - if: steps.key.outputs.yes != 'true'
+        name: Build and check the AUR packages (not pushed)
+        run: SHA256SUMS="$RUNNER_TEMP/release/SHA256SUMS" sh desktop/packaging/update-aur.sh --check "$V"
 
   # ---- The bundled libraries' source for a release that is already out
   # (-f source_for_tag=<tag>; nothing else runs). It builds

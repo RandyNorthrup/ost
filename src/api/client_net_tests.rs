@@ -706,6 +706,25 @@ async fn a_chat_service_429_holds_back_every_caller() {
     assert!(chat_gate::remaining(&b) > Duration::from_secs(25));
 }
 
+// A gate is its test server's alone, also when the next server on the
+// thread gets the port the first one freed, and whether or not the first
+// one's gates were forgotten: api::files' channel upload test was refused
+// as throttled on #662's CI by a hold another test had left on the port its
+// server was then given.
+#[tokio::test]
+async fn a_gate_is_one_test_servers_alone() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let base = client.chat_service_url();
+    chat_gate::note(&base, 429, Some(Duration::from_secs(144)));
+    assert!(chat_gate::remaining(&base) > Duration::from_secs(140));
+    // Another server on this thread at the same address (as one given the
+    // freed port sets it): its gate is open.
+    let ca = reqwest::Certificate::from_pem(server.ca_pem()).unwrap();
+    crate::auth::token_hosts::test_route::set(Some((server.address(), ca)));
+    assert!(chat_gate::remaining(&base).is_zero());
+}
+
 // A wait of two seconds or less is waited out, and an answer opens the
 // gate again; with no Retry-After, Teams' backoff.
 #[tokio::test]

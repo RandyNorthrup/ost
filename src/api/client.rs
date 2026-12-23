@@ -1056,8 +1056,9 @@ pub mod chat_gate {
     const MAX_BACKOFF: Duration = Duration::from_secs(144);
 
     /// The gate a URL goes through: its scheme, host and port (in a test,
-    /// with the test's own server, so tests running side by side don't
-    /// share one).
+    /// with the test's own server and the route it was set under, so tests
+    /// running side by side, or one after another on a port the first
+    /// freed, never share one).
     fn key(url: &str) -> String {
         let k = url::Url::parse(url)
             .map(|u| {
@@ -1070,8 +1071,8 @@ pub mod chat_gate {
             })
             .unwrap_or_default();
         #[cfg(any(test, feature = "test-support"))]
-        if let Some(addr) = crate::auth::token_hosts::test_route::addr() {
-            return format!("{k}@{addr}");
+        if let Some((addr, id)) = crate::auth::token_hosts::test_route::id() {
+            return format!("{k}@{addr}#{id}");
         }
         k
     }
