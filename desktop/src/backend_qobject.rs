@@ -95,6 +95,15 @@ impl qobject::Backend {
         crate::video_effects::apply(&load_settings());
         // (Another account's sends and drafts kept here go first: 0.6.1.)
         forget_another_accounts_state();
+        // (Then what nothing names any more, off the GUI thread so the
+        // first paint never waits on it: TASK-0995/0996. Only files an
+        // hour old or more go, so a box filling meanwhile is safe.)
+        if let Err(e) = std::thread::Builder::new()
+            .name("ost-cleanup".into())
+            .spawn(clean_up_account_files)
+        {
+            tracing::warn!("account files clean-up not started: {e}");
+        }
         CHAT.with(|c| c.publish_drafts());
         let stored = teams_cli::auth::has_credentials();
         self.as_mut().set_has_credentials(stored);

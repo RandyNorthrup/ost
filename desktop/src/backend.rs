@@ -9194,6 +9194,20 @@ fn remove_fetchable_account_content() {
     tracing::info!("signed out: {gone} cached folders and files removed");
 }
 
+/// leftovers (`account_files`).
+pub(crate) fn clean_up_account_files() {
+    let (Some(state), Some(cache), Some(root)) = (
+        teams_cli::private_fs::state_dir(),
+        teams_cli::private_fs::cache_base(),
+        teams_cli::private_fs::account_root(),
+    ) else {
+        return;
+    };
+    let profile = teams_cli::config::profile();
+    let own = [OUTBOX_STEM, DRAFTS_STEM].map(|s| profile_state_path(&state, s, profile.as_deref()));
+    crate::account_files::clean_up_at_start(&state, &own, &cache, &root, env!("CARGO_PKG_VERSION"));
+}
+
 /// `remove_profile_state_files` in the state folder `dir`.
 fn remove_state_files_in(dir: &std::path::Path, profile: Option<&str>) {
     for stem in PROFILE_STATE_STEMS {
