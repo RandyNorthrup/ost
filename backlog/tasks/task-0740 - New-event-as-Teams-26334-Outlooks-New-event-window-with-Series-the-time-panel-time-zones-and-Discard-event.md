@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T07:09:00Z'
-updated_date: '2026-12-17T02:08:00Z'
+updated_date: '2026-12-23T02:37:00Z'
 labels:
   - calendar
   - event-form
@@ -38,4 +38,7 @@ Built (d0a92fd43, 92ae16866): the toolbar's New and New ▸ Event open Outlook's
 Teams' New event, observed (2026-12-15 23:2x UTC, Teams desktop 26304.1215.5447.8183 on testpc2, OST Test 2): New opens the form inside the calendar's own frame (a dialog: 'New event', Event | Series, Busy, Save, the time 4:00 PM - 4:30 PM, Scheduler, Microsoft Teams meeting, Add an agenda), not a page of its own; the harness's Close lookup found no Close there, so what Close asks with and without a change (AC #3, #6) is still to be read. Also checked live (2026-12-15 23:26-23:28 UTC, this branch's build cal34 at 1008 x 712): More options' Channel meeting opens its own window (formPopout 'New meeting') and clears it when the window closes.
 
 Built so far: the toolbar's New and New ▸ Event (and More options' New) open Outlook's New event (the hosted calendar's compose page) in the event page's window; a slot's double click opens it at that slot's time (checked live 2026-12-15 14:52 UTC); a harness run's hosted save with a test-only attendee works (2026-12-15 23:43 UTC). Open: AC #2 (Series, the time panel and the time zone pickers saving the same event), #3 and #6 (what Close asks with and without a change: Teams' New event is a dialog in the calendar's own frame, still to be read), #4 (Light, Dark and High contrast beside Teams').
+
+Close (AC #3, #6), read in Teams desktop 26334.1708.5530.6563 on testpc2 as OST Test 2 (cal53, 2026-12-23 ~02:1x UTC): New event opens in the hosted calendar's frame. Close on an untouched form closes with no dialog. With a title typed, Close asks "Discard event" / "Are you sure you want to discard this event?" with OK and Cancel. Cancel keeps the form and its title; OK discards it and nothing is saved.
+Built (64a38b62b, local): the New event bar's Close asks the hosted page as a closing tab does (RequestClose, its beforeunload). It closes when the page may go, shows Outlook's Discard event when the page asks, and closes after 5 s if the page doesn't answer. tst_page_close_guard.qml: 8 tests pass; the red drill fails 5. Still to read live: that Outlook's compose page asks in its beforeunload once it holds changes.
 <!-- SECTION:NOTES:END -->
