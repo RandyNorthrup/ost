@@ -22,7 +22,8 @@ async fn each_new_address_is_handled_once_and_never_two_at_once() {
     let most = Rc::new(Cell::new(0u32));
     let (h, b, m) = (handled.clone(), busy.clone(), most.clone());
     let local = tokio::task::LocalSet::new();
-    local.spawn_local(follow(rx, move |surl, _epid| {
+    let nudge: &'static tokio::sync::Notify = Box::leak(Box::default());
+    local.spawn_local(follow(rx, nudge, move |surl, _epid| {
         let (h, b, m) = (h.clone(), b.clone(), m.clone());
         async move {
             b.set(b.get() + 1);
@@ -141,4 +142,29 @@ fn the_answers_roster_is_read_where_a_conversation_response_has_it() {
         answer_roster(&serde_json::json!({ "roster": { "type": "Delta" } })),
         None
     );
+}
+
+/// A call that lands after its session's address was handled (it was being
+/// joined then) has the live address handed over again.
+#[tokio::test(start_paused = true)]
+async fn a_nudge_hands_the_live_address_over_again() {
+    let (tx, rx) = tokio::sync::watch::channel(None);
+    let nudge: &'static tokio::sync::Notify = Box::leak(Box::default());
+    let handled = Rc::new(RefCell::new(Vec::new()));
+    let h = handled.clone();
+    let local = tokio::task::LocalSet::new();
+    local.spawn_local(follow(rx, nudge, move |surl, _epid| {
+        let h = h.clone();
+        async move { h.borrow_mut().push(surl) }
+    }));
+    local
+        .run_until(async {
+            tokio::task::yield_now().await;
+            tx.send_replace(addr(1));
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            nudge.notify_one();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        })
+        .await;
+    assert_eq!(*handled.borrow(), ["https://t/1/", "https://t/1/"]);
 }

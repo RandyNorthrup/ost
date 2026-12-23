@@ -4499,6 +4499,22 @@ impl std::ops::DerefMut for CallSlotGuard<'_> {
 impl Drop for CallSlotGuard<'_> {
     fn drop(&mut self) {
         publish_call_ids(CallIds::of(&self.0));
+        // A call that landed (joined, admitted, back from a breakout room)
+        // with callbacks at an older address than the live session's: the
+        // conversation is told (TASK-0914).
+        if self
+            .0
+            .outgoing
+            .as_ref()
+            .is_some_and(|c| c.callbacks_behind_live_session())
+            || self
+                .0
+                .held_main
+                .as_ref()
+                .is_some_and(|(c, _, _)| c.callbacks_behind_live_session())
+        {
+            links_update::nudge().notify_one();
+        }
         let held = self.2.elapsed();
         if held >= SLOT_SLOW {
             tracing::info!(at = %self.1, held_ms = held.as_millis() as u64, "call slot: held long");
@@ -15031,6 +15047,7 @@ async fn look_at_watched_call(call_id: String, tag: String) -> roster_push_watch
 pub(super) fn start_links_update(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
     runtime().spawn(links_update::follow(
         teams_cli::trouter::endpoint_changes(),
+        links_update::nudge(),
         move |surl, epid| move_call_links(qt.clone(), surl, epid),
     ));
 }
@@ -15088,7 +15105,6 @@ async fn move_call_links(
             roster = roster.is_some(),
             "calls: the conversation took the call's callbacks at the new push address"
         );
-        tracing::debug!(answer = %reply.to_string().chars().take(4000).collect::<String>(), "UpdateConversationLinks answer");
         let processing = {
             let mut slot = call_slot().lock().await;
             let call = if shown {

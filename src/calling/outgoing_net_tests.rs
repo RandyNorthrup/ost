@@ -3207,3 +3207,40 @@ fn pushes_reach_the_new_session_only_once_the_conversation_took_the_callbacks_th
     assert_eq!(c.relinks(), 1);
     crate::trouter::test_endpoint::set(None);
 }
+
+/// A session that registered while the call was being joined: the call
+/// lands with callbacks at the older address, and says so until it moved.
+#[test]
+fn a_call_that_lands_behind_the_live_session_says_so_until_it_moved() {
+    let _server = server();
+    let mut c = call();
+    crate::trouter::test_endpoint::set(Some((
+        "https://pub-ent-usea-01-t.trouter.teams.microsoft.com/v4/f/abc/".into(),
+        EP.into(),
+    )));
+    assert!(!c.callbacks_behind_live_session());
+    crate::trouter::test_endpoint::set(Some((NEW_SESSION.into(), NEW_EP.into())));
+    assert!(c.callbacks_behind_live_session());
+    let _update = c.links_update_for(NEW_SESSION, NEW_EP).unwrap();
+    // Asked: not behind any more (once per address), though the
+    // conversation hasn't answered yet.
+    assert!(!c.callbacks_behind_live_session());
+    crate::trouter::test_endpoint::set(None);
+    assert!(!c.callbacks_behind_live_session());
+}
+
+/// An older move's answer that comes after a newer move was asked doesn't
+/// take the callbacks back.
+#[test]
+fn a_late_answer_for_an_older_address_doesnt_take_the_callbacks_back() {
+    let _server = server();
+    let mut c = call();
+    let first = c.links_update_for(NEW_SESSION, NEW_EP).unwrap();
+    let third = "https://pub-ent-usea-03-t.trouter.teams.microsoft.com/v4/f/ghi/";
+    let second = c.links_update_for(third, "ep-3").unwrap();
+    c.links_moved_to(first.to());
+    assert_eq!(c.relinks(), 0);
+    c.links_moved_to(second.to());
+    assert_eq!(c.relinks(), 1);
+    assert_eq!(c.links_at, *second.to());
+}
