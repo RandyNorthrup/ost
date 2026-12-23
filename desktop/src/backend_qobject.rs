@@ -2818,8 +2818,13 @@ impl qobject::Backend {
         let id = id.to_string();
         let name = name.to_string();
         let id_key = format!("{id}\u{1f}{name}");
-        if let Some(known) = self.rust().photos.get(&id_key) {
-            return QString::from(known.as_deref().unwrap_or(""));
+        if let Some(known) = self.rust().photos.get(&id_key).cloned() {
+            // (Its file gone, removed by another profile's sign-out: fetched
+            // again, TASK-0995.)
+            if !file_url_gone(known.as_deref()) {
+                return QString::from(known.as_deref().unwrap_or(""));
+            }
+            self.as_mut().rust_mut().photos.remove(&id_key);
         }
         // A bot (28:…): Teams shows its app's icon.
         if id.starts_with("28:") {
@@ -2963,8 +2968,13 @@ impl qobject::Backend {
 
     pub fn file_thumbnail(mut self: Pin<&mut Self>, url: &QString) -> QString {
         let url = url.to_string();
-        if let Some(known) = self.rust().thumbnails.get(&url) {
-            return QString::from(known.as_deref().unwrap_or(""));
+        if let Some(known) = self.rust().thumbnails.get(&url).cloned() {
+            // (Its file gone, removed by another profile's sign-out: fetched
+            // again, TASK-0995.)
+            if !file_url_gone(known.as_deref()) {
+                return QString::from(known.as_deref().unwrap_or(""));
+            }
+            self.as_mut().rust_mut().thumbnails.remove(&url);
         }
         if url.is_empty()
             || !self
@@ -5566,6 +5576,13 @@ impl qobject::Backend {
 /// was cancelled, or replaced by another, no longer changes the screen.
 static DEVICE_SIGN_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 use std::sync::atomic::Ordering as AtomicOrdering;
+
+/// A remembered `file://` URL whose file is gone (another profile's
+/// sign-out removed the shared caches): to be fetched again.
+fn file_url_gone(url: Option<&str>) -> bool {
+    url.and_then(|u| u.strip_prefix("file://"))
+        .is_some_and(|p| !std::path::Path::new(p).exists())
+}
 
 /// A sign-in page's address without its query or fragment (for the log).
 fn sign_in_page_address(url: &str) -> &str {

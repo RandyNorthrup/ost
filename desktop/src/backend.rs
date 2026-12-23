@@ -9165,6 +9165,31 @@ fn remove_profile_state_files() {
         remove_state_files_in(&dir, teams_cli::config::profile().as_deref());
     }
     api::emoticons::forget_fun_media(&cache_base());
+    // (Its clip recordings and pasted pictures: TASK-0995/0996.)
+    remove_account_files();
+    remove_fetchable_account_content();
+}
+
+/// This profile's own account files (`account_files`).
+fn remove_account_files() {
+    crate::account_files::remove_at_sign_out();
+}
+
+/// What can be fetched again, the shared caches for every profile, and
+/// this profile's settings and lists (`account_files`, TASK-0995).
+fn remove_fetchable_account_content() {
+    let Some(cache) = teams_cli::private_fs::cache_base() else {
+        return;
+    };
+    let gone =
+        crate::account_files::remove_fetchable_at_sign_out(&crate::account_files::SignOutPlaces {
+            qt_cache: cache.join("OST"),
+            cache,
+            config: teams_cli::config::Config::config_dir().ok(),
+            state: teams_cli::private_fs::state_dir(),
+            profile: teams_cli::config::profile(),
+        });
+    tracing::info!("signed out: {gone} cached folders and files removed");
 }
 
 /// `remove_profile_state_files` in the state folder `dir`.
@@ -9184,6 +9209,15 @@ fn remove_state_files_in(dir: &std::path::Path, profile: Option<&str>) {
 /// answered chat requests go, in memory and on disk, so a later sign-in
 /// here neither shows nor sends them under another account.
 pub(crate) fn forget_signed_out_account_state() {
+    // (Its org pinned to the app bar: its address is no longer an
+    // account here, TASK-0995.)
+    if let Some(upn) = teams_cli::config::Config::load()
+        .ok()
+        .and_then(|c| c.identity().and_then(|i| i.upn.clone()))
+        && let Err(e) = teams_cli::config::set_hub_pin(&upn, false)
+    {
+        tracing::warn!("pinned org not removed: {e}");
+    }
     outbox().clear();
     // (The edits that weren't saved, kept in memory, TASK-1012.)
     crate::edit_drafts::clear();
@@ -9279,6 +9313,8 @@ pub(crate) fn forget_another_accounts_state() {
         m.clear();
     }
     api::emoticons::forget_fun_media(&cache_base());
+    remove_account_files();
+    remove_fetchable_account_content();
     crate::timeline_cache::clear();
     roam_slots().lock().unwrap().clear();
     CHAT.with(|c| c.forget_kept_drafts());
