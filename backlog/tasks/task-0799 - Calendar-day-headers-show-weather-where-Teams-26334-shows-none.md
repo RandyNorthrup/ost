@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-14T03:25:00Z'
-updated_date: '2026-12-23T09:38:00Z'
+updated_date: '2026-12-23T19:49:00Z'
 labels:
   - calendar
   - weather
 dependencies: []
-priority: medium
+priority: high
 ---
 
 ## Description
@@ -48,4 +48,8 @@ Tests, 2026-12-23 (calendar agent):
 - AC #1 stays open until cal56's OST runs show where Features sits in a real StartupData answer, and what the three values are for test2. AC #2 needs an account that Teams shows weather for.
 
 AC #2: no test account is known to get weather in Teams 26334 (OST Test 2 gets none in Teams desktop or on the web). If cal56's start-up read shows test2's gate shut as well, the next step is to look at whether a weather location set in Outlook on the web's Calendar settings turns it on, asked of the coordinator before anything outside the test accounts changes.
+
+cal56 (2026-12-23 19:21 UTC, Teams 26334, test2): OST's start-up read test2's StartupData and the gate found nothing: flight None, roaming None, connected None, no Features key within depth 2. So the weather stays hidden and no forecast is asked for. PrivacyConfiguration is /owaUserConfig/PrimeSettings/Items/23: Value/settings/enableOptionalConnectedExperiences (null for test2) and an organization policy, Value/policy/allowOptionalConnectedExperiences (null for test2). OWA builds its flights from a list of enabled flight names (FEATURE_FLAGS_INITIALIZED; yC reads e.Features); where that list comes from is not yet found.
+
+Condition (the coordinator, 2026-12-23): as long as the gate finds no flights, OST hides the weather for everyone, including people whose Teams shows it. That is the safe side but a step back for them, so the follow-up (the policy: allowOptionalConnectedExperiences false hides it; and the place the flights come from) must be on main before the next feature release.
 <!-- SECTION:NOTES:END -->
