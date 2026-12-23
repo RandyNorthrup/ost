@@ -398,6 +398,13 @@ pub mod qobject {
         /// when it can't be read, or "" when there's no picture to paste.
         #[qinvokable]
         fn paste_compose_picture(self: &ChatBackend) -> QString;
+        /// Where a picture OST draws goes (a captioned sticker, a cropped
+        /// banner, a custom emoji): a new owner-only `<uuid>.png` in this
+        /// profile's pasted pictures folder, as a path, or "" when it can't
+        /// be made. Sending removes it, and the start and sign-out
+        /// clean-ups know it, as a pasted picture.
+        #[qinvokable]
+        fn new_picture_path(self: &ChatBackend) -> QString;
         /// A picture picked with Teams free's Attach media, copied where
         /// pasted pictures go (the upload removes its copy, never the
         /// picked file): `{path}`, or "" when it can't be read.
@@ -7160,6 +7167,19 @@ impl qobject::ChatBackend {
                 .to_string()
                 .as_str(),
         )
+    }
+
+    pub fn new_picture_path(&self) -> QString {
+        let Some(dir) = pasted_dir() else {
+            return QString::default();
+        };
+        match crate::account_files::new_picture_in(&dir) {
+            Ok(path) => QString::from(path.display().to_string().as_str()),
+            Err(e) => {
+                tracing::warn!("picture file: {e}");
+                QString::default()
+            }
+        }
     }
 
     pub fn paste_compose_picture(&self) -> QString {

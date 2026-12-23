@@ -9261,7 +9261,7 @@ fn remove_fetchable_account_content() {
     };
     let gone =
         crate::account_files::remove_fetchable_at_sign_out(&crate::account_files::SignOutPlaces {
-            qt_cache: cache.join("OST"),
+            qt_cache: cache.join(crate::account_files::QT_CACHE_DIR),
             cache,
             config: teams_cli::config::Config::config_dir().ok(),
             state: teams_cli::private_fs::state_dir(),

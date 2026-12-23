@@ -158,7 +158,8 @@ Item {
     property string mentionChannel: ""
     readonly property string mentionRoster: {
         if (!mentionChannel) return ""
-        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+        const teamsJson = chatBackend.teamsJson
+        const teams = teamsJson ? JSON.parse(teamsJson) : []
         for (const t of teams) {
             const c = (t.channels || []).find(c => c.id === mentionChannel)
             if (!c) continue
@@ -2893,6 +2894,7 @@ Item {
     }
     BannerImageDialog {
         id: bannerImageDialog
+        onPathWanted: bannerImageDialog.outPath = chatBackend.newPicturePath()
         onPicked: (path, w, h) => { root.bannerImage = path; root.bannerImageW = w; root.bannerImageH = h }
     }
     function enterPressed(event) {

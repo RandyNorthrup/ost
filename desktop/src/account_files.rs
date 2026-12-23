@@ -56,6 +56,15 @@ pub(crate) fn pasted_name(n: &str) -> bool {
         && uuid::Uuid::parse_str(stem).is_ok_and(|u| u.hyphenated().to_string() == stem)
 }
 
+/// A new owner-only `<uuid>.png` in `dir` (a pasted pictures folder),
+/// made before Qt writes the picture over it, keeping its rights
+/// (`new_picture_path`): a captioned sticker, a banner or a custom emoji.
+pub(crate) fn new_picture_in(dir: &Path) -> std::io::Result<PathBuf> {
+    let name = format!("{}.png", uuid::Uuid::new_v4());
+    private_fs::create_private_file(dir, &name)?;
+    Ok(dir.join(name))
+}
+
 /// What the state files `files` (drafts, outboxes) say, as one text a
 /// file's name is looked for in: None when one exists and can't be read
 /// (then nothing is deleted).
@@ -161,6 +170,10 @@ pub(crate) fn clean_up_at_start(
     for (name, depth) in trees {
         gone += sweep_tree(&legacy.join(name), depth, LEGACY_MIN_AGE);
     }
+    // And the pictures they drew in Qt's shared cache (stickers, banners,
+    // custom emoji), on the same terms.
+    let qt = cache.join(QT_CACHE_DIR);
+    gone += sweep(&qt, qt_cache_name, &text, LEGACY_MIN_AGE);
     // (Empty now: the folder goes too; with anything left in it, it stays.)
     let all: Vec<PathBuf> = [rec, pasted]
         .into_iter()
@@ -176,11 +189,21 @@ pub(crate) fn clean_up_at_start(
     }
     // All gone (nothing of theirs left): done for this version.
     if all.iter().all(|d| std::fs::symlink_metadata(d).is_err())
+        && !has_qt_cache_files(&qt)
         && let Err(e) = private_fs::write_private(&mark, version.as_bytes())
     {
         tracing::warn!("account files clean-up not recorded: {e}");
     }
     moved
+}
+
+/// Whether `qt` (Qt's cache folder) still holds a picture an earlier
+/// version drew.
+fn has_qt_cache_files(qt: &Path) -> bool {
+    std::fs::read_dir(qt).is_ok_and(|d| {
+        d.flatten()
+            .any(|e| e.file_name().to_str().is_some_and(qt_cache_name))
+    })
 }
 
 /// The files at least `age` old in `dir`, a folder only OST writes in, and
@@ -672,8 +695,13 @@ pub(crate) struct SignOutPlaces {
     pub profile: Option<String>,
 }
 
-/// A file OST made in Qt's cache folder: a cropped banner, a custom
-/// emoji or a sticker drawn, as PNG.
+/// Qt's cache folder in `<cache>` (StandardPaths.CacheLocation: the
+/// application's name), shared by every profile.
+pub(crate) const QT_CACHE_DIR: &str = "OST";
+
+/// A file earlier versions made in Qt's cache folder: a cropped banner, a
+/// custom emoji or a sticker drawn, as PNG. (This version makes them in
+/// the profile's own pasted pictures folder: `new_picture_path`.)
 fn qt_cache_name(n: &str) -> bool {
     ["announcement-", "custom-emoji-", "sticker-"]
         .iter()
@@ -701,7 +729,17 @@ pub(crate) fn remove_fetchable_at_sign_out(at: &SignOutPlaces) -> usize {
     for name in ecs.iter().map(String::as_str).chain(["link-apps-2.json"]) {
         gone += usize::from(private_fs::remove_file_inside(&ost, &ost.join(name)));
     }
-    gone += private_fs::sweep_files(&at.qt_cache, &qt_cache_name, &|_| false, Duration::ZERO);
+    // (Earlier versions' drawn pictures in Qt's shared cache: as at start,
+    // only those 7 days old that no profile's draft or outbox names:
+    // another profile running may hold one unsent. Codex on #897.)
+    if let Some(text) = at
+        .state
+        .as_deref()
+        .and_then(all_profiles_state)
+        .and_then(|f| state_text(&f))
+    {
+        gone += sweep(&at.qt_cache, qt_cache_name, &text, LEGACY_MIN_AGE);
+    }
     if let Some(c) = &at.config {
         for name in ["hub.json", "topn-people.json"] {
             gone += usize::from(private_fs::remove_file_inside(c, &c.join(name)));
@@ -954,11 +992,19 @@ mod tests {
         old_file(&rec.join("clip-2.mp4"), 30);
         old_file(&out.join("clip-9.mp4"), 30);
         std::os::unix::fs::symlink(out.join("clip-9.mp4"), rec.join("clip-3.mp4")).unwrap();
+        // Pictures they drew in Qt's shared cache: the same terms.
+        let qt = cache.join(QT_CACHE_DIR);
+        std::fs::create_dir_all(&qt).unwrap();
+        old_file(&qt.join("sticker-1.png"), 30);
+        old_file(&qt.join("sticker-2.png"), 30);
+        old_file(&qt.join("custom-emoji-3.png"), 1);
+        old_file(&qt.join("qmlcache.png"), 30);
         std::fs::write(
             state.join("drafts-work.json"),
             format!(
-                "{{\"c\":{{\"media\":[{{\"path\":\"file://{}\"}}]}}}}",
-                pasted.join(PIC2).display()
+                "{{\"c\":{{\"media\":[{{\"path\":\"file://{}\"}},{{\"path\":\"file://{}\"}}]}}}}",
+                pasted.join(PIC2).display(),
+                qt.join("sticker-2.png").display()
             ),
         )
         .unwrap();
@@ -983,6 +1029,16 @@ mod tests {
         );
         assert!(pasted.join(PIC3).exists(), "younger than 7 days");
         assert!(pasted.join("holiday.png").exists(), "not a name OST made");
+        assert!(!qt.join("sticker-1.png").exists());
+        assert!(
+            qt.join("sticker-2.png").exists(),
+            "another profile's draft names it"
+        );
+        assert!(
+            qt.join("custom-emoji-3.png").exists(),
+            "younger than 7 days"
+        );
+        assert!(qt.join("qmlcache.png").exists(), "not a name OST made");
         assert!(
             rec.join("clip-3.mp4").symlink_metadata().is_ok() && out.join("clip-9.mp4").exists()
         );
@@ -1004,11 +1060,16 @@ mod tests {
             pasted.join("holiday.png"),
             rec.join("clip-2.mp4"),
             rec.join("clip-3.mp4"),
+            qt.join("sticker-2.png"),
         ] {
             std::fs::remove_file(f).unwrap();
         }
+        // (A drawn picture still in Qt's cache: not done yet.)
         clean_up_at_start(&state, &[], &cache, &root, "0.6.3", None);
         assert!(!pasted.exists() && !rec.exists());
+        assert!(!state.join(CLEANUP_MARK).exists());
+        std::fs::remove_file(qt.join("custom-emoji-3.png")).unwrap();
+        clean_up_at_start(&state, &[], &cache, &root, "0.6.3", None);
         assert_eq!(
             std::fs::read_to_string(state.join(CLEANUP_MARK)).unwrap(),
             "0.6.3"
@@ -1388,9 +1449,22 @@ mod tests {
         ] {
             std::fs::write(ost.join(f), b"{}").unwrap();
         }
-        for f in ["sticker-1.png", "custom-emoji-2.png", "notes.png"] {
-            std::fs::write(qt.join(f), b"").unwrap();
+        // Earlier versions' drawn pictures in Qt's shared cache: old ones
+        // go; one drawn today, or named by another profile's draft (that
+        // profile, running, still holds it unsent), stays.
+        for f in ["sticker-1.png", "custom-emoji-2.png", "announcement-4.png"] {
+            old_file(&qt.join(f), 8);
         }
+        std::fs::write(qt.join("sticker-3.png"), b"").unwrap();
+        std::fs::write(qt.join("notes.png"), b"").unwrap();
+        std::fs::write(
+            state.join("drafts-home.json"),
+            format!(
+                "{{\"x\":\"file://{}\"}}",
+                qt.join("announcement-4.png").display()
+            ),
+        )
+        .unwrap();
         for f in ["hub.json", "topn-people.json", "hub-pins.json"] {
             std::fs::write(config.join(f), b"{}").unwrap();
         }
@@ -1430,6 +1504,8 @@ mod tests {
             dl.join("Report.pdf"),
             ost.join("ecs.json"),
             qt.join("notes.png"),
+            qt.join("sticker-3.png"),
+            qt.join("announcement-4.png"),
             config.join("hub-pins.json"),
             ost.join("accounts/first/pasted").join(PIC),
             out.join("theirs.jpg"),
@@ -1439,6 +1515,59 @@ mod tests {
         for d in [&cache, &config, &state, &dl, &out] {
             let _ = std::fs::remove_dir_all(d);
         }
+    }
+
+    /// A picture OST draws (a captioned sticker, a banner, a custom emoji)
+    /// goes in the profile's own pasted pictures folder, owner-only, under
+    /// a name the start clean-up knows: another profile's sign-out, which
+    /// empties the shared caches, never takes one held unsent (Codex on
+    /// #897). The three dialogs ask for that path.
+    #[test]
+    fn drawn_pictures_are_the_profiles_own() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tmp("d-root");
+        let dir = root.join("pasted");
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = new_picture_in(&dir).unwrap();
+        assert_eq!(p.parent(), Some(dir.as_path()));
+        assert!(pasted_name(p.file_name().unwrap().to_str().unwrap()));
+        let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        // Another profile signs out: this profile's folder stays.
+        let other = SignOutPlaces {
+            cache: root.join("c"),
+            qt_cache: root.join("c/OST"),
+            config: None,
+            state: None,
+            profile: Some("other".into()),
+        };
+        remove_fetchable_at_sign_out(&other);
+        assert!(p.exists());
+        for (f, src, asks) in [
+            (
+                "FunPicker.qml",
+                include_str!("../qml/FunPicker.qml"),
+                "const path = chatBackend.newPicturePath()",
+            ),
+            (
+                "BannerImageDialog.qml",
+                include_str!("../qml/BannerImageDialog.qml"),
+                "dlg.pathWanted()\n        const out = dlg.outPath",
+            ),
+            (
+                "CustomEmojiAdd.qml",
+                include_str!("../qml/CustomEmojiAdd.qml"),
+                "const out = chatBackend.newPicturePath()",
+            ),
+        ] {
+            assert!(src.contains(asks), "{f}");
+            assert!(!src.contains("StandardPaths.CacheLocation"), "{f}");
+        }
+        assert!(
+            include_str!("../qml/ComposeBox.qml")
+                .contains("onPathWanted: bannerImageDialog.outPath = chatBackend.newPicturePath()")
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Earlier versions' logs: every profile's goes, except one another
