@@ -4,8 +4,8 @@
 
 | Version | Supported |
 | --- | --- |
-| 0.6.2 (the newest release) | Yes |
-| 0.6.1 and older | No |
+| 0.6.3 (the newest release) | Yes |
+| 0.6.2 and older | No |
 
 Security fixes go into the newest release only; older releases aren't
 patched. Update to the newest
@@ -145,15 +145,15 @@ runners from the tagged commit, and that it hasn't changed since. Check one
 with the [GitHub CLI](https://cli.github.com/) (2.49 or newer):
 
 ```sh
-gh attestation verify OST-0.6.2-x86_64.AppImage -R RandyNorthrup/ost
+gh attestation verify OST-0.6.3-x86_64.AppImage -R RandyNorthrup/ost
 ```
 
 To also pin the workflow, the tag and the kind of attestation:
 
 ```sh
-gh attestation verify OST-0.6.2-x86_64.AppImage -R RandyNorthrup/ost \
+gh attestation verify OST-0.6.3-x86_64.AppImage -R RandyNorthrup/ost \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.6.2 --deny-self-hosted-runners \
+  --source-ref refs/tags/v0.6.3 --deny-self-hosted-runners \
   --predicate-type https://slsa.dev/provenance/v1
 ```
 
@@ -164,7 +164,7 @@ damaged, so verify `SHA256SUMS` itself with `gh attestation verify` first:
 ```sh
 gh attestation verify SHA256SUMS -R RandyNorthrup/ost \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.6.2 --deny-self-hosted-runners
+  --source-ref refs/tags/v0.6.3 --deny-self-hosted-runners
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
@@ -181,10 +181,10 @@ provenance and the three SBOM attestations), so a machine without network
 access to GitHub's attestation API can verify against it:
 
 ```sh
-gh attestation verify OST-0.6.2-x86_64.AppImage -R RandyNorthrup/ost \
-  --bundle ost-0.6.2.intoto.jsonl \
+gh attestation verify OST-0.6.3-x86_64.AppImage -R RandyNorthrup/ost \
+  --bundle ost-0.6.3.intoto.jsonl \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.6.2
+  --source-ref refs/tags/v0.6.3
 ```
 
 For an older release, download the attestations once with
@@ -225,7 +225,7 @@ started the run; `runDetails` names the run (its log is public on the
 Actions tab). To read one:
 
 ```sh
-gh attestation verify OST-0.6.2-x86_64.AppImage -R RandyNorthrup/ost --format json \
+gh attestation verify OST-0.6.3-x86_64.AppImage -R RandyNorthrup/ost --format json \
   | jq '.[0].verificationResult.statement.predicate'
 ```
 
@@ -280,14 +280,14 @@ Each package also has SBOM attestations (`predicateType`
 so a scanner can trust which SBOM describes which file:
 
 ```sh
-gh attestation verify OST-0.6.2-x86_64.AppImage -R RandyNorthrup/ost \
+gh attestation verify OST-0.6.3-x86_64.AppImage -R RandyNorthrup/ost \
   --predicate-type https://cyclonedx.org/bom \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.6.2
+  --source-ref refs/tags/v0.6.3
 ```
 
-Feed the SBOMs to a scanner such as `grype sbom:ost-desktop-0.6.2.cdx.json`
-or `osv-scanner --sbom ost-desktop-0.6.2.cdx.json` to check a release you
+Feed the SBOMs to a scanner such as `grype sbom:ost-desktop-0.6.3.cdx.json`
+or `osv-scanner --sbom ost-desktop-0.6.3.cdx.json` to check a release you
 run against today's advisories.
 
 ## Vulnerability exploitability (VEX)
@@ -299,8 +299,8 @@ bundles (and in the Flatpak's QtWebEngine), whether it affects OST:
 `affected` with what we're doing about it, `not_affected` with the reason
 (for example, the code isn't built or OST never runs it), `fixed` or
 `under_investigation`. Scanners that read OpenVEX can use it to filter
-their findings, e.g. `grype sbom:ost-0.6.2-bundled-libraries.cdx.json
---vex ost-0.6.2.openvex.json`. How it is made and kept current:
+their findings, e.g. `grype sbom:ost-0.6.3-bundled-libraries.cdx.json
+--vex ost-0.6.3.openvex.json`. How it is made and kept current:
 [docs/security/vex](docs/security/vex/README.md).
 
 ## Embedded web content
@@ -318,9 +318,9 @@ say it for that release; the levels are from
 | .deb, .rpm | The distribution's own QtWebEngine package | Whatever the distribution ships and updates. Ubuntu 26.04 doesn't update `qt6-webengine` (6.10.2: 144.0.7559.96); Debian testing, Ubuntu 26.10, Fedora and openSUSE Tumbleweed move to Qt's newer releases on their own schedules. OST can't change it: install your distribution's updates, or use the AppImage for a current Chromium. |
 
 Where this table says to use the AppImage: on Fedora 45 and Ubuntu 26.10,
-which moved to OpenSSL 4, the AppImage and tarball need OpenSSL 3 first
-(`sudo dnf install openssl3-libs` on Fedora, `sudo apt install libssl3t64`
-on Ubuntu 26.10).
+which moved to OpenSSL 4, the AppImage and tarball use their own copy of
+OpenSSL 3 when the system has none (since 0.6.3; 0.6.2 needed
+`openssl3-libs` or `libssl3t64` installed first).
 
 A daily check (`tools/ci/upstream-releases.sh`, in the Advisories workflow)
 fails when Qt publishes a newer Qt or QtWebEngine release than the AppImage

@@ -7,6 +7,77 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-23
+
+A bug-fix release. One-to-one video calls with Teams on the desktop no
+longer end by themselves after a few minutes while your camera is on. OST
+keeps each account's files on their own and clears them when you sign out.
+Text you typed is no longer lost when a /chat message, Meet now's title, an
+edit or a scheduled message can't be saved or sent. Files attached with a
+recorded clip stay in the box, and a scheduled clip keeps its time. A
+repeating meeting made on another of your calendars keeps its day and time.
+The AppImage and tarball now start on systems that only have OpenSSL 4, and
+the openSUSE .rpm uses OpenSSL 3 like every other package.
+
+- **A one-to-one video call with Teams on the desktop no longer ends by
+  itself after a few minutes.** With your camera on, Teams could ask OST to
+  change the video more than 20 times a minute, and it ended the call at
+  the 99th change, in our tests within two minutes at the earliest. OST now
+  sends a one-to-one call's camera at 30 pictures a second, repeating the
+  last one when the camera gives fewer, and answers such requests with a
+  growing pause. In our tests with cameras giving 10 to 30 pictures a
+  second, every call stayed up for as long as it ran; the longest, 29
+  minutes, used 35 changes. The camera uses a little more of your upload:
+  about 0.8 instead of 0.6 Mbit/s (TASK-1007).
+- **Each account's files are kept on their own and cleared at sign-out.**
+  Clip recordings, pasted and attached pictures, captioned stickers, banner
+  pictures and custom emoji pictures, documents opened in their app,
+  calendar attachments, report screenshots and Recognition photos are now
+  kept in a folder of the profile's own, which only you can open:
+  `~/.cache/ost/accounts/`. A message's recording and pictures are deleted
+  once it has been sent.
+  - Signing out also clears the shared picture caches for every profile on
+    the computer, and the downloads list. The files you downloaded stay in
+    Downloads.
+  - The launcher's "Up next" meetings come out when you sign out. When you
+    quit, only those already over come out.
+  - The folders earlier versions shared, in `~/.cache/ost`, are cleaned up
+    at start until they are gone. The stickers, banners and custom emoji
+    pictures they made in `~/.cache/OST` go once they are a week old and no
+    draft or unsent message uses them.
+- **Changes you save to a document opened in its app are never lost.**
+  - Opening it again doesn't write over your changes: the new copy goes
+    beside it, as "Name (2).docx".
+  - When you sign out, documents and calendar attachments you changed are
+    moved to `Downloads/OST edited copies`. When OST next starts, a message
+    tells you where.
+  - If they can't be moved there (no Downloads folder, or a full or
+    read-only disk), they are kept in a folder beside the account's,
+    `~/.cache/ost/accounts/kept-…`. OST never deletes that folder. When OST
+    next starts, a message tells you where.
+  - Opening a file shows "You're editing a copy. Changes you save don't go
+    to Teams."
+  - **After the first start of 0.6.3**, every document and calendar
+    attachment that an earlier version opened in its app is moved to
+    `Downloads/OST edited copies`, changed or not: earlier versions kept no
+    record of changes, so OST deletes none of them. They may be from any
+    account that was used in OST on that computer login. Delete the ones you
+    don't need.
+- **A scheduled message Teams doesn't take comes back to its box.** When
+  scheduling fails (offline, throttled, refused), the message returns to its
+  chat's box as you wrote it: text, pictures, quote, Important or Urgent,
+  and the time. If you've moved on, it goes to that chat's draft. The
+  scheduled list is checked again, in case Teams took it after all. A
+  channel post comes back without its subject, headline and banner
+  picture, and with the usual reply setting.
+  - A video clip comes back with it when its chat is open and the box holds
+    no other clip. Otherwise its recording is moved to
+    `Downloads/OST unsent clips`, or, without a Downloads folder, to a
+    `kept-…` folder beside the account's. A message says where.
+- **The log no longer holds file names, titles, search words or message
+  text.** It records a length, a file type, a count or an id instead. Logs
+  from earlier versions are deleted at the first start of 0.6.3. If you keep
+  a copy of an older log, look through it before you share it.
 - **A meeting whose updates stop reaching OST now says so.** OST learns who
   joins or leaves, who is muted and whether the meeting is being recorded
   from updates Teams pushes to it. When none has come 10 seconds after OST
@@ -45,6 +116,15 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   told about and can retry, as the profile card's quick message is. When
   Meet now's title isn't saved, a notice says the meeting started without
   it and shows the title you typed (TASK-1012).
+- **A repeating meeting made on another of your calendars keeps its day and
+  time.** OST sent its times in UTC, so a weekly meeting could repeat on
+  the wrong weekday, and every occurrence moved by an hour when the clocks
+  changed; an all-day event showed across two days. They now go in your
+  time zone, and the repeat starts on the first meeting's date (TASK-1004).
+- **An edit that can't be saved is no longer lost.** It is kept as that
+  message's edit draft, with its text and formatting, delivery option,
+  files and clip, exactly as you left it, and comes back when you open Edit
+  again (TASK-1012).
 
 ## [0.6.2] - 2026-12-22
 
