@@ -74,6 +74,15 @@ tree() {
           for (p in found) print p }'
 }
 
+# alive <pid>: running, not a zombie. (In a container whose first process
+# is `tail -f /dev/null`, as GitHub's are, a stopped process's orphans stay
+# zombies: nothing reaps them.)
+alive() {
+  kill -0 "$1" 2> /dev/null || return 1
+  [ -r "/proc/$1/stat" ] || return 0
+  case $(sed 's/^.*) //' "/proc/$1/stat" 2> /dev/null) in Z* | X* | "") return 1 ;; esac
+}
+
 # The try's processes, and any other apt or dpkg (one that holds apt's
 # lock: a hosted runner's own updates), with ps or, in a container without
 # procps, from /proc. Others are told by their command: apt-get, apt,
@@ -156,7 +165,7 @@ bounded() {
       n=0
       while [ "$n" -lt 15 ]; do
         left=""
-        for p in $all; do kill -0 "$p" 2> /dev/null && left="$left $p"; done
+        for p in $all; do alive "$p" && left="$left $p"; done
         [ -n "$left" ] || break
         sleep 1
         n=$((n + 1))
