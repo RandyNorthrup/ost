@@ -10,6 +10,7 @@ import "local_date.mjs" as LocalDate
 import "html_attr.mjs" as HtmlAttr
 import "command_bar.mjs" as CommandBar
 import "rsvp_day.mjs" as RsvpDay
+import "series_start.mjs" as SeriesStart
 import "meeting_join.mjs" as MeetingJoin
 import "activity_meeting.mjs" as ActivityMeeting
 
@@ -714,6 +715,7 @@ Item {
         channelInput.text = ""; locationInput.text = ""; places = []
         addedTabs = []; pendingAddedTab = ""
         invNotes.reset()
+        startSeen = new Date(startAt)
         loading = false
     }
     function openNew(start, attendees, chan) {
@@ -4359,7 +4361,8 @@ Item {
         }
     }
 
-    // Set recurrence (600 wide).
+    // Set recurrence (600 wide). It has no Start of its own: a series starts on the
+    // form's Start date, as Teams 26334's panel has one Start date (TASK-1015).
     Popup {
         id: recDialog
         // (No meeting's people: the meeting form you fill in; what is typed in it stays when a
@@ -4382,11 +4385,6 @@ Item {
         contentItem: Column {
             spacing: 18
             Text { text: qsTr("Set recurrence"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold; color: theme.text }
-            Row {
-                spacing: 12
-                Text { width: 100; horizontalAlignment: Text.AlignRight; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Start"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                DatePickerField { width: 102; height: 32; filled: true; format: "M/d/yyyy"; iconSize: 0; date: recDialog.start; onPicked: d => recDialog.start = d; Accessible.name: qsTr("Start") }
-            }
             Row {
                 spacing: 12
                 Text { width: 100; horizontalAlignment: Text.AlignRight; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Repeat every"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
@@ -5497,7 +5495,16 @@ Item {
     }
     onTimeOpenChanged: if (timeOpen) askSuggestions()
     Timer { id: suggestTimer; interval: 400; onTriggered: root.askSuggestions() }
-    onStartAtChanged: if (timeOpen) suggestTimer.restart()
+    // A series starts on the Start date and moves with it, as in Teams 26334's panel; the
+    // start it had before is kept while only the time changes (TASK-1015).
+    property var startSeen: null
+    onStartAtChanged: {
+        const was = startSeen, r = recurrence
+        startSeen = new Date(startAt)
+        const moved = r && SeriesStart.afterMove({ loading: loading, occurrence: isSeries && scope === "occurrence", start: r.start, end: r.end, from: was, to: startAt })
+        if (moved) recurrence = makeRecurrence(r.unit, r.interval, r.days, moved.start, moved.end)
+        if (timeOpen) suggestTimer.restart()
+    }
     onEndAtChanged: if (timeOpen) suggestTimer.restart()
     onRecurrenceChanged: if (timeOpen) suggestTimer.restart()
     /// Picking a suggestion: its times (a series keeps its repeat).
