@@ -4,10 +4,11 @@ title: >-
   A failed chat action keeps its text or says so: rename, schedule, Forward's
   note, the busy notice, read receipts, read and unread, hide, a notification's
   reaction
-status: To Do
+status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-22T23:25:00Z'
+updated_date: '2026-12-23T03:57:00Z'
 labels:
   - messaging
   - bug
@@ -36,3 +37,14 @@ The closed-gate audit (2026-12-22) found actions that, when their request fails 
 - [ ] #4 A reaction from a notification that fails is reported
 - [ ] #5 Each change has a test that fails without it, with the service answering 429 and with no network
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Rename (this PR): a failed rename puts the old name back in the header and opens the rename box again with the typed name, its notice naming the rename (desktop/src/failed_actions.rs; Conversation.qml).
+2. Schedule, edit-scheduled and Forward's note: the typed text comes back (away from ComposeBox lines 0.6.3 changes until the merge back).
+3. The busy notice names its action at every call site that shows it.
+4. Read receipts, read/unread and hide: rolled back or shown as failed.
+5. A notification's reaction that fails is reported.
+Each with a test against 429 and no network, red-drilled.
+<!-- SECTION:PLAN:END -->
