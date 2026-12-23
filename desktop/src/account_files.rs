@@ -672,7 +672,7 @@ fn remove_gone(dir: &Path) {
 /// at a sign-out for all of them (another profile signed in fetches it
 /// again: a picture's file looked for before it's used, a profile picture
 /// remembered by name fetched again when its file is gone).
-const SHARED_CACHE_FOLDERS: [&str; 10] = [
+const SHARED_CACHE_FOLDERS: [&str; 11] = [
     "images",
     "videos",
     "card-images",
@@ -683,6 +683,9 @@ const SHARED_CACHE_FOLDERS: [&str; 10] = [
     "photos",
     "custom-emoji",
     "tenant-backgrounds",
+    // Your organization's meeting theme pictures (video_effects.rs,
+    // TASK-0780 on main), as its backgrounds above.
+    "meeting-themes",
 ];
 
 /// Where the sign-out wipe looks: `<cache>`, Qt's `<cache>/OST`, this
@@ -1433,11 +1436,18 @@ mod tests {
         );
         let ost = cache.join("ost");
         let qt = cache.join("OST");
-        for d in ["images", "photos", "thumbnails", "accounts/first/pasted"] {
+        for d in [
+            "images",
+            "photos",
+            "thumbnails",
+            "meeting-themes",
+            "accounts/first/pasted",
+        ] {
             std::fs::create_dir_all(ost.join(d)).unwrap();
         }
         std::fs::create_dir_all(&qt).unwrap();
         std::fs::write(ost.join("images/a.jpg"), b"").unwrap();
+        std::fs::write(ost.join("meeting-themes/t1.img"), b"").unwrap();
         std::fs::write(ost.join("accounts/first/pasted").join(PIC), b"").unwrap();
         std::fs::write(out.join("theirs.jpg"), b"").unwrap();
         std::os::unix::fs::symlink(&out, ost.join("thumbs")).unwrap();
@@ -1486,6 +1496,7 @@ mod tests {
             ost.join("images"),
             ost.join("photos"),
             ost.join("thumbnails"),
+            ost.join("meeting-themes"),
             ost.join("ecs-work.json"),
             ost.join("ecs-work-life.json"),
             ost.join("link-apps-2.json"),
