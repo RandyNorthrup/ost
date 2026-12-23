@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-22T21:00:00Z'
-updated_date: '2026-12-23T03:22:00Z'
+updated_date: '2026-12-23T04:30:00Z'
 labels:
   - performance
   - desktop
@@ -24,7 +24,7 @@ First find out why each one refuses. A wrong token audience or a missing header 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Why CSA and chatsvcagg answer 401 to OST is known (token audience, scopes, headers or tenant), recorded with the requests and answers (no tokens)
+- [x] #1 Why CSA and chatsvcagg answer 401 to OST is known (token audience, scopes, headers or tenant), recorded with the requests and answers (no tokens)
 - [ ] #2 If a refusing endpoint can work for OST (Teams own), the chat list uses it, with the same chats, order and unread counts
 - [ ] #3 Otherwise each account starts with the endpoint that worked for it last and falls back to the others when that one fails; an account where CSA works still gets CSA
 - [ ] #4 Tests: the same list, order and unread counts as before, with the remembered endpoint answering, refusing and failing
@@ -42,4 +42,8 @@ What the code does today (calls agent, 2026-12-23, read from src/api/chat.rs lis
 - Teams itself reads no conversations list at start. It brings its store up to date with CSA's `v3/teams/users/me/updates` (docs/perf/chat-service-requests.md), which OST already uses in chat_sync.rs for the start's unread state.
 
 Probe (WIP commit 71cdf1018, dev-hooks only, dropped before the PR): with OST_CHATLIST_PROBE=1, the start asks each endpoint (CSA without region; CSA with region, v1 and v2; the aggregator, v2 and v1; the chat service) with each credential (Skype as Bearer, Skype as Authentication, AAD chatsvcagg Bearer). It logs the status, time, WWW-Authenticate, the answer's keys and its count, and the start of any error. It never logs a token or a chat's content.
+
+Probe result (testpc1 ost-c, test4, 2026-12-23 04:26 UTC; ~/.cache/ost-agents/calls/t1010/out/probe-20261223T042624Z.txt, no tokens in it): CSA without region v1, CSA with region (amer) v1 and v2, aggregator v2 and v1: 401 'User is not authorized.' (23 bytes, 30-200 ms) with the Skype token as Bearer or as Authentication; 404 with an empty body with the chatsvcagg AAD token. The chat service: 200 with conversations and _metadata (30 chats, 346 ms) only with Authentication: skypetoken (401 errorCode 911 with either Bearer). So neither CSA nor the aggregator has a conversations list at these paths for any credential: the 401 is the token, but with the right token there is no endpoint. AC #2's condition (a refusing endpoint can work for OST) is false, and AC #3 (remember the endpoint that worked) has nothing to remember: the coordinator agreed to drop both (2026-12-23).
+Account kinds: a personal account went straight to the chat service already (is_personal). A government cloud can't sign in to OST at all (commercial authority and authsvc only), so it never reached these requests.
+Built (344ad0578): list_chats_data asks the chat service only. Tests: the list tests serve the chat service. Case 1: the chat service failing gives the error as before, and neither CSA nor the aggregator is asked instead, even when they would answer.
 <!-- SECTION:NOTES:END -->
