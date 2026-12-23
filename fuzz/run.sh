@@ -17,7 +17,7 @@
 # FUZZ_FEATURES (default "video") are the fuzz crate's features: "video"
 # needs the camera and codec build dependencies; set it empty without them
 # (the targets fuzz/Cargo.toml gives required-features = ["video"], such as
-# h264_depacketizer and mjpeg_headers, are then left out).
+# h264_depacketizer, h264_headers and mjpeg_headers, are then left out).
 set -eu
 secs=${1:?usage: fuzz/run.sh SECONDS [SHARD SHARDS] [TARGET...]}
 shift
