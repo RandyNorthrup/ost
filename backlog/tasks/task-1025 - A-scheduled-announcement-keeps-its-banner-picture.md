@@ -4,7 +4,7 @@ title: A scheduled announcement keeps its banner picture
 status: To Do
 assignee: []
 created_date: '2026-12-23T10:06:00Z'
-updated_date: '2026-12-23T10:07:00Z'
+updated_date: '2026-12-23T19:25:00Z'
 labels:
   - compose
   - channels
@@ -25,3 +25,9 @@ An announcement sent at once uploads its banner picture to the media store befor
 - [ ] #3 If the picture can't upload at scheduling time, nothing is scheduled and the post comes back to its box whole
 - [ ] #4 A test covers the scheduled banner's upload and its failure, with a red drill
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Live, 2026-12-23 (0.6.4 build, test1 on testpc1): scheduled at 15:40 UTC for 19:05; it went out at 19:05:01 with its subject, headline and picture banner (AMS object, 1200x300); OST downloaded the picture (40160 bytes) at 19:21. The upload made at scheduling time hadn't expired after about 3.5 h. The test post was deleted.
+<!-- SECTION:NOTES:END -->
