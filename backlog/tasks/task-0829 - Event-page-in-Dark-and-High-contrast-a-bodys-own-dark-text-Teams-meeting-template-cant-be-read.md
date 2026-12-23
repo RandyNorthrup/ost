@@ -3,9 +3,10 @@ id: TASK-0829
 title: >-
   Event page in Dark and High contrast: a body's own dark text (Teams' meeting
   template) can't be read
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-15T12:24:00Z'
+updated_date: '2026-12-23T05:52:00Z'
 labels:
   - calendar
   - theme
@@ -26,3 +27,11 @@ On an event's page in Dark and High contrast, a body whose HTML sets its own dar
 - [ ] #2 OST adapts such colours as Teams does, so the template reads in both themes
 - [ ] #3 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (calendar agent, 2026-12-23, branch body-colors-0829): a read-only body (an event page you don't edit, an invitation) in Dark or High contrast drops its own text colours that fall under 4.5:1 (WCAG AA) against the body card (#292929 Dark, #000000 High contrast), so that text takes the page's text colour; colours that read, backgrounds and every other property stay as written. desktop/qml/body_colors.mjs (readableOn), used by MeetingForm.setBody; the body as it came is kept and drawn again when the theme changes. A body you edit keeps its colours untouched (Qt would save the changed ones). Tested: desktop/tests/body_colors.test.mjs (7, three red drills).
+
+This makes the template readable; it is not yet Teams' own rule (AC #1 and #2 stay open): Teams' rendering of the same body in Dark and High contrast still has to be measured live (the computed colour of each span of the Join block), then the rule changed to match it if it differs, e.g. if Outlook maps the colour to a lighter shade rather than the page's text colour. Live check: an invitation with Teams' meeting template, its page in Teams desktop 26334 and in OST in Light, Dark and High contrast (teams_theme.sh), the spans' computed colours read over CDP and pictured.
+<!-- SECTION:NOTES:END -->
