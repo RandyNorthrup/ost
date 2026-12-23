@@ -1463,10 +1463,52 @@ pub async fn user_display_name(client: &TeamsClient, user: &str) -> Option<Strin
         .remove(&mri)
 }
 
+/// How long `teams-cli chats` waits in all for the group names a chat
+/// service hold left (TASK-1031).
+const PRINTED_NAMES_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// The chat list for printing once: the group names a chat-service hold
+/// left are read again after it ends (the rest of the hold plus 1 s), at
+/// most twice and within `budget` in all; a longer hold isn't waited for.
+/// True when names are still left. (The desktop and the TUI read the list
+/// again on their own timers.)
+async fn chats_to_print(
+    client: &TeamsClient,
+    limit: usize,
+    budget: std::time::Duration,
+) -> Result<(Vec<ChatInfo>, bool)> {
+    let mut chats = list_chats_data(client, limit).await?;
+    let mut left = budget;
+    for _ in 0..2 {
+        let Some(hold) = chat_names_left() else {
+            break;
+        };
+        let wait = hold + std::time::Duration::from_secs(1);
+        if wait > left {
+            break;
+        }
+        left -= wait;
+        tokio::time::sleep(wait).await;
+        // (A failed read keeps the list already read: its names are still
+        // left, and the stderr line says so.)
+        match list_chats_data(client, limit).await {
+            Ok(c) => chats = c,
+            Err(e) => {
+                tracing::debug!("chat list not read again for the names left: {e:#}");
+                break;
+            }
+        }
+    }
+    Ok((chats, chat_names_left().is_some()))
+}
+
 /// List recent chats using the native Teams API (prints to stdout).
 pub async fn list_chats(limit: usize) -> Result<()> {
     let client = TeamsClient::new().await?;
-    let chats = list_chats_data(&client, limit).await?;
+    let (chats, names_left) = chats_to_print(&client, limit, PRINTED_NAMES_WAIT).await?;
+    if names_left {
+        eprintln!("Teams asked OST to slow down: some group chat names couldn't be read.");
+    }
 
     println!("\nRecent Chats:");
     println!("{:-<60}", "");
