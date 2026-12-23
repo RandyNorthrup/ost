@@ -1254,6 +1254,16 @@ pub mod qobject {
             key: QString,
             users_json: QString,
         );
+        /// Who reacted with `key` couldn't be listed in full (the first
+        /// page failed, or a later one did after `reaction_users_loaded`
+        /// gave the people before it): the list says so rather than look
+        /// as if fewer people reacted.
+        #[qsignal]
+        fn reaction_users_incomplete(
+            self: Pin<&mut ChatBackend>,
+            message_id: QString,
+            key: QString,
+        );
         /// A chat's draft changed from another device (Teams' roamed
         /// drafts): its compose box loads it again if untouched.
         #[qsignal]
@@ -7245,23 +7255,36 @@ impl qobject::ChatBackend {
                 api::messages::reaction_users(&client, &chat_id, &message_id, wire, &me).await
             }
             .await;
-            let _ = qt.queue(move |mut this| match result {
-                Ok(mut users) => {
-                    // (Named by the pill's key, as the list shows it.)
-                    for u in &mut users {
-                        u.key = key.clone();
+            let _ = qt.queue(move |mut this| {
+                let complete = match result {
+                    Ok(mut users) => {
+                        // (Named by the pill's key, as the list shows it.)
+                        for u in &mut users.people {
+                            u.key = key.clone();
+                        }
+                        let text =
+                            serde_json::to_string(&users.people).unwrap_or_else(|_| "[]".into());
+                        // As the chat's meeting allows (TASK-0642).
+                        let text = identity_mask::scrub_chat_json(&chat_id, &text);
+                        this.as_mut().reaction_users_loaded(
+                            // identity_mask: scrubbed above
+                            QString::from(message_id.as_str()),
+                            QString::from(key.as_str()),
+                            QString::from(text.as_str()),
+                        );
+                        users.complete
                     }
-                    let text = serde_json::to_string(&users).unwrap_or_else(|_| "[]".into());
-                    // As the chat's meeting allows (TASK-0642).
-                    let text = identity_mask::scrub_chat_json(&chat_id, &text);
-                    this.as_mut().reaction_users_loaded(
-                        // identity_mask: scrubbed above
+                    Err(e) => {
+                        tracing::warn!("who reacted unavailable: {}", short_error(&e));
+                        false
+                    }
+                };
+                if !complete {
+                    this.as_mut().reaction_users_incomplete(
                         QString::from(message_id.as_str()),
                         QString::from(key.as_str()),
-                        QString::from(text.as_str()),
                     );
                 }
-                Err(e) => tracing::warn!("who reacted unavailable: {}", short_error(&e)),
             });
         });
     }
