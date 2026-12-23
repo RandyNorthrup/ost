@@ -1760,10 +1760,13 @@ impl ChatRust {
         };
         Some(RichBack {
             loop_as_link: c.loop_component.is_some(),
+            // (RichText's export, as the box sent it: back through the
+            // importer, its code blocks, quotes and inline code with it,
+            // TASK-1020.)
             draft: json!({
                 "text": api::strip_html(&html),
                 "html": html,
-                "qtHtml": true,
+                "richExport": true,
                 "media": send.box_media,
                 "quote": c.quote,
                 "scheduleAt": c.schedule_ms.unwrap_or(0),
@@ -2118,13 +2121,28 @@ fn keep_unsent_clip(files: &[String]) {
     }
 }
 
+/// A clip's message as it goes: the clip's card, then the box's text
+/// (`editor_html`, RichText's export as without a clip, TASK-1020) with
+/// its pictures (`media`) in their places; its mentions, and the clip's
+/// id. None when `clip` isn't one that can be sent.
+pub(super) fn clip_send_html(
+    clip: &serde_json::Value,
+    editor_html: &str,
+    media: &[api::messages::ComposeMedia],
+) -> Option<(String, Vec<api::messages::OutMention>, String)> {
+    let (clip_html, id) = clip_message_html(clip)?;
+    let (text, mentions) = api::messages::teams_html_with_media(editor_html, media);
+    Some((clip_html + &text, mentions, id))
+}
+
 /// A scheduled message Teams didn't take, as its box gets it back
-/// (draft_json's form): `html` the box's own (`qt_html`) or as sent, its
-/// pictures (`media`, the box's), quote, time and delivery option, and a
-/// channel post's composer fields (`post`, TASK-1024).
+/// (draft_json's form): `html` the box's RichText export or as sent, read
+/// back by the importer so its code blocks, quotes and inline code stay
+/// (TASK-1020), its pictures (`media`, the box's), quote, time and
+/// delivery option, and a channel post's composer fields (`post`,
+/// TASK-1024).
 pub(super) fn back_draft(
     html: &str,
-    qt_html: bool,
     media: serde_json::Value,
     quote: serde_json::Value,
     schedule_ms: i64,
@@ -2134,7 +2152,7 @@ pub(super) fn back_draft(
     json!({
         "text": api::strip_html(html),
         "html": html,
-        "qtHtml": qt_html,
+        "richExport": true,
         "media": media,
         "quote": quote,
         "scheduleAt": schedule_ms,
@@ -4714,14 +4732,12 @@ impl qobject::ChatBackend {
     ) -> bool {
         let clip: serde_json::Value =
             serde_json::from_str(&clip_json.to_string()).unwrap_or_default();
-        let Some((clip_html, id)) = clip_message_html(&clip) else {
-            return false;
-        };
         let media: Vec<api::messages::ComposeMedia> =
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
-        let (text, mentions) =
-            api::messages::teams_html_with_media(&editor_html.to_string(), &media);
-        let html = clip_html + &text;
+        let Some((html, mentions, id)) = clip_send_html(&clip, &editor_html.to_string(), &media)
+        else {
+            return false;
+        };
         if chat_id.is_empty() {
             return false;
         }
@@ -8618,9 +8634,10 @@ impl qobject::ChatBackend {
             clip: serde_json::Value::Null,
             clip_files: Vec::new(),
             loop_as_link: false,
+            // (The reply box's RichText export: back through the importer,
+            // TASK-1020.)
             draft: back_draft(
                 &reply.html,
-                true,
                 json!(media),
                 json!(quote),
                 ms,
@@ -8728,9 +8745,11 @@ impl qobject::ChatBackend {
                 .is_some_and(|p| !p.image.is_empty() && !p.theme.is_empty());
         let back = (schedule.is_some() || banner).then(|| {
             let ms = schedule.unwrap_or(0);
-            let (html, qt_html, media, clip) = match &box_state {
-                Some((h, m, c)) => (h.clone(), true, m.clone(), c.clone()),
-                None => (content.clone(), false, json!([]), serde_json::Value::Null),
+            // (The box's text in RichText's export, back through the
+            // importer, TASK-1020.)
+            let (html, media, clip) = match &box_state {
+                Some((h, m, c)) => (h.clone(), m.clone(), c.clone()),
+                None => (content.clone(), json!([]), serde_json::Value::Null),
             };
             RichBack {
                 chat: chat.clone(),
@@ -8745,7 +8764,6 @@ impl qobject::ChatBackend {
                 loop_as_link: false,
                 draft: back_draft(
                     &html,
-                    qt_html,
                     media,
                     json!(compose.quote),
                     ms,

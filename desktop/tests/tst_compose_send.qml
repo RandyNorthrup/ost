@@ -113,13 +113,43 @@ Item {
             verify(names().indexOf("sendRich") >= 0)
             compare(chats.calls.find(c => c[0] === "sendRich"), ["sendRich", "<p><b>bold</b></p>"])
         }
-        function test_pictures_are_checked_with_the_editor_html_and_kept_when_refused() {
+        // (RichText's export, as without pictures: TASK-1020.)
+        function test_pictures_are_checked_with_the_formatted_html_and_kept_when_refused() {
             const st = boxState({ media: [root.picture] })
             refusedKeepsAll(st, "rich", root.tooLarge)
-            compare(chats.asked, [["rich", st.editorHtml, JSON.stringify([root.picture]), "", ""]])
+            compare(chats.asked, [["rich", st.formatted, JSON.stringify([root.picture]), "", ""]])
             chats.refuse = ({})
             compare(sender.sendFrom(box), "")
-            compare(chats.calls.find(c => c[0] === "sendRichMedia"), ["sendRichMedia", st.editorHtml, JSON.stringify([root.picture])])
+            compare(chats.calls.find(c => c[0] === "sendRichMedia"), ["sendRichMedia", st.formatted, JSON.stringify([root.picture])])
+        }
+        // TASK-1020: inline code, a quote and a code block go in RichText's
+        // export with a picture, with a clip and with neither (Qt's own HTML,
+        // which the picture and clip paths sent, has none of them).
+        function test_each_format_goes_formatted_with_a_picture_a_clip_or_neither() {
+            const formats = {
+                code: "<p>run <code>cargo test</code></p>",
+                quote: "<blockquote><p>quoted line</p></blockquote>",
+                codeblock: "<p itemtype=\"http://schema.skype.com/CodeBlockEditor\" id=\"codeBlockEditor-1\">&nbsp;</p><pre class=\"language-rust\" itemid=\"codeBlockEditor-1\"><code>fn main() {}</code></pre>"
+            }
+            const clip = { id: "c1", url: "u", duration: 3, width: 1, height: 1 }
+            for (const f in formats) {
+                const html = formats[f] + "<p><img src=\"file:///tmp/p.png\" width=\"64\" height=\"48\"></p>"
+                const plain = "<html><body><p>" + f + " as plain lines</p></body></html>"
+                init()
+                box.st = boxState({ text: f, formatted: formats[f], editorHtml: plain })
+                compare(sender.sendFrom(box), "", f)
+                compare(chats.calls.find(c => c[0] === "sendRich"), ["sendRich", formats[f]], f)
+                init()
+                box.st = boxState({ text: f, formatted: html, editorHtml: plain, media: [root.picture] })
+                compare(sender.sendFrom(box), "", f)
+                compare(chats.calls.find(c => c[0] === "sendRichMedia"), ["sendRichMedia", html, JSON.stringify([root.picture])], f)
+                init()
+                box.st = boxState({ text: f, formatted: formats[f], editorHtml: plain, clip: clip })
+                compare(sender.sendFrom(box), "", f)
+                compare(chats.asked, [["html", formats[f], "[]", "", "", JSON.stringify(clip)]], f)
+                compare(chats.calls.find(c => c[0] === "sendWithClip"), ["sendWithClip", JSON.stringify(clip), formats[f], "[]"], f)
+                verify(!chats.calls.some(c => c.indexOf(plain) >= 0), f)
+            }
         }
         function test_a_loop_component_is_checked_as_rich_and_kept_when_refused() {
             const st = boxState({ text: "", formatted: "", loop: true, loopJson: "{\"itemId\":\"x\"}", scheduleAt: 1 })
@@ -175,7 +205,7 @@ Item {
             const st = boxState({ clip: { id: "c1", url: "u", duration: 3, width: 1, height: 1 } })
             refusedKeepsAll(st, "html", root.tooLarge)
             // (Its card counts: the clip goes to the check.)
-            compare(chats.asked, [["html", st.editorHtml, "[]", "", "", JSON.stringify(st.clip)]])
+            compare(chats.asked, [["html", st.formatted, "[]", "", "", JSON.stringify(st.clip)]])
             chats.refuse = ({})
             compare(sender.sendFrom(box), "")
             compare(names().filter(n => n.startsWith("send")), ["sendWithClip"])
@@ -199,7 +229,7 @@ Item {
             const st = boxState({ clip: { id: "c1", url: "u", duration: 3, width: 1, height: 1 }, hasFiles: true, fileLines: "/tmp/a.pdf", scheduleAt: at })
             box.st = st
             compare(sender.sendFrom(box), "")
-            compare(chats.asked, [["html", st.editorHtml, "[]", "", String(Math.round(at)), JSON.stringify(st.clip)]])
+            compare(chats.asked, [["html", st.formatted, "[]", "", String(Math.round(at)), JSON.stringify(st.clip)]])
             verify(chats.calls.some(c => c[0] === "setNextSchedule" && c[1] === String(Math.round(at))))
             compare(box.paths, ["clip"])
         }

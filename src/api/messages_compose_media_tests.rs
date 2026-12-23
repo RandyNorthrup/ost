@@ -84,3 +84,72 @@ fn the_organizations_meeting_chat_settings_have_their_sentences() {
         assert_eq!(meeting_policy_text(value), text, "{value}");
     }
 }
+
+/// The box's text in RichText's export (TASK-1020): inline code, a quote
+/// and a code block as the formatting bar makes them, a mention and a
+/// custom emoji, with `at` put in the middle of the first line.
+fn formatted_box(at: &str) -> String {
+    format!(
+        "<p>run <code>cargo test</code> with <a href=\"mention:8:orgid:ann#p1\">Ann</a>&nbsp;<img src=\"https://e/custom/party.png\" width=\"20\" height=\"20\">{at} now</p>\
+         <blockquote><p>quoted line</p></blockquote>\
+         <p itemtype=\"http://schema.skype.com/CodeBlockEditor\" id=\"codeBlockEditor-1\">&nbsp;</p><pre class=\"language-rust\" itemid=\"codeBlockEditor-1\"><code>fn main() {{\n    let x = 1;\n}}</code></pre>"
+    )
+}
+
+fn party() -> ComposeMedia {
+    let mut m = media("custom");
+    m.id = "party;doc-1".into();
+    m.title = "party".into();
+    m.src = "https://e/custom/party.png".into();
+    m.url = "https://e/custom/party/views/imgt2_anim".into();
+    m
+}
+
+/// TASK-1020: with a picture, the text goes out formatted exactly as
+/// without one (inline code, quote, code block with its lines and
+/// language, the mention, the custom emoji), and the picture goes where it
+/// was in the text, at its own size. Before, the picture path sent Qt's
+/// own HTML: inline code as a white span, the quote and the code block as
+/// plain lines.
+#[test]
+fn formats_go_out_the_same_with_a_picture_as_without() {
+    let (without, mentions) = teams_html_with_media(&formatted_box(""), &[party()]);
+    for part in [
+        "<code>cargo test</code>",
+        "<blockquote><p>quoted line</p></blockquote>",
+        "<p itemtype=\"http://schema.skype.com/CodeBlockEditor\" id=\"codeBlockEditor-1\">",
+        "<pre class=\"language-rust\" itemid=\"codeBlockEditor-1\"><code>fn main() {\n    let x = 1;\n}</code></pre>",
+        "itemtype=\"http://schema.skype.com/Mention\"",
+        "itemtype=\"http://schema.skype.com/CustomEmoji\"",
+    ] {
+        assert!(without.contains(part), "{part} in {without}");
+    }
+    assert!(!without.contains("background-color"), "{without}");
+    assert_eq!(mentions.len(), 1);
+    for kind in ["pasted", "image", "gif", "sticker"] {
+        let mut pic = media(kind);
+        pic.src = "file:///tmp/ost1020-pic.png".into();
+        let at = "<img src=\"file:///tmp/ost1020-pic.png\" width=\"64\" height=\"48\">";
+        let (with, with_mentions) =
+            teams_html_with_media(&formatted_box(at), &[party(), pic.clone()]);
+        let shown = compose_media_html(&pic);
+        assert!(with.contains(&shown), "{kind}: {with}");
+        // The same message once the picture is taken out…
+        assert_eq!(with.replacen(&shown, "", 1), without, "{kind}");
+        assert_eq!(with_mentions, mentions, "{kind}");
+        // …the picture after the custom emoji and before " now", ahead of
+        // the quote and the code block.
+        let p = with.find(&shown).unwrap();
+        assert!(with.find("CustomEmoji").unwrap() < p, "{kind}: {with}");
+        assert!(p < with.find(" now").unwrap(), "{kind}: {with}");
+        assert!(p < with.find("<blockquote>").unwrap(), "{kind}: {with}");
+    }
+    // A pasted picture keeps its size (the box's record of it).
+    let mut pic = media("pasted");
+    pic.src = "file:///tmp/ost1020-pic.png".into();
+    pic.width = 64;
+    pic.height = 48;
+    let at = "<img src=\"file:///tmp/ost1020-pic.png\" width=\"64\" height=\"48\">";
+    let (with, _) = teams_html_with_media(&formatted_box(at), &[party(), pic]);
+    assert!(with.contains("width=\"64\" height=\"48\""), "{with}");
+}

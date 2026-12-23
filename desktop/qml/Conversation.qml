@@ -1084,7 +1084,9 @@ Rectangle {
             if (firstClip.boxWaits(m)) clips.clipWaitingFor(compose)
             return
         }
-        const d = { qtHtml: true, html: m.html, media: m.media, quote: m.quote, importance: m.importance, scheduleAt: m.scheduleAt }
+        // (Its text is RichText's export, back through the importer; one
+        // held before TASK-1020 is the box's own HTML.)
+        const d = { qtHtml: !m.richExport, html: m.html, media: m.media, quote: m.quote, importance: m.importance, scheduleAt: m.scheduleAt }
         if (m.draftKept) {
             compose.setDraftState(d)
             root.restoreSendOptions(d, false)
@@ -7438,7 +7440,7 @@ Rectangle {
         return {
             popout: root.popout, chatId: root.chatId,
             hasFiles: root.hasFiles, fileLines: root.hasFiles ? root.fileLines() : "",
-            text: root.plainText(), formatted: compose.formattedText(), editorHtml: input.getFormattedText(0, input.length),
+            text: root.plainText(), formatted: compose.formattedText(),
             media: compose.mediaInUse(), loop: !!compose.loop, loopJson: compose.loopForSend(),
             appCardFromApp: !!(compose.appCard && compose.appCard.fromApp),
             preview: compose.previewForSend(), appCard: compose.appCardForSend(),

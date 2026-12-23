@@ -1237,7 +1237,9 @@ async fn a_rich_message_that_cant_upload_goes_back_to_its_own_chat() {
          <p>and <b>another</b> thing</p><img src=\"file:///tmp/newer-net061.png\" />\
          </body></html>"
     );
-    assert!(draft.qt_html);
+    // (RichText's export, as the box sends it: back through the importer,
+    // TASK-1020.)
+    assert!(!draft.qt_html);
     assert_eq!(draft.quote, Some(quote.clone()));
     assert_eq!(draft.schedule_ms, later);
     assert_eq!(draft.importance, "high");
@@ -1800,7 +1802,6 @@ async fn a_channel_post_that_comes_back_keeps_its_post_fields() {
     // The plain-text scheduled path (send_composed's back_draft).
     let plain = back_draft(
         &teams_cli::api::outbox::plain_html("see the plan"),
-        false,
         json!([]),
         json!(null),
         later,
@@ -1880,10 +1881,10 @@ fn a_message_that_couldnt_be_scheduled_comes_back_whole() {
     };
     let picture = json!({ "src": "file:///tmp/pasted-sched.png", "kind": "pasted", "path": "/tmp/pasted-sched.png" });
     let at = 1_798_561_020_000_i64;
-    // The box's own HTML (a chat's message or a thread's reply).
+    // The box's RichText export (a chat's message or a thread's reply),
+    // back through the importer with its code block (TASK-1020).
     let d = back_draft(
-        "<html><body><p>see this</p><img src=\"file:///tmp/pasted-sched.png\" /></body></html>",
-        true,
+        "<p>see this</p><p><img src=\"file:///tmp/pasted-sched.png\" width=\"64\" height=\"48\"></p><pre class=\"language-rust\"><code>let x = 1;</code></pre>",
         json!([picture]),
         json!(quote),
         at,
@@ -1891,8 +1892,18 @@ fn a_message_that_couldnt_be_scheduled_comes_back_whole() {
         None,
     );
     let draft = returned_draft(d, Draft::default());
-    assert_eq!(draft.text, "see this");
-    assert!(draft.qt_html && draft.html.contains("pasted-sched.png"));
+    // (Its text with the code block's.)
+    assert!(
+        draft.text.starts_with("see this") && draft.text.contains("let x = 1;"),
+        "{}",
+        draft.text
+    );
+    assert!(!draft.qt_html && draft.html.contains("pasted-sched.png"));
+    assert!(
+        draft
+            .html
+            .contains("<pre class=\"language-rust\"><code>let x = 1;</code></pre>")
+    );
     assert_eq!(draft.media, vec![picture.clone()]);
     assert_eq!(draft.quote, Some(quote.clone()));
     assert_eq!(draft.schedule_ms, at);
@@ -1904,7 +1915,6 @@ fn a_message_that_couldnt_be_scheduled_comes_back_whole() {
     };
     let plain = back_draft(
         &teams_cli::api::outbox::plain_html("hello <there>"),
-        false,
         json!([]),
         json!(null),
         at,

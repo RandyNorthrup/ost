@@ -39,10 +39,15 @@ QtObject {
         const scheduleAt = box.hasFiles && !box.clip ? 0 : (box.scheduleAt || 0)
         const p = (path, kind, body, m) => ({ path: path, kind: kind, body: body, media: m, quote: box.quoting || null, scheduleAt: scheduleAt, clip: null })
         // (Its card counts: the clip's message is its card, then the text.)
-        if (box.clip) return Object.assign(p("clip", "html", box.editorHtml, media), { clip: box.clip })
+        // With a clip or pictures, the text goes in RichText's export as
+        // without them: Qt's own HTML has no code blocks, quotes or inline
+        // code (the box keeps them as its own properties), so they went as
+        // plain lines and a white span (TASK-1020). The export writes the
+        // pictures in their places, at their sizes.
+        if (box.clip) return Object.assign(p("clip", "html", box.formatted, media), { clip: box.clip })
         if (box.hasFiles) return p(text && root.formattedHtml.test(box.formatted) ? "filesHtml" : "files", "html", box.formatted, media)
         // Picked emoticons, GIFs and stickers go in Teams' own form.
-        if (media.length > 0) return p("rich", "rich", box.editorHtml, media)
+        if (media.length > 0) return p("rich", "rich", box.formatted, media)
         // A Loop component goes as Teams' HTML (the text, then the
         // FluidEmbedCard span), even with no text.
         if (box.loop || box.appCardFromApp) return p("rich", "rich", text ? box.formatted : "", [])

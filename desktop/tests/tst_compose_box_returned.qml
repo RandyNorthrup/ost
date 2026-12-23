@@ -108,9 +108,26 @@ Item {
             box.prependHtml(root.sent, false)
             compare(imports(), [root.sent + "<p>typed <code>since</code></p>"])
         }
-        // A message in Qt's own HTML (one with pictures or a clip, sent as
-        // the box's editorHtml) goes in as it is, ahead of what's there:
-        // the importer, which reads RichText's export, never sees it.
+        // TASK-1020: a message with pictures (rich_back) or one that couldn't
+        // be scheduled (back_draft) is RichText's export too, as it went:
+        // back through the importer, so its code block, quote and inline
+        // code are there again, and a second Send sends the same HTML.
+        function test_a_message_with_a_picture_comes_back_through_the_importer() {
+            const d = { text: "run ls -l first", html: root.sent, richExport: true, media: [root.picture], quote: null, scheduleAt: 0, importance: "" }
+            box.setDraftState(d)
+            compare(imports(), [root.sent])
+            compare(box.formattedText(), root.sent)
+            compare(box.media, [root.picture])
+            compare(box.sendAsReply(root.channel, "1797900000000", [], false), true)
+            const s = chatBackend.calls.find(c => c[0] === "sendThreadReply")
+            verify(!!s, JSON.stringify(chatBackend.calls))
+            compare(s[3], root.sent)
+            compare(s[4], JSON.stringify([root.picture]))
+        }
+        // A message in Qt's own HTML (one with pictures or a clip kept from
+        // before TASK-1020, sent as the box's editorHtml) goes in as it is,
+        // ahead of what's there: the importer, which reads RichText's
+        // export, never sees it.
         function test_qt_html_goes_in_as_it_is() {
             box.setHtml("<b>typed since</b>")
             const since = box.editorHtml()
