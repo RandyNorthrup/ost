@@ -3190,3 +3190,64 @@ async fn a_personal_events_people_by_ical_come_from_the_middle_tier() {
     );
     assert!(server.requests_to(GRAPH).is_empty());
 }
+
+#[tokio::test]
+async fn this_and_following_with_its_start_moved_sends_the_masters_own_rule() {
+    // (TASK-1015) "The first Monday, 12 times": its occurrence of February 1
+    // edited this and following, only its Start date moved a week later.
+    // Graph gives the occurrence no recurrence: the master's is read.
+    let server = MockServer::start();
+    let client = web(&server);
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/events/OCC1?"),
+        200,
+        json!({"subject": "Plan", "isAllDay": false, "showAs": "busy", "seriesMasterId": "MASTER1",
+               "type": "occurrence",
+               "start": {"dateTime": "2027-02-01T18:00:00.0000000", "timeZone": "UTC"},
+               "end": {"dateTime": "2027-02-01T18:30:00.0000000", "timeZone": "UTC"},
+               "location": {"displayName": ""}, "attendees": []}),
+    );
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/events/MASTER1?"),
+        200,
+        json!({"subject": "Plan", "isAllDay": false, "showAs": "busy", "type": "seriesMaster",
+               "start": {"dateTime": "2027-01-04T18:00:00.0000000", "timeZone": "UTC"},
+               "end": {"dateTime": "2027-01-04T18:30:00.0000000", "timeZone": "UTC"},
+               "location": {"displayName": ""}, "attendees": [],
+               "recurrence": {"pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["monday"], "index": "first"},
+                              "range": {"type": "numbered", "startDate": "2027-01-04", "numberOfOccurrences": 12}}}),
+    );
+    server.json("POST", &format!("{OWA}UpdateCalendarEvent"), 200, owa_ok());
+    let mut f = form("2027-02-08T10:00:00-08:00", "2027-02-08T10:30:00-08:00");
+    f.subject = "Plan".into();
+    f.show_as = "Busy".into();
+    f.scope = "following".into();
+    f.recurrence = Some(
+        json!({"pattern": {"patternType": 3, "monthly": {"interval": 1, "dayOfMonth": 8}},
+                               "range": {"startDate": "2027-02-08T00:00:00-08:00", "endDate": null}}),
+    );
+    f.recurrence_changed = true;
+    f.recurrence_kept = true;
+    send_event_update(&client, "OCC1", &f).await.unwrap();
+    one(&server, "GET", &format!("{GRAPH}/me/events/MASTER1?"));
+    let b = owa_json(&one(&server, "POST", &format!("{OWA}UpdateCalendarEvent")));
+    // To the occurrence, this and following, with the master's rule.
+    assert_eq!(b["Body"]["EventId"]["Id"], "OCC1");
+    assert_eq!(b["Body"]["EventScope"], 2);
+    let rec = b["Body"]["ItemChange"]["Updates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["Path"]["FieldURI"] == "Recurrence")
+        .map(|u| u["Item"]["Recurrence"].clone())
+        .unwrap_or_default();
+    assert_eq!(
+        rec["RecurrencePattern"]["__typename"],
+        "RelativeMonthlyRecurrence"
+    );
+    assert_eq!(rec["RecurrencePattern"]["DayOfWeekIndex"], "First");
+    assert_eq!(rec["RecurrenceRange"]["NumberOfOccurrences"], 12);
+    assert_eq!(rec["RecurrenceRange"]["StartDate"], "2027-02-08");
+}
