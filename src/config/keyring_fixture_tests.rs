@@ -249,3 +249,108 @@ fn a_sign_out_while_the_keyring_is_locked_stays_signed_out() {
     let next = Config::load_from(&path, Some(&entry), false, &account).unwrap();
     assert!(next.refresh_token.is_none() && next.access_token.is_none());
 }
+
+/// TASK-1027: a work account's identity.
+fn someone(oid: &str) -> crate::identity::AccountIdentity {
+    crate::identity::AccountIdentity::work(oid, Some("tenant-fixture".into()), None, None)
+}
+
+/// The keyring is locked when the renewed tokens are saved (its prompt
+/// dismissed: KeePassXC or KWallet locked with the screen). The file goes
+/// on naming the keyring for the same account: this run carries on with
+/// the renewed tokens without asking the keyring, a new start signs in with
+/// the keyring's earlier copy, and once the keyring is unlocked the next
+/// save puts the renewed ones in it.
+#[test]
+#[cfg_attr(
+    not(ost_coverage),
+    ignore = "needs the device fixtures (tools/coverage/fixtures.sh)"
+)]
+fn a_save_while_the_keyring_is_locked_keeps_the_accounts_earlier_sign_in() {
+    let (_one, account, entry) = fresh("locked-save");
+    let path = config_file("locked-save");
+    let mut c = signed_in();
+    c.identity = Some(someone("5b0e4c1a-2222-4b4b-8c8c-000000000001"));
+    c.save_to(&path, Some(&entry), false, &account).unwrap();
+    let mut c = Config::load_from(&path, Some(&entry), false, &account).unwrap();
+    keyring("SetLocked", "True");
+    keyring("SetUnlockAnswer", "'dismiss'");
+    c.refresh_token = Some("rotated-secret".into());
+    c.save_to(&path, Some(&entry), false, &account).unwrap();
+    let file = fs::read_to_string(&path).unwrap();
+    assert!(file.contains("tokens_in_keyring = true"), "{file}");
+    assert_eq!(token_storage(), TokenStorage::KeyringLocked);
+    let kept = stored(&account);
+    assert!(
+        kept.len() == 1 && kept[0].contains("refresh-secret"),
+        "{kept:?}"
+    );
+    // This run: the renewed tokens, the keyring not asked (it fails every
+    // call now, so asking it would fail the load).
+    keyring("SetRefusing", "True");
+    let now = Config::load_from(&path, Some(&entry), false, &account).unwrap();
+    assert_eq!(now.refresh_token.as_deref(), Some("rotated-secret"));
+    keyring("SetRefusing", "False");
+    // A new start (nothing held), the keyring unlocked at its prompt: the
+    // earlier copy.
+    let held = memory_held(&account);
+    memory_set(&account, None);
+    keyring("SetUnlockAnswer", "'unlock'");
+    let next = Config::load_from(&path, Some(&entry), false, &account).unwrap();
+    assert_eq!(next.refresh_token.as_deref(), Some("refresh-secret"));
+    // Or this run, its next save after the keyring was unlocked.
+    memory_hold(&account, held);
+    let now = Config::load_from(&path, Some(&entry), false, &account).unwrap();
+    now.save_to(&path, Some(&entry), false, &account).unwrap();
+    let kept = stored(&account);
+    assert!(
+        kept.len() == 1 && kept[0].contains("rotated-secret"),
+        "{kept:?}"
+    );
+    assert!(memory_held(&account).is_none());
+    assert_eq!(token_storage(), TokenStorage::Keyring);
+}
+
+/// Another account signs in to the profile while the keyring is locked,
+/// or one whose identity isn't known: the next start never reads the
+/// earlier account's copy that the locked keyring kept.
+#[test]
+#[cfg_attr(
+    not(ost_coverage),
+    ignore = "needs the device fixtures (tools/coverage/fixtures.sh)"
+)]
+fn a_save_while_the_keyring_is_locked_never_keeps_another_accounts_copy() {
+    for (name, now) in [
+        (
+            "other",
+            Some(someone("5b0e4c1a-2222-4b4b-8c8c-000000000003")),
+        ),
+        ("unknown", None),
+    ] {
+        let (_one, account, entry) = fresh(name);
+        let path = config_file(name);
+        let mut c = signed_in();
+        c.identity = Some(someone("5b0e4c1a-2222-4b4b-8c8c-000000000002"));
+        c.save_to(&path, Some(&entry), false, &account).unwrap();
+        keyring("SetLocked", "True");
+        keyring("SetUnlockAnswer", "'dismiss'");
+        let mut theirs = signed_in();
+        theirs.identity = now;
+        theirs.refresh_token = Some("their-secret".into());
+        theirs
+            .save_to(&path, Some(&entry), false, &account)
+            .unwrap();
+        let file = fs::read_to_string(&path).unwrap();
+        assert!(!file.contains("tokens_in_keyring"), "{name}: {file}");
+        assert_eq!(token_storage(), TokenStorage::Memory);
+        assert_eq!(stored(&account).len(), 1, "{name}: the earlier copy stays");
+        memory_set(&account, None);
+        keyring("SetUnlockAnswer", "'unlock'");
+        let next = Config::load_from(&path, Some(&entry), false, &account).unwrap();
+        assert!(
+            next.refresh_token.is_none(),
+            "{name}: {:?}",
+            next.refresh_token
+        );
+    }
+}
