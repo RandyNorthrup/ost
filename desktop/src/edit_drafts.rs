@@ -11,13 +11,21 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 /// What an edit box held: its own HTML, its quote and pictures as the box
-/// sent them (JSON), its delivery option.
+/// sent them (JSON), its delivery option, and the rest of what Done sent
+/// (`extras`: ComposeBox's editExtras, with a clip recorded in the edit,
+/// files added or removed, a post's subject), as JSON.
 #[derive(Default, Clone, Debug, PartialEq, serde::Serialize)]
 pub(crate) struct EditBack {
     pub(crate) html: String,
     pub(crate) quote: String,
     pub(crate) media: String,
     pub(crate) importance: String,
+    pub(crate) extras: String,
+    /// The sign-in session the edit began in
+    /// ([`teams_cli::auth::session`]): an edit that fails after a
+    /// sign-out is the last account's, kept for no one.
+    #[serde(skip)]
+    pub(crate) session: u64,
 }
 
 fn kept() -> &'static Mutex<HashMap<(String, String), EditBack>> {
@@ -55,7 +63,9 @@ pub(crate) fn drop_draft(chat: &str, message: &str) {
 
 /// After an edit of `message` in `chat` that held `back`: saved, its
 /// draft goes; not saved (refused, throttled, no network), `back` is kept
-/// as its draft and the answer is true, for the person to be told.
+/// as its draft and the answer is true, for the person to be told. Only
+/// in the sign-in session the edit began in: after a sign-out (and any
+/// sign-in since) nothing is kept and no one is told.
 pub(crate) fn settle(
     chat: &str,
     message: &str,
@@ -68,8 +78,8 @@ pub(crate) fn settle(
             false
         }
         Err(_) => {
-            keep(chat, message, back);
-            true
+            let session = back.session;
+            teams_cli::auth::save_in_session(session, || keep(chat, message, back))
         }
     }
 }

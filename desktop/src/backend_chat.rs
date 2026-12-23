@@ -5928,7 +5928,7 @@ impl qobject::ChatBackend {
             html: editor_html.to_string(),
             quote: quote_json.to_string(),
             media: media_json.to_string(),
-            importance: String::new(),
+            ..Default::default()
         };
         self.message_action_kept(&at, Some(back), move |client, chat| {
             Box::pin(async move {
@@ -6073,6 +6073,8 @@ impl qobject::ChatBackend {
             quote: quote_json.to_string(),
             media: media_json.to_string(),
             importance: extras.importance.clone().unwrap_or_default(),
+            extras: extras_json.to_string(),
+            ..Default::default()
         };
         self.message_action_kept(&at, Some(back), move |client, chat| {
             Box::pin(async move {
@@ -6211,6 +6213,11 @@ impl qobject::ChatBackend {
         }
         let qt = self.qt_thread();
         let message_id = message_id.to_string();
+        // (An edit's sign-in session, taken as it starts.)
+        let back = back.map(|b| crate::edit_drafts::EditBack {
+            session: teams_cli::auth::session(),
+            ..b
+        });
         runtime().spawn(async move {
             let changed = chat_id.clone();
             let result = match TeamsClient::new().await {
@@ -6220,10 +6227,14 @@ impl qobject::ChatBackend {
             let _ = qt.queue(move |mut this| {
                 // (An edit: saved, its draft goes; not saved, what its box
                 // held is kept as its draft and the person told.)
+                let edit = back.is_some();
                 let tell = back
                     .is_some_and(|b| crate::edit_drafts::settle(&changed, &message_id, b, &result));
                 match result {
                     Ok(()) => this.as_mut().reload_where(&changed),
+                    // (An edit's failure is the notice's, or no one's after
+                    // a sign-out: not the request's raw line.)
+                    Err(_) if edit => core_status(QString::default()),
                     Err(e) => core_status(QString::from(short_error(&e).as_str())),
                 }
                 if tell {

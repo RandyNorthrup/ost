@@ -18,6 +18,8 @@ fn back(html: &str) -> EditBack {
         quote: r#"{"id":"1797000000000"}"#.into(),
         media: "[]".into(),
         importance: "high".into(),
+        extras: r#"{"importance":"high","clipBox":{"id":"0-wus-d1-clip","url":"https://us-api.asm.skype.com/v1/objects/0-wus-d1-clip"}}"#.into(),
+        session: teams_cli::auth::session(),
     }
 }
 
@@ -37,7 +39,11 @@ fn serve_edit(server: &MockServer, status: u16) {
     });
 }
 
-async fn edit(client: &teams_cli::client::TeamsClient, chat: &str, id: &str) -> anyhow::Result<()> {
+async fn edit(
+    client: &teams_cli::api::client::TeamsClient,
+    chat: &str,
+    id: &str,
+) -> anyhow::Result<()> {
     api::messages::edit_message_html(client, chat, id, "<p>after</p>", None, None).await
 }
 
@@ -84,6 +90,19 @@ async fn an_edit_not_saved_is_kept_until_saved_cancelled_or_signed_out() {
     // after it) never sees the last one's text.
     keep(chat, id, back("<p>mine</p>"));
     clear();
+    assert_eq!(draft(chat, id), None);
+    // An edit begun before that sign-out and failing after it is the last
+    // account's: nothing kept, and no one told.
+    let late = EditBack {
+        session: teams_cli::auth::session().wrapping_add(1),
+        ..back("<p>the last account's</p>")
+    };
+    let server = MockServer::start();
+    let client = server.sign_in();
+    serve_edit(&server, 429);
+    let r = edit(&client, chat, id).await;
+    assert!(r.is_err());
+    assert!(!settle(chat, id, late, &r));
     assert_eq!(draft(chat, id), None);
     // (Nothing is kept without a chat or a message to keep it for.)
     keep("", id, back("<p>x</p>"));

@@ -1024,6 +1024,19 @@ Item {
             try { media = JSON.parse(d.media) } catch (e) { }
             if (d.importance) importance = d.importance
         }
+        // What else Done sent: a clip recorded in the edit (already stored,
+        // it can't be made again), files added from this computer, files
+        // taken off, a post's subject. (Cloud files, a Loop component, who
+        // may reply and other channels are chosen again by hand.)
+        let x = null
+        try { x = d.extras ? JSON.parse(d.extras) : null } catch (e) { x = null }
+        if (x) {
+            if (x.clipBox && x.clipBox.id) root.videoClip = x.clipBox
+            const local = String(x.files || "").split("\n").filter(l => l && !l.startsWith("cloud:"))
+            if (local.length) root.editLocalFiles = local
+            if ((x.removedFiles || []).length) root.editFiles = root.editFiles.filter(f => x.removedFiles.indexOf(f.key) < 0)
+            if (root.post && typeof x.subject === "string") root.subject = x.subject
+        }
         setHtml(d.html || "")
     }
     function insertText(t) { input.insert(input.cursorPosition, t); input.forceActiveFocus() }
@@ -2626,6 +2639,9 @@ Item {
         const l = root.loopForSend()
         if (l) x.loop = JSON.parse(l)
         if (root.videoClip && root.videoClip.id && root.filesAllowed) x.clip = { id: root.videoClip.id, url: root.videoClip.url, duration: root.videoClip.duration, width: root.videoClip.width, height: root.videoClip.height }
+        // (The clip as the box holds it, for an edit that isn't saved to
+        // bring back whole, TASK-1012; the backend reads only `clip`.)
+        if (x.clip) x.clipBox = root.videoClip
         if (root.removedLoops.length) x.removedLoops = root.removedLoops
         if (root.removedClips.length) x.removedClips = root.removedClips
         // A post (Teams' post composer): its subject, who may reply (sent

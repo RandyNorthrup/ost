@@ -43,7 +43,7 @@ Item {
         when: windowShown
         function init() {
             chatBackend.drafts = {}; chatBackend.asked = []; chatBackend.dropped = []
-            box.clear(); box.quote = null; box.importance = ""; box.media = []
+            box.clear(); box.quote = null; box.importance = ""; box.media = []; box.videoClip = null; box.editLocalFiles = []
         }
 
         function test_a_message_without_a_draft_opens_as_it_is() {
@@ -60,6 +60,19 @@ Item {
             compare(box.quote, root.quote)
             compare(box.importance, "high")
             compare(box.media, [])
+        }
+        function test_a_kept_edit_brings_back_its_clip_files_and_removals() {
+            const clip = { id: "0-wus-d1-0123456789abcdef", url: "https://us-api.asm.skype.com/v1/objects/0-wus-d1-0123456789abcdef", duration: 4000, width: 1280, height: 720, path: "/tmp/clip.mp4", thumb: "/tmp/clip.jpg" }
+            const extras = { importance: "", removedFiles: ["https://example.test/a.docx"], keptFiles: 1, files: "/home/me/plan.pdf\ncloud:{\"name\":\"x\"}", clip: { id: clip.id, url: clip.url }, clipBox: clip }
+            chatBackend.drafts = { "1797900000017": JSON.stringify({ html: "<p>with a clip</p>", quote: "", media: "[]", importance: "", extras: JSON.stringify(extras) }) }
+            const m = root.message("1797900000017", "before")
+            m.files = [{ object_url: "https://example.test/a.docx", name: "a.docx" }, { object_url: "https://example.test/b.docx", name: "b.docx" }]
+            box.setMessage(m)
+            compare(box.plainText(), "with a clip")
+            compare(box.videoClip.id, clip.id)
+            compare(box.videoClip.path, "/tmp/clip.mp4")
+            compare(box.editLocalFiles, ["/home/me/plan.pdf"])
+            compare(box.editFiles.map(f => f.key), ["https://example.test/b.docx"])
         }
         function test_another_messages_draft_never_shows() {
             chatBackend.drafts = { "1797900000012": JSON.stringify({ html: "<p>for the other one</p>", quote: "", media: "[]", importance: "" }) }
