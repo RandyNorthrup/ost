@@ -9165,8 +9165,10 @@ fn remove_profile_state_files() {
         remove_state_files_in(&dir, teams_cli::config::profile().as_deref());
     }
     api::emoticons::forget_fun_media(&cache_base());
-    // (Its clip recordings and pasted pictures: TASK-0995/0996.)
+    // (Its clip recordings and pasted pictures, and its meetings in the
+    // launcher: TASK-0995/0996.)
     remove_account_files();
+    crate::launcher_badge::clear_own_up_next();
     remove_fetchable_account_content();
 }
 
@@ -9314,6 +9316,7 @@ pub(crate) fn forget_another_accounts_state() {
     }
     api::emoticons::forget_fun_media(&cache_base());
     remove_account_files();
+    crate::launcher_badge::clear_own_up_next();
     remove_fetchable_account_content();
     crate::timeline_cache::clear();
     roam_slots().lock().unwrap().clear();

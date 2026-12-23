@@ -1423,6 +1423,9 @@ fn main() {
     // (The harness tests' QML ends with its own status.)
     remove_other_qml_caches();
     let _qml_status = app.as_mut().map(|app| app.exec()).unwrap_or(0);
+    // The launcher's "Up next" meetings that are over by now come out
+    // (TASK-0995).
+    launcher_badge::up_next_at_quit();
     // --check-web: its page's verdict is the exit status.
     if check_web {
         drop(engine);
