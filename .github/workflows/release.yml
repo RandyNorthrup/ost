@@ -675,6 +675,13 @@ jobs:
           grep 'check-web:' "$T/check-web.log" || cat "$T/check-web.log"
           [ "$status" = 0 ] || { echo "::error::the Flatpak's ost-desktop can't show a page in Qt WebEngine (--check-web: exit $status)"; exit 1; }
       - if: steps.has.outputs.yes == 'true'
+        name: The bundle's programs link OpenSSL 3 (its runtime's)
+        # (check-tls-library.sh, TASK-1006: the .debs, .rpms and AppImage
+        # are held to theirs in the release job.)
+        run: |
+          command -v readelf >/dev/null || dnf install -y -q binutils
+          sh desktop/packaging/check-tls-library.sh flatpak "$(flatpak info --user --show-location io.github.RandyNorthrup.ost)/files"
+      - if: steps.has.outputs.yes == 'true'
         name: No test-support code in the bundle
         # (its files as installed from the bundle above)
         run: sh tools/ci/no-test-support.sh "$(flatpak info --user --show-location io.github.RandyNorthrup.ost)/files"
@@ -725,8 +732,11 @@ jobs:
       # Each package (.deb, .rpm, AppImage, tarball) carries LICENSE and the
       # third-party notices, and the AppImage its bundled libraries'
       # copyright files, with their source beside it; the log lists every
-      # package's licence files. The Flatpak is checked in its job.
-      - name: Licence files in every package
+      # package's licence files. Each .deb, .rpm and the AppImage links the
+      # TLS library expected for it (check-tls-library.sh: OpenSSL 3, or 4
+      # on Fedora 45 and Ubuntu 26.10; never LibreSSL). The Flatpak is
+      # checked in its job.
+      - name: Licence files and TLS library in every package
         run: |
           sudo apt-get update -q
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rpm2cpio cpio squashfs-tools

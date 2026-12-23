@@ -615,6 +615,17 @@ jobs:
           sh desktop/packaging/build-deb.sh "$v-ci" out
       - name: Install them and start the app headless
         run: sh desktop/packaging/test-deb-install.sh out
+      # Their programs link Ubuntu 26.10's OpenSSL 4, not another TLS
+      # library (desktop/packaging/check-tls-library.sh, TASK-1006; the
+      # release and its dry runs check every package the same way).
+      - name: The packages link OpenSSL 4
+        run: |
+          for f in out/ost-desktop_*.deb out/teams-cli_*.deb; do
+            d=$(mktemp -d)
+            dpkg-deb -x "$f" "$d"
+            sh desktop/packaging/check-tls-library.sh "$(basename "$f")" "$d"
+            rm -rf "$d"
+          done
       # The integration flows' mock-services route (teams-cli's test-support
       # feature) is never in a release: unpacked, no file in the packages
       # has its names (tools/ci/no-test-support.sh).
