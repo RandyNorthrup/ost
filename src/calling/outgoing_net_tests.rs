@@ -3244,3 +3244,40 @@ fn a_late_answer_for_an_older_address_doesnt_take_the_callbacks_back() {
     assert_eq!(c.relinks(), 1);
     assert_eq!(c.links_at, *second.to());
 }
+
+/// TASK-0876's case (a): a meeting whose first roster push never came has
+/// its callbacks registered again where they are: the same request, the
+/// address unchanged.
+#[tokio::test]
+async fn a_missing_first_push_registers_the_callbacks_again_where_they_are() {
+    let server = server();
+    let c = call();
+    let update = c.links_update_here().expect("an update");
+    assert_eq!(update.to(), &(SURL.to_string(), EP.to_string()));
+    update.send().await.unwrap();
+    let req = only(&server, &l("notificationLinks"));
+    assert_ic3(&req);
+    assert_eq!(
+        req.json(),
+        json!({
+            "participants": { "from": me() },
+            "roster": { "type": "Delta", "rosterUpdate": cb("conversation/rosterUpdate/") },
+            "links": {
+                "conversationEnd": cb("conversation/conversationEnd/"),
+                "conversationUpdate": cb("conversation/conversationUpdate/"),
+            },
+        })
+    );
+    // Nothing moved: the call isn't behind, and asks no move.
+    let mut c = c;
+    assert!(
+        c.links_update_for(
+            "https://pub-ent-usea-01-t.trouter.teams.microsoft.com/v4/f/abc/",
+            EP
+        )
+        .is_none()
+    );
+    // Without a notificationLinks link: nothing to send.
+    c.notification_link = None;
+    assert!(c.links_update_here().is_none());
+}
