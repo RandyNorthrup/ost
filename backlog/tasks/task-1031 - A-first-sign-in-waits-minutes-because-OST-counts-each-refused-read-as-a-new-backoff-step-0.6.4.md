@@ -6,6 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-23T14:14:00Z'
+updated_date: '2026-12-23T16:30:00Z'
 labels:
   - 0.6.4
   - chat-service
@@ -22,9 +23,15 @@ priority: high
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 One backoff step per hold: refusals answering calls sent before or during a running hold keep that hold step; a longer Retry-After during a hold still extends it
-- [ ] #2 The names reads stop while the gate holds longer than it waits out (2 s); names read so far are kept and the list is returned without waiting
-- [ ] #3 After such a hold the list is read once more a few seconds after the hold ends (once per hold, same sign-in), its names read one chunk of four a second
-- [ ] #4 Tests and red drills for both commits; CHANGELOG line
+- [x] #1 One backoff step per hold: refusals answering calls sent before or during a running hold keep that hold step; a longer Retry-After during a hold still extends it
+- [x] #2 The names reads stop while the gate holds longer than it waits out (2 s); names read so far are kept and the list is returned without waiting
+- [x] #3 After such a hold the list is read once more a few seconds after the hold ends (once per hold, same sign-in), its names read one chunk of four a second
+- [x] #4 Tests and red drills for both commits; CHANGELOG line
 - [ ] #5 Live on testpc1 (test3 fresh sign-in): no hold longer than the service asked or one step; the first chat loads within seconds
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Box run (2026-12-23): clippy --workspace --all-targets and -p ost-desktop --features test-harness clean (Mac mini, MacBook); teams-cli lib tests for gate/backoff/names/throttle/the chat list: 165 passed, 0 failed (linuxlt). New: client net_tests reads_refused_together_are_one_step_of_the_backoff (step 2 = 3 s, not step 5 = 136 s; a 60 s Retry-After during the hold still lengthens it); chat net_tests the_chat_list_as_teams_lists_it block 6 (12 untitled chats, the second four refused with a 4 s wait: 8 reads sent, the first four named, back within 2 s; a list read after the wait names the rest one chunk a second, nothing left). Red drills (linuxlt): one step per hold taken out -> the step test fails (client_net_tests.rs:774); the names' stop taken out -> block 6 fails (the list waited); the pacing taken out -> block 6 fails (the read after the hold under 1 s). The test is a block of the chat list test because that test's kept older slices are the process's. Live: testpc1, OST Test 3 fresh sign-in, 2026-12-23 22:25-22:55 UTC (with TASK-1029's retry in the binary).
+<!-- SECTION:NOTES:END -->
