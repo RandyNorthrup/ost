@@ -17,10 +17,10 @@ on:
       kind:
         description: What to build
         type: choice
-        options: [harness, harness-tests, tests-bin, clippy, qmllint, example, app-steps]
+        options: [harness, harness-tests, tests-bin, clippy, qmllint, qml-tests, example, app-steps]
         default: harness
       filter:
-        description: "harness-tests: test filter (CI's tests: teams-cli, ost-desktop, ost-vfx); tests-bin: packages, comma-separated (default CI's three); example: example name; app-steps: steps to run, numbers or parts of names, comma-separated (default all; letters, digits, _ , : -)"
+        description: "harness-tests: test filter (CI's tests: teams-cli, ost-desktop, ost-vfx); tests-bin: packages, comma-separated (default CI's three); qml-tests: parts of tst_*.qml paths, comma-separated (default every one); example: example name (letters, digits, _ : -); app-steps: steps to run, numbers or parts of names, comma-separated (default all; letters, digits, _ , : -)"
         required: false
         default: ""
       release:
@@ -74,6 +74,8 @@ jobs:
             case "$FILTER" in *[!A-Za-z0-9_,:-]*) echo "app-steps' filter is steps: numbers or parts of names, comma-separated (letters, digits, _ , : -)"; exit 1;; esac
           elif [ "$KIND" = tests-bin ]; then
             case "$FILTER" in *[!A-Za-z0-9_,-]*) echo "tests-bin's filter is package names: letters, digits, _ - and commas"; exit 1;; esac
+          elif [ "$KIND" = qml-tests ]; then
+            case "$FILTER" in *[!A-Za-z0-9_./,-]*|*..*) echo "qml-tests' filter is parts of file paths: letters, digits, _ . / - and commas (no ..)"; exit 1;; esac
           else
             case "$FILTER" in *[!A-Za-z0-9_:-]*) echo "filter may only hold letters, digits, _ : -"; exit 1;; esac
           fi
@@ -89,9 +91,13 @@ jobs:
           if [ "$KIND" = clippy ]; then
             DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rust-clippy
           fi
-      # (qmllint builds nothing: no Rust cache.)
+          # qml-tests: QtTest's QML module, as CI's Lint job installs it with its linters
+          if [ "$KIND" = qml-tests ]; then
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends qml6-module-qttest
+          fi
+      # (qmllint and qml-tests build nothing: no Rust cache.)
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: inputs.kind != 'qmllint'
+        if: inputs.kind != 'qmllint' && inputs.kind != 'qml-tests'
         with:
           # CI's Build and test cache (saved on main), so dependencies come prebuilt
           shared-key: build-test
@@ -187,6 +193,26 @@ jobs:
               if [ -f tools/lint/qml_keyboard.py ]; then
                 python3 tools/lint/qml_keyboard.py 2>&1 | tee out/keyboard.log
               fi ;;
+            qml-tests)
+              # CI's QML unit tests: the Lint job's step itself (tools/ci/qml-tests.sh, every
+              # tst_*.qml under qmltestrunner, offscreen), so the two can't drift apart. Agents ran
+              # them on the laptop at nice 19 (memory). The filter picks files: each comma-separated
+              # part must match at least one tst_*.qml path (found as the script finds them).
+              [ -f tools/ci/qml-tests.sh ] || { echo "::error::this tree has no tools/ci/qml-tests.sh (CI's QML test step)"; exit 1; }
+              files=()
+              if [ -n "$FILTER" ]; then
+                all=$(find . \( -path ./target -o -path ./vendor -o -path ./.git -o -name node_modules \) -prune \
+                        -o -type f -name 'tst_*.qml' -print | sed 's#^\./##' | LC_ALL=C sort)
+                IFS=, read -ra parts <<< "$FILTER"
+                for p in "${parts[@]}"; do
+                  [ -n "$p" ] || continue
+                  m=$(grep -F -- "$p" <<< "$all" || true)
+                  [ -n "$m" ] || { echo "::error::no tst_*.qml path contains $p" | tee -a out/qml-tests.log; exit 1; }
+                  while IFS= read -r f; do files+=("$f"); done <<< "$m"
+                done
+                mapfile -t files < <(printf '%s\n' "${files[@]}" | LC_ALL=C sort -u)
+              fi
+              sh tools/ci/qml-tests.sh "${files[@]}" 2>&1 | tee -a out/qml-tests.log ;;
             clippy)
               cargo clippy --locked --workspace --all-targets -- -D warnings 2>&1 | tee out/clippy.log
               cargo clippy --locked -p ost-desktop --all-targets --features test-harness -- -D warnings 2>&1 | tee -a out/clippy.log ;;
