@@ -1487,6 +1487,9 @@ pub struct ChatRust {
     /// replaces it). Main's issue #671 retry, its part for 0.6.4.
     pub(super) messages_failures: u32,
     pub(super) messages_retry_seq: u64,
+    /// What the open chat's failed load put on the status line: cleared
+    /// once a load works only while the line still says it.
+    pub(super) messages_error_status: String,
     /// The open chat's scheduled messages are asked for once its messages
     /// are in: off the open's critical path (TASK-0493).
     pub(super) scheduled_after_load: bool,
@@ -2740,6 +2743,13 @@ pub(super) fn messages_retry_wait(e: &anyhow::Error, failures: u32) -> Option<st
         3 => 30,
         _ => 60,
     }))
+}
+
+/// Whether the status line (`shown`) still says what the open chat's
+/// failed load put there (`ours`), so a load that works may clear it;
+/// another message set since (a send's) stays.
+pub(super) fn status_still_ours(shown: &str, ours: &str) -> bool {
+    !ours.is_empty() && shown == ours
 }
 
 /// Whether a retry asked for `chat` (its number `seq`, asked under the
@@ -9989,8 +9999,14 @@ impl qobject::ChatBackend {
                 }
                 match result {
                     Ok((json, last_id, has_older)) => {
-                        // (Loaded after failing: its error line goes.)
-                        if std::mem::take(&mut this.as_mut().rust_mut().messages_failures) > 0 {
+                        // (Loaded after failing: its error line goes, unless
+                        // something else has said something since: a send's
+                        // "Couldn't confirm" stays.)
+                        this.as_mut().rust_mut().messages_failures = 0;
+                        let ours =
+                            std::mem::take(&mut this.as_mut().rust_mut().messages_error_status);
+                        let shown = core_get(|b| b.status_text().to_string());
+                        if status_still_ours(&shown, &ours) {
                             core_status(QString::default());
                         }
                         let banner = pinned_banner_json(&wanted);
@@ -10029,7 +10045,9 @@ impl qobject::ChatBackend {
                     }
                     Err(e) => {
                         this.as_mut().set_messages_cached(false);
-                        core_status(QString::from(short_error(&e).as_str()));
+                        let text = short_error(&e);
+                        core_status(QString::from(text.as_str()));
+                        this.as_mut().rust_mut().messages_error_status = text;
                         // Asked for again by itself while it's still the
                         // open chat: when a throttle's hold ends, else 5,
                         // 15, 30 and 60 s on; never for an error waiting
@@ -10055,6 +10073,7 @@ impl qobject::ChatBackend {
     pub(super) fn clear_messages_retry(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().messages_failures = 0;
         self.as_mut().rust_mut().messages_retry_seq += 1;
+        self.as_mut().rust_mut().messages_error_status.clear();
     }
 
     /// Ask for `chat`'s messages again after `wait`, while it's still the

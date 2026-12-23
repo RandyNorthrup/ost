@@ -1636,6 +1636,24 @@ fn a_chats_retry_goes_only_while_it_is_open_under_the_same_sign_in() {
     assert!(!messages_retry_due(&c, "", 3, 7, 7));
 }
 
+/// 0.6.4: a load that works after failing clears the status line only
+/// while it still says that failure: another message set since (a send's
+/// "Couldn't confirm", a throttle hitting both) stays.
+#[test]
+fn a_chats_load_clears_only_its_own_error_from_the_status_line() {
+    use super::super::chat::status_still_ours;
+    let ours = "throttled: the chat service asked to wait 21 s more";
+    assert!(status_still_ours(ours, ours));
+    assert!(!status_still_ours(
+        "Couldn't confirm that the message with files was sent. Check the chat before you send it again.",
+        ours
+    ));
+    assert!(!status_still_ours("", ours));
+    // (Nothing of its own put there: nothing to clear.)
+    assert!(!status_still_ours("", ""));
+    assert!(!status_still_ours("Uploading a.txt", ""));
+}
+
 /// TASK-1024: a channel post with only its subject (or headline, banner,
 /// reply setting or other channels) and no text yet is kept when you leave
 /// the channel, as a draft of its own: an empty box keeps no draft, and
