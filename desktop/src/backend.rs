@@ -9230,11 +9230,27 @@ pub(crate) fn take_sign_out_notices() -> Vec<(String, &'static str)> {
         .collect()
 }
 
-/// [`take_sign_out_notices`] shown now, on the Qt thread.
+/// [`take_sign_out_notices`] shown now, on the Qt thread, as one toast.
 pub(crate) fn show_sign_out_notices() {
-    for (text, intent) in take_sign_out_notices() {
+    if let Some((text, intent)) = one_toast(take_sign_out_notices()) {
         core_folder_toast(&text, intent);
     }
+}
+
+/// Notices of one moment as one toast: the window shows one toast at a
+/// time, so a second would replace the first before its folder could be
+/// read (Codex on #896). An error when any is one; None for none.
+pub(crate) fn one_toast(notices: Vec<(String, &'static str)>) -> Option<(String, &'static str)> {
+    if notices.is_empty() {
+        return None;
+    }
+    let intent = if notices.iter().any(|(_, i)| *i == "error") {
+        "error"
+    } else {
+        "success"
+    };
+    let texts: Vec<String> = notices.into_iter().map(|(t, _)| t).collect();
+    Some((texts.join(" "), intent))
 }
 
 /// What can be fetched again, the shared caches for every profile, and
@@ -9298,13 +9314,12 @@ fn remove_state_files_in(dir: &std::path::Path, profile: Option<&str>) {
 /// profile stays): the messages queued to send, the drafts and the
 /// answered chat requests go, in memory and on disk, so a later sign-in
 /// here neither shows nor sends them under another account.
-pub(crate) fn forget_signed_out_account_state() {
+/// `upn`: the account's address, read before the sign-out cleared it.
+pub(crate) fn forget_signed_out_account_state(upn: Option<&str>) {
     // (Its org pinned to the app bar: its address is no longer an
     // account here, TASK-0995.)
-    if let Some(upn) = teams_cli::config::Config::load()
-        .ok()
-        .and_then(|c| c.identity().and_then(|i| i.upn.clone()))
-        && let Err(e) = teams_cli::config::set_hub_pin(&upn, false)
+    if let Some(upn) = upn
+        && let Err(e) = teams_cli::config::set_hub_pin(upn, false)
     {
         tracing::warn!("pinned org not removed: {e}");
     }

@@ -104,16 +104,19 @@ impl qobject::Backend {
             .spawn(move || {
                 // (Documents earlier versions copied to open them, moved to
                 // Downloads: the person is told where, TASK-0998.)
+                let mut notices = Vec::new();
                 if let Some(to) = clean_up_account_files() {
-                    let msg = tr(
-                        "Documents you opened in their app with an earlier OST were moved to %1.",
-                    )
-                    .replace("%1", &to.display().to_string());
-                    let _ = qt.queue(move |_| core_folder_toast(&msg, "success"));
+                    notices.push((
+                        tr("Documents you opened in their app with an earlier OST were moved to %1.")
+                            .replace("%1", &to.display().to_string()),
+                        "success",
+                    ));
                 }
                 // (And where a sign-out put edited documents: OST quit or
-                // restarted then, before a notice could be seen.)
-                for (msg, intent) in take_sign_out_notices() {
+                // restarted then, before a notice could be seen. One toast:
+                // a second would replace the first.)
+                notices.extend(take_sign_out_notices());
+                if let Some((msg, intent)) = one_toast(notices) {
                     let _ = qt.queue(move |_| core_folder_toast(&msg, intent));
                 }
             })
@@ -996,6 +999,11 @@ impl qobject::Backend {
     }
 
     pub fn sign_out(mut self: Pin<&mut Self>) {
+        // (Its address first: signing out clears it, and its org pin goes
+        // with it below.)
+        let upn = teams_cli::config::Config::load()
+            .ok()
+            .and_then(|c| c.identity().and_then(|i| i.upn.clone()));
         let _ = teams_cli::config::record_account(None);
         // As Teams: remove this presence endpoint before the tokens go
         // (the request needs them).
@@ -1022,7 +1030,7 @@ impl qobject::Backend {
         crate::video_effects::forget_tenant();
         // And the queued sends, drafts and answered chat requests, of the
         // first account too (its profile stays for the next sign-in).
-        forget_signed_out_account_state();
+        forget_signed_out_account_state(upn.as_deref());
         // The drafts in memory too, before the window leaves its chat
         // (below): its box's save then writes nothing (Codex on #870).
         chat::seal_signed_out_drafts();

@@ -410,6 +410,7 @@ const UP_NEXT_MAX: usize = 3;
 
 /// [`up_next_with_ends`] without the ends.
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 fn up_next_of(
     events: &[teams_cli::api::calendar::CalendarEvent],
     now: jiff::Timestamp,

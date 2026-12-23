@@ -120,7 +120,7 @@ pub(crate) fn clean_up_at_start(
     downloads: Option<&Path>,
 ) -> usize {
     // Copies earlier versions handed to an app (documents opened in it,
-    // calendar attachments): moved to Downloads unless surely never edited
+    // calendar attachments): all moved to Downloads, never deleted
     // (TASK-0998). How many were.
     let moved = downloads.map_or(0, |d| {
         COPY_FOLDERS
@@ -553,33 +553,29 @@ pub(crate) fn move_into(from: &Path, to: &Path, name: &str) -> std::io::Result<(
 
 /// Copies earlier versions handed to an app (`<cache>/ost/open/<item>/
 /// <name>`, `<cache>/ost/attachments/<name>`), whose writes they didn't
-/// record: one surely never changed (its modification time within
-/// [`UNTOUCHED_WITHIN`] of its folder's making: written once, untouched
-/// since) goes
-/// once it's 7 days old; every other one, and all of them where the file
-/// system can't say when a folder was made, is moved to `to` (Downloads'
-/// edited copies). Emptied folders go. At every start until the folder is
-/// gone. How many were moved.
+/// record: every one is moved to `to` (Downloads' edited copies), never
+/// deleted, since nothing can prove it was never edited (a folder's age
+/// and a file's change time can't: Codex on #896). Emptied folders go. At
+/// every start until the folder is gone. How many were moved.
 pub(crate) fn move_old_copies(dir: &Path, to: &Path) -> usize {
-    let (moved, gone) = move_old_copies_in(dir, to, std::time::SystemTime::now());
-    if moved + gone > 0 {
-        tracing::info!("earlier versions' copies: {moved} moved to Downloads, {gone} removed");
+    let moved = move_old_copies_in(dir, to);
+    if moved > 0 {
+        tracing::info!("earlier versions' copies: {moved} moved to Downloads");
     }
     moved
 }
 
-fn move_old_copies_in(dir: &Path, to: &Path, now: std::time::SystemTime) -> (usize, usize) {
+fn move_old_copies_in(dir: &Path, to: &Path) -> usize {
     let Ok(m) = std::fs::symlink_metadata(dir) else {
-        return (0, 0);
+        return 0;
     };
     if !m.file_type().is_dir() {
-        return (0, 0);
+        return 0;
     }
-    let made = m.created().ok();
     let Ok(entries) = std::fs::read_dir(dir) else {
-        return (0, 0);
+        return 0;
     };
-    let (mut moved, mut gone) = (0, 0);
+    let mut moved = 0;
     for f in entries.flatten() {
         let Some(name) = f.file_name().to_str().map(str::to_string) else {
             continue;
@@ -588,9 +584,7 @@ fn move_old_copies_in(dir: &Path, to: &Path, now: std::time::SystemTime) -> (usi
             continue;
         };
         if m.file_type().is_dir() {
-            let (mv, g) = move_old_copies_in(&f.path(), to, now);
-            moved += mv;
-            gone += g;
+            moved += move_old_copies_in(&f.path(), to);
             continue;
         }
         if !m.file_type().is_file()
@@ -599,62 +593,13 @@ fn move_old_copies_in(dir: &Path, to: &Path, now: std::time::SystemTime) -> (usi
         {
             continue;
         }
-        let Ok(modified) = m.modified() else {
-            continue;
-        };
-        match old_copy_fate(made, modified, now) {
-            OldCopy::Stays => {}
-            OldCopy::Goes => gone += usize::from(std::fs::remove_file(f.path()).is_ok()),
-            OldCopy::Moves => match move_into(&f.path(), to, &name) {
-                Ok(()) => moved += 1,
-                Err(e) => tracing::warn!("an earlier version's copy couldn't be moved: {e}"),
-            },
+        match move_into(&f.path(), to, &name) {
+            Ok(()) => moved += 1,
+            Err(e) => tracing::warn!("an earlier version's copy couldn't be moved: {e}"),
         }
     }
     let _ = std::fs::remove_dir(dir);
-    (moved, gone)
-}
-
-/// What happens to a document an earlier version copied to open it.
-#[derive(Debug, PartialEq)]
-enum OldCopy {
-    /// Surely never changed, younger than 7 days: looked at again later.
-    Stays,
-    /// Surely never changed, 7 days old: deleted.
-    Goes,
-    /// Maybe changed (or no way to tell): moved to Downloads.
-    Moves,
-}
-
-/// How close an earlier version's copy's last change must be to its
-/// folder's making for it to count as written once and never edited: no
-/// app opens, edits and saves a document this fast, while a slow download
-/// only means the copy is moved instead of deleted.
-const UNTOUCHED_WITHIN: Duration = Duration::from_secs(5);
-
-/// A copy modified at `modified` in a folder made at `made` (None where
-/// the file system can't say): untouched when the two are within
-/// [`UNTOUCHED_WITHIN`] of each other (written once, as the folder was
-/// made).
-fn old_copy_fate(
-    made: Option<std::time::SystemTime>,
-    modified: std::time::SystemTime,
-    now: std::time::SystemTime,
-) -> OldCopy {
-    let untouched = made.is_some_and(|b| {
-        let apart = modified.duration_since(b).unwrap_or_else(|e| e.duration());
-        apart <= UNTOUCHED_WITHIN
-    });
-    if !untouched {
-        OldCopy::Moves
-    } else if now
-        .duration_since(modified)
-        .is_ok_and(|a| a >= LEGACY_MIN_AGE)
-    {
-        OldCopy::Goes
-    } else {
-        OldCopy::Stays
-    }
+    moved
 }
 
 /// The name a folder being deleted gets beside its old place.
@@ -858,7 +803,8 @@ mod tests {
     }
 
     /// The four notices that name a folder stay long enough to read the
-    /// path (FOLDER_TOAST_MS), not an error toast's 2 s.
+    /// path (FOLDER_TOAST_MS), not an error toast's 2 s; those of one start
+    /// are one toast, since a second would replace the first.
     #[test]
     fn notices_naming_a_folder_stay_to_be_read() {
         let srcs = [
@@ -874,6 +820,7 @@ mod tests {
             let b = &s[s.find(&format!("fn {name}(")).unwrap()..];
             b[..b.find("\n}\n").unwrap_or(b.len())].to_string()
         };
+        assert!(body("show_sign_out_notices").contains("one_toast(take_sign_out_notices())"));
         assert!(body("show_sign_out_notices").contains("core_folder_toast(&text, intent)"));
         assert!(!body("show_sign_out_notices").contains("core_toast("));
         assert!(body("keep_unsent_clip").contains("core_folder_toast("));
@@ -886,10 +833,50 @@ mod tests {
             + start[at..]
                 .find("account files clean-up not started")
                 .unwrap()];
-        assert_eq!(cleanup.matches("core_folder_toast(").count(), 2);
+        assert_eq!(cleanup.matches("core_folder_toast(").count(), 1);
+        assert!(cleanup.contains("if let Some((msg, intent)) = one_toast(notices) {"));
         assert!(!cleanup.contains("core_toast("));
         assert_eq!(crate::backend::FOLDER_TOAST_MS, 15_000);
         assert!(body("toast_for").contains("\"duration\": ms"));
+        // Several notices: one text naming every folder, an error if any is.
+        use crate::backend::one_toast;
+        assert_eq!(one_toast(Vec::new()), None);
+        assert_eq!(
+            one_toast(vec![("Moved to A.".into(), "success")]),
+            Some(("Moved to A.".to_string(), "success"))
+        );
+        assert_eq!(
+            one_toast(vec![
+                ("Moved to A.".into(), "success"),
+                ("Kept in B.".into(), "error")
+            ]),
+            Some(("Moved to A. Kept in B.".to_string(), "error"))
+        );
+    }
+
+    /// Signing out removes the account's org pin with its address read
+    /// before the sign-out cleared it (Codex on #896: read after, it was
+    /// gone, and the pin stayed).
+    #[test]
+    fn sign_out_reads_the_address_before_clearing_it() {
+        let q = include_str!("backend_qobject.rs");
+        let at = q
+            .find("    pub fn sign_out(mut self: Pin<&mut Self>) {")
+            .unwrap();
+        let f = &q[at..at + q[at..].find("\n    }\n").unwrap()];
+        let read = f
+            .find("let upn = teams_cli::config::Config::load()")
+            .unwrap();
+        assert!(read < f.find("teams_cli::config::record_account(None)").unwrap());
+        assert!(read < f.find("teams_cli::auth::sign_out()").unwrap());
+        assert!(f.contains("forget_signed_out_account_state(upn.as_deref());"));
+        let b = include_str!("backend.rs");
+        let at = b
+            .find("pub(crate) fn forget_signed_out_account_state(")
+            .unwrap();
+        let g = &b[at..at + b[at..].find("\n}\n").unwrap()];
+        assert!(g.contains("if let Some(upn) = upn"));
+        assert!(!g.contains("Config::load()"));
     }
 
     fn tmp(name: &str) -> PathBuf {
@@ -1298,38 +1285,16 @@ mod tests {
         }
     }
 
-    /// Documents earlier versions copied to open them: only one surely
-    /// never changed is ever deleted, and only once 7 days old; one changed
-    /// since, or anywhere the folder's making can't be told, is moved.
+    /// Documents earlier versions copied to open them are all moved to
+    /// Downloads, never deleted: one written as its folder was made (an
+    /// edit saved within seconds can't be told from no edit) as well as
+    /// one saved later.
     #[test]
-    fn earlier_versions_copies_are_deleted_only_when_surely_untouched() {
-        use std::time::{SystemTime, UNIX_EPOCH};
-        let day = Duration::from_secs(24 * 3600);
-        let made = UNIX_EPOCH + Duration::from_secs(1_790_000_000);
-        let now = made + 30 * day;
-        let written = made + Duration::from_secs(2);
-        assert_eq!(old_copy_fate(Some(made), written, now), OldCopy::Goes);
-        assert_eq!(
-            old_copy_fate(Some(made), written, made + 3 * day),
-            OldCopy::Stays
-        );
-        // Saved again a day later (from its app, or opened again): moved.
-        assert_eq!(old_copy_fate(Some(made), made + day, now), OldCopy::Moves);
-        // Opened, a typo fixed and saved within a minute: moved, never
-        // deleted.
-        assert_eq!(
-            old_copy_fate(Some(made), made + Duration::from_secs(30), now),
-            OldCopy::Moves
-        );
-        // A clock that went back: a few seconds either way still count.
-        assert_eq!(
-            old_copy_fate(Some(made), made - Duration::from_secs(3), now),
-            OldCopy::Goes
-        );
-        // No birth time: never deleted.
-        assert_eq!(old_copy_fate(None, written, now), OldCopy::Moves);
-        // In the folder: one saved later is moved (nothing over what's in
-        // Downloads already), a link and its target stay, emptied folders go.
+    fn earlier_versions_copies_are_moved_never_deleted() {
+        use std::time::SystemTime;
+        // In the folder: one saved later and one written at once are both
+        // moved (nothing over what's in Downloads already), a link and its
+        // target stay, emptied folders go.
         let (cache, dl, out) = (tmp("o-cache"), tmp("o-dl"), tmp("o-out"));
         let open = cache.join("ost/open");
         std::fs::create_dir_all(open.join("01A")).unwrap();
@@ -1341,13 +1306,15 @@ mod tests {
         f.set_modified(SystemTime::now() + Duration::from_secs(600))
             .unwrap();
         drop(f);
+        std::fs::write(open.join("01A/Agenda.pdf"), b"as written").unwrap();
         std::fs::write(out.join("theirs.docx"), b"theirs").unwrap();
         std::os::unix::fs::symlink(out.join("theirs.docx"), open.join("01A/l.docx")).unwrap();
         let to = dl.join(EDITED_COPIES);
         std::fs::create_dir_all(&to).unwrap();
         std::fs::write(to.join("Plan.docx"), b"there before").unwrap();
-        assert_eq!(move_old_copies(&open, &to), 1);
+        assert_eq!(move_old_copies(&open, &to), 2);
         assert_eq!(std::fs::read(to.join("Plan (2).docx")).unwrap(), b"edited");
+        assert_eq!(std::fs::read(to.join("Agenda.pdf")).unwrap(), b"as written");
         assert_eq!(
             std::fs::read(to.join("Plan.docx")).unwrap(),
             b"there before"
