@@ -115,6 +115,12 @@ impl ReofferPacer {
         self.renegotiations = self.renegotiations.saturating_add(1);
     }
 
+    /// A peer's new offer moved the leg to a new session: answered without
+    /// [`Self::answered`], counted by Teams all the same.
+    pub fn moved(&mut self) {
+        self.renegotiations = self.renegotiations.saturating_add(1);
+    }
+
     /// Renegotiations on the leg so far.
     pub fn renegotiations(&self) -> u32 {
         self.renegotiations
@@ -140,6 +146,46 @@ impl ReofferPacer {
 
     fn limits_only(&self, offer: &str) -> bool {
         self.last.as_deref() == Some(shape(offer).as_str())
+    }
+}
+
+/// A call leg's [`ReofferPacer`], shared by the media sessions a new offer
+/// moves the leg through: Teams counts the leg's renegotiations, not a
+/// session's, and the net is the leg's too.
+#[derive(Debug, Default, Clone)]
+pub struct LegPace(Arc<std::sync::Mutex<ReofferPacer>>);
+
+impl LegPace {
+    /// The leg's pacer.
+    pub fn lock(&self) -> std::sync::MutexGuard<'_, ReofferPacer> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A peer's new offer moved the leg to `self`, a new session: it takes
+    /// the leg's pacer over and counts that offer ([`ReofferPacer::moved`]).
+    pub fn moved_from(&mut self, old: &Self) {
+        *self = old.clone();
+        self.lock().moved();
+    }
+
+    /// The net, when it's due on this leg at `at`: a handle to this very
+    /// leg, which stays its own whatever call is shown when it's spent.
+    pub fn net_due(&self, at: u32) -> Option<NetDue> {
+        self.lock().net_due(at).then(|| NetDue(self.clone()))
+    }
+}
+
+/// The net due on one leg ([`LegPace::net_due`]).
+#[derive(Debug, Clone)]
+pub struct NetDue(LegPace);
+
+impl NetDue {
+    /// The camera goes off for the net now: spent on its own leg, never
+    /// again in that call. False when it already was (an earlier re-offer's
+    /// turn came first): then the camera is left alone.
+    pub fn spend(&self) -> bool {
+        let mut p = self.0.lock();
+        !std::mem::replace(&mut p.net_fired, true)
     }
 }
 
@@ -400,6 +446,60 @@ mod tests {
         assert_eq!(fresh.renegotiations(), 0);
         assert_eq!(fresh.paced(), 0);
         assert!(!fresh.net_due(NET_AT));
+    }
+
+    #[test]
+    fn a_new_offer_that_moves_the_leg_counts_too() {
+        // N re-offers answered, then a new offer moves the leg to a new
+        // session: Teams counts N + 1, and so do we.
+        let old = LegPace::default();
+        for i in 0..NET_AT - 1 {
+            old.lock().answered(&offer(i + 3, 2040, "sendrecv"));
+        }
+        assert!(old.net_due(NET_AT).is_none());
+        let mut fresh = LegPace::default();
+        fresh.moved_from(&old);
+        assert_eq!(fresh.lock().renegotiations(), NET_AT);
+        assert!(
+            fresh.net_due(NET_AT).is_some(),
+            "the moving offer wasn't counted"
+        );
+        // The leg's count goes on in the new session.
+        fresh.lock().answered(&offer(NET_AT + 3, 3600, "sendrecv"));
+        assert_eq!(fresh.lock().renegotiations(), NET_AT + 1);
+    }
+
+    #[test]
+    fn the_net_is_spent_on_its_own_call_whatever_call_is_shown() {
+        // The net comes due on call A; call B is shown by the time A's
+        // camera goes off. A is spent, B isn't.
+        let (a, b) = (LegPace::default(), LegPace::default());
+        for i in 0..NET_AT {
+            a.lock().answered(&offer(i + 3, 2040, "sendrecv"));
+            b.lock().answered(&offer(i + 3, 2040, "sendrecv"));
+        }
+        let due = a.net_due(NET_AT).expect("due on A");
+        assert!(due.spend());
+        assert!(a.net_due(NET_AT).is_none(), "A wasn't spent");
+        assert!(
+            b.net_due(NET_AT).is_some(),
+            "B was spent without its camera going off"
+        );
+    }
+
+    #[test]
+    fn two_reoffers_due_at_once_turn_the_camera_off_once() {
+        // Two re-offers answered before the first one's camera went off:
+        // both found the net due, only the first spends it.
+        let leg = LegPace::default();
+        for i in 0..NET_AT {
+            leg.lock().answered(&offer(i + 3, 2040, "sendrecv"));
+        }
+        let first = leg.net_due(NET_AT).expect("due");
+        let second = leg.net_due(NET_AT).expect("due");
+        assert!(first.spend());
+        assert!(!second.spend(), "the camera would go off twice");
+        assert!(leg.net_due(NET_AT).is_none());
     }
 
     #[test]

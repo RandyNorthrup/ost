@@ -3446,18 +3446,10 @@ impl OutgoingCall {
         super::incoming::reoffer_hold(&self.media, event)
     }
 
-    /// Whether the camera should go off now
+    /// The net, when the camera should go off now
     /// ([`super::webrtc_audio::WebRtcAudioSession::reoffer_net_due`]).
-    pub fn reoffer_net_due(&self) -> bool {
-        self.media.as_ref().is_some_and(|s| s.reoffer_net_due())
-    }
-
-    /// The camera went off for the net
-    /// ([`super::webrtc_audio::WebRtcAudioSession::reoffer_net_spent`]).
-    pub fn reoffer_net_spent(&self) {
-        if let Some(s) = &self.media {
-            s.reoffer_net_spent();
-        }
+    pub fn reoffer_net_due(&self) -> Option<super::reoffer_pace::NetDue> {
+        self.media.as_ref().and_then(|s| s.reoffer_net_due())
     }
 
     /// [`Self::answer_renegotiation`] as an operation: the answer is sent,

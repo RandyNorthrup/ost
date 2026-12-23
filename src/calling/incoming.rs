@@ -2168,16 +2168,9 @@ impl ActiveCall {
         reoffer_hold(&self.webrtc, event)
     }
 
-    /// Whether the camera should go off now ([`webrtc_audio::WebRtcAudioSession::reoffer_net_due`]).
-    pub fn reoffer_net_due(&self) -> bool {
-        self.webrtc.as_ref().is_some_and(|s| s.reoffer_net_due())
-    }
-
-    /// The camera went off for the net ([`webrtc_audio::WebRtcAudioSession::reoffer_net_spent`]).
-    pub fn reoffer_net_spent(&self) {
-        if let Some(s) = &self.webrtc {
-            s.reoffer_net_spent();
-        }
+    /// The net, when the camera should go off now ([`webrtc_audio::WebRtcAudioSession::reoffer_net_due`]).
+    pub fn reoffer_net_due(&self) -> Option<super::reoffer_pace::NetDue> {
+        self.webrtc.as_ref().and_then(|s| s.reoffer_net_due())
     }
 
     /// [`Self::answer_renegotiation`] as an operation: the answer is sent,

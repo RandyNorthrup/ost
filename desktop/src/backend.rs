@@ -1987,14 +1987,10 @@ impl MediaCall<'_> {
         either!(self, c => c.reoffer_hold(event))
     }
 
-    /// Whether the camera should go off now, once a call (TASK-1007).
-    fn reoffer_net_due(&self) -> bool {
+    /// The net, when the camera should go off now, once a call
+    /// (TASK-1007): spent on this call's own leg.
+    fn reoffer_net_due(&self) -> Option<teams_cli::calling::reoffer_pace::NetDue> {
         either!(self, c => c.reoffer_net_due())
-    }
-
-    /// The camera went off for the net: never again in this call.
-    fn reoffer_net_spent(&self) {
-        either!(self, c => c.reoffer_net_spent())
     }
 
     /// A meeting's (or group call's) camera and screen go on and off by
@@ -10856,11 +10852,6 @@ async fn answer_lost(refused_as_taken: bool) -> bool {
 static HELD_ANSWER: teams_cli::calling::reoffer_pace::HeldAnswer =
     teams_cli::calling::reoffer_pace::HeldAnswer::new();
 
-/// The call shown ([`call_generation`]) whose camera the net turned off
-/// (TASK-1007): its re-offers answered meanwhile don't turn it off again
-/// while the call's own record of it is on its way.
-static NET_FIRED_GENERATION: AtomicU64 = AtomicU64::new(u64::MAX);
-
 /// A re-offer answered in the call's queue ([`on_call_event`]); `held`: its
 /// answer was held back, and goes out now (no flush of itself).
 async fn answer_reoffer_event(
@@ -10878,7 +10869,11 @@ async fn answer_reoffer_event(
     // Its outcome is shown only while the call it was for is shown (a
     // waiting call may be taken while the re-answer is out).
     let generation = call_generation();
+    // The call this re-offer is for: the net is looked up on it, not on
+    // whatever call the slot shows later (TASK-1007).
+    let mut origin = None;
     let result = media_op_now(|slot, queue| {
+        origin = Some(queue.clone());
         Some(match media_by_queue(slot, queue)? {
             MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
                 Ok(auth) => call.answer_renegotiation_op(auth, event),
@@ -10903,8 +10898,13 @@ async fn answer_reoffer_event(
             tracing::info!(held, moved, "re-offer answered");
             // Near Teams' limit on the leg's renegotiations: our camera
             // goes off, once, with a notice (TASK-1007).
-            let net =
-                MediaCall::of(&mut *call_slot().lock().await).is_some_and(|c| c.reoffer_net_due());
+            let net = match &origin {
+                // Only while it's the call shown: the camera the net turns
+                // off is the shown call's.
+                Some(queue) => shown_media(&mut *call_slot().lock().await, queue)
+                    .and_then(|c| c.reoffer_net_due()),
+                None => None,
+            };
             let _ = qt.queue(move |mut this| {
                 if call_generation() != generation {
                     return;
@@ -10914,20 +10914,16 @@ async fn answer_reoffer_event(
                     this.as_mut().apply_roster(Vec::new());
                 }
                 // Only a camera that's on goes off (one still starting is
-                // left, and the next re-offer asks again); once per call
-                // shown, as the camera turns off only after this returns.
-                if net
+                // left, and the next re-offer asks again); once per call:
+                // spent on this call's own leg as it goes off, so a later
+                // re-offer's turn, queued meanwhile, leaves it alone.
+                if let Some(net) = net
                     && calling::call_camera_on()
-                    && NET_FIRED_GENERATION.swap(generation, Ordering::SeqCst) != generation
+                    && net.spend()
                 {
                     tracing::warn!("re-offer: near Teams' renegotiation limit; camera off");
                     this.as_mut().toggle_camera();
                     this.as_mut().camera_off_for_call_limit();
-                    runtime().spawn(async move {
-                        if let Some(c) = MediaCall::of(&mut *call_slot().lock().await) {
-                            c.reoffer_net_spent();
-                        }
-                    });
                 }
             });
         }
