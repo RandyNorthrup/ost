@@ -427,8 +427,8 @@ impl QtBuild {
                         scope.spawn(|| loop {
                             let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             let Some(file) = qml_files.get(i) else { break };
-                            let (_, peak_kib) =
-                                qmlcachegen.compile_measured(qml_cache_args.clone(), file.get_path());
+                            let (_, peak_kib) = qmlcachegen
+                                .compile_measured(qml_cache_args.clone(), file.get_path());
                             if let Some(k) = peak_kib {
                                 peaks
                                     .lock()
@@ -450,9 +450,8 @@ impl QtBuild {
 
             // If there are no QML files there is nothing for qmlcachegen to run with
             if !qml_files.is_empty() {
-                qmlcachegen_file_paths.push(
-                    qmlcachegen.compile_loader(qml_cache_args.clone(), &qml_resource_paths),
-                );
+                qmlcachegen_file_paths
+                    .push(qmlcachegen.compile_loader(qml_cache_args.clone(), &qml_resource_paths));
             }
         }
 
@@ -595,7 +594,10 @@ fn qmlcachegen_memory_check(peaks: &[(PathBuf, u64)]) {
 
 /// The files above `limit_mb`, largest first, one line each: "<GB> GB for <file>".
 fn qmlcachegen_over_limit(peaks: &[(PathBuf, u64)], limit_mb: u64) -> Vec<String> {
-    let mut over: Vec<&(PathBuf, u64)> = peaks.iter().filter(|(_, kib)| *kib > limit_mb * 1024).collect();
+    let mut over: Vec<&(PathBuf, u64)> = peaks
+        .iter()
+        .filter(|(_, kib)| *kib > limit_mb * 1024)
+        .collect();
     over.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     over.iter()
         .map(|(file, kib)| {
@@ -623,7 +625,10 @@ mod ost_qmlcachegen_limit_tests {
         ];
         let over = qmlcachegen_over_limit(&peaks, 2048);
         assert_eq!(over.len(), 2, "{over:?}");
-        assert!(over[0].starts_with("qmlcachegen needed 8.9 GB for qml/HarnessTimers.qml"), "{over:?}");
+        assert!(
+            over[0].starts_with("qmlcachegen needed 8.9 GB for qml/HarnessTimers.qml"),
+            "{over:?}"
+        );
         assert!(over[1].contains("qml/CallWindow.qml"), "{over:?}");
         assert!(qmlcachegen_over_limit(&peaks, 10_000).is_empty());
     }

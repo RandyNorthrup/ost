@@ -48,7 +48,11 @@ impl QtToolQmlCacheGen {
 
     /// The files [Self::compile] writes for a given qml file, without
     /// running qmlcachegen (OST: so unchanged QML isn't compiled again).
-    pub fn products(&self, common_args: &QmlCacheArguments, file: impl AsRef<Path>) -> QmlCacheProducts {
+    pub fn products(
+        &self,
+        common_args: &QmlCacheArguments,
+        file: impl AsRef<Path>,
+    ) -> QmlCacheProducts {
         let qml_uri_dirs = common_args.uri.as_dirs();
         let qmlcachegen_dir = QtTool::QmlCacheGen.writable_path().join(&qml_uri_dirs);
         QmlCacheProducts {
@@ -125,20 +129,9 @@ impl QtToolQmlCacheGen {
             )
         });
         if !status.success() {
-            // OST (TASK-1017): a qmlcachegen killed by a signal (the kernel's OOM killer sends
-            // SIGKILL) says so, with how much memory it had reached.
-            #[cfg(unix)]
-            let how = {
-                use std::os::unix::process::ExitStatusExt;
-                status.signal().map_or_else(String::new, |sig| {
-                    format!(" (killed by signal {sig}{})", if sig == 9 { ", SIGKILL: out of memory?" } else { "" })
-                })
-            };
-            #[cfg(not(unix))]
-            let how = String::new();
-            let peak = peak_kib.map_or_else(String::new, |k| format!(" at a peak of {:.1} GB", k as f64 / 1_048_576.0));
+            let detail = failure_detail(status, peak_kib);
             panic!(
-                "qmlcachegen failed for {} in QML module {uri}{how}{peak}:\n{}",
+                "qmlcachegen failed for {} in QML module {uri}{detail}:\n{}",
                 file.as_ref().display(),
                 String::from_utf8_lossy(&stderr)
             );
@@ -205,6 +198,34 @@ impl QtToolQmlCacheGen {
     }
 }
 
+/// OST (TASK-1017): what a failed qmlcachegen's panic adds after the file: a kill by a signal
+/// (the kernel's OOM killer sends SIGKILL) says so, with how much memory it had reached.
+fn failure_detail(status: ExitStatus, peak_kib: Option<u64>) -> String {
+    #[cfg(unix)]
+    let how = {
+        use std::os::unix::process::ExitStatusExt;
+        status.signal().map_or_else(String::new, |sig| {
+            format!(
+                " (killed by signal {sig}{})",
+                if sig == 9 {
+                    ", SIGKILL: out of memory?"
+                } else {
+                    ""
+                }
+            )
+        })
+    };
+    #[cfg(not(unix))]
+    let how = {
+        let _ = status;
+        String::new()
+    };
+    let peak = peak_kib.map_or_else(String::new, |k| {
+        format!(" at a peak of {:.1} GB", k as f64 / 1_048_576.0)
+    });
+    format!("{how}{peak}")
+}
+
 /// OST (TASK-1017): runs `cmd` (stdin and stdout null, stderr captured) and returns its exit status,
 /// its stderr and, on unix, its own peak resident set size in KiB from its own wait4.
 /// getrusage(RUSAGE_CHILDREN) would give the largest of every child this build script has had,
@@ -245,7 +266,11 @@ fn run_measured(cmd: &mut Command) -> std::io::Result<(ExitStatus, Vec<u8>, Opti
     waited?;
     // ru_maxrss is in KiB on Linux and the BSDs, in bytes on macOS.
     let raw = u64::try_from(usage.ru_maxrss).unwrap_or(0);
-    let kib = if cfg!(target_os = "macos") { raw / 1024 } else { raw };
+    let kib = if cfg!(target_os = "macos") {
+        raw / 1024
+    } else {
+        raw
+    };
     Ok((ExitStatus::from_raw(status), stderr, Some(kib)))
 }
 
@@ -253,4 +278,38 @@ fn run_measured(cmd: &mut Command) -> std::io::Result<(ExitStatus, Vec<u8>, Opti
 fn run_measured(cmd: &mut Command) -> std::io::Result<(ExitStatus, Vec<u8>, Option<u64>)> {
     let out = cmd.stdin(Stdio::null()).output()?;
     Ok((out.status, out.stderr, None))
+}
+
+#[cfg(all(test, unix))]
+mod ost_run_measured_tests {
+    use super::{failure_detail, run_measured};
+    use std::process::Command;
+
+    #[test]
+    fn a_child_killed_by_sigkill_is_named_as_such() {
+        let (status, _, peak) =
+            run_measured(Command::new("/bin/sh").args(["-c", "kill -KILL $$"])).unwrap();
+        assert!(!status.success());
+        let d = failure_detail(status, peak);
+        assert!(
+            d.starts_with(" (killed by signal 9, SIGKILL: out of memory?) at a peak of "),
+            "{d}"
+        );
+    }
+
+    #[test]
+    fn the_peak_is_the_childs_own_and_stderr_is_kept() {
+        // The shell holds a 40 MB string, so its own peak passes 40 MB.
+        let script = "x=$(head -c 40000000 /dev/zero | tr '\\0' a); echo ${#x} >&2; exit 3";
+        let (status, stderr, peak) =
+            run_measured(Command::new("/bin/sh").args(["-c", script])).unwrap();
+        assert_eq!(status.code(), Some(3));
+        assert_eq!(String::from_utf8_lossy(&stderr).trim(), "40000000");
+        let kib = peak.expect("unix measures the peak");
+        assert!(kib > 40_000 && kib < 400_000, "peak {kib} KiB");
+        assert_eq!(
+            failure_detail(status, peak),
+            format!(" at a peak of {:.1} GB", kib as f64 / 1_048_576.0)
+        );
+    }
 }
