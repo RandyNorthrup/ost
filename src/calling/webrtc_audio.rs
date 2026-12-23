@@ -2092,6 +2092,8 @@ pub struct WebRtcAudioSession {
     /// The description we last sent (answer, re-answer or accepted
     /// re-offer): what our own re-offers start from.
     current_sdp: std::sync::Mutex<String>,
+    /// A 1:1 call's limits-only re-offers, paced (TASK-1007).
+    reoffer_pace: std::sync::Mutex<super::reoffer_pace::ReofferPacer>,
     /// Our re-offer awaiting the other side's answer: its SDP, its version,
     /// what it changes and its token ([`Self::pending_reoffer`]).
     pending_offer: std::sync::Mutex<Option<(String, u64, Reoffer, u64)>>,
@@ -2343,6 +2345,39 @@ impl WebRtcAudioSession {
         None
     }
 
+    /// How long to hold back the answer to a 1:1 peer's re-offer: zero
+    /// unless it only asks for other video limits than the last one
+    /// answered, again ([`super::reoffer_pace`]). A meeting's are answered
+    /// at once.
+    pub fn reoffer_hold(&self, offer: &str) -> Duration {
+        // Glare: with a re-offer of ours waiting, theirs is answered at
+        // once, so ours goes again without a held answer's wait.
+        if self.meeting
+            || self
+                .pending_offer
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some()
+        {
+            return Duration::ZERO;
+        }
+        self.reoffer_pace
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .hold(offer)
+    }
+
+    /// The re-offers paced so far, carried into the session a new offer
+    /// moved the call to: Teams counts the call leg's, not the session's.
+    pub fn take_reoffer_pace(&self, from: &Self) {
+        let pace = from
+            .reoffer_pace
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        *self.reoffer_pace.lock().unwrap_or_else(|e| e.into_inner()) = pace;
+    }
+
     /// Answer the peer's re-offer, noting whether it holds the call.
     ///
     /// Glare: when a re-offer of ours still waits for its answer, it is
@@ -2386,6 +2421,12 @@ impl WebRtcAudioSession {
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .map(|m| m.to_ours(offer));
+        if !self.meeting {
+            self.reoffer_pace
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .answered(offer);
+        }
         let offer = mapped.as_deref().unwrap_or(offer);
         // A re-offer that receives our camera says what the peer's level
         // takes now, as an answer to ours does. A 1:1 peer's re-offer may
@@ -4066,6 +4107,7 @@ impl WebRtcAudioSession {
             dtmf_tx,
             local_sdp: std::sync::Mutex::new((String::new(), 2)),
             current_sdp: std::sync::Mutex::new(String::new()),
+            reoffer_pace: std::sync::Mutex::default(),
             held_by_peer: AtomicBool::new(false),
             offer_content_type: std::sync::Mutex::new(
                 super::signaling::OFFER_CONTENT_TYPE.to_string(),
@@ -5550,6 +5592,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         assert_eq!(camera_ceiling(sdp, "2", 108, false), None);
     }
 
+    // (Video's own limits: the engine's tests also build without video,
+    // as tools/ci/dtls-openssl4.sh builds them with audio alone.)
+    #[cfg(feature = "video")]
     #[test]
     fn a_peers_level_reaches_the_camera_limits() {
         let line = |fmtp: &str| {

@@ -1650,6 +1650,16 @@ impl OutgoingCall {
         &self.call_tag
     }
 
+    /// Whether this call's pushes can still reach OST: its callbacks name
+    /// the Trouter session connected now. A new session (the socket
+    /// reconnected) has a new address, and a call's callbacks aren't
+    /// registered again with it (TASK-0914), so its updates (roster, mutes,
+    /// recording) stop reaching OST until it ends.
+    pub fn pushes_reach_live_session(&self) -> bool {
+        crate::trouter::current_endpoint()
+            .is_some_and(|(surl, epid)| callbacks_name_endpoint(&self.callbacks, &surl, &epid))
+    }
+
     /// The meeting conversation's own URL: its controller, else its leave
     /// link without `/leave`.
     pub fn conversation_url(&self) -> Option<String> {
@@ -3541,6 +3551,12 @@ impl OutgoingCall {
         self.answer_renegotiation_op(event).run(self).await
     }
 
+    /// How long the answer to this re-offer waits
+    /// ([`super::incoming::reoffer_hold`]).
+    pub fn reoffer_hold(&self, event: &serde_json::Value) -> std::time::Duration {
+        super::incoming::reoffer_hold(&self.media, event)
+    }
+
     /// [`Self::answer_renegotiation`] as an operation: the answer is sent,
     /// and a new offer's media session connects, without the call.
     pub fn answer_renegotiation_op(&mut self, event: &serde_json::Value) -> Op<Self, bool> {
@@ -4455,6 +4471,17 @@ fn mute_body(
         "links": { "clientCallback": callback },
         "operationId": operation,
     })
+}
+
+/// Whether a call's callbacks (`callbacks`: its callback base, the session's
+/// `surl` with the call's `/x<tag>/` added, and the endpoint id) name the
+/// Trouter session `surl`, `epid`.
+fn callbacks_name_endpoint(callbacks: &(String, String), surl: &str, epid: &str) -> bool {
+    callbacks.1 == epid
+        && callbacks
+            .0
+            .strip_prefix(surl.trim_end_matches('/'))
+            .is_some_and(|rest| rest.starts_with("/x"))
 }
 
 /// Teams' muteUnmuteAsync callback for one operation: the operation id is
@@ -6990,6 +7017,33 @@ mod tests {
         assert!(!call_tag_issued("0123456789ab"));
         note_call_tag("fedcba987654");
         assert!(call_tag_issued("fedcba987654"));
+    }
+
+    #[test]
+    fn a_calls_pushes_reach_only_the_session_its_callbacks_name() {
+        let ours = (
+            "https://pub-ent-usea2-02-t.trouter.teams.microsoft.com:3443/v4/f/aaa/x1a2b/"
+                .to_string(),
+            "ep-1".to_string(),
+        );
+        let session = "https://pub-ent-usea2-02-t.trouter.teams.microsoft.com:3443/v4/f/aaa/";
+        assert!(super::callbacks_name_endpoint(&ours, session, "ep-1"));
+        assert!(super::callbacks_name_endpoint(
+            &ours,
+            session.trim_end_matches('/'),
+            "ep-1"
+        ));
+        // A new session (another address, or the same address's endpoint
+        // replaced): the call's pushes go elsewhere.
+        let other = "https://pub-ent-usea2-02-t.trouter.teams.microsoft.com:3443/v4/f/bbb/";
+        assert!(!super::callbacks_name_endpoint(&ours, other, "ep-1"));
+        assert!(!super::callbacks_name_endpoint(&ours, session, "ep-2"));
+        // An address that only starts like ours isn't ours.
+        assert!(!super::callbacks_name_endpoint(
+            &ours,
+            "https://pub-ent-usea2-02-t.trouter.teams.microsoft.com:3443/v4/f/aa",
+            "ep-1"
+        ));
     }
 
     #[test]

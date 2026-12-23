@@ -4499,23 +4499,136 @@ pub fn offset_to_utc(t: &str) -> Result<String> {
     ))
 }
 
-/// A new event for Graph from the form (another of your calendars):
-/// subject, details, times (UTC), all day, place, people, show as, a Teams
-/// meeting.
-pub fn graph_event_from_form(form: &MeetingForm) -> Result<serde_json::Value> {
-    let (start, end) = if form.all_day {
-        (
-            format!("{}T00:00:00", form.start.get(..10).unwrap_or_default()),
-            format!("{}T00:00:00", form.end.get(..10).unwrap_or_default()),
-        )
+/// The zone a new event on another of your calendars goes in: none for a
+/// single timed event (it goes in UTC); for a repeating or all-day one the
+/// form's, else the system's, the zone the form's times, weekdays and dates
+/// are in, as [`mt_event_in`] takes it (Codex on #882: in the mailbox's
+/// instead, a Wednesday 07:00 weekly on a UTC system with a Pacific mailbox
+/// went as Tuesday 23:00 Pacific on Wednesdays, so on Thursdays). A system
+/// zone without a name is no zone, and [`graph_event_from_form`] refuses
+/// the event.
+fn other_calendar_zone(form: &MeetingForm, system: &jiff::tz::TimeZone) -> String {
+    if !form.all_day && form.recurrence.is_none() {
+        String::new()
+    } else if form.time_zone.is_empty() {
+        system.iana_name().unwrap_or_default().to_string()
     } else {
-        (offset_to_utc(&form.start)?, offset_to_utc(&form.end)?)
+        form.time_zone.clone()
+    }
+}
+
+/// The form with its first meeting on the repeat's start date, when the
+/// person picked one after the event's day (the Custom repeat's Start):
+/// the event's start and end moved by those days at the same time of day
+/// in `frame`, the zone the form's times and dates are in (across a clock
+/// change too), so the event's day and the repeat's start date agree, as
+/// Graph's recurrenceRange wants. A start date before the event's day
+/// keeps the event's day; a repeat ending before the first meeting is
+/// refused. Codex on #882: the start date was dropped and the series began
+/// on the event's day. (Graph's path only: the middle tier's is sent as
+/// 0.6.2 sent it.)
+fn on_range_start<'a>(
+    form: &'a MeetingForm,
+    frame: &jiff::tz::TimeZone,
+) -> Result<std::borrow::Cow<'a, MeetingForm>> {
+    let Some(r) = &form.recurrence else {
+        return Ok(std::borrow::Cow::Borrowed(form));
+    };
+    let range_day = |k: &str| {
+        r.pointer(&format!("/range/{k}"))
+            .and_then(|d| d.as_str())
+            .and_then(|d| d.get(..10))
+            .and_then(|d| crate::clock::parse_date(d, "%Y-%m-%d"))
+    };
+    let instant =
+        |t: &str| crate::clock::parse_instant(t).with_context(|| format!("Not a time: {t}"));
+    let day = frame.to_datetime(instant(&form.start)?).date();
+    let days = range_day("startDate").map_or(0, |d| crate::clock::days_between(day, d).max(0));
+    let first = crate::clock::add_days(day, days);
+    if range_day("endDate").is_some_and(|until| until < first) {
+        bail!("The repeat ends before its first meeting");
+    }
+    if days == 0 {
+        return Ok(std::borrow::Cow::Borrowed(form));
+    }
+    // (A wall-clock time `days` later; in an hour a clock change skips, the
+    // time after it, jiff's compatible reading.)
+    let moved = |t: &str| -> Result<jiff::Timestamp> {
+        let at = frame.to_datetime(instant(t)?);
+        let at = crate::clock::add_days(at.date(), days).to_datetime(at.time());
+        Ok(frame.to_ambiguous_timestamp(at).compatible()?)
+    };
+    let text = |t: jiff::Timestamp| crate::clock::rfc3339_in(&t.to_zoned_datetime(frame.clone()));
+    let start = moved(&form.start)?;
+    // An all-day event's end is its last day's midnight; a timed one's is
+    // as long after its start as before.
+    let end = if form.all_day {
+        moved(&form.end)?
+    } else {
+        let length = instant(&form.end)?.duration_since(instant(&form.start)?);
+        start.checked_add(length)?
+    };
+    let mut form = form.clone();
+    form.start = text(start);
+    form.end = text(end);
+    Ok(std::borrow::Cow::Owned(form))
+}
+
+/// A new event for Graph from the form (another of your calendars):
+/// subject, details, times, all day, place, people, show as, a Teams
+/// meeting. A single timed event's times go in UTC, the instants the form
+/// gives, as they always have. A repeating or all-day one goes in local
+/// times in `zone` (the form's zone, any name
+/// [`super::events_tz::windows_id`] reads), named by a Windows id whose
+/// Windows zone keeps that zone's time: Graph reads a repeat's weekdays and
+/// dates, and an all-day event's days, in the event's zone, and a series
+/// keeps its time of day across daylight saving changes only in a zone
+/// that has them. (Sent in UTC, a Wednesday 17:00 Pacific weekly repeated
+/// on Tuesdays and moved an hour in March, TASK-1004.) Such an event in a
+/// zone without a Windows id is refused, never sent as UTC.
+pub fn graph_event_from_form(form: &MeetingForm, zone: &str) -> Result<serde_json::Value> {
+    let (start, end, windows) = if form.all_day || form.recurrence.is_some() {
+        let windows = super::events_tz::windows_id(zone)
+            .with_context(|| format!("Outlook has no time zone for {zone:?}"))?;
+        // (The zone Windows means by that id: what Graph reads the times
+        // in.)
+        let tz = super::events_tz::windows_zone(windows)
+            .with_context(|| format!("Outlook has no time zone for {zone:?}"))?;
+        let local = |t: &str| -> Result<String> {
+            let at = crate::clock::parse_rfc3339(t).with_context(|| format!("Not a time: {t}"))?;
+            Ok(crate::clock::format(
+                &at.timestamp().to_zoned_datetime(tz.clone()),
+                "%Y-%m-%dT%H:%M:%S",
+            ))
+        };
+        // An all-day event: midnight to midnight of the form's days, in
+        // the same zone.
+        if form.all_day {
+            let day = |t: &str| {
+                t.get(..10)
+                    .filter(|d| crate::clock::parse_date(d, "%Y-%m-%d").is_some())
+                    .map(|d| format!("{d}T00:00:00"))
+                    .with_context(|| format!("Not a date: {t}"))
+            };
+            (day(&form.start)?, day(&form.end)?, windows)
+        } else {
+            (local(&form.start)?, local(&form.end)?, windows)
+        }
+    } else {
+        // (A single timed event in the repeated hour of a daylight saving
+        // change, 01:30-07:00 to 01:00-08:00, keeps its order only as
+        // instants: Codex on #882.)
+        (
+            offset_to_utc(&form.start)?,
+            offset_to_utc(&form.end)?,
+            "UTC",
+        )
     };
     let mut body = serde_json::json!({
         "subject": form.subject,
         "body": { "contentType": "html", "content": form.body_html },
-        "start": { "dateTime": start, "timeZone": "UTC" },
-        "end": { "dateTime": end, "timeZone": "UTC" },
+        "start": { "dateTime": start, "timeZone": windows },
+        "end": { "dateTime": end, "timeZone": windows },
         "isAllDay": form.all_day,
         "attendees": form.attendees.iter().filter(|a| a.address.contains('@')).map(|a| serde_json::json!({
             "emailAddress": { "address": a.address, "name": a.name },
@@ -4568,11 +4681,29 @@ pub fn graph_event_from_form(form: &MeetingForm) -> Result<serde_json::Value> {
             "friday",
             "saturday",
         ];
+        // The range's dates are local dates in the event's zone: its start
+        // date the first meeting's (Graph: it must be the start's date; a
+        // later one the form picked has moved the event, `on_range_start`),
+        // its end date the form's last day (Graph's endDate is the last
+        // day a meeting may fall on, as the form's "until" means).
+        let first_day = start.get(..10).unwrap_or_default().to_string();
+        // The form's weekdays and last day are dates where its times are
+        // (the system's zone, by the start's own date); a start near
+        // midnight can fall on the day before or after in the event's
+        // zone, and the repeat's weekdays and last day move with it (Codex
+        // on #882: a Wednesday 07:00 weekly on a UTC system is Tuesday
+        // 23:00 in Pacific, so it repeats on Tuesdays there).
+        let date = |d: &str| crate::clock::parse_date(d.get(..10)?, "%Y-%m-%d");
+        let shift = match (form.all_day, date(&form.start), date(&first_day)) {
+            (false, Some(theirs), Some(ours)) => crate::clock::days_between(theirs, ours),
+            _ => 0,
+        };
         let range = |kind: &str| {
-            let start = day(&r["range"]["startDate"])
-                .unwrap_or_else(|| form.start.get(..10).unwrap_or_default().to_string());
-            let mut v = serde_json::json!({ "type": kind, "startDate": start });
+            let mut v = serde_json::json!({ "type": kind, "startDate": first_day, "recurrenceTimeZone": windows });
             if let Some(e) = day(&r["range"]["endDate"]) {
+                let e = date(&e).map_or(e, |d| {
+                    crate::clock::format(crate::clock::add_days(d, shift), "%Y-%m-%d")
+                });
                 v["endDate"] = serde_json::json!(e);
             }
             v
@@ -4592,7 +4723,8 @@ pub fn graph_event_from_form(form: &MeetingForm) -> Result<serde_json::Value> {
                     .into_iter()
                     .flatten()
                     .filter_map(|d| d.as_u64())
-                    .filter_map(|d| DAYS.get(d as usize).copied())
+                    .filter(|d| *d < 7)
+                    .filter_map(|d| DAYS.get((d as i64 + shift).rem_euclid(7) as usize).copied())
                     .collect();
                 body["recurrence"] = serde_json::json!({ "pattern": { "type": "weekly", "interval": p["weekly"]["interval"].as_u64().unwrap_or(1), "daysOfWeek": days }, "range": range(end_kind) });
             }
@@ -4725,15 +4857,52 @@ pub struct FormChannel {
 /// The calendar event Teams' form sends to the middle tier (measured
 /// 2026-11-17: Send with attendees, Save without, a channel meeting).
 fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<serde_json::Value> {
+    mt_event_in(form, me, group_mail, &crate::clock::local_zone())
+}
+
+/// [`mt_event`] with the system's zone `system`.
+fn mt_event_in(
+    form: &MeetingForm,
+    me: &Me,
+    group_mail: Option<&str>,
+    system: &jiff::tz::TimeZone,
+) -> Result<serde_json::Value> {
     let start = crate::clock::parse_rfc3339(&form.start)
         .with_context(|| format!("Not a time: {}", form.start))?;
     crate::clock::parse_rfc3339(&form.end).with_context(|| format!("Not a time: {}", form.end))?;
-    // (An event in UTC, without your zone's name, is at offset 0: its
-    // times go as UTC below.)
-    let utc_offset = if form.time_zone.is_empty() {
-        0
+    // The event's zone by the middle tier's name: the form's (its
+    // availability answer's); without it (that read failed, or a mailbox
+    // with no zone answers none) the system's, whose local times the form
+    // sends, by its Teams key ("Utc" only for a system on UTC). The middle
+    // tier reads a repeat's weekdays and an all-day event's days in that
+    // zone, so one that has neither name is refused (TASK-1004: sent in
+    // UTC, a weekly evening meeting repeated on the day before). A single
+    // timed event without the form's zone goes in UTC, as it always has.
+    let zoned = form.recurrence.is_some() || form.all_day;
+    let system_key = if form.time_zone.is_empty() && zoned {
+        system.iana_name().and_then(super::events_tz::teams_key)
     } else {
-        i64::from(start.offset().seconds()) / 60
+        None
+    };
+    if form.time_zone.is_empty() && system_key.is_none() && zoned {
+        bail!(
+            "Outlook has no time zone for {:?}",
+            system.iana_name().unwrap_or_default()
+        );
+    }
+    let system_tz = system_key.and_then(super::events_tz::zone_for_key);
+    // (A system on UTC: "UTC", the name this event always had without one.)
+    let zone = if form.time_zone.is_empty() {
+        system_key.filter(|k| *k != "Utc").unwrap_or("UTC")
+    } else {
+        form.time_zone.as_str()
+    };
+    // (Offsets: the form's own; else the system zone's at the start; an
+    // event in UTC is at offset 0.)
+    let utc_offset = match (form.time_zone.is_empty(), &system_tz) {
+        (false, _) => i64::from(start.offset().seconds()) / 60,
+        (true, Some(tz)) => i64::from(tz.to_offset(start.timestamp()).seconds()) / 60,
+        (true, None) => 0,
     };
     let people: Vec<&FormAttendee> = form
         .attendees
@@ -4774,15 +4943,20 @@ fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<ser
         .map(|_| rand_u32().to_string())
         .collect::<Vec<_>>()
         .join("-");
-    // Without the middle tier's name for your zone (a mailbox with no time
-    // zone answers none) the event goes in UTC, and so must its times: the
-    // middle tier reads them as wall-clock times in eventTimeZone.
+    // The middle tier reads the times as wall-clock times in
+    // eventTimeZone: the form's as they are, else (a repeating or all-day
+    // event) in the system's zone, else in UTC.
     let in_zone = |t: &str| {
         if !form.time_zone.is_empty() {
             return t.to_string();
         }
         crate::clock::parse_instant(t)
-            .map(|d| crate::clock::format(d, "%Y-%m-%dT%H:%M:%S+00:00"))
+            .map(|d| match &system_tz {
+                Some(tz) => {
+                    crate::clock::format(&d.to_zoned_datetime(tz.clone()), "%Y-%m-%dT%H:%M:%S%:z")
+                }
+                None => crate::clock::format(d, "%Y-%m-%dT%H:%M:%S+00:00"),
+            })
             .unwrap_or_else(|| t.to_string())
     };
     let mut ev = serde_json::json!({
@@ -4792,7 +4966,7 @@ fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<ser
         "doNotForward": false,
         "emptyBodyPlaceholder": "Scheduled a meeting",
         "endTime": in_zone(&form.end),
-        "eventTimeZone": if form.time_zone.is_empty() { "UTC" } else { &form.time_zone },
+        "eventTimeZone": zone,
         "eventType": if form.recurrence.is_some() { "RecurringMaster" } else { "Single" },
         "isAllDayEvent": form.all_day,
         "isOrganizer": true,
@@ -4878,7 +5052,12 @@ pub async fn schedule(
     };
     // Another of your calendars (the form's picker): Graph's create in it.
     if !form.calendar_id.is_empty() && form.channel.is_none() {
-        let body = graph_event_from_form(form)?;
+        // (The zone the form's local times and dates are in. The middle
+        // tier below gets the form as 0.6.2 sent it, its range included.)
+        let system = crate::clock::local_zone();
+        let moved = on_range_start(form, &system)?;
+        let form = &*moved;
+        let body = graph_event_from_form(form, &other_calendar_zone(form, &system))?;
         let v: serde_json::Value = client
             .graph_post(
                 &format!("/me/calendars/{}/events", event_path_id(&form.calendar_id)?),
@@ -6645,10 +6824,10 @@ mod tests {
             "start": "2026-12-10T09:00:00-08:00", "end": "2026-12-10T09:30:00-08:00", "online": true, "showAs": "WorkingElsewhere",
             "attendees": [{"address": "ost-test3@scnetsolutions.com", "name": "OST Test 3", "type": "Optional"}],
             "recurrence": {"pattern": {"patternType": 2, "weekly": {"interval": 1, "daysOfTheWeek": [1, 3]}}, "range": {"startDate": "2026-12-10T00:00:00-08:00"}}})).unwrap();
-        let b = super::graph_event_from_form(&form).unwrap();
+        let b = super::graph_event_from_form(&form, "PacificSt").unwrap();
         assert_eq!(
             b["start"],
-            serde_json::json!({"dateTime": "2026-12-10T17:00:00", "timeZone": "UTC"})
+            serde_json::json!({"dateTime": "2026-12-10T09:00:00", "timeZone": "Pacific Standard Time"})
         );
         assert_eq!(b["showAs"], "workingElsewhere");
         assert_eq!(b["attendees"][0]["type"], "optional");
@@ -6659,7 +6838,7 @@ mod tests {
         );
         assert_eq!(
             b["recurrence"]["range"],
-            serde_json::json!({"type": "noEnd", "startDate": "2026-12-10"})
+            serde_json::json!({"type": "noEnd", "startDate": "2026-12-10", "recurrenceTimeZone": "Pacific Standard Time"})
         );
         assert!(
             b.get("categories").is_none()
@@ -6670,15 +6849,15 @@ mod tests {
         let daily: super::MeetingForm = serde_json::from_value(serde_json::json!({"calendarId": "CAL2", "subject": "Daily",
             "start": "2026-12-10T09:00:00-08:00", "end": "2026-12-10T09:30:00-08:00",
             "recurrence": {"pattern": {"patternType": 1, "daily": {"interval": 2}}, "range": {"startDate": "2026-12-10T00:00:00-08:00", "endDate": "2026-12-31T00:00:00-08:00"}}})).unwrap();
-        let d = super::graph_event_from_form(&daily).unwrap();
+        let d = super::graph_event_from_form(&daily, "PacificSt").unwrap();
         assert_eq!(
             d["recurrence"],
             serde_json::json!({"pattern": {"type": "daily", "interval": 2},
-            "range": {"type": "endDate", "startDate": "2026-12-10", "endDate": "2026-12-31"}})
+            "range": {"type": "endDate", "startDate": "2026-12-10", "endDate": "2026-12-31", "recurrenceTimeZone": "Pacific Standard Time"}})
         );
         let form: super::MeetingForm = serde_json::from_value(serde_json::json!({"calendarId": "CAL2", "subject": "Plan",
             "start": "2026-12-10T09:00:00-08:00", "end": "2026-12-10T09:30:00-08:00", "reminder": -1, "isPrivate": true, "categories": ["Red category"]})).unwrap();
-        let b = super::graph_event_from_form(&form).unwrap();
+        let b = super::graph_event_from_form(&form, "PacificSt").unwrap();
         assert_eq!(b["categories"], serde_json::json!(["Red category"]));
         assert_eq!(b["sensitivity"], "private");
         assert_eq!(b["isReminderOn"], false);
@@ -8653,8 +8832,8 @@ mod older_tests {
         assert_eq!(f.end, "2026-03-08T04:00:00-07:00");
     }
 
-    /// Without your zone's name the event goes in UTC, and its offset is
-    /// UTC's too; a meeting with only Teams contacts (by MRI) invited is a
+    /// Without your zone's name, on a system in UTC, the event goes in UTC,
+    /// and its offset is UTC's too; a meeting with only Teams contacts (by MRI) invited is a
     /// meeting, not an appointment.
     #[test]
     fn middle_tier_event_offset_and_appointment() {
@@ -8669,7 +8848,7 @@ mod older_tests {
             end: "2026-07-06T10:30:00-07:00".into(),
             ..Default::default()
         };
-        let ev = super::mt_event(&form, &me, None).unwrap();
+        let ev = super::mt_event_in(&form, &me, None, &jiff::tz::TimeZone::UTC).unwrap();
         assert_eq!(ev["eventTimeZone"], "UTC");
         assert_eq!(ev["startTime"], "2026-07-06T17:00:00+00:00");
         assert_eq!(ev["utcOffset"], 0);
@@ -9461,3 +9640,13 @@ mod team_event_tests;
 #[cfg(test)]
 #[path = "calendar_other_calendar_tests.rs"]
 mod other_calendar_tests;
+
+#[cfg(test)]
+#[path = "calendar_cal52_pin_tests.rs"]
+mod cal52_pin_tests;
+#[cfg(test)]
+#[path = "calendar_event_zone_tests.rs"]
+mod event_zone_tests;
+#[cfg(test)]
+#[path = "calendar_range_start_tests.rs"]
+mod range_start_tests;

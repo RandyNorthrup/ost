@@ -344,7 +344,7 @@ Window {
             const quote = compose.quote ? JSON.stringify(compose.quote) : ""
             if (compose.videoClip) {
                 const c = compose.videoClip
-                chatBackend.sendChannelClipPost(win.channelId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), compose.plainText().trim() || compose.mediaInUse().length ? compose.formattedText() : "", media, quote)
+                chatBackend.sendChannelClipPost(win.channelId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" }), compose.plainText().trim() || compose.mediaInUse().length ? compose.formattedText() : "", media, quote)
                 compose.videoClip = null
             } else chatBackend.sendChannelPost(win.channelId, compose.formattedText(), media, quote)
             compose.quote = null; compose.clear(); compose.resetPost(); win.posting = false

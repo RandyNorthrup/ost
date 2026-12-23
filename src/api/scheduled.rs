@@ -282,6 +282,7 @@ mod tests {
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
             in_channel: false,
+            local_files: Vec::new(),
         }
     }
 

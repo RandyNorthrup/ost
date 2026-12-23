@@ -69,7 +69,7 @@ used. See "Windows and macOS" below.
 
 | What | Library | Version in the packages (2026-12-03) |
 |---|---|---|
-| HTTPS (reqwest 0.13) and WebSockets (tokio-tungstenite 0.30) | native-tls 0.2.18 → the **system OpenSSL**, never bundled (build-appimage.sh excludes libssl and libcrypto) | Ubuntu 26.04: 3.5.5. Ubuntu 26.10: 3.5 or later. Debian testing: 3.6.5. Fedora 45: 4.0.3 (crypto-policies). openSUSE Tumbleweed: 3.5.3. Arch: 4.1.0. Flatpak (freedesktop 25.08 base): 3.5.7 |
+| HTTPS (reqwest 0.13) and WebSockets (tokio-tungstenite 0.30) | native-tls 0.2.18 → the **system OpenSSL**, never bundled (build-appimage.sh excludes libssl and libcrypto) | Ubuntu 26.04: 3.5.5. Ubuntu 26.10: 3.5 or later. Debian testing: 3.6.5. Fedora 45: 4.0.3 (crypto-policies). openSUSE Tumbleweed: 3.5.3 from 0.6.3 (0.2.1 to 0.6.2 linked LibreSSL 4.4 instead: "openSUSE before 0.6.3" below). Arch: 4.1.0. Flatpak (freedesktop 25.08 base): 3.5.7 |
 | Call media DTLS, the E2EE security code | `openssl` crate 0.10.82 → the same system OpenSSL | as above |
 | SRTP, STUN and TURN integrity, Flatpak token sealing, hashes | RustCrypto: `aes` 0.9, `ctr` 0.10, `hmac` 0.13, `sha1` 0.11, `sha2` 0.11, `md-5` 0.11 | Cargo.lock |
 | Random numbers | `getrandom` 0.4 (Linux `getrandom(2)`); OpenSSL's DRBG for DTLS keys | |
@@ -157,6 +157,36 @@ TLS versions:
 | Windows 11, native SChannel (reference only: OST doesn't use it) | Windows 11 25H2 build 26200, `curl.exe` (SChannel) | Offers x25519, secp256r1, secp384r1, with TLS 1.3. **No ML-KEM**; Cloudflare's trace shows `kex=X25519`. | n/a |
 | macOS 15.7.9 (reference only: no macOS build) | URLSession and Security.framework; `curl` (LibreSSL 3.3.6) | `kex=X25519`, TLS 1.3. **No ML-KEM** (Apple adds it in macOS 26). | n/a |
 | QtWebEngine 6.10.2 (Chromium 134) | BoringSSL, not configurable by OST | `kex=X25519MLKEM768`, TLS 1.3 (Cloudflare's trace, from a QtWebEngine page under WSL on testpc1). Microsoft's servers pick classical groups as above. | Unchanged |
+
+### openSUSE before 0.6.3
+
+The openSUSE Tumbleweed .rpm of every release from 0.2.1 to 0.6.2 linked
+**LibreSSL 4.4** (`libssl.so.60`, `libcrypto.so.57`), not OpenSSL. Nobody
+chose it. The spec asked for `pkgconfig(openssl)`, which Tumbleweed's
+`libressl-devel`, `libopenssl-3-devel`, `libopenssl-devel` and
+`aws-lc-devel` all provide, and zypper picked `libressl-devel` (a dry run
+in opensuse/tumbleweed, 2026-12-22). So on openSUSE, OST's HTTPS,
+WebSockets and call DTLS ran on LibreSSL.
+
+From 0.6.3 the spec names `libopenssl-3-devel` and conflicts with
+`libressl-devel`. Every release now checks the TLS library each package
+links (`desktop/packaging/check-tls-library.sh`); the 0.6.1 Tumbleweed
+rpms fail that check. An update from 0.6.2 or earlier leaves
+`libssl60` and `libcrypto57` installed; OST no longer uses them.
+
+Measured with LibreSSL 4.4.1 in opensuse/tumbleweed (2026-12-22), OST's
+own tests plus HTTPS requests made the way OST makes them (reqwest). The
+same run with OpenSSL 3.5.3 passes all 77 tests and refuses every bad host:
+
+| What | With LibreSSL 4.4.1 |
+|---|---|
+| Calls | DTLS-SRTP works: a full call over DTLS-SRTP carrying Opus both ways, the DTLS server role against an OpenSSL client, the data channel and AEAD-GCM SRTP all pass. An echo call from the 0.6.1 Tumbleweed rpm connected. |
+| Certificate checks | Expired, self-signed, wrong-host, untrusted-root and incomplete-chain certificates are refused. |
+| Protocol versions and ciphers | TLS 1.0, TLS 1.1, RC4, 3DES and NULL ciphers are refused; TLS 1.2 works. |
+| Post-quantum key exchange | Offered: Cloudflare's trace shows `kex=X25519MLKEM768`. |
+| 1024-bit Diffie-Hellman | Accepted (dh1024.badssl.com). OpenSSL 3.5.3 in the same container refuses it ("dh key too small"). Microsoft's endpoints use ECDHE, not DHE. |
+| OST's own reports | Empty. LibreSSL has no `SSL_CTRL_GET_GROUPS` (90) or `SSL_CTRL_GET_NEGOTIATED_GROUP` (134), so the startup log's "key exchange offered" list was empty and said "post-quantum hybrid first: no", and calls' DTLS logs had no group. |
+| `teams-cli tls-check` | Failed every host with "unable to get local issuer certificate": its own connector found no CA bundle under LibreSSL. OST's HTTPS finds openSUSE's bundle itself, so it wasn't affected. With OpenSSL 3.5.3 in the same container, every host passes. |
 
 ### Windows and macOS: SChannel, Security.framework and rustls
 
