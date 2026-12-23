@@ -107,6 +107,7 @@ pub mod sharing;
 pub mod smart_replies;
 pub mod store;
 pub mod store_content;
+pub mod style_my_room;
 pub mod tab_add;
 pub mod tabs;
 pub mod team_create;

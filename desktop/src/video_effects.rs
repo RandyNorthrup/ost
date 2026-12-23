@@ -360,11 +360,11 @@ pub fn ecs_flag(key: &str, default: bool) -> bool {
     })
 }
 
-/// Style my room (Teams' "Decorate" tile, TASK-0778) is built only as far
-/// as its static pane: generating backgrounds isn't. Until it is, the tile
-/// stays off whatever ECS and the licence say, so a newer ECS answer can't
-/// offer a pane that does nothing. Turn this on in the change that makes
-/// generation work.
+/// Style my room (Teams' "Decorate" tile, TASK-0778) generates
+/// backgrounds (style_my_room.rs) but can't save one yet. Until it can,
+/// the tile stays off whatever ECS and the licence say, so a newer ECS
+/// answer can't offer a pane whose pictures can't be used. Turn this on in
+/// the change that makes "Apply and save background" work.
 pub const STYLE_MY_ROOM_BUILT: bool = false;
 
 /// The test harness's `--style-my-room-preview`: the tile under its usual
@@ -1886,7 +1886,7 @@ mod tests {
     /// Generation isn't built: the tile stays pinned off outside the
     /// harness's preview (the ECS identity task counts on this pin).
     #[test]
-    fn style_my_room_is_pinned_off_until_generation_is_built() {
+    fn style_my_room_is_pinned_off_until_saving_is_built() {
         assert!(!std::hint::black_box(STYLE_MY_ROOM_BUILT));
         assert!(!style_my_room_offered());
     }

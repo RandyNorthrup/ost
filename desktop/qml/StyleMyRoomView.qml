@@ -1,78 +1,440 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
-// Teams' Style my room ("Decorate your background", TASK-0778), as far as
-// OST has built it: the pane's first view, the back row and the
-// confirmation Teams asks for before it turns your video off and sends a
-// frame of your camera to be decorated. Its layout follows the pane's Show
-// all row until Teams' pane is measured. Generating backgrounds isn't built:
-// Start does nothing, nothing leaves the PC, and the tile that opens this
-// view is pinned off outside the test harness (video_effects.rs
-// STYLE_MY_ROOM_BUILT). Strings are Teams 26334.1703.5459.7547's en-us
-// calling_style_my_room_* ones.
+// Teams' Style my room ("Decorate your background", TASK-0778), measured
+// in Teams 26334.1708.5530.6563 on 2026-12-22 (testpc2, pre-join, a drawn
+// room on a virtual camera). In pre-join the Decorate tile opens the
+// generation view directly; in a meeting Teams first asks (its kc2fagh61
+// sentence and Start), and so does OST. The view: Go back and the title,
+// your video, "Choose a theme" with five radio chips, and "Generate
+// backgrounds". That button takes one still of your camera and sends it
+// (src/style_my_room.rs); nothing is taken, built or sent before it.
+// Results: "Select to preview" with Clear, the pictures, "Generate more"
+// and "Apply and save background".
+//
+// OST's own, where Teams has nothing (deliberate differences): the line
+// saying a still picture is sent to Microsoft, always shown directly above
+// "Generate backgrounds" and next to "Generate more", read before either;
+// and a clear error when the calls fail, answer no picture or time out
+// (Teams 26334 went back to the chooser silently). Saving a background
+// isn't built yet: "Apply and save background" is shown, disabled. Strings
+// are Teams' en-us calling ones (keys in the qsTr comments).
+pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Layouts
+import com.ost.desktop
 
 Column {
     id: view
     required property Theme th
+    /// In a meeting: Teams asks first (its confirmation and Start).
+    property bool inCall: false
     /// "Go back": to the backgrounds.
     signal back()
-    /// Start: the user's confirmation. Nothing is sent before it, and,
-    /// while generation isn't built, nothing after it either.
-    signal start()
+    /// "Generate backgrounds" needs your camera's picture: the pane starts
+    /// its preview when your camera is off.
+    signal wantCamera()
     width: 341.3
     spacing: 0
 
+    /// confirm (a meeting's first step), choose, generating, results.
+    property string phase: inCall ? "confirm" : "choose"
+    /// The chosen chip's key (src/style_my_room.rs THEMES).
+    property string theme: "clean_up"
+    /// The generated pictures: [{key (a frame), theme}], newest last.
+    property var results: []
+    /// The picture selected to preview ("" none).
+    property string selected: ""
+    /// OST's own error: "" none, limit, camera or service.
+    property string error: ""
+    property var info: ({})
+    property int seq: 0
+    property string pending: ""
+    readonly property int contentX: 3
+    readonly property real contentW: width - 6.3
+    readonly property bool atLimit: (info.generatedToday || 0) + (info.parallel || 2) > (info.generationLimit || 100)
+
+    function themeName(k) {
+        return k === "clean_up" ? qsTr("Clean up", "calling:kag92f7r9")
+            : k === "fancy" ? qsTr("Fancy", "calling:k5e8w7fi1")
+            : k === "greenhouse" ? qsTr("Greenhouse", "calling:k85md2b9h")
+            : k === "celebration" ? qsTr("Celebration", "calling:kma6akw6")
+            : qsTr("Surprise me", "calling:kbyqsqqox")
+    }
+    function refresh() { info = JSON.parse(Backends.call.styleMyRoomInfo()) }
+    /// "Generate backgrounds" / "Generate more": the only way anything is
+    /// taken or sent.
+    function generate() {
+        if (phase === "generating" || atLimit) return
+        error = ""
+        wantCamera()
+        pending = "styleMyRoom:" + (++seq)
+        phase = "generating"
+        Backends.call.styleMyRoomGenerate(theme, pending)
+    }
+    function clearAll() {
+        Backends.call.styleMyRoomClear(JSON.stringify(results.map(r => r.key)))
+        results = []
+        selected = ""
+        phase = "choose"
+    }
+    function errorText(e) {
+        return e === "limit" ? qsTr("Max of %1 backgrounds per day has been reached.", "calling:k2z6gnqh0").arg(info.generationLimit || 100)
+            : e === "camera" ? qsTr("There was a problem generating options. Let's try again.", "calling:kcjdyduva")
+            : qsTr("There was a problem generating options. Try again in a few minutes.", "calling:kaqwe2s2w")
+    }
+    onVisibleChanged: if (visible) refresh(); else { pending = ""; if (results.length) clearAll(); phase = inCall ? "confirm" : "choose"; error = "" }
+    Component.onDestruction: if (results.length) Backends.call.styleMyRoomClear(JSON.stringify(results.map(r => r.key)))
+    Connections {
+        target: Backends.core
+        function onEventsReply(id, json) {
+            if (id !== view.pending) return
+            view.pending = ""
+            let r = {}
+            try { r = JSON.parse(json) } catch (e) { r = { error: "service" } }
+            view.refresh()
+            if (r.frames && r.frames.length) {
+                view.results = view.results.concat(r.frames.map(k => ({ key: k, theme: view.theme })))
+                view.selected = r.frames[0]
+                view.phase = "results"
+            } else {
+                view.error = r.error || "service"
+                view.phase = view.results.length ? "results" : "choose"
+            }
+        }
+    }
+
+    component Button: Rectangle {
+        id: btn
+        required property Theme th
+        property string label
+        property bool primary: false
+        property bool enabledButton: true
+        /// An outline button's fill at rest.
+        property color rest: "transparent"
+        signal clicked()
+        height: 32; radius: 4
+        opacity: btn.enabledButton ? 1 : 0.4
+        color: btn.primary ? (hov.hovered && btn.enabledButton ? btn.th.brandHover : btn.th.brandFill)
+            : hov.hovered && btn.enabledButton ? btn.th.menuHover : btn.rest
+        border.width: btn.primary ? 0 : 1
+        border.color: btn.th.stroke
+        Text {
+            anchors.centerIn: parent
+            text: btn.label
+            font.family: btn.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: btn.primary ? btn.th.onFill(btn, btn.th.textOnBrand) : btn.th.onFill(btn, btn.th.text)
+        }
+        HoverHandler { id: hov; cursorShape: btn.enabledButton ? Qt.PointingHandCursor : Qt.ArrowCursor }
+        TapHandler { enabled: btn.enabledButton; onTapped: btn.clicked() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: if (btn.enabledButton) btn.clicked()
+        Keys.onEnterPressed: if (btn.enabledButton) btn.clicked()
+        Keys.onSpacePressed: if (btn.enabledButton) btn.clicked()
+        Rectangle { visible: btn.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: btn.radius + 2; color: "transparent"; border.width: 2; border.color: btn.th.text }
+        Accessible.role: Accessible.Button
+        Accessible.name: btn.label
+        Accessible.onPressAction: if (btn.enabledButton) btn.clicked()
+    }
+    /// OST's own disclosure (see the top): read before the button after it.
+    component Disclosure: Text {
+        id: disc
+        required property Theme th
+        objectName: "styleMyRoomDisclosure"
+        text: qsTr("To make your backgrounds, a still picture from your camera is sent to Microsoft.")
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        font.family: disc.th.font; font.pixelSize: 12
+        lineHeight: 16; lineHeightMode: Text.FixedHeight
+        color: disc.th.textStrong
+        Accessible.role: Accessible.StaticText
+        Accessible.name: disc.text
+    }
+
+    // Go back and the title.
     Item {
-        width: view.width; height: 31
+        width: view.width; height: 32
         Rectangle {
             id: backFill
             objectName: "styleMyRoomBack"
-            x: 3; width: 32; height: 25; radius: 4
+            x: view.contentX; width: 32; height: 32; radius: 4
             color: backHover.hovered ? view.th.menuHover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: view.th.onFill(backFill, view.th.textStrong) }
             HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: view.back() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: view.back()
+            Keys.onEnterPressed: view.back()
+            Keys.onSpacePressed: view.back()
+            Rectangle { visible: backFill.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: backFill.radius + 2; color: "transparent"; border.width: 2; border.color: view.th.text }
             Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Go back to backgrounds panel", "calling:kkpk3v8y")
+            Accessible.name: view.phase === "generating" ? qsTr("Go back", "calling:k9x0jj3j4")
+                : qsTr("Go back to video extensibility panel", "calling:k5zlvwkfj")
+            Accessible.onPressAction: view.back()
         }
         Text {
             objectName: "styleMyRoomTitle"
-            x: 35; y: 2.5; width: view.width - 47; height: 20; verticalAlignment: Text.AlignVCenter
+            x: view.contentX + 36; width: view.width - x - 8; height: 32; verticalAlignment: Text.AlignVCenter
             text: qsTr("Decorate your background", "calling:k2y6cq3gn")
             elide: Text.ElideRight
             textFormat: Text.PlainText
             font.family: view.th.font; font.pixelSize: 14
+            lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: view.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
     }
-    Item { width: 1; height: 8 }
-    Text {
-        objectName: "styleMyRoomConsent"
-        x: 12.7; width: view.width - 25.4
-        text: qsTr("Your meeting video would be turned off as you generate, preview and select a background effect.", "calling:kc2fagh61")
-        wrapMode: Text.WordWrap
-        textFormat: Text.PlainText
-        font.family: view.th.font; font.pixelSize: 12
-        color: view.th.text
-    }
-    Item { width: 1; height: 16 }
-    Rectangle {
-        id: startFill
-        objectName: "styleMyRoomStart"
-        x: 12.7; width: view.width - 25.4; height: 32; radius: 4
-        color: startHover.hovered ? view.th.brandHover : view.th.brandFill
+
+    // A meeting's first step: Teams' confirmation.
+    Column {
+        visible: view.phase === "confirm"
+        x: view.contentX + 6; width: view.contentW - 12
+        spacing: 16
+        topPadding: 8
         Text {
-            anchors.centerIn: parent
-            text: qsTr("Start", "calling:k1wyjimzt")
-            font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: view.th.onFill(startFill, view.th.textOnBrand)
+            objectName: "styleMyRoomConsent"
+            width: parent.width
+            text: qsTr("Your meeting video would be turned off as you generate, preview and select a background effect.", "calling:kc2fagh61")
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
+            font.family: view.th.font; font.pixelSize: 12
+            color: view.th.text
         }
-        HoverHandler { id: startHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: view.start() }
-        Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Start", "calling:k1wyjimzt")
+        Disclosure { th: view.th; width: parent.width }
+        Button {
+            th: view.th
+            objectName: "styleMyRoomStart"
+            width: parent.width; primary: true
+            label: qsTr("Start", "calling:k1wyjimzt")
+            onClicked: view.phase = "choose"
+        }
+    }
+
+    // Your video, or the picture selected to preview.
+    Item { visible: view.phase !== "confirm"; width: 1; height: 8 }
+    Rectangle {
+        visible: view.phase !== "confirm"
+        x: view.contentX + 2.5; width: 330; height: 186; radius: 4
+        color: "#000000"
+        VideoFrame {
+            objectName: "styleMyRoomVideo"
+            anchors.fill: parent
+            radius: 4
+            source: view.selected !== "" && view.phase === "results" ? view.selected : "self"
+        }
+    }
+
+    // Choose a theme and generate.
+    Column {
+        visible: view.phase === "choose" || view.phase === "generating"
+        x: view.contentX; width: view.contentW
+        topPadding: 16
+        spacing: 8
+        Text {
+            text: qsTr("Choose a theme", "calling:k2dais6hq")
+            font.family: view.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+            lineHeight: 17; lineHeightMode: Text.FixedHeight
+            color: view.th.text
+            Accessible.role: Accessible.Heading
+            Accessible.name: text
+        }
+        Flow {
+            objectName: "styleMyRoomThemes"
+            width: parent.width
+            spacing: 8
+            Accessible.role: Accessible.Grouping
+            Accessible.name: qsTr("Choose a theme", "calling:k2dais6hq")
+            Repeater {
+                model: ["clean_up", "fancy", "greenhouse", "celebration", "surprise"]
+                delegate: Rectangle {
+                    id: chip
+                    required property string modelData
+                    readonly property bool on: view.theme === chip.modelData
+                    objectName: "styleMyRoomTheme_" + chip.modelData
+                    width: chipText.implicitWidth + 16; height: 24; radius: 12
+                    color: chip.on ? view.th.brandFill : chipHover.hovered ? view.th.menuHover : "transparent"
+                    border.width: chip.on ? 0 : 1
+                    border.color: view.th.stroke
+                    Text {
+                        id: chipText
+                        anchors.centerIn: parent
+                        text: view.themeName(chip.modelData)
+                        font.family: view.th.font; font.pixelSize: 12
+                        lineHeight: 16; lineHeightMode: Text.FixedHeight
+                        color: chip.on ? view.th.onFill(chip, view.th.textOnBrand) : view.th.onFill(chip, view.th.text)
+                    }
+                    HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
+                    // Choosing a theme sends nothing.
+                    TapHandler { enabled: view.phase === "choose"; onTapped: view.theme = chip.modelData }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: if (view.phase === "choose") view.theme = chip.modelData
+                    Keys.onEnterPressed: if (view.phase === "choose") view.theme = chip.modelData
+                    Keys.onSpacePressed: if (view.phase === "choose") view.theme = chip.modelData
+                    Rectangle { visible: chip.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: chip.radius + 2; color: "transparent"; border.width: 2; border.color: view.th.text }
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: chipText.text
+                    Accessible.checkable: true
+                    Accessible.checked: chip.on
+                    Accessible.onPressAction: if (view.phase === "choose") view.theme = chip.modelData
+                }
+            }
+        }
+        Item { width: 1; height: 8 }
+        Text {
+            objectName: "styleMyRoomError"
+            visible: view.error !== "" && view.phase === "choose"
+            width: parent.width
+            text: view.errorText(view.error)
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
+            font.family: view.th.font; font.pixelSize: 12
+            color: view.th.highContrast ? view.th.text : "#C50F1F"
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: qsTr("Something went wrong", "calling:kcopugr7n") + ". " + text
+        }
+        Text {
+            visible: view.atLimit && view.error === ""
+            width: parent.width
+            text: view.errorText("limit")
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
+            font.family: view.th.font; font.pixelSize: 12
+            color: view.th.textStrong
+        }
+        Disclosure { th: view.th; width: parent.width }
+        Button {
+            th: view.th
+            objectName: "styleMyRoomGenerate"
+            width: parent.width; primary: true
+            enabledButton: view.phase === "choose" && !view.atLimit
+            label: view.phase === "generating" ? qsTr("Generating backgrounds", "calling:k2ntez59g")
+                : qsTr("Generate backgrounds", "calling:kywe3sqt")
+            onClicked: view.generate()
+        }
+    }
+
+    // The results.
+    Column {
+        visible: view.phase === "results"
+        x: view.contentX; width: view.contentW
+        topPadding: 12
+        spacing: 8
+        Item {
+            width: parent.width; height: 24
+            Text {
+                height: 24; verticalAlignment: Text.AlignVCenter
+                text: qsTr("Select to preview", "calling:kd9e17ipq")
+                font.family: view.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                color: view.th.text
+            }
+            Rectangle {
+                id: clearBtn
+                objectName: "styleMyRoomClear"
+                anchors.right: parent.right
+                width: clearText.implicitWidth + 16; height: 24; radius: 4
+                color: clearHover.hovered ? view.th.menuHover : "transparent"
+                border.width: 1; border.color: view.th.stroke
+                Text {
+                    id: clearText
+                    anchors.centerIn: parent
+                    text: qsTr("Clear", "calling:k3vhncs2g")
+                    font.family: view.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                    color: view.th.onFill(clearBtn, view.th.text)
+                }
+                HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
+                // Clear: local only, nothing is sent.
+                TapHandler { onTapped: view.clearAll() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: view.clearAll()
+                Keys.onEnterPressed: view.clearAll()
+                Keys.onSpacePressed: view.clearAll()
+                Rectangle { visible: clearBtn.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: clearBtn.radius + 2; color: "transparent"; border.width: 2; border.color: view.th.text }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Clear all generated backgrounds", "calling:k9nd7j7w8")
+                Accessible.onPressAction: view.clearAll()
+            }
+        }
+        Text {
+            objectName: "styleMyRoomError"
+            visible: view.error !== ""
+            width: parent.width
+            text: view.errorText(view.error)
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
+            font.family: view.th.font; font.pixelSize: 12
+            color: view.th.highContrast ? view.th.text : "#C50F1F"
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: qsTr("Something went wrong", "calling:kcopugr7n") + ". " + text
+        }
+        Grid {
+            objectName: "styleMyRoomResults"
+            columns: 2; spacing: 8
+            Repeater {
+                model: view.results
+                delegate: Rectangle {
+                    id: pic
+                    required property var modelData
+                    required property int index
+                    readonly property bool on: view.selected === modelData.key
+                    width: 158.5; height: 89; radius: 2
+                    color: view.th.menuHover
+                    VideoFrame { anchors.fill: parent; radius: 2; source: pic.modelData.key }
+                    Rectangle {
+                        visible: pic.on
+                        anchors.fill: parent; anchors.margins: -2; radius: 4
+                        color: "transparent"
+                        border.width: 2; border.color: view.th.checkedFill
+                    }
+                    FluentIcon {
+                        visible: pic.on
+                        x: parent.width - 18; y: 6
+                        name: "checkmark-12"; size: 12; color: view.th.checkedFill
+                    }
+                    TapHandler { onTapped: view.selected = pic.modelData.key }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: view.selected = pic.modelData.key
+                    Keys.onEnterPressed: view.selected = pic.modelData.key
+                    Keys.onSpacePressed: view.selected = pic.modelData.key
+                    Rectangle { visible: pic.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: pic.radius + 2; color: "transparent"; border.width: 2; border.color: view.th.text }
+                    Accessible.role: Accessible.CheckBox
+                    Accessible.name: view.themeName(pic.modelData.theme) + "-" + (pic.index + 1)
+                    Accessible.checkable: true
+                    Accessible.checked: pic.on
+                    Accessible.onPressAction: view.selected = pic.modelData.key
+                }
+            }
+        }
+        Text {
+            width: parent.width
+            text: view.atLimit ? view.errorText("limit")
+                : qsTr("A max of %1 backgrounds can be generated per day.", "calling:kayz0xcod").arg(view.info.generationLimit || 100)
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
+            font.family: view.th.font; font.pixelSize: 12
+            color: view.th.textStrong
+        }
+        Disclosure { th: view.th; width: parent.width }
+        RowLayout {
+            width: parent.width; spacing: 8
+            Button {
+                th: view.th
+                objectName: "styleMyRoomGenerateMore"
+                Layout.fillWidth: true
+                enabledButton: !view.atLimit
+                label: qsTr("Generate more", "calling:kc3qazs1b")
+                // Teams' Dark fill for it.
+                rest: view.th.dark && !view.th.highContrast ? "#292929" : "transparent"
+                onClicked: { view.phase = "choose"; view.generate() }
+            }
+            Button {
+                th: view.th
+                objectName: "styleMyRoomApply"
+                Layout.fillWidth: true; primary: true
+                // Saving a background isn't built yet.
+                enabledButton: false
+                label: qsTr("Apply and save background", "calling:k9todnuuq")
+            }
+        }
     }
 }

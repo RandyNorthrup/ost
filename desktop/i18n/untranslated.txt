@@ -472,6 +472,7 @@
 "Stock images"		OutlookFormPane.qml:145 OutlookFormPane.qml:271	
 "Stop consulting and resume"		CallWindow.qml:5630	
 "Stroke menu."		ClipEditOverlay.qml:309	
+"To make your backgrounds, a still picture from your camera is sent to Microsoft."		StyleMyRoomView.qml:144	
 "Submit an app to your IT admin for approval and check the status of your submissions."		ManageAppsView.qml:276	
 "Submit feedback to OST"		FeedbackWindow.qml:79	
 "Symbols"		EmojiPicker.qml:62 OutlookFormPane.qml:120	

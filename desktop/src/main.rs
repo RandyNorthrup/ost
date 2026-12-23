@@ -58,6 +58,7 @@ mod room_ble;
 mod room_host;
 mod room_remote;
 mod settings_search;
+mod style_my_room;
 mod teams_link;
 mod timeline_cache;
 mod tray;
