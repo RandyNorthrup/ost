@@ -873,12 +873,14 @@ impl Estimator {
                 let acked = self.acked_bps();
                 let mut base = if acked > 0.0 { acked } else { self.delay_bps };
                 // Application-limited: the link's last measured limit, if
-                // recent and above what we send (never above the estimate).
+                // recent and above what we send (never above the estimate,
+                // nor, once cuts have brought the estimate under it, below
+                // what we send).
                 if let Some((link, at)) = self.link
                     && now.duration_since(at) < LINK_KEPT
                     && link > base
                 {
-                    base = link.min(self.delay_bps);
+                    base = link.min(self.delay_bps).max(base);
                 }
                 self.delay_bps = (0.85 * base).max(MIN_BPS);
                 // One cut per overuse episode.
@@ -1022,10 +1024,9 @@ mod tests {
         assert!(e.delay_bps < grown, "{} < {grown}", e.delay_bps);
     }
 
-    /// An application-limited sender (100 kbit/s) whose queues build:
-    /// with a recent probe that met the link's limit, the cut starts from
-    /// that limit; with none, from what we send (as before).
-    fn app_limited_cut(link: Option<f64>) -> f64 {
+    /// An application-limited sender (100 kbit/s) whose queues build (a
+    /// probe's own queue, live), its estimate at `estimate`: the first cut.
+    fn app_limited_cut(link: Option<f64>, estimate: f64) -> f64 {
         let mut e = Estimator::new(START_BPS);
         let t0 = Instant::now();
         let mut arrival = 0i64;
@@ -1044,23 +1045,38 @@ mod tests {
         for i in 0..200 {
             feed(&mut e, i, 10_000);
         }
-        // Probes found more (the estimate stands at 2.8 Mbit/s).
-        e.delay_bps = 2_800_000.0;
+        e.delay_bps = estimate;
         if let Some(l) = link {
             e.link = Some((l, t0 + Duration::from_millis(1990)));
         }
         for i in 200..400 {
+            let before = e.delay_bps;
             feed(&mut e, i, 13_000);
+            // (A cut from what we send can lift an estimate below it.)
+            if (e.delay_bps - before).abs() > 0.05 * before {
+                return e.delay_bps;
+            }
         }
-        e.delay_bps
+        panic!("no overuse cut");
     }
 
+    /// With a recent probe that met the link's limit, the cut starts from
+    /// that limit; with none, from what we send (as before).
     #[test]
     fn an_application_limited_cut_starts_from_the_links_measured_limit() {
-        let with = app_limited_cut(Some(1_187_000.0));
+        let with = app_limited_cut(Some(1_187_000.0), 2_800_000.0);
         assert!((400_000.0..2_800_000.0).contains(&with), "{with}");
-        let without = app_limited_cut(None);
+        let without = app_limited_cut(None, 2_800_000.0);
         assert!(without < 200_000.0, "{without}");
+    }
+
+    /// Once cuts have brought the estimate under what we send, the link's
+    /// limit never makes a cut deeper than one from what we send.
+    #[test]
+    fn a_cut_from_the_links_limit_never_starts_below_what_we_send() {
+        let with = app_limited_cut(Some(1_187_000.0), 60_000.0);
+        let without = app_limited_cut(None, 60_000.0);
+        assert!(with >= 0.99 * without, "{with} < {without}");
     }
 
     #[test]
