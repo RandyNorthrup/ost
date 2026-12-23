@@ -2801,8 +2801,10 @@ Item {
                     }
                     // (Later, not inside the layout that changed it: at a narrow
                     // width the line count follows the editor's width, which
-                    // follows `grown` through multiline, a binding loop.)
-                    onLineCountChanged: if (lineCount > 1) Qt.callLater(() => { root.grown = true })
+                    // follows `grown` through multiline, a binding loop. Its
+                    // lines counted again then: emptied in between, a draft
+                    // replaced on a quick switch of chats, it stays small.)
+                    onLineCountChanged: if (lineCount > 1) Qt.callLater(() => { if (input.lineCount > 1) root.grown = true })
                     // (Read again on focus, the local setting having no
                     // notifier; the binding stays, so the roamed setting still
                     // updates it when it lands.)
