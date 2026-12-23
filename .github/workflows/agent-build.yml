@@ -89,7 +89,7 @@ jobs:
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
           if [ "$KIND" = clippy ]; then
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rust-clippy
+            sh tools/ci/apt-install.sh install -y -q --no-install-recommends rust-clippy
           fi
           # qml-tests: QtTest's QML module, as CI's Lint job installs it with its linters
           if [ "$KIND" = qml-tests ]; then
