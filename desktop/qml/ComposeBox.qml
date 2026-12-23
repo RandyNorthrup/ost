@@ -1012,32 +1012,52 @@ Item {
     /// edit is cancelled; a saved edit drops it in the backend).
     property string editDraftOf: ""
     onCancelled: if (editDraftOf) chatBackend.dropEditDraft(editDraftOf)
-    /// An edit that wasn't saved, back in the box (chatBackend's
-    /// editDraftJson: the box's own HTML, its quote and pictures as JSON,
-    /// its delivery option). A plain edit's comes back as text only.
+    /// An edit that wasn't saved, back in the box as Done left it
+    /// (chatBackend's editDraftJson: the box's own HTML, its quote and
+    /// pictures as JSON, and what else Done sent as `extras`). setMessage()
+    /// has laid the message out as it is; every field Done sends is set
+    /// over it as it was, "none" and "removed" included, so a second Done
+    /// sends what the first did (Codex on #892: a cleared importance, a
+    /// removed clip and code blocks came back as the message had them).
+    /// Not restored, so chosen again by hand: cloud files, a new Loop
+    /// component, other channels. A plain edit's comes back as text only.
     function applyEditDraft(json) {
         let d = null
         try { d = json ? JSON.parse(json) : null } catch (e) { d = null }
         if (!d) return
+        // The text: a rich edit's in RichText's own HTML, read back as a
+        // kept chat draft is (code blocks, quotes, inline code); a plain
+        // edit's is escaped text with breaks.
         if (d.media) {
+            input.clear()
+            rich.importHtml(String(d.html || ""), String(root.th.brandForeground1))
+            input.cursorPosition = input.length
+            refreshRichState()
             try { quote = d.quote ? JSON.parse(d.quote) : null } catch (e) { quote = null }
             try { media = JSON.parse(d.media) } catch (e) { }
-            if (d.importance) importance = d.importance
-        }
-        // What else Done sent: a clip recorded in the edit (already stored,
-        // it can't be made again), files added from this computer, files
-        // taken off, a post's subject. (Cloud files, a Loop component, who
-        // may reply and other channels are chosen again by hand.)
+        } else setHtml(d.html || "")
         let x = null
         try { x = d.extras ? JSON.parse(d.extras) : null } catch (e) { x = null }
-        if (x) {
-            if (x.clipBox && x.clipBox.id) root.videoClip = x.clipBox
-            const local = String(x.files || "").split("\n").filter(l => l && !l.startsWith("cloud:"))
-            if (local.length) root.editLocalFiles = local
-            if ((x.removedFiles || []).length) root.editFiles = root.editFiles.filter(f => x.removedFiles.indexOf(f.key) < 0)
-            if (root.post && typeof x.subject === "string") root.subject = x.subject
+        if (!x) return
+        // (editExtras() writes importance, removedFiles and files always,
+        // and the rest only when set: a key it left out is "none".)
+        root.importance = x.importance === "high" || x.importance === "urgent" ? x.importance : ""
+        const removedFiles = x.removedFiles || []
+        root.editFiles = root.editFiles.filter(f => removedFiles.indexOf(f.key) < 0)
+        root.editLocalFiles = String(x.files || "").split("\n").filter(l => l && !l.startsWith("cloud:"))
+        // The message's clip taken off (its id in removedClips), and one
+        // recorded in the edit (already stored: it can't be made again).
+        root.removedClips = x.removedClips || []
+        if (root.editClip && root.removedClips.indexOf(root.editClip.id) >= 0) root.editClip = null
+        root.videoClip = x.clipBox && x.clipBox.id ? x.clipBox : null
+        // The message's Loop component discarded (its file is gone).
+        root.removedLoops = x.removedLoops || []
+        if (root.editLoop && root.removedLoops.indexOf(root.editLoop.url) >= 0) root.editLoop = null
+        if (root.post) {
+            root.subject = typeof x.subject === "string" ? x.subject : root.subject
+            // ("Everyone" is how a cleared choice goes.)
+            if (x.replyPermission) root.replyPermission = x.replyPermission === "AuthorAndOwners" ? "AuthorAndOwners" : ""
         }
-        setHtml(d.html || "")
     }
     function insertText(t) { input.insert(input.cursorPosition, t); input.forceActiveFocus() }
     /// Rich text (the box's own HTML) put in at `pos` (a returned message
