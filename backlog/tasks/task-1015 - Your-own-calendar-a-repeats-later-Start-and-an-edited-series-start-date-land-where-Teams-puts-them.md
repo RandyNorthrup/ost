@@ -3,10 +3,10 @@ id: TASK-1015
 title: >-
   OST's repeat works as Teams' panel: one Start date, no later Custom Start;
   your own calendar and an edited series checked live
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-23T02:03:00Z'
-updated_date: '2026-12-23T04:49:00Z'
+updated_date: '2026-12-23T05:58:00Z'
 labels:
   - calendar
 dependencies: []
@@ -28,7 +28,7 @@ One live check settles both: the same form in OST and in Teams, then compare whe
 - [ ] #3 An existing series edited to a later Start in Teams and in OST: where each one's first meeting lands and what each sends are recorded
 - [ ] #4 OST's middle-tier and edit paths change only where the check shows OST lands somewhere other than Teams, with a test pinned to what Teams sends; where they agree, nothing changes and the result is noted here
 - [ ] #5 OST's repeat panel is Teams' panel: Start date, Start time, End time, Time zone, All day, Recurring, "Repeat every [n] [unit]", the weekdays, "Until <date>" and Remove end date. There is no separate Start in a Custom dialog, and a new series starts on the event's Start date.
-- [ ] #6 A series read from elsewhere (Outlook, Graph) whose range starts later than its first event opens and saves without any change to its dates.
+- [x] #6 A series read from elsewhere (Outlook, Graph) whose range starts later than its first event opens and saves without any change to its dates.
 - [ ] #7 A Start date on a day that isn't one of the chosen weekdays does what Teams does, as cal54's weekly leg shows it (the request Teams sends, and the first occurrence).
 - [ ] #8 Compared with Teams desktop 26334 with the panel open, in Light, Dark and High contrast (cal54's pictures), and tested, with a red drill.
 <!-- AC:END -->
@@ -54,4 +54,13 @@ Teams desktop 26334.1708.5530.6563's New event ▸ Series ▸ "Occurs every … 
 There is no "Custom" choice and no range start apart from Start date.
 
 Criteria #1-#4 (the live measurements) stay: cal54's Teams legs answer them and feed the panel's criteria (#5-#8); OST's own Custom-Start legs run only if time is left, as the Custom Start goes.
+
+Built so far (calendar agent, 2026-12-23, branch cal-series-start, the first of two PRs):
+- A series starts on the meeting's Start date and moves with it when the date changes to another day. A time-only change keeps a series' own start, and so does loading the form or editing one occurrence. An Until date that would fall before the new start moves to it.
+- Set recurrence no longer has a Start of its own.
+- A meeting made into a series while editing (Recurring, or the repeat list) starts on its own Start date. Custom on an existing series keeps that series' start and end.
+- The rules are in desktop/qml/series_start.mjs (afterMove, defaultSeries, preset), used by MeetingForm. Tested by desktop/tests/series_start.test.mjs: 7 tests, with seven red drills that each failed.
+- AC #6: a series read from elsewhere whose range starts later opens and saves unchanged. Loading never moves its start, so recurrenceEdited stays false and nothing about its repeat is sent. A time-only change keeps it too (the tests above).
+- AC #5 is in part: there is no separate Start any more, and a new series starts on its Start date. The new-meeting form still has its repeat list rather than Teams' panel; that panel, shared with the event page's, is the second PR, after cal54's pictures.
+- Still to pin, after cal54's edit leg: what OST sends when a later-starting series' Start date is moved, against what Teams sends (a Rust test of update_event_request).
 <!-- SECTION:NOTES:END -->
