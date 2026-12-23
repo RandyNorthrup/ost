@@ -3,9 +3,11 @@ id: TASK-0914
 title: >-
   Conversation keep-alive and Trouter-URL-change re-registration
   (UpdateConversationLinks) as Teams does
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@calls-agent'
 created_date: '2026-12-19T12:04:00Z'
+updated_date: '2026-12-23T23:51:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -25,3 +27,22 @@ Teams' calling stack (calling-pluginless, read in Teams 26304's desktop bundle f
 - [ ] #4 Tests: the timer with jitter on a paused clock, the Trouter-URL-change trigger, and the body against a captured Teams request
 - [ ] #5 Live: a meeting held past 45 min with roster or mute pushes confirmed still arriving after the 45-minute mark (another participant joining or muting)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+The coordinator's order (2026-12-23): the Trouter-URL-change part first (0.6.5 on release/0.6.4, then main), the 45-minute keep-alive later (TASK-1043).
+1. Each newly registered call session is published (trouter::endpoint_changes).
+2. The call shown and a meeting held under a breakout room send UpdateConversationLinks with their callbacks rebuilt at the new address: once per address, one at a time, one retry 3 s after a failure (not if the address changed again). A call that lands behind the live session (joined, admitted or moved as a session registered) is moved when the call slot is let go.
+3. The roster push notice clears only on a push at the new address.
+4. After a move: the recorder state from the answer's roster (if any), the participant list read once (list_changes, which takes out only a tenant's own people on their own devices).
+5. Main only: the single re-send when a meeting's first roster push never comes (TASK-0876's case (a), folded in from #792), and #792's v4/c forget hook for the live check.
+6. Mock tests with drills; live: 2 cut meetings + 1 control, the recording already running at one cut; pass = test1's recording start and leaving seen after the cut.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Teams 26334 (calling-pluginless-51af409c0ef21766.js, testpc1's install), read 2026-12-23: onTrouterUrlChanged / onTrouterStateChanged(2) -> updateLinksToTrouter(tag): if previousTrouterUrl != currentTrouterUrl, updateConversationLinks() + updateKeepAliveUrl() (+ content sharing and broadcast callbacks). sendToUpdateConversationLinks(true) POSTs {participants:{from:{id,displayName,endpointId,participantId,languageId}}, roster:{type:Delta, rosterUpdate}, links: every conversation callback path} to links.notificationLinks withoutTrouter, each URL built at the current Trouter URL; the answer goes through processConversationServiceResponse. On failure: retryable -> scheduleConversationKeepAlive (the next keep-alive), else notificationLinks dropped. The keep-alive itself (shouldUpdateUrl false) sends {} to the same link. Same as 26304.
+- OST keeps the participant (endpointId as joined) and re-sends the callbacks its join registered, rebuilt at the new address; Teams sends its full conversation path set.
+<!-- SECTION:NOTES:END -->
