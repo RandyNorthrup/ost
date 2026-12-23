@@ -1156,7 +1156,9 @@ pub mod qobject {
         fn events_request(self: Pin<&mut Backend>, kind: &QString, id: &QString, payload: &QString);
         /// The call window's Notes: `kind` resolve (the shared link, Teams'
         /// meeting-notes service, or {create, title} to make them) or made
-        /// (share a page just made); answered by call_notes_reply.
+        /// (share a page just made); an invitation's page: meetingNotes (its
+        /// notes, or with `make` Add an agenda's reserve) and meetingNotesMade
+        /// (commit the page made); answered by call_notes_reply.
         #[qinvokable]
         fn call_notes_request(
             self: Pin<&mut Backend>,
@@ -4908,6 +4910,14 @@ type NotesClaim = (
 fn notes_claim() -> &'static tokio::sync::Mutex<Option<NotesClaim>> {
     static CLAIM: OnceLock<tokio::sync::Mutex<Option<NotesClaim>>> = OnceLock::new();
     CLAIM.get_or_init(Default::default)
+}
+/// Invitations' notes we claimed (Add an agenda on an invitation's page),
+/// by the meeting's calendar id, until committed.
+fn meeting_notes_claims()
+-> &'static tokio::sync::Mutex<std::collections::HashMap<String, NotesClaim>> {
+    static CLAIMS: OnceLock<tokio::sync::Mutex<std::collections::HashMap<String, NotesClaim>>> =
+        OnceLock::new();
+    CLAIMS.get_or_init(Default::default)
 }
 
 /// The meeting artifacts service's region (Teams' regional `mcps`): the
@@ -15299,9 +15309,38 @@ fn load_drafts() -> HashMap<String, Draft> {
 
 fn save_drafts(drafts: &HashMap<String, Draft>) -> anyhow::Result<()> {
     let path = drafts_path().ok_or_else(|| anyhow::anyhow!("No state directory"))?;
+    save_drafts_at(&path, drafts)
+}
+
+/// Set as sign-out clears the drafts (Codex on #870): the window then
+/// leaves its chat, and its box's save would write the signed-out
+/// account's drafts again, without the account that owns them, for the
+/// next sign-in here to show. Nothing is written until the next sign-in.
+static DRAFTS_SEALED: AtomicBool = AtomicBool::new(false);
+
+/// `save_drafts` to `path`; nothing while sealed (`seal_drafts`).
+fn save_drafts_at(path: &std::path::Path, drafts: &HashMap<String, Draft>) -> anyhow::Result<()> {
+    if DRAFTS_SEALED.load(Ordering::SeqCst) {
+        return Ok(());
+    }
     teams_cli::private_fs::create_private_dir(path.parent().expect("drafts file has a directory"))?;
-    teams_cli::private_fs::write_private(&path, serde_json::to_string(drafts)?.as_bytes())?;
+    teams_cli::private_fs::write_private(path, serde_json::to_string(drafts)?.as_bytes())?;
     Ok(())
+}
+
+/// Signing out: the drafts kept in memory go (the file went with the
+/// state files), and none are written again until the next sign-in.
+fn seal_drafts(drafts: &mut Option<HashMap<String, Draft>>) {
+    DRAFTS_SEALED.store(true, Ordering::SeqCst);
+    *drafts = Some(HashMap::new());
+}
+
+/// Signed in after a sign-out: drafts are written again, and read again
+/// from this account's file.
+fn unseal_drafts(drafts: &mut Option<HashMap<String, Draft>>) {
+    if DRAFTS_SEALED.swap(false, Ordering::SeqCst) {
+        *drafts = None;
+    }
 }
 
 /// App settings (theme and the like): $XDG_CONFIG_HOME/ost/desktop.json,

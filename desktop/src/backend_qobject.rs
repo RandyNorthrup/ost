@@ -1026,6 +1026,9 @@ impl qobject::Backend {
         // And the queued sends, drafts and answered chat requests, of the
         // first account too (its profile stays for the next sign-in).
         forget_signed_out_account_state();
+        // The drafts in memory too, before the window leaves its chat
+        // (below): its box's save then writes nothing (Codex on #870).
+        chat::seal_signed_out_drafts();
         // (The kept chat list and group chats' names went with the sign-in:
         // teams_cli::auth::sign_out.)
         // Other accounts stay signed in, as Teams: this account's window
@@ -1087,29 +1090,56 @@ impl qobject::Backend {
         });
     }
 
-    /// Connect to Trouter once per process and react to pushed chat events:
-    /// reload the open chat, mark others unread, and refresh the list order.
+    /// The push socket alongside the chat list's load (TASK-0944): asked
+    /// at a signed-in start's first load, once the window's backends are
+    /// made, so Trouter's check and connect run while the list is read, not
+    /// after it's shown. What it brings before the list is shown waits in
+    /// its subscription for start_push.
+    pub(super) fn start_push_early(self: Pin<&mut Self>) {
+        // (Not while the browser sign-in waits for its renewal: the socket
+        // would fail and back off; start_push connects once the list is in.)
+        if teams_cli::auth::browser_renewal_due() {
+            return;
+        }
+        // (Once the event loop runs: the call domain, which Better Together
+        // and the room remote answer through, is made with the window.)
+        let _ = self.qt_thread().queue(|_| {
+            if CALL.thread().is_none() {
+                return;
+            }
+            if let Some(events) = start_push_socket() {
+                tracing::info!("push channel: connecting alongside the chat list's load");
+                *EARLY_PUSHES.lock().unwrap_or_else(|e| e.into_inner()) = Some(events);
+            }
+        });
+    }
+
+    /// React to pushed chat events once the chat list is shown: reload the
+    /// open chat, mark others unread, and refresh the list order. The
+    /// socket connects here if start_push_early didn't connect it.
     pub(super) fn start_push(mut self: Pin<&mut Self>) {
         static STARTED: AtomicBool = AtomicBool::new(false);
         if STARTED.swap(true, Ordering::SeqCst) {
             return;
         }
-        let mut events = teams_cli::event_hub::subscribe();
-        // Better Together: subscribed before the socket connects, so no
-        // phone's command is missed.
-        // (Unless the organization's policy turns them off: then they
-        // don't listen at all.)
-        let policy = teams_cli::policy::current();
-        if policy.better_together_allowed()
-            && let Some(call) = CALL.thread()
-        {
-            crate::better_together::start(call);
-        }
-        if policy.teams_rooms_allowed()
-            && let Some(call) = CALL.thread()
-        {
-            crate::room_remote::start(call);
-        }
+        // Started alongside the load: its pushes so far, then the rest.
+        // (One that failed meanwhile, a sign-in the list's load renewed,
+        // connects again now, not after its backoff.)
+        let early = EARLY_PUSHES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        let mut events = match early {
+            Some(events) => {
+                teams_cli::trouter::reconnect_now();
+                events
+            }
+            None => match start_push_socket() {
+                Some(events) => events,
+                // (Started early, but its subscription was taken: never.)
+                None => teams_cli::event_hub::subscribe(),
+            },
+        };
         self.as_mut().load_recent_reactions();
         // The outbox: redraw the open chat whenever a send changes state, and
         // replay queued sends at startup and every 10 minutes (Teams'
@@ -1128,12 +1158,6 @@ impl qobject::Backend {
                 }
             });
         }
-        runtime().spawn(async {
-            let opts = teams_cli::trouter::ListenOptions::EMBEDDED;
-            if let Err(e) = teams_cli::trouter::listen(opts, std::future::pending).await {
-                tracing::warn!("push channel stopped: {}", short_error(&e));
-            }
-        });
         // The chat domain takes the chat pushes (the call domain the calls').
         let Some(qt) = CHAT.thread() else {
             return;
@@ -1708,6 +1732,10 @@ impl qobject::Backend {
         {
             chat::set_chats_json(QString::from(kept.as_str()));
         }
+        // The push socket connects while the list is read (TASK-0944).
+        if teams_cli::auth::has_credentials() {
+            self.as_mut().start_push_early();
+        }
         let qt = self.qt_thread();
         // The start's first load, begun before the window was made
         // (prefetch_overview), when there is one.
@@ -1755,6 +1783,7 @@ impl qobject::Backend {
                             return;
                         }
                         this.as_mut().set_signed_in(true);
+                        chat::unseal_drafts_signed_in();
                         chat::set_chats_failed(false);
                         // (Untitled chats a throttle left unnamed: named by
                         // a later list read, TASK-0868.)
@@ -1851,6 +1880,13 @@ impl qobject::Backend {
                                     // What it makes the organization enforce
                                     // on your background (TASK-0641).
                                     crate::video_effects::ecs_loaded();
+                                    // Settings' Meetings card follows the
+                                    // RSVP flags (TASK-0931).
+                                    super::settings::rsvp_flags_loaded();
+                                    // Settings' bindings on ECS read it
+                                    // again (Settings > General's window
+                                    // cards on a first sign-in, TASK-0675).
+                                    super::settings::ecs_loaded();
                                     // The chat list again when its meeting
                                     // chats' RSVP flags were decided
                                     // without these (a first sign-in, or
@@ -4697,7 +4733,7 @@ impl qobject::Backend {
                                     user: format!("{}@{}", client.object_id().unwrap_or_default(), client.tenant_id().unwrap_or_default()),
                                     organizer_upn: api::meeting_notes::organizer_upn(&client, &m.organizer).await,
                                 };
-                                match api::meeting_notes::reserve(&region, &m, &caller).await {
+                                match api::meeting_notes::reserve(&region, &m, &caller, api::meeting_notes::Host::InMeeting).await {
                                     Ok(r) if !r.location.is_empty() => return Ok(json!({ "url": r.location, "source": "collab" })),
                                     Ok(r) if r.is_leader => {
                                         *notes_claim().lock().await = Some((m.clone(), caller, r.secret, region));
@@ -4758,7 +4794,7 @@ impl qobject::Backend {
                         // A scheduled meeting's notes: commit them to the
                         // collab object (Teams' commitresource).
                         if let Some((m, caller, secret, region)) = notes_claim().lock().await.take() {
-                            api::meeting_notes::commit(&region, &m, &caller, &secret, &uri).await?;
+                            api::meeting_notes::commit(&region, &m, &caller, &secret, &uri, api::meeting_notes::Host::InMeeting).await?;
                             tracing::info!("meeting notes: committed to the collab object");
                             // As Teams: the call refreshes its collab
                             // details, so every participant's meeting
@@ -4779,6 +4815,65 @@ impl qobject::Backend {
                         .await
                         .context("Not in a call")??;
                         Ok(json!({ "url": uri, "source": "made" }))
+                    }
+                    // An invitation's page (TASK-0936): the meeting's notes
+                    // from its collab object; with "make", Add an agenda as
+                    // Teams' calendar does (reserve them: the notes already
+                    // made, or {create, title} to make them, or someone else
+                    // is making them).
+                    "meetingNotes" => {
+                        let client = TeamsClient::new().await?;
+                        let region = notes_region(&client);
+                        let m = api::meeting_notes::Meeting {
+                            thread_id: s("threadId"),
+                            organizer: s("organizer"),
+                            meeting_title: s("title"),
+                            meeting_url: s("joinUrl"),
+                            i_cal_uid: s("iCalUid"),
+                        };
+                        let (oid, tenant) = m.organizer.split_once('@').unwrap_or_default();
+                        if s("make").is_empty() {
+                            let url = api::meeting_notes::read_notes(&region, oid, tenant, &m.i_cal_uid, &m.thread_id).await?;
+                            return Ok(json!({ "url": url, "source": "collab", "iCalUid": m.i_cal_uid }));
+                        }
+                        let caller = api::meeting_notes::CollabCaller {
+                            user: format!("{}@{}", client.object_id().unwrap_or_default(), client.tenant_id().unwrap_or_default()),
+                            organizer_upn: api::meeting_notes::organizer_upn(&client, &m.organizer).await,
+                        };
+                        let r = api::meeting_notes::reserve(&region, &m, &caller, api::meeting_notes::Host::CalendarDetails).await?;
+                        if !r.location.is_empty() {
+                            Ok(json!({ "url": r.location, "source": "collab", "iCalUid": m.i_cal_uid }))
+                        } else if r.is_leader {
+                            let key = m.i_cal_uid.clone();
+                            let title = m.meeting_title.clone();
+                            meeting_notes_claims().lock().await.insert(key.clone(), (m, caller, r.secret, region));
+                            Ok(json!({ "create": true, "title": title, "iCalUid": key }))
+                        } else {
+                            tracing::info!(state = %r.state, "invitation notes: someone else is making them");
+                            Ok(json!({ "waiting": true, "iCalUid": m.i_cal_uid }))
+                        }
+                    }
+                    // The page made for it: its organization link committed
+                    // to the meeting's collab object, as Teams' calendar
+                    // details page commits it.
+                    "meetingNotesMade" => {
+                        let client = TeamsClient::new().await?;
+                        let link = api::meeting_notes::edit_link(&client, &s("driveId"), &s("itemId")).await?;
+                        let uri = api::meeting_notes::shared_link(&link, &s("componentUrl"));
+                        // (The claim stays until the commit goes through, so
+                        // a failed one is asked again with the same page:
+                        // Codex on #843.)
+                        let key = s("iCalUid");
+                        let (m, caller, secret, region) = meeting_notes_claims()
+                            .lock()
+                            .await
+                            .get(&key)
+                            .cloned()
+                            .context("The meeting's notes weren't reserved")?;
+                        api::meeting_notes::commit(&region, &m, &caller, &secret, &uri, api::meeting_notes::Host::CalendarDetails).await?;
+                        meeting_notes_claims().lock().await.remove(&key);
+                        tracing::info!("invitation notes: committed to the collab object");
+                        Ok(json!({ "url": uri, "source": "made", "iCalUid": m.i_cal_uid }))
                     }
                     // More actions: See who has access needs the file's ids;
                     // Add to Loop workspace opens Loop's page for it.
@@ -6001,6 +6096,44 @@ impl qobject::Backend {
 /// The sign-in in the user's own browser (a device code) shown: one that
 /// was cancelled, or replaced by another, no longer changes the screen.
 static DEVICE_SIGN_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The pushes since the socket started alongside the chat list's load
+/// (TASK-0944), until start_push handles them once the list is shown. (The
+/// hub keeps 1024 per subscriber; more is a lag, which reads everything
+/// again.)
+static EARLY_PUSHES: std::sync::Mutex<
+    Option<tokio::sync::broadcast::Receiver<teams_cli::event_hub::Event>>,
+> = std::sync::Mutex::new(None);
+
+/// Connect to Trouter, once per process: the pushes' subscription first,
+/// Better Together's and the room remote's too, so nothing the socket
+/// brings is missed (unless the organization's policy turns them off: then
+/// they don't listen at all). None once started.
+fn start_push_socket() -> Option<tokio::sync::broadcast::Receiver<teams_cli::event_hub::Event>> {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return None;
+    }
+    let events = teams_cli::event_hub::subscribe();
+    let policy = teams_cli::policy::current();
+    if policy.better_together_allowed()
+        && let Some(call) = CALL.thread()
+    {
+        crate::better_together::start(call);
+    }
+    if policy.teams_rooms_allowed()
+        && let Some(call) = CALL.thread()
+    {
+        crate::room_remote::start(call);
+    }
+    runtime().spawn(async {
+        let opts = teams_cli::trouter::ListenOptions::EMBEDDED;
+        if let Err(e) = teams_cli::trouter::listen(opts, std::future::pending).await {
+            tracing::warn!("push channel stopped: {}", short_error(&e));
+        }
+    });
+    Some(events)
+}
+
 use std::sync::atomic::Ordering as AtomicOrdering;
 
 /// A sign-in page's address without its query or fragment (for the log).

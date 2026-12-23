@@ -825,7 +825,7 @@ const IDS_ONLY: [&str; 9] = [
 /// attendance views, directory and contact searches (nobody's meeting),
 /// and toasts and status lines (fixed text). The meeting views use none of
 /// the name caches here (`meeting_views_look_up_no_cached_names`).
-const NO_PEOPLE: [&str; 154] = [
+const NO_PEOPLE: [&str; 155] = [
     "agent_search_json",
     "agent_store_json",
     "app_about_json",
@@ -952,6 +952,7 @@ const NO_PEOPLE: [&str; 154] = [
     "room_qr",
     "room_remote_json",
     "room_remote_layout",
+    "rsvp_flags_json",
     "scheduled_json",
     "search_in_json",
     "settings_error",
@@ -1003,7 +1004,7 @@ const PEOPLE_SIGNALS: [&str; 10] = [
 ];
 
 /// Signals that name nobody (requests, results, ids, progress).
-const NO_PEOPLE_SIGNALS: [&str; 89] = [
+const NO_PEOPLE_SIGNALS: [&str; 91] = [
     "activate_requested",
     "activity_item_requested",
     "app_host_reply",
@@ -1019,7 +1020,9 @@ const NO_PEOPLE_SIGNALS: [&str; 89] = [
     "call_action_done",
     "call_notes_reply",
     "call_switched",
+    "chat_left",
     "chat_opened",
+    "chat_removed",
     "chat_request_answered",
     "clip_rendered",
     "compose_app_reply",
@@ -4467,7 +4470,7 @@ fn a_tightening_closes_every_popup_through_one_path() {
 
 /// Every QML copy of a person, by file and property, and how it stays as
 /// the meeting allows (every_qml_copy_of_names_is_classified; TASK-0898).
-const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 130] = [
+const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 131] = [
     (
         "AddMembersDialog.qml",
         &["channelName", "teamName"],
@@ -4899,6 +4902,11 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 130] = [
         "JoinTeamPage.qml",
         &["codeError.text"],
         NotMeeting("a team"),
+    ),
+    (
+        "KeptBoxes.qml",
+        &["keptName"],
+        NotMeeting("your own name, to see the sign-out (0.6.2, TASK-0978)"),
     ),
     (
         "LoopChromeBar.qml",

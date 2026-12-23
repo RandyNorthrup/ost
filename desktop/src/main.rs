@@ -1012,6 +1012,25 @@ const AUTOSTART_FLAG: &str = "--autostart";
 /// locales starts fine and aborts only at its first web page.
 const CHECK_WEB_FLAG: &str = "--check-web";
 
+/// Theme.qml's modes: a harness run's --theme=<mode> (Main.qml's
+/// Theme.forced) must be one of them.
+const THEME_MODES: [&str; 5] = ["light", "dark", "highContrast", "classic", "system"];
+
+/// Why a harness run won't start with its --theme (None: it will). Any other
+/// value drew Light without a word (2026-12-22: a run given --theme=hc for
+/// High contrast showed Light, and its pictures passed for High contrast's;
+/// TASK-0675).
+#[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
+fn harness_theme_error(args: &[String]) -> Option<String> {
+    let given = args.iter().find_map(|a| a.strip_prefix("--theme="))?;
+    (!THEME_MODES.contains(&given)).then(|| {
+        format!(
+            "HARNESS: unknown --theme={given} (one of {})",
+            THEME_MODES.join(", ")
+        )
+    })
+}
+
 /// Why a build without the test harness won't start with these arguments
 /// (None: it will). Only OST's own options (--help, --version, --room),
 /// Qt's and one Teams link are taken; the harness's flags and positional
@@ -1230,6 +1249,12 @@ fn main() {
                 "ost-desktop: unrecognized option '{arg}' (test-harness flags need a build with the test-harness feature)\nTry 'ost-desktop --help' for more information."
             );
         }
+        std::process::exit(2);
+    }
+    // A harness run's --theme: one of Theme.qml's modes, or no run.
+    #[cfg(feature = "test-harness")]
+    if let Some(err) = harness_theme_error(&args) {
+        eprintln!("ost-desktop: {err}");
         std::process::exit(2);
     }
     // QML reads local files with XMLHttpRequest: bundled ones (qrc:/:
@@ -1730,6 +1755,28 @@ fn exit_without_static_teardown() -> ! {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// A harness run's --theme: Theme.qml's modes only (TASK-0675).
+    #[test]
+    fn a_harness_theme_is_one_of_theme_qmls_modes() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        for ok in THEME_MODES {
+            assert_eq!(
+                harness_theme_error(&args(&["--x-test", &format!("--theme={ok}")])),
+                None,
+                "{ok}"
+            );
+        }
+        assert_eq!(harness_theme_error(&args(&["--x-test"])), None);
+        for bad in ["hc", "", "HighContrast", "Dark"] {
+            let e = harness_theme_error(&args(&[&format!("--theme={bad}")]));
+            assert_eq!(
+                e.as_deref(),
+                Some(format!("HARNESS: unknown --theme={bad} (one of light, dark, highContrast, classic, system)").as_str()),
+                "{bad}"
+            );
+        }
+    }
 
     /// Chromium's anti-throttling flags only with a video filter chosen.
     #[test]

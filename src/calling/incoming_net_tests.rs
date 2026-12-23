@@ -2025,3 +2025,115 @@ async fn a_media_change_needs_the_conversation_a_renegotiation_link_and_media() 
     assert!(call.media_descriptions_request().is_none());
     assert!(server.requests().is_empty());
 }
+
+// --- Answering a WebRTC offer (TASK-0657.06) ---------------------------
+
+/// The accept's answer, with the call's leg.
+fn accept_with_leg(server: &MockServer) {
+    server.json(
+        "POST",
+        &cc("accept"),
+        200,
+        json!({ "callAcceptanceAcknowledgement": { "links": { "callLeg": cc("leg") } } }),
+    );
+}
+
+/// A call from Teams on the web (a DTLS-SRTP offer) is answered with our
+/// media's answer, accepted, and its media connects: here the caller is a
+/// session of our own on this machine, its offer the invitation's and our
+/// posted answer the one it takes.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_web_callers_offer_is_answered_and_its_media_connects() {
+    let server = MockServer::start();
+    server.sign_in();
+    let _ep = Endpoint::set();
+    server.json("POST", &cc("answer"), 200, json!({}));
+    accept_with_leg(&server);
+    let caller = webrtc_audio::LocalAudio::prepare().await.unwrap();
+    let offer = caller.offer_sdp();
+    let call = IncomingCall::parse(&legacy(Some(&offer)).to_string()).unwrap();
+    let answering = tokio::spawn(async move { auth().answer(call, false, true).await });
+    // The caller takes our answer once it's posted, as Teams would.
+    let answer = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        loop {
+            if let Some(r) = server.requests_to(&cc("answer")).first() {
+                break r.json();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("our answer is posted");
+    let sdp = answer["mediaAnswer"]["mediaContent"]["blob"]
+        .as_str()
+        .expect("an SDP answer")
+        .to_string();
+    let ours = webrtc_audio::WebRtcOffer::parse(&sdp).expect("a DTLS-SRTP answer");
+    let theirs = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        webrtc_audio::WebRtcAudioSession::start_as_offerer(caller, ours),
+    )
+    .await
+    .expect("the caller connects in time")
+    .expect("the caller's media connects");
+    let active = tokio::time::timeout(std::time::Duration::from_secs(30), answering)
+        .await
+        .expect("answered in time")
+        .unwrap()
+        .expect("the call is answered");
+    // Connected, on the leg the acceptance gave, the microphone on.
+    assert!(active.has_audio());
+    assert_eq!(active.call_leg.as_deref(), Some(cc("leg").as_str()));
+    assert!(!active.webrtc.as_ref().unwrap().is_muted());
+    assert_eq!(server.requests_to(&cc("accept")).len(), 1);
+    // Nothing ended.
+    assert!(server.requests_to(&cc("leg")).is_empty());
+    drop(theirs);
+}
+
+/// Invited into a meeting (a cast adding a room, someone adding us): the
+/// processor's offer is answered as a meeting join's is, on its own mids,
+/// and accepted; media that can't connect then hangs the call up on its
+/// leg and the answer fails with why.
+#[tokio::test]
+async fn a_meetings_invitation_is_answered_as_a_meeting_and_hung_up_without_media() {
+    let server = MockServer::start();
+    server.sign_in();
+    let _ep = Endpoint::set();
+    server.json("POST", &cc("answer"), 200, json!({}));
+    accept_with_leg(&server);
+    server.json("DELETE", &cc("leg"), 200, json!({}));
+    // The processor nowhere to be reached: this machine's discard port.
+    let offer = super::super::webrtc_audio::tests::processor_move_offer()
+        .replace("52.113.222.85", "127.0.0.1")
+        .replace(" 3478 ", " 9 ")
+        .replace(" 3480 ", " 9 ");
+    assert!(webrtc_audio::MidMap::for_meeting_offer(&offer).is_some());
+    let call = IncomingCall::parse(&legacy(Some(&offer)).to_string()).unwrap();
+    let e = tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        auth().answer(call, false, true),
+    )
+    .await
+    .expect("over in time")
+    .err()
+    .expect("the answer fails");
+    assert!(format!("{e:#}").contains("media couldn't connect"), "{e:#}");
+    // Answered on the processor's mids (sharing 3, data 4), accepted, then
+    // ended on its leg.
+    let answer = server.requests_to(&cc("answer"));
+    assert_eq!(answer.len(), 1);
+    let blob = answer[0].json()["mediaAnswer"]["mediaContent"]["blob"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        blob.contains("a=mid:3\r\n") && blob.contains("a=mid:4\r\n"),
+        "{blob}"
+    );
+    assert_eq!(server.requests_to(&cc("accept")).len(), 1);
+    let leg = server.requests_to(&cc("leg"));
+    assert_eq!(leg.len(), 1);
+    assert_eq!(leg[0].method, "DELETE");
+}

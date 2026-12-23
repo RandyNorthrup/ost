@@ -117,6 +117,22 @@ upstream releases:
   fixed in the release, 198 not affected (most of them in code the build
   doesn't compile).
 
+### The QtWebEngine part on 2026-12-22 (QtWebEngine 6.140.1, for 0.6.2)
+
+Only the QtWebEngine statements were regenerated, from v0.6.1's published SBOM
+with its QtWebEngine component moved to 6.140.1 (the one library this update
+changes; compared in its PR with the release dry run's own SBOM):
+the statements on the AppImage's QtWebEngine and on the Flatpak's were
+replaced by the new run's, and the rest (Ubuntu packages, Qt's other modules,
+FFmpeg) kept as above. A full run that day also found 92 new OSV records,
+88 of them FFmpeg's, not yet triaged; they wait for the next full refresh.
+
+- **QtWebEngine 6.140.1 (Chromium 158.0.8127.89 security level):** it lacks
+  190 Chromium fixes, and 171 of them affect OST (6.140.0: 458 and 341
+  then). Qt's own records: 8 not affected, CVE-2026-124750 fixed.
+- **The Flatpak's QtWebEngine 6.11.3:** 934 statements of its own (620
+  affected), besides the ones it shares with the AppImage's.
+
 ## How it's made and kept current
 
 The document is generated; edit [`triage.json`](triage.json), not the

@@ -98,7 +98,7 @@ fn a_probe_mostly_lost_changes_nothing() {
     let c = s.probe_due(t0).unwrap();
     let end = send_cluster(&mut s, &c, t0);
     s.on_rtcp(&received(2, 3, 4, 5), end + Duration::from_millis(40));
-    assert!(s.estimate() < 700_000.0, "{}", s.estimate());
+    assert!(s.estimate_bps() < 700_000.0, "{}", s.estimate_bps());
     assert_eq!(s.probe_due(end + Duration::from_millis(100)), None);
     let later = t0 + PROBE_WAIT + Duration::from_millis(10);
     assert_eq!(s.probe_due(later), None, "no further probe after no answer");
@@ -126,7 +126,7 @@ fn sending_under_the_estimate_probes_every_few_seconds() {
     assert_eq!(due.len(), 1, "{due:?}");
     let (ms, c) = due[0];
     assert_eq!(ms, 5_000);
-    assert!((c.bps - 2.0 * s.estimate()).abs() < 1.0, "{c:?}");
+    assert!((c.bps - 2.0 * s.estimate_bps()).abs() < 1.0, "{c:?}");
 }
 
 /// Sending close to the estimate: no probe once the first is done.
@@ -187,7 +187,7 @@ fn no_result_before_the_whole_cluster_has_gone() {
     }
     let early = t0 + Duration::from_millis(20);
     s.on_rtcp(&received(2, 6, 4, 5), early);
-    assert!(s.estimate() < 700_000.0, "{}", s.estimate());
+    assert!(s.estimate_bps() < 700_000.0, "{}", s.estimate_bps());
     // The rest sent; the feedback on all of it makes the result.
     for i in 6..c.packets as u32 {
         let mut p = padding();
@@ -199,7 +199,7 @@ fn no_result_before_the_whole_cluster_has_gone() {
         &received(2, c.packets as u16, 4, 5),
         early + Duration::from_millis(30),
     );
-    assert!(s.estimate() > 1_500_000.0, "{}", s.estimate());
+    assert!(s.estimate_bps() > 1_500_000.0, "{}", s.estimate_bps());
 }
 
 /// A send side whose estimate a probe has raised to 3.6 Mbit/s, sending a
@@ -223,7 +223,7 @@ fn probe_and_answer(s: &mut SendSide, c: &ProbeCluster, t0: Instant, gap: u8) ->
         &received(base, c.packets as u16, 4, gap),
         end + Duration::from_millis(40),
     );
-    s.estimate()
+    s.estimate_bps()
 }
 
 /// A large drop while we send far under the estimate (an overuse signal
@@ -320,7 +320,7 @@ fn a_probe_through_a_bottleneck_finds_its_rate() {
     // 275 bytes at 1 Mbit/s: 2.2 ms apart (9 x 250 µs = 2.25 ms).
     let n = c.packets as u16;
     s.on_rtcp(&received(2, n, 4, 9), end + Duration::from_millis(60));
-    let est = s.estimate();
+    let est = s.estimate_bps();
     // 275 bytes every 2.25 ms is 978 kbit/s; 95 % of it.
     assert!((925_000.0..=935_000.0).contains(&est), "estimate {est}");
     assert_eq!(s.probe_due(end + Duration::from_millis(70)), None);
