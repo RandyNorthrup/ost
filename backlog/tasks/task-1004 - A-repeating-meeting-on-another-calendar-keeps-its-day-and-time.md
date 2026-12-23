@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-22T16:48:00Z'
-updated_date: '2026-12-23T00:31:00Z'
+updated_date: '2026-12-23T02:02:00Z'
 labels:
   - calendar
   - bug
@@ -46,4 +46,10 @@ Then (#882's CI and Codex): Ubuntu 26.04 without tzdata-legacy lacks the old nam
 - The middle tier keeps Teams' own key (MountainStMexico): which zone Teams' service reads for that key can't be told without a live test, so the form's key is left as it is.
 - A series whose first meeting starts inside the repeated hour of a clock change still goes in local time: Graph holds a series to its wall-clock time, so the first meeting can land in either of the two 01:30s.
 - cal52 (live, testpc2/test2, 2026-12-23 00:10 UTC, 7bcaee502's build) passed: the second calendar's weekly series on Wednesdays 17:00 Pacific across March 14, the all-day event on Dec 24 alone, the default calendar's weekly right. A test pins those three events' exact JSON from 7bcaee502 and passes on both heads.
+
+Codex on #882, round 3:
+- Another calendar (Graph): a Custom repeat's Start after the event's day moves the first meeting there (same time of day in the system's zone, across clock changes; same length; all-day stays midnight to midnight), so Graph's startDate is the event's day. An earlier Start keeps the event's day; a repeat ending before its first meeting is refused.
+- Another calendar without the form's zone: a repeating or all-day event goes in the system's zone (no mailbox read). When the event's zone puts the first meeting on another day than the form's, the weekdays and last day move with it.
+- Your own calendar (the middle tier) is sent exactly as 0.6.2 sent it, a later Start and its range included (pinned against v0.6.2). What Teams does there with a later Start, and what an edit of a series does with its StartDate, needs a live check first: a task of its own on main.
+- Every recurrence dialog field checked for another calendar: interval, several weekdays, end date, no end, start date; monthly and yearly are still refused there, as in 0.6.2.
 <!-- SECTION:NOTES:END -->
