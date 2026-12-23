@@ -1076,7 +1076,7 @@ const PEOPLE_SIGNALS: [&str; 10] = [
 ];
 
 /// Signals that name nobody (requests, results, ids, progress).
-const NO_PEOPLE_SIGNALS: [&str; 93] = [
+const NO_PEOPLE_SIGNALS: [&str; 94] = [
     "activate_requested",
     "activity_item_requested",
     "app_host_reply",
@@ -1145,6 +1145,8 @@ const NO_PEOPLE_SIGNALS: [&str; 93] = [
     "recording_consent_asked",
     "recording_consent_failed",
     "reminders_requested",
+    // The name you typed for a chat and why it wasn't saved.
+    "rename_failed",
     "room_add_result",
     "room_join_refused",
     "room_remote_layout_requested",
