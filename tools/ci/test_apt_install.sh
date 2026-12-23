@@ -25,7 +25,7 @@ fail() { echo "FAIL: $*"; fails=1; }
 # runs under the name of one of apt's download methods (or, in the dpkg
 # mode, of a package's maintainer script), as the real one would, so the
 # wrapper's report can tell the two apart.
-mkdir -p "$t/bin" "$t/usr/lib/apt/methods" "$t/var/lib/dpkg/info"
+mkdir -p "$t/bin" "$t/usr/lib/apt/methods" "$t/var/lib/dpkg/info" "$t/apt-archives" "$t/slow"
 # (Scripts, not links to sleep: Ubuntu 26.04's sleep is one program for
 # all of coreutils, which refuses to run under another name.)
 for f in "$t/usr/lib/apt/methods/http" "$t/var/lib/dpkg/info/weston.postinst"; do
@@ -40,8 +40,17 @@ EOF
 cat >> "$t/bin/apt-get" << 'EOF'
 # (apt-prefetch.sh's question, as root on GitHub Actions: nothing to fetch.)
 case " $* " in *" --print-uris "*) exit 0 ;; esac
-for a; do case $a in update | install | satisfy) verb=$a ;; esac; done
+arch=$t/apt-archives
+for a; do
+  case $a in
+    update | install | satisfy) verb=$a ;;
+    Dir::Cache::Archives=*) arch=${a#*=} ;;
+  esac
+done
 echo "apt-get ${verb:-?}" >> "$t/calls"
+# (As Ubuntu's container images do after every update and dpkg run, in
+# apt's own folder: /etc/apt/apt.conf.d/docker-clean.)
+rm -f "$t/apt-archives"/*.deb
 [ "${verb:-}" = update ] && { echo "Hit:1 http://stand-in resolute InRelease"; exit 0; }
 n=$(grep -c '^apt-get install' "$t/calls")
 hang() {
@@ -57,6 +66,13 @@ case $(cat "$t/mode") in
   hang-in-dpkg) [ "$n" -gt 1 ] || hang setsid "$t/var/lib/dpkg/info/weston.postinst" ;;
   always) hang "$t/usr/lib/apt/methods/http" ;;
   fail-once) [ "$n" -gt 1 ] || { echo "E: Failed to fetch http://stand-in/pool/x.deb  404  Not Found"; exit 100; } ;;
+  # The first try fetches a file and then hangs; the next one needs it.
+  keep)
+    if [ "$n" = 1 ]; then mkdir -p "$arch" && : > "$arch/weston_14.0.2-1_amd64.deb" && hang "$t/usr/lib/apt/methods/http"; fi
+    [ -f "$arch/weston_14.0.2-1_amd64.deb" ] || { echo "E: weston_14.0.2-1_amd64.deb, fetched by try 1, is gone"; exit 100; }
+    ;;
+  # Setting up takes 3 of the 5 s (after an apt-prefetch.sh that took 4).
+  slow-install) sleep 3 ;;
 esac
 echo "Setting up weston (14.0.2-1) ..."
 EOF
@@ -76,7 +92,7 @@ run() {
   : > "$t/calls"
   : > "$t/children"
   if env -u GITHUB_STEP_SUMMARY -u OST_APT_AS_ROOT GITHUB_ACTIONS=true PATH="$t/bin:$PATH" \
-       OST_APT_TRY_LIMIT=5 OST_APT_RETRY_PAUSE=0 "$@" timeout 60 sh "$wrapper" install -y -q --no-install-recommends weston \
+       OST_APT_TRY_LIMIT=5 OST_APT_RETRY_PAUSE=0 OST_APT_KEEP_DIR="$t/kept-archives" "$@" timeout 60 sh "$wrapper" install -y -q --no-install-recommends weston \
        > "$t/out" 2>&1; then got=0; else got=$?; fi
   if [ "$got" != "$want" ]; then
     fail "$mode${1:+ ($*)}: exit $got, expected $want"
@@ -140,6 +156,23 @@ none_left always
 
 run fail-once 0
 says fail-once "apt-get install failed (exit 100) (try 1 of 3)"
+
+# What a try fetched is still there for the next one (in its own folder,
+# which the container's update doesn't empty), and gone once it's over.
+run keep 0
+expect_count keep 'apt-get install' 2
+says keep "trying again, with the 1 files fetched so far"
+[ -z "$(find "$t/kept-archives" -name '*.deb')" ] || fail "keep: the kept files are still there after the install: $(find "$t/kept-archives" -name '*.deb')"
+
+# An apt-prefetch.sh that takes 4 of the try's 5 s (a slow mirror) leaves
+# apt-get its own 5 s: the install isn't cut short.
+cp "$wrapper" "$t/slow/apt-install.sh"
+printf '#!/bin/sh\nsleep 4\n' > "$t/slow/apt-prefetch.sh"
+real=$wrapper wrapper=$t/slow/apt-install.sh
+run slow-install 0
+wrapper=$real
+expect_count slow-install 'apt-get install' 1
+grep -q "reached its 5s limit" "$t/out" && fail "slow-install: the install was stopped: $(grep "reached its 5s limit" "$t/out" | head -n 1)"
 
 # The lint: a plain install in a workflow or a CI script is found, with
 # where it is; the wrapper, comments, apt-get's other commands and the
