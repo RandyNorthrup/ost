@@ -53,6 +53,16 @@ pub(crate) fn draft(chat: &str, message: &str) -> Option<EditBack> {
         .cloned()
 }
 
+/// An edit's quote as its draft keeps it (JSON; empty for none): the quote
+/// rebuilt from the stored message by its id (quote_from_view), so what a
+/// restored edit shows and sends never depends on a masked view.
+pub(crate) fn kept_quote(quote: &Option<teams_cli::api::messages::Quote>) -> String {
+    quote
+        .as_ref()
+        .and_then(|q| serde_json::to_string(q).ok())
+        .unwrap_or_default()
+}
+
 /// The edit draft of `message` in `chat` for its edit box (JSON), its
 /// quote's author as the chat's meeting allows now: a draft kept while the
 /// meeting showed more must not show a name it hides since. (What Done then

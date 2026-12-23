@@ -110,3 +110,26 @@ async fn an_edit_not_saved_is_kept_until_saved_cancelled_or_signed_out() {
     assert_eq!(draft("", id), None);
     assert_eq!(draft(chat, ""), None);
 }
+
+/// An edit's kept quote is the one rebuilt from the stored message (its
+/// author and text as received), in the box's quote form; none is empty,
+/// which the box reads as no quote.
+#[test]
+fn an_edits_kept_quote_is_the_stored_messages() {
+    let q = api::messages::Quote {
+        message_id: "1797000000004".into(),
+        sender_mri: "8:orgid:00000000-0000-0000-0000-0000000000a1".into(),
+        sender_name: "Ann Lee".into(),
+        preview: "the plan".into(),
+    };
+    let kept: serde_json::Value = serde_json::from_str(&kept_quote(&Some(q.clone()))).unwrap();
+    assert_eq!(
+        kept,
+        json!({ "message_id": "1797000000004",
+            "sender_mri": "8:orgid:00000000-0000-0000-0000-0000000000a1",
+            "sender_name": "Ann Lee", "preview": "the plan" })
+    );
+    let back: api::messages::Quote = serde_json::from_value(kept).unwrap();
+    assert_eq!(back, q);
+    assert_eq!(kept_quote(&None), "");
+}

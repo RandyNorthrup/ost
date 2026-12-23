@@ -6757,7 +6757,9 @@ impl qobject::ChatBackend {
         let at = id.clone();
         let back = crate::edit_drafts::EditBack {
             html: editor_html.to_string(),
-            quote: quote_json.to_string(),
+            // (Its quote as rebuilt from the stored message, never the
+            // box's masked view; shown masked again by edit_draft_json.)
+            quote: crate::edit_drafts::kept_quote(&quote),
             media: media_json.to_string(),
             ..Default::default()
         };
@@ -6905,7 +6907,9 @@ impl qobject::ChatBackend {
         let qt = self.qt_thread();
         let back = crate::edit_drafts::EditBack {
             html: editor_html.to_string(),
-            quote: quote_json.to_string(),
+            // (Its quote as rebuilt from the stored message, never the
+            // box's masked view; shown masked again by edit_draft_json.)
+            quote: crate::edit_drafts::kept_quote(&quote),
             media: media_json.to_string(),
             importance: extras.importance.clone().unwrap_or_default(),
             extras: extras_json.to_string(),
