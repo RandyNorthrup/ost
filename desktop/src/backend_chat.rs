@@ -454,6 +454,10 @@ pub mod qobject {
         /// Rename the open group chat (Teams' Name group chat).
         #[qinvokable]
         fn rename_chat(self: Pin<&mut ChatBackend>, topic: &QString);
+        /// A rename of the open chat wasn't saved: the name typed, for the
+        /// rename box again, and why, naming the rename (TASK-1013).
+        #[qsignal]
+        fn rename_failed(self: Pin<&mut ChatBackend>, typed: QString, why: QString);
         /// Name a Meet now you started (its pre-join's title field, as
         /// Teams: "<you> named the meeting <title>.").
         #[qinvokable]
@@ -9796,6 +9800,9 @@ impl qobject::ChatBackend {
         {
             return;
         }
+        // (The header shows the new name at once; a failure puts the old one
+        // back and the typed one in the rename box, TASK-1013.)
+        let before = self.rust().current_chat_name.to_string();
         self.as_mut()
             .set_current_chat_name(QString::from(topic.as_str()));
         let qt = self.qt_thread();
@@ -9805,9 +9812,32 @@ impl qobject::ChatBackend {
                 api::msgactions::set_chat_topic(&client, &chat_id, &topic).await
             }
             .await;
-            let _ = qt.queue(move |mut this| match result {
-                Ok(()) => this.as_mut().reload_chats(),
-                Err(e) => core_status(QString::from(short_error(&e).as_str())),
+            let _ = qt.queue(move |mut this| {
+                let open = this.rust().current_chat_id.to_string();
+                let shown = this.rust().current_chat_name.to_string();
+                use crate::failed_actions::{RenameAfter, after_rename};
+                match after_rename(
+                    &chat_id,
+                    &before,
+                    &topic,
+                    &open,
+                    &shown,
+                    &result,
+                    &short_error,
+                ) {
+                    RenameAfter::Saved => this.as_mut().reload_chats(),
+                    RenameAfter::BackInBox { name, typed, why } => {
+                        if let Some(name) = name {
+                            this.as_mut()
+                                .set_current_chat_name(QString::from(name.as_str()));
+                        }
+                        this.as_mut().rename_failed(
+                            QString::from(typed.as_str()),
+                            QString::from(why.as_str()),
+                        );
+                    }
+                    RenameAfter::Told { line } => core_status(QString::from(line.as_str())),
+                }
             });
         });
     }

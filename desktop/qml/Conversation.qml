@@ -116,6 +116,8 @@ Rectangle {
     /// The harness: the posts list's picture cut ({id, limit, full, ranges}).
     function postImagesForTest() { return channelPosts.imagesForTest() }
     function postRepliesForTest(rootId) { return channelPosts.repliesForTest(rootId) }
+    // The rename box as shown: open, the name in it, its notice (TASK-1013).
+    function renameBoxForTest() { return { open: renamePopup.opened, text: nameField.text, notice: renameError.visible ? renameError.text : "" } }
     function channelPeopleForTest() { return { welcome: channelPosts.welcomeForTest(), people: channelPosts.presenceForTest() } }
     /// An agent's meeting (createMeeting): "schedule" or "edit".
     signal agentMeeting(string op, var message, var entry, var command)
@@ -2405,7 +2407,22 @@ Rectangle {
                 height: 16 + 20 + 4 + 32 + (renameError.visible ? 4 + 16 : 0) + 16 + 32 + 16
                 focus: true
                 background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
-                onOpened: { nameField.text = root.chatName; nameField.selectAll(); nameField.forceActiveFocus() }
+                onOpened: { nameField.text = renamePopup.failedText || root.chatName; nameField.selectAll(); nameField.forceActiveFocus() }
+                // A rename that wasn't saved (throttled, no network): the box
+                // opens again with the name typed, saying why; the header
+                // shows the old name again (ChatBackend, TASK-1013).
+                property string failedText: ""
+                property string failedWhy: ""
+                onClosed: { failedText = ""; failedWhy = "" }
+                Connections {
+                    target: chatBackend
+                    function onRenameFailed(typed, why) {
+                        renamePopup.failedText = typed
+                        renamePopup.failedWhy = why
+                        if (renamePopup.opened) nameField.text = typed
+                        else renamePopup.open()
+                    }
+                }
                 readonly property string error: nameField.text.length > 250 ? qsTr("Your group name can't be longer than %1 characters.").arg(250)
                     : nameField.text.indexOf(":") >= 0 ? qsTr("'%1' is not a valid character in group names.").arg(":") : ""
                 Text { x: 16; y: 16; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Group name"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
@@ -2424,7 +2441,7 @@ Rectangle {
                         Accessible.name: qsTr("Group name")
                     }
                 }
-                Text { id: renameError; visible: !!renamePopup.error; x: 16; y: 76; textFormat: Text.PlainText; text: renamePopup.error; font.family: root.th.font; font.pixelSize: 12; color: root.th.redForeground1 }
+                Text { id: renameError; visible: !!(renamePopup.error || renamePopup.failedWhy); x: 16; y: 76; width: parent.width - 32; elide: Text.ElideRight; textFormat: Text.PlainText; text: renamePopup.error || renamePopup.failedWhy; font.family: root.th.font; font.pixelSize: 12; color: root.th.redForeground1 }
                 Row {
                     anchors.right: parent.right; anchors.rightMargin: 16
                     y: parent.height - 16 - 32
