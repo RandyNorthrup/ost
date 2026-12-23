@@ -359,3 +359,22 @@ fn senders_say_when_they_ended_and_keyframes_are_requested_by_fir_too() {
     assert!(screen_motion());
     set_screen_motion(false);
 }
+
+/// TASK-1007: a 1:1 call's camera goes at 30 fps (at 15, Teams desktop's
+/// re-offers could end the call); 0.6.2's 640x360 stays, and meetings, the
+/// avatar and the preview before a call are as they were.
+#[test]
+fn a_one_to_one_calls_camera_goes_at_30_fps_and_a_meetings_at_15() {
+    let one = |device, one_to_one| {
+        let ((w, h, fps), cfg) = camera_send(device, one_to_one);
+        (w, h, fps, cfg.fps, cfg.kbps)
+    };
+    assert_eq!(one(None, true), (640, 360, 30, 30, 800));
+    assert_eq!(one(Some("pipewire:cam"), true), (640, 360, 30, 30, 800));
+    assert_eq!(one(None, false), (640, 360, 15, 15, 600));
+    let avatar = Some(super::super::camera::AVATAR_DEVICE);
+    assert_eq!(one(avatar, true), (1280, 720, 30, 30, 1500));
+    assert_eq!(one(avatar, false), (1280, 720, 30, 30, 1500));
+    // The camera's picture before a call: 0.6.2's.
+    assert_eq!(capture_format(None), (SEND_W, SEND_H, 15));
+}

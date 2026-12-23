@@ -2705,6 +2705,7 @@ impl WebRtcAudioSession {
                 v.rtp.clone(),
                 device,
                 Some(self.send_control.clone()),
+                !self.meeting,
             )?;
             *v.keyframe_req.lock().unwrap_or_else(|e| e.into_inner()) =
                 Some(sender.keyframe.clone());

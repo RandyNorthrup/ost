@@ -1028,6 +1028,34 @@ const CAMERA: SendConfig = SendConfig {
     effects: true,
 };
 
+/// A 1:1 call's camera: the same 640x360, at 30 fps (TASK-1007). At 15 fps
+/// Teams desktop can re-offer the call over and over, asking for 540p and
+/// 720p by turns, until its call controller ends the leg after 99
+/// renegotiations; at 30 fps it settled (live 2026-12-23: two 15 fps calls
+/// ended within about 2 minutes, at 640x360 and at 960x540; two 30 fps
+/// calls stayed at about 6 re-offers a minute and went on). The camera is
+/// asked for 30 fps and whatever it gives is sent. 800 kbit/s keeps each
+/// picture close to 0.6.2's 600 kbit/s at 15 fps.
+pub const ONE_TO_ONE_FPS: u32 = 30;
+const ONE_TO_ONE_KBPS: u32 = 800;
+
+/// A call's camera: what to capture (width, height, fps) and how to send
+/// it. Meetings keep 15 fps (their media processor asks for what it wants).
+fn camera_send(device: Option<&str>, one_to_one: bool) -> ((u32, u32, u32), SendConfig) {
+    if device == Some(super::camera::AVATAR_DEVICE) {
+        return (capture_format(device), AVATAR);
+    }
+    if one_to_one {
+        let cfg = SendConfig {
+            fps: ONE_TO_ONE_FPS,
+            kbps: ONE_TO_ONE_KBPS,
+            ..CAMERA
+        };
+        return ((SEND_W, SEND_H, ONE_TO_ONE_FPS), cfg);
+    }
+    (capture_format(device), CAMERA)
+}
+
 /// What you share, as sent: the compact view's share preview (Teams'
 /// SharingPreview in its gallery call monitor).
 pub const SHARE_PREVIEW: &str = "myshare";
@@ -1201,20 +1229,18 @@ impl RtpLine {
 impl VideoSender {
     /// Open the camera (`device`, else /dev/video0) and start sending RTP
     /// packets (payload type `pt`) on `line` to `out`; in a meeting,
-    /// `control` carries what the media processor asks for.
+    /// `control` carries what the media processor asks for. `one_to_one`:
+    /// a 1:1 call's camera, at [`ONE_TO_ONE_FPS`].
     pub fn start(
         out: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
         pt: u8,
         line: Arc<RtpLine>,
         device: Option<String>,
         control: Option<Arc<SendControl>>,
+        one_to_one: bool,
     ) -> anyhow::Result<Self> {
-        let (w, h, fps) = capture_format(device.as_deref());
-        let cfg = if device.as_deref() == Some(super::camera::AVATAR_DEVICE) {
-            AVATAR
-        } else {
-            CAMERA
-        };
+        let ((w, h, fps), cfg) = camera_send(device.as_deref(), one_to_one);
+        tracing::info!(one_to_one, fps = cfg.fps, kbps = cfg.kbps, "camera send");
         let (camera, frames) = super::camera::CameraCapture::start(device.as_deref(), w, h, fps)?;
         let stop = Arc::new(AtomicBool::new(false));
         let keyframe = Arc::new(AtomicBool::new(true));
