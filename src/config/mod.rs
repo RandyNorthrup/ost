@@ -2170,3 +2170,7 @@ mod storage_tests {
 #[cfg(test)]
 #[path = "config_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "keyring_fixture_tests.rs"]
+mod fixture_tests;

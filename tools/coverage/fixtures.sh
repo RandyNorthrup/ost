@@ -22,6 +22,9 @@
 #   (org.freedesktop.host.portal.Registry), which takes OST's app ID once per
 #   connection. With OST_MOCK_PORTAL_REQUIRE_REGISTRATION=1 set for `start`, the
 #   Camera calls are refused until the connection has registered.
+# - a desktop keyring (mock_secret_service.py): the Secret Service on that bus, its
+#   lock, unlock prompt, lost entries and failures set by the tests through its
+#   org.ost.MockSecrets interface.
 #
 # The tests that need them are #[ignore]d with the reason "needs the device fixtures"
 # unless built with --cfg ost_coverage (the Coverage workflow, which starts the fixtures
@@ -32,8 +35,9 @@
 #   tools/coverage/fixtures.sh stop /tmp/ost-fixtures
 #
 # Needs: dbus-daemon, pipewire, wireplumber, pw-cli, SPA's videotestsrc plugin and
-# Python's D-Bus and GLib bindings (Ubuntu: dbus-daemon pipewire pipewire-bin
-# wireplumber libspa-0.2-modules python3-dbus python3-gi).
+# Python's D-Bus, GLib and cryptography bindings (Ubuntu: dbus-daemon pipewire
+# pipewire-bin wireplumber libspa-0.2-modules python3-dbus python3-gi
+# python3-cryptography).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -101,6 +105,12 @@ CONF
   wait_for 10 "the mock portal" python3 -I -c \
     "import dbus,sys; sys.exit(0 if dbus.SessionBus().name_has_owner('org.freedesktop.portal.Desktop') else 1)"
 
+  # The desktop keyring (mock_secret_service.py), for the keyring's tests.
+  python3 -I "$here/mock_secret_service.py" >"$dir/secrets.log" 2>&1 &
+  echo $! >"$dir/secrets.pid"
+  wait_for 10 "the mock Secret Service" python3 -I -c \
+    "import dbus,sys; sys.exit(0 if dbus.SessionBus().name_has_owner('org.freedesktop.secrets') else 1)"
+
   # The camera: SPA's test pattern as a Video/Source node a camera list takes for a camera.
   pw-cli create-node adapter "{ factory.name=videotestsrc library.name=videotestsrc/libspa-videotestsrc node.name=$CAMERA_NODE node.description=\"OST fixture camera\" media.class=Video/Source media.role=Camera object.linger=true }" \
     >"$dir/camera.log" 2>&1
@@ -138,7 +148,7 @@ mutes() {
 }
 
 stop() {
-  for p in portal wireplumber pipewire dbus; do
+  for p in secrets portal wireplumber pipewire dbus; do
     if [ -f "$dir/$p.pid" ]; then kill "$(cat "$dir/$p.pid")" 2>/dev/null || true; fi
   done
   sleep 0.5

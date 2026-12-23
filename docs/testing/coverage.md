@@ -186,6 +186,15 @@ machine with speakers, read back that they're still muted.
   connection that hasn't registered, so a missing registration fails the
   test. [`tools/coverage/test_mock_portal.py`](../../tools/coverage/test_mock_portal.py)
   checks those rules in the Coverage job.
+- a desktop keyring on that bus
+  ([`tools/coverage/mock_secret_service.py`](../../tools/coverage/mock_secret_service.py)):
+  the Secret Service as OST's keyring store reaches it (keyring-core's zbus
+  store, the encrypted `dh-ietf1024-sha256-aes128-cbc-pkcs7` session), with
+  one "login" collection. The tests set its state through
+  `org.ost.MockSecrets`: locked, with an unlock prompt that is answered or
+  dismissed; entries lost; a daemon that fails every call.
+  [`tools/coverage/test_mock_secret_service.py`](../../tools/coverage/test_mock_secret_service.py)
+  checks it in the Coverage job.
 
 The tests that need them are in `*_fixture_tests.rs` modules
 (`fixture_tests` in the test names) and are `#[ignore]`d, with the reason
