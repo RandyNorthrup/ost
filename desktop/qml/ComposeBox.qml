@@ -8,6 +8,7 @@ import QtQuick.Dialogs
 import com.ost.desktop
 import "mention_query.mjs" as MentionQuery
 import "bot_menu.mjs" as BotMenu
+import "draft_keys.mjs" as DraftKeys
 
 // Teams' simplified compose (266342), measured on winpc. The same box is the
 // chat's compose and the in-place editor of a message (Teams edits in place
@@ -489,6 +490,10 @@ Item {
     property string enterKey: settingsBackend.setting("enterKey") || "send"
     readonly property alias editor: input
     readonly property bool empty: input.length === 0 && files.length === 0 && cloudFiles.length === 0 && !quote && !videoClip && !loop
+    /// A reply's kept draft this box took (DraftKeys.takeKept), cleared once
+    /// the box is empty again (TASK-1014).
+    property string keptDraftKey: ""
+    onEmptyChanged: DraftKeys.boxEmptied(chatBackend, root)
     // Once the text wraps the box stays multiline until it is empty again
     // (Teams 461103 / 458473).
     property bool grown: false
@@ -2530,7 +2535,7 @@ Item {
     // Write with Copilot (Teams' compose Copilot): for a Microsoft 365
     // Copilot licence where Teams' settings turn it on, between Attach
     // files and Loop components, in chats, channel posts and replies.
-    readonly property var copilotState: chatBackend.composeCopilotJson ? JSON.parse(chatBackend.composeCopilotJson) : ({})
+    readonly property var copilotState: { const j = chatBackend.composeCopilotJson; return j ? JSON.parse(j) : ({}) }
     readonly property bool copilotAllowed: !!copilotState.allowed
     function openCopilot(anchor) {
         if (!root.copilotAllowed) return

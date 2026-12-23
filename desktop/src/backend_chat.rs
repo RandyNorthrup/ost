@@ -2431,9 +2431,8 @@ pub(super) fn files_may_have_gone(e: &anyhow::Error, posted: bool) -> bool {
 /// What the status bar says when a message with files didn't go: where
 /// it went (`to`), whether it was a post's reply (`reply`: its reply box
 /// doesn't take it back; its files, `names`, are to be attached again,
-/// and its text is in Drafts if `in_drafts`: a threads channel's reply,
-/// whose draft opens in its thread with the text), and whether it may
-/// have gone anyway.
+/// and its text is in Drafts if `in_drafts`: its draft opens with its
+/// post), and whether it may have gone anyway.
 pub(super) fn files_not_sent_text(
     to: Returned,
     reply: bool,
@@ -12729,12 +12728,10 @@ impl qobject::ChatBackend {
                 let lines = returned_file_lines(&lines, &files, &stamps);
                 let names = file_line_names(&lines);
                 let reply = is_reply_key(&conversation);
-                // (A reply's text is told to be in Drafts only where its
-                // draft opens with it: a threads channel's thread view keeps
-                // a reply's draft, a posts channel's reply box none.)
-                let in_drafts = reply
-                    && returns_text(&draft)
-                    && this.channel_is_threads(reply_channel(&conversation));
+                // (A reply's draft opens with its post: a threads channel's
+                // thread view keeps it, a posts channel's reply box takes it
+                // when it opens empty.)
+                let in_drafts = reply && returns_text(&draft);
                 draft["files"] = json!(lines);
                 let to = this.as_mut().give_back_to(RichBack {
                     chat: conversation,

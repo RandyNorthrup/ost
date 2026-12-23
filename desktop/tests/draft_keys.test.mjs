@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { replyOf, inChannel, openLink } from "../qml/draft_keys.mjs";
+import { replyOf, inChannel, openLink, takeKept, boxEmptied } from "../qml/draft_keys.mjs";
 
 const CHANNEL = "19:ch@thread.tacv2";
 const REPLY = CHANNEL + ";messageid=1797900000001";
@@ -44,4 +44,68 @@ test("Drafts and Main go by them", () => {
     // The link opens the thread where its box keeps the reply's draft.
     const jump = main.slice(main.indexOf("function onMessagesJsonChanged()"));
     assert.ok(jump.indexOf("threadsPane.openThread(j.parent)") > 0);
+});
+
+// A reply box as takeKept and boxEmptied see it, and chatBackend's drafts.
+function fakes(drafts, text) {
+    const backend = {
+        drafts: Object.assign({}, drafts),
+        draftJson(k) { return this.drafts[k] ? JSON.stringify(this.drafts[k]) : "" },
+        setDraft(k, t) { if (t) this.drafts[k] = { text: t }; else delete this.drafts[k] },
+    };
+    const box = {
+        text: text || "", keptDraftKey: "",
+        get empty() { return !this.text },
+        setDraftState(d) { this.text = d ? d.text || "" : "" },
+    };
+    return { backend, box };
+}
+
+test("a posts channel's reply box opening empty takes its post's kept draft, kept until it's empty again", () => {
+    const { backend, box } = fakes({ [REPLY]: { text: "the reply that didn't go" } });
+    assert.equal(takeKept(backend, box, REPLY), true);
+    assert.equal(box.text, "the reply that didn't go");
+    // Still kept while the box holds it: closed by accident, the next box
+    // takes it again.
+    assert.ok(backend.drafts[REPLY]);
+    boxEmptied(backend, box);
+    assert.ok(backend.drafts[REPLY]);
+    const again = fakes(backend.drafts);
+    assert.equal(takeKept(again.backend, again.box, REPLY), true);
+    // Sent (the box cleared) or emptied by the person: gone.
+    box.text = "";
+    boxEmptied(backend, box);
+    assert.equal(backend.drafts[REPLY], undefined);
+    assert.equal(box.keptDraftKey, "");
+});
+
+test("a box with text keeps it; a chat's key or no draft takes nothing", () => {
+    const typed = fakes({ [REPLY]: { text: "kept" } }, "typed since");
+    assert.equal(takeKept(typed.backend, typed.box, REPLY), false);
+    assert.equal(typed.box.text, "typed since");
+    assert.ok(typed.backend.drafts[REPLY]);
+    const chat = fakes({ "19:a_b@unq.gbl.spaces": { text: "a chat's" } });
+    assert.equal(takeKept(chat.backend, chat.box, "19:a_b@unq.gbl.spaces"), false);
+    const none = fakes({});
+    assert.equal(takeKept(none.backend, none.box, REPLY), false);
+    // A box that took nothing clears nothing when it empties.
+    const other = fakes({ [REPLY]: { text: "kept" } }, "x");
+    other.box.text = "";
+    boxEmptied(other.backend, other.box);
+    assert.ok(other.backend.drafts[REPLY]);
+});
+
+test("ChannelPosts' and PostThread's reply boxes take it; ComposeBox clears it once empty", () => {
+    const posts = readFileSync(new URL("../qml/ChannelPosts.qml", import.meta.url), "utf8");
+    const open = posts.slice(posts.indexOf("function openReply(id) {"), posts.indexOf("function closeReply(id) {"));
+    assert.ok(open.indexOf('DraftKeys.takeKept(chatBackend, box, root.channelId + ";messageid=" + id)') > 0);
+    const post = readFileSync(new URL("../qml/PostThread.qml", import.meta.url), "utf8");
+    const reopen = post.slice(post.indexOf("function reopen() {"));
+    assert.ok(reopen.indexOf("if (openedKey && !win.chatThread) DraftKeys.takeKept(chatBackend, compose, openedKey)") > 0);
+    // Another post in the view: the last one's draft stays kept.
+    const reset = post.slice(post.indexOf("function resetCompose() {"));
+    const forget = reset.indexOf('compose.keptDraftKey = ""');
+    assert.ok(forget > 0 && forget < reset.indexOf("compose.clear()"));
+    const box = readFileSync(new URL("../qml/ComposeBox.qml", import.meta.url), "utf8");
+    assert.ok(box.indexOf("onEmptyChanged: DraftKeys.boxEmptied(chatBackend, root)") > 0);
 });

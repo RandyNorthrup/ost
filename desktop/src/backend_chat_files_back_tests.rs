@@ -112,14 +112,14 @@ fn the_status_says_where_it_is_and_never_that_a_sent_one_wasnt() {
         "Couldn't send the message with files. It's back in its box when you open the chat."
     );
     // A channel post's reply: its reply box doesn't take it back. Its text
-    // is in Drafts (a threads channel's, whose draft opens in its thread);
-    // its files are named to attach again.
+    // is in Drafts (its post's reply box takes it); its files are named
+    // to attach again.
     assert_eq!(
         files_not_sent_text(Returned::Kept, true, true, &names, false),
         "Couldn't send the message with files. Its text is in Drafts. \
          Attach report.docx, plan.xlsx again."
     );
-    // (A posts channel's reply box keeps no draft: not sent to Drafts.)
+    // (No text: nothing in Drafts.)
     assert_eq!(
         files_not_sent_text(Returned::Kept, true, false, &names, false),
         "Couldn't send the message with files. Attach report.docx, plan.xlsx again."
@@ -415,8 +415,8 @@ fn every_file_send_hands_a_failure_back() {
     // A changed file's upload isn't sent: its record only while current.
     assert!(f.contains("match current_upload(&v) {"));
     assert!(f.contains("files_may_have_gone(&e, posted)"));
-    // "In Drafts" only for a threads channel's reply.
-    assert!(f.contains("this.channel_is_threads(reply_channel(&conversation))"));
+    // A reply with text: "In Drafts" (its post's reply box takes it).
+    assert!(f.contains("let in_drafts = reply && returns_text(&draft);"));
     assert!(!f.contains("Err(e) => core_status(QString::from(short_error(&e)"));
     // A reply's uploaded pictures stay until it has gone (they come back
     // with it otherwise).

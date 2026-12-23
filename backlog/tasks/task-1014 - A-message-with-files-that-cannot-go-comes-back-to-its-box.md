@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-23T00:21:00Z'
-updated_date: '2026-12-23T00:45:00Z'
+updated_date: '2026-12-23T02:44:00Z'
 labels:
   - chat
   - compose
@@ -62,4 +62,8 @@ Round 2 (coordinator review):
 - Drafts: a reply's draft (channel;messageid=post) had no name ("Chat"), sat under Chats, and a click selected a chat of that key. Now named "Team > Channel" (draft_row_name), under Channels (draft_keys.mjs), and opened as a message link (its channel, then its thread: a threads channel's thread pane keeps the reply's draft, so the text is in its box). A posts channel's reply box keeps no draft, so the status says "Its text is in Drafts." only for a threads channel's reply.
 - Names: more than three files name the first three "and N more".
 - --draft-reply-test harness mode checks Drafts live (row, Channels chip, opened thread with the text).
+
+Round 3 (coordinator review): a posts channel's reply boxes (ChannelPosts, PostThread) keep no drafts, so a reply's text would still have been lost there. A reply box opening empty now takes its post's kept draft (DraftKeys.takeKept: setDraftState with draftJson); the draft stays kept until the box is empty again (sent or emptied: ComposeBox onEmptyChanged -> DraftKeys.boxEmptied), so a box closed by accident gets it back next time. PostThread skips it for a threads channel (its Conversation keeps the draft) and forgets the key when it switches posts. "Its text is in Drafts." is now said for any reply with text. --draft-reply-test=<channel> covers a posts channel too.
+
+Box fixes (2026-12-23 UTC): the first commit did not compile (send_files_in moved editor_html before files_back_draft borrowed it; now editor_html.as_ref().filter). Round 3 added one unqualified chatBackend access in ChannelPosts, PostThread and ComposeBox each; each offsets it by reading a context JSON property once where it read it twice (same behaviour). no_network_means_not_sent kept its listener bound (the request timed out instead of being refused); it closes the port first now.
 <!-- SECTION:NOTES:END -->

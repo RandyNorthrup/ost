@@ -6,6 +6,7 @@ import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import "hover_bar.js" as HoverPlace
+import "draft_keys.mjs" as DraftKeys
 
 // A channel post's conversation: Teams' post view. It fills the channel's
 // pane ("See details", inPane) or a window of its own (ThreadWindow,
@@ -320,6 +321,9 @@ Item {
         if (openedKey) { const p = openedKey.split(";messageid="); chatBackend.closeThreadWindow(p[0], p[1]) }
         openedKey = key
         if (openedKey) chatBackend.openThreadWindow(channelId, rootId)
+        // The post's kept reply draft into the (empty) reply box; a threads
+        // channel's thread is a Conversation, which keeps its own (TASK-1014).
+        if (openedKey && !win.chatThread) DraftKeys.takeKept(chatBackend, compose, openedKey)
     }
     // Opening the thread changes threadWindowsJson, which `thread` reads.
     // threadKey can change while `thread` itself is being worked out (the
@@ -332,6 +336,8 @@ Item {
     // empty, so nothing typed or attached for one post goes to another.
     onThreadKeyChanged: { resetCompose(); reopenLater.restart() }
     function resetCompose() {
+        // (The last post's kept draft stays kept: not emptied by the person.)
+        compose.keptDraftKey = ""
         compose.quote = null
         compose.clear()
         pendingFiles = []
@@ -1265,7 +1271,8 @@ Item {
             return general ? { id: general.id, name: win.teamName, groupId: win.teamId } : null
         }
         tagMentions: {
-            const all = chatBackend.teamTagsJson ? JSON.parse(chatBackend.teamTagsJson) : {}
+            const tags = chatBackend.teamTagsJson
+            const all = tags ? JSON.parse(tags) : {}
             return teamMention ? (all[teamMention.id] || []) : []
         }
         files: win.pendingFiles
