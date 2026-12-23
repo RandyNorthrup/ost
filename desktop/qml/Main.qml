@@ -758,7 +758,15 @@ Window {
         running: true
         onTriggered: { gc(); backend.trimMemory("idle") }
     }
-    Connections { target: chatBackend; function onCurrentChatIdChanged() { idleTrim.restart() } }
+    Connections {
+        target: chatBackend
+        function onCurrentChatIdChanged() { idleTrim.restart() }
+        // An edit that wasn't saved is kept as that message's edit draft
+        // (TASK-1012): said, and where to find it.
+        function onEditNotSaved(chatId, messageId) {
+            window.showToast({ text: qsTr("Couldn't save your edit. Choose Edit on the message to get it back."), intent: "error", duration: 12000 })
+        }
+    }
     Connections { target: rail; function onCurrentChanged() { idleTrim.restart() } }
     onVisibilityChanged: v => {
         if (v !== Window.Hidden && v !== Window.Minimized) return

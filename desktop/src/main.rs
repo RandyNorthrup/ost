@@ -23,6 +23,7 @@ mod clip_edit;
 mod clip_frames;
 mod clip_mask;
 mod desktop_dnd;
+mod edit_drafts;
 mod ffi;
 mod help_bundle;
 mod hfp_calls;

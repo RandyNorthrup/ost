@@ -339,6 +339,18 @@ pub mod qobject {
         /// its draft (draftJson's form, with quote, scheduleAt, importance).
         #[qsignal]
         fn compose_returned(self: Pin<&mut ChatBackend>, chat_id: QString, draft_json: QString);
+        /// An edit that wasn't saved (TASK-1012): what the edit box held is
+        /// kept as that message's edit draft (`edit_draft_json`).
+        #[qsignal]
+        fn edit_not_saved(self: Pin<&mut ChatBackend>, chat_id: QString, message_id: QString);
+        /// The edit draft kept for a message shown here whose edit wasn't
+        /// saved (TASK-1012): {html, quote, media, importance}, or "" for
+        /// none. (By the message's chat, as the edit found it.)
+        #[qinvokable]
+        fn edit_draft_json(self: &ChatBackend, message_id: &QString) -> QString;
+        /// Forget a message's edit draft (the edit cancelled).
+        #[qinvokable]
+        fn drop_edit_draft(self: Pin<&mut ChatBackend>, message_id: &QString);
         /// Open a chat and load its messages.
         #[qinvokable]
         fn select_chat(self: Pin<&mut ChatBackend>, chat_id: &QString, chat_name: &QString);
@@ -5845,7 +5857,16 @@ impl qobject::ChatBackend {
             return;
         }
         let at = id.clone();
-        self.message_action(&at, move |client, chat| {
+        // (Kept as the box's HTML: the text, escaped, its lines as breaks.)
+        let back = crate::edit_drafts::EditBack {
+            html: text
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('\n', "<br>"),
+            ..Default::default()
+        };
+        self.message_action_kept(&at, Some(back), move |client, chat| {
             Box::pin(async move { api::messages::edit_message(&client, &chat, &id, &text).await })
         });
     }
@@ -5903,7 +5924,13 @@ impl qobject::ChatBackend {
         let quote: Option<api::messages::Quote> =
             serde_json::from_str(&quote_json.to_string()).ok();
         let at = id.clone();
-        self.message_action(&at, move |client, chat| {
+        let back = crate::edit_drafts::EditBack {
+            html: editor_html.to_string(),
+            quote: quote_json.to_string(),
+            media: media_json.to_string(),
+            ..Default::default()
+        };
+        self.message_action_kept(&at, Some(back), move |client, chat| {
             Box::pin(async move {
                 api::messages::edit_message_html(
                     &client,
@@ -6041,7 +6068,15 @@ impl qobject::ChatBackend {
         let busy = !lines.is_empty();
         let at = id.clone();
         let qt = self.qt_thread();
-        self.message_action(&at, move |client, chat| {
+        let back = crate::edit_drafts::EditBack {
+            html: editor_html.to_string(),
+            quote: quote_json.to_string(),
+            media: media_json.to_string(),
+            importance: extras.importance.clone().unwrap_or_default(),
+            extras: extras_json.to_string(),
+            ..Default::default()
+        };
+        self.message_action_kept(&at, Some(back), move |client, chat| {
             Box::pin(async move {
                 // New files as a send makes them: uploaded to your chat
                 // files (a channel's folder for a channel), or a cloud
@@ -6129,9 +6164,41 @@ impl qobject::ChatBackend {
         });
     }
 
+    pub fn edit_draft_json(&self, message_id: &QString) -> QString {
+        let id = message_id.to_string();
+        crate::edit_drafts::draft(&self.chat_of(&id), &id)
+            .and_then(|d| serde_json::to_string(&d).ok())
+            .map(|j| QString::from(j.as_str()))
+            .unwrap_or_default()
+    }
+
+    pub fn drop_edit_draft(self: Pin<&mut Self>, message_id: &QString) {
+        let id = message_id.to_string();
+        crate::edit_drafts::drop_draft(&self.chat_of(&id), &id);
+    }
+
     /// Run a message change in the open chat, then reload it.
     pub(super) fn message_action<F>(self: Pin<&mut Self>, message_id: &str, act: F)
     where
+        F: FnOnce(
+                TeamsClient,
+                String,
+            ) -> std::pin::Pin<
+                Box<dyn std::future::Future<Output = anyhow::Result<()>> + Send>,
+            > + Send
+            + 'static,
+    {
+        self.message_action_kept(message_id, None, act);
+    }
+
+    /// [`message_action`](Self::message_action) for an edit: when it fails,
+    /// what the edit box held comes back with `edit_not_saved` (TASK-1012).
+    pub(super) fn message_action_kept<F>(
+        self: Pin<&mut Self>,
+        message_id: &str,
+        back: Option<crate::edit_drafts::EditBack>,
+        act: F,
+    ) where
         F: FnOnce(
                 TeamsClient,
                 String,
@@ -6145,15 +6212,37 @@ impl qobject::ChatBackend {
             return;
         }
         let qt = self.qt_thread();
+        let message_id = message_id.to_string();
+        // (An edit's sign-in session, taken as it starts.)
+        let back = back.map(|b| crate::edit_drafts::EditBack {
+            session: teams_cli::auth::session(),
+            ..b
+        });
         runtime().spawn(async move {
             let changed = chat_id.clone();
             let result = match TeamsClient::new().await {
                 Ok(client) => act(client, chat_id).await,
                 Err(e) => Err(e),
             };
-            let _ = qt.queue(move |mut this| match result {
-                Ok(()) => this.as_mut().reload_where(&changed),
-                Err(e) => core_status(QString::from(short_error(&e).as_str())),
+            let _ = qt.queue(move |mut this| {
+                // (An edit: saved, its draft goes; not saved, what its box
+                // held is kept as its draft and the person told.)
+                let edit = back.is_some();
+                let tell = back
+                    .is_some_and(|b| crate::edit_drafts::settle(&changed, &message_id, b, &result));
+                match result {
+                    Ok(()) => this.as_mut().reload_where(&changed),
+                    // (An edit's failure is the notice's, or no one's after
+                    // a sign-out: not the request's raw line.)
+                    Err(_) if edit => core_status(QString::default()),
+                    Err(e) => core_status(QString::from(short_error(&e).as_str())),
+                }
+                if tell {
+                    this.as_mut().edit_not_saved(
+                        QString::from(changed.as_str()),
+                        QString::from(message_id.as_str()),
+                    );
+                }
             });
         });
     }
