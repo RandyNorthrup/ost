@@ -33,6 +33,9 @@ mod key_typer;
 mod launcher_badge;
 mod link_gate;
 mod lock_watch;
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod log_lint_tests;
 mod loopback_ws;
 mod mem_trim;
 #[cfg(feature = "test-harness")]
@@ -1204,6 +1207,32 @@ fn main() {
     // Opened once the window is up and signed in.
     if let Some(l) = link.clone() {
         backend::request_open_link(l);
+    }
+    // Earlier versions' logs, at the first start of this one (TASK-0995):
+    // not one another profile's OST is still writing (its socket answers,
+    // or it was written in the last 10 minutes by an OST from before the
+    // socket); this profile's own is never that.
+    if let Some(state) = teams_cli::private_fs::state_dir() {
+        let me = teams_cli::config::profile();
+        let running = |p: Option<&str>| {
+            if p == me.as_deref() {
+                return false;
+            }
+            let answers = backend::instance_socket_for(p.unwrap_or_default())
+                .is_some_and(|s| std::os::unix::net::UnixStream::connect(s).is_ok());
+            let name = match p {
+                Some(p) => format!("ost-desktop-{p}.log"),
+                None => "ost-desktop.log".to_string(),
+            };
+            let recent = std::fs::symlink_metadata(state.join(name))
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| {
+                    t.elapsed()
+                        .is_ok_and(|a| a < std::time::Duration::from_secs(600))
+                });
+            answers || recent
+        };
+        account_files::clean_up_old_logs(&state, env!("CARGO_PKG_VERSION"), &running);
     }
     let log = log_path();
     // Owner-only. Settings ▸ Privacy ▸ Extended diagnostics data: keep

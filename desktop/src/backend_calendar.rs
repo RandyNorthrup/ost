@@ -383,8 +383,8 @@ impl qobject::CalendarBackend {
             }
             .await;
             let msg = match result {
-                Ok(path) => {
-                    tracing::info!(path = %path.display(), "attendance report saved");
+                Ok(_) => {
+                    tracing::info!("attendance report saved");
                     file_downloaded(true)
                 }
                 Err(e) => {

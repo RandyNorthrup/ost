@@ -318,6 +318,63 @@ pub(crate) fn remove_fetchable_at_sign_out(at: &SignOutPlaces) -> usize {
     gone
 }
 
+/// The state file that says which version removed earlier versions' logs.
+const LOG_CLEANUP_MARK: &str = "log-cleanup";
+
+/// The profile an OST log file in the state folder is for (None inside
+/// for the first account's): `ost-desktop[-<profile>][.previous].log`.
+fn log_owner(n: &str) -> Option<Option<String>> {
+    let stem = n
+        .strip_suffix(".previous.log")
+        .or_else(|| n.strip_suffix(".log"))?;
+    match stem.strip_prefix("ost-desktop") {
+        Some("") => Some(None),
+        Some(rest) => rest
+            .strip_prefix('-')
+            .filter(|p| teams_cli::config::valid_profile_name(p))
+            .map(|p| Some(p.to_string())),
+        None => None,
+    }
+}
+
+/// At the first start of a version: earlier versions' logs go (they may
+/// hold lines that version no longer writes: file names, search words),
+/// every profile's, OST's own names only, never through a link. A log
+/// another profile's OST is still writing (`running`, by its profile)
+/// stays, and the clean-up is tried again at the next start. Call before
+/// this profile's log is opened. How many went.
+pub(crate) fn clean_up_old_logs(
+    state: &Path,
+    version: &str,
+    running: &dyn Fn(Option<&str>) -> bool,
+) -> usize {
+    let mark = state.join(LOG_CLEANUP_MARK);
+    if std::fs::read_to_string(&mark).is_ok_and(|v| v.trim() == version) {
+        return 0;
+    }
+    let Ok(entries) = std::fs::read_dir(state) else {
+        return 0;
+    };
+    let (mut gone, mut kept) = (0, 0);
+    for e in entries.flatten() {
+        let name = e.file_name();
+        let Some(owner) = name.to_str().and_then(log_owner) else {
+            continue;
+        };
+        if running(owner.as_deref()) {
+            kept += 1;
+        } else if private_fs::remove_file_inside(state, &e.path()) {
+            gone += 1;
+        }
+    }
+    if kept == 0
+        && let Err(e) = private_fs::write_private(&mark, version.as_bytes())
+    {
+        tracing::warn!("log clean-up not recorded: {e}");
+    }
+    gone
+}
+
 #[cfg(all(test, unix))]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
@@ -622,6 +679,61 @@ mod tests {
         for d in [&cache, &config, &state, &dl, &out] {
             let _ = std::fs::remove_dir_all(d);
         }
+    }
+
+    /// Earlier versions' logs: every profile's goes, except one another
+    /// OST still writes (then again at the next start); other files and
+    /// links stay.
+    #[test]
+    fn earlier_versions_logs_go_once_unless_still_written() {
+        let (state, out) = (tmp("logs"), tmp("logs-out"));
+        for f in [
+            "ost-desktop.log",
+            "ost-desktop.previous.log",
+            "ost-desktop-work.log",
+            "ost-desktop-busy.log",
+            "drafts.json",
+            "ost-desktop-a b.log",
+        ] {
+            std::fs::write(state.join(f), b"x").unwrap();
+        }
+        std::fs::write(out.join("mine.log"), b"x").unwrap();
+        std::os::unix::fs::symlink(out.join("mine.log"), state.join("ost-desktop-link.log"))
+            .unwrap();
+        let busy = std::cell::Cell::new(true);
+        let running = |p: Option<&str>| busy.get() && p == Some("busy");
+        assert_eq!(clean_up_old_logs(&state, "0.6.3", &running), 3);
+        for f in [
+            "ost-desktop.log",
+            "ost-desktop.previous.log",
+            "ost-desktop-work.log",
+        ] {
+            assert!(!state.join(f).exists(), "{f}");
+        }
+        assert!(
+            state.join("ost-desktop-busy.log").exists()
+                && state.join("drafts.json").exists()
+                && state.join("ost-desktop-a b.log").exists()
+        );
+        assert!(out.join("mine.log").exists(), "a link's target");
+        assert!(
+            !state.join(LOG_CLEANUP_MARK).exists(),
+            "one is still written"
+        );
+        busy.set(false);
+        assert_eq!(clean_up_old_logs(&state, "0.6.3", &running), 1);
+        assert_eq!(
+            std::fs::read_to_string(state.join(LOG_CLEANUP_MARK)).unwrap(),
+            "0.6.3"
+        );
+        std::fs::write(state.join("ost-desktop.log"), b"new").unwrap();
+        assert_eq!(
+            clean_up_old_logs(&state, "0.6.3", &running),
+            0,
+            "once per version"
+        );
+        let _ = std::fs::remove_dir_all(&state);
+        let _ = std::fs::remove_dir_all(&out);
     }
 
     #[test]

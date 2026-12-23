@@ -3050,10 +3050,9 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 v.and_then(|v| v.as_str()).unwrap_or_default().to_string()
             };
             tracing::info!(
-                "UNREAD-DEBUG {} unread={} topic={:?} last.id={} type={} from={} compose={} horizon={:?} bookmark={:?}",
+                "UNREAD-DEBUG {} unread={} last.id={} type={} from={} compose={} horizon={:?} bookmark={:?}",
                 id,
                 unread,
-                s(c.pointer("/threadProperties/topic")),
                 s(last.and_then(|l| l.get("id"))),
                 s(last.and_then(|l| l.get("messagetype"))),
                 s(last.and_then(|l| l.get("from")))

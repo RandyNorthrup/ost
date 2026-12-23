@@ -7165,7 +7165,7 @@ impl qobject::ChatBackend {
                 match dir {
                     Some(dir) => {
                         let path = api::drive::download(&client, &item, &dir).await?;
-                        tracing::info!(path = %path.display(), "file downloaded");
+                        tracing::info!(kind = %path.extension().and_then(|e| e.to_str()).unwrap_or(""), "file downloaded");
                         Ok(file_downloaded(false))
                     }
                     None => {

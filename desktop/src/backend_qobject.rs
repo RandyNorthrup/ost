@@ -3747,7 +3747,7 @@ impl qobject::Backend {
                         }
                         let content = p.get("content").and_then(|c| c.as_str()).filter(|_| kind == "highlightsPublish");
                         let body = api::event_highlights::recording_body(&g("name"), &g("objectUrl"), duration, &g("driveId"), &g("id"), content, kind != "highlightsPublish");
-                        tracing::warn!(kind = %kind, name = %g("name"), url = %g("objectUrl").split('?').next().unwrap_or_default(), drive = !g("driveId").is_empty(), item = !g("id").is_empty(), duration = ?duration, "event highlights: sending recording");
+                        tracing::warn!(kind = %kind, has_url = !g("objectUrl").is_empty(), drive = !g("driveId").is_empty(), item = !g("id").is_empty(), duration = ?duration, "event highlights: sending recording");
                         let v = api::events::add_session_recording(&client, &event, &session, &body).await?;
                         tracing::info!(kind = %kind, content = content.map(str::len).unwrap_or(0), status = %v.pointer("/publishProgress/status").and_then(|x| x.as_str()).unwrap_or_default(), "event highlights: recording sent");
                         Ok(json!({ "recording": v, "file": f }))
@@ -3762,7 +3762,7 @@ impl qobject::Backend {
                         let dir = download_dir().ok_or_else(|| anyhow::anyhow!("No Downloads folder"))?;
                         let docx = p.get("docx").and_then(|d| d.as_bool()).unwrap_or(false);
                         let path = api::event_highlights::download(&s("location"), docx, &s("name"), &dir).await?;
-                        tracing::info!(path = %path.display(), "event highlights: downloaded");
+                        tracing::info!("event highlights: downloaded");
                         Ok(json!({ "path": path.display().to_string() }))
                     }
                     "highlightsGenerate" => {

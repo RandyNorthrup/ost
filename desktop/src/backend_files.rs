@@ -832,7 +832,7 @@ impl qobject::FilesBackend {
             api::drive_speed::timing("download", started, usize::from(result.is_ok()));
             let msg = match result {
                 Ok(path) => {
-                    tracing::info!(path = %path.display(), "file downloaded");
+                    tracing::info!(kind = %path.extension().and_then(|e| e.to_str()).unwrap_or(""), "file downloaded");
                     file_downloaded(false)
                 }
                 Err(e) => short_error(&e),
@@ -1904,7 +1904,7 @@ impl qobject::FilesBackend {
             .await;
             let msg = match result {
                 Ok(path) => {
-                    tracing::info!(path = %path.display(), "file downloaded");
+                    tracing::info!(kind = %path.extension().and_then(|e| e.to_str()).unwrap_or(""), "file downloaded");
                     file_downloaded(false)
                 }
                 Err(e) => short_error(&e),

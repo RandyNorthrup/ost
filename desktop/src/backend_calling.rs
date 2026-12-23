@@ -9266,7 +9266,7 @@ impl qobject::CallBackend {
                     "[]".to_string()
                 }
             };
-            tracing::info!(query = %query, rooms = %json, "rooms found");
+            tracing::info!(query_len = query.chars().count(), "rooms found");
             let _ = qt.queue(move |mut this| {
                 this.as_mut()
                     .tenant_rooms_ready(QString::from(query.as_str()), QString::from(json.as_str()))
@@ -10714,8 +10714,8 @@ impl qobject::CallBackend {
             teams_cli::calling::meeting_options::utf16le_with_bom(&self.rust().attendance.tsv());
         let msg =
             match teams_cli::api::files::save_unique(&dir, "meetingAttendanceList.csv", &bytes) {
-                Ok(path) => {
-                    tracing::info!(path = %path.display(), "attendance list saved");
+                Ok(_) => {
+                    tracing::info!("attendance list saved");
                     file_downloaded(true)
                 }
                 Err(e) => {

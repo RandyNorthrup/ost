@@ -4651,7 +4651,7 @@ async fn room_incoming(
                 .filter(|e| !e.is_empty() && !e.starts_with("0001-"))
         })
         .unwrap_or_default();
-    tracing::info!(%title, %meeting_end, auto_exit, "room mode: call title");
+    tracing::info!(title_len = title.chars().count(), %meeting_end, auto_exit, "room mode: call title");
     let accept = match decision {
         Decision::Accept { video } => Some(video),
         Decision::Ring(reason) => {
@@ -12440,7 +12440,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // A meeting states update's answer (such as the notes' claim or link):
     // its outcome per state.
     if json.contains("\"updateMeetingStatesResponse\"") {
-        tracing::info!(answer = %json.chars().take(700).collect::<String>(), "meeting states: answer");
+        // (Its length only: it can carry the notes' link and file name.)
+        tracing::info!(answer_len = json.len(), "meeting states: answer");
     }
     tracing::debug!(payload = %json, "call event payload");
 }
