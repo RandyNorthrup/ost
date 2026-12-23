@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-14T03:25:00Z'
-updated_date: '2026-12-23T06:07:00Z'
+updated_date: '2026-12-23T09:36:00Z'
 labels:
   - calendar
   - weather
@@ -41,4 +41,9 @@ Rule built (agreed with the coordinator), on local branch weather-gate-0799:
 - From the start-up's answer, only the three booleans are kept. The test build logs names and booleans of privacy/connected-experience keys, for the live check.
 - Not checked: the organization policy (202333) when roaming is on, because roaming on already hides the weather. "Download online content" isn't read, as Teams reads it only for personal accounts.
 - Where Features sits in the answer isn't confirmed. The code takes the first Features within two levels, and the test build logs its path. The OST-only leg of cal56 confirms it.
+
+Tests, 2026-12-23 (calendar agent):
+- ghbuild harness-tests "api::calendar" (run 51289942420): 136 passed, 0 failed. That covers all 132 tests in calendar.rs and its two net-test files.
+- Red drill, allows() always true (run 51295002422): exactly the three gate tests failed, the_weathers_gate_is_read_from_the_start_up_as_teams_reads_it, the_week_offers_the_weather_only_through_the_gate and outlooks_start_up_answer_sets_the_weathers_gate.
+- AC #1 stays open until cal56's OST runs show where Features sits in a real StartupData answer, and what the three values are for test2. AC #2 needs an account that Teams shows weather for.
 <!-- SECTION:NOTES:END -->
