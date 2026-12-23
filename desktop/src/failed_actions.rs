@@ -61,6 +61,8 @@ pub(crate) enum Shown {
     MessageUnread,
     /// The chat list's Hide (`true`) or Unhide (`false`).
     ChatHidden(bool),
+    /// Settings' Read receipts turned on (`true`) or off (`false`).
+    ReadReceipts(bool),
 }
 
 /// What a shown change whose request failed leaves behind.
@@ -92,6 +94,7 @@ pub(crate) fn after_shown(
         Shown::MessageUnread => Some("Couldn't mark the message as unread"),
         Shown::ChatHidden(true) => Some("Couldn't hide the chat"),
         Shown::ChatHidden(false) => Some("Couldn't unhide the chat"),
+        Shown::ReadReceipts(_) => None,
     };
     Some(Undo {
         put_back: unchanged,

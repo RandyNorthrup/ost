@@ -195,6 +195,9 @@ pub struct SettingsRust {
     update_json: QString,
     theme_mode: QString,
     read_receipts: bool,
+    /// Read receipts' toggles so far: a failed save puts the toggle back
+    /// only when it's the latest (TASK-1013).
+    read_receipts_changes: u64,
     ecs_loads: i32,
 }
 
@@ -996,16 +999,37 @@ impl qobject::SettingsBackend {
     }
 
     pub fn change_read_receipts(mut self: Pin<&mut Self>, on: bool) {
+        let before = self.rust().read_receipts;
         self.as_mut().set_read_receipts(on);
+        self.as_mut().rust_mut().read_receipts_changes += 1;
+        let mark = self.rust().read_receipts_changes;
+        let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
                 api::messages::set_read_receipts_enabled(&client, on).await
             }
             .await;
-            if let Err(e) = result {
-                tracing::warn!("saving read receipts failed: {}", short_error(&e));
+            if let Err(e) = &result {
+                tracing::warn!("saving read receipts failed: {}", short_error(e));
             }
+            // (Not saved: the toggle goes back, as Teams' settings app does,
+            // and settings_error names it as for change_setting, TASK-1013.)
+            let _ = qt.queue(move |mut this| {
+                let latest = this.rust().read_receipts_changes == mark;
+                if let Some(undo) = crate::failed_actions::after_shown(
+                    crate::failed_actions::Shown::ReadReceipts(on),
+                    latest,
+                    &result,
+                    &short_error,
+                ) {
+                    if undo.put_back {
+                        this.as_mut().set_read_receipts(before);
+                    }
+                    this.as_mut()
+                        .set_settings_error(QString::from("readReceiptsEnabled"));
+                }
+            });
         });
     }
 }
