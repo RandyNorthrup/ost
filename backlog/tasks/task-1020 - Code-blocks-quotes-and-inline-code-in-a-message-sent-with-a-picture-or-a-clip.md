@@ -4,6 +4,7 @@ title: Code blocks, quotes and inline code in a message sent with a picture or a
 status: To Do
 assignee: []
 created_date: '2026-12-23T04:55:00Z'
+updated_date: '2026-12-23T09:32:00Z'
 labels:
   - compose
 dependencies: []
@@ -21,3 +22,17 @@ A message with picked or pasted pictures, or with a recorded clip, is sent from 
 - [ ] #1 Measured: what goes over the wire and what Teams shows for a message with a code block, a quote and inline code sent together with a picture, and together with a clip
 - [ ] #2 If anything is lost or changed, such a message goes as the box had it (as a message without pictures does), with a test on the sent HTML
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Prepared 2026-12-23 (read of the send path on 0.6.3's #896 head, nothing run):
+- With pictures or a clip the main box sends Qt's own HTML (ComposeSend.qml: clip and pictures send box.editorHtml; text without media sends box.formatted). Both go through teams_html_with_media (backend_chat.rs finish_rich and send_clip), so a picture and a clip behave the same.
+- The box marks a code block (CodeBlockP, BlockLang), a quote (QuoteBlock) and inline code (InlineCode) with Qt user properties (richtext.cpp). Qt's HTML never writes them: every block is a <p style="margin-top:...">, code text a Cascadia Mono span.
+- The converter (src/api/messages.rs) then finds no itemtype for the CodeBlockEditor <p>, no <pre>, <blockquote> or <code>; it drops font-family, keeps background-color, and drops empty paragraphs.
+- Expected: code block LOST (plain lines, language and blank lines gone) and quote LOST (plain paragraph), with a picture and with a clip; inline code CHANGED (a white background span, not <code>).
+- Also affected: a picture message that comes back to its box (qtHtml) loses the markers there too; FirstMessageClip keeps box.editorHtml(). Not affected: thread replies (sendAsReply uses formattedText) and the pop-out window (box.formatted).
+- No test covers these formats with media: formatting_bar_output_is_sent_as_teams_sends_it has no media; picked_items_are_sent_as_teams_sends_them and editor_html_becomes_teams_html have no code, quote or inline code.
+- Short live check: inline code + a code block (an indented line, a blank line) + a quoted line, sent once with a picture, once with a clip, once with neither. Read the sent content for <pre class="language-", CodeBlockEditor, <blockquote>, <code>.
+- Likely fix if confirmed: send box.formatted (RichText's export already writes <img src> and mention links) on both media paths and in FirstMessageClip, and update tst_compose_send's two editorHtml tests.
+<!-- SECTION:NOTES:END -->
