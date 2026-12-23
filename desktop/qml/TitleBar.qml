@@ -104,8 +104,9 @@ Rectangle {
     readonly property var be: backend
     readonly property var cb: chatBackend
     // Main.qml's QuickMessageSender: the "/chat <person>" message goes
-    // through it (TASK-1012).
-    property var quickSender: null
+    // through it, so one that fails is kept (TASK-1012). Required: without
+    // it a failed message would be dropped with nothing said.
+    required property var quickSender
     readonly property var ahb: appHostBackend
     signal togglePin()
     // (Out of a slash command first: its rows hide the field, and a hidden
@@ -813,8 +814,7 @@ Rectangle {
         // (Through the cards' sender, TASK-1012: one that fails is kept in
         // that person's card and you're told, never dropped. Their chat
         // isn't opened, as before.)
-        if (root.quickSender) root.quickSender.send(root.slashPerson.mri, root.slashPerson.name, t, true)
-        else root.cb.sendQuickMessage(root.slashPerson.mri, t)
+        root.quickSender.send(root.slashPerson.mri, root.slashPerson.name, t, true)
         slashMessage.text = ""
         root.leaveSlash()
         field.focus = false

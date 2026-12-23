@@ -89,6 +89,18 @@ Item {
             compare(sender.told, [])
         }
 
+        // A title bar without the sender isn't made at all: no "/chat"
+        // message can go around it and be dropped when it fails.
+        function test_the_sender_is_required() {
+            const c = Qt.createComponent("../qml/TitleBar.qml")
+            compare(c.status, Component.Ready)
+            ignoreWarning(/Required property quickSender was not initialized/)
+            compare(c.createObject(root, { width: 400 }), null)
+            const made = c.createObject(root, { width: 400, quickSender: sender })
+            verify(made)
+            made.destroy()
+        }
+
         function test_one_refused_before_it_went_is_kept_with_why() {
             slashTo("8:orgid:t2", "OST Test 2", "a message far too long to go")
             compare(chatBackend.sent, [])
