@@ -11729,6 +11729,36 @@ impl qobject::ChatBackend {
                 if let Err(e) = &result {
                     tracing::warn!("hide chat failed: {}", short_error(e));
                 }
+                // (Not hidden or unhidden: the list shows it as it was, and
+                // says so, TASK-1013.)
+                let still = this
+                    .rust()
+                    .chats
+                    .iter()
+                    .find(|c| c["id"].as_str() == Some(id.as_str()))
+                    .is_some_and(|c| c["hidden"].as_bool().unwrap_or(false) == hidden);
+                if let Some(undo) = crate::failed_actions::after_shown(
+                    crate::failed_actions::Shown::ChatHidden(hidden),
+                    still,
+                    &result,
+                    &short_error,
+                ) {
+                    if undo.put_back {
+                        if let Some(c) = this
+                            .as_mut()
+                            .rust_mut()
+                            .chats
+                            .iter_mut()
+                            .find(|c| c["id"].as_str() == Some(id.as_str()))
+                        {
+                            c["hidden"] = json!(!hidden);
+                        }
+                        this.as_mut().publish_chats();
+                    }
+                    if let Some(line) = undo.line {
+                        core_status(QString::from(line.as_str()));
+                    }
+                }
                 this.as_mut().reload_chats_soon(true);
             });
         });

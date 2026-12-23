@@ -190,3 +190,20 @@ async fn a_chat_or_message_not_marked_read_or_unread_shows_as_it_was_and_says_so
     )
     .await;
 }
+
+#[tokio::test]
+async fn a_chat_not_hidden_or_unhidden_shows_as_it_was_and_says_so() {
+    for (hidden, told) in [
+        (true, "Couldn't hide the chat"),
+        (false, "Couldn't unhide the chat"),
+    ] {
+        fails_as(
+            Shown::ChatHidden(hidden),
+            "PUT",
+            "/v1/users/ME/conversations/",
+            Some(told),
+            move |c| async move { api::msgactions::set_chat_hidden(&c, CHAT, hidden).await },
+        )
+        .await;
+    }
+}
