@@ -1978,3 +1978,7 @@ pub(crate) mod net_tests;
 #[cfg(test)]
 #[path = "oauth_status_tests.rs"]
 mod status_tests;
+
+#[cfg(test)]
+#[path = "oauth_renew_net_tests.rs"]
+mod renew_net_tests;
