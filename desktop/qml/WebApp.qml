@@ -630,6 +630,20 @@ Item {
         printWatchdog.restart()
         printer.loadHtml(d.html, /^https:\/\//.test(base) ? base : String(root.home))
     }
+    // ---- Closing the page (a form's Close) ------------------------------
+    /// The holder answers the page's own "leave?" (its beforeunload) with
+    /// a dialog of its own: pageLeaveAsked(request), then
+    /// request.dialogAccept() to close or request.dialogReject() to stay.
+    property bool asksBeforeClose: false
+    /// Ask the page to close as a tab closes (its beforeunload handlers
+    /// run): pageCloseAllowed when it may, or pageLeaveAsked first when it
+    /// asks (asksBeforeClose). With no page yet it may close at once.
+    function requestPageClose() {
+        if (root.web) root.web.requestClose()
+        else root.pageCloseAllowed()
+    }
+    signal pageCloseAllowed()
+    signal pageLeaveAsked(var request)
     signal pagePrinted(string filePath, bool success)
     function printed(filePath, success) {
         console.warn("WEBAPP printed", filePath, success)

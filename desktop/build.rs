@@ -180,6 +180,8 @@ fn main() {
         "qml/RingOthersDialog.qml",
         "qml/PeoplePane.qml",
         "qml/ConfirmDialog.qml",
+        "qml/DiscardEventDialog.qml",
+        "qml/PageCloseGuard.qml",
         "qml/TransferDialog.qml",
         "qml/PersonalRefusedDialog.qml",
         "qml/MeetingFileShareDialog.qml",

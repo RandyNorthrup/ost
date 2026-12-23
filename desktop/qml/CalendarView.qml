@@ -5546,7 +5546,11 @@ Item {
         anchors.rightMargin: root.copilotWidth
         z: 11
         readonly property var win: CalLayout.pageWindow(width, height)
-        onVisibleChanged: if (!visible) { composeHost.active = false; root.refreshAfterCompose() }
+        onVisibleChanged: if (!visible) {
+            // (Closed another way, Save's stageViewClose: any Close in hand ends.)
+            composeGuard.reset()
+            composeHost.active = false; root.refreshAfterCompose()
+        }
         Loader {
             anchors.fill: parent
             active: composeLayer.visible
@@ -5576,7 +5580,7 @@ Item {
                 color: ccHover.hovered ? composeBar.hoverFill : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(composeClose, composeBar.glyph) }
                 HoverHandler { id: ccHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: composeLayer.visible = false }
+                TapHandler { onTapped: root.closeCompose() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
             }
         }
@@ -5589,6 +5593,7 @@ Item {
                 appName: "Calendar"; appId: "ef56c0de-36fc-4ef8-b417-3d82ba9d073c"
                 homeTemplate: root.composeUrl
                 hostContext: ({ entityId: "calendar", subEntityId: JSON.stringify({ type: "compose" }) })
+                asksBeforeClose: true
                 onHostEvent: (name, json) => {
                     console.warn("CALCOMPOSE host", name, (json || "").slice(0, 300))
                     if (name === "stageViewClose") composeLayer.visible = false
@@ -5599,6 +5604,19 @@ Item {
             }
         }
     }
+    // Close: as Teams 26334's New event, at once when nobody typed in it,
+    // else "Discard event" first (PageCloseGuard, TASK-0740).
+    PageCloseGuard {
+        id: composeGuard
+        th: theme
+        page: composeHost.item
+        onClosed: composeLayer.visible = false
+    }
+    function closeCompose() { if (composeLayer.visible) composeGuard.requestClose() }
+    function composeDiscardShownForTest() { return composeGuard.asking }
+    function composeDiscardOkForTest() { composeGuard.okForTest() }
+    function composeDiscardCancelForTest() { composeGuard.cancelForTest() }
+    function composeOpenForTest() { return composeLayer.visible }
     Component {
         id: composeWindow
         Window {
