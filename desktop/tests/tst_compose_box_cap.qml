@@ -144,6 +144,27 @@ Item {
             verify(p.y >= -0.5 && p.y + c.height <= v.height + 0.5, "the caret at " + p.y + " is out of the viewport (" + v.height + ")")
             verify(box.height <= root.room + 0.5)
         }
+        // The window shortened while you write at the end of a long box:
+        // the viewport shrinks under the caret, and scrolls to keep it in
+        // view (Codex on #884: it stayed clipped until the caret moved).
+        function test_caret_stays_in_view_when_the_window_shrinks() {
+            fill()
+            const ed = editor()
+            ed.forceActiveFocus()
+            ed.cursorPosition = ed.length
+            for (let k = 0; k < 12; ++k) { keyClick(Qt.Key_Return, Qt.ShiftModifier); keyClick(Qt.Key_A, Qt.ShiftModifier) }
+            wait(0)
+            const v = viewport()
+            const at = () => ed.mapToItem(v, ed.cursorRectangle.x, ed.cursorRectangle.y).y
+            verify(at() + ed.cursorRectangle.height <= v.height + 0.5, "the caret shows before")
+            const tall = v.height
+            box.maxHeight = root.room - 120
+            waitForRendering(box)
+            wait(0)
+            verify(v.height < tall - 60, "the viewport shrank (" + tall + " to " + v.height + ")")
+            verify(at() >= -0.5 && at() + ed.cursorRectangle.height <= v.height + 0.5,
+                   "the caret at " + at() + " is out of the viewport (" + v.height + ")")
+        }
         // Long text alone scrolls inside its 270 and is clipped there: its
         // lines never paint over the URGENT!/schedule row above (C3, 101 KB
         // pasted with Urgent and a schedule).

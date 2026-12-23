@@ -2267,6 +2267,10 @@ Item {
             // while anything is scrolled, so nothing scrolled paints over the
             // header or the toolbar.
             height: Math.min(root.areaContentH, root.areaMaxH)
+            // Shortened (the window made smaller), it keeps the caret in
+            // view while you write: its place in the text hasn't moved, so
+            // nothing else brings it back (Codex on #884).
+            onHeightChanged: if (input.activeFocus) Qt.callLater(root.keepCaretInArea)
             clip: root.maxAreaScroll > 0 || root.maxTextScroll > 0
             // The wheel scrolls the text, then the rest of the box.
             WheelHandler {
