@@ -383,3 +383,39 @@ fn a_sign_out_removes_only_this_profiles_desktop_files() {
     remove_desktop_account_files(&cache, &state, Some("work2"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A work account's renewal that Azure AD throttles, or that can't reach
+/// it, fails and keeps the sign-in whole: the refresh token and every
+/// token stay as they were, and nobody is signed out (only a refused
+/// refresh token ends a sign-in).
+#[tokio::test]
+async fn a_throttled_or_offline_renewal_never_signs_anyone_out() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    for (what, reply) in [("throttled", throttled()), ("offline", Reply::hang_up())] {
+        let server = MockServer::start();
+        server.on("POST", WORK_TOKEN, move |_| reply.clone());
+        server.sign_in();
+
+        assert!(refresh().await.is_err(), "{what}");
+        let kept = server.saved_config().unwrap();
+        assert_eq!(
+            kept.get_refresh_token().as_deref(),
+            Some("test-refresh"),
+            "{what}"
+        );
+        assert_eq!(
+            kept.get_access_token().unwrap().token,
+            "test-access",
+            "{what}"
+        );
+        assert_eq!(
+            kept.get_skype_token().unwrap().token,
+            "test-skype",
+            "{what}"
+        );
+        assert!(!take_sign_in_refused(), "{what}");
+        // Asked once: the failure isn't retried at once against a
+        // throttled service.
+        assert_eq!(server.requests_to(WORK_TOKEN).len(), 1, "{what}");
+    }
+}
