@@ -3039,12 +3039,16 @@ impl qobject::CallBackend {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let got = crate::style_my_room::generate(&theme).await;
-            let out = match crate::style_my_room::settle(&tag, got) {
-                Some(Ok(keys)) => serde_json::json!({ "frames": keys }),
-                Some(Err(e)) => serde_json::json!({ "error": e.code() }),
-                None => serde_json::json!({ "cancelled": true }),
-            };
+            // Settled on the Qt thread, as cancel runs: a view that closes
+            // before this runs has cancelled, and its pictures are
+            // forgotten here. If the queue is gone (the app is closing),
+            // nothing is shown and the frames go with the process.
             let _ = qt.queue(move |_| {
+                let out = match crate::style_my_room::settle(&tag, got) {
+                    Some(Ok(keys)) => serde_json::json!({ "frames": keys }),
+                    Some(Err(e)) => serde_json::json!({ "error": e.code() }),
+                    None => serde_json::json!({ "cancelled": true }),
+                };
                 with_core(|b| {
                     // identity_mask: generated background pictures' frame keys, name nobody
                     b.events_reply(
