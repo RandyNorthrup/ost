@@ -32,3 +32,26 @@ export function afterMove({ loading, occurrence, start, end, from, to }) {
     return { start: s, end: end && end.getTime() < s.getTime() ? new Date(s) : end };
 }
 
+
+/// A series made from a meeting that isn't one yet (Recurring, or the repeat
+/// list, in a new form or while editing): weekly on its weekday from its own
+/// Start date, until the last such weekday within six months (Outlook's
+/// default).
+export function defaultSeries(eventStart) {
+    const s = dayOf(eventStart), e = new Date(s);
+    e.setMonth(e.getMonth() + 6);
+    while (e.getDay() !== s.getDay()) e.setDate(e.getDate() - 1);
+    return { unit: "week", days: [s.getDay()], start: s, end: e };
+}
+
+/// The repeat list's choice `i` (1 Every weekday, 2 Daily, 3 Weekly,
+/// 4 Monthly, 5 Yearly, 6 Custom) as Set recurrence opens with it: from the
+/// meeting's own Start date, but for Custom on a series, which keeps its own
+/// start and end (a series read from elsewhere keeps its dates).
+export function preset(i, eventStart, series) {
+    const s = dayOf(eventStart), day = [s.getDay()];
+    if (i === 6 && series) return { unit: series.unit, interval: series.interval, days: series.days, start: series.start, end: series.end };
+    const p = [null, { unit: "week", days: [1, 2, 3, 4, 5] }, { unit: "day", days: day }, { unit: "week", days: day },
+               { unit: "month", days: day }, { unit: "year", days: day }, { unit: "week", days: day }][i];
+    return p ? { unit: p.unit, interval: 1, days: p.days, start: s, end: null } : null;
+}
