@@ -9,7 +9,12 @@
 #
 # - a D-Bus session bus (<dir>/run/bus);
 # - a PipeWire server and WirePlumber (the session manager, which links a stream to the
-#   node it targets), their sockets in <dir>/run;
+#   node it targets), their sockets in <dir>/run. WirePlumber runs without its device
+#   monitors (ALSA, Bluetooth, V4L2, libcamera): on a machine with a sound card, a second
+#   WirePlumber with the ALSA monitor opens the real card and applies its own state to it
+#   (with an empty state directory, unmuting the speakers). `start` fails if a real
+#   device shows up anyway, and `stop` fails if the real cards' mute switches (amixer)
+#   changed while the fixtures ran;
 # - a camera: a PipeWire videotestsrc node with media.role=Camera, node.name
 #   ost-fixture-camera ($OST_FIXTURE_CAMERA_NODE);
 # - the desktop portal's Camera interface on that bus (mock_portal.py): access
@@ -66,6 +71,24 @@ start() {
   echo $! >"$dir/pipewire.pid"
   wait_for 10 PipeWire pw-cli info 0
 
+  # No device monitors: the fixtures' devices are the ones made below, never the machine's.
+  mkdir -p "$XDG_CONFIG_HOME/wireplumber/wireplumber.conf.d"
+  cat >"$XDG_CONFIG_HOME/wireplumber/wireplumber.conf.d/90-ost-fixtures.conf" <<'CONF'
+wireplumber.profiles = {
+  main = {
+    hardware.audio = disabled
+    hardware.bluetooth = disabled
+    hardware.video-capture = disabled
+    monitor.alsa = disabled
+    monitor.alsa-midi = disabled
+    monitor.bluez = disabled
+    monitor.bluez-midi = disabled
+    monitor.v4l2 = disabled
+    monitor.libcamera = disabled
+  }
+}
+CONF
+  mutes >"$dir/mutes.before"
   wireplumber >"$dir/wireplumber.log" 2>&1 &
   echo $! >"$dir/wireplumber.pid"
 
@@ -80,6 +103,11 @@ start() {
   pw-cli create-node adapter "{ factory.name=videotestsrc library.name=videotestsrc/libspa-videotestsrc node.name=$CAMERA_NODE node.description=\"OST fixture camera\" media.class=Video/Source media.role=Camera object.linger=true }" \
     >"$dir/camera.log" 2>&1
   wait_for 10 "the fixture camera" sh -c "pw-cli ls Node | grep -q 'node.name = \"$CAMERA_NODE\"'"
+  if pw-cli ls Device | grep -E 'device\.api = "(alsa|bluez5|v4l2|libcamera)"' >&2; then
+    echo "fixtures: WirePlumber opened the machine's own devices (above); stopping" >&2
+    stop
+    return 1
+  fi
 
   cat <<EOF
 export XDG_RUNTIME_DIR='$XDG_RUNTIME_DIR'
@@ -88,12 +116,40 @@ export OST_FIXTURE_CAMERA_NODE='$CAMERA_NODE'
 EOF
 }
 
+# mutes: each real sound card's playback switches, as amixer reads them from the card
+# itself (nothing when there's no card or no amixer).
+mutes() {
+  if ! command -v amixer >/dev/null; then
+    if ls -d /proc/asound/card[0-9]* >/dev/null 2>&1; then
+      echo "fixtures: no amixer (alsa-utils), so the sound cards' mute switches aren't checked" >&2
+    fi
+    return 0
+  fi
+  local card
+  for card in /proc/asound/card[0-9]*; do
+    [ -d "$card" ] || continue
+    { amixer -c "${card#/proc/asound/card}" scontents 2>/dev/null || true; } |
+      awk -v c="${card##*/}" '/^Simple mixer control/ { name = $0 }
+        /Playback.*\[(on|off)\]/ { ch = $0; sub(/:.*/, "", ch); sub(/^ +/, "", ch)
+          match($0, /\[(on|off)\]/); print c ": " name ": " ch " " substr($0, RSTART, RLENGTH) }'
+  done
+}
+
 stop() {
   for p in portal wireplumber pipewire dbus; do
     if [ -f "$dir/$p.pid" ]; then kill "$(cat "$dir/$p.pid")" 2>/dev/null || true; fi
   done
   sleep 0.5
+  local changed=0
+  if [ -f "$dir/mutes.before" ]; then
+    mutes >"$dir/mutes.after"
+    if ! diff "$dir/mutes.before" "$dir/mutes.after" >&2; then
+      echo "fixtures: a real sound card's mute switches changed while the fixtures ran (above)" >&2
+      changed=1
+    fi
+  fi
   rm -rf "$dir"
+  return $changed
 }
 
 case $cmd in
