@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-22T23:24:00Z'
-updated_date: '2026-12-22T23:41:00Z'
+updated_date: '2026-12-23T02:59:00Z'
 labels:
   - messaging
   - bug
@@ -32,8 +32,8 @@ Fixed for 0.6.3, each in its own commit.
 <!-- AC:BEGIN -->
 - [x] #1 A /chat message that fails is kept as an unsent message the person is told about and can retry, through the same path as the profile card's quick message, the size refusal included; /chat still doesn't open the chat
 - [x] #2 When Meet now's title isn't saved the person is told the meeting started without it, with the title they typed in the notice
-- [ ] #3 Each fix has a test that fails without it, with the service answering 429 and with no network
-- [ ] #4 A failed edit (a chat message, a channel post or reply) is kept as that message's edit draft, in memory only, and the person is told "Couldn't save your edit. Choose Edit on the message to get it back."; Edit then opens with the draft, even if the message changed elsewhere since; a saved edit or a cancel clears it; never shown in another chat, for another message or for another account
+- [x] #3 Each fix has a test that fails without it, with the service answering 429 and with no network
+- [x] #4 A failed edit (a chat message, a channel post or reply) is kept as that message's edit draft, in memory only, and the person is told "Couldn't save your edit. Choose Edit on the message to get it back."; Edit then opens with the draft, even if the message changed elsewhere since; a saved edit or a cancel clears it; never shown in another chat, for another message or for another account
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -46,4 +46,7 @@ Built so far (the /chat message and Meet now's title, for 0.6.3):
 Still to do: the edit and files-with-a-message parts (criteria 3 and 4), on #887's Conversation.qml and ComposeSend.qml once it's merged.
 
 - Scope change (coordinator, 2026-12-22): files with a message that fail to send (the old criterion 4) moved to the compose agent's 0.6.3 work on the existing return path (rich_failed / returned_draft / compose_returned / returnToBox), so one path returns every unsent message; findings on send_files_in sent to them. A failed edit is kept as a draft rather than reopening the edit box, since the person may be typing elsewhere by then.
+
+Built so far (part 3, the edit draft): a failed edit of a chat message, channel post or reply is kept in memory as that message's edit draft (desktop/src/edit_drafts.rs), keyed by its own chat and message id and guarded by the sign-in session, so an edit still on its way at sign-out keeps nothing and shows nothing; sign-out clears them all. The person sees "Couldn't save your edit. Choose Edit on the message to get it back." and the status line shows no raw request line. Edit opens with the draft: its text, quote, attachments, importance, a recorded clip, local files, removed files and a post's subject come back; cloud files, a Loop component, who may reply and other channels have to be chosen again. A saved edit or a cancel clears it. Tests: edit_drafts (429, saved, cancelled, cleared, another chat or message, a late failure after sign-out) and tst_compose_edit_draft.qml, each red-drilled.
+- The title bar's quickSender is now required and its silent fallback to ChatBackend is gone (tst_title_bar_slash_chat.qml makes one without it: none is made).
 <!-- SECTION:NOTES:END -->
