@@ -15,7 +15,8 @@ import QtQuick
 // desktop/tests/tst_new_chat_first_messages.qml.)
 QtObject {
     id: root
-    // chatBackend: currentChatId, newChatAnswered(asked, id, outcome)
+    // chatBackend: currentChatId, newChatAnswered(asked, id, outcome),
+    // oneOnOneChatId(oid), openChatWith(oid, name), selectChat(id, name)
     required property var chats
     // What waits: [{asked, people, topic, message}], one per request, in
     // the order asked (the backend answers each request once).
@@ -52,6 +53,21 @@ QtObject {
         root.waiting = root.waiting.concat([r])
         const start = r["start"]
         if (start) start()
+    }
+
+    // A person whose chat needs no making (`existing`, a chat you have with
+    // a Teams free contact or on a personal account; else a work account's
+    // 1:1, oid): their chat opened and `message` sent there, or given back
+    // when it didn't open (TASK-0954: a person a meeting masks, or not
+    // signed in), never sent into the chat that was open.
+    function sendInChatWith(oid, name, existing, people, message) {
+        const want = existing || (oid ? root.chats.oneOnOneChatId(oid) : "")
+        if (want && existing) root.chats.selectChat(existing, name)
+        else if (want) root.chats.openChatWith(oid, name)
+        // (select_chat switches at once: open now, or refused.)
+        if (want && root.chats.currentChatId === want) { if (message) root.send(message); return true }
+        if (message) root.givenBack(people || [], "", message, false)
+        return false
     }
 
     property Connections answers: Connections {

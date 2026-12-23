@@ -184,7 +184,8 @@ Item {
     property string mentionChannel: ""
     readonly property string mentionRoster: {
         if (!mentionChannel) return ""
-        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+        const teamsJson = chatBackend.teamsJson
+        const teams = teamsJson ? JSON.parse(teamsJson) : []
         for (const t of teams) {
             const c = (t.channels || []).find(c => c.id === mentionChannel)
             if (!c) continue
@@ -1145,6 +1146,62 @@ Item {
         const tokens = String(m.edit_html || "").replace(/<a href="(mention[^"]*)">/g, '<a href="$1" style="color:' + root.th.brandForeground1 + '; text-decoration:none">')
             .replace(/(<a href="mention[^"]*"[^>]*>(?:(?!<\/a>)[\s\S])*<\/a>)(?=<\/p>|<br|<\/li>|<\/td>|$)/g, "$1" + root.afterPick)
         setHtml(m.edit_html ? root.th.messageHtml(tokens) : (m.html || escapeHtml(m.text || "")))
+        // An edit of this message that wasn't saved comes back, over the
+        // message as it is now (edited elsewhere since or not: the person
+        // decides at Done; TASK-1012).
+        root.editDraftOf = root.editing ? String(m.id || "") : ""
+        if (root.editDraftOf) applyEditDraft(root.chats.editDraftJson(root.editDraftOf))
+    }
+    /// The message whose edit this box holds (its kept draft goes when the
+    /// edit is cancelled; a saved edit drops it in the backend).
+    property string editDraftOf: ""
+    onCancelled: if (editDraftOf) root.chats.dropEditDraft(editDraftOf)
+    /// An edit that wasn't saved, back in the box as Done left it
+    /// (chatBackend's editDraftJson: the box's own HTML, its quote and
+    /// pictures as JSON, and what else Done sent as `extras`). setMessage()
+    /// has laid the message out as it is; every field Done sends is set
+    /// over it as it was, "none" and "removed" included, so a second Done
+    /// sends what the first did (Codex on #892: a cleared importance, a
+    /// removed clip and code blocks came back as the message had them).
+    /// Not restored, so chosen again by hand: cloud files, a new Loop
+    /// component, other channels. A plain edit's comes back as text only.
+    function applyEditDraft(json) {
+        let d = null
+        try { d = json ? JSON.parse(json) : null } catch (e) { d = null }
+        if (!d) return
+        // The text: a rich edit's in RichText's own HTML, read back as a
+        // kept chat draft is (code blocks, quotes, inline code); a plain
+        // edit's is escaped text with breaks.
+        if (d.media) {
+            input.clear()
+            rich.importHtml(String(d.html || ""), String(root.th.brandForeground1))
+            input.cursorPosition = input.length
+            refreshRichState()
+            try { quote = d.quote ? JSON.parse(d.quote) : null } catch (e) { quote = null }
+            try { media = JSON.parse(d.media) } catch (e) { }
+        } else setHtml(d.html || "")
+        let x = null
+        try { x = d.extras ? JSON.parse(d.extras) : null } catch (e) { x = null }
+        if (!x) return
+        // (editExtras() writes importance, removedFiles and files always,
+        // and the rest only when set: a key it left out is "none".)
+        root.importance = x.importance === "high" || x.importance === "urgent" ? x.importance : ""
+        const removedFiles = x.removedFiles || []
+        root.editFiles = root.editFiles.filter(f => removedFiles.indexOf(f.key) < 0)
+        root.editLocalFiles = String(x.files || "").split("\n").filter(l => l && !l.startsWith("cloud:"))
+        // The message's clip taken off (its id in removedClips), and one
+        // recorded in the edit (already stored: it can't be made again).
+        root.removedClips = x.removedClips || []
+        if (root.editClip && root.removedClips.indexOf(root.editClip.id) >= 0) root.editClip = null
+        root.videoClip = x.clipBox && x.clipBox.id ? x.clipBox : null
+        // The message's Loop component discarded (its file is gone).
+        root.removedLoops = x.removedLoops || []
+        if (root.editLoop && root.removedLoops.indexOf(root.editLoop.url) >= 0) root.editLoop = null
+        if (root.post) {
+            root.subject = typeof x.subject === "string" ? x.subject : root.subject
+            // ("Everyone" is how a cleared choice goes.)
+            if (x.replyPermission) root.replyPermission = x.replyPermission === "AuthorAndOwners" ? "AuthorAndOwners" : ""
+        }
     }
     function insertText(t) { input.insert(input.cursorPosition, t); input.forceActiveFocus() }
     /// Rich text (the box's own HTML) put in at `pos` (a returned message
@@ -1174,6 +1231,8 @@ Item {
         input.insert(input.cursorPosition, "<img src=\"" + root.th.esc(m.src) + "\" width=\"" + w + "\" height=\"" + h + "\">")
         input.forceActiveFocus()
     }
+    /// The box's own document (QTextDocument HTML), as Send reads it.
+    function editorHtml() { return input.getFormattedText(0, input.length) }
     // The picked items still in the text.
     function mediaInUse() {
         const html = input.getFormattedText(0, input.length)
@@ -3249,6 +3308,9 @@ Item {
         const l = root.loopForSend()
         if (l) x.loop = JSON.parse(l)
         if (root.videoClip && root.videoClip.id && root.filesAllowed) x.clip = { id: root.videoClip.id, url: root.videoClip.url, duration: root.videoClip.duration, width: root.videoClip.width, height: root.videoClip.height }
+        // (The clip as the box holds it, for an edit that isn't saved to
+        // bring back whole, TASK-1012; the backend reads only `clip`.)
+        if (x.clip) x.clipBox = root.videoClip
         if (root.removedLoops.length) x.removedLoops = root.removedLoops
         if (root.removedClips.length) x.removedClips = root.removedClips
         // A post (Teams' post composer): its subject, who may reply (sent
@@ -3309,6 +3371,10 @@ Item {
         const media = root.mediaInUse()
         const html = text || media.length ? root.formattedText() : ""
         const quote = root.quote ? JSON.stringify(root.quote) : ""
+        // Asked before anything goes (0.6.2): refused, the box keeps it all,
+        // with why. (A reply measures its HTML; files take no schedule.)
+        const refused = root.sendRefusal({ kind: "reply", body: html, media: media, quote: null, scheduleAt: files.length ? 0 : root.scheduleAt, clip: root.clipForCheck() })
+        if (refused) { root.showBanner(refused, false, 3000, false); return false }
         const loopJson = root.loopForSend()
         const plain = !files.length && !root.videoClip
         chatBackend.setNextUrlPreview(plain ? root.previewForSend() : "")
@@ -3319,7 +3385,7 @@ Item {
         if (root.videoClip) {
             const c = root.videoClip
             chatBackend.setNextLoop(loopJson)
-            chatBackend.sendThreadClip(channel, rootId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), html, JSON.stringify(media), quote, !!alsoChannel)
+            chatBackend.sendThreadClip(channel, rootId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" }), html, JSON.stringify(media), quote, !!alsoChannel)
             // (Its files go after it, on their own.)
             if (files.length) chatBackend.sendThreadFilesHtml(channel, rootId, files.join("\n"), "", "[]", "")
         } else if (files.length) {
@@ -3367,8 +3433,28 @@ Item {
     // 198077, run in this order; the first that fails names the problem in
     // a compose banner and the message stays in the box). Teams for life
     // invitations (11) don't apply in OST.
-    /// Teams' maxMessageContentSize (live 90112 bytes of the sent HTML).
-    property var sizeCheck: html => chatBackend.composeTooLarge(html, JSON.stringify(root.mediaInUse()))
+    /// What Send sends from this box and down which send path, for the
+    /// backend's check (sendRefusal): {kind, body, media, quote,
+    /// scheduleAt}. A box whose owner sends otherwise than a reply's
+    /// editor HTML (Conversation's) gives its own.
+    property var sendPlan: null
+    function replyPlan() {
+        return { kind: "reply", body: root.formattedText(), media: root.mediaInUse(), quote: root.quote, scheduleAt: root.scheduleAt, clip: root.clipForCheck() }
+    }
+    /// The box's recorded clip as the check counts its card ({id, url,
+    /// duration, width, height}), or null.
+    function clipForCheck() {
+        const c = root.videoClip
+        return c && c.id ? { id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height } : null
+    }
+    /// Why Send would refuse `plan` (this box's by default): Teams' words
+    /// (maxMessageContentSize, a time in the past), or "" when it goes. The
+    /// backend's own check, the one its send paths make, asked before the
+    /// box lets go of anything (0.6.2: a refusal after it cleared lost it).
+    function sendRefusal(plan) {
+        const p = plan || (root.sendPlan ? root.sendPlan() : root.replyPlan())
+        return chatBackend.sendRefusal(p.kind, p.body || "", JSON.stringify(p.media || []), p.quote ? JSON.stringify(p.quote) : "", p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "", p.clip ? JSON.stringify(p.clip) : "")
+    }
     /// The new chat form's checks (Teams' 6, 7 and 12): "" when the
     /// recipients are fine, else the problem, in Teams' order.
     property var recipientCheck: null
@@ -3412,10 +3498,11 @@ Item {
         // 6, 7 noRecipientEvaluator, notEnoughGroupParticipantsEvaluator.
         const who = root.recipientCheck ? root.recipientCheck("before-size") : ""
         if (who) return who
-        // 8 exceedsMaxSizeEvaluator.
-        if (root.sizeCheck(html)) return qsTr("Message is too large to send.")
-        // 9 scheduledSendTimeInThePastEvaluator (10 s of grace).
-        if (root.scheduleAt > 0 && Date.now() > root.scheduleAt + 10000) return qsTr("This message was scheduled for a time in the past.")
+        // 8 exceedsMaxSizeEvaluator, 9 scheduledSendTimeInThePastEvaluator:
+        // the backend's check, the one its send paths make (0.6.2; Teams'
+        // 10 s of grace went, as the send paths never had it).
+        const refused = root.sendRefusal()
+        if (refused) return refused
         // 10 scheduledMessageWithNearbyMentionEvaluator: only with Teams'
         // @Nearby mention (People.enableAtNearbyMention, which this
         // tenant's ECS leaves off, so Teams offers neither); OST's mention
@@ -3457,6 +3544,7 @@ Item {
     }
     BannerImageDialog {
         id: bannerImageDialog
+        onPathWanted: bannerImageDialog.outPath = chatBackend.newPicturePath()
         onPicked: (path, w, h) => { root.bannerImage = path; root.bannerImageW = w; root.bannerImageH = h }
     }
     function enterPressed(event) {

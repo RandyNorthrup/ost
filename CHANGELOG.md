@@ -10,6 +10,250 @@ until a release assembles them here
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-23
+
+A bug-fix release. One-to-one video calls with Teams on the desktop no
+longer end by themselves after a few minutes while your camera is on. OST
+keeps each account's files on their own and clears them when you sign out.
+Text you typed is no longer lost when a /chat message, Meet now's title, an
+edit or a scheduled message can't be saved or sent. Files attached with a
+recorded clip stay in the box, and a scheduled clip keeps its time. A
+repeating meeting made on another of your calendars keeps its day and time.
+The AppImage and tarball now start on systems that only have OpenSSL 4, and
+the openSUSE .rpm uses OpenSSL 3 like every other package.
+
+- **A one-to-one video call with Teams on the desktop no longer ends by
+  itself after a few minutes.** With your camera on, Teams could ask OST to
+  change the video more than 20 times a minute, and it ended the call at
+  the 99th change, in our tests within two minutes at the earliest. OST now
+  sends a one-to-one call's camera at 30 pictures a second, repeating the
+  last one when the camera gives fewer, and answers such requests with a
+  growing pause. In our tests with cameras giving 10 to 30 pictures a
+  second, every call stayed up for as long as it ran; the longest, 29
+  minutes, used 35 changes. The camera uses a little more of your upload:
+  about 0.8 instead of 0.6 Mbit/s (TASK-1007).
+- **Each account's files are kept on their own and cleared at sign-out.**
+  Clip recordings, pasted and attached pictures, captioned stickers, banner
+  pictures and custom emoji pictures, documents opened in their app,
+  calendar attachments, report screenshots and Recognition photos are now
+  kept in a folder of the profile's own, which only you can open:
+  `~/.cache/ost/accounts/`. A message's recording and pictures are deleted
+  once it has been sent.
+  - Signing out also clears the shared picture caches for every profile on
+    the computer, and the downloads list. The files you downloaded stay in
+    Downloads.
+  - The launcher's "Up next" meetings come out when you sign out. When you
+    quit, only those already over come out.
+  - The folders earlier versions shared, in `~/.cache/ost`, are cleaned up
+    at start until they are gone. The stickers, banners and custom emoji
+    pictures they made in `~/.cache/OST` go once they are a week old and no
+    draft or unsent message uses them.
+- **Changes you save to a document opened in its app are never lost.**
+  - Opening it again doesn't write over your changes: the new copy goes
+    beside it, as "Name (2).docx".
+  - When you sign out, documents and calendar attachments you changed are
+    moved to `Downloads/OST edited copies`. When OST next starts, a message
+    tells you where.
+  - If they can't be moved there (no Downloads folder, or a full or
+    read-only disk), they are kept in a folder beside the account's,
+    `~/.cache/ost/accounts/kept-…`. OST never deletes that folder. When OST
+    next starts, a message tells you where.
+  - Opening a file shows "You're editing a copy. Changes you save don't go
+    to Teams."
+  - **After the first start of 0.6.3**, every document and calendar
+    attachment that an earlier version opened in its app is moved to
+    `Downloads/OST edited copies`, changed or not: earlier versions kept no
+    record of changes, so OST deletes none of them. They may be from any
+    account that was used in OST on that computer login. Delete the ones you
+    don't need.
+- **A scheduled message Teams doesn't take comes back to its box.** When
+  scheduling fails (offline, throttled, refused), the message returns to its
+  chat's box as you wrote it: text, pictures, quote, Important or Urgent,
+  and the time. If you've moved on, it goes to that chat's draft. The
+  scheduled list is checked again, in case Teams took it after all. A
+  channel post comes back without its subject, headline and banner
+  picture, and with the usual reply setting.
+  - A video clip comes back with it when its chat is open and the box holds
+    no other clip. Otherwise its recording is moved to
+    `Downloads/OST unsent clips`, or, without a Downloads folder, to a
+    `kept-…` folder beside the account's. A message says where.
+- **The log no longer holds file names, titles, search words or message
+  text.** It records a length, a file type, a count or an id instead. Logs
+  from earlier versions are deleted at the first start of 0.6.3. If you keep
+  a copy of an older log, look through it before you share it.
+- **A meeting whose updates stop reaching OST now says so.** OST learns who
+  joins or leaves, who is muted and whether the meeting is being recorded
+  from updates Teams pushes to it. When none has come 10 seconds after OST
+  was let in, or when OST's push connection came back at a new address
+  that the meeting doesn't know (its updates still go to the old one), the
+  meeting window shows "OST isn't getting updates about this meeting, so it
+  can't show whether it's being recorded", and a screen reader reads it
+  once. It goes away by itself when an update arrives, never shows in 1:1
+  calls or the lobby, and comes in addition to a recording notice already
+  shown, never instead of it (TASK-0876).
+- **Files attached together with a recorded clip are no longer lost.** A
+  clip's message carries no files, yet Send cleared the box's attached
+  files with it (0.6.2). They now stay in the box, shown as before, for
+  the next message.
+- **A scheduled message with a recorded clip waits for its time** when
+  files are attached too. It was sent right away (0.6.2).
+- **The AppImage and tarball start on systems without OpenSSL 3,** such as a
+  fresh Fedora 45 or Ubuntu 26.10 (OpenSSL 4 by default). OST then uses its
+  own copy of Ubuntu's OpenSSL 3, with the system's CA certificates, and
+  says so in one line on stderr; everywhere else it keeps using the
+  system's (TASK-0989).
+- **The openSUSE .rpm now uses OpenSSL 3, like every other package.** From
+  0.2.1 to 0.6.2 it was built against LibreSSL 4.4 instead: the spec asked
+  for any package providing `pkgconfig(openssl)`, and on Tumbleweed zypper
+  picked LibreSSL's. Calls, certificate checks and post-quantum key exchange
+  worked with it. What it lacked: OST's log showed an empty list of offered
+  key exchanges, `teams-cli tls-check` failed every host, and 1024-bit
+  Diffie-Hellman was accepted. The .rpm now builds against OpenSSL 3.5, and
+  every release checks which TLS library each package links (TASK-1006).
+  After the update, the LibreSSL libraries (`libssl60`, `libcrypto57`) stay
+  installed; OST no longer uses them. docs/security/cryptography.md has the
+  details.
+- **A /chat message or a Meet now title that can't be saved is no longer
+  lost.** A /chat message that didn't go (refused, throttled, no network)
+  was dropped without a word; it is now kept as an unsent message you're
+  told about and can retry, as the profile card's quick message is. When
+  Meet now's title isn't saved, a notice says the meeting started without
+  it and shows the title you typed (TASK-1012).
+- **A repeating meeting made on another of your calendars keeps its day and
+  time.** OST sent its times in UTC, so a weekly meeting could repeat on
+  the wrong weekday, and every occurrence moved by an hour when the clocks
+  changed; an all-day event showed across two days. They now go in your
+  time zone, and the repeat starts on the first meeting's date (TASK-1004).
+- **An edit that can't be saved is no longer lost.** It is kept as that
+  message's edit draft, with its text and formatting, delivery option,
+  files and clip, exactly as you left it, and comes back when you open Edit
+  again (TASK-1012).
+
+## [0.6.2] - 2026-12-22
+
+A security release. If you use the AppImage or the tarball, update: their
+web engine gets a large set of security fixes. Every package
+also stops leaving your unsent drafts behind when you sign out, and fixes
+messages and clips that could reach the wrong chat, and a meeting link that
+led to an empty meeting.
+
+- **A newer web engine in the AppImage and tarball.** They now bundle
+  OST's build of QtWebEngine 6.140.1, a security update of 6.140.0
+  that brings 26 critical and about 90 high-severity fixes from Chromium
+  (Chromium's security fixes up to 158.0.8127.89). The web engine shows Teams'
+  sign-in, Loop, meeting notes, recordings and the other web pages inside
+  OST.
+  - The Flatpak takes its web engine from Flathub (`io.qt.qtwebengine.BaseApp`
+    6.11: 6.11.3 plus the fixes Flathub backports), and this release doesn't
+    change it. Google reports CVE-2026-125350 (XML) as exploited in the wild.
+    The Flatpak doesn't have that fix yet; the AppImage has had it since
+    0.6.1 (QtWebEngine 6.140.0). We recommend the AppImage until the Flatpak
+    gets it ([proposed to Flathub](https://github.com/flathub/io.qt.qtwebengine.BaseApp/pull/413));
+    on Fedora 45 and Ubuntu 26.10 it needs OpenSSL 3 first (below).
+  - The .deb and .rpm use your distribution's QtWebEngine, which your
+    distribution updates. On 2026-12-22: Fedora 45 has 6.140.1,
+    Debian testing and openSUSE Tumbleweed 6.140.0, and Ubuntu 26.10
+    6.11.2. Ubuntu 26.04's own (6.10.2, unchanged since February) doesn't
+    have the CVE-2026-125350 fix either. On Ubuntu 26.04 we recommend the
+    AppImage.
+  - SECURITY.md's "Embedded web content" says how current each package's is.
+- **Your unsent drafts no longer stay behind when you sign out.** A draft
+  changed just before signing out could be saved again, and the next person
+  to sign in to OST on the same computer login could see it in Drafts (#870,
+  TASK-0978).
+- **Fedora 45 and Ubuntu 26.10: take the .rpm or .deb.** Both systems
+  moved to OpenSSL 4, and the AppImage and tarball need OpenSSL 3 (0.6.1's
+  too). To use them there, first run `sudo dnf install openssl3-libs`
+  (Fedora) or `sudo apt install libssl3t64` (Ubuntu 26.10). The AppImage
+  and tarball now say this themselves when started without it, in a
+  notification too when started from the desktop (#875).
+- **Attached files, quotes and thread replies stay where you put them.**
+  Attached files, a quote, the Urgent flag or a schedule could go along to
+  the next chat you opened and be sent with its message, and a reply
+  written in one thread could go to the next thread you opened. Each chat
+  and thread now keeps its own, also when an upload finishes after you've
+  moved on (#870, TASK-0978).
+- **A recorded clip goes only to its own chat.** If you switched chats
+  before a clip was stored, it could be sent into the chat you were now in,
+  together with that chat's own unsent text. Each chat now keeps its own
+  message, clip included, and it goes only there (#857, TASK-0953).
+- **A New chat message goes only to the person you wrote to.** If their chat
+  couldn't be opened (for example after the sign-in was lost), a message
+  written in New chat to one person was sent into the chat that was open,
+  with someone else. It now comes back in New chat to send again (#874,
+  TASK-0954).
+- **Share screen opens only in the call it started.** When a chat's Share
+  screen couldn't start a call (for example, another call was ringing), the
+  next call to connect, even with someone else, opened the share picker
+  (#858, TASK-0955). Nothing was shared without a choice in the picker.
+- **A message refused at Send stays in its box.** A message refused as too
+  large, or scheduled for a time already past, used to clear the box and
+  its draft. It now stays there, with its pictures, quote, options and
+  schedule, and the reason is shown (#863).
+- **Meet now: Start joins the meeting whose link you shared.** In Calendar ›
+  Meet now, "Get a link to share" and then "Start meeting" made a second
+  meeting, so people who opened the link waited in an empty one. Start now
+  joins the meeting the link is for (#865, TASK-0976).
+
+Known limitations:
+
+- OST 0.6.x doesn't follow Teams' "hide attendee names" meeting setting;
+  the next feature release does.
+- An edit you haven't saved is lost when you switch chats; a fix is
+  planned (TASK-0988).
+- If you quit OST while a chat is open, its quote, Urgent flag and
+  schedule aren't kept, only its text and pictures. After a restart, check
+  them before you press Send.
+
+### Security
+
+- AppImage and tarball: QtWebEngine 6.140.1 (from 6.140.0),
+  Chromium's security fixes up to 158.0.8127.89 (#871).
+- Your unsent drafts no longer stay behind when you sign out: a draft
+  changed just before signing out could be saved again, and the next person
+  to sign in to OST on the same computer login could see it in Drafts. In
+  0.5.0 to 0.6.1 (#870, TASK-0978; advisory GHSA-x626-p43c-rhw3).
+
+### Fixed
+
+- Chat: a recorded clip goes only to the chat it was recorded for, also
+  when you switch chats before it's stored or several chats wait for
+  theirs; the chat you move to is never sent to and its draft isn't touched.
+  A waiting message belongs to the account that wrote it. In 0.6.0 and
+  0.6.1 (#857, TASK-0953).
+- Chat: a message written in New chat to one person is sent only once
+  that person's chat is the open one; if it can't be opened, the message
+  comes back in New chat to send again. Before, it was sent into the chat
+  that was open, with someone else. In 0.6.0 and 0.6.1 (#874, TASK-0954).
+- Calls: a chat's Share screen arms the share only when it actually places
+  a call, and only for that call; before, a refused call left it armed for
+  the next call to connect. In every release with Share screen in chats
+  (#858, TASK-0955).
+- Chat: a message refused at Send (too large, or scheduled in the past)
+  stays in its box with its pictures, quote, options and schedule, and the
+  reason is shown; one check decides for every send path, so the box no
+  longer lets through what the send then refuses (#863).
+- Chat: a compose box's quote, Urgent flag, schedule and attached files
+  (local and cloud) stay with the chat they were set in, whichever way you
+  open another chat (list, keyboard, notification, search); before, they
+  went with the next chat's message, in every release up to 0.6.1. A cloud
+  file still being read when you switch is filled in its own chat, not the
+  open one (every release up to 0.6.1). A recorded clip, and its upload,
+  stay with their chat too (0.6.0 and 0.6.1). A reply in a thread stays in
+  that thread when you open another one in the pane; before, it showed in,
+  and was posted to, the next thread (0.2.0 to 0.6.1). A message whose
+  pictures failed to upload keeps its quote, Urgent flag and schedule in its
+  chat's draft, also after a chat switch or a restart; before, Send then
+  sent it at once (0.6.1) (#870, TASK-0978).
+- Calendar: Meet now's Start meeting, after Get a link to share, joins the
+  meeting the link is for instead of making a second one; a reopened panel
+  starts afresh, and the buttons wait for an answer (#865, TASK-0976).
+
+### Changed
+
+- CI: apt's packages are fetched in parallel before each install, so one
+  slow mirror connection no longer stalls a build (#866).
+
 ## [0.6.1] - 2026-12-22
 
 A security and hotfix release. If you use 0.6.0, update: several actions

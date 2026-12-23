@@ -12,6 +12,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 #![warn(clippy::undocumented_unsafe_blocks)]
 
+mod account_files;
 mod avatars;
 mod backend;
 mod better_together;
@@ -23,6 +24,7 @@ mod clip_edit;
 mod clip_frames;
 mod clip_mask;
 mod desktop_dnd;
+mod edit_drafts;
 mod ffi;
 mod help_bundle;
 mod hfp_calls;
@@ -31,6 +33,9 @@ mod key_typer;
 mod launcher_badge;
 mod link_gate;
 mod lock_watch;
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod log_lint_tests;
 mod loopback_ws;
 mod meeting_palette;
 mod mem_trim;
@@ -437,6 +442,22 @@ fn prepare_private_folders() {
     for d in dirs.into_iter().flatten() {
         if let Err(e) = teams_cli::private_fs::create_private_dir(&d) {
             eprintln!("ost-desktop: couldn't make {} private: {e}", d.display());
+        }
+    }
+    // Qt's own folders for OST (its picture and emoji caches, its ini
+    // settings): owner-only too (TASK-0995). One the user moved and linked
+    // is theirs to make: followed, then checked the same way.
+    for (var, fallback) in [("XDG_CACHE_HOME", ".cache"), ("XDG_CONFIG_HOME", ".config")] {
+        let base = std::env::var_os(var)
+            .filter(|v| !v.is_empty())
+            .map(std::path::PathBuf::from)
+            .filter(|b| b.is_absolute())
+            .unwrap_or_else(|| home.join(fallback));
+        if let Err(e) = teams_cli::private_fs::private_dirs_below_own_link(&base, &["OST"]) {
+            eprintln!(
+                "ost-desktop: couldn't make {}/OST private: {e}",
+                base.display()
+            );
         }
     }
 }
@@ -1012,6 +1033,25 @@ const AUTOSTART_FLAG: &str = "--autostart";
 /// locales starts fine and aborts only at its first web page.
 const CHECK_WEB_FLAG: &str = "--check-web";
 
+/// Theme.qml's modes: a harness run's --theme=<mode> (Main.qml's
+/// Theme.forced) must be one of them.
+const THEME_MODES: [&str; 5] = ["light", "dark", "highContrast", "classic", "system"];
+
+/// Why a harness run won't start with its --theme (None: it will). Any other
+/// value drew Light without a word (2026-12-22: a run given --theme=hc for
+/// High contrast showed Light, and its pictures passed for High contrast's;
+/// TASK-0675).
+#[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
+fn harness_theme_error(args: &[String]) -> Option<String> {
+    let given = args.iter().find_map(|a| a.strip_prefix("--theme="))?;
+    (!THEME_MODES.contains(&given)).then(|| {
+        format!(
+            "HARNESS: unknown --theme={given} (one of {})",
+            THEME_MODES.join(", ")
+        )
+    })
+}
+
 /// Why a build without the test harness won't start with these arguments
 /// (None: it will). Only OST's own options (--help, --version, --room),
 /// Qt's and one Teams link are taken; the harness's flags and positional
@@ -1232,6 +1272,12 @@ fn main() {
         }
         std::process::exit(2);
     }
+    // A harness run's --theme: one of Theme.qml's modes, or no run.
+    #[cfg(feature = "test-harness")]
+    if let Some(err) = harness_theme_error(&args) {
+        eprintln!("ost-desktop: {err}");
+        std::process::exit(2);
+    }
     // QML reads local files with XMLHttpRequest: bundled ones (qrc:/:
     // Loop's glyphs, the sticker catalog, Qt's web channel script) and the
     // emoji category pictures. All QML here is compiled into the binary, so
@@ -1318,6 +1364,32 @@ fn main() {
     // Opened once the window is up and signed in.
     if let Some(l) = link.clone() {
         backend::request_open_link(l);
+    }
+    // Earlier versions' logs, at the first start of this one (TASK-0995):
+    // not one another profile's OST is still writing (its socket answers,
+    // or it was written in the last 10 minutes by an OST from before the
+    // socket); this profile's own is never that.
+    if let Some(state) = teams_cli::private_fs::state_dir() {
+        let me = teams_cli::config::profile();
+        let running = |p: Option<&str>| {
+            if p == me.as_deref() {
+                return false;
+            }
+            let answers = backend::instance_socket_for(p.unwrap_or_default())
+                .is_some_and(|s| std::os::unix::net::UnixStream::connect(s).is_ok());
+            let name = match p {
+                Some(p) => format!("ost-desktop-{p}.log"),
+                None => "ost-desktop.log".to_string(),
+            };
+            let recent = std::fs::symlink_metadata(state.join(name))
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| {
+                    t.elapsed()
+                        .is_ok_and(|a| a < std::time::Duration::from_secs(600))
+                });
+            answers || recent
+        };
+        account_files::clean_up_old_logs(&state, env!("CARGO_PKG_VERSION"), &running);
     }
     let log = log_path();
     // Owner-only. Settings ▸ Privacy ▸ Extended diagnostics data: keep
@@ -1593,6 +1665,9 @@ fn main() {
     // (The harness tests' QML ends with its own status.)
     remove_other_qml_caches();
     let _qml_status = app.as_mut().map(|app| app.exec()).unwrap_or(0);
+    // The launcher's "Up next" meetings that are over by now come out
+    // (TASK-0995).
+    launcher_badge::up_next_at_quit();
     // --check-web: its page's verdict is the exit status.
     if check_web {
         drop(engine);
@@ -1730,6 +1805,28 @@ fn exit_without_static_teardown() -> ! {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// A harness run's --theme: Theme.qml's modes only (TASK-0675).
+    #[test]
+    fn a_harness_theme_is_one_of_theme_qmls_modes() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        for ok in THEME_MODES {
+            assert_eq!(
+                harness_theme_error(&args(&["--x-test", &format!("--theme={ok}")])),
+                None,
+                "{ok}"
+            );
+        }
+        assert_eq!(harness_theme_error(&args(&["--x-test"])), None);
+        for bad in ["hc", "", "HighContrast", "Dark"] {
+            let e = harness_theme_error(&args(&[&format!("--theme={bad}")]));
+            assert_eq!(
+                e.as_deref(),
+                Some(format!("HARNESS: unknown --theme={bad} (one of light, dark, highContrast, classic, system)").as_str()),
+                "{bad}"
+            );
+        }
+    }
 
     /// Chromium's anti-throttling flags only with a video filter chosen.
     #[test]

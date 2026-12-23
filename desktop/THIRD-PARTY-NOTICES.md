@@ -64,7 +64,11 @@ Where they come from depends on the package:
   them, and FFmpeg built from its upstream release with only what OST
   uses (usr/share/doc/ffmpeg: its licence, BUILD-INFO with its
   configure line, and SOURCES; its release tarball and build script are
-  in the source archive below). Inside the AppImage (or /usr/lib/ost for
+  in the source archive below). The AppImage and the tarball also carry
+  Ubuntu 26.04's OpenSSL 3 (libssl3t64, Apache-2.0; usr/lib/openssl3),
+  which AppRun uses only on a system without OpenSSL 3 of its own;
+  everywhere else, and always with ost-bin, OpenSSL is the system's.
+  Inside the AppImage (or /usr/lib/ost for
   ost-bin), usr/share/doc/ost/BUNDLED-LIBRARIES.md lists every bundled
   library with its Ubuntu package, version and source package,
   usr/share/doc/<package>/copyright has each package's copyright and
@@ -11238,6 +11242,7 @@ icons/clipboard-20.svg: 1.1.347 assets/Clipboard/SVG/ic_fluent_clipboard_20_regu
 icons/clipboard-task-list-20.svg: 1.1.347 assets/Clipboard Task List/SVG/ic_fluent_clipboard_task_list_20_regular_ltr.svg
 icons/clipboard-task-list-ltr-24-filled.svg: 1.1.347 assets/Clipboard Task List LTR/SVG/ic_fluent_clipboard_task_list_ltr_24_filled.svg
 icons/clipboard-task-list-ltr-24.svg: 1.1.347 assets/Clipboard Task List LTR/SVG/ic_fluent_clipboard_task_list_ltr_24_regular.svg
+icons/clover-20.svg: 1.1.347 assets/Clover/SVG/ic_fluent_clover_20_regular.svg
 icons/clock-12-filled.svg: 1.1.347 assets/Clock/SVG/ic_fluent_clock_12_filled.svg
 icons/clock-12.svg: 1.1.347 assets/Clock/SVG/ic_fluent_clock_12_regular.svg
 icons/clock-16.svg: 1.1.347 assets/Clock/SVG/ic_fluent_clock_16_regular.svg
@@ -11288,6 +11293,7 @@ icons/copilot-send-16.svg: 1.1.347 assets/Arrow Right/SVG/ic_fluent_arrow_right_
 icons/copy-16.svg: 1.1.347 assets/Copy/SVG/ic_fluent_copy_16_regular.svg
 icons/copy-20.svg: 1.1.347 assets/Copy/SVG/ic_fluent_copy_20_regular.svg
 icons/copy-add-20.svg: 1.1.347 assets/Copy Add/SVG/ic_fluent_copy_add_20_regular.svg
+icons/copy-select-20.svg: 1.1.347 assets/Copy Select/SVG/ic_fluent_copy_select_20_regular.svg
 icons/cursor-click-20.svg: 1.1.347 assets/Cursor Click/SVG/ic_fluent_cursor_click_20_regular.svg
 icons/cut-20.svg: 1.1.347 assets/Cut/SVG/ic_fluent_cut_20_regular.svg
 icons/dark-theme-20.svg: 1.1.347 assets/Dark Theme/SVG/ic_fluent_dark_theme_20_regular.svg

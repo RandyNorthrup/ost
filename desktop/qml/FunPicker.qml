@@ -4,7 +4,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
-import QtCore
 
 // Teams' unified fun picker (sendMessageCommands-UnifiedFunPicker-content,
 // measured on winpc; Teams 26304 on testpc2 2026-12-12, TASK-0700):
@@ -120,7 +119,7 @@ Popup {
     ]
     property string gifQuery: ""
     property bool gifResultsOpen: false
-    readonly property var gifResults: { const r = chatBackend.funResultsJson ? JSON.parse(chatBackend.funResultsJson) : null; return r && r.query === gifQuery ? r.items : [] }
+    readonly property var gifResults: { const j = chatBackend.funResultsJson; const r = j ? JSON.parse(j) : null; return r && r.query === gifQuery ? r.items : [] }
     property var trending: []
     Connections {
         target: chatBackend
@@ -588,8 +587,10 @@ Popup {
         }
         function finish() {
             const caption = [cap1.text.trim(), editor.meme ? cap2.text.trim() : ""].filter(t => t).join(" ")
-            const dir = String(StandardPaths.writableLocation(StandardPaths.CacheLocation)).replace(/^file:\/\//, "")
-            const path = dir + "/sticker-" + Date.now() + ".png"
+            // (In this profile's own folder, owner-only: the shared cache
+            // is cleaned at another profile's sign-out.)
+            const path = chatBackend.newPicturePath()
+            if (!path) { console.warn("sticker not saved"); return }
             const w = editor.nativeW, h = editor.nativeH
             drawing.grabToImage(r => {
                 if (!r.saveToFile(path)) { console.warn("sticker not saved", path); return }

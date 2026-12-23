@@ -1828,6 +1828,17 @@ pub(crate) fn shown_quote(chat_id: &str, quote: &Value) -> Value {
     q
 }
 
+/// A message's box `draft` (draft_json's form) handed back to its box in
+/// `chat_id` (compose_returned): its quote as the meeting chat allows; the
+/// rest as it is.
+pub(crate) fn shown_draft(chat_id: &str, draft: &Value) -> Value {
+    let mut d = draft.clone();
+    if d.get("quote").is_some() {
+        d["quote"] = shown_quote(chat_id, &d["quote"]);
+    }
+    d
+}
+
 /// `json` (one of the call's views) as the meeting allows.
 pub(crate) fn scrub_call_json(json: &str, keep_ids: bool) -> String {
     let mask = current();

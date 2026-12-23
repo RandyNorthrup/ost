@@ -17,7 +17,8 @@ Item {
     /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
     readonly property Theme th: theme
     /// "fluidThread" (a chat's Notes), "channelPages" (a channel's Page),
-    /// "meetingNotes" (the call window's Notes), "compose" (a Loop
+    /// "meetingNotes" (the call window's Notes), "calendarNotes" (a
+    /// meeting's notes on its invitation's page), "compose" (a Loop
     /// component made in the compose box; `channel` is the conversation)
     /// or "message" (a Loop component in a message).
     property string kind: "fluidThread"
@@ -81,7 +82,14 @@ Item {
         started = true
         appHostBackend.loopHostRequest("config", hostId + ":cfg", JSON.stringify({ kind: root.kind, mode: root.create ? "create" : "load", channel: root.channel, title: root.title, code: root.createCode }))
     }
-    function stateForTest() { return JSON.stringify({ state: root.state_, error: root.error, events: root.events, url: root.componentUrl.split("?")[0] }) }
+    function stateForTest() {
+        // (What the cover waits for while the state isn't "ready": the
+        // channel script, the start, the host page, the "rendered" event.)
+        const w = webLoader.item as Item
+        return JSON.stringify({ state: root.state_, error: root.error, events: root.events, url: root.componentUrl.split("?")[0],
+                                started: root.started, hostLoading: root.hostLoading, channel: !!root.channelJs, create: root.create,
+                                cover: root.state_ !== "ready", web: w ? [Math.round(w.width), Math.round(w.height), w.visible, w.opacity] : null })
+    }
     // The harness types into the page as a person would (real keys), at
     // the end of its canvas, and reads its text back (--loop-test).
     KeyTyper { id: typer }
@@ -91,6 +99,17 @@ Item {
                 if (!ok) { console.warn("LOOPHOST type: no canvas"); return }
                 web.forceActiveFocus()
                 typer.typeText("\u0001" + text)
+            })
+    }
+    // The keyboard into the page, as a click in its first editable line
+    // would put it, nothing typed (the harness, for the card's glow while
+    // the keyboard is inside it). cb(true) once the page and the web view
+    // have it, cb(false) with no editable line.
+    function focusForTest(cb) {
+        web.runJavaScript("(() => { const f = document.querySelector('iframe'); const d = f && f.contentDocument;"
+            + " const c = d && d.querySelector('[contenteditable=true]'); if (!c) return false; c.focus(); return true })()", ok => {
+                if (ok) web.forceActiveFocus()
+                cb(!!ok)
             })
     }
     // The component's title ("Add a title": Loop's first editable line).
@@ -128,6 +147,8 @@ Item {
                 else typer.drag(r[0] * z + 1, y, (r[0] + r[2]) * z + 2, y)
             })
     }
+    // A script of the harness's in the page (its answer to `cb`).
+    function runForTest(js, cb) { web.runJavaScript(js, cb) }
     // Bold text in the page holding `text` (the harness's check).
     function boldForTest(text, cb) {
         web.runJavaScript("(() => { const f = document.querySelector('iframe'); const d = f && f.contentDocument; if (!d) return 'no page';"

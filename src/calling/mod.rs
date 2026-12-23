@@ -91,6 +91,7 @@ pub mod recording_consent;
 pub mod relays;
 #[cfg(feature = "screencast")]
 pub mod remote_input;
+pub mod reoffer_pace;
 #[cfg(feature = "audio")]
 pub mod ringtone;
 pub mod room_devices;
