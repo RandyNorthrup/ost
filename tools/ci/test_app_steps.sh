@@ -105,6 +105,79 @@ else
   bad "--setup: $(cat "$t/list.out")"
 fi
 
+# --job (2026-12-23: #899 failed in the Ubuntu 26.10 job, which no box run covered): another job,
+# steps that depend on changed files, and a job in a container image of its own.
+cat > "$t/tree/.github/workflows/ci.yml" <<'YML'
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    steps:
+      - id: tls
+        run: |
+          printf '%s\n' "$changed" | grep -qE '^(Cargo\.lock|src/tls\.rs)$' || tls=false
+  native:
+    name: A job here
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    env:
+      TARGET: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@v1
+      - name: Install build dependencies
+        run: echo installing
+      - name: Always
+        run: echo "always target=${TARGET#"$PWD"}"
+      - name: Only for TLS
+        if: needs.changes.outputs.tls == 'true'
+        run: echo "tls step ran"
+  boxed:
+    name: A job in its own image
+    runs-on: ubuntu-latest
+    container: example.invalid/os:99.99
+    steps:
+      - name: Inside
+        run: echo inside
+YML
+in_tree() { (cd "$t/tree" && "$@"); }
+in_tree sh "$app" --job native > "$t/j1.out" 2>&1
+if grep -q "always target=/target" "$t/j1.out" && grep -q "tls step ran" "$t/j1.out" && grep -q "can't be told here" "$t/j1.out" && ! grep -q installing "$t/j1.out"; then
+  ok "--job: its env with \${{ github.workspace }}, its set-up left out, an unknown condition runs"
+else bad "--job native: $(cat "$t/j1.out")"; fi
+in_tree sh "$app" --job native --set tls=false > "$t/j2.out" 2>&1
+if grep -q "=== SKIP \[2\] Only for TLS" "$t/j2.out" && ! grep -q "tls step ran" "$t/j2.out"; then ok "--set tls=false skips the step"; else bad "--set: $(cat "$t/j2.out")"; fi
+git -C "$t/tree" init -q && git -C "$t/tree" add -A && git -C "$t/tree" -c user.name=t -c user.email=t@t commit -qm base
+git -C "$t/tree" branch -q base
+: > "$t/tree/Cargo.lock"; git -C "$t/tree" add Cargo.lock
+in_tree sh "$app" --job native --changes-base base > "$t/j3.out" 2>&1
+in_tree sh "$app" --list-jobs --changes-base base > "$t/j4.out" 2>&1
+if grep -q "tls step ran" "$t/j3.out" && grep -q 'step "Only for TLS": changes.tls: ON' "$t/j4.out" && grep -q "changes.tls: ON (Cargo.lock)" "$t/j4.out" &&
+  grep -q "boxed .*example.invalid/os:99.99: in that container" "$t/j4.out"; then
+  ok "--changes-base: a changed Cargo.lock switches the TLS step on; --list-jobs says so"
+else bad "--changes-base: $(cat "$t/j3.out" "$t/j4.out")"; fi
+git -C "$t/tree" rm -q --cached Cargo.lock; rm "$t/tree/Cargo.lock"
+in_tree sh "$app" --job native --changes-base base > "$t/j5.out" 2>&1
+if grep -q "=== SKIP .*Only for TLS" "$t/j5.out"; then ok "--changes-base: nothing matching changed, the TLS step is skipped"; else bad "no change: $(cat "$t/j5.out")"; fi
+# The container job: without podman or docker it says so and exits 3; with one, the job runs in its
+# image with the tree at /w, a target volume of its own and the conditions passed in.
+mkdir -p "$t/noeng" "$t/eng"
+for c in python3 sh bash git cat sed grep; do p=$(command -v "$c") && ln -sf "$p" "$t/noeng/$c"; done
+(cd "$t/tree" && PATH="$t/noeng" sh "$app" --job boxed > "$t/j6.out" 2>&1); rc=$?
+if [ $rc = 3 ] && grep -q "SKIPPED job boxed: it runs in example.invalid/os:99.99, and this machine has neither podman nor docker" "$t/j6.out"; then
+  ok "a container job without podman or docker: skipped, plainly, exit 3"
+else bad "no engine: rc $rc $(cat "$t/j6.out")"; fi
+# (A stand-in podman: it notes its arguments and that the script's copy is there.)
+cat > "$t/eng/podman" <<STUB
+#!/bin/sh
+printf '%s\\n' "\$@" > "$t/eng.args"
+ls "\$PWD/.app-steps-container.sh" > "$t/eng.self"
+STUB
+chmod +x "$t/eng/podman"
+(cd "$t/tree" && PATH="$t/eng:$PATH" sh "$app" --job boxed --set tls=true > "$t/j7.out" 2>&1); rc=$?
+if [ $rc = 0 ] && grep -qx "example.invalid/os:99.99" "$t/eng.args" && grep -qx "$t/tree:/w" "$t/eng.args" && grep -qx "ost-app-steps-boxed-target:/w/target" "$t/eng.args" &&
+  grep -qx "APPSTEPS_IN_CONTAINER=1" "$t/eng.args" && grep -qx "tls=true" "$t/eng.args" && [ -s "$t/eng.self" ] && [ ! -e "$t/tree/.app-steps-container.sh" ]; then
+  ok "a container job: its image, the tree at /w, its own target volume, the conditions passed in; the copy removed after"
+else bad "container: rc $rc $(cat "$t/j7.out" "$t/eng.args" 2>/dev/null)"; fi
+
 # The reading of ci.yml against PyYAML's, where it's installed.
 if python3 -c 'import yaml' 2> /dev/null; then
   if python3 - "$app" "$ci" <<'PY'
