@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-21T05:48:00Z'
-updated_date: '2026-12-22T14:31:00Z'
+updated_date: '2026-12-23T04:50:00Z'
 labels:
   - desktop
   - parity
@@ -85,4 +85,12 @@ cal49 (2026-12-22 14:05-14:28 UTC, testpc2 llvmpipe, Teams 26334.1708.5530.6563,
 - Inset: still 40 px in OST against 24 px in Teams (--scriptor-canvasLeftMargin read in the frame). Taking the dumped scriptor values out of the theme OST hands Loop changed nothing, so Loop sets 40 px itself from something the host gives it, not from appThemeProperties. Still open: find what (Loop's own script, from its CDN, where it computes the margin).
 - Glow while focus is inside: not checked live. The harness never moves focus into the card, so 'notes focus' logged false at rest, as it should. The binding is covered by focus_within.test.mjs and tst_focus_within.qml. Teams' hover glow was pictured again (cal49_teams_hover.png).
 - Cleanup read back: meetings left=0 for test2 and test3, both pages deleted, Teams Light, muted, released 14:28:12. NOT SET BACK: the collab notes records.
+
+cal50 (2026-12-22 21:15-21:34 UTC / 13:15-13:34 PT, testpc2, Teams 26334.1708.5530.6563, build f27d00960 = this branch, sha256 276e6c6c140f…). Names and numbers only; the raw probe output was read in scratch and deleted.
+- Same Loop bundle in both (loopPageContainer.ce9559708ddb04db-1.js). The host's inline values on the editor container are the same kind in both (--scriptor-canvasLeftMargin, --scriptor-paragraphContentWidth, --scriptor-document-placeholder, set by Loop itself from its view), and pageBody and pageContainer have the same inline styles.
+- Teams: canvas (scriptor-canvas) 599 px, canvasLeftMargin 24px, paragraphContentWidth 541px. OST: canvas 602 px, canvasLeftMargin 40px, paragraphContentWidth 512px. In both, paragraphContentWidth = canvas width - 2 x margin - 10.
+- Loop works the margin out from computed CSS, not from anything the host gives it: pageContainer padding-left + pageFrame margin-left + pageFrame padding-left (+ pageBody margin-left + padding-left with the stylable editor), cached once. So the 16 px comes from stylesheet padding on those elements. With the same host input and canvases of 599 and 602 px, the likely cause is a 600 px width breakpoint (not yet proven: the probe didn't read those elements' computed padding).
+- Next: read pageContainer, pageFrame and pageBody's computed padding in both, and narrow OST's card by 3 px or more (canvas under 600) to see whether the margin drops to 24px.
+- Glow, live in OST (Light): keyboard focus in the card ("notes focus true") shows the gradient border (purple to blue), and focus out shows the grey border again (actcal-notes-focus-card / -unfocus-card). Teams' side wasn't pictured: its focus step found no editable line in Teams' card.
+- Cleanup read back: test2 and test3 meetings 2+2 deleted (left=0), notes pages deleted (left=0), Teams Light, CDP off, speakers ALL-MUTED. NOT SET BACK: the collab object's notes records (no API removes them).
 <!-- SECTION:NOTES:END -->
