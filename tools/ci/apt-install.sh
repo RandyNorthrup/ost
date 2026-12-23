@@ -263,6 +263,19 @@ while :; do
   # (the next apt-get refuses to run until they are).
   deadline=$(($(date +%s) + limit))
   bounded "dpkg --configure -a" dpkg --configure -a || echo "apt-install: dpkg --configure -a exited $?; the next try goes ahead anyway"
+  # A package whose unpacking was stopped is left "reinst-required"
+  # (dpkg-query's third status letter R): dpkg refuses to set it up and
+  # apt-get to go on until it is unpacked again, from the kept files.
+  bad=$(dpkg-query -W -f '${db:Status-Abbrev} ${binary:Package}\n' 2> /dev/null | awk 'substr($1, 3, 1) == "R" { print $2 }' | tr '\n' ' ')
+  if [ -n "$bad" ]; then
+    echo "apt-install: unpacking again what dpkg was stopped in the middle of: $bad"
+    # shellcheck disable=SC2086  # apt's options and the packages, one per word
+    bounded "apt-get install --reinstall" apt-get $opts install --reinstall -y -q $bad ||
+      echo "apt-install: apt-get install --reinstall exited $?; the next try goes ahead anyway"
+  fi
+  # (What a stopped apt-prefetch.sh left in partial/ is no download in
+  # progress: its folders go.)
+  [ -z "$keep" ] || { find "$keep/partial" -mindepth 2 -delete; find "$keep/partial" -mindepth 1 -maxdepth 1 -type d -empty -delete; } 2> /dev/null || true
   try=$((try + 1))
   sleep $((try * ${OST_APT_RETRY_PAUSE:-5}))
 done

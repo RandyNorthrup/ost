@@ -253,6 +253,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Install cargo and rustfmt
+        # (A small install: two minutes a try, so three tries that all hang
+        # fail in 17 of this job's 20 minutes, with apt-install.sh's report.)
+        env:
+          OST_APT_TRY_LIMIT: "120"
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh tools/ci/apt-install.sh install -y -q --no-install-recommends cargo rustfmt
@@ -275,6 +279,9 @@ jobs:
       # install-user.sh's menu entry is checked with desktop-file-validate
       # and GIO's app list (desktop/tests/install_user.test.mjs).
       - name: Install desktop-file-utils and GIO's Python bindings
+        # (Small: two minutes a try, as in Format.)
+        env:
+          OST_APT_TRY_LIMIT: "120"
         run: |
           sh tools/ci/apt-install.sh install -y -q --no-install-recommends \
             desktop-file-utils python3-gi gir1.2-glib-2.0
@@ -314,7 +321,11 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     container: ubuntu:26.04
-    timeout-minutes: 30
+    # It normally takes about 8 minutes, but its first install is
+    # build-deb.sh's 455 MB of build dependencies: up to 40 minutes when
+    # every try hangs (tools/ci/apt-install.sh), and the job must outlast
+    # that to show the wrapper's report.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -327,8 +338,9 @@ jobs:
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
           linters="clang-format clang-tidy shellcheck nodejs npm python3-venv python3-pil qml6-module-qttest"
+          # (Small: two minutes a try, as in Format.)
           # shellcheck disable=SC2086  # one package per word
-          sh tools/ci/apt-install.sh install -y -q --no-install-recommends $linters
+          OST_APT_TRY_LIMIT=120 sh tools/ci/apt-install.sh install -y -q --no-install-recommends $linters
           npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund
           python3 -m venv "$RUNNER_TEMP/lint-venv"
           # No pip cache: it would live in the container's HOME, which isn't
