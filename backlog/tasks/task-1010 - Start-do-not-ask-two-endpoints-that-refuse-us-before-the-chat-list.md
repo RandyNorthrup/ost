@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-22T21:00:00Z'
-updated_date: '2026-12-23T03:14:00Z'
+updated_date: '2026-12-23T03:22:00Z'
 labels:
   - performance
   - desktop
@@ -30,3 +30,16 @@ First find out why each one refuses. A wrong token audience or a missing header 
 - [ ] #4 Tests: the same list, order and unread counts as before, with the remembered endpoint answering, refusing and failing
 - [ ] #5 Start-to-list measured before and after with the TASK-0944 phase marks: 12 alternating rounds, medians
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+What the code does today (calls agent, 2026-12-23, read from src/api/chat.rs list_chats_data and src/api/client.rs):
+- Order: CSA `https://teams.microsoft.com/api/csa/api/v1/teams/users/ME/conversations?view=mychats` (csa_get), then the aggregator `{chatServiceAggregator}/api/v2/users/ME/conversations?view=mychats` (chat_get), then the chat service `{chatService}/v1/users/ME/conversations?view=mychats`. A personal account goes straight to the chat service.
+- Credentials: csa_get sends the Skype token as `Authorization: Bearer`, and chat_get sends it as `Authentication: skypetoken=`. OST's other CSA requests (custom emoji, folders, the teams list, call history) use an AAD token for https://chatsvcagg.teams.microsoft.com/.default, and the CSA base with its region (`/api/csa/{region}`, client.csa_base). The list's CSA URL has no region. Both refusals are therefore probably the credential, and for CSA maybe the path too: to be proven by the probe below.
+- Since the first commit (c2cf717cc, 2026-02-03) every start has fallen through both. Nothing shows that either has ever answered for OST, and the only success path is the mock test 'the_chat_list_as_teams_lists_it' case 3.
+- If either answered, its body would be read as the chat service's: `conversations` and `_metadata.backwardLink`. Its older slices would then be fetched with chat_get (Skype token) from whatever link it gave. Nothing would be added on top: the same parse, the same kept older slices and the same ChatInfo list. A different shape would give an empty or partial list, and a link to the aggregator would fail its older slices.
+- Teams itself reads no conversations list at start. It brings its store up to date with CSA's `v3/teams/users/me/updates` (docs/perf/chat-service-requests.md), which OST already uses in chat_sync.rs for the start's unread state.
+
+Probe (WIP commit 71cdf1018, dev-hooks only, dropped before the PR): with OST_CHATLIST_PROBE=1, the start asks each endpoint (CSA without region; CSA with region, v1 and v2; the aggregator, v2 and v1; the chat service) with each credential (Skype as Bearer, Skype as Authentication, AAD chatsvcagg Bearer). It logs the status, time, WWW-Authenticate, the answer's keys and its count, and the start of any error. It never logs a token or a chat's content.
+<!-- SECTION:NOTES:END -->
