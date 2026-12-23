@@ -370,6 +370,12 @@ jobs:
         run: sh tools/ci/test_fuzz_run.sh
       - name: The release check finds processes left after the Flatpak's quit (tools/ci/flatpak-quit-check.sh)
         run: sh tools/ci/test_flatpak_quit_check.sh
+      # Box runs and agent builds read Build and test's steps out of this
+      # file (tools/ci/app-steps.sh): a step it can't run there (an action,
+      # a GitHub expression, a condition) fails here, with its tests.
+      - name: Every Build and test step can run outside GitHub (tools/ci/app-steps.sh)
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/test_app_steps.sh
       - name: Rust test code is left out of coverage
         if: ${{ !cancelled() }}
         run: sh tools/lint/lint.sh cov
