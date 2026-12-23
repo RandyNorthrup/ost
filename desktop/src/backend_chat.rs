@@ -2225,8 +2225,11 @@ pub(super) fn returned_draft(back: serde_json::Value, kept: Draft) -> Draft {
     let field = |k: &str| back[k].as_str().unwrap_or_default().to_string();
     let mut text = field("text");
     let mut html = field("html");
-    if text.trim().is_empty() {
-        // (Its pictures alone: the Drafts list shows one.)
+    let pictures = back["media"].as_array().is_some_and(|m| !m.is_empty());
+    if text.trim().is_empty() && (!html.trim().is_empty() || pictures) {
+        // (Its pictures alone: the Drafts list shows one. Not for a post's
+        // fields or options alone: with nothing for the importer, the box
+        // would take it as its text.)
         text = "\u{1F5BC}".into();
     }
     // The draft kept since, whole (its formatting and pictures), after it:
@@ -2249,7 +2252,11 @@ pub(super) fn returned_draft(back: serde_json::Value, kept: Draft) -> Draft {
         }
         media.extend(kept_media);
         let kept_text = kept.text.trim();
-        if !kept_text.is_empty() {
+        if text.trim().is_empty() {
+            // (A post's fields alone came back: the text typed since is its
+            // text, with no empty line before it.)
+            text = kept_text.to_string();
+        } else if !kept_text.is_empty() {
             text = format!("{text}\n{kept_text}");
         }
     }
@@ -2457,6 +2464,9 @@ pub(super) fn returns_text(draft: &serde_json::Value) -> bool {
         || draft["media"].as_array().is_some_and(|m| !m.is_empty())
         || !draft["quote"].is_null()
         || draft["scheduleAt"].as_i64().unwrap_or(0) > 0
+        // (A post's fields alone, a clip's announcement with no text:
+        // TASK-1024, Codex on #901.)
+        || post_set(post_of(draft).as_ref())
 }
 
 /// The box's file `lines` for a message that didn't go, given the

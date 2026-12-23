@@ -350,6 +350,50 @@ fn the_message_comes_back_as_its_box_had_it() {
     assert!(!returns_text(&files_back_draft("", None, "")));
 }
 
+/// TASK-1024 (Codex on #901): a clip's announcement with no text whose
+/// banner picture couldn't upload, with no box to take it, keeps its post's
+/// fields as its channel's draft: a post's fields count as something to
+/// bring back, and that draft has no text of its own (not a picture's
+/// placeholder the box would take as its text). An untouched composer's
+/// fields don't count.
+#[test]
+fn a_posts_fields_alone_come_back_as_its_draft() {
+    let fields = |subject: &str| {
+        json!({ "subject": subject, "title": "", "theme": "", "image": "", "imageWidth": 0,
+                "imageHeight": 0, "replyPermission": "", "crossPost": [] })
+    };
+    let back = |post: serde_json::Value| {
+        json!({ "text": "", "html": "", "media": [], "quote": null, "importance": "",
+                "scheduleAt": 0, "richExport": true, "post": post })
+    };
+    assert!(returns_text(&back(fields("Plans"))));
+    let mut banner = fields("");
+    banner["theme"] = json!("0");
+    banner["image"] = json!("/tmp/banner.png");
+    assert!(returns_text(&back(banner)));
+    assert!(!returns_text(&back(fields(" "))));
+    assert!(!returns_text(&back(serde_json::Value::Null)));
+    let d = returned_draft(back(fields("Plans")), super::Draft::default());
+    assert_eq!(d.text, "");
+    assert_eq!(d.post.as_ref().unwrap()["subject"], "Plans");
+    // With a draft typed since: that text alone, no empty line first.
+    let since = super::Draft {
+        text: "typed since".into(),
+        ..Default::default()
+    };
+    let d = returned_draft(back(fields("Plans")), since);
+    assert_eq!(d.text, "typed since");
+    assert_eq!(d.post.as_ref().unwrap()["subject"], "Plans");
+    // (Its pictures alone still show one in Drafts.)
+    let mut pictures = back(serde_json::Value::Null);
+    pictures["media"] = json!([{ "src": "file:///tmp/p.png", "kind": "pasted" }]);
+    pictures["html"] = json!("<p><img src=\"file:///tmp/p.png\"></p>");
+    assert_eq!(
+        returned_draft(pictures, super::Draft::default()).text,
+        "\u{1F5BC}"
+    );
+}
+
 /// A box with every field set, its send failed: what comes back is what a
 /// second Send sends, field by field. Its HTML (RichText's export) goes
 /// back through the importer (not as Qt's HTML, which drops code blocks,
