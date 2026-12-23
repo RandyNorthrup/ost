@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-21T05:48:00Z'
-updated_date: '2026-12-23T04:50:00Z'
+updated_date: '2026-12-23T05:57:00Z'
 labels:
   - desktop
   - parity
@@ -29,8 +29,8 @@ What pressing it does for an attendee isn't known yet: an attendee can't change 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 What pressing Add an agenda does on an invitation's page in Teams 26334 for an attendee is recorded here: the collab object and Loop requests it makes and what the page shows afterwards (checked in Teams with test accounts)
-- [ ] #2 Pressing Add an agenda (Add meeting notes once the meeting has started) on an invitation's page beside Activity makes or attaches the meeting's Loop notes from the meeting blueprint as Teams does (reserve the collab object, make the Loop page, commit its link as Teams' calendar details page does) through src/api/meeting_notes.rs, with tests for the requests
-- [ ] #3 Once a meeting has notes, its invitation's page shows them inline as Teams 26334 does instead of the button
+- [x] #2 Pressing Add an agenda (Add meeting notes once the meeting has started) on an invitation's page beside Activity makes or attaches the meeting's Loop notes from the meeting blueprint as Teams does (reserve the collab object, make the Loop page, commit its link as Teams' calendar details page does) through src/api/meeting_notes.rs, with tests for the requests
+- [x] #3 Once a meeting has notes, its invitation's page shows them inline as Teams 26334 does instead of the button
 - [ ] #4 Compared side by side with Teams 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh)
 <!-- AC:END -->
 
@@ -93,4 +93,12 @@ cal50 (2026-12-22 21:15-21:34 UTC / 13:15-13:34 PT, testpc2, Teams 26334.1708.55
 - Next: read pageContainer, pageFrame and pageBody's computed padding in both, and narrow OST's card by 3 px or more (canvas under 600) to see whether the margin drops to 24px.
 - Glow, live in OST (Light): keyboard focus in the card ("notes focus true") shows the gradient border (purple to blue), and focus out shows the grey border again (actcal-notes-focus-card / -unfocus-card). Teams' side wasn't pictured: its focus step found no editable line in Teams' card.
 - Cleanup read back: test2 and test3 meetings 2+2 deleted (left=0), notes pages deleted (left=0), Teams Light, CDP off, speakers ALL-MUTED. NOT SET BACK: the collab object's notes records (no API removes them).
+
+Audit (calendar agent, 2026-12-23, against main 2b0b7cbe9). AC #2 and #3 hold on main (#843, merged at f27d00960):
+- The press: src/api/meeting_notes.rs reserves the collab object, makes the Loop page from the meeting blueprint and commits its link as TeamsCalendarDetailsPage. It is tested by meeting_notes_net_tests (reserve_and_commit_as_teams, reserve_waits_while_someone_else_makes_them). It was seen live in cal44 and cal45: reserved as leader, page made, committed and read back.
+- The notes inline: the invitation's page shows them in Teams' Loop card instead of the button (cal46: the page drawn with llvmpipe). Since cal49 the card's colours are Teams' in Light and Dark.
+Left for AC #4:
+- Loop's text inset (24 px in Teams, 40 px in OST). It has its own task, from cal50.
+- The card's hover glow side by side. OST's focus glow was pictured in cal50; Teams' hover glow in cal48 and cal49. Live: hover over OST's card, which the harness doesn't do yet; that needs a small harness step.
+- Code: the harness hover step.
 <!-- SECTION:NOTES:END -->

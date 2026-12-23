@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T08:17:00Z'
-updated_date: '2026-12-17T02:08:00Z'
+updated_date: '2026-12-23T05:56:00Z'
 labels:
   - calendar
   - card
@@ -33,4 +33,10 @@ Teams 26334 opens an event's card to the right of its tile, 16 px from the tile'
 Built (26c4df618, 1edb08a74): the card opens right of its tile, 16 apart, or left when it doesn't fit; its top 56 over the tile's, kept 28 clear of the calendar's foot; --cal-peek-tile opens it as a tap on the tile and logs both places. Live, Light (2026-12-14 04:43 UTC / 2026-12-13 20:43 PT, cal16 as OST Test 2, 1600 x 852): tile [286,459,235,35], card [537,403,389,104]: 16 right of the tile (521 + 16 = 537) and 56 over its top (459 - 56 = 403). Left: AC #2's clamps (a tile near the calendar's foot and its top), AC #3 (Dark and High contrast by a tile; the card's own colours are a task of their own (#575)). Screenshots are kept by the calendar agent.
 
 Built so far: the card opens right of its tile, 16 apart, or left when it doesn't fit (AC #1); its top 56 over the tile's, kept 28 clear of the calendar's foot (calendar_layout.js; a low tile's card stays inside the window: 2026-12-15 14:49 UTC, cal16). Open: AC #2's top-edge check measured beside Teams, and AC #3's side-by-side.
+
+Audit (calendar agent, 2026-12-23, against main 2b0b7cbe9): on main the card opens right of its tile, 16 apart, or left when it doesn't fit, and its top is 56 over the tile's, kept 28 clear of the calendar's foot (CalendarView: y = max(8, min(height - card - 28, tile.y - 56))). AC #1 stays ticked; the bottom clamp was seen live in cal16.
+Left (live, Teams and OST, OST Test 2, test events):
+- AC #2's top edge: a tile in the grid's first visible hour, whose card would rise above the calendar. Measure where Teams puts the card's top (OST clamps it 8 down) and the bottom clamp beside Teams.
+- AC #3: the card by a tile in Dark and High contrast in both apps.
+- Code: the top clamp's 8, if Teams differs.
 <!-- SECTION:NOTES:END -->
