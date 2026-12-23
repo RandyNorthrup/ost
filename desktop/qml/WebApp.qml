@@ -634,6 +634,8 @@ Item {
     /// The holder answers the page's own "leave?" (its beforeunload) with
     /// a dialog of its own: pageLeaveAsked(request), then
     /// request.dialogAccept() to close or request.dialogReject() to stay.
+    /// The page's key presses are watched too (pageTyped). Set as the app
+    /// is made.
     property bool asksBeforeClose: false
     /// Ask the page to close as a tab closes (its beforeunload handlers
     /// run): pageCloseAllowed when it may, or pageLeaveAsked first when it
@@ -641,6 +643,12 @@ Item {
     function requestPageClose() {
         if (root.web) root.web.requestClose()
         else root.pageCloseAllowed()
+    }
+    /// Calls back with whether keys were pressed in the page since it
+    /// loaded (asksBeforeClose watches for them); no page: false.
+    function pageTyped(callback) {
+        if (root.web) root.web.typedIn(callback)
+        else callback(false)
     }
     signal pageCloseAllowed()
     signal pageLeaveAsked(var request)
@@ -724,6 +732,7 @@ Item {
         if (root.teamsHost) web.addScript("ost-print-hook", root.printHookScript)
         markMedia()
         if (root.frameScript) web.addScript("ost-app-frame", root.frameScript)
+        if (root.asksBeforeClose) web.watchKeys()
         if (!root.teamsHost) whenMediaReady(() => web.url = root.home)
         ready = true
         if (root.pendingCtx) { var ctx = root.pendingCtx; root.pendingCtx = null; root.loadHostPage(ctx) }
