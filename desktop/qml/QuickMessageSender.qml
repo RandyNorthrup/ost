@@ -31,18 +31,24 @@ QtObject {
     // why (Teams' words), instead of advice about the connection.
     signal refused(string mri, string name, string text, string why)
 
-    function send(mri, name, text) {
+    // `stay`: send without opening their chat (the title bar's "/chat
+    // <person>", which never opened it, TASK-1012); kept with the message,
+    // so a retry does the same.
+    function send(mri, name, text, stay) {
         const t = String(text || "").trim()
         if (!mri || !t) return
+        const s = { mri: mri, name: name, text: t, stay: !!stay }
         // (The backend's check, the one its quick send makes.)
         const why = root.chats.sendRefusal ? root.chats.sendRefusal("message", t, "[]", "", "", "") : ""
-        if (why) { root.keep({ mri: mri, name: name, text: t }); root.refused(mri, name, t, why); return }
+        if (why) { root.keep(s); root.refused(mri, name, t, why); return }
         // (Shown in their chat, as the card did; the message itself goes by
         // person, so an open that's refused or slow can't redirect it.
         // Yourself: your notes chat, where it goes.)
-        if (root.isMe(mri)) { if (root.chats.currentChatId !== "48:notes") root.chats.selectChat("48:notes", name) }
-        else if (String(mri).startsWith("8:orgid:")) root.chats.openChatWith(String(mri).slice(8), name)
-        root.sending = root.sending.concat([{ mri: mri, name: name, text: t }])
+        if (!s.stay) {
+            if (root.isMe(mri)) { if (root.chats.currentChatId !== "48:notes") root.chats.selectChat("48:notes", name) }
+            else if (String(mri).startsWith("8:orgid:")) root.chats.openChatWith(String(mri).slice(8), name)
+        }
+        root.sending = root.sending.concat([s])
         root.chats.sendQuickMessage(mri, t)
     }
 
@@ -53,7 +59,7 @@ QtObject {
     // `mri`'s messages that didn't send, oldest first.
     function unsentFor(mri) { return root.unsent.filter(u => u.mri === mri) }
     // Send one that didn't send again (it's kept again if it fails again).
-    function retry(u) { root.drop(u); root.send(u.mri, u.name, u.text) }
+    function retry(u) { root.drop(u); root.send(u.mri, u.name, u.text, u.stay) }
     // Keep one that didn't send (in its person's card).
     function keep(s) {
         root.lastKey += 1

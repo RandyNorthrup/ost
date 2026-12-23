@@ -1646,7 +1646,7 @@ Window {
                     // Teams' Join now on the call its pre-join preheated.
                     else {
                         // A Meet now renamed in its pre-join: named once joined.
-                        window.meetNowTopic = meetNow && subject.trim() && subject.trim() !== createdSubject ? subject.trim() : ""
+                        meetNowTitle.topic = meetNow && subject.trim() && subject.trim() !== createdSubject ? subject.trim() : ""
                         callBackend.joinMeetingFromPrejoin(joinUrl, subject, micOn, withAudio)
                     }
                 }
@@ -1680,15 +1680,13 @@ Window {
     // Joining with the mic off (pre-join switch): mute once connected.
     property bool muteOnJoin: false
     // A Meet now's title edited in its pre-join: the meeting's chat is
-    // named with it once we're in (Teams: "<you> named the meeting …").
-    property string meetNowTopic: ""
-    Connections {
-        target: callBackend
-        enabled: window.meetNowTopic !== ""
-        function onCallStateChanged() {
-            if (callBackend.callState === "connected" && callBackend.callThreadId) { chatBackend.setMeetingTopic(callBackend.callThreadId, window.meetNowTopic); window.meetNowTopic = "" }
-            else if (callBackend.callState === "" || callBackend.callState === "ended") window.meetNowTopic = ""
-        }
+    // named with it once we're in; one that isn't saved is said, with the
+    // title (TASK-1012).
+    MeetNowTitle {
+        id: meetNowTitle
+        calls: callBackend
+        chats: chatBackend
+        onNotSaved: topic => window.showToast({ text: qsTr("Your meeting started, but its title “%1” wasn't saved. You can name it again in the meeting chat.").arg(topic), intent: "error", duration: 12000 })
     }
     // "Don't use audio": no sound either way once connected.
     property bool noAudioOnJoin: false
@@ -2409,6 +2407,7 @@ Window {
     TitleBar {
         id: titleBar
         width: parent.width
+        quickSender: cardQuickSender
         z: 10
         userName: backend.userName
         // Yours as the presence service pushes it (Teams'

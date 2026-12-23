@@ -415,6 +415,11 @@ pub mod qobject {
         /// Teams: "<you> named the meeting <title>.").
         #[qinvokable]
         fn set_meeting_topic(self: Pin<&mut ChatBackend>, thread_id: &QString, topic: &QString);
+        /// A set_meeting_topic that wasn't saved (refused, throttled, no
+        /// network, too long): the meeting goes on untitled, so the person
+        /// is told, with the title they typed (TASK-1012).
+        #[qsignal]
+        fn meeting_topic_not_saved(self: Pin<&mut ChatBackend>, thread_id: QString, topic: QString);
         /// The chat list's Mark as read / Mark as unread for any chat.
         #[qinvokable]
         fn set_chat_unread(self: Pin<&mut ChatBackend>, chat_id: &QString, unread: bool);
@@ -8287,7 +8292,14 @@ impl qobject::ChatBackend {
     pub fn set_meeting_topic(self: Pin<&mut Self>, thread_id: &QString, topic: &QString) {
         let topic = topic.to_string().trim().to_string();
         let thread = thread_id.to_string();
-        if topic.is_empty() || topic.chars().count() > 250 || thread.is_empty() {
+        if topic.is_empty() || thread.is_empty() {
+            return;
+        }
+        if topic.chars().count() > 250 {
+            self.meeting_topic_not_saved(
+                QString::from(thread.as_str()),
+                QString::from(topic.as_str()),
+            );
             return;
         }
         let qt = self.qt_thread();
@@ -8301,7 +8313,15 @@ impl qobject::ChatBackend {
                 Ok(()) => {
                     let _ = qt.queue(|mut this| this.as_mut().reload_chats());
                 }
-                Err(e) => tracing::warn!("meeting title: {}", short_error(&e)),
+                Err(e) => {
+                    tracing::warn!("meeting title: {}", short_error(&e));
+                    let _ = qt.queue(move |this| {
+                        this.meeting_topic_not_saved(
+                            QString::from(thread.as_str()),
+                            QString::from(topic.as_str()),
+                        )
+                    });
+                }
             }
         });
     }
