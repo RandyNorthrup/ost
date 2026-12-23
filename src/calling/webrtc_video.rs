@@ -1493,6 +1493,22 @@ pub fn wants_keyframe(rtcp: &[u8], ours: u32) -> bool {
     false
 }
 
+/// Style my room's still (TASK-0778): set to ask the camera (the
+/// pre-join preview's or the call's) for one picture as the camera gives
+/// it, before the video effects, published once as the frame
+/// [`STILL_KEY`]. Nothing else is taken or kept: the taker clears it.
+pub static STILL_WANTED: AtomicBool = AtomicBool::new(false);
+/// The frame key Style my room's still is published under.
+pub const STILL_KEY: &str = "style-my-room-still";
+
+/// Publishes the camera picture `i420` as Style my room's still if one
+/// was asked for ([`STILL_WANTED`]).
+fn offer_still(i420: &[u8], w: u32, h: u32) {
+    if STILL_WANTED.swap(false, Ordering::AcqRel) {
+        publish_preview(STILL_KEY, i420, w, h);
+    }
+}
+
 /// Your camera before a call: its picture as the "self" preview (Teams'
 /// pre-join preview), until dropped. Dropping it returns once the camera
 /// is closed, so the call (or a new preview) can open it straight away.
@@ -1573,6 +1589,9 @@ impl CameraPreview {
                 while !stop2.load(Ordering::Relaxed) {
                     match frames.recv_timeout(std::time::Duration::from_millis(50)) {
                         Ok(mut f) => {
+                            if with_effects {
+                                offer_still(&f.data, f.width, f.height);
+                            }
                             if let Some(effects) = effects.as_mut() {
                                 effects.process(f.width, f.height, &mut f.data);
                             }
@@ -3226,6 +3245,9 @@ fn send_loop(
             scaler.max_fs(),
         ]);
         overuse.cap(caps);
+        if cfg.effects {
+            offer_still(&f.data, f.width, f.height);
+        }
         // The effects run at the size that is sent, so the CPU time is
         // measured and projected at that size.
         let fit = smallest_fs([overuse.max_fs(), caps]);

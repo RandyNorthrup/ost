@@ -195,7 +195,11 @@ Rectangle {
             visible: root.styleMyRoomShown && (root.shownTab === "effects" || !root.inCall)
             x: 2
             th: root.th
+            inCall: root.inCall
             onBack: { root.styleMyRoomOpen = false; flick.contentY = 0 }
+            // Generate needs your camera's picture: with your camera off,
+            // the pane's own preview (it shows in the view too).
+            onWantCamera: if (!root.cameraOn) root.setPreview(true)
         }
         // Video effects.
         Column {

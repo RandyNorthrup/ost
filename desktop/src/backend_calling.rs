@@ -450,6 +450,20 @@ pub mod qobject {
         /// Remove one of your backgrounds.
         #[qinvokable]
         fn remove_video_background(self: Pin<&mut CallBackend>, id: &QString) -> bool;
+        /// Style my room (TASK-0778): {themes, generationLimit,
+        /// storageLimit, generatedToday, parallel, asks, stills, requests}.
+        #[qinvokable]
+        fn style_my_room_info(self: &CallBackend) -> QString;
+        /// Style my room's "Generate backgrounds" with the theme `theme`
+        /// (a chip key): one still of your camera, sent; `eventsReply(tag,
+        /// …)` answers {frames: [frame keys]} or {error: limit, camera or
+        /// service}. Nothing is taken or sent before this is called.
+        #[qinvokable]
+        fn style_my_room_generate(self: Pin<&mut CallBackend>, theme: &QString, tag: &QString);
+        /// Style my room's Clear: forget the generated pictures `frames`
+        /// (a JSON list of their keys).
+        #[qinvokable]
+        fn style_my_room_clear(self: Pin<&mut CallBackend>, frames: &QString);
         /// Teams' Filters from its Custom Filters app: {url, filters: [{id,
         /// name, category, thumb}]}, empty until loaded (video_filters_ready
         /// follows the first call).
@@ -3005,6 +3019,36 @@ impl qobject::CallBackend {
 
     pub fn remove_video_background(self: Pin<&mut Self>, id: &QString) -> bool {
         crate::video_effects::remove_upload(&id.to_string())
+    }
+
+    pub fn style_my_room_info(&self) -> QString {
+        QString::from(crate::style_my_room::info().to_string().as_str())
+    }
+
+    pub fn style_my_room_generate(self: Pin<&mut Self>, theme: &QString, tag: &QString) {
+        let theme = theme.to_string();
+        let tag = tag.to_string();
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let out = match crate::style_my_room::generate(&theme).await {
+                Ok(keys) => serde_json::json!({ "frames": keys }),
+                Err(e) => serde_json::json!({ "error": e.code() }),
+            };
+            let _ = qt.queue(move |_| {
+                with_core(|b| {
+                    // identity_mask: generated background pictures' frame keys, name nobody
+                    b.events_reply(
+                        QString::from(tag.as_str()),
+                        QString::from(out.to_string().as_str()),
+                    )
+                });
+            });
+        });
+    }
+
+    pub fn style_my_room_clear(self: Pin<&mut Self>, frames: &QString) {
+        let keys: Vec<String> = serde_json::from_str(&frames.to_string()).unwrap_or_default();
+        crate::style_my_room::clear(&keys);
     }
 
     pub fn fetch_music(self: Pin<&mut Self>, url: &QString) {
