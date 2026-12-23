@@ -1218,6 +1218,10 @@ fn batch_names(
     out
 }
 
+/// The longest wait the chat service asks for that the names' reads wait
+/// out (as the gate does); a longer one leaves the rest (TASK-1031).
+const NAMES_WAIT_OUT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// The generated names of the group chats `chats` (id, roster version)
 /// that have none of their own. Chats whose members can't be read are left
 /// out.
@@ -1251,9 +1255,15 @@ async fn generated_titles(
         }
     }
     // A few at a time; the chat service throttles the burst of requests
-    // at start (429), so those are asked again after a pause.
+    // at start (429), so those are asked again after a pause. While it asks
+    // for a longer wait than the gate waits out, every read would be
+    // refused, and asking again the moment the wait ended drew another 429
+    // and the longest hold (a fresh sign-in on 0.6.3): the rest are left,
+    // and the names read so far kept (TASK-1031).
+    let gate = client.chat_service_url();
+    let held = || super::client::chat_gate::remaining(&gate) > NAMES_WAIT_OUT;
     let read_members = !need.is_empty();
-    for attempt in 0..3 {
+    'attempts: for attempt in 0..3 {
         if need.is_empty() {
             break;
         }
@@ -1262,6 +1272,9 @@ async fn generated_titles(
         }
         let mut again = Vec::new();
         for chunk in need.chunks(4) {
+            if held() {
+                break 'attempts;
+            }
             let read = futures::future::join_all(
                 chunk.iter().map(|(id, _)| thread_member_ids(client, id)),
             )
