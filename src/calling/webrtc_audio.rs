@@ -1966,6 +1966,8 @@ pub struct WebRtcAudioSession {
     /// The description we last sent (answer, re-answer or accepted
     /// re-offer): what our own re-offers start from.
     current_sdp: std::sync::Mutex<String>,
+    /// A 1:1 call's limits-only re-offers, paced (TASK-1007).
+    reoffer_pace: std::sync::Mutex<super::reoffer_pace::ReofferPacer>,
     /// Our re-offer awaiting the other side's answer, its version, and
     /// what it changes.
     pending_offer: std::sync::Mutex<Option<(String, u64, Reoffer)>>,
@@ -2213,6 +2215,31 @@ impl WebRtcAudioSession {
         None
     }
 
+    /// How long to hold back the answer to a 1:1 peer's re-offer: zero
+    /// unless it only asks for other video limits than the last one
+    /// answered, again ([`super::reoffer_pace`]). A meeting's are answered
+    /// at once.
+    pub fn reoffer_hold(&self, offer: &str) -> Duration {
+        if self.meeting {
+            return Duration::ZERO;
+        }
+        self.reoffer_pace
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .hold(offer)
+    }
+
+    /// The re-offers paced so far, carried into the session a new offer
+    /// moved the call to: Teams counts the call leg's, not the session's.
+    pub fn take_reoffer_pace(&self, from: &Self) {
+        let pace = from
+            .reoffer_pace
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        *self.reoffer_pace.lock().unwrap_or_else(|e| e.into_inner()) = pace;
+    }
+
     /// Answer the peer's re-offer, noting whether it holds the call.
     pub fn answer_reoffer(&self, offer: &str) -> Result<String> {
         let mut g = self.local_sdp.lock().unwrap_or_else(|e| e.into_inner());
@@ -2233,6 +2260,12 @@ impl WebRtcAudioSession {
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .map(|m| m.to_ours(offer));
+        if !self.meeting {
+            self.reoffer_pace
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .answered(offer);
+        }
         let offer = mapped.as_deref().unwrap_or(offer);
         *self.current_sdp.lock().unwrap_or_else(|e| e.into_inner()) = sdp.clone();
         self.held_by_peer
@@ -3782,6 +3815,7 @@ impl WebRtcAudioSession {
             dtmf_tx,
             local_sdp: std::sync::Mutex::new((String::new(), 2)),
             current_sdp: std::sync::Mutex::new(String::new()),
+            reoffer_pace: std::sync::Mutex::default(),
             held_by_peer: AtomicBool::new(false),
             offer_content_type: std::sync::Mutex::new(
                 super::signaling::OFFER_CONTENT_TYPE.to_string(),

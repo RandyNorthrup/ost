@@ -1982,6 +1982,11 @@ impl MediaCall<'_> {
         either!(self, c => c.can_reoffer())
     }
 
+    /// How long the answer to a re-offer waits (TASK-1007).
+    fn reoffer_hold(&self, event: &serde_json::Value) -> std::time::Duration {
+        either!(self, c => c.reoffer_hold(event))
+    }
+
     /// A meeting's (or group call's) camera and screen go on and off by
     /// media descriptions, as Teams does, not re-offers.
     fn describes_media(&self) -> bool {
@@ -10806,6 +10811,59 @@ async fn answer_lost(refused_as_taken: bool) -> bool {
     }
 }
 
+/// Re-offers received in this run: a paced answer goes out only if none came
+/// after its offer (TASK-1007).
+static REOFFER_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// A re-offer answered in the call's queue ([`on_call_event`]).
+async fn answer_reoffer_event(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    event: &serde_json::Value,
+) {
+    // In the call's queue (after a re-offer or hold of ours still
+    // out), the slot locked only to prepare and apply it: a new
+    // offer's media connects without it.
+    let auth = answered_call_auth().await;
+    // Its outcome is shown only while the call it was for is shown (a
+    // waiting call may be taken while the re-answer is out).
+    let generation = call_generation();
+    let result = media_op(|slot, queue| {
+        Some(match media_by_queue(slot, queue)? {
+            MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
+                Ok(auth) => call.answer_renegotiation_op(auth, event),
+                Err(e) => Op::fail(e),
+            }),
+            MediaCall::Placed(call) => MediaOp::Placed(call.answer_renegotiation_op(event)),
+        })
+    })
+    .await;
+    let Some(result) = result else {
+        return;
+    };
+    // A new offer moved the media to a new session (a meeting's after
+    // a lobby admission): its media control plane starts empty, so ask
+    // again for the cameras and the share the roster shows.
+    let moved = event
+        .pointer("/body/mediaNegotiation/mediaContent/newOffer")
+        .and_then(|v| v.as_bool())
+        == Some(true);
+    match result {
+        Ok(held) => {
+            tracing::info!(held, moved, "re-offer answered");
+            let _ = qt.queue(move |mut this| {
+                if call_generation() != generation {
+                    return;
+                }
+                calling::set_call_held_by_peer(held);
+                if moved && calling::call_meeting() {
+                    this.as_mut().apply_roster(Vec::new());
+                }
+            });
+        }
+        Err(e) => tracing::warn!("re-offer not answered: {}", short_error(&e)),
+    }
+}
+
 async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, json: &str) {
     // The event's callback tag, parsed once: which of our calls (the
     // consult, one we moved out of, the preheat, the kept or held main
@@ -12118,48 +12176,31 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         let Ok(event) = serde_json::from_str::<serde_json::Value>(json) else {
             return;
         };
-        // In the call's queue (after a re-offer or hold of ours still
-        // out), the slot locked only to prepare and apply it: a new
-        // offer's media connects without it.
-        let auth = answered_call_auth().await;
-        // Its outcome is shown only while the call it was for is shown (a
-        // waiting call may be taken while the re-answer is out).
-        let generation = call_generation();
-        let result = media_op(|slot, queue| {
-            Some(match media_by_queue(slot, queue)? {
-                MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
-                    Ok(auth) => call.answer_renegotiation_op(auth, &event),
-                    Err(e) => Op::fail(e),
-                }),
-                MediaCall::Placed(call) => MediaOp::Placed(call.answer_renegotiation_op(&event)),
-            })
-        })
-        .await;
-        let Some(result) = result else {
+        // Teams desktop's storms of re-offers that ask for nothing but other
+        // video limits, each 0.3 s after our answer, end the call at 99
+        // (TASK-1007): those are answered later and later, off this loop,
+        // and a newer re-offer meanwhile is answered instead.
+        let seq = REOFFER_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+        let hold = MediaCall::of(&mut *call_slot().lock().await)
+            .map_or(std::time::Duration::ZERO, |c| c.reoffer_hold(&event));
+        if hold.is_zero() {
+            answer_reoffer_event(qt, &event).await;
             return;
-        };
-        // A new offer moved the media to a new session (a meeting's after
-        // a lobby admission): its media control plane starts empty, so ask
-        // again for the cameras and the share the roster shows.
-        let moved = event
-            .pointer("/body/mediaNegotiation/mediaContent/newOffer")
-            .and_then(|v| v.as_bool())
-            == Some(true);
-        match result {
-            Ok(held) => {
-                tracing::info!(held, moved, "re-offer answered");
-                let _ = qt.queue(move |mut this| {
-                    if call_generation() != generation {
-                        return;
-                    }
-                    calling::set_call_held_by_peer(held);
-                    if moved && calling::call_meeting() {
-                        this.as_mut().apply_roster(Vec::new());
-                    }
-                });
-            }
-            Err(e) => tracing::warn!("re-offer not answered: {}", short_error(&e)),
         }
+        tracing::info!(
+            secs = hold.as_secs(),
+            "re-offer: only other video limits again, answered later"
+        );
+        let generation = call_generation();
+        let qt = qt.clone();
+        runtime().spawn(async move {
+            tokio::time::sleep(hold).await;
+            if REOFFER_SEQ.load(Ordering::SeqCst) != seq || call_generation() != generation {
+                tracing::info!("re-offer: a newer one, or another call, came first; left");
+                return;
+            }
+            answer_reoffer_event(&qt, &event).await;
+        });
         return;
     }
     // Our park's completion: its pickup code, and the call is over for us.

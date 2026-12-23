@@ -1,0 +1,194 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! Pacing a 1:1 call's video-limit re-offers (TASK-1007).
+//!
+//! Teams desktop can re-offer a 1:1 call again and again with nothing new
+//! but the H.264 limits it asks of our video (`max-fs` flipping between
+//! 2040 and 3600, live 2026-12-22): up to five a second, each sent 0.3 s
+//! after our answer to the one before. Teams' call controller then ends the
+//! leg after 99 renegotiations (`call/end` 429, subCode 10087, "Too many
+//! media renegotiations have occurred on this call leg"), however long the
+//! call has lasted, with all our answers accepted.
+//!
+//! Teams waits for each answer before it offers again, so the time we take
+//! sets the pace. A re-offer that differs from the last one answered only
+//! in its session version (`o=`) and those limits is answered at once the
+//! first few times, then later and later ([`PACE`]), so the 99 last for
+//! hours. Anything else (a hold, a resume, a share, a new track, new ICE)
+//! is answered at once, as before.
+
+use std::time::Duration;
+
+/// The fmtp parameters that only say how much video the other side takes
+/// (RFC 6184 8.1, Teams' subscription by re-offer).
+const LIMIT_KEYS: [&str; 7] = [
+    "max-fs",
+    "max-mbps",
+    "max-fps",
+    "max-br",
+    "max-smbps",
+    "max-cpb",
+    "max-dpb",
+];
+
+/// How long an answer to a limits-only re-offer waits, by how many were
+/// answered before it in the call: (below this many, wait seconds).
+pub const PACE: [(u32, u64); 5] = [(10, 0), (30, 5), (50, 30), (70, 120), (u32::MAX, 600)];
+
+/// A call's limits-only re-offers so far, and the last offer answered.
+#[derive(Debug, Default, Clone)]
+pub struct ReofferPacer {
+    last: Option<String>,
+    paced: u32,
+}
+
+impl ReofferPacer {
+    /// How long to hold the answer to `offer` back: zero unless it changes
+    /// nothing from the last offer answered but its version and limits.
+    pub fn hold(&self, offer: &str) -> Duration {
+        if !self.limits_only(offer) {
+            return Duration::ZERO;
+        }
+        let secs = PACE
+            .iter()
+            .find(|(below, _)| self.paced < *below)
+            .map_or(0, |(_, s)| *s);
+        Duration::from_secs(secs)
+    }
+
+    /// `offer` was answered.
+    pub fn answered(&mut self, offer: &str) {
+        if self.limits_only(offer) {
+            self.paced = self.paced.saturating_add(1);
+        }
+        self.last = Some(shape(offer));
+    }
+
+    /// Limits-only re-offers answered so far.
+    pub fn paced(&self) -> u32 {
+        self.paced
+    }
+
+    fn limits_only(&self, offer: &str) -> bool {
+        self.last.as_deref() == Some(shape(offer).as_str())
+    }
+}
+
+/// The offer without its session version and video limits.
+fn shape(offer: &str) -> String {
+    let mut out = String::with_capacity(offer.len());
+    for l in offer.lines().map(str::trim_end) {
+        if l.starts_with("o=") || l.is_empty() {
+            continue;
+        }
+        match l.strip_prefix("a=fmtp:").and_then(|r| r.split_once(' ')) {
+            Some((pt, params)) => {
+                let kept: Vec<&str> = params
+                    .split(';')
+                    .map(str::trim)
+                    .filter(|kv| {
+                        let k = kv.split_once('=').map_or(*kv, |(k, _)| k).trim();
+                        !kv.is_empty() && !LIMIT_KEYS.contains(&k)
+                    })
+                    .collect();
+                out.push_str("a=fmtp:");
+                out.push_str(pt);
+                out.push(' ');
+                out.push_str(&kept.join(";"));
+            }
+            None => out.push_str(l),
+        }
+        out.push('\n');
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Teams desktop's storm re-offer (2026-12-22, shortened): `version`
+    /// in o=, `fs` as max-fs.
+    fn offer(version: u32, fs: u32, audio: &str) -> String {
+        format!(
+            "v=0\r\no=- 1 {version} IN IP4 127.0.0.1\r\ns=session\r\nt=0 0\r\n\
+             m=audio 50000 UDP/TLS/RTP/SAVPF 111\r\na=mid:1\r\na={audio}\r\n\
+             a=rtpmap:111 OPUS/48000/2\r\n\
+             m=video 50002 UDP/TLS/RTP/SAVPF 107\r\na=mid:2\r\na=sendrecv\r\n\
+             a=rtpmap:107 H264/90000\r\n\
+             a=fmtp:107 profile-level-id=42e01f;packetization-mode=1;max-fs={fs};max-mbps=108000\r\n\
+             a=ssrc:100 cname:x\r\n"
+        )
+    }
+
+    /// When the n-th answer goes out in a storm of identical-but-for-limits
+    /// re-offers, each sent 0.3 s after the answer before (Teams desktop).
+    fn storm(n: usize) -> Vec<f64> {
+        let mut p = ReofferPacer::default();
+        let (mut t, mut sent) = (0.0, Vec::new());
+        for i in 0..n {
+            let o = offer(
+                i as u32 + 3,
+                if i % 2 == 0 { 2040 } else { 3600 },
+                "sendrecv",
+            );
+            t += 0.3 + p.hold(&o).as_secs_f64();
+            p.answered(&o);
+            sent.push(t);
+        }
+        sent
+    }
+
+    #[test]
+    fn a_storm_of_limits_only_re_offers_never_reaches_teams_99_for_hours() {
+        let sent = storm(200);
+        let first_hour = sent.iter().filter(|&&t| t < 3600.0).count();
+        assert!(first_hour <= 72, "{first_hour} answers in the first hour");
+        // The 99th renegotiation ends the leg: our 98th answer (the first
+        // offer was the call's own) comes after more than 4 hours.
+        assert!(sent[97] > 4.0 * 3600.0, "98th answer at {} s", sent[97]);
+        // The first few are answered at once (a tile resized once or twice).
+        assert!(sent[9] < 5.0, "10th answer at {} s", sent[9]);
+    }
+
+    #[test]
+    fn a_hold_or_a_share_in_a_storm_is_answered_at_once() {
+        let mut p = ReofferPacer::default();
+        for i in 0..60 {
+            let o = offer(i + 3, if i % 2 == 0 { 2040 } else { 3600 }, "sendrecv");
+            p.answered(&o);
+        }
+        assert_eq!(p.paced(), 59);
+        assert_eq!(
+            p.hold(&offer(63, 2040, "sendrecv")),
+            Duration::from_secs(120)
+        );
+        // A hold: the audio stops sending.
+        assert_eq!(p.hold(&offer(63, 2040, "sendonly")), Duration::ZERO);
+        // A share: a line added.
+        let share = offer(63, 2040, "sendrecv")
+            + "m=video 50004 UDP/TLS/RTP/SAVPF 107\r\na=mid:3\r\na=content:slides\r\n";
+        assert_eq!(p.hold(&share), Duration::ZERO);
+        // A new track: new SSRCs.
+        let track = offer(63, 2040, "sendrecv").replace("a=ssrc:100", "a=ssrc:200");
+        assert_eq!(p.hold(&track), Duration::ZERO);
+        // The resume after a hold is answered at once too.
+        p.answered(&offer(64, 2040, "sendonly"));
+        assert_eq!(p.hold(&offer(65, 2040, "sendrecv")), Duration::ZERO);
+    }
+
+    #[test]
+    fn the_first_re_offer_and_an_unchanged_codec_line_are_told_apart() {
+        let p = ReofferPacer::default();
+        // Nothing answered yet: at once.
+        assert_eq!(p.hold(&offer(3, 2040, "sendrecv")), Duration::ZERO);
+        let mut p = ReofferPacer::default();
+        p.answered(&offer(3, 2040, "sendrecv"));
+        // Another profile is a change, not a limit.
+        let other = offer(4, 2040, "sendrecv").replace("42e01f", "640c1f");
+        assert!(!p.limits_only(&other));
+        assert!(p.limits_only(&offer(4, 3600, "sendrecv")));
+        assert!(p.limits_only(&offer(4, 2040, "sendrecv")));
+    }
+}

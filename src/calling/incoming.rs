@@ -430,6 +430,30 @@ pub(crate) fn answer_renegotiation_op(
     }
 }
 
+/// How long the answer to a peer's re-offer waits: a 1:1 call's re-offer
+/// that asks for nothing but other video limits than the last one answered,
+/// again and again, is answered later and later (TASK-1007,
+/// [`super::reoffer_pace`]); anything else, and a new offer, at once.
+pub fn reoffer_hold(
+    session: &Option<webrtc_audio::WebRtcAudioSession>,
+    event: &serde_json::Value,
+) -> std::time::Duration {
+    let Some(neg) = event
+        .pointer("/body/mediaNegotiation")
+        .or_else(|| event.get("mediaNegotiation"))
+    else {
+        return std::time::Duration::ZERO;
+    };
+    let new_offer = neg
+        .pointer("/mediaContent/newOffer")
+        .and_then(|v| v.as_bool())
+        == Some(true);
+    match (session, str_at(neg, "/mediaContent/blob")) {
+        (Some(s), Some(offer)) if !new_offer => s.reoffer_hold(&offer),
+        _ => std::time::Duration::ZERO,
+    }
+}
+
 /// A peer's re-offer read, and what of our session answering it needs.
 struct Reanswer {
     offer: String,
@@ -688,6 +712,9 @@ fn apply_reanswer(
                 tracing::debug!("camera kept by the old media session: {e:#}");
             }
             fresh.set_local_sdp(&sdp);
+            if let Some(old) = session.as_ref() {
+                fresh.take_reoffer_pace(old);
+            }
             // End-to-end encryption as the new answer agreed it (as a
             // first answer's sets it).
             fresh.set_e2ee(
@@ -2134,6 +2161,11 @@ impl ActiveCall {
         event: &serde_json::Value,
     ) -> Result<bool> {
         self.answer_renegotiation_op(auth, event).run(self).await
+    }
+
+    /// How long the answer to this re-offer waits ([`reoffer_hold`]).
+    pub fn reoffer_hold(&self, event: &serde_json::Value) -> std::time::Duration {
+        reoffer_hold(&self.webrtc, event)
     }
 
     /// [`Self::answer_renegotiation`] as an operation: the answer is sent,
