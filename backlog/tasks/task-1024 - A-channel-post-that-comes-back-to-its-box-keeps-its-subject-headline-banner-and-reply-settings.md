@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-23T09:40:00Z'
-updated_date: '2026-12-23T10:03:00Z'
+updated_date: '2026-12-23T14:00:00Z'
 labels:
   - compose
   - reliability
@@ -28,3 +28,9 @@ A channel post (or announcement) that comes back to its box loses everything the
 - [ ] #4 Tests cover each field (subject, announcement headline, banner picture, reply permissions) on each return path, each with a red drill
 - [ ] #5 A channel post whose banner picture can't upload comes back to its own channel's box or draft with its subject, headline, banner picture, reply setting, text, pictures and schedule, and nothing of it is posted
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+0.6.4 (review): a post with only its subject, headline, banner, reply setting or other channels and no text was lost when you left the channel (an empty box keeps no draft, and the composer was reset); kept now as a draft of its own on this device, not in Drafts and not roamed (what Teams does with one isn't measured); an untouched composer makes none, and one cleared or closed leaves none. Kept with files attached too. A post with files went without its fields unannounced (files and a clip's message can't carry them, since 0.6.0); Send now says so and sends nothing, the box keeping it all.
+<!-- SECTION:NOTES:END -->
