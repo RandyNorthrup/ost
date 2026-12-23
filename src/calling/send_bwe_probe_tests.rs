@@ -380,7 +380,11 @@ fn a_probe_answered_while_overusing_does_not_count() {
     s.estimator.overusing = true;
     let n = c.packets as u16;
     s.on_rtcp(&received(2, n, 4, 5), end + Duration::from_millis(40));
-    assert!(s.estimate() < 700_000.0, "estimate {}", s.estimate());
+    assert!(
+        s.estimate_bps() < 700_000.0,
+        "estimate {}",
+        s.estimate_bps()
+    );
     assert!(s.prober.pending.is_none(), "the probe is done with");
     assert_eq!(s.prober.further, None);
     s.estimator.overusing = false;
