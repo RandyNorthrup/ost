@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-22T23:24:00Z'
-updated_date: '2026-12-23T02:59:00Z'
+updated_date: '2026-12-23T03:53:00Z'
 labels:
   - messaging
   - bug
@@ -49,4 +49,6 @@ Still to do: the edit and files-with-a-message parts (criteria 3 and 4), on #887
 
 Built so far (part 3, the edit draft): a failed edit of a chat message, channel post or reply is kept in memory as that message's edit draft (desktop/src/edit_drafts.rs), keyed by its own chat and message id and guarded by the sign-in session, so an edit still on its way at sign-out keeps nothing and shows nothing; sign-out clears them all. The person sees "Couldn't save your edit. Choose Edit on the message to get it back." and the status line shows no raw request line. Edit opens with the draft: its text, quote, attachments, importance, a recorded clip, local files, removed files and a post's subject come back; cloud files, a Loop component, who may reply and other channels have to be chosen again. A saved edit or a cancel clears it. Tests: edit_drafts (429, saved, cancelled, cleared, another chat or message, a late failure after sign-out) and tst_compose_edit_draft.qml, each red-drilled.
 - The title bar's quickSender is now required and its silent fallback to ChatBackend is gone (tst_title_bar_slash_chat.qml makes one without it: none is made).
+
+Codex on #892: the edit draft now puts back the whole edit state as Done left it (importance, the clip and removed clips, removed Loop components, removed files, local files, a post's subject and who may reply; a rich edit's text through RichText's importHtml). tst_compose_edit_draft.qml's round-trip test compares a second Done with the first, field by field; still chosen again by hand: cloud files, a new Loop component, other channels.
 <!-- SECTION:NOTES:END -->
