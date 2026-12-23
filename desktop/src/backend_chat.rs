@@ -2701,6 +2701,97 @@ pub(super) fn keep_options_in_draft(d: &mut Draft, options: &serde_json::Value) 
     changed
 }
 
+/// Whether a channel post's composer fields (postFields' form) hold any of
+/// the writer's: a subject, headline, announcement banner (its colour or
+/// picture), reply setting or other channels. An untouched composer's
+/// don't.
+pub(super) fn post_set(p: Option<&serde_json::Value>) -> bool {
+    let Some(p) = p else {
+        return false;
+    };
+    let set = |k: &str| !p[k].as_str().unwrap_or_default().trim().is_empty();
+    set("subject")
+        || set("title")
+        || set("theme")
+        || set("image")
+        || set("replyPermission")
+        || p["crossPost"].as_array().is_some_and(|a| !a.is_empty())
+}
+
+/// A draft of a channel post's composer fields alone, no text yet: kept on
+/// this device for its channel's box, not in Drafts nor roamed (what Teams
+/// does with one isn't measured).
+pub(super) fn post_fields_only(d: &Draft) -> bool {
+    d.text.trim().is_empty()
+        && d.html.is_empty()
+        && d.media.is_empty()
+        && d.edit_html.is_empty()
+        && d.edit_media.is_empty()
+        && d.conflict.is_none()
+}
+
+/// A draft with nothing left to come back to: no text, send option or
+/// post field set.
+fn bare_draft(d: &Draft) -> bool {
+    post_fields_only(d)
+        && d.quote.is_none()
+        && d.schedule_ms == 0
+        && d.importance.is_empty()
+        && !post_set(d.post.as_ref())
+}
+
+/// The box's send options (`options`: {quote, importance, scheduleAt,
+/// post}) into `chat`'s draft as it is kept or left (keepOptions). With no
+/// draft (an empty box keeps none), a channel post with one of its fields
+/// set is kept as a draft of its own; an untouched post composer makes
+/// none. A draft left with nothing in it goes (TASK-1024). Whether they
+/// were kept, and whether the drafts changed.
+pub(super) fn options_into_drafts(
+    drafts: &mut HashMap<String, Draft>,
+    chat: &str,
+    options: &serde_json::Value,
+    now: u64,
+) -> (bool, bool) {
+    match drafts.get_mut(chat) {
+        Some(d) => {
+            let changed = keep_options_in_draft(d, options);
+            if bare_draft(d) {
+                drafts.remove(chat);
+                return (true, true);
+            }
+            (true, changed)
+        }
+        None if post_set(post_of(options).as_ref()) => {
+            let mut d = Draft {
+                time: now,
+                ..Default::default()
+            };
+            keep_options_in_draft(&mut d, options);
+            drafts.insert(chat.to_string(), d);
+            (true, true)
+        }
+        None => (false, false),
+    }
+}
+
+/// The box's options as it saves (`box_options`, draft_options_from_box)
+/// into `chat`'s draft; one left with nothing in it goes (a post's fields
+/// cleared or its composer closed, TASK-1024). Whether the drafts changed.
+pub(super) fn box_options_into_drafts(
+    drafts: &mut HashMap<String, Draft>,
+    chat: &str,
+    box_options: &serde_json::Value,
+) -> bool {
+    let Some(d) = drafts.get_mut(chat) else {
+        return false;
+    };
+    let changed = draft_options_from_box(d, box_options);
+    if changed && bare_draft(d) {
+        drafts.remove(chat);
+    }
+    changed
+}
+
 /// A message whose pictures couldn't upload, back in its open chat's box
 /// (`back`: rich_back's draft): its quote, delivery option and schedule
 /// kept in `chat`'s draft as the closed chat's path keeps them, or a draft
@@ -10046,26 +10137,19 @@ impl qobject::ChatBackend {
         let options: serde_json::Value =
             serde_json::from_str(&options_json.to_string()).unwrap_or_default();
         let id = chat_id.to_string();
-        let Some(d) = self.as_mut().drafts_mut().get_mut(&id) else {
-            return false;
-        };
-        if keep_options_in_draft(d, &options)
-            && let Err(e) = save_drafts(self.as_mut().drafts_mut())
-        {
+        let now = teams_cli::clock::now_ms().max(0) as u64;
+        let (kept, changed) = options_into_drafts(self.as_mut().drafts_mut(), &id, &options, now);
+        if changed && let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
             tracing::warn!("saving drafts failed: {}", short_error(&e));
         }
-        true
+        kept
     }
 
     pub fn set_draft_options(mut self: Pin<&mut Self>, chat_id: &QString, options_json: &QString) {
         let box_options: serde_json::Value =
             serde_json::from_str(&options_json.to_string()).unwrap_or_default();
         let id = chat_id.to_string();
-        let changed = self
-            .as_mut()
-            .drafts_mut()
-            .get_mut(&id)
-            .is_some_and(|d| draft_options_from_box(d, &box_options));
+        let changed = box_options_into_drafts(self.as_mut().drafts_mut(), &id, &box_options);
         if changed && let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
             tracing::warn!("saving drafts failed: {}", short_error(&e));
         }
@@ -10135,7 +10219,13 @@ impl qobject::ChatBackend {
         }
         let now = teams_cli::clock::now_ms();
         let name = core_user_name();
-        let draft = self.as_mut().drafts_mut().get(&chat).cloned();
+        // (A post's fields alone, no text yet, don't roam: as none.)
+        let draft = self
+            .as_mut()
+            .drafts_mut()
+            .get(&chat)
+            .filter(|d| !post_fields_only(d))
+            .cloned();
         // A stable clientmessageid for the draft's life.
         let cmid = match draft
             .as_ref()
@@ -10148,7 +10238,12 @@ impl qobject::ChatBackend {
                 + 1_000_000_000_000_000_000)
                 .to_string(),
         };
-        if let Some(d) = self.as_mut().drafts_mut().get_mut(&chat) {
+        if let Some(d) = self
+            .as_mut()
+            .drafts_mut()
+            .get_mut(&chat)
+            .filter(|d| !post_fields_only(d))
+        {
             let r = d.roam.get_or_insert_with(Default::default);
             r.client_message_id = cmid.clone();
         }
@@ -10595,6 +10690,8 @@ impl qobject::ChatBackend {
             .as_mut()
             .drafts_mut()
             .iter()
+            // (A post's fields alone, no text yet: its channel's box only.)
+            .filter(|(_, d)| !post_fields_only(d))
             .map(|(id, d)| (id.clone(), draft_preview(&d.text), d.time))
             .collect();
         list.sort_by_key(|a| std::cmp::Reverse(a.2));

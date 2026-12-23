@@ -1511,6 +1511,110 @@ fn a_kept_messages_options_go_into_a_plain_draft() {
     assert!(d.importance.is_empty() && d.schedule_ms == 1_900_000_000_000);
 }
 
+/// TASK-1024: a channel post with only its subject (or headline, banner,
+/// reply setting or other channels) and no text yet is kept when you leave
+/// the channel, as a draft of its own: an empty box keeps no draft, and
+/// 0.6.4's first build lost it there. An untouched post composer makes
+/// none; one whose fields are cleared, or closed, leaves none behind. Such
+/// a draft is its channel's box's alone: not in Drafts, not roamed.
+#[test]
+fn a_posts_fields_alone_are_kept_when_you_leave_its_channel() {
+    use super::super::chat::{
+        box_options_into_drafts, options_into_drafts, post_fields_only, post_set, saved_draft,
+    };
+    use std::collections::HashMap;
+    let chan = "19:post-fields-1024@thread.tacv2";
+    let fields = |subject: &str| {
+        json!({ "subject": subject, "title": "", "theme": "", "image": "", "imageWidth": 0,
+                "imageHeight": 0, "replyPermission": "", "crossPost": [] })
+    };
+    let leaving = |post: serde_json::Value| json!({ "quote": null, "importance": "", "scheduleAt": 0, "post": post });
+    let mut drafts: HashMap<String, Draft> = HashMap::new();
+    // The composer opened and left untouched: no draft.
+    assert_eq!(
+        options_into_drafts(&mut drafts, chan, &leaving(fields("")), 5),
+        (false, false)
+    );
+    assert_eq!(
+        options_into_drafts(&mut drafts, chan, &leaving(fields("  ")), 5),
+        (false, false)
+    );
+    assert!(drafts.is_empty());
+    // Each field alone counts.
+    for (k, v) in [
+        ("subject", json!("Plans")),
+        ("title", json!("Headline")),
+        ("theme", json!("0")),
+        ("image", json!("/tmp/banner.png")),
+        ("replyPermission", json!("AuthorAndOwners")),
+        ("crossPost", json!([{ "id": "19:other@thread.tacv2" }])),
+    ] {
+        let mut p = fields("");
+        p[k] = v;
+        assert!(post_set(Some(&p)), "{k}");
+    }
+    assert!(!post_set(Some(&fields(""))) && !post_set(None));
+    // A subject alone, the body empty: kept, and brought back whole.
+    assert_eq!(
+        options_into_drafts(&mut drafts, chan, &leaving(fields("Plans")), 5),
+        (true, true)
+    );
+    let d = &drafts[chan];
+    assert_eq!(d.post.as_ref().unwrap()["subject"], "Plans");
+    assert!(d.text.is_empty() && d.time == 5);
+    assert!(post_fields_only(d), "not in Drafts, not roamed");
+    assert_eq!(
+        options_into_drafts(&mut drafts, chan, &leaving(fields("Plans")), 6),
+        (true, false)
+    );
+    // A body typed: a draft as any other (listed, roamed), its fields kept.
+    let typed = saved_draft(
+        drafts.remove(chan).unwrap(),
+        "the plan".into(),
+        String::new(),
+        Vec::new(),
+        7,
+    );
+    assert!(!post_fields_only(&typed));
+    assert_eq!(typed.post.as_ref().unwrap()["subject"], "Plans");
+    // ...then cleared: the save removes the draft (store_draft), and the
+    // box's options keep the fields again.
+    drafts.clear();
+    assert_eq!(
+        options_into_drafts(&mut drafts, chan, &leaving(fields("Plans")), 8),
+        (true, true)
+    );
+    assert!(post_fields_only(&drafts[chan]));
+    // Its subject cleared: nothing left, the draft goes.
+    assert_eq!(
+        options_into_drafts(&mut drafts, chan, &leaving(fields("")), 9),
+        (true, true)
+    );
+    assert!(drafts.is_empty());
+    // The composer closed (no post): the box's save leaves none either.
+    options_into_drafts(&mut drafts, chan, &leaving(fields("Plans")), 10);
+    assert!(box_options_into_drafts(
+        &mut drafts,
+        chan,
+        &leaving(serde_json::Value::Null)
+    ));
+    assert!(drafts.is_empty());
+    // A draft with text keeps its text whatever the composer holds.
+    drafts.insert(
+        chan.into(),
+        Draft {
+            text: "words".into(),
+            ..Default::default()
+        },
+    );
+    options_into_drafts(&mut drafts, chan, &leaving(fields("")), 11);
+    assert_eq!(drafts[chan].text, "words");
+    assert!(
+        box_options_into_drafts(&mut drafts, chan, &leaving(serde_json::Value::Null))
+            && drafts[chan].text == "words"
+    );
+}
+
 /// 0.6.1: a rich message's finished send clears only the draft its chat had
 /// at Send, as it was then. A newer message typed there while its pictures
 /// uploaded, saved when you left the chat, stays (Codex on #851: the

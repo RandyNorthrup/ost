@@ -1643,8 +1643,9 @@ Rectangle {
         if (draftChat) composeSend.keepOptions(draftChat, root.composeState())
         root.quoting = null; compose.importance = ""; compose.scheduleAt = 0; root.sendOptionsFromDraft = false
         // A channel post's composer (its subject, headline, banner, reply
-        // setting) is its channel's too, kept with its draft just above
-        // (TASK-1024): the next chat's composer starts empty and closed.
+        // setting) is its channel's too, kept with its draft just above,
+        // a draft of its own when it has no text yet (TASK-1024): the next
+        // chat's composer starts empty and closed.
         compose.resetPost(); root.posting = false
         if (draftChat) root.leaveBox(draftChat)
         // (A thread view's chatId is its thread's key already: threadRoot,
@@ -1717,8 +1718,9 @@ Rectangle {
         if (root.quoting || compose.importance || compose.scheduleAt > 0 || post) composeSend.keepOptions(chat, root.composeState())
     }
     // The open post composer's fields, kept with its channel's draft
-    // (TASK-1024); null when no post is being written.
-    function postKept() { return root.posting && compose.post && !root.hasFiles ? JSON.parse(compose.postFields()) : null }
+    // (TASK-1024), files attached or not; null when no post is being
+    // written.
+    function postKept() { return root.posting && compose.post ? JSON.parse(compose.postFields()) : null }
     // Keep the draft current while typing (so it survives a quit).
     Timer {
         id: draftSave
