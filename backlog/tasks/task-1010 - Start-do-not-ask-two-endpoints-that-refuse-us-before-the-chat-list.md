@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-22T21:00:00Z'
-updated_date: '2026-12-23T04:30:00Z'
+updated_date: '2026-12-23T07:42:00Z'
 labels:
   - performance
   - desktop
@@ -46,4 +46,6 @@ Probe (WIP commit 71cdf1018, dev-hooks only, dropped before the PR): with OST_CH
 Probe result (testpc1 ost-c, test4, 2026-12-23 04:26 UTC; ~/.cache/ost-agents/calls/t1010/out/probe-20261223T042624Z.txt, no tokens in it): CSA without region v1, CSA with region (amer) v1 and v2, aggregator v2 and v1: 401 'User is not authorized.' (23 bytes, 30-200 ms) with the Skype token as Bearer or as Authentication; 404 with an empty body with the chatsvcagg AAD token. The chat service: 200 with conversations and _metadata (30 chats, 346 ms) only with Authentication: skypetoken (401 errorCode 911 with either Bearer). So neither CSA nor the aggregator has a conversations list at these paths for any credential: the 401 is the token, but with the right token there is no endpoint. AC #2's condition (a refusing endpoint can work for OST) is false, and AC #3 (remember the endpoint that worked) has nothing to remember: the coordinator agreed to drop both (2026-12-23).
 Account kinds: a personal account went straight to the chat service already (is_personal). A government cloud can't sign in to OST at all (commercial authority and authsvc only), so it never reached these requests.
 Built (344ad0578): list_chats_data asks the chat service only. Tests: the list tests serve the chat service. Case 1: the chat service failing gives the error as before, and neither CSA nor the aggregator is asked instead, even when they would answer.
+
+Measured (linuxlt, quiet, test1, 2026-12-23 06:40-06:50 UTC; GitHub release test-harness builds: main 65bf1f076, branch 4da4b5d00; 12 rounds ABBA plus a prime each, all counted; ~/.cache/ost-agents/calls/t1010/out/ls-20261223T064010Z): chat list read, median ms from start, main 2759 (IQR 2287-3123) vs branch 1870 (1702-2007); list shown 3366 (3178-3786) vs 2716 (2422-3254); push channel listening 3160 vs 3050. Paired per round: the list is read 657 ms sooner (9 of 12 rounds) and shown 591 ms sooner (8 of 12). In main's 4 debug starts the two refusals took 657-981 ms before the chat service was asked. The same list on both: 493 conversations in 12 pages in all 34 starts.
 <!-- SECTION:NOTES:END -->
