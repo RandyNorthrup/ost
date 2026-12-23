@@ -404,12 +404,22 @@ impl QtBuild {
                 .first()
                 .and_then(|p| p.qml_cache_path.parent())
                 .map(|d| d.join(format!(".ost-inputs-{qml_uri_underscores}")));
+            // OST (TASK-1017): each file's measured peak, kept with the stamp, so a
+            // build that reuses the outputs checks them against today's limit too.
+            let peaks_file = stamp.as_ref().map(|s| s.with_extension("peaks"));
+            let kept_peaks = peaks_file
+                .as_ref()
+                .and_then(|f| std::fs::read_to_string(f).ok())
+                .and_then(|text| qmlcachegen_peaks_parse(&text));
             let up_to_date = stamp
                 .as_ref()
                 .and_then(|s| std::fs::read_to_string(s).ok())
                 .is_some_and(|old| old == fingerprint)
+                && kept_peaks.is_some()
                 && products.iter().all(|p| p.qml_cache_path.is_file());
-            if !up_to_date {
+            if up_to_date {
+                qmlcachegen_memory_check(&kept_peaks.unwrap_or_default());
+            } else {
                 if let Some(s) = &stamp {
                     let _ = std::fs::remove_file(s);
                 }
@@ -438,7 +448,12 @@ impl QtBuild {
                         });
                     }
                 });
-                qmlcachegen_memory_check(&peaks.into_inner().expect("qmlcachegen peaks lock"));
+                let peaks = peaks.into_inner().expect("qmlcachegen peaks lock");
+                if let Some(f) = &peaks_file {
+                    std::fs::write(f, qmlcachegen_peaks_text(&peaks))
+                        .expect("Could not write qmlcachegen peaks");
+                }
+                qmlcachegen_memory_check(&peaks);
                 if let Some(s) = &stamp {
                     std::fs::write(s, &fingerprint).expect("Could not write qmlcachegen stamp");
                 }
@@ -592,6 +607,25 @@ fn qmlcachegen_memory_check(peaks: &[(PathBuf, u64)]) {
     );
 }
 
+/// The peaks file kept with the stamp: one "<KiB>\t<file>" line per measured file.
+fn qmlcachegen_peaks_text(peaks: &[(PathBuf, u64)]) -> String {
+    peaks
+        .iter()
+        .map(|(file, kib)| format!("{kib}\t{}\n", file.display()))
+        .collect()
+}
+
+/// [qmlcachegen_peaks_text] read back; None when a line is malformed (the outputs are
+/// then compiled and measured again).
+fn qmlcachegen_peaks_parse(text: &str) -> Option<Vec<(PathBuf, u64)>> {
+    text.lines()
+        .map(|line| {
+            let (kib, file) = line.split_once('\t')?;
+            Some((PathBuf::from(file), kib.parse().ok()?))
+        })
+        .collect()
+}
+
 /// The files above `limit_mb`, largest first, one line each: "<GB> GB for <file>".
 fn qmlcachegen_over_limit(peaks: &[(PathBuf, u64)], limit_mb: u64) -> Vec<String> {
     let mut over: Vec<&(PathBuf, u64)> = peaks
@@ -612,7 +646,7 @@ fn qmlcachegen_over_limit(peaks: &[(PathBuf, u64)], limit_mb: u64) -> Vec<String
 
 #[cfg(test)]
 mod ost_qmlcachegen_limit_tests {
-    use super::qmlcachegen_over_limit;
+    use super::{qmlcachegen_over_limit, qmlcachegen_peaks_parse, qmlcachegen_peaks_text};
     use std::path::PathBuf;
 
     #[test]
@@ -631,5 +665,19 @@ mod ost_qmlcachegen_limit_tests {
         );
         assert!(over[1].contains("qml/CallWindow.qml"), "{over:?}");
         assert!(qmlcachegen_over_limit(&peaks, 10_000).is_empty());
+    }
+
+    #[test]
+    fn kept_peaks_read_back_so_a_reused_build_is_checked_too() {
+        let peaks = vec![
+            (PathBuf::from("qml/Main.qml"), 690_000),
+            (PathBuf::from("qml/a dir/HarnessTimers.qml"), 9_370_000),
+        ];
+        let back = qmlcachegen_peaks_parse(&qmlcachegen_peaks_text(&peaks)).expect("parses");
+        assert_eq!(back, peaks);
+        assert_eq!(qmlcachegen_over_limit(&back, 2048).len(), 1);
+        assert_eq!(qmlcachegen_peaks_parse(""), Some(vec![]));
+        assert_eq!(qmlcachegen_peaks_parse("12qml/Main.qml\n"), None);
+        assert_eq!(qmlcachegen_peaks_parse("x\tqml/Main.qml\n"), None);
     }
 }
