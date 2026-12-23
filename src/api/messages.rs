@@ -11195,6 +11195,14 @@ mod compose_media_kinds_tests;
 #[path = "messages_edit_form_tests.rs"]
 mod edit_form_tests;
 
+#[cfg(test)]
+#[path = "messages_sanitize_tests.rs"]
+mod sanitize_tests;
+
+#[cfg(test)]
+#[path = "messages_reactors_net_tests.rs"]
+mod reactors_net_tests;
+
 /// A chat's newest messages as the chat service gives them (its first
 /// page, newest first): what Teams reads for a chat it was told of while
 /// pushes were lost (TASK-0707), so they can be handled as the pushes
