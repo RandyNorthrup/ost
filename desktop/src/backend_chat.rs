@@ -3462,9 +3462,13 @@ impl qobject::ChatBackend {
         });
     }
 
-    /// Run a contacts change, then reload.
-    pub(super) fn contacts_change<F, Fut>(mut self: Pin<&mut Self>, notice: &str, f: F)
-    where
+    /// Run a contacts change, then reload; `refused` names it if it fails.
+    pub(super) fn contacts_change<F, Fut>(
+        mut self: Pin<&mut Self>,
+        notice: &str,
+        refused: crate::failed_actions::Refused<'static>,
+        f: F,
+    ) where
         F: FnOnce(TeamsClient) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = anyhow::Result<()>> + Send,
     {
@@ -3478,7 +3482,7 @@ impl qobject::ChatBackend {
                 Err(e) => {
                     tracing::warn!("Contacts change: {}", short_error(&e));
                     this.as_mut().set_contacts_busy(false);
-                    core_status(QString::from(short_error(&e).as_str()));
+                    core_status(QString::from(refused.line(&e, &short_error).as_str()));
                 }
             });
         });
@@ -3486,7 +3490,8 @@ impl qobject::ChatBackend {
 
     pub fn contacts_add(self: Pin<&mut Self>, contact_json: &QString) {
         let text = contact_json.to_string();
-        self.contacts_change("Contact saved.", move |c| async move {
+        let refused = crate::failed_actions::Refused::Contact("add", true);
+        self.contacts_change("Contact saved.", refused, move |c| async move {
             let new: api::contacts::NewContact = serde_json::from_str(&text)?;
             api::contacts::create(&c, &new).await.map(|_| ())
         });
@@ -3497,14 +3502,16 @@ impl qobject::ChatBackend {
             serde_json::from_str(&contact_json.to_string()).unwrap_or_default();
         let f = move |k: &str| v[k].as_str().unwrap_or_default().to_string();
         let (id, mri, email) = (f("id"), f("mri"), f("email"));
-        self.contacts_change("", move |c| async move {
+        let refused = crate::failed_actions::Refused::Contact("favorite", on);
+        self.contacts_change("", refused, move |c| async move {
             api::contacts::set_favorite(&c, &id, &mri, &email, on).await
         });
     }
 
     pub fn contacts_delete(self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
-        self.contacts_change("Contact deleted.", move |c| async move {
+        let refused = crate::failed_actions::Refused::Contact("delete", true);
+        self.contacts_change("Contact deleted.", refused, move |c| async move {
             api::contacts::delete(&c, &id).await
         });
     }
@@ -3526,7 +3533,21 @@ impl qobject::ChatBackend {
             "speedDial" => "Removed from speed dial.",
             _ => "",
         };
-        self.contacts_change(notice, move |c| async move {
+        // (The op's name lives as long as the app: a handful of literals.)
+        let named: &'static str = match op.as_str() {
+            "add" => "add",
+            "edit" => "edit",
+            "favorite" => "favorite",
+            "speedDial" => "speedDial",
+            "tflBlock" => "tflBlock",
+            "tflDelete" => "tflDelete",
+            "tflForget" => "tflForget",
+            "tflAdd" => "tflAdd",
+            "category" => "category",
+            _ => "",
+        };
+        let refused = crate::failed_actions::Refused::Contact(named, on);
+        self.contacts_change(notice, refused, move |c| async move {
             match op.as_str() {
                 "add" => {
                     let p: api::contacts::PickedContact =
@@ -8280,7 +8301,11 @@ impl qobject::ChatBackend {
                     }
                     this.as_mut().load_scheduled()
                 }
-                Err(e) => core_status(QString::from(short_error(&e).as_str())),
+                Err(e) => core_status(QString::from(
+                    crate::failed_actions::Refused::CancelScheduled
+                        .line(&e, &short_error)
+                        .as_str(),
+                )),
             });
         });
     }
@@ -9719,7 +9744,8 @@ impl qobject::ChatBackend {
             .await;
             let _ = qt.queue(move |mut this| {
                 if let Err(e) = &result {
-                    core_status(QString::from(short_error(e).as_str()));
+                    let refused = crate::failed_actions::Refused::ChatMute(muted);
+                    core_status(QString::from(refused.line(e, &short_error).as_str()));
                 }
                 this.as_mut().reload_chats();
             });
@@ -9796,7 +9822,8 @@ impl qobject::ChatBackend {
                 }
                 if let Err(e) = &result {
                     tracing::warn!("chat request {action}: {}", short_error(e));
-                    core_status(QString::from(short_error(e).as_str()));
+                    let refused = crate::failed_actions::Refused::ChatRequest(&action);
+                    core_status(QString::from(refused.line(e, &short_error).as_str()));
                 } else if let Some(c) = this
                     .as_mut()
                     .rust_mut()
@@ -14069,7 +14096,11 @@ impl qobject::ChatBackend {
                             )
                         });
                     }
-                    Err(e) => core_status(QString::from(short_error(&e).as_str())),
+                    Err(e) => core_status(QString::from(
+                        crate::failed_actions::Refused::SendFiles
+                            .line(&e, &short_error)
+                            .as_str(),
+                    )),
                 }
             });
         });

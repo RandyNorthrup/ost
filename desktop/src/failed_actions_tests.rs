@@ -260,3 +260,91 @@ async fn a_reaction_not_sent_says_whether_it_was_added_or_taken_off() {
         "Current message size limit reached. We can't add any more reactions."
     );
 }
+
+#[tokio::test]
+async fn the_busy_notice_says_which_action_it_refused() {
+    let every = [
+        Refused::Contact("add", true),
+        Refused::Contact("edit", true),
+        Refused::Contact("delete", true),
+        Refused::Contact("favorite", true),
+        Refused::Contact("favorite", false),
+        Refused::Contact("speedDial", true),
+        Refused::Contact("speedDial", false),
+        Refused::Contact("tflBlock", true),
+        Refused::Contact("tflBlock", false),
+        Refused::Contact("tflDelete", true),
+        Refused::Contact("tflForget", true),
+        Refused::Contact("tflAdd", true),
+        Refused::Contact("category", true),
+        Refused::Contact("category", false),
+        Refused::ChatMute(true),
+        Refused::ChatMute(false),
+        Refused::ChatRequest("accept"),
+        Refused::ChatRequest("block"),
+        Refused::CancelScheduled,
+        Refused::SendFiles,
+        Refused::ChannelFiles("upload"),
+        Refused::ChannelFiles("folder"),
+        Refused::ChannelFiles("delete"),
+        Refused::DriveFavorite(true),
+        Refused::DriveFavorite(false),
+        Refused::DriveRestore,
+        Refused::DrivePurge,
+        Refused::DriveNewFolder,
+        Refused::DriveDelete,
+    ];
+    // Each named op has its own words (not the catch-all's), and an action
+    // and its undoing differ.
+    for r in every {
+        let a = r.action();
+        assert!(a.starts_with("Couldn't ") && a.len() > 12, "{r:?}: {a}");
+        assert!(
+            !matches!(
+                a,
+                "Couldn't change the contact" | "Couldn't change the files"
+            ),
+            "{r:?}"
+        );
+    }
+    for (on, off) in [
+        (Refused::ChatMute(true), Refused::ChatMute(false)),
+        (
+            Refused::ChatRequest("accept"),
+            Refused::ChatRequest("block"),
+        ),
+        (Refused::DriveFavorite(true), Refused::DriveFavorite(false)),
+        (
+            Refused::Contact("tflBlock", true),
+            Refused::Contact("tflBlock", false),
+        ),
+    ] {
+        assert_ne!(on.action(), off.action());
+    }
+
+    // Throttled (the busy notice itself) and with no network: the line is
+    // the action, then the cause.
+    let mute = |c: api::client::TeamsClient| async move {
+        api::msgactions::set_chat_muted(&c, CHAT, true).await
+    };
+    let server = MockServer::start();
+    serve(&server, "PUT", "/v1/users/ME/conversations/", 429);
+    let busy = mute(server.sign_in()).await.unwrap_err();
+    let offline = MockServer::start();
+    let client = offline.sign_in();
+    drop(offline);
+    let gone = mute(client).await.unwrap_err();
+    for e in [&busy, &gone] {
+        for r in every {
+            let line = r.line(e, &cause);
+            assert_eq!(line, format!("{}: {}", r.action(), cause(e)), "{r:?}");
+            assert!(!line.contains("http") && !line.contains(CHAT), "{line}");
+        }
+    }
+    assert!(
+        cause(&busy).starts_with("The service is busy"),
+        "{}",
+        cause(&busy)
+    );
+    assert_ne!(cause(&busy), cause(&gone));
+}
