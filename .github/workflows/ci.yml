@@ -40,6 +40,9 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
   QMAKE: /usr/lib/qt6/bin/qmake6
+  # A QML file whose qmlcachegen needs more than 2 GB fails the build here
+  # (vendor/qt-build-utils; only a warning outside CI). TASK-1017.
+  OST_QMLCACHEGEN_LIMIT_FAIL: "1"
 
 jobs:
   # A push to a PR that only touches the backlog, docs or Markdown (an agent
