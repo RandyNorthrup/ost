@@ -53,6 +53,20 @@ pub(crate) fn draft(chat: &str, message: &str) -> Option<EditBack> {
         .cloned()
 }
 
+/// The edit draft of `message` in `chat` for its edit box (JSON), its
+/// quote's author as the chat's meeting allows now: a draft kept while the
+/// meeting showed more must not show a name it hides since. (What Done then
+/// sends is rebuilt from the stored message by the quote's id,
+/// quote_from_view, as for any quote a box hands back.)
+pub(crate) fn shown_json(chat: &str, message: &str) -> Option<String> {
+    let mut d = draft(chat, message)?;
+    if let Ok(q) = serde_json::from_str::<serde_json::Value>(&d.quote) {
+        let shown = crate::backend::identity_mask::shown_quote(chat, &q);
+        d.quote = serde_json::to_string(&shown).ok()?;
+    }
+    serde_json::to_string(&d).ok()
+}
+
 /// Forget the edit draft of `message` in `chat` (its edit saved, or
 /// cancelled).
 pub(crate) fn drop_draft(chat: &str, message: &str) {

@@ -69,6 +69,11 @@ Item {
         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.textSecondary }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.dismissedNow = true }
+        // (By keyboard too: a Tab stop, Enter or Space dismisses it.)
+        activeFocusOnTab: true
+        Keys.onReturnPressed: root.dismissedNow = true
+        Keys.onEnterPressed: root.dismissedNow = true
+        Keys.onSpacePressed: root.dismissedNow = true
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Dismiss")
         Accessible.onPressAction: root.dismissedNow = true

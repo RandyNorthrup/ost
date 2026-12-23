@@ -7001,8 +7001,8 @@ impl qobject::ChatBackend {
 
     pub fn edit_draft_json(&self, message_id: &QString) -> QString {
         let id = message_id.to_string();
-        crate::edit_drafts::draft(&self.chat_of(&id), &id)
-            .and_then(|d| serde_json::to_string(&d).ok())
+        // identity_mask: its quote as the chat's meeting allows (shown_json)
+        crate::edit_drafts::shown_json(&self.chat_of(&id), &id)
             .map(|j| QString::from(j.as_str()))
             .unwrap_or_default()
     }
@@ -8465,11 +8465,12 @@ impl qobject::ChatBackend {
             return false;
         }
         self.as_mut().rust_mut().returned_taken = None;
-        let mut handed = back.draft.clone();
+        let mut handed = identity_mask::shown_draft(&back.chat, &back.draft);
         if !back.clip.is_null() {
             handed["clip"] = back.clip.clone();
         }
         let json = handed.to_string();
+        // identity_mask: its quote as the chat's meeting allows (above)
         self.as_mut().compose_returned(
             QString::from(back.chat.as_str()),
             QString::from(json.as_str()),
@@ -14154,9 +14155,7 @@ impl qobject::ChatBackend {
                 }
                 self.as_mut().publish_drafts();
             }
-            let mut draft = back.draft;
-            draft["quote"] = identity_mask::shown_quote(&back.chat, &draft["quote"]);
-            let json = draft.to_string();
+            let json = identity_mask::shown_draft(&back.chat, &back.draft).to_string();
             // identity_mask: its quote as the chat's meeting allows (above)
             self.compose_returned(
                 QString::from(back.chat.as_str()),

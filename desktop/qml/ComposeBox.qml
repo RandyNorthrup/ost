@@ -1150,12 +1150,12 @@ Item {
         // message as it is now (edited elsewhere since or not: the person
         // decides at Done; TASK-1012).
         root.editDraftOf = root.editing ? String(m.id || "") : ""
-        if (root.editDraftOf) applyEditDraft(chatBackend.editDraftJson(root.editDraftOf))
+        if (root.editDraftOf) applyEditDraft(root.chats.editDraftJson(root.editDraftOf))
     }
     /// The message whose edit this box holds (its kept draft goes when the
     /// edit is cancelled; a saved edit drops it in the backend).
     property string editDraftOf: ""
-    onCancelled: if (editDraftOf) chatBackend.dropEditDraft(editDraftOf)
+    onCancelled: if (editDraftOf) root.chats.dropEditDraft(editDraftOf)
     /// An edit that wasn't saved, back in the box as Done left it
     /// (chatBackend's editDraftJson: the box's own HTML, its quote and
     /// pictures as JSON, and what else Done sent as `extras`). setMessage()

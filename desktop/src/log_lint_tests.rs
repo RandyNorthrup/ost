@@ -59,6 +59,9 @@ const REVIEWED: &[(&str, &str, usize)] = &[
     ("src/policy.rs", ".display()", 1),
     ("src/private_fs.rs", ".display()", 3),
     ("src/trouter/mod.rs", "url=%", 1),
+    // (A kept Trouter endpoint's own file in OST's profile folder, removed
+    // at sign-out: fixed names, TASK-0823.)
+    ("src/trouter/v4c.rs", ".display()", 1),
 ];
 
 fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
