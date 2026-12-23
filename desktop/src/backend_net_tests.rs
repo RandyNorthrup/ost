@@ -1674,6 +1674,89 @@ async fn a_post_whose_banner_cant_upload_posts_nothing_and_comes_back() {
     assert!(src.contains("let back = (schedule.is_some() || needs_banner_upload(&o))"));
 }
 
+/// TASK-1025: a scheduled announcement's banner picture is uploaded before
+/// it is scheduled, and the scheduled draft references it (before, it was
+/// never uploaded: the post arrived with a colour banner and nobody was
+/// told). When the upload fails, nothing is scheduled.
+#[tokio::test]
+async fn a_scheduled_announcement_uploads_its_banner_first() {
+    use super::super::chat::{apply_post, needs_banner_upload, new_outgoing, schedule_with_banner};
+    const AMS: &str = "https://us-api.asm.skype.com";
+    let channel = "19:banner-sched-1025@thread.tacv2";
+    let dir = std::env::temp_dir().join(format!("ost-banner-1025-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let banner = dir.join("banner.png");
+    std::fs::write(&banner, b"\x89PNG banner").unwrap();
+    let fields = json!({ "subject": "Quarterly plan", "title": "All hands", "theme": "3",
+        "image": banner.to_string_lossy(), "imageWidth": 1200, "imageHeight": 300,
+        "replyPermission": "", "crossPost": [] });
+    let post = || {
+        let mut o = new_outgoing(
+            channel,
+            channel.into(),
+            "<p>see the plan</p>".into(),
+            String::new(),
+            None,
+            String::new(),
+        );
+        apply_post(&mut o, NextPost::from_json(&fields.to_string()).unwrap());
+        o
+    };
+    let at = teams_cli::clock::now_ms() + 3_600_000;
+
+    // Uploaded, then scheduled with it.
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json("POST", AMS, 201, json!({ "id": "0-wus-d1-ban" }));
+    server.on("PUT", AMS, |_| Reply::status(201));
+    server.json(
+        "POST",
+        &format!("{CHAT_SVC}/v1/users/ME/drafts"),
+        201,
+        json!({ "id": "1797900001025" }),
+    );
+    let mut o = post();
+    assert!(needs_banner_upload(&o));
+    schedule_with_banner(&client, &mut o, at).await.unwrap();
+    assert!(!needs_banner_upload(&o));
+    let all = server.requests();
+    let put = all.iter().position(|r| r.method == "PUT").unwrap();
+    assert_eq!(all[put].body, b"\x89PNG banner");
+    let draft = all
+        .iter()
+        .position(|r| r.url.starts_with(&format!("{CHAT_SVC}/v1/users/ME/drafts")))
+        .unwrap();
+    assert!(
+        put < draft,
+        "the picture is up before the post is scheduled"
+    );
+    let body = all[draft].json();
+    assert_eq!(body["message"]["amsreferences"], json!(["0-wus-d1-ban"]));
+    assert!(
+        body["message"]["properties"]["cards"]
+            .as_str()
+            .is_some_and(|c| c.contains("0-wus-d1-ban") && c.contains("croppedImage")),
+        "{}",
+        body["message"]["properties"]["cards"]
+    );
+
+    // The upload refused: nothing scheduled, and the post still has its
+    // picture to upload (it goes back to its box whole, TASK-1024).
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json("POST", AMS, 403, json!({}));
+    let mut o = post();
+    assert!(schedule_with_banner(&client, &mut o, at).await.is_err());
+    assert!(needs_banner_upload(&o));
+    assert!(server.requests_to(CHAT_SVC).is_empty(), "nothing scheduled");
+    std::fs::remove_dir_all(&dir).unwrap();
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("pub(super) fn schedule_outgoing(").unwrap();
+    let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
+    assert!(body.contains("schedule_with_banner(&client, &mut o, at_ms).await"));
+    assert!(body.contains("back.is_some_and(|b| this.as_mut().give_back(b))"));
+}
+
 /// TASK-1024: a channel post that comes back to its box (Teams refused it
 /// scheduled, or its pictures couldn't upload) or is left as a draft keeps
 /// the post composer's fields: its subject, an announcement's headline,

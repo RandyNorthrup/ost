@@ -2171,6 +2171,20 @@ pub(super) async fn upload_banner(
     Ok(())
 }
 
+/// Schedule `o` for `at_ms` (Teams' scheduled drafts), its announcement's
+/// banner picture uploaded first, as a post sent at once uploads it: the
+/// draft then references the picture, which before went missing, the post
+/// arriving with a colour banner and nobody told. Nothing is scheduled when
+/// that upload fails (TASK-1025). The draft's id.
+pub(super) async fn schedule_with_banner(
+    client: &TeamsClient,
+    o: &mut api::outbox::Outgoing,
+    at_ms: i64,
+) -> anyhow::Result<String> {
+    upload_banner(client, o).await?;
+    api::scheduled::schedule(client, o, at_ms).await
+}
+
 /// A returned message's or a box's channel post fields (`v["post"]`, the
 /// box's postFields form), when it has them (TASK-1024).
 pub(super) fn post_of(v: &serde_json::Value) -> Option<serde_json::Value> {
@@ -7833,11 +7847,14 @@ impl qobject::ChatBackend {
     ) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let mut o = o;
             let result = async {
                 let client = TeamsClient::new().await?;
-                api::scheduled::schedule(&client, &o, at_ms).await
+                schedule_with_banner(&client, &mut o, at_ms).await
             }
             .await;
+            // (Its banner picture still not uploaded: nothing reached Teams.)
+            let banner_failed = result.is_err() && needs_banner_upload(&o);
             // (In Teams' drafts now: its device copies are done with,
             // TASK-0995. Not scheduled: they stay for the box it's back in.)
             if result.is_ok() {
@@ -7851,11 +7868,15 @@ impl qobject::ChatBackend {
                     // (The request may have reached Teams all the same (a
                     // timeout, a lost answer): if it did, it's listed with
                     // the scheduled messages too, to delete one of the two.)
-                    this.as_mut().load_scheduled();
-                    core_status(QString::from(tr(if kept {
-                        "Couldn't schedule the message. It's back in its box."
-                    } else {
-                        "Failed to schedule."
+                    if !banner_failed {
+                        this.as_mut().load_scheduled();
+                    }
+                    core_status(QString::from(tr(match (kept, banner_failed) {
+                        (true, true) => {
+                            "Couldn't upload the banner picture. The post is back in its box."
+                        }
+                        (true, false) => "Couldn't schedule the message. It's back in its box.",
+                        (false, _) => "Failed to schedule.",
                     })))
                 }
             });
