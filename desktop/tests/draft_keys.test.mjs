@@ -79,6 +79,21 @@ test("a posts channel's reply box opening empty takes its post's kept draft, kep
     assert.equal(box.keptDraftKey, "");
 });
 
+test("a kept reply comes back with its quote, delivery option and schedule", () => {
+    const quote = { message_id: "1797900000001", sender_mri: "8:orgid:a", sender_name: "Ay", preview: "quoted" };
+    const { backend, box } = fakes({ [REPLY]: { text: "a reply Teams didn't schedule", quote: quote, importance: "urgent", scheduleAt: 1798561020000 } });
+    Object.assign(box, { quote: null, importance: "", scheduleAt: 0 });
+    assert.equal(takeKept(backend, box, REPLY), true);
+    assert.deepEqual(box.quote, quote);
+    assert.equal(box.importance, "urgent");
+    assert.equal(box.scheduleAt, 1798561020000);
+    // A plain one brings none, and the box keeps none from before.
+    const plain = fakes({ [REPLY]: { text: "plain" } });
+    Object.assign(plain.box, { quote: quote, importance: "high", scheduleAt: 5 });
+    assert.equal(takeKept(plain.backend, plain.box, REPLY), true);
+    assert.deepEqual([plain.box.quote, plain.box.importance, plain.box.scheduleAt], [null, "", 0]);
+});
+
 test("a box with text keeps it; a chat's key or no draft takes nothing", () => {
     const typed = fakes({ [REPLY]: { text: "kept" } }, "typed since");
     assert.equal(takeKept(typed.backend, typed.box, REPLY), false);

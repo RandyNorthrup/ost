@@ -35,6 +35,12 @@ export function takeKept(backend, box, key) {
     try { d = JSON.parse(backend.draftJson(key) || "null") } catch (e) { return false }
     if (!d) return false
     box.setDraftState(d)
+    // Its quote, delivery option and schedule too: a reply box sends with
+    // its own (sendAsReply), so a reply that couldn't be scheduled went at
+    // once, unquoted and unflagged (Codex on #901).
+    box.quote = d.quote || null
+    box.importance = d.importance || ""
+    box.scheduleAt = d.scheduleAt > 0 ? d.scheduleAt : 0
     box.keptDraftKey = key
     return true
 }
