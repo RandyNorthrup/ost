@@ -3158,15 +3158,10 @@ impl qobject::Backend {
             return QString::default();
         }
         let id_key = format!("{id}\u{1f}{name}");
-        if let Some(known) = self.rust().photos.get(&id_key).cloned() {
-            // (Its file gone, removed by another profile's sign-out: fetched
-            // again, TASK-0995.)
-            if !file_url_gone(known.as_deref()) {
-                return QString::from(
-                    with_picture_mark(&id, known.as_deref().unwrap_or("")).as_str(),
-                );
-            }
-            self.as_mut().rust_mut().photos.remove(&id_key);
+        // (Its file gone, removed by another profile's sign-out: fetched
+        // again, TASK-0995.)
+        if let Some(known) = remembered_url(&mut self.as_mut().rust_mut().photos, &id_key) {
+            return QString::from(with_picture_mark(&id, known.as_deref().unwrap_or("")).as_str());
         }
         // A bot (28:…): Teams shows its app's icon.
         if id.starts_with("28:") {
@@ -3375,13 +3370,10 @@ impl qobject::Backend {
 
     pub fn file_thumbnail(mut self: Pin<&mut Self>, url: &QString) -> QString {
         let url = url.to_string();
-        if let Some(known) = self.rust().thumbnails.get(&url).cloned() {
-            // (Its file gone, removed by another profile's sign-out: fetched
-            // again, TASK-0995.)
-            if !file_url_gone(known.as_deref()) {
-                return QString::from(known.as_deref().unwrap_or(""));
-            }
-            self.as_mut().rust_mut().thumbnails.remove(&url);
+        // (Its file gone, removed by another profile's sign-out: fetched
+        // again, TASK-0995.)
+        if let Some(known) = remembered_url(&mut self.as_mut().rust_mut().thumbnails, &url) {
+            return QString::from(known.as_deref().unwrap_or(""));
         }
         if url.is_empty()
             || !self
@@ -6191,10 +6183,32 @@ fn start_push_socket() -> Option<tokio::sync::broadcast::Receiver<teams_cli::eve
 use std::sync::atomic::Ordering as AtomicOrdering;
 
 /// A remembered `file://` URL whose file is gone (another profile's
-/// sign-out removed the shared caches): to be fetched again.
+/// sign-out removed the shared caches): to be fetched again. A cached
+/// picture's URL ends in `#<write time>` (photo_url, TASK-0853): the file is
+/// the part before that mark. A path whose own name holds a '#' (an URL
+/// without a mark) still counts as there; it costs a second look only when
+/// the first finds nothing.
 fn file_url_gone(url: Option<&str>) -> bool {
-    url.and_then(|u| u.strip_prefix("file://"))
-        .is_some_and(|p| !std::path::Path::new(p).exists())
+    let Some(path) = url.and_then(|u| u.strip_prefix("file://")) else {
+        return false;
+    };
+    let file = path.rsplit_once('#').map_or(path, |(file, _)| file);
+    !std::path::Path::new(file).exists()
+        && (file.len() == path.len() || !std::path::Path::new(path).exists())
+}
+
+/// The URL remembered for `key`, while its file is there; one whose file is
+/// gone is forgotten (None), so the caller fetches it again (TASK-0995).
+fn remembered_url(
+    known: &mut HashMap<String, Option<String>>,
+    key: &str,
+) -> Option<Option<String>> {
+    let url = known.get(key)?;
+    if file_url_gone(url.as_deref()) {
+        known.remove(key);
+        return None;
+    }
+    Some(url.clone())
 }
 
 /// A sign-in page's address without its query or fragment (for the log).
@@ -6402,6 +6416,96 @@ mod chat_fetch_tests {
         assert!(!worker.join().unwrap());
         assert!(chat_fetch_landed_in(Some(&dir), None, "k", true));
         let _ = std::fs::remove_dir(&dir);
+    }
+}
+
+// A remembered picture or thumbnail whose file another profile's sign-out
+// removed is fetched again (TASK-0995); one whose file is there, its URL
+// marked with the write time as main's photo_url makes it (TASK-0853), is
+// answered from memory (the merge-back of 0.6.3 counted every marked one as
+// gone).
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod file_url_gone_tests {
+    use super::{file_url_gone, remembered_url};
+    use std::collections::HashMap;
+
+    struct Dir(std::path::PathBuf);
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    fn dir(name: &str) -> Dir {
+        let d =
+            std::env::temp_dir().join(format!("ost-file-url-gone-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        Dir(d)
+    }
+
+    #[test]
+    fn a_marked_url_is_there_while_its_file_is() {
+        let d = dir("marked");
+        let jpg = d.0.join("abc.jpg");
+        std::fs::write(&jpg, b"x").unwrap();
+        let url = format!("file://{}#1797000000000", jpg.display());
+        assert!(!file_url_gone(Some(&url)));
+        std::fs::remove_file(&jpg).unwrap();
+        assert!(file_url_gone(Some(&url)));
+    }
+
+    #[test]
+    fn an_unmarked_url_is_there_while_its_file_is() {
+        let d = dir("unmarked");
+        let png = d.0.join("thumb.png");
+        std::fs::write(&png, b"x").unwrap();
+        let url = format!("file://{}", png.display());
+        assert!(!file_url_gone(Some(&url)));
+        std::fs::remove_file(&png).unwrap();
+        assert!(file_url_gone(Some(&url)));
+    }
+
+    #[test]
+    fn a_hash_in_the_files_own_name_isnt_a_mark() {
+        let d = dir("hash");
+        let named = d.0.join("C#notes.png");
+        std::fs::write(&named, b"x").unwrap();
+        let url = format!("file://{}", named.display());
+        assert!(!file_url_gone(Some(&url)));
+        // and with a mark after it
+        assert!(!file_url_gone(Some(&format!("{url}#5"))));
+        std::fs::remove_file(&named).unwrap();
+        assert!(file_url_gone(Some(&url)));
+    }
+
+    #[test]
+    fn nothing_or_no_file_url_is_never_gone() {
+        assert!(!file_url_gone(None));
+        assert!(!file_url_gone(Some("")));
+        assert!(!file_url_gone(Some("https://example.com/a.png#1")));
+        assert!(!file_url_gone(Some("image://fluent/person")));
+    }
+
+    #[test]
+    fn a_marked_picture_is_answered_from_memory_until_its_file_goes() {
+        let d = dir("memory");
+        let jpg = d.0.join("8_orgid_x.jpg");
+        std::fs::write(&jpg, b"x").unwrap();
+        let url = format!("file://{}#1797000000000", jpg.display());
+        let mut known = HashMap::from([("8:orgid:x\u{1f}Ann".to_string(), Some(url.clone()))]);
+        let key = "8:orgid:x\u{1f}Ann";
+        // asked twice: both from memory, the entry kept
+        assert_eq!(remembered_url(&mut known, key), Some(Some(url.clone())));
+        assert_eq!(remembered_url(&mut known, key), Some(Some(url.clone())));
+        assert!(known.contains_key(key));
+        // a remembered "no picture" stays too
+        known.insert("none".into(), None);
+        assert_eq!(remembered_url(&mut known, "none"), Some(None));
+        // its file gone: forgotten, to be fetched again
+        std::fs::remove_file(&jpg).unwrap();
+        assert_eq!(remembered_url(&mut known, key), None);
+        assert!(!known.contains_key(key));
+        assert_eq!(remembered_url(&mut known, "never-asked"), None);
     }
 }
 
