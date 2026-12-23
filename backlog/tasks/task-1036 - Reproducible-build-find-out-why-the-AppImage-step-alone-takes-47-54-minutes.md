@@ -1,10 +1,11 @@
 ---
 id: TASK-1036
 title: 'Reproducible build: find out why the AppImage step alone takes 47-54 minutes'
-status: To Do
+status: In Progress
 assignee:
-  - '@ci-agent'
+  - '@test-infra'
 created_date: '2026-12-23T17:41:00Z'
+updated_date: '2026-12-23T23:30:00Z'
 labels:
   - technical
   - ci
