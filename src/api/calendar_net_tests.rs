@@ -1651,7 +1651,21 @@ async fn the_calendars_own_settings_live_in_outlooks_service() {
         200,
         json!({"id": "AAMk-a_b"}),
     );
+    // Outlook's own week (Calendar settings), from its user configuration.
+    server.json(
+        "POST",
+        &format!("{OWA}GetOwaUserConfiguration"),
+        200,
+        json!({"UserOptions": {"WeekStartDay": 1, "ShowWeekNumbers": true,
+            "WorkingHours": {"WorkDays": 62, "WorkHoursStartTimeInMinutes": 540,
+                "WorkHoursEndTimeInMinutes": 1080}}}),
+    );
     let p = calendar_prefs(&client).await.unwrap();
+    assert_eq!(p["week"]["weekStart"], 1);
+    assert_eq!(p["week"]["weekNumbers"], true);
+    assert_eq!(p["week"]["workDays"], json!([1, 2, 3, 4, 5]));
+    assert_eq!(p["week"]["workStart"], 540);
+    assert_eq!(p["week"]["workEnd"], 1080);
     assert_eq!(p["timeScale"], 15);
     assert_eq!(p["numDays"], 1, "0 is the default");
     assert_eq!(p["filters"], json!([[1, ["Free"]]]));
