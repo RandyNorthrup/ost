@@ -85,14 +85,26 @@ fn a_sign_in_saved_to_the_desktop_keyring_reads_back_from_it() {
         .save_to(&path, Some(&entry), false, &account)
         .unwrap();
     let file = fs::read_to_string(&path).unwrap();
-    assert!(file.contains("tokens_in_keyring = true"), "{file}");
-    assert!(!file.contains("secret"), "a token in the file: {file}");
+    assert!(
+        file.contains("tokens_in_keyring = true"),
+        "the file doesn't name the keyring"
+    );
+    assert!(!file.contains("secret"), "a token in the file");
     let kept = stored(&account);
     assert_eq!(kept.len(), 1);
-    assert!(kept[0].contains("refresh-secret"), "{kept:?}");
+    assert!(
+        kept[0].contains("refresh-secret"),
+        "the keyring's entry has no refresh-secret"
+    );
     let back = Config::load_from(&path, Some(&entry), false, &account).unwrap();
-    assert_eq!(back.refresh_token.as_deref(), Some("refresh-secret"));
-    assert_eq!(back.access_token.unwrap().token, "aad-secret");
+    assert!(
+        back.refresh_token.as_deref() == Some("refresh-secret"),
+        "not the refresh-secret refresh token"
+    );
+    assert!(
+        back.access_token.unwrap().token == "aad-secret",
+        "not the aad-secret access token"
+    );
     assert_eq!(token_storage(), TokenStorage::Keyring);
 }
 
@@ -109,10 +121,13 @@ fn a_run_opens_the_profiles_entry_in_the_desktop_keyring() {
     let store = open_secret_store().expect("the desktop keyring");
     assert_eq!(store.get(), Ok(None));
     store.set("{\"refresh_token\":\"r\"}").unwrap();
-    assert_eq!(stored(&account), ["{\"refresh_token\":\"r\"}"]);
-    assert_eq!(
-        store.get().unwrap().as_deref(),
-        Some("{\"refresh_token\":\"r\"}")
+    assert!(
+        stored(&account) == ["{\"refresh_token\":\"r\"}"],
+        "not the entry set"
+    );
+    assert!(
+        store.get().unwrap().as_deref() == Some("{\"refresh_token\":\"r\"}"),
+        "the entry read back isn't the one set"
     );
     store.delete().unwrap();
     assert!(stored(&account).is_empty());
@@ -134,7 +149,10 @@ fn a_locked_keyring_unlocked_at_its_prompt_loads_the_sign_in() {
         .unwrap();
     keyring("SetLocked", "True");
     let mut back = Config::load_from(&path, Some(&entry), false, &account).unwrap();
-    assert_eq!(back.refresh_token.as_deref(), Some("refresh-secret"));
+    assert!(
+        back.refresh_token.as_deref() == Some("refresh-secret"),
+        "not the refresh-secret refresh token"
+    );
     // A save to a locked keyring is let in the same way.
     keyring("SetLocked", "True");
     back.refresh_token = Some("rotated-secret".into());
@@ -142,7 +160,7 @@ fn a_locked_keyring_unlocked_at_its_prompt_loads_the_sign_in() {
     let kept = stored(&account);
     assert!(
         kept.len() == 1 && kept[0].contains("rotated-secret"),
-        "{kept:?}"
+        "the keyring doesn't hold just rotated-secret"
     );
     assert_eq!(token_storage(), TokenStorage::Keyring);
 }
@@ -175,7 +193,10 @@ fn a_locked_keyring_whose_prompt_is_dismissed_fails_the_load_and_keeps_the_sign_
     assert_eq!(fs::read_to_string(&path).unwrap(), file);
     keyring("SetUnlockAnswer", "'unlock'");
     let back = Config::load_from(&path, Some(&entry), false, &account).unwrap();
-    assert_eq!(back.refresh_token.as_deref(), Some("refresh-secret"));
+    assert!(
+        back.refresh_token.as_deref() == Some("refresh-secret"),
+        "not the refresh-secret refresh token"
+    );
 }
 
 /// A keyring that fails every call (its daemon broken) fails the load the
@@ -196,7 +217,10 @@ fn a_broken_keyring_fails_the_load_rather_than_sign_out() {
     assert!(e.to_string().contains("Could not read the keyring"), "{e}");
     keyring("SetRefusing", "False");
     let back = Config::load_from(&path, Some(&entry), false, &account).unwrap();
-    assert_eq!(back.refresh_token.as_deref(), Some("refresh-secret"));
+    assert!(
+        back.refresh_token.as_deref() == Some("refresh-secret"),
+        "not the refresh-secret refresh token"
+    );
 }
 
 /// A sign-in gone from the keyring (removed by hand, or another keyring)
@@ -278,18 +302,24 @@ fn a_save_while_the_keyring_is_locked_keeps_the_accounts_earlier_sign_in() {
     c.refresh_token = Some("rotated-secret".into());
     c.save_to(&path, Some(&entry), false, &account).unwrap();
     let file = fs::read_to_string(&path).unwrap();
-    assert!(file.contains("tokens_in_keyring = true"), "{file}");
+    assert!(
+        file.contains("tokens_in_keyring = true"),
+        "the file doesn't name the keyring"
+    );
     assert_eq!(token_storage(), TokenStorage::KeyringLocked);
     let kept = stored(&account);
     assert!(
         kept.len() == 1 && kept[0].contains("refresh-secret"),
-        "{kept:?}"
+        "the keyring doesn't hold just refresh-secret"
     );
     // This run: the renewed tokens, the keyring not asked (it fails every
     // call now, so asking it would fail the load).
     keyring("SetRefusing", "True");
     let now = Config::load_from(&path, Some(&entry), false, &account).unwrap();
-    assert_eq!(now.refresh_token.as_deref(), Some("rotated-secret"));
+    assert!(
+        now.refresh_token.as_deref() == Some("rotated-secret"),
+        "not the rotated-secret refresh token"
+    );
     keyring("SetRefusing", "False");
     // A new start (nothing held), the keyring unlocked at its prompt: the
     // earlier copy.
@@ -297,7 +327,10 @@ fn a_save_while_the_keyring_is_locked_keeps_the_accounts_earlier_sign_in() {
     memory_set(&account, None);
     keyring("SetUnlockAnswer", "'unlock'");
     let next = Config::load_from(&path, Some(&entry), false, &account).unwrap();
-    assert_eq!(next.refresh_token.as_deref(), Some("refresh-secret"));
+    assert!(
+        next.refresh_token.as_deref() == Some("refresh-secret"),
+        "not the refresh-secret refresh token"
+    );
     // Or this run, its next save after the keyring was unlocked.
     memory_hold(&account, held);
     let now = Config::load_from(&path, Some(&entry), false, &account).unwrap();
@@ -305,7 +338,7 @@ fn a_save_while_the_keyring_is_locked_keeps_the_accounts_earlier_sign_in() {
     let kept = stored(&account);
     assert!(
         kept.len() == 1 && kept[0].contains("rotated-secret"),
-        "{kept:?}"
+        "the keyring doesn't hold just rotated-secret"
     );
     assert!(memory_held(&account).is_none());
     assert_eq!(token_storage(), TokenStorage::Keyring);
@@ -341,7 +374,10 @@ fn a_save_while_the_keyring_is_locked_never_keeps_another_accounts_copy() {
             .save_to(&path, Some(&entry), false, &account)
             .unwrap();
         let file = fs::read_to_string(&path).unwrap();
-        assert!(!file.contains("tokens_in_keyring"), "{name}: {file}");
+        assert!(
+            !file.contains("tokens_in_keyring"),
+            "{name}: the file still names the keyring"
+        );
         assert_eq!(token_storage(), TokenStorage::Memory);
         assert_eq!(stored(&account).len(), 1, "{name}: the earlier copy stays");
         memory_set(&account, None);
@@ -349,8 +385,7 @@ fn a_save_while_the_keyring_is_locked_never_keeps_another_accounts_copy() {
         let next = Config::load_from(&path, Some(&entry), false, &account).unwrap();
         assert!(
             next.refresh_token.is_none(),
-            "{name}: {:?}",
-            next.refresh_token
+            "{name}: another person's token was taken"
         );
     }
 }

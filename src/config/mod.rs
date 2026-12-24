@@ -2318,14 +2318,20 @@ mod storage_tests {
         // This run: the renewed tokens, the keyring not asked.
         let gets = store.gets.get();
         let now = Config::load_from(&path, Some(&store), false, &account).unwrap();
-        assert_eq!(now.refresh_token.as_deref(), Some("rotated-secret"));
+        assert!(
+            now.refresh_token.as_deref() == Some("rotated-secret"),
+            "not the rotated-secret refresh token"
+        );
         assert_eq!(store.gets.get(), gets);
         // The next start (nothing held): the keyring's earlier copy.
         let held = memory_held(&account);
         memory_set(&account, None);
         store.working.set(true);
         let next = Config::load_from(&path, Some(&store), false, &account).unwrap();
-        assert_eq!(next.refresh_token.as_deref(), Some("refresh-secret"));
+        assert!(
+            next.refresh_token.as_deref() == Some("refresh-secret"),
+            "not the refresh-secret refresh token"
+        );
         // Or this run again: unlocked, the next save puts the renewed ones
         // in the keyring and lets go of them.
         memory_hold(&account, held);
@@ -2371,7 +2377,10 @@ mod storage_tests {
             memory_set(&account, None);
             store.working.set(true);
             let next = Config::load_from(&path, Some(&store), false, &account).unwrap();
-            assert!(next.refresh_token.is_none(), "{:?}", next.refresh_token);
+            assert!(
+                next.refresh_token.is_none(),
+                "another account's token was taken"
+            );
         }
     }
 
@@ -2454,7 +2463,10 @@ mod storage_tests {
         let lone = format!("test-nokeyring-{}", uuid::Uuid::new_v4());
         signed_in().save_to(&none, None, false, &lone).unwrap();
         let back = Config::load_from(&none, None, false, &lone).unwrap();
-        assert_eq!(back.refresh_token.as_deref(), Some("refresh-secret"));
+        assert!(
+            back.refresh_token.as_deref() == Some("refresh-secret"),
+            "not the refresh-secret refresh token"
+        );
         memory_set(&lone, None);
     }
 }
