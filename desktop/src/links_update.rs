@@ -96,6 +96,23 @@ pub(super) fn answer_roster(reply: &serde_json::Value) -> Option<serde_json::Val
         .then(|| serde_json::json!({ "roster": roster }))
 }
 
+/// The call `id` where it is when the conversation's answer comes: the
+/// call shown (`true`) or a meeting held under a breakout room (`false`).
+/// Not where it was when the request went: entering or leaving a breakout
+/// room meanwhile moves the main meeting between the two, and its answer
+/// still counts there.
+pub(super) fn call_now<'a, C>(
+    shown: Option<&'a mut C>,
+    held: Option<&'a mut C>,
+    id: &str,
+    id_of: impl Fn(&C) -> &str,
+) -> Option<(bool, &'a mut C)> {
+    match shown {
+        Some(c) if id_of(c) == id => Some((true, c)),
+        _ => held.filter(|c| id_of(c) == id).map(|c| (false, c)),
+    }
+}
+
 #[cfg(test)]
 #[path = "links_update_tests.rs"]
 mod tests;

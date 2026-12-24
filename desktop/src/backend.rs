@@ -15139,23 +15139,27 @@ async fn move_call_links(
             roster = roster.is_some(),
             "calls: the conversation took the call's callbacks at the new push address"
         );
-        let processing = {
+        let (shown, processing) = {
             let mut slot = call_slot().lock().await;
-            let call = if shown {
-                slot.outgoing.as_mut()
-            } else {
-                slot.held_main.as_mut().map(|(c, _, _)| c)
-            };
-            let Some(call) = call.filter(|c| c.call_id() == call_id) else {
+            let slot = &mut *slot;
+            // (Where the call is now: a breakout room entered or left while
+            // the request was out moved it between shown and held.)
+            let Some((shown, call)) = links_update::call_now(
+                slot.outgoing.as_mut(),
+                slot.held_main.as_mut().map(|(c, _, _)| c),
+                &call_id,
+                |c| c.call_id(),
+            ) else {
                 continue;
             };
             // (The pushes counted now: one after this is one at the new
             // address, roster_push_watch.rs.)
             let pushes = roster_pushes_of(call.call_tag());
             call.links_moved_to(update.to(), pushes);
-            roster
+            let processing = roster
                 .as_ref()
-                .and_then(|r| call.apply_processing(r).then(|| call.processing()))
+                .and_then(|r| call.apply_processing(r).then(|| call.processing()));
+            (shown, processing)
         };
         if !shown {
             continue;
