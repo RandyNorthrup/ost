@@ -429,6 +429,7 @@ fn main() {
         "qml/ControlCapture.qml",
         "qml/ShareZoom.qml",
         "qml/ShareZoomButtons.qml",
+        "qml/ShareZoomKeys.qml",
         "qml/MeetingAppsPane.qml",
         "qml/ContentCameraDialog.qml",
         "qml/MtmaHub.qml",

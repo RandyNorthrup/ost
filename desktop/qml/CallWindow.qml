@@ -7139,13 +7139,7 @@ Window {
     onShareShownChanged: callZoom.forget()
     // Teams' ZoomInScreenSharing … ZoomPanContentRight (Alt+Shift with +
     // or =, - or _, 0, the arrows, and the keypad's + - 0).
-    Shortcut { sequences: ["Alt+Shift+=", "Alt+Shift++", "Alt++"]; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.zoomIn() }
-    Shortcut { sequences: ["Alt+Shift+-", "Alt+Shift+_", "Alt+_"]; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.zoomOut() }
-    Shortcut { sequences: ["Alt+Shift+0", "Alt+Shift+)", "Alt+)"]; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.reset() }
-    Shortcut { sequence: "Alt+Shift+Up"; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.panBy(0, -1) }
-    Shortcut { sequence: "Alt+Shift+Down"; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.panBy(0, 1) }
-    Shortcut { sequence: "Alt+Shift+Left"; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.panBy(-1, 0) }
-    Shortcut { sequence: "Alt+Shift+Right"; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.panBy(1, 0) }
+    ShareZoomKeys { zoom: win.viewedZoom }
     function announceActiveSpeaker() {
         const id = win.speakerId
         const p = !id ? null : (id === win.selfId ? { name: win.selfName } : win.others.find(o => o.id === id))
