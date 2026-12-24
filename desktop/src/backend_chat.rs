@@ -10572,22 +10572,10 @@ impl qobject::ChatBackend {
                     .entry(chat.clone())
                     .or_default()
                     .id = Some(rd.id.clone());
-                let old = this.as_mut().drafts_mut().remove(&chat).unwrap_or_default();
+                let old = this.as_mut().drafts_mut().remove(&chat);
                 this.as_mut().drafts_mut().insert(
                     chat.clone(),
-                    Draft {
-                        text: rd.text.clone(),
-                        time: rd.time.min(now),
-                        roam: Some(RoamState {
-                            id: rd.id.clone(),
-                            client_message_id: rd.client_message_id.clone(),
-                            synced: now,
-                        }),
-                        edit_html: rd.edit_html.clone(),
-                        edit_media: rd.edit_media.clone(),
-                        conflict: old.conflict.filter(|c| c.id != rd.id),
-                        ..Default::default()
-                    },
+                    taken_draft(&rd, old.as_ref(), rd.time.min(now), now),
                 );
             };
             // The draft this device shares: deleted or changed elsewhere.
@@ -10724,20 +10712,10 @@ impl qobject::ChatBackend {
                 .id
                 .replace(conflict.id.clone());
             let now = teams_cli::clock::now_ms() as u64;
+            let local = self.as_mut().drafts_mut().remove(&chat);
             self.as_mut().drafts_mut().insert(
                 chat.clone(),
-                Draft {
-                    text: conflict.text.clone(),
-                    time: now,
-                    roam: Some(RoamState {
-                        id: conflict.id.clone(),
-                        client_message_id: conflict.client_message_id.clone(),
-                        synced: now,
-                    }),
-                    edit_html: conflict.edit_html.clone(),
-                    edit_media: conflict.edit_media.clone(),
-                    ..Default::default()
-                },
+                taken_draft(&conflict, local.as_ref(), now, now),
             );
             old.filter(|o| *o != conflict.id)
         } else {

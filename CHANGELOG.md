@@ -7,6 +7,14 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+- **A draft changed on another device keeps your quote, schedule,
+  Important or Urgent, and a channel post's subject.** Where drafts roam
+  (Teams' roamed drafts), taking the other device's version of a chat's
+  draft, by itself or with "Use this version", kept only its text: a
+  scheduled message then went at once when you sent it, and a channel post
+  without its subject and headline. A schedule whose time has passed
+  meanwhile stays too, and Send says so, as for any draft (TASK-1034).
+
 ## [0.6.4] - 2026-12-24
 
 A bug-fix release. A message or channel post that can't be sent now comes

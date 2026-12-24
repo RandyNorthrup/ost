@@ -13905,6 +13905,36 @@ struct RemoteDraft {
     time: u64,
 }
 
+/// Another device's draft taken as this chat's (changed there, or "Use
+/// this version"), at `time`, in sync at `now`: its text and edit form,
+/// and this device's quote, schedule, delivery option and channel post's
+/// fields. A roamed draft is its message's HTML alone, so it never carries
+/// those: dropping them
+/// lost a schedule without a word, and the message then went at once
+/// (TASK-1034). A schedule whose time has passed stays as it was: the box
+/// shows it, and Send refuses it ("scheduled for a time in the past")
+/// until it is changed or removed, as for any draft.
+fn taken_draft(rd: &RemoteDraft, local: Option<&Draft>, time: u64, now: u64) -> Draft {
+    let local = local.cloned().unwrap_or_default();
+    Draft {
+        text: rd.text.clone(),
+        time,
+        roam: Some(RoamState {
+            id: rd.id.clone(),
+            client_message_id: rd.client_message_id.clone(),
+            synced: now,
+        }),
+        edit_html: rd.edit_html.clone(),
+        edit_media: rd.edit_media.clone(),
+        conflict: local.conflict.filter(|c| c.id != rd.id),
+        quote: local.quote,
+        schedule_ms: local.schedule_ms,
+        importance: local.importance,
+        post: local.post,
+        ..Default::default()
+    }
+}
+
 /// What each chat's draft last roamed as, for the roaming tasks: its
 /// service id and a save counter (a newer save makes an older one moot).
 #[derive(Default)]
@@ -15239,6 +15269,101 @@ mod draft_tests {
         assert_eq!(mixed["x"].text, "old");
         assert_eq!(mixed["y"].html, "<p><i>new</i></p>");
         assert!(mixed["y"].media.is_empty());
+    }
+
+    /// TASK-1034 (0.6.5): another device's draft taken as this chat's
+    /// (changed there, or "Use this version") keeps this device's quote,
+    /// schedule, delivery option and post's fields: a roamed draft is its
+    /// HTML alone, and
+    /// 0.6.4 dropped them (a dropped schedule sent the message at once). A
+    /// schedule whose time has passed stays as it was, and Send refuses it
+    /// as for any draft: never sent by itself, never "send now".
+    #[test]
+    fn a_draft_taken_from_another_device_keeps_this_devices_options() {
+        let quote = api::messages::Quote {
+            message_id: "1797953783192".into(),
+            sender_mri: "8:orgid:aaaa".into(),
+            sender_name: "Bee".into(),
+            preview: "the question".into(),
+        };
+        let ours = Draft {
+            text: "mine".into(),
+            html: "<p>mine</p>".into(),
+            time: 50,
+            roam: Some(RoamState {
+                id: "7".into(),
+                client_message_id: "348".into(),
+                synced: 45,
+            }),
+            quote: Some(quote.clone()),
+            schedule_ms: 1_797_990_000_000,
+            importance: "urgent".into(),
+            post: Some(json!({ "subject": "Plans", "headline": "Q1" })),
+            ..Default::default()
+        };
+        let theirs = RemoteDraft {
+            id: "7".into(),
+            client_message_id: "348".into(),
+            text: "theirs".into(),
+            edit_html: "<p>theirs</p>".into(),
+            time: 60,
+            ..Default::default()
+        };
+        let taken = taken_draft(&theirs, Some(&ours), 60, 61);
+        // Theirs: the text and its edit form, in sync now.
+        assert_eq!(
+            (taken.text.as_str(), taken.edit_html.as_str(), taken.time),
+            ("theirs", "<p>theirs</p>", 60)
+        );
+        assert_eq!(
+            taken.roam.as_ref().map(|r| (r.id.as_str(), r.synced)),
+            Some(("7", 61))
+        );
+        assert!(taken.html.is_empty() && taken.media.is_empty() && !taken.qt_html);
+        // This device's, each kept.
+        assert_eq!(taken.quote.as_ref(), Some(&quote), "the quote");
+        assert_eq!(taken.schedule_ms, 1_797_990_000_000, "the schedule");
+        assert_eq!(taken.importance, "urgent", "the delivery option");
+        assert_eq!(
+            taken.post,
+            Some(json!({ "subject": "Plans", "headline": "Q1" })),
+            "the post's fields"
+        );
+        // None here: none.
+        let fresh = taken_draft(&theirs, None, 60, 61);
+        assert_eq!(
+            (
+                fresh.quote,
+                fresh.schedule_ms,
+                fresh.importance.as_str(),
+                fresh.post
+            ),
+            (None, 0, "", None)
+        );
+        // A passed schedule stays, and Send refuses it.
+        let now = 1_797_990_000_001;
+        let late = taken_draft(&theirs, Some(&ours), 60, now as u64);
+        assert_eq!(late.schedule_ms, 1_797_990_000_000);
+        assert!(chat::refusal(10, Some(late.schedule_ms), now).is_some());
+        // Its conflict stays unless it is the draft taken.
+        let offered = Draft {
+            conflict: Some(RemoteDraft {
+                id: "9".into(),
+                ..Default::default()
+            }),
+            ..ours.clone()
+        };
+        assert_eq!(
+            taken_draft(&theirs, Some(&offered), 60, 61)
+                .conflict
+                .map(|c| c.id),
+            Some("9".into())
+        );
+        let used = RemoteDraft {
+            id: "9".into(),
+            ..theirs.clone()
+        };
+        assert_eq!(taken_draft(&used, Some(&offered), 60, 61).conflict, None);
     }
 
     #[test]
