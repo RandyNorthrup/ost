@@ -690,6 +690,46 @@ pub fn redact(data: &[u8]) {
     let _ = redact(&s, Level::Personal);
 }
 
+/// A meeting's data channel packets put back together into messages
+/// (`calling/datapacket.rs`). Each packet's first byte is how long after
+/// the one before it came, in 100 ms. The limits are small, so short
+/// inputs reach them: what waits must never pass them, per sender or in
+/// all, nor wait past the expiry.
+pub fn data_packets(data: &[u8]) {
+    use calling::datapacket::{Depacketizer, Limits};
+    let limits = Limits {
+        per_sender: 600,
+        total: 1500,
+        expiry: Duration::from_secs(5),
+    };
+    let mut d = Depacketizer::with_limits(limits);
+    let mut now = Instant::now();
+    for p in packets(data) {
+        let Some((&step, packet)) = p.split_first() else {
+            continue;
+        };
+        now += Duration::from_millis(u64::from(step) * 100);
+        let _ = d.push_at(packet, now);
+        assert!(
+            d.pending_bytes() <= limits.total,
+            "{} bytes wait, past the total",
+            d.pending_bytes()
+        );
+        if let Some(s) = packet.get(6..10) {
+            let source = u32::from_be_bytes([s[0], s[1], s[2], s[3]]);
+            assert!(
+                d.pending_bytes_from(source) <= limits.per_sender,
+                "{} bytes wait from one sender",
+                d.pending_bytes_from(source)
+            );
+        }
+        assert!(
+            d.oldest_pending(now).is_none_or(|age| age <= limits.expiry),
+            "a message waits past the expiry"
+        );
+    }
+}
+
 /// A target's name and body.
 pub type Target = (&'static str, fn(&[u8]));
 
@@ -710,6 +750,7 @@ const TARGETS: &[Target] = &[
     ("rtp", rtp),
     ("rtcp", rtcp),
     ("twcc_recorder", twcc_recorder),
+    ("data_packets", data_packets),
     ("h264_fua", h264_fua),
     ("call_signaling", call_signaling),
     ("trouter_frame", trouter_frame),

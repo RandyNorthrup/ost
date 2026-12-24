@@ -14,7 +14,9 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::time::Instant;
 
-use teams_cli::calling::{ice, rtcp, rtp, sdp, sdp_compress, send_bwe, srtp, twcc, video};
+use teams_cli::calling::{
+    datapacket, ice, rtcp, rtp, sdp, sdp_compress, send_bwe, srtp, twcc, video,
+};
 
 fn write(target: &str, name: &str, data: &[u8]) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -202,6 +204,50 @@ fn write_builder_seeds() {
         recs.push(report);
     }
     write("twcc_recorder", "wrap", &recs);
+
+    // A meeting's data channel: each packet after its delay (100 ms
+    // units). A message in three pieces; several senders' unfinished
+    // messages past the target's limits; pieces too far apart.
+    let piece = |id: u8, seq: u16, source: u32, left: u8, len: usize| {
+        let mut p = datapacket::packetize(id, seq, source, &[], &vec![b'x'; len]);
+        p[5] = left;
+        if seq > 0 {
+            p[2] &= 0x7f;
+        }
+        p
+    };
+    let delayed = |step: u8, p: Vec<u8>| [vec![step], p].concat();
+    let three: Vec<Vec<u8>> = (0..3u8)
+        .map(|i| delayed(1, piece(24, u16::from(i), 7, 2 - i, 20)))
+        .collect();
+    write(
+        "data_packets",
+        "three-pieces",
+        &framed(three.iter().map(Vec::as_slice)),
+    );
+    let mut many = Vec::new();
+    for id in 0..8u8 {
+        for i in 0..4u8 {
+            many.push(delayed(
+                0,
+                piece(id, u16::from(i), 100 + u32::from(id % 3), 9, 150),
+            ));
+        }
+    }
+    write(
+        "data_packets",
+        "many-senders",
+        &framed(many.iter().map(Vec::as_slice)),
+    );
+    let slow = [
+        delayed(0, piece(3, 0, 9, 2, 10)),
+        delayed(60, piece(3, 1, 9, 1, 10)),
+    ];
+    write(
+        "data_packets",
+        "too-slow",
+        &framed(slow.iter().map(Vec::as_slice)),
+    );
 
     // SRTP: protected packets (mode 0, as received; the keys are random, as
     // the target's are, so they exercise what comes before authentication),
