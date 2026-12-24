@@ -610,10 +610,12 @@ Item {
         bodyLinkSet = bodyLink.toString()
         bodyAsSent = readOnly ? String(html || "") : ""
         html = keepBodyParts(String(html || ""))
-        // A body's own text colours that can't be read on the Dark or High
-        // contrast card (Teams' meeting template's #242424) give way to the
-        // page's text colour; a body you edit keeps its own (TASK-0829).
-        if (readOnly && (theme.dark || theme.highContrast)) html = BodyColors.readableOn(html, pageCardHcBlack.toString())
+        // A body's own colours adapted as Teams adapts a received body: in
+        // Dark its text and backgrounds together (Teams' meeting template's
+        // #242424 lightened, a white paper with black text made dark with
+        // light text), in High contrast white on black with yellow links; a
+        // body you edit keeps its own (TASK-0829).
+        if (readOnly && (theme.dark || theme.highContrast)) html = BodyColors.adaptBody(html, theme.highContrast ? "contrast" : "dark", theme.text.toString())
         // (Qt imports only what lies between fragment markers, which would
         // leave the style sheet out; a browser ignores them.)
         editor.text = html ? "<style>a { color: " + bodyLinkSet + "; }</style>" + html.replace(/<!--(Start|End)Fragment-->/g, "") : ""
