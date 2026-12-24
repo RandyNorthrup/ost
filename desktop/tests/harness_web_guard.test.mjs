@@ -192,6 +192,36 @@ function sign(key, id, ok, q) {
 
 // A frame's window with the guard (its key filled in), the top page that
 // receives its questions, and its timers, run by hand.
+test("an XMLHttpRequest's state is the guard's own: OST is asked about the headers native XHR has, whatever the page writes on it", async () => {
+    const f = framed();
+    const upd = who => encodeURIComponent(JSON.stringify({ Body: { ItemChanges: [{ ItemId: { __type: "ItemId:#Exchange", Id: "AAkReal" }, Updates: [{ Item: { RequiredAttendees: [{ Mailbox: who }] } }] }] } }));
+    const svc = "https://outlook.office.com/owa/service.svc?action=UpdateCalendarEvent";
+    // The page sets the real header, then writes a test account's body
+    // where the guard once kept its copy (Codex on #926).
+    const x = new f.window.XMLHttpRequest();
+    x.open("POST", svc);
+    x.setRequestHeader("action", "UpdateCalendarEvent");
+    x.setRequestHeader("x-owa-urlpostdata", upd(TEST));
+    assert.equal("__ostHarness" in x, false);
+    x.__ostHarness = { method: "POST", url: svc, action: "UpdateCalendarEvent", postData: "", sync: false };
+    x.send(null);
+    await settle();
+    assert.equal(f.questions.length, 1);
+    assert.equal(f.questions[0].q.postData, upd(TEST));
+    f.answer({ ok: true });
+    await until(() => f.sent.length > 0);
+    assert.equal(f.sent.length, 1);
+    // (A copy changed in place, not replaced: the same.)
+    const y = new f.window.XMLHttpRequest();
+    y.open("POST", svc);
+    y.setRequestHeader("action", "UpdateCalendarEvent");
+    y.setRequestHeader("x-owa-urlpostdata", upd(TEST));
+    if (y.__ostHarness) y.__ostHarness.postData = "";
+    y.send(null);
+    await settle();
+    assert.equal(f.questions[1].q.postData, upd(TEST));
+});
+
 function framed() {
     const sent = [], questions = [], listeners = [], timers = [];
     class XMLHttpRequest {
