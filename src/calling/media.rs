@@ -105,7 +105,7 @@ impl MediaSession {
         let stats = Arc::new(Mutex::new(MediaStats::default()));
 
         // Initialize audio devices (optional — graceful fallback to silence).
-        #[cfg(feature = "audio")]
+        #[cfg(all(feature = "audio", not(test)))]
         let (audio_capture, mic_rx) = match audio::AudioCapture::start() {
             Some((cap, rx)) => (Some(cap), Some(rx)),
             None => (None, None),
@@ -113,11 +113,15 @@ impl MediaSession {
         #[cfg(not(feature = "audio"))]
         let mic_rx: Option<std::sync::mpsc::Receiver<Vec<i16>>> = None;
 
-        #[cfg(feature = "audio")]
+        #[cfg(all(feature = "audio", not(test)))]
         let (audio_playback, spk_tx) = match audio::AudioPlayback::start() {
             Some((pb, tx)) => (Some(pb), Some(tx)),
             None => (None, None),
         };
+        // Tests open no device: the microphone and the speaker are channels
+        // the test holds.
+        #[cfg(all(feature = "audio", test))]
+        let ((audio_capture, mic_rx), (audio_playback, spk_tx)) = loop_tests::devices();
         #[cfg(not(feature = "audio"))]
         let spk_tx: Option<std::sync::mpsc::SyncSender<Vec<i16>>> = None;
 
