@@ -1566,3 +1566,7 @@ mod more_tests;
 #[cfg(test)]
 #[path = "ka_sandbox_vm_tests.rs"]
 mod vm_tests;
+
+#[cfg(test)]
+#[path = "ka_sandbox_pipe_tests.rs"]
+mod pipe_tests;
