@@ -448,3 +448,21 @@ fn a_plan_past_its_time_names_its_log_first_and_last_lines() {
     assert_eq!(parts[parts.len() - 1], "y".repeat(300));
     assert_eq!(parts.len(), 4 + 40);
 }
+
+#[test]
+fn a_long_log_is_cut_at_3000_characters_in_the_message() {
+    let mut host = Scripted {
+        answers: Default::default(),
+        calls: Vec::new(),
+    };
+    // 50 lines of 300: what is kept is far past 3000 characters.
+    let code = "await 0; for (var i = 0; i < 50; i++) log(String(i % 10).repeat(300)); \
+                while (true) {}";
+    let f = vm(code, 1_000, &mut host);
+    assert_eq!(f.failure_reason, "runTimeout");
+    let (_, log) = f.message.split_once(". Its log: ").expect(&f.message);
+    let log = log.split_once(". Do less per plan").expect(log).0;
+    assert_eq!(log.chars().count(), 3000 + 3, "{log}");
+    assert!(log.ends_with("..."));
+    assert!(log.starts_with(&"0".repeat(300)));
+}
