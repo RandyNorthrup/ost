@@ -704,8 +704,7 @@
    "unqualified": 23
   },
   "desktop/qml/OneDriveView.qml": {
-   "missing-property": 4,
-   "unqualified": 619,
+   "unqualified": 1,
    "use-proper-function": 2
   },
   "desktop/qml/OofPage.qml": {
@@ -942,8 +941,7 @@
    "unqualified": 100
   },
   "desktop/qml/SettingsView.qml": {
-   "missing-property": 11,
-   "unqualified": 1282
+   "unqualified": 52
   },
   "desktop/qml/ShareChannelDialog.qml": {
    "unqualified": 9
