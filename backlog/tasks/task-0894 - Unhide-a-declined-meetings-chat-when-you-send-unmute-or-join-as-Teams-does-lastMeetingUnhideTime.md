@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-19T02:32:00Z'
-updated_date: '2026-12-22T03:32:00Z'
+updated_date: '2026-12-24T05:48:00Z'
 labels:
   - parity
   - desktop
@@ -56,6 +56,8 @@ Built so far (TASK-0894 PR, stacked on the meeting-chat notification settings PR
 Live check (2026-12-22 01:15–01:55 UTC, testpc2 + winpc, OST Test 2, build of 260e39738; run folder c0707/out/c894w-20261222T011542Z on the laptop): target 19:meeting_MjM5…@thread.v2, Declined, hidden as such (unhide=0, declined_hidden=true, mode V1), absent from Teams desktop's and fresh Teams web's lists. OST sent "OST TEST 894 send" in it: its log has "meeting chat Send: unmute=false unhide=true (mode v1)" (v1 doesn't unmute a declined meeting's chat on send, as Teams), and after a restart the list read unhide=1797902803475, declined_hidden=false. Teams desktop and fresh Teams web then listed it (a muted-chat row, not bold: our own message). Chats badges: OST 26 -> 26, Teams desktop 34 -> 34 (its 8 extra kept chats as before), fresh Teams web 26 -> 25 (OST TEST 908 read in Teams web after its reload, unrelated to this chat). Put back: the runner ended at the undo (an ssh exit 255 while writing its rc lines); its cleanup (backstop_0894.sh) deleted the message (1797902803794, no failure) and hid the chat with OST's Hide, and its own start read the chat declined_hidden=true again (state file: DELETED, HIDDEN_AGAIN). Join, mention and menu unmute weren't run live (AC #2-#4: their tests only).
 
 After Hide (OST's log on testpc2 from that run, copied back 2026-12-22 02:59 UTC in a short slot, then the scratch folders removed): the cleanup's list read at 01:38 UTC has the chat rsvp=Declined, unhide=1797902803475 (01:26:43, the send), history_hidden=1797903482021 (01:38:02, OST's Hide), declined_hidden=true, mode V1, muted=true: hidden again, as before the check.
+
+A send never waits for the wake (the coordinator, 2026-12-24): its time is taken before the post, and its writes go once the message request is over, in a task of their own (SendWake), from all four senders. teams-cli's one-shot `send` ends right after the message, but it never reads the chat list, so no meeting chat's state is known there (meeting_wake::note is called only from list_chats_data) and the wake writes nothing; nothing is lost when the process ends.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
