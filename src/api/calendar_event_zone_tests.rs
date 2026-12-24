@@ -234,3 +234,33 @@ fn the_forms_own_zone_comes_before_the_systems() {
         )
     );
 }
+
+/// British Columbia from November 2026 (tzdata 2026d, the zone built so the
+/// test doesn't depend on the box's): a weekly meeting without the form's
+/// zone goes in a zone that keeps UTC-7 all year, not refused and never
+/// Pacific Time, which moves it an hour in March (TASK-1011). Red drill:
+/// before, its key was PacificSt, which doesn't keep its time, so it was
+/// refused.
+#[test]
+fn a_weekly_in_british_columbia_goes_in_a_zone_that_keeps_its_time() {
+    let van = super::super::events_tz::bc_ab_zone("America/Vancouver", false);
+    let f = form(
+        "2027-01-13T17:00:00-07:00",
+        "2027-01-13T17:30:00-07:00",
+        Some(weekly(&[3], "2027-01-13T00:00:00-07:00")),
+    );
+    let e = mt_event_in(&f, &me(), None, &van).unwrap();
+    let key = e["eventTimeZone"].as_str().unwrap();
+    assert_ne!(key, "PacificSt");
+    let tz = super::super::events_tz::zone_for_key(key).unwrap();
+    for s in [1_800_014_400, 1_815_652_800] {
+        assert_eq!(
+            tz.to_offset(jiff::Timestamp::from_second(s).unwrap())
+                .seconds(),
+            -7 * 3600,
+            "{key}"
+        );
+    }
+    assert_eq!(e["utcOffset"], -420);
+    assert_eq!(e["startTime"], "2027-01-13T17:00:00-07:00");
+}

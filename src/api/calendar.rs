@@ -5327,7 +5327,10 @@ fn mt_event_in(
     // timed event without the form's zone goes in UTC, as it always has.
     let zoned = form.recurrence.is_some() || form.all_day;
     let system_key = if form.time_zone.is_empty() && zoned {
-        system.iana_name().and_then(super::events_tz::teams_key)
+        // (By the zone given, not this box's tzdata for its name: TASK-1011.)
+        system
+            .iana_name()
+            .and_then(|n| super::events_tz::teams_key_of(n, system.clone(), jiff::Timestamp::now()))
     } else {
         None
     };
