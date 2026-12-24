@@ -1554,10 +1554,8 @@ mod tests {
     fn known_zones_map_to_teams_keys() {
         for (iana, key) in [
             ("America/Los_Angeles", "PacificSt"),
-            ("America/Vancouver", "PacificSt"),
             ("America/Tijuana", "PacificStMexico"),
             ("America/Denver", "MountainSt"),
-            ("America/Edmonton", "MountainSt"),
             ("America/Boise", "MountainSt"),
             ("America/Phoenix", "UsMountainSt"),
             ("America/Chicago", "CentralSt"),
@@ -1609,6 +1607,17 @@ mod tests {
             ("Etc/GMT+5", "SaPacificSt"),
         ] {
             assert_eq!(key_for_iana(iana), key, "{iana}");
+        }
+        // British Columbia and Alberta go by the system's tzdata: Pacific
+        // and Mountain time before 2026d, UTC-7 and UTC-6 all year after
+        // it (TASK-1011). Either way the key keeps their time.
+        for iana in ["America/Vancouver", "America/Edmonton"] {
+            let key = key_for_iana(iana);
+            let zone = iana_zone(iana).unwrap();
+            assert!(
+                same_offsets(&zone, &zone_for_key(key).unwrap()),
+                "{iana} -> {key}"
+            );
         }
     }
 
