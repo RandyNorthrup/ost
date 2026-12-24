@@ -181,8 +181,59 @@ struct Store {
     /// old mention mustn't undo a decline that came after it: Codex on
     /// #835).
     seen_mentions: std::collections::HashSet<String>,
-    /// What was written this sign-in, and when ([`woken_since`]).
-    woken: Vec<(i64, Woken)>,
+    /// What was written this sign-in: when the writes were done, the act's
+    /// own time, and the writes ([`woken_since`]).
+    woken: Vec<(i64, i64, Woken)>,
+    /// Your own last Mute/Unmute and Hide/Show of each chat, by when you
+    /// did it ([`own_act`]).
+    own: HashMap<(String, Field), i64>,
+}
+
+/// A chat's setting that both a wake and your own act write: its alerts
+/// (Mute, Unmute) or whether it's listed (Hide, Show).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Field {
+    Alerts,
+    Hidden,
+}
+
+/// Note that you set chat `id`'s `field` yourself at `at_ms` (when you did
+/// it, before its write goes): a wake of an act before then no longer
+/// speaks for that field, so a list read replaying what was written since
+/// it started doesn't undo you (Codex on #835). A wake of a later act does
+/// (a send after you muted unmutes, as in Teams).
+pub fn own_act(session: u64, id: &str, field: Field, at_ms: i64) {
+    with_store(|s| {
+        if s.session == session {
+            let at = s.own.entry((id.to_string(), field)).or_insert(at_ms);
+            *at = (*at).max(at_ms);
+        }
+    });
+}
+
+/// Your own act noted at `at_ms` didn't get written: the earlier wakes
+/// speak for the field again (unless you acted again since).
+pub fn own_act_failed(session: u64, id: &str, field: Field, at_ms: i64) {
+    with_store(|s| {
+        let key = (id.to_string(), field);
+        if s.session == session && s.own.get(&key) == Some(&at_ms) {
+            s.own.remove(&key);
+        }
+    });
+}
+
+/// What of `w` (written for an act at `act_ms`) still stands against your
+/// own acts since.
+fn claims(st: &Store, act_ms: i64, w: &Woken) -> Woken {
+    let after = |field| {
+        st.own
+            .get(&(w.chat_id.clone(), field))
+            .is_none_or(|own| *own <= act_ms)
+    };
+    let mut w = w.clone();
+    w.wake.unmute &= after(Field::Alerts);
+    w.wake.unhide &= after(Field::Hidden);
+    w
 }
 
 /// How many writes [`woken_since`] keeps.
@@ -414,6 +465,23 @@ impl SendWake {
     }
 }
 
+impl StartOnDrop {
+    /// The writes go with `client` from now, the act's time as it was: the
+    /// outbox's after a 401 renewed it (the handle taken at the start holds
+    /// the token the service refused; Codex on #835).
+    pub fn renewed(&mut self, client: &TeamsClient) {
+        if let Some((_, c)) = self.0.as_mut() {
+            *c = client.detached();
+        }
+    }
+
+    /// No writes at all: the send isn't this sign-in's after all (a renewal
+    /// that took another account's tokens, which the writer check refuses).
+    pub fn cancel(&mut self) {
+        self.0 = None;
+    }
+}
+
 impl Drop for StartOnDrop {
     fn drop(&mut self) {
         if let Some((w, client)) = self.0.take()
@@ -505,24 +573,30 @@ async fn wake_with_at(
             wake: done,
             still_hidden,
         };
-        with_store(|st| {
-            if st.session == session {
-                if st.woken.len() >= WOKEN_KEPT {
-                    st.woken.remove(0);
-                }
-                // (When the writes were done: a list read started before
-                // then may hold the old state.)
-                st.woken.push((crate::clock::now_ms(), w.clone()));
+        // (Shown as far as you haven't set the chat yourself since the act.)
+        let shown = with_store(|st| {
+            if st.session != session {
+                return w.clone();
             }
+            if st.woken.len() >= WOKEN_KEPT {
+                st.woken.remove(0);
+            }
+            // (When the writes were done: a list read started before
+            // then may hold the old state.)
+            st.woken.push((crate::clock::now_ms(), now, w.clone()));
+            claims(st, now, &w)
         });
-        let _ = woken_sender().send(w);
+        if shown.wake.any() {
+            let _ = woken_sender().send(shown);
+        }
     }
     done
 }
 
 /// What was written this sign-in at or after `since_ms`: for a chat list
 /// read that started before, its rows decided from what the service said
-/// then (Codex on #835).
+/// then (Codex on #835). Less what you set yourself after the act
+/// ([`own_act`]): yours is the later word.
 pub fn woken_since(session: u64, since_ms: i64) -> Vec<Woken> {
     with_store(|st| {
         if st.session != session {
@@ -530,8 +604,9 @@ pub fn woken_since(session: u64, since_ms: i64) -> Vec<Woken> {
         }
         st.woken
             .iter()
-            .filter(|(at, _)| *at >= since_ms)
-            .map(|(_, w)| w.clone())
+            .filter(|(done, _, _)| *done >= since_ms)
+            .map(|(_, act, w)| claims(st, *act, w))
+            .filter(|w| w.wake.any())
             .collect()
     })
 }

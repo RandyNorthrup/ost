@@ -463,3 +463,100 @@ async fn what_was_written_after_a_list_read_started_is_kept_for_it() {
     assert!(woken_since(client.session(), after + 1).is_empty());
     assert!(woken_since(client.session() + 1, before).is_empty());
 }
+
+/// Writes the send's answer in `id` for an act at `at` (Teams' default
+/// flags and your default settings).
+async fn send_at(client: &TeamsClient, id: &str, at: i64) -> Wake {
+    wake_with_at(
+        client,
+        id,
+        Act::Send,
+        &RsvpSettings::DEFAULT,
+        &MeetingChatSettings::default(),
+        at,
+    )
+    .await
+}
+
+/// The wakes `woken_since(since)` gives for `id`.
+fn replayed(session: u64, since: i64, id: &str) -> Vec<Wake> {
+    woken_since(session, since)
+        .into_iter()
+        .filter(|w| w.chat_id == id)
+        .map(|w| w.wake)
+        .collect()
+}
+
+// Codex on #835: a list read starts, you send in a meeting chat (its wake
+// unmutes or lists it again), then you mute or hide it yourself: the read's
+// replay of the wake doesn't undo you, from the moment you act (before your
+// own write has gone). Other chats' wakes stay. Your act that fails gives
+// the wake its word back.
+#[tokio::test]
+async fn your_own_later_mute_or_hide_ends_an_earlier_wakes_claim() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json("PUT", CHAT, 200, json!({}));
+    let session = client.session();
+    let (muted, hidden, other) = (
+        "19:meeting_ownmute@thread.v2",
+        "19:meeting_ownhide@thread.v2",
+        "19:meeting_ownother@thread.v2",
+    );
+    note(session, muted, chat(Some("Tentative")));
+    note(session, hidden, chat(Some("Declined")));
+    note(session, other, chat(Some("Tentative")));
+    let read = crate::clock::now_ms();
+    let sent = read + 10;
+    assert_eq!(send_at(&client, muted, sent).await, w(true, false));
+    let unhid = send_at(&client, hidden, sent).await;
+    assert!(unhid.unhide, "{unhid:?}");
+    assert_eq!(send_at(&client, other, sent).await, w(true, false));
+    // You mute the one and hide the other after the send.
+    own_act(session, muted, Field::Alerts, sent + 5);
+    own_act(session, hidden, Field::Hidden, sent + 5);
+    assert_eq!(replayed(session, read, muted), Vec::<Wake>::new());
+    assert!(replayed(session, read, hidden).iter().all(|w| !w.unhide));
+    assert_eq!(replayed(session, read, other), vec![w(true, false)]);
+    // (Hiding takes nothing from the unmute, nor muting from the unhide.)
+    own_act(session, other, Field::Hidden, sent + 5);
+    assert_eq!(replayed(session, read, other), vec![w(true, false)]);
+    // Your mute's write failed: the wake's unmute is shown again.
+    own_act_failed(session, muted, Field::Alerts, sent + 5);
+    assert_eq!(replayed(session, read, muted), vec![w(true, false)]);
+}
+
+// The reverse order: you mute first, then send: the send's wake wins, as
+// in Teams. A wake of an act before yours whose write lands after it isn't
+// shown as it lands either.
+#[tokio::test]
+async fn a_send_after_your_mute_still_unmutes() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json("PUT", CHAT, 200, json!({}));
+    let session = client.session();
+    let (later, earlier) = (
+        "19:meeting_mutefirst@thread.v2",
+        "19:meeting_inflight@thread.v2",
+    );
+    note(session, later, chat(Some("Tentative")));
+    note(session, earlier, chat(Some("Tentative")));
+    let read = crate::clock::now_ms();
+    own_act(session, later, Field::Alerts, read + 5);
+    let mut live = woken();
+    assert_eq!(send_at(&client, later, read + 10).await, w(true, false));
+    assert_eq!(replayed(session, read, later), vec![w(true, false)]);
+    // An act at read + 20, you mute at read + 30, its write lands now.
+    own_act(session, earlier, Field::Alerts, read + 30);
+    assert_eq!(send_at(&client, earlier, read + 20).await, w(true, false));
+    assert_eq!(replayed(session, read, earlier), Vec::<Wake>::new());
+    let mut shown = Vec::new();
+    loop {
+        match live.try_recv() {
+            Ok(x) if x.chat_id == later || x.chat_id == earlier => shown.push(x.chat_id),
+            Ok(_) | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {}
+            Err(_) => break,
+        }
+    }
+    assert_eq!(shown, vec![later.to_string()]);
+}

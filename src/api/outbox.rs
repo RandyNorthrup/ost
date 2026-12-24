@@ -719,7 +719,7 @@ pub async fn post(o: &Outgoing) -> PostResult {
     // Teams unmutes and resurfaces a meeting chat you send in (TASK-0894):
     // its time taken now, its writes once this post is over (whichever way
     // it returns), never in the message's way.
-    let _wake = super::meeting_wake::SendWake::before(&o.conversation_id)
+    let mut wake = super::meeting_wake::SendWake::before(&o.conversation_id)
         .map(|w| w.start_when_dropped(&client));
     let body = post_body(o);
     // A post for other channels too (captured 2026-11-24, "OST TEST 265
@@ -758,8 +758,12 @@ pub async fn post(o: &Outgoing) -> PostResult {
     let mut created = false;
     loop {
         // (Again before each POST: a 401's renewal takes the tokens signed
-        // in now, which may be another account's.)
+        // in now, which may be another account's. Then the meeting chat's
+        // writes don't go either.)
         if let Some(refused) = writer_refusal(&client, o) {
+            if let Some(w) = wake.as_mut() {
+                w.cancel();
+            }
             return refused;
         }
         let url = format!(
@@ -836,6 +840,11 @@ pub async fn post(o: &Outgoing) -> PostResult {
             }
             if let Ok(c) = TeamsClient::new().await {
                 client = c;
+                // (The meeting chat's writes with the renewed token too; the
+                // writer check above comes first, before any of them.)
+                if let Some(w) = wake.as_mut() {
+                    w.renewed(&client);
+                }
             }
         }
         attempt += 1;

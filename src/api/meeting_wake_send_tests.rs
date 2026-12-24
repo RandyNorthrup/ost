@@ -208,3 +208,108 @@ async fn a_refused_property_write_lets_the_message_go_and_isnt_tried_again() {
         );
     }
 }
+
+/// The chat service's answers for a send renewed after a 401: the renewed
+/// Skype token, the message's 401 then 201, and the property writes taken.
+fn renewal(server: &MockServer, id: &str) {
+    crate::auth::oauth::net_tests::token_endpoint(
+        server,
+        crate::auth::oauth::net_tests::WORK_TOKEN,
+    );
+    server.json(
+        "POST",
+        "https://teams.microsoft.com/api/authsvc/v1.0/authz",
+        200,
+        json!({"tokens": {"skypeToken": "new-skype", "expiresIn": 86399}}),
+    );
+    server.sequence(
+        "POST",
+        &format!("{}/messages", conversation(id)),
+        vec![Reply::status(401), delivered(id)],
+    );
+    server.on("PUT", &format!("{}/properties", conversation(id)), |_| {
+        Reply::json(200, json!({}))
+    });
+}
+
+/// Codex on #835: a send the chat service refused with 401 goes again with
+/// a renewed token, and so do the meeting chat's writes (the token taken at
+/// the start is the refused one); their time is the send's own.
+#[tokio::test]
+async fn a_send_renewed_after_a_401_wakes_its_chat_with_the_new_token() {
+    let _one = crate::auth::oauth::net_tests::ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let id = "19:meeting_renewed@thread.v2";
+    declined(&client, id);
+    renewal(&server, id);
+    let before = crate::clock::now_ms();
+    let r = outbox::post(&outgoing(id)).await;
+    assert!(matches!(r, PostResult::Delivered { .. }), "{r:?}");
+    let _ = seen(&server, id, 1).await;
+    let writes: Vec<_> = server
+        .requests_to(&conversation(id))
+        .into_iter()
+        .filter(|r| r.url.contains("/properties?"))
+        .collect();
+    assert!(!writes.is_empty(), "no write");
+    for w in &writes {
+        assert_eq!(
+            w.header("authentication"),
+            Some("skypetoken=new-skype"),
+            "{}",
+            w.url
+        );
+    }
+    // (The unhide time is the one from before the post.)
+    let unhide = state(client.session(), id)
+        .map(|c| c.unhide_ms)
+        .unwrap_or(0);
+    assert!(
+        unhide >= before && unhide <= crate::clock::now_ms(),
+        "{unhide}"
+    );
+}
+
+/// A renewal that takes another account's tokens (signed in meanwhile):
+/// the writer check refuses the message, and the meeting chat's writes
+/// don't go either, with either account's token.
+#[tokio::test]
+async fn a_renewal_to_another_account_wakes_nothing() {
+    let _one = crate::auth::oauth::net_tests::ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let id = "19:meeting_renewedother@thread.v2";
+    declined(&client, id);
+    renewal(&server, id);
+    let mut other = crate::test_support::signed_in_config();
+    other.set_identity(crate::identity::AccountIdentity::work(
+        "0b0b0b0b-0000-4000-8000-00000000000a",
+        Some("00000000-0000-4000-8000-0000000000aa".into()),
+        Some("Other User".into()),
+        Some("other.user@example.test".into()),
+    ));
+    let posted = format!("{}/messages", conversation(id));
+    let o = outgoing(id);
+    let (r, ()) = tokio::join!(outbox::post(&o), async {
+        // Another account signs in while the refused send waits to go again.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while server.requests_to(&posted).is_empty() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        crate::config::test_config::set(Some(other));
+    });
+    assert_eq!(
+        r,
+        PostResult::Failed {
+            status: None,
+            body: outbox::NOT_THE_WRITER.into()
+        }
+    );
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert_eq!(
+        seen(&server, id, 0).await,
+        ["POST message"],
+        "one refused post, no write"
+    );
+}
