@@ -191,8 +191,8 @@ export const RICH_TEXT_ALLOW = [
   // PersonalEventPage.qml
   { file: "PersonalEventPage.qml", id: "9ad2021051", why: "event body sanitized by the engine (calendar.rs body_html -> html_safe::sanitize)" }, // root.ownDetails(root.detail.body_html)
   // PostThread.qml
-  { file: "PostThread.qml", id: "dee0551312", why: "every outside string in it is escaped in QML first" }, // win.postSubject ? theme.markText(win.postSubject, win.markFor(postItem
-  { file: "PostThread.qml", id: "4738be4990", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // { if (!rep.callRow) return "" const m = rep.modelData, s = m.call_seco
+  { file: "PostThread.qml", id: "16d4cd3d1e", why: "every outside string in it is escaped in QML first" }, // win.postSubject ? win.th.markText(win.postSubject, win.markFor(postItem
+  { file: "PostThread.qml", id: "622a830065", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // { if (!rep.callRow) return "" const m = rep.modelData, s = m.call_seco
   // PreJoin.qml
   { file: "PreJoin.qml", id: "05e9ebcf44", why: "only OST's own strings: escaped translations and a fixed Microsoft link" },
   { file: "PreJoin.qml", id: "b79c1cb78c", why: "only OST's own escaped translations and a fixed link name; the ECS link opens from code, never from the markup" },
