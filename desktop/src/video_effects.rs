@@ -1016,6 +1016,17 @@ pub fn encode_frame(f: &ost_vfx::filter::Frame) -> Vec<u8> {
     out
 }
 
+/// The page's answer when the frame `sent` was the last one sent to it:
+/// made from that frame or an earlier one (one answered late), never a
+/// later one, whatever number it carries, so a result made before a
+/// background covered the room isn't taken for one made after (TASK-1084).
+fn answer_to(sent: u64, b: &[u8]) -> Option<ost_vfx::filter::Frame> {
+    decode_frame(b).map(|mut f| {
+        f.seq = f.seq.min(sent);
+        f
+    })
+}
+
 /// A processed frame from the page.
 pub fn decode_frame(b: &[u8]) -> Option<ost_vfx::filter::Frame> {
     if b.len() <= 16 {
@@ -1059,7 +1070,7 @@ async fn serve_filter_page(stream: tokio::net::TcpStream, path: &str) -> anyhow:
         // The app's result (or give up on this frame after a second).
         match tokio::time::timeout(Duration::from_secs(1), ws.next()).await {
             Ok(Some(Ok(Message::Binary(b)))) => {
-                if let Some(f) = decode_frame(&b) {
+                if let Some(f) = answer_to(frame.seq, &b) {
                     ost_vfx::filter::put_processed(f);
                 }
             }
@@ -1501,6 +1512,11 @@ mod tests {
             (4, 2, 7, vec![1; 12])
         );
         assert!(decode_frame(&[0; 16]).is_none());
+        // An answer is the frame sent last's, or an earlier one's: never
+        // a later one's.
+        assert_eq!(answer_to(9, &encode_frame(&f)).unwrap().seq, 7);
+        assert_eq!(answer_to(5, &encode_frame(&f)).unwrap().seq, 5);
+        assert!(answer_to(9, &[0; 16]).is_none());
         // Sizes past 8K or empty ones aren't taken from the page.
         for (width, height) in [(65536u32, 65536u32), (2, 8193), (0, 2)] {
             let f = ost_vfx::filter::Frame {

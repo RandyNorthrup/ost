@@ -1037,7 +1037,7 @@ fn a_video_apps_result_is_used_only_while_fresh_and_the_same_size() {
     let frame = ramp(w, h);
     // Off: the frame goes nowhere, results aren't taken.
     let mut f = frame.clone();
-    filter::apply(w as u32, h as u32, &mut f);
+    filter::apply(w as u32, h as u32, &mut f, false);
     assert_eq!(f, frame);
     assert!(!filter::active());
     filter::put_processed(filter::Frame {
@@ -1048,7 +1048,7 @@ fn a_video_apps_result_is_used_only_while_fresh_and_the_same_size() {
     });
     filter::set_active(true);
     assert!(filter::active());
-    filter::apply(w as u32, h as u32, &mut f);
+    filter::apply(w as u32, h as u32, &mut f, false);
     assert_eq!(f, frame, "nothing was kept while off");
     // The app waits for a frame newer than the one it has.
     let got = filter::next_frame(0, Duration::from_millis(10)).unwrap();
@@ -1057,7 +1057,7 @@ fn a_video_apps_result_is_used_only_while_fresh_and_the_same_size() {
     let waiter = std::thread::spawn(move || filter::next_frame(got.seq, Duration::from_secs(10)));
     std::thread::sleep(Duration::from_millis(30));
     let mut f2 = frame.clone();
-    filter::apply(w as u32, h as u32, &mut f2);
+    filter::apply(w as u32, h as u32, &mut f2, false);
     let newer = waiter.join().unwrap().expect("woken by the new frame");
     assert!(newer.seq > got.seq);
     // A result too short for its size, or of a bad size, is dropped.
@@ -1077,7 +1077,7 @@ fn a_video_apps_result_is_used_only_while_fresh_and_the_same_size() {
     ] {
         filter::put_processed(bad);
         let mut f = frame.clone();
-        filter::apply(w as u32, h as u32, &mut f);
+        filter::apply(w as u32, h as u32, &mut f, false);
         assert_eq!(f, frame);
     }
     // Another size's result isn't used.
@@ -1088,7 +1088,7 @@ fn a_video_apps_result_is_used_only_while_fresh_and_the_same_size() {
         data: vec![200; 6],
     });
     let mut f = frame.clone();
-    filter::apply(w as u32, h as u32, &mut f);
+    filter::apply(w as u32, h as u32, &mut f, false);
     assert_eq!(f, frame);
     // A good one is, until it is stale.
     filter::put_processed(filter::Frame {
@@ -1098,11 +1098,11 @@ fn a_video_apps_result_is_used_only_while_fresh_and_the_same_size() {
         data: vec![200; 12],
     });
     let mut f = frame.clone();
-    filter::apply(w as u32, h as u32, &mut f);
+    filter::apply(w as u32, h as u32, &mut f, false);
     assert_eq!(f, vec![200; 12]);
     std::thread::sleep(Duration::from_millis(450));
     let mut f = frame.clone();
-    filter::apply(w as u32, h as u32, &mut f);
+    filter::apply(w as u32, h as u32, &mut f, false);
     assert_eq!(f, frame, "a stalled app's last frame is dropped");
     // Turned off: a waiting app is let go at once.
     filter::set_active(false);
