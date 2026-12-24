@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx'
 created_date: '2026-12-24T07:26:00Z'
-updated_date: '2026-12-24T07:52:00Z'
+updated_date: '2026-12-24T10:01:00Z'
 labels:
   - privacy
   - calling
@@ -26,17 +26,17 @@ Soft focus or brightness alone stay as they are. Standout and Reporter without a
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 With blur, a picture or an animated background chosen, no frame leaves before the first mask: the whole frame is covered (the background blur, or the picture alone)
-- [ ] #2 When the segmentation model never loads or its worker stops, frames stay covered for the rest of the call, one log line says why, and the user is told with an existing notice if there is one
-- [ ] #3 An animated background with no frame yet (or ever) is covered with blur, never sent as it is
-- [ ] #4 A background that is chosen but not loaded yet, or cannot be loaded, is a state of its own that covers the frame (joining with the camera on, turning it on, after a restart), not None
-- [ ] #5 Switching from none to blur or between pictures during a call, changing the camera and a new frame size never let an uncovered frame through
-- [ ] #6 Every path a camera frame leaves by (call, meeting, pre-join into the call, recorded clip) is covered; Green Screen with a set colour keeps its own path
-- [ ] #7 Unit tests for each case with a drawn frame whose marker colour never appears in an output frame, each with a red drill
-- [ ] #8 Measured with the drawn camera on linuxlt: how many frames, and for how long, showed the marker before the fix, and 0 after
-- [ ] #9 A camera still sending while the avatar takes over is covered like any camera's frames: whether frames are the avatar's is decided by the device they come from, not by the avatar being on
-- [ ] #10 A video app's (Frames, Styles) result made from a frame before a background began to cover is never put over a covered frame, whether it came before the choice or late after it
-- [ ] #11 Standout and Reporter without a mask to trust (the first frames, a model that never loads or stops) send everything as background, never the camera's picture; the avatar's frames are left as they are
+- [x] #1 With blur, a picture or an animated background chosen, no frame leaves before the first mask: the whole frame is covered (the background blur, or the picture alone)
+- [x] #2 When the segmentation model never loads or its worker stops, frames stay covered for the rest of the call, one log line says why, and the user is told with an existing notice if there is one
+- [x] #3 An animated background with no frame yet (or ever) is covered with blur, never sent as it is
+- [x] #4 A background that is chosen but not loaded yet, or cannot be loaded, is a state of its own that covers the frame (joining with the camera on, turning it on, after a restart), not None
+- [x] #5 Switching from none to blur or between pictures during a call, changing the camera and a new frame size never let an uncovered frame through
+- [x] #6 Every path a camera frame leaves by (call, meeting, pre-join into the call, recorded clip) is covered; Green Screen with a set colour keeps its own path
+- [x] #7 Unit tests for each case with a drawn frame whose marker colour never appears in an output frame, each with a red drill
+- [x] #8 Measured with the drawn camera on linuxlt: how many frames, and for how long, showed the marker before the fix, and 0 after
+- [x] #9 A camera still sending while the avatar takes over is covered like any camera's frames: whether frames are the avatar's is decided by the device they come from, not by the avatar being on
+- [x] #10 A video app's (Frames, Styles) result made from a frame before a background began to cover is never put over a covered frame, whether it came before the choice or late after it
+- [x] #11 Standout and Reporter without a mask to trust (the first frames, a model that never loads or stops) send everything as background, never the camera's picture; the avatar's frames are left as they are
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -60,4 +60,12 @@ Soft focus or brightness alone stay as they are. Standout and Reporter without a
 
 - Coordinator review 2: a mask counted as fresh when taken, not when its picture was taken, and survived None, picking and pauses. Masks now carry their picture's time (older than MASK_STALE: not taken), and None and picking forget the mask and start a new epoch.
 - Left as is (agreed): a filter app that mixes earlier pictures into its own output could still carry some of the room.
+
+- Evidence (2026-12-24):
+  - Unit tests: vfx/src/cover_tests.rs (16, a drawn room with a red marker, stand-in models). Base on 4f410a5d5: "BASE OK: 135 ran, 0 failed" (all ost-vfx), cover_tests "BASE OK: 16 ran, 0 failed" three times. desktop video_effects::a_picture_loading_covers_the_camera (#4) and the whole workspace: coordinator's full run, 4,577 passed.
+  - 14 red drills, each alone, judged by bin/drill-verdict on cover_tests: 12 on 975b88a62 (GitHub tests-bin, one run per drill), animation on f6316d6aa (run 51545100660), None/picking on 4f410a5d5; every one "RED: <its test> (1 of 16)", except no-cover-without-a-mask "RED ... (4 of 16)".
+  - #2: the log line "ost-vfx: person segmentation stopped: ..."; no existing notice fits (Teams has only "Video effects are unavailable while using advanced present layout."), so none is shown in 0.6.5.
+  - #6: call and meeting share the camera sender (process, preview, seal, presenter effect); joining from pre-join opens the call's sender with a new processor, covered from its first frame; the clip recorder keeps its own ClipMask (0 = all background until a mask).
+  - #8: linuxlt, drawn marker camera (pwcam, 5 starts each): before (51c57fbf3) blur 35 of 562 frames (6-10 per start, last at 125-237 ms), picture 31 of 846 (5-7, last at 97-151 ms); after 0 of 568 and 0 of 830.
+- Test fix 4f410a5d5: the old-mask helper waited for an answer of any age; a late one was too old to be taken anyway, so the picking drill once came out green. It now waits for a fresh one.
 <!-- SECTION:NOTES:END -->
