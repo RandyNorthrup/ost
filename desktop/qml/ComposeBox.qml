@@ -8,6 +8,7 @@ import QtQuick.Dialogs
 import com.ost.desktop
 import "mention_query.mjs" as MentionQuery
 import "bot_menu.mjs" as BotMenu
+import "draft_keys.mjs" as DraftKeys
 
 // Teams' simplified compose (266342), measured on winpc. The same box is the
 // chat's compose and the in-place editor of a message (Teams edits in place
@@ -525,6 +526,10 @@ Item {
     }
     readonly property alias editor: input
     readonly property bool empty: input.length === 0 && files.length === 0 && cloudFiles.length === 0 && !quote && !videoClip && !loop
+    /// A reply's kept draft this box took (DraftKeys.takeKept), cleared once
+    /// the box is empty again (TASK-1014).
+    property string keptDraftKey: ""
+    onEmptyChanged: DraftKeys.boxEmptied(chatBackend, root)
     // Once the text wraps the box stays multiline until it is empty again
     // (Teams 461103 / 458473).
     property bool grown: false
@@ -1163,7 +1168,7 @@ Item {
         if (d && d.editHtml) { setMessage({ edit_html: d.editHtml, edit_media: d.editMedia || [] }); refreshRichState(); return }
         // A message that couldn't go comes back in the box's own HTML.
         if (d && d.qtHtml) { setHtml(d.html || ""); refreshRichState(); return }
-        if (d && d.html) { rich.importHtml(d.html, String(root.th.brandForeground1)); input.cursorPosition = input.length; refreshRichState() }
+        if (d && d.html) importRich(d.html)
         else if (d && d.text) input.insert(0, escapeHtml(d.text))
     }
     // One of your messages to edit: its edit form keeps the emoticons,
@@ -1257,9 +1262,24 @@ Item {
         }
     }
     function insertText(t) { input.insert(input.cursorPosition, t); input.forceActiveFocus() }
-    /// Rich text (the box's own HTML) put in at `pos` (a returned message
-    /// ahead of what was typed since, 0.6.1).
+    /// A returned message (`html`) ahead of what was typed since: Qt's own
+    /// HTML (`qtHtml`: a message with pictures or a clip, as it was sent)
+    /// put in as it is; RichText's export (a message with files) through
+    /// the importer with what the box holds, so code blocks, quotes and
+    /// inline code stay (TASK-1014).
+    function prependHtml(html, qtHtml) {
+        if (qtHtml) insertHtmlAt(0, html || "")
+        else importRich((html || "") + formattedText())
+    }
+    /// Qt's own HTML put in at `pos`, as it is.
     function insertHtmlAt(pos, html) { input.insert(pos, html) }
+    /// RichText's HTML into the box (replacing what it holds), the cursor
+    /// at its end.
+    function importRich(html) {
+        rich.importHtml(html, String(root.th.brandForeground1))
+        input.cursorPosition = input.length
+        refreshRichState()
+    }
     // What the fun picker put in: [{src, kind, id, title, unicode, url, width,
     // height}], each shown as an <img> with that src and sent in Teams' form.
     property var media: []
@@ -3234,7 +3254,7 @@ Item {
     // Write with Copilot (Teams' compose Copilot): for a Microsoft 365
     // Copilot licence where Teams' settings turn it on, between Attach
     // files and Loop components, in chats, channel posts and replies.
-    readonly property var copilotState: chatBackend.composeCopilotJson ? JSON.parse(chatBackend.composeCopilotJson) : ({})
+    readonly property var copilotState: { const j = root.chats.composeCopilotJson; return j ? JSON.parse(j) : ({}) }
     readonly property bool copilotAllowed: !!copilotState.allowed
     function openCopilot(anchor) {
         if (!root.copilotAllowed) return
@@ -3454,17 +3474,24 @@ Item {
         const media = root.mediaInUse()
         const html = text || media.length ? root.formattedText() : ""
         const quote = root.quote ? JSON.stringify(root.quote) : ""
+        // Files can't go with a scheduled reply yet (with a clip too: its
+        // files go after it, at once): said before anything goes, the box
+        // keeps it all (0.6.4 sent it at once, without a word).
+        if (files.length && root.scheduleAt > 0) {
+            root.showBanner(qsTr("Files can't go with a scheduled message yet. Remove the files or the schedule, then send."), false, 3000, false)
+            return false
+        }
         // Asked before anything goes (0.6.2): refused, the box keeps it all,
-        // with why. (A reply measures its HTML; files take no schedule.)
-        const refused = root.sendRefusal({ kind: "reply", body: html, media: media, quote: null, scheduleAt: files.length ? 0 : root.scheduleAt, clip: root.clipForCheck() })
+        // with why. (A reply measures its HTML.)
+        const refused = root.sendRefusal({ kind: "reply", body: html, media: media, quote: null, scheduleAt: root.scheduleAt, clip: root.clipForCheck() })
         if (refused) { root.showBanner(refused, false, 3000, false); return false }
         const loopJson = root.loopForSend()
         const plain = !files.length && !root.videoClip
         chatBackend.setNextUrlPreview(plain ? root.previewForSend() : "")
         chatBackend.setNextAppCard(plain ? root.appCardForSend() : "")
         chatBackend.setNextImportance(root.importance)
-        // (Not with files, as the channel's own box.)
-        chatBackend.setNextSchedule(root.scheduleAt > 0 && !files.length ? String(Math.round(root.scheduleAt)) : "")
+        // (Files with one were refused above.)
+        chatBackend.setNextSchedule(root.scheduleAt > 0 ? String(Math.round(root.scheduleAt)) : "")
         if (root.videoClip) {
             const c = root.videoClip
             chatBackend.setNextLoop(loopJson)
@@ -3618,6 +3645,17 @@ Item {
     function resetPost() {
         subject = ""; headline = ""; bannerTheme = "0"; announcement = false; bannerImage = ""; bannerImageW = 0; bannerImageH = 0
         replyPermission = ""; crossPost = false; crossChannels = []
+    }
+    /// A post that came back or was kept as a draft (postFields' form):
+    /// its subject, headline, banner colour and picture, reply setting and
+    /// other channels back in the composer (TASK-1024).
+    function restorePost(p) {
+        resetPost()
+        subject = p.subject || ""; headline = p.title || ""
+        announcement = !!p.theme; bannerTheme = p.theme || "0"
+        bannerImage = p.image ? "file://" + p.image : ""; bannerImageW = p.imageWidth || 0; bannerImageH = p.imageHeight || 0
+        replyPermission = p.replyPermission || ""
+        crossChannels = p.crossPost || []; crossPost = crossChannels.length > 0
     }
     /// The next post's fields for chatBackend.setNextPost.
     function postFields() {
@@ -4076,6 +4114,7 @@ Item {
             sourceComponent: Component {
                 Item {
                     width: schedulePopup.availableWidth; height: schedulePopup.availableHeight
+                    Component.onCompleted: root.scheduleCancelItem = hcFill10
                 Text { x: 12; y: 16.7; text: qsTr("Send this message on"); font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary }
                 DatePickerField {
                     x: 12; y: 52; width: 220; height: 31.3
@@ -4123,6 +4162,12 @@ Item {
         }
     }
     function openScheduleForTest(anchor) { schedulePopup.openFor(anchor, root.scheduleAt > 0) }
+    /// Test hooks: the "Select Send to deliver on…" row; the open
+    /// schedule popup's "Cancel scheduled time".
+    function scheduleRowForTest() { return scheduleRow }
+    function cancelScheduleForTest() { return root.scheduleCancelItem }
+    // (Its "Cancel scheduled time", made with the popup's inside.)
+    property Item scheduleCancelItem: null
     // Delivery options (measured): 317.3 x 161.3; 48 px options with a 16 px
     // icon at (16, 18.3), the title 14/18.7 and description 12/16 at 40.7,
     // the selected one NeutralBackground1Hover with a checkmark at 284.
@@ -4715,6 +4760,7 @@ Item {
                  gotoPill: slashGoto, gotoRows: gotoRows.length, caret: caretFmt ? caretFmt.ops : null,
                  selection: input.selectedText, link: false, enterKey: enterKey }
     }
+    function richForTest() { return rich }
     /// Insert a mention at the cursor, as if picked after an "@".
     function insertMentionOf(person) {
         mentionAt = input.cursorPosition

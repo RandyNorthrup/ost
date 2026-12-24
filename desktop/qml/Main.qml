@@ -12,6 +12,7 @@ import "title_nav.mjs" as TitleNav
 import "activity_menu.mjs" as ActivityMenu
 import "activity_meeting.mjs" as ActivityMeeting
 import "lifecycle.mjs" as Lifecycle
+import "draft_keys.mjs" as DraftKeys
 
 Window {
     id: window
@@ -2303,6 +2304,13 @@ Window {
             window.breakoutUndo = null
             needCallWindow().retryReason = "notAllowedToJoinBreakoutRoom"
         }
+        function onCameraOffForCallLimit() {
+            console.warn("CALL camera off: near Teams' limit on video changes")
+            window.needCallWindow().showCameraNetNotice()
+        }
+        // The notice goes once the camera is on again or the call ends.
+        function onCallCameraOnChanged() { if (window.calls.callCameraOn && window.callWindow) window.callWindow.cameraNetNotice = false }
+        function onCallStateChanged() { if ((window.calls.callState === "ended" || window.calls.callState === "") && window.callWindow) window.callWindow.cameraNetNotice = false }
         function onBreakoutReturnWaiting() {
             console.warn("BREAKOUT back to the main meeting: in its lobby; staying in the room until let in")
             window.breakoutReturnWaiting = true
@@ -5321,7 +5329,15 @@ Window {
         visible: rail.current === "chat" && chatList.draftsOpen
         anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         drafts: chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []
-        onOpenDraft: (id, name) => { chatList.draftsOpen = false; chatBackend.selectChat(id, name) }
+        // A channel reply's draft opens its post in its channel, as a
+        // message link does (its thread, whose box has the text), not as a
+        // chat of that key (TASK-1014).
+        onOpenDraft: (id, name) => {
+            chatList.draftsOpen = false
+            const link = DraftKeys.openLink(id)
+            if (link) window.openTeamsLink(link)
+            else Backends.chat.selectChat(id, name)
+        }
     }
     // (Read receipts come from the push: the open chat applies them as Teams
     // does, and reads no horizon on a timer; TASK-0907.)

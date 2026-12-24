@@ -63,7 +63,7 @@ QtObject {
         root.held = h
     }
     // Leaving `chat` (its draft just saved) with `box` (a ComposeBox:
-    // videoClip, editorHtml(), mediaInUse(), importance, scheduleAt) and
+    // videoClip, formattedText(), mediaInUse(), importance, scheduleAt) and
     // its `quote`: true when its box's clip is held for it (the box lets go
     // of the clip). Any clip in the box stays its chat's, never the next
     // chat's box: one back there after its send was refused or its upload
@@ -80,7 +80,8 @@ QtObject {
             root.chats.keepDraftOptions(chat, JSON.stringify({ quote: quote || null, importance: box.importance || "", scheduleAt: box.scheduleAt > 0 ? box.scheduleAt : 0 }))
         root.hold(chat, {
             send: send,
-            clip: clip, html: box.editorHtml(), media: box.mediaInUse(),
+            // (RichText's export, as the box sends it: TASK-1020.)
+            clip: clip, html: box.formattedText(), richExport: true, media: box.mediaInUse(),
             quote: quote || null, importance: box.importance || "", scheduleAt: box.scheduleAt || 0,
             draft: root.chats.draftJson(chat) || "", account: String(root.renderer.userMri || "")
         })
