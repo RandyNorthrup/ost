@@ -1,6 +1,4 @@
 {
- "desktop/qml/ChatList.qml": 1,
  "desktop/qml/MeetingForm.qml": 1,
- "desktop/qml/PostThread.qml": 6,
- "desktop/qml/SearchSuggest.qml": 4
+ "desktop/qml/PostThread.qml": 6
 }
