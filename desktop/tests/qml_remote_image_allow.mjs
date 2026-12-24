@@ -68,7 +68,7 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "PreviewBody.qml", id: "801582dd03", why: "drive preview streamed to a local file" }, // root.preview.path
   { file: "ProfilePictureDialog.qml", id: "64437319bd", why: PICKED }, // root.chosen
   { file: "RecapCard.qml", id: "fd99f26f46", why: "thumb_local: " + CACHE }, // root.recs[0].thumb_local
-  { file: "SearchSuggest.qml", id: "fd783af570", why: "backend.cardImage inside the block" }, // { ... backend.cardImage(a...) }
+  { file: "SearchSuggest.qml", id: "ee1ceb2e20", why: "Backends.core.cardImage (backend.cardImage) inside the block" }, // { ... Backends.core.cardImage(a...) }
   { file: "SearchSuggest.qml", id: "a12b2a5638", why: "it.src: " + CACHE }, // ic.it.src
   { file: "SearchView.qml", id: "8d1c823560", why: "Backends.core.cardImage inside the block" }, // { ... Backends.core.cardImage(a...) }
   { file: "SearchView.qml", id: "f4fef06fad", why: "imageOf(): image_url, " + CACHE }, // root.imageOf(...)
