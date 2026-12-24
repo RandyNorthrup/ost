@@ -169,7 +169,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "NewChat.qml", id: "f2bbcfe1ce", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.marked(person.modelData.name)
   { file: "NewChat.qml", id: "8c29470363", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.marked(person.second)
   // OdslCards.qml
-  { file: "OdslCards.qml", id: "eeff383aa7", why: "every outside string in it is escaped in QML first" }, // (index + 1) + ". " + theme.esc(modelData.question) + (who ? " <font co
+  { file: "OdslCards.qml", id: "104c534f5d", why: "every outside string in it is escaped in QML first" }, // (index + 1) + ". " + root.th.esc(modelData.question) + (who ? " <font 
   // OneDriveShare.qml
   { file: "OneDriveShare.qml", id: "c08712b346", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // "<b>" + qsTr("Link copied.") + "</b> " + root.copied
   { file: "OneDriveShare.qml", id: "3b1a4f9499", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("This file has not been shared with a group yet.") + " <a href=\"
