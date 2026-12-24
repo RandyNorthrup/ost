@@ -22,10 +22,12 @@ Item {
     Backend { id: backend; mockReturns: ({ appPicture: "", picture: "" }) }
     SettingsBackend { id: settingsBackend; mockReturns: ({ setting: "" }) }
     AppHostBackend { id: appHostBackend }
+    ChatBackend { id: chatBackend }
     Component.onCompleted: {
         Backends.core = backend
         Backends.settings = settingsBackend
         Backends.appHost = appHostBackend
+        Backends.chat = chatBackend
     }
 
     // Main.qml's chat list, which the Store's dialogs read.
