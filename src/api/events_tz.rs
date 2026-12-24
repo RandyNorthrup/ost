@@ -1712,6 +1712,12 @@ mod tests {
                 continue;
             };
             let ours = zone_named(id).unwrap_or_else(|| panic!("{id}: zone_named doesn't know it"));
+            // (An id of Teams' list reads as Teams' list's zone, as before:
+            // "Mountain Standard Time (Mexico)" is Chihuahua there, Mazatlan
+            // in Windows. The others as Windows means them.)
+            if key_for_windows(id).is_some() {
+                continue;
+            }
             for month in [1, 7] {
                 assert_eq!(
                     ours.to_offset(at(month)),
