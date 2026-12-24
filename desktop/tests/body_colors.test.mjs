@@ -115,6 +115,7 @@ test("a deep, an unclosed and a mismatched body take linear work", () => {
         "raw <": "<a ".repeat(10000),
         "raw < then >": "<a ".repeat(10000) + ">",
         mismatched: "<div>".repeat(2400) + "</span>".repeat(2400) + "x",
+        "unclosed quotes": '<a title="x'.repeat(2500) + "<p>y</p>",
         "past the depth cap": "<p>".repeat(B.MAX_DEPTH + 300) + "x" + "</p>".repeat(B.MAX_DEPTH + 300),
     };
     for (const [what, html] of Object.entries(bodies)) {
@@ -136,4 +137,18 @@ test("a body over the size limit only loses its colours and backgrounds, in one 
     assert.match(out, /^<p style="margin:0">a<\/p><font size=2>b<\/font><td>c<\/td>/);
     assert.ok(count.steps <= 2 * big.length);
     assertReadable(out.slice(0, 2000), DARK_CARD, "big");
+});
+
+test("a big picture kept as a data address doesn't count toward the limit", () => {
+    const pic = '<img width="729" height="400" src="data:image/png;base64,' + "A".repeat(200 * 1024) + '">';
+    const html = '<p><span style="color:#242424">Microsoft Teams meeting</span></p>' + pic + '<p title="a<b" style="color:#000000">x</p>';
+    assert.ok(html.length > B.MAX_ADAPT && B.adaptLength(html) < 1024, String(B.adaptLength(html)));
+    const count = { steps: 0 };
+    const out = B.adaptBody(html, "dark", PAGE_TEXT, count);
+    // Still adapted element by element: the coloured lines lightened, not dropped.
+    assertReadable(out.replace(/src="[^"]*"/, ""), DARK_CARD, "picture body");
+    assert.match(out, /<span style="color:#[0-9a-f]{6}">Microsoft Teams meeting/);
+    assert.match(out, /<p title="a<b" style="color:#[0-9a-f]{6}">x<\/p>/);
+    assert.ok(out.includes("base64," + "A".repeat(200 * 1024) + '"'));
+    assert.ok(count.steps <= 2 * html.length, String(count.steps));
 });

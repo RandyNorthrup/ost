@@ -224,16 +224,45 @@ function tagAt(html, at, count) {
     }
     if (i === start) return null;
     const name = html.slice(start, i);
-    let quote = 0;
     for (let j = i; j < html.length; j++) {
         count.steps++;
         const c = html.charCodeAt(j);
         if (c === 60) return { abort: j };                           // "<"
-        if (quote) { if (c === quote) quote = 0; }
-        else if (c === 34 || c === 39) quote = c;                     // " '
-        else if (c === 62) return { end: j + 1, close, name, attrs: html.slice(i, j) };  // ">"
+        if (c === 62) return { end: j + 1, close, name, attrs: html.slice(i, j) };  // ">"
+        if (c === 34 || c === 39) {                                   // " '
+            // A quoted value is jumped over whole (a data address can be
+            // hundreds of KB; a "<" in it is the value's). The next quote is
+            // looked for again only once the last one found is passed.
+            const q = c === 34 ? "dq" : "sq";
+            if (!(count[q] >= j + 1)) {
+                const e = html.indexOf(c === 34 ? "\"" : "'", j + 1);
+                count.steps += (e < 0 ? html.length : e) - j;
+                count[q] = e < 0 ? Infinity : e;
+            }
+            if (count[q] === Infinity) {
+                // Never closed: no tag here; on from the next "<".
+                const n = html.indexOf("<", j + 1);
+                return { abort: n < 0 ? html.length : n };
+            }
+            j = count[q];
+        }
     }
     return { abort: html.length };
+}
+
+/// A body's length as the size limit counts it: without its data addresses
+/// (a picture kept as data: in a quoted value), which hold no colours.
+export function adaptLength(html) {
+    let n = html.length, i = 0;
+    while ((i = html.indexOf("data:", i)) >= 0) {
+        const q = html[i - 1];
+        if (q === "\"" || q === "'") {
+            const e = html.indexOf(q, i);
+            if (e < 0) break;
+            n -= e - i; i = e + 1;
+        } else i += 5;
+    }
+    return n;
 }
 
 /// The body `html` with its colours adapted as Teams adapts a received
@@ -245,7 +274,8 @@ export function adaptBody(html, mode, pageText, count) {
     html = String(html || "");
     count = count || { steps: 0 };
     if (mode !== "dark" && mode !== "contrast") return html;
-    if (html.length > MAX_ADAPT) return plainColors(html, count);
+    count.dq = count.sq = undefined;  // (tagAt's quote finds, for this body)
+    if (adaptLength(html) > MAX_ADAPT) return plainColors(html, count);
     const root = parseColor(pageText) || [255, 255, 255];
     const stack = [{ name: "", text: root, link: false }];
     const open = new Map();     // name -> frames of that name on the stack
