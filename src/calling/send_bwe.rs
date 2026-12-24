@@ -24,7 +24,7 @@
 //!   arrived at raises the estimate. While the delay detector reads
 //!   overuse no probe goes out and a probe's result doesn't count.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -122,8 +122,6 @@ struct Sent {
     size: usize,
     /// The probe cluster it belongs to.
     probe: Option<u32>,
-    /// A feedback has reported on it (arrived or lost): its loss counted.
-    reported: bool,
     /// A feedback has said it arrived: its arrival counted.
     acked: bool,
 }
@@ -180,6 +178,10 @@ pub struct SendSide {
     id: u8,
     next_seq: u64,
     history: BTreeMap<u64, Sent>,
+    /// The sequences in `history` no feedback has reported on yet (arrived
+    /// or lost): a packet's loss counts at its first report only, and a
+    /// report visits at most these, whatever it claims to cover.
+    unreported: BTreeSet<u64>,
     estimator: Estimator,
     /// When this call's first feedback came.
     first_feedback: Option<Instant>,
@@ -204,6 +206,7 @@ impl SendSide {
             id,
             next_seq: 1,
             history: BTreeMap::new(),
+            unreported: BTreeSet::new(),
             estimator: Estimator::new(START_BPS),
             first_feedback: None,
             first_sent: None,
@@ -283,14 +286,15 @@ impl SendSide {
                     at: now,
                     size: rtp.len(),
                     probe,
-                    reported: false,
                     acked: false,
                 },
             );
+            self.unreported.insert(seq);
         }
         while let Some((&first, s)) = self.history.iter().next() {
             if now.duration_since(s.at) > HISTORY {
                 self.history.remove(&first);
+                self.unreported.remove(&first);
             } else {
                 break;
             }
@@ -465,20 +469,32 @@ impl SendSide {
     pub fn on_rtcp(&mut self, rtcp: &[u8], now: Instant) -> Option<f64> {
         let before = self.estimate_bps();
         let latest = self.next_seq.saturating_sub(1);
-        let reports = feedback_reports(rtcp);
+        // (No report covers more packets than the history holds: real
+        // feedback reports on what was sent a moment ago.)
+        let reports = feedback_reports(rtcp, self.history.len());
         // Each packet's loss counts at its first report only (a report
-        // repeated, or one on a packet an earlier one called lost).
+        // repeated, or one on a packet an earlier one called lost): only
+        // the sequences not reported on yet are visited.
         let (mut got, mut want) = (0, 0);
         for report in &reports {
-            for (i, arrived) in report.statuses().enumerate() {
-                let seq = unwrap_seq(report.base.wrapping_add(i as u16), latest);
-                if let Some(s) = self.history.get_mut(&seq)
-                    && !s.reported
-                {
-                    s.reported = true;
-                    want += 1;
-                    got += usize::from(arrived);
-                }
+            let base = unwrap_seq(report.base, latest);
+            let arrived: BTreeSet<u64> = report
+                .arrived
+                .iter()
+                .flatten()
+                .map(|a| base + u64::from(a.0.wrapping_sub(report.base)))
+                .collect();
+            let first: Vec<u64> = self
+                .unreported
+                .range(base..base + report.count as u64)
+                .copied()
+                .collect();
+            for seq in first {
+                #[cfg(test)]
+                VISITED.with(|v| v.set(v.get() + 1));
+                self.unreported.remove(&seq);
+                want += 1;
+                got += usize::from(arrived.contains(&seq));
             }
         }
         if reports.iter().any(|r| r.count > 0) {
@@ -604,26 +620,19 @@ pub struct Report {
     pub arrived: Option<Vec<(u16, i64)>>,
 }
 
-impl Report {
-    /// Whether each packet it reports on arrived, from `base` on.
-    fn statuses(&self) -> impl Iterator<Item = bool> + '_ {
-        let got: std::collections::BTreeSet<u16> =
-            self.arrived.iter().flatten().map(|a| a.0).collect();
-        (0..self.count).map(move |i| got.contains(&self.base.wrapping_add(i as u16)))
-    }
-}
-
 /// Each transport-wide feedback in a compound packet: (sequence, arrival
 /// in µs on the receiver's clock) for every packet it says arrived.
 pub fn feedback_packets(rtcp: &[u8]) -> Vec<Vec<(u16, i64)>> {
-    feedback_reports(rtcp)
+    feedback_reports(rtcp, usize::from(u16::MAX))
         .into_iter()
         .filter_map(|r| r.arrived)
         .collect()
 }
 
-/// Each transport-wide feedback in a compound packet ([`Report`]).
-pub fn feedback_reports(rtcp: &[u8]) -> Vec<Report> {
+/// Each transport-wide feedback in a compound packet ([`Report`]) on at
+/// most `max` packets; one claiming more is left out unread (its statuses
+/// would cost a step each).
+pub fn feedback_reports(rtcp: &[u8], max: usize) -> Vec<Report> {
     let mut out = Vec::new();
     let mut at = 0;
     while at + 4 <= rtcp.len() {
@@ -635,11 +644,14 @@ pub fn feedback_reports(rtcp: &[u8]) -> Vec<Report> {
         }
         if pt == 205 && fmt == 15 && len >= 20 {
             let p = &rtcp[at..at + len];
-            out.push(Report {
-                base: u16::from_be_bytes([p[12], p[13]]),
-                count: usize::from(u16::from_be_bytes([p[14], p[15]])),
-                arrived: parse_feedback(p),
-            });
+            let count = usize::from(u16::from_be_bytes([p[14], p[15]]));
+            if count <= max {
+                out.push(Report {
+                    base: u16::from_be_bytes([p[12], p[13]]),
+                    count,
+                    arrived: parse_feedback(p),
+                });
+            }
         }
         at += len;
     }
@@ -686,6 +698,8 @@ fn parse_feedback(p: &[u8]) -> Option<Vec<(u16, i64)>> {
             }
         }
     }
+    #[cfg(test)]
+    PARSED.with(|n| n.set(n.get() + symbols.len()));
     let mut time = reference * 64_000;
     let mut out = Vec::new();
     for (i, s) in symbols.iter().enumerate() {
@@ -990,6 +1004,14 @@ impl Estimator {
 }
 
 #[cfg(test)]
+thread_local! {
+    /// Statuses read and sequences visited for loss (this thread's): the
+    /// work a feedback costs, counted rather than timed.
+    static PARSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static VISITED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
@@ -1041,13 +1063,11 @@ mod tests {
     fn feedback_is_read() {
         let fb = feedback_packets(&sample());
         assert_eq!(fb, vec![vec![(100, 65_000), (101, 67_000), (103, 66_000)]]);
-        let r = feedback_reports(&sample());
+        let r = feedback_reports(&sample(), 4);
         assert_eq!(r.len(), 1);
         assert_eq!((r[0].base, r[0].count), (100, 4));
-        assert_eq!(
-            r[0].statuses().collect::<Vec<_>>(),
-            vec![true, true, false, true]
-        );
+        assert_eq!(r[0].arrived.as_ref().map(Vec::len), Some(3));
+        assert!(feedback_reports(&sample(), 3).is_empty(), "more than sent");
     }
 
     #[test]
