@@ -42,7 +42,7 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "Conversation.qml", id: "708562901d", why: "iconSource is set from backend.cardImage" }, // chipItem.iconSource
   { file: "CustomEmojiAdd.qml", id: "307125544e", why: PICKED }, // root.picture
   { file: "DetailsPane.qml", id: "78113b7f2a", why: THUMB }, // root.info.thumbnail
-  { file: "Emoticon.qml", id: "da2719f516", why: "backend.emoticonUrl: the emoticon cache file" }, // { ... backend.emoticonUrl(...) }
+  { file: "Emoticon.qml", id: "fbec8b430d", why: "Backends.core.emoticonUrl: the emoticon cache file" }, // { ... Backends.core.emoticonUrl(...) }
   { file: "EventsView.qml", id: "33d7ff3f09", why: "coverSource: the cropped file, or backend.cardImage" }, // branding.coverSource
   { file: "EventsView.qml", id: "9cbd4e0c21", why: "logoSource: the cropped file, or backend.cardImage" }, // branding.logoSource
   { file: "EventsView.qml", id: "fd681a9c50", why: "cropSource: a picked file, or coverSource/logoSource" }, // branding.cropSource

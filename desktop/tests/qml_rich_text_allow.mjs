@@ -34,9 +34,9 @@ export const RICH_TEXT_ALLOW = [
   { file: "AppDetailsDialog.qml", id: "2d786b99ce", why: "agreement(): the app name escaped, links through backend.linkHref" }, // root.agreement(true)
   { file: "AppDetailsDialog.qml", id: "23b169e991", why: "agreement(): the app name escaped, links through backend.linkHref" }, // root.agreement(false)
   // AppLinkCard.qml
-  { file: "AppLinkCard.qml", id: "f19c58193f", why: "card HTML through the engine's sanitizer (backend.safeCardHtml, html_safe::CARD)" }, // text: "<style>a { text-decoration: none; color: " + card.th.brandForegro
-  { file: "AppLinkCard.qml", id: "ca3d5fa206", why: "card HTML through the engine's sanitizer (backend.safeCardHtml, html_safe::CARD)" }, // backend.safeCardHtml(body.content.subtitle || "")
-  { file: "AppLinkCard.qml", id: "9d493fac43", why: "card HTML through the engine's sanitizer (backend.safeCardHtml, html_safe::CARD)" }, // backend.safeCardHtml(body.content.text || "")
+  { file: "AppLinkCard.qml", id: "6463edc0e0", why: "card HTML through the engine's sanitizer (backend.safeCardHtml, html_safe::CARD)" }, // "<style>a { text-decoration: none; color: " + card.th.brandForeground1
+  { file: "AppLinkCard.qml", id: "e33f4cf68d", why: "card HTML through the engine's sanitizer (backend.safeCardHtml, html_safe::CARD)" }, // Backends.core.safeCardHtml(body.content.subtitle || "")
+  { file: "AppLinkCard.qml", id: "f97d6cdaf7", why: "card HTML through the engine's sanitizer (backend.safeCardHtml, html_safe::CARD)" }, // Backends.core.safeCardHtml(body.content.text || "")
   { file: "AppLinkCard.qml", id: "ef41b528ad", why: "every outside string in it is escaped in QML first" }, // card.appCard ? "<style>a { text-decoration: none; color: " + card.th.bra
   // AppPermissionsDialog.qml
   { file: "AppPermissionsDialog.qml", id: "c07f1bf1b5", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // "<style>a { color: " + root.th.brandForeground1 + "; text-decoration: no
@@ -52,7 +52,7 @@ export const RICH_TEXT_ALLOW = [
   // CallAlert.qml
   { file: "CallAlert.qml", id: "d4b7f32a9b", why: "rich only for CallWindow's fixed sign-language alert; every other alert is plain" }, // root.richText ? "<style>a { color: " + root.th.brandLink + "; text-dec
   // CallQualitySurvey.qml
-  { file: "CallQualitySurvey.qml", id: "3becf19899", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("By pressing \"Send feedback\", Report a problem opens with your 
+  { file: "CallQualitySurvey.qml", id: "46eebb176d", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("By pressing \"Send feedback\", Report a problem opens with your 
   // CallWindow.qml
   { file: "CallWindow.qml", id: "990d80e687", why: "the spoken-language alert: a translated string, the language name escaped with theme.esc" }, // qsTr("Change meeting spoken language to <strong>%1</strong> for everyone
   { file: "CallWindow.qml", id: "53688e7226", why: "every outside string in it is escaped in QML first" }, // (win.controlValue("IsRecapEnabled") !== false ? qsTr("Copilot uses you
@@ -274,8 +274,8 @@ export const RICH_TEXT_ALLOW = [
   { file: "StoreView.qml", id: "9830b43cc5", why: "every outside string in it is escaped in QML first" }, // "<b>" + root.th.esc(card.app.average_text) + "</b> (" + root.th.esc(card.a
   // TabAboutDialog.qml
   { file: "TabAboutDialog.qml", id: "f597b04b85", why: "description from Rust tabs::description_html (escapes, then adds its own tags)" }, // aboutDialog.about ? aboutDialog.th.linkCss(linkColor) + aboutDialog.about.descr
-  { file: "TabAboutDialog.qml", id: "fe960c2957", why: "the developer name escaped, links through backend.linkHref" }, // aboutDialog.about ? "<a href=\"" + backend.linkHref(aboutDialog.about.
-  { file: "TabAboutDialog.qml", id: "d8a1caa0ba", why: "the developer name escaped, links through backend.linkHref" }, // aboutDialog.about ? qsTr("By using this tab, you agree to the develope
+  { file: "TabAboutDialog.qml", id: "27545bdb93", why: "the developer name escaped, links through backend.linkHref" }, // aboutDialog.about ? "<a href=\"" + Backends.core.linkHref(aboutDialog.
+  { file: "TabAboutDialog.qml", id: "f982fd5159", why: "the developer name escaped, links through backend.linkHref" }, // aboutDialog.about ? qsTr("By using this tab, you agree to the develope
   // TeamActionDialog.qml
   { file: "TeamActionDialog.qml", id: "cd83249b84", why: "the body's team name is escaped (dlg.esc)" }, // dlg.spec.body
   // TeamAppsView.qml

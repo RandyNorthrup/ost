@@ -14,6 +14,10 @@ import "../qml" as Ost
 // indicator shown: the badge and its bars, and the three network bars
 // (Poor: two lit), draw with nothing warning.
 Item {
+    // The views read their backends through the Backends registry
+    // (TASK-0846): its members are these stand-ins.
+    Component.onCompleted: { Backends.core = backend }
+
     id: top
     width: 640
     height: 400

@@ -13,6 +13,10 @@ import "../qml" as Ost
 // line of a run has the name and time, the next one doesn't, an event row
 // is 31 tall, and nothing warns while they're drawn.
 Item {
+    // The views read their backends through the Backends registry
+    // (TASK-0846): its members are these stand-ins.
+    Component.onCompleted: { Backends.core = backend }
+
     id: top
     width: 360
     height: 700

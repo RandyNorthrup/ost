@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 
 // Teams' Record video clip for a window's compose boxes: the recorder,
@@ -72,8 +73,8 @@ Item {
     function dropClip(box) {
         root.clipDone(box)
         if (!box || !box.videoClip) return
-        if (box.videoClip.path) backend.removeRecorderFile(box.videoClip.path)
-        if (box.videoClip.spec) for (const sg of box.videoClip.spec.segments) backend.removeRecorderFile(sg.path)
+        if (box.videoClip.path) Backends.core.removeRecorderFile(box.videoClip.path)
+        if (box.videoClip.spec) for (const sg of box.videoClip.spec.segments) Backends.core.removeRecorderFile(sg.path)
         box.videoClip = null
     }
     /// The view is closing: a recording under way and the clips its boxes
@@ -91,8 +92,8 @@ Item {
         root.clipBox = box
         box.videoClip = Object.assign({}, box.videoClip, { uploading: true, error: "", rendering: !box.videoClip.path })
         root.clipWaitingFor(box)
-        if (box.videoClip.path) chatBackend.videoClipUpload(root.chat, box.videoClip.path, box.videoClip.thumb)
-        else backend.renderClip(JSON.stringify(box.videoClip.spec))
+        if (box.videoClip.path) Backends.chat.videoClipUpload(root.chat, box.videoClip.path, box.videoClip.thumb)
+        else Backends.core.renderClip(JSON.stringify(box.videoClip.spec))
     }
 
     Loader {
@@ -114,11 +115,11 @@ Item {
         if (root.filled.indexOf(box) < 0) root.filled = root.filled.concat([box])
         // An edited clip is made into one file first (Teams' recorder
         // does the same before it hands the clip over).
-        if (clip.spec) backend.renderClip(JSON.stringify(clip.spec))
-        else chatBackend.videoClipUpload(root.chat, clip.path, clip.thumb)
+        if (clip.spec) Backends.core.renderClip(JSON.stringify(clip.spec))
+        else Backends.chat.videoClipUpload(root.chat, clip.path, clip.thumb)
     }
     Connections {
-        target: backend
+        target: Backends.core
         function onClipRendered(json) {
             // (The box whose clip it is: its first recording, told back.)
             const r = JSON.parse(json)
@@ -127,13 +128,13 @@ Item {
             if (!box) return
             if (r.error) { console.warn("CLIP render failed", r.error); box.videoClip = Object.assign({}, box.videoClip, { uploading: false, rendering: false, error: r.error }); root.clipDone(box); return }
             // The parts' recordings are no longer needed.
-            for (const sg of box.videoClip.spec.segments) backend.removeRecorderFile(sg.path)
+            for (const sg of box.videoClip.spec.segments) Backends.core.removeRecorderFile(sg.path)
             box.videoClip = Object.assign({}, box.videoClip, { rendering: false, path: r.path, duration: r.duration })
-            chatBackend.videoClipUpload(root.chat, r.path, box.videoClip.thumb)
+            Backends.chat.videoClipUpload(root.chat, r.path, box.videoClip.thumb)
         }
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onVideoClipUploaded(path, json) {
             const box = root.clipBoxes().find(b => b.videoClip.path === path)
             if (!box) return

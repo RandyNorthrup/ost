@@ -3,6 +3,7 @@
 
 import QtQuick
 
+import com.ost.desktop
 // Teams' completion step after a voice or face capture (biometric-
 // enrollment `me`, measured on winpc 2026-11-15): 600 x 592.5 at its
 // fullest. Teams' "all set" picture (600 x 160), "Thanks for letting us get
@@ -99,7 +100,7 @@ Item {
             wrapMode: Text.Wrap
             font.family: sec.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: sec.th.text
-            onLinkActivated: backend.openExternal(done.privacyUrl)
+            onLinkActivated: Backends.core.openExternal(done.privacyUrl)
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             Accessible.role: Accessible.StaticText
             Accessible.name: sec.body + (sec.enrolled ? "" : " " + sec.privacyName)

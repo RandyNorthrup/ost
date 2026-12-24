@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Manage team (a team's menu ▸ Manage team), in the conversation's place as
@@ -32,7 +33,7 @@ Rectangle {
     property string teamId: ""
     property string tab: "channels"
     readonly property var team: {
-        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+        const teams = Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []
         return teams.find(t => t.id === page.teamId) || ({ id: page.teamId, name: "", channels: [] })
     }
     readonly property var general: (team.channels || []).find(c => c.general) || null
@@ -347,7 +348,7 @@ Rectangle {
                     border.color: page.th.stroke; border.width: 0.67
                     Text { id: hideText; anchors.centerIn: parent; text: row.modelData.shown === false ? qsTr("Show") : qsTr("Hide"); font.family: page.th.font; font.pixelSize: 12; color: page.th.onFill(hcFill2, page.th.text) }
                     HoverHandler { id: hideHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: chatBackend.channelAction(row.modelData.shown === false ? "show" : "hide", page.teamId, row.modelData.id, "") }
+                    TapHandler { onTapped: Backends.chat.channelAction(row.modelData.shown === false ? "show" : "hide", page.teamId, row.modelData.id, "") }
                     Accessible.role: Accessible.Button
                     Accessible.name: hideText.text
                 }

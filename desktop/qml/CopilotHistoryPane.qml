@@ -3,6 +3,7 @@
 
 import QtQuick
 
+import com.ost.desktop
 // View Copilot history (a post view's More, Teams' viewSummaryHistory: its
 // own Copilot's history for the post, isHistoryOnly), measured on winpc
 // 2026-11-24 (TASK-0265, "OST TEST 265 plain post" in its window): in the
@@ -52,7 +53,7 @@ Rectangle {
             lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: learnHover.hovered ? root.th.brandHover : root.th.brandForeground1
             HoverHandler { id: learnHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: backend.openExternal(root.learnMoreUrl) }
+            TapHandler { onTapped: Backends.core.openExternal(root.learnMoreUrl) }
             Accessible.role: Accessible.Link
             Accessible.name: text
         }

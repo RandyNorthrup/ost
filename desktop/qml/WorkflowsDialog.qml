@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Workflows (a channel's menu ▸ Workflows; Teams' dialog, measured on winpc
@@ -37,8 +38,8 @@ Popup {
             ["channelName", channelName], ["channelId", channelId],
             ["teamId", teamId], ["teamName", teamName]
         ]).concat([
-            ["theme", dlg.th.dark ? "dark" : "default"], ["locale", "en-us"], ["ringId", callBackend.clientRing()],
-            ["userId", backend.userOid], ["tenantId", backend.tenantId()],
+            ["theme", dlg.th.dark ? "dark" : "default"], ["locale", "en-us"], ["ringId", Backends.call.clientRing()],
+            ["userId", Backends.core.userOid], ["tenantId", Backends.core.tenantId()],
             ["clientType", "desktop"]
         ]).map(p => p[0] + "=" + encodeURIComponent(p[1])).join("&")
         return "https://automations.teams.cloud.microsoft/webapps/workflows/prod/home?" + q
@@ -46,20 +47,20 @@ Popup {
     function startChat(id, name) {
         chatId = id; chatName = name; channelId = ""
         takeAbout()
-        if (!about) appHostBackend.appAboutLoad(appId)
+        if (!about) Backends.appHost.appAboutLoad(appId)
         open()
     }
     function start(cid, cname, tid, tname) {
         chatId = ""; channelId = cid; channelName = cname; teamId = tid; teamName = tname
         takeAbout()
-        if (!about) appHostBackend.appAboutLoad(appId)
+        if (!about) Backends.appHost.appAboutLoad(appId)
         open()
     }
     function takeAbout() {
-        const r = appHostBackend.appAboutJson ? JSON.parse(appHostBackend.appAboutJson) : null
+        const r = Backends.appHost.appAboutJson ? JSON.parse(Backends.appHost.appAboutJson) : null
         if (r && r.app === dlg.appId && r.about) dlg.about = r.about
     }
-    Connections { target: appHostBackend; enabled: !dlg.about; function onAppAboutJsonChanged() { dlg.takeAbout() } }
+    Connections { target: Backends.appHost; enabled: !dlg.about; function onAppAboutJsonChanged() { dlg.takeAbout() } }
 
     anchors.centerIn: Overlay.overlay
     modal: true; width: 900; height: 634.4; padding: 0

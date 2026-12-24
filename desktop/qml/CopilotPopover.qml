@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 import QtQuick.Controls.Basic
 
@@ -115,8 +116,8 @@ Popup {
         const id = tag + seq
         answers = answers.concat([{ id: id, label: label, html: "", text: "", done: false, error: "" }])
         index = answers.length - 1
-        chatBackend.composeCopilotRewrite(id, JSON.stringify({ user_text: draft, tone: tone, length: length,
-            thread_id: threadId || chatBackend.currentChatId, context_type: contextType }))
+        Backends.chat.composeCopilotRewrite(id, JSON.stringify({ user_text: draft, tone: tone, length: length,
+            thread_id: threadId || Backends.chat.currentChatId, context_type: contextType }))
     }
     function adjust(key) {
         const m = ({ concise: [qsTr("Make it concise"), "default", "short"], longer: [qsTr("Make it longer"), "default", "long"],
@@ -138,7 +139,7 @@ Popup {
         replaced(html)
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onComposeCopilotUpdate(request, html, text, done, error) {
             if (request.indexOf(pop.tag) !== 0) return
             pop.answers = pop.answers.map(a => a.id === request ? Object.assign({}, a, { html: html || a.html, text: text || a.text, done: done, error: error }) : a)

@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Attach ▸ Upload and share: Outlook's "Upload to" (Teams desktop on winpc,
@@ -54,7 +55,7 @@ Popup {
     property bool loadingFolders: false
     property bool naming: false
     property string nameError: ""
-    readonly property string orgLabel: qsTr("OneDrive - %1").arg(backend.orgName || qsTr("OneDrive"))
+    readonly property string orgLabel: qsTr("OneDrive - %1").arg(Backends.core.orgName || qsTr("OneDrive"))
     function openFor(p) { path = p; browsing = false; trail = []; naming = false; nameError = ""; open() }
     function browse(folder) {
         const i = trail.findIndex(f => f.id === folder.id)
@@ -186,7 +187,7 @@ Popup {
             x: 26.67; y: 115.33; width: 328; height: 290
             Image {
                 x: 64; y: 28.33; width: 200; height: 200; fillMode: Image.PreserveAspectFit; asynchronous: true
-                source: { backend.emoticonsVersion; return backend.picture(visible ? "https://res.public.onecdn.static.microsoft/owamail/hashed-v1/resources/images/files-hash-5c57d482.h.svg" : "") }
+                source: { Backends.core.emoticonsVersion; return Backends.core.picture(visible ? "https://res.public.onecdn.static.microsoft/owamail/hashed-v1/resources/images/files-hash-5c57d482.h.svg" : "") }
                 sourceSize: Qt.size(400, 400)
             }
             Text {

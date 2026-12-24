@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' chat list section dialogs (strings from its simpleCollab
@@ -43,7 +44,7 @@ Popup {
     property string emoji: ""
     // (Qualified through the root for qmllint.)
     readonly property var ui: theme
-    readonly property var backendRef: chatBackend
+    readonly property var backendRef: Backends.chat
     readonly property string savedEmoji: root.mode === "rename" && root.section ? (root.section.emoji || "") : ""
     modal: true; focus: true
     width: Math.min(600, Overlay.overlay ? Overlay.overlay.width - 32 : 600)
