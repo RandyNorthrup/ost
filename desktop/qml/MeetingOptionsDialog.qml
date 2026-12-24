@@ -319,14 +319,19 @@ Popup {
         Accessible.name: text
     }
     Text {
+        id: picksLine
         objectName: "optionsBeingSet"
         x: 24; y: 54; width: root.width - 48; height: 20; verticalAlignment: Text.AlignVCenter
         visible: root.beingSet.length > 0 || root.notSet.length > 0
         elide: Text.ElideRight; textFormat: Text.PlainText
         text: [root.beingSet.length ? qsTr("Still being set: %1").arg(root.beingSet.map(n => root.fromReply(n, n)).join(", ")) : "",
                !root.notSet.length ? ""
-               : root.notSetPicked ? qsTr("Not set (shown as picked): %1. Try again is in the calendar's notice.").arg(root.notSet.map(n => root.fromReply(n, n)).join(", "))
-               : qsTr("Not set: %1. Try again is in the calendar's notice.").arg(root.notSet.map(n => root.fromReply(n, n)).join(", "))].filter(s => s).join("  ")
+               : root.notSetPicked ? qsTr("Not set (shown as picked): %1. Try again is in the calendar's notice.").arg(root.notSet.map(n => "\u201c" + root.fromReply(n, n) + "\u201d").join(", "))
+               : qsTr("Not set: %1. Try again is in the calendar's notice.").arg(root.notSet.map(n => "\u201c" + root.fromReply(n, n) + "\u201d").join(", "))].filter(s => s).join("  ")
+        // (Cut off at the dialog's width: the whole line on hover; the
+        // accessible name has all of it.)
+        HoverHandler { id: picksLineHover }
+        ToolTip { objectName: "optionsBeingSetTip"; visible: picksLineHover.hovered && picksLine.truncated; text: picksLine.text }
         font.family: root.th.font; font.pixelSize: 12
         color: root.th.textSecondary
         Accessible.role: Accessible.StaticText
