@@ -787,6 +787,11 @@ impl Config {
                 None => tracing::warn!("Tokens are in the keyring, but there is no keyring"),
             }
         } else if config.secrets().any() {
+            // (The file has tokens of its own, a sign-in another run saved
+            // there: they supersede what this run held for the keyring.)
+            if held.as_ref().is_some_and(|h| h.keyring_of.is_some()) {
+                memory_set(account, None);
+            }
             if no_keyring {
                 note_storage(TokenStorage::File);
             } else if lock.is_none() {
@@ -2468,6 +2473,117 @@ mod storage_tests {
             "not the refresh-secret refresh token"
         );
         memory_set(&lone, None);
+    }
+
+    /// The file as another run of the profile writes it: `c` with its
+    /// tokens in the file (OST_NO_KEYRING=1, or kept in a file by choice).
+    fn written_by_another_run(path: &std::path::Path, c: &Config) {
+        fs::write(path, toml::to_string_pretty(c).unwrap()).unwrap();
+    }
+
+    /// This run holds renewed tokens the keyring refused, and another run
+    /// signs the same account in again with its tokens in the file
+    /// (OST_NO_KEYRING=1): the file's sign-in is the newer one. This run
+    /// moves it to the keyring and lets go of what it held, so a later load
+    /// (the file naming the keyring for the account again) never brings
+    /// the old tokens back, nor does a save write them over the new ones.
+    #[test]
+    fn a_sign_in_another_run_kept_in_the_file_supersedes_what_this_run_held() {
+        let me = work_identity("0d6f6f1e-1111-4a4a-9a9a-000000000006");
+        let (path, account, store, mut c) = kept_in_keyring("resigned", Some(me.clone()));
+        store.working.set(false);
+        c.refresh_token = Some("rotated-secret".into());
+        c.save_to(&path, Some(&store), false, &account).unwrap();
+        assert!(memory_held(&account).is_some_and(|h| h.keyring_of.is_some()));
+        let mut again = signed_in();
+        again.identity = Some(me);
+        again.refresh_token = Some("fresh-secret".into());
+        written_by_another_run(&path, &again);
+        store.working.set(true);
+        let now = Config::load_from(&path, Some(&store), false, &account).unwrap();
+        assert!(
+            now.refresh_token.as_deref() == Some("fresh-secret"),
+            "not the fresh-secret refresh token"
+        );
+        assert!(on_disk(&path).contains("tokens_in_keyring = true"));
+        assert!(
+            memory_held(&account).is_none(),
+            "the old tokens are still held"
+        );
+        let next = Config::load_from(&path, Some(&store), false, &account).unwrap();
+        assert!(
+            next.refresh_token.as_deref() == Some("fresh-secret"),
+            "the second load brought the old tokens back"
+        );
+        next.save_to(&path, Some(&store), false, &account).unwrap();
+        let kept = store.value.borrow().clone().unwrap_or_default();
+        assert!(
+            kept.contains("fresh-secret") && !kept.contains("rotated-secret"),
+            "the keyring doesn't hold the new sign-in"
+        );
+    }
+
+    /// The same with a sign-in kept in a file by choice and no keyring: the
+    /// file's tokens are used, and once the file names the keyring for the
+    /// account again (another run moved them there), the keyring's copy is
+    /// read, never what this run held before.
+    #[test]
+    fn a_sign_in_kept_in_a_file_by_choice_supersedes_what_this_run_held() {
+        let me = work_identity("0d6f6f1e-1111-4a4a-9a9a-000000000007");
+        let (path, account, store, mut c) = kept_in_keyring("chosen", Some(me.clone()));
+        store.working.set(false);
+        c.refresh_token = Some("rotated-secret".into());
+        c.save_to(&path, Some(&store), false, &account).unwrap();
+        let mut again = signed_in();
+        again.identity = Some(me.clone());
+        again.allow_token_file = true;
+        again.refresh_token = Some("fresh-secret".into());
+        written_by_another_run(&path, &again);
+        let now = Config::load_from(&path, Some(&store), false, &account).unwrap();
+        assert!(
+            now.refresh_token.as_deref() == Some("fresh-secret"),
+            "not the fresh-secret refresh token"
+        );
+        assert!(
+            memory_held(&account).is_none(),
+            "the old tokens are still held"
+        );
+        // Another run moves the sign-in to the keyring.
+        let named = Config {
+            identity: Some(me),
+            tokens_in_keyring: true,
+            ..Default::default()
+        };
+        written_by_another_run(&path, &named);
+        store.working.set(true);
+        *store.value.borrow_mut() = Some(again.secrets().to_json());
+        let next = Config::load_from(&path, Some(&store), false, &account).unwrap();
+        assert!(
+            next.refresh_token.as_deref() == Some("fresh-secret"),
+            "the load brought the old tokens back"
+        );
+    }
+
+    /// Tokens this run keeps only in memory (no keyring named for them) are
+    /// left as they were by a file with tokens of its own.
+    #[test]
+    fn tokens_held_only_in_memory_stay_when_the_file_has_its_own() {
+        let path = dir("memoryonly");
+        let account = format!("test-memoryonly-{}", uuid::Uuid::new_v4());
+        memory_set(&account, Some(signed_in().secrets()));
+        let mut file = signed_in();
+        file.refresh_token = Some("file-secret".into());
+        written_by_another_run(&path, &file);
+        let back = Config::load_from(&path, None, true, &account).unwrap();
+        assert!(
+            back.refresh_token.as_deref() == Some("file-secret"),
+            "not the file's refresh token"
+        );
+        assert!(
+            memory_held(&account).is_some_and(|h| h.keyring_of.is_none()),
+            "the memory copy went"
+        );
+        memory_set(&account, None);
     }
 }
 
