@@ -122,6 +122,8 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// What the call's sender does after the self-view's copy: on main,
-/// nothing yet (its sender only processes the frame).
-fn seal(_: &mut ost_vfx::Processor, _: u32, _: u32, _: &mut [u8]) {}
+/// What the call's sender does after the self-view's copy (TASK-1084):
+/// a frame still showing the room is covered before it leaves.
+fn seal(fx: &mut ost_vfx::Processor, w: u32, h: u32, data: &mut [u8]) {
+    fx.seal(w, h, data);
+}
