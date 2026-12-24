@@ -161,10 +161,8 @@
    "unqualified": 1
   },
   "desktop/qml/CallWindow.qml": {
-   "comma": 1,
-   "incompatible-type": 1,
-   "missing-property": 22,
-   "unqualified": 267
+   "missing-property": 5,
+   "unqualified": 15
   },
   "desktop/qml/CallsDialPane.qml": {
    "unqualified": 1
@@ -228,8 +226,8 @@
    "unqualified": 1
   },
   "desktop/qml/ChannelPosts.qml": {
-   "missing-property": 22,
-   "unqualified": 124
+   "missing-property": 5,
+   "unqualified": 1
   },
   "desktop/qml/ChannelWindow.qml": {
    "unqualified": 1
@@ -298,8 +296,8 @@
    "unqualified": 1
   },
   "desktop/qml/ComposeBox.qml": {
-   "missing-property": 4,
-   "unqualified": 100,
+   "missing-property": 1,
+   "unqualified": 3,
    "use-proper-function": 3
   },
   "desktop/qml/ConfirmDialog.qml": {
@@ -325,8 +323,8 @@
    "unqualified": 1
   },
   "desktop/qml/Conversation.qml": {
-   "missing-property": 56,
-   "unqualified": 235
+   "missing-property": 16,
+   "unqualified": 7
   },
   "desktop/qml/CopilotHistoryPane.qml": {
    "unqualified": 1
@@ -577,7 +575,7 @@
   },
   "desktop/qml/MeetingForm.qml": {
    "missing-property": 13,
-   "unqualified": 984,
+   "unqualified": 980,
    "use-proper-function": 1
   },
   "desktop/qml/MeetingInfoPane.qml": {
@@ -619,7 +617,7 @@
    "unqualified": 1
   },
   "desktop/qml/MessageHost.qml": {
-   "unqualified": 150
+   "unqualified": 2
   },
   "desktop/qml/MessageStatusIcons.qml": {
    "unqualified": 1
@@ -759,8 +757,8 @@
    "unqualified": 8
   },
   "desktop/qml/PostThread.qml": {
-   "missing-property": 10,
-   "unqualified": 198
+   "missing-property": 4,
+   "unqualified": 5
   },
   "desktop/qml/PptLiveStage.qml": {
    "unqualified": 2
