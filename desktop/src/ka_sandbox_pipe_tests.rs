@@ -445,9 +445,6 @@ fn a_plan_past_its_time_names_its_log_first_and_last_lines() {
     assert_eq!(parts[4], "line 11");
     assert_eq!(parts[parts.len() - 2], "line 49");
     // Each cut at 300 characters.
-    assert_eq!(
-        parts[parts.len() - 1].trim_end_matches("..."),
-        "y".repeat(300)
-    );
+    assert_eq!(parts[parts.len() - 1], "y".repeat(300));
     assert_eq!(parts.len(), 4 + 40);
 }

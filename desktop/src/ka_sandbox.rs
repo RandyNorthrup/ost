@@ -153,10 +153,7 @@ struct Logs {
 
 impl Logs {
     fn push(&mut self, line: &str) {
-        let mut t: String = line.chars().take(300).collect();
-        if line.chars().count() > 300 {
-            t.push_str("...");
-        }
+        let t: String = line.chars().take(300).collect();
         self.count += 1;
         if self.head.len() < 3 {
             self.head.push(t);
