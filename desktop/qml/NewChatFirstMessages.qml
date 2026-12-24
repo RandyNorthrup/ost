@@ -21,8 +21,10 @@ QtObject {
     // What waits: [{asked, people, topic, message}], one per request, in
     // the order asked (the backend answers each request once).
     property var waiting: []
-    // Send `message` (NewChat.message()'s JSON) in the open chat, the one made for it.
-    signal send(string message)
+    // Send `message` (NewChat.message()'s JSON) in the open chat, the one
+    // made for it, written to `people` (and `topic`): a refused Send gives
+    // it back to them.
+    signal send(string message, var people, string topic)
     // No chat for `people` (and `topic`): `refused` by Teams, or it failed.
     signal givenBack(var people, string topic, string message, bool refused)
 
@@ -65,7 +67,7 @@ QtObject {
         if (want && existing) root.chats.selectChat(existing, name)
         else if (want) root.chats.openChatWith(oid, name)
         // (select_chat switches at once: open now, or refused.)
-        if (want && root.chats.currentChatId === want) { if (message) root.send(message); return true }
+        if (want && root.chats.currentChatId === want) { if (message) root.send(message, people || [], ""); return true }
         if (message) root.givenBack(people || [], "", message, false)
         return false
     }
@@ -76,7 +78,7 @@ QtObject {
             const w = root.waiting.find(x => x.asked === asked)
             if (!w) return
             root.waiting = root.waiting.filter(x => x !== w)
-            if (outcome === "made" && id && root.chats.currentChatId === id) { if (w.message) root.send(w.message) }
+            if (outcome === "made" && id && root.chats.currentChatId === id) { if (w.message) root.send(w.message, w.people, w.topic) }
             else root.givenBack(w.people, w.topic, w.message, outcome === "refused")
             root.next(asked)
         }

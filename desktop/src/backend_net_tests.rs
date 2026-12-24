@@ -1806,6 +1806,50 @@ fn a_finished_rich_send_leaves_a_draft_written_since() {
     assert!(!chat.sent_draft_is_done(&send));
 }
 
+/// TASK-1071: a new chat's first message sent from a chat's box that held
+/// the user's own draft (set aside, back once it went) is never done with
+/// that draft: a rich message whose pictures upload first leaves it once
+/// it went, and a clip's or a plain message's send leaves it at once. The
+/// flag goes with that one send only (QML drops it after the send too).
+#[test]
+fn a_first_message_leaves_the_chats_own_draft() {
+    let a = "19:own-draft-net1071@thread.v2";
+    let picture = json!({ "src": "file:///tmp/own-draft-net1071.png", "kind": "pasted" });
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    chat.drafts = Some(std::collections::HashMap::from([(
+        a.to_string(),
+        Draft {
+            text: "my own draft".into(),
+            html: "<p>my own draft</p>".into(),
+            time: 5,
+            ..Default::default()
+        },
+    )]));
+    // Rich, pictures to upload: the draft (unchanged when the upload ends,
+    // as the box saved it again) isn't the message's.
+    chat.next_keeps_draft = true;
+    let send = chat
+        .rich_send("<p>hello from New chat</p>".into(), vec![picture.clone()])
+        .unwrap();
+    assert!(!send.compose.clears_draft());
+    assert!(!chat.sent_draft_is_done(&send));
+    // Taken by that send: the next message from the box is done with its draft.
+    let next = chat
+        .rich_send("<p>my own draft</p>".into(), vec![picture])
+        .unwrap();
+    assert!(chat.sent_draft_is_done(&next));
+    // A clip's message (send_with_clip) and a plain one (send_message)
+    // clear as their compose says: not for a first message, once.
+    chat.next_keeps_draft = true;
+    assert!(!chat.take_compose().clears_draft());
+    assert!(chat.take_compose().clears_draft());
+    // A files message (which never clears the draft) leaves it for the
+    // Loop component's message QML sends after the files.
+    chat.next_keeps_draft = true;
+    let _ = chat.take_files_compose();
+    assert!(!chat.take_compose().clears_draft());
+}
+
 /// 0.6.1: a rich message with a Loop component whose pictures can't upload
 /// comes back with the component's link after its text, on its own line
 /// (the box can't take the component back: it would make a new one), so

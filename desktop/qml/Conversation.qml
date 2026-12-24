@@ -1048,7 +1048,11 @@ Rectangle {
         id: clips
         chat: root.clipChat
         defaultBox: compose
-        onStored: box => { if (box === compose && root.sendAfterClip && firstClip.storedIn(root.clipChat)) { root.sendAfterClip = false; root.sendCompose() } }
+        onStored: box => {
+            if (box !== compose || !root.sendAfterClip || !firstClip.storedIn(root.clipChat)) return
+            root.sendAfterClip = false
+            if (firstOwn.holds(root.draftChat)) root.sendAdopted(); else root.sendCompose()
+        }
         onRecordedElsewhere: (chat, clip) => firstClip.holdRecorded(chat, clip)
     }
     // A normal quit: the recordings no longer needed go (the boxes', a
@@ -1090,6 +1094,12 @@ Rectangle {
         // (Its text is RichText's export, back through the importer; one
         // held before TASK-1020 is the box's own HTML.)
         const d = { qtHtml: !m.richExport, html: m.html, media: m.media, quote: m.quote, importance: m.importance, scheduleAt: m.scheduleAt }
+        // (One to send: the draft the box loaded set aside, as at first.)
+        if (m.send && m.draftKept) {
+            firstOwn.setAside(root.draftChat, root.boxOwn(), { text: "", html: m.html, media: m.media || [], importance: m.importance || "", files: [], cloud: [], clip: m.clip })
+            root.quoting = null; compose.scheduleAt = 0; compose.importance = ""; compose.resetPost(); root.posting = false
+            compose.clear()
+        }
         if (m.draftKept) {
             compose.setDraftState(d)
             root.restoreSendOptions(d, false)
@@ -1106,7 +1116,51 @@ Rectangle {
     /// written ({text, html, media}), its delivery option, files from this
     /// device, cloud files and a recorded clip go as from this chat's own
     /// compose box (Teams makes the chat as the first message goes).
+    // The chat's own draft while a first message has its box.
+    FirstMessageOwnDraft { id: firstOwn }
+    /// What the box holds for its chat (FirstMessageOwnDraft.own).
+    function boxOwn() {
+        return {
+            text: root.plainText(), html: compose.plainText().trim() ? compose.formattedText() : "", media: compose.mediaInUse(),
+            loop: compose.loop, appCard: compose.appCard, clip: compose.videoClip,
+            quote: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt, post: root.postKept(),
+            files: root.pendingFiles, cloud: cloudAttach.pending,
+            // (Its files' state, as leaveBox keeps it: an uploaded file
+            // isn't uploaded again, a chosen older file stays chosen.)
+            conflicts: root.fileConflicts, reshared: root.reshared, keptCopies: root.keptCopies, uploaded: root.uploaded
+        }
+    }
+    /// A first message has this box, or waits for its clip here: another
+    /// for this chat waits its turn (Main's first-message queue).
+    function firstMessageWaiting() { return root.sendAfterClip || firstOwn.holds(root.draftChat) }
+    /// The box's files as `own` had them, with their state, first; the
+    /// files there now (`keep`) after them.
+    function ownFilesBack(own, keep) {
+        const files = own && own.files || [], cloud = own && own.cloud || []
+        const merged = (a, b) => Object.assign(Object.create(null), keep ? a : null, b || null)
+        root.fileConflicts = merged(root.fileConflicts, own && own.conflicts)
+        root.reshared = merged(root.reshared, own && own.reshared)
+        root.keptCopies = merged(root.keptCopies, own && own.keptCopies)
+        root.uploaded = merged(root.uploaded, own && own.uploaded)
+        root.pendingFiles = keep ? files.concat(root.pendingFiles.filter(f => files.indexOf(f) < 0)) : files
+        cloudAttach.pending = keep ? cloud.concat(cloudAttach.pending.filter(c => cloud.indexOf(c) < 0)) : cloud
+        root.nextConflict()
+    }
+    /// A first message refused at Send (`message`, NewChat.message()'s,
+    /// and why): given back to the New chat form; the box is its chat's
+    /// own again.
+    signal firstMessageRefused(var message, string why)
     function adoptAndSend(p) {
+        // (One waits for its clip here, or still has the box: this one
+        // waits its turn, never taking the first for the chat's own.)
+        if (root.firstMessageWaiting()) return false
+        // The box's own draft (text, pictures, quote, delivery option,
+        // schedule, post fields, files) set aside: the message goes with
+        // exactly what the form held, at once, and the draft is back after.
+        firstOwn.setAside(root.draftChat, root.boxOwn(), p)
+        root.quoting = null; compose.scheduleAt = 0; compose.resetPost(); root.posting = false
+        root.sendOptionsFromDraft = false
+        compose.clear(); compose.videoClip = null
         // (No files into a chat with someone on Teams free: Teams turns
         // them off there, and their sharing would leave that person out.)
         const files = compose.filesAllowed
@@ -1122,9 +1176,49 @@ Rectangle {
             clips.clipWaitingFor(compose)
             if (compose.videoClip.rendering) backend.renderClip(JSON.stringify(compose.videoClip.spec))
             else chatBackend.videoClipUpload(root.clipChat, compose.videoClip.path, compose.videoClip.thumb)
-            return
+            return true
         }
-        root.sendCompose()
+        root.sendAdopted()
+        return true
+    }
+    /// The first message in the box goes; went or refused, the box is its
+    /// chat's own again, kept as its draft at once (a restart keeps it).
+    function sendAdopted() {
+        const p = firstOwn.message
+        // (Not the chat's draft: its send leaves that one, the user's own,
+        // as it is, at Send and once it went.)
+        chatBackend.setNextKeepsDraft(true)
+        const why = composeSend.sendFrom({ current: root.composeState, sent: root.composeWent })
+        chatBackend.setNextKeepsDraft(false)
+        if (why) {
+            // (Nothing of it stays in the box: it's the form's again.)
+            compose.clear(); compose.importance = ""; compose.videoClip = null
+            root.pendingFiles = []; cloudAttach.pending = []
+        }
+        root.putOwnBack(firstOwn.takeBack(root.draftChat))
+        if (why && p) root.firstMessageRefused(p, why)
+    }
+    function putOwnBack(own) {
+        if (own) {
+            compose.setDraftState({ text: own.text, html: own.html, media: own.media })
+            compose.loop = own.loop || null; compose.appCard = own.appCard || null
+            if (own.clip && !compose.videoClip) compose.videoClip = own.clip
+            root.restoreSendOptions(own, false)
+            // (A clip's message carries no files: the form's stay, after.)
+            root.ownFilesBack(own, true)
+        }
+        if (!root.draftChat || root.popout) return
+        root.draftShown = ""
+        root.saveDraft(root.draftChat)
+    }
+    /// A refused first message with no New chat form to go back to: in
+    /// the box, before what it holds, to send again.
+    function keepRefused(m) {
+        if (!m) return
+        root.returnToBox({ qtHtml: !m.richExport, html: m.html || (String(m.text || "").trim() ? "<p>" + theme.esc(m.text) + "</p>" : ""), media: m.media || [], importance: m.importance || "" })
+        root.ownFilesBack({ files: m.files || [], cloud: m.cloud || [] }, true)
+        if (m.clip && !compose.videoClip) compose.videoClip = m.clip
+        if (root.draftChat && !root.popout) { root.draftShown = ""; root.saveDraft(root.draftChat) }
     }
     function sendAfterClipForTest() { return root.sendAfterClip }
     /// The compose box holds nothing you're writing.
@@ -1643,7 +1737,13 @@ Rectangle {
         // Teams' draft keeps them: kept in its draft (back when you return,
         // and after a restart), never carried into the next chat's message
         // (0.6.0 and 0.6.1 left them in the box for it) (TASK-0978).
-        if (draftChat) composeSend.keepOptions(draftChat, root.composeState())
+        // (A first message waiting for its clip: its chat's own options and
+        // files go back with its kept draft, not the message's.)
+        if (draftChat && firstOwn.holds(draftChat)) {
+            const own = firstOwn.takeBack(draftChat)
+            chatBackend.setDraftOptions(draftChat, JSON.stringify(firstOwn.optionsOf(own)))
+            root.ownFilesBack(own, false)
+        } else if (draftChat) composeSend.keepOptions(draftChat, root.composeState())
         root.quoting = null; compose.importance = ""; compose.scheduleAt = 0; root.sendOptionsFromDraft = false
         // A channel post's composer (its subject, headline, banner, reply
         // setting) is its channel's too, kept with its draft just above,
@@ -1704,6 +1804,8 @@ Rectangle {
     // The compose box kept as the chat's draft, formatting and all (Teams
     // keeps a draft's formatting when you switch chats and restart).
     function saveDraft(chat) {
+        // (A first message has the box: the chat's draft stays as kept.)
+        if (firstOwn.holds(chat)) return
         const backendChat = chatBackend
         // A returned message's quote, flag and schedule as the box has them
         // now: one cleared here stays cleared (0.6.1).
