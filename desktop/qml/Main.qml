@@ -3319,7 +3319,7 @@ Window {
     NewChatFirstMessages {
         id: newChatMessages
         chats: chatBackend
-        onSend: (message, people, topic) => window.sendFirstMessages(message, people, topic)
+        onSend: message => window.sendFirstMessages(message)
         // Refused (Teams free's "Failed to send.", as teams.live.com shows
         // it) or failed: the form again with the message, to send again.
         onGivenBack: (people, topic, message, refused) => {
@@ -3331,21 +3331,43 @@ Window {
     /// Send a new chat's first message (NewChat.message()), or a JSON list
     /// of them (the messages a refused try kept), in order, from the open
     /// chat's compose box.
-    function sendFirstMessages(json, people, topic) {
+    function sendFirstMessages(json) {
         const m = JSON.parse(json)
-        firstMessages.add(Array.isArray(m) ? m : [m], people, topic)
+        const list = Array.isArray(m) ? m : [m]
+        if (!list.length) return
+        const id = conversation.chatId
+        // The first goes at once, as the form's message always has (the
+        // chat's box takes it); any more wait their turn, behind any still
+        // waiting for that chat.
+        if (!(firstMessages.queues[id] || []).length) conversation.adoptAndSend(list.shift())
+        if (!list.length) return
+        const queues = Object.assign({}, firstMessages.queues)
+        queues[id] = (queues[id] || []).concat(list)
+        firstMessages.queues = queues
+        firstMessages.restart()
     }
-    // Each chat's kept first messages (FirstMessageQueue.qml).
-    FirstMessageQueue {
+    // Each chat's kept first messages, sent one at a time: the next goes
+    // once the one before is on its way (a recorded clip uploads first)
+    // and the box holds nothing of yours (Conversation.sendKept), and only
+    // into the chat they were written for (they wait while another chat is
+    // open).
+    Timer {
         id: firstMessages
-        conversation: conversation
-        onGivenBack: (people, topic, json) => newChatMessages.givenBack(people, topic, json, true)
-        onRefusedWhy: why => window.showToast({ text: why, intent: "error", duration: 8000 })
+        interval: 200; repeat: true
+        triggeredOnStart: true
+        property var queues: Object.create(null)
+        onTriggered: {
+            const id = conversation.chatId
+            const q = (queues[id] || []).slice()
+            if (q.length && conversation.sendKept(q[0])) {
+                q.shift()
+                const all = Object.assign({}, queues)
+                if (q.length) all[id] = q; else delete all[id]
+                queues = all
+            }
+            if (Object.keys(queues).length === 0) stop()
+        }
     }
-    /// A first message the chat's box refused at Send (Conversation's
-    /// firstMessageRefused, `why`): back to the New chat form with the
-    /// chat's kept ones after it, to send again; the chat's draft stays.
-    function firstMessageRefused(message, why) { firstMessages.refused(message, why) }
 
     /// Activity's open item is a missed call or voicemail: Calls beside it.
     readonly property bool activityCalls: rail.current === "activity" && activityView.selectedId.length > 0
@@ -5475,7 +5497,6 @@ Window {
         clip: threadsPane.shown && threadsPane.copilotOpen
         // Sent from a chat shown in the new chat form: the form is done.
         onComposeSent: if (window.composing) window.composing = false
-        onFirstMessageRefused: (message, why) => window.firstMessageRefused(message, why)
         onToastRequested: d => window.showToast(d)
         onOpenFileRequested: f => fileViewer.show(f)
         onOpenAppDetails: id => needAppDetails().show(id)

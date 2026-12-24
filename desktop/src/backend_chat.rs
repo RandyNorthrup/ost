@@ -379,12 +379,6 @@ pub mod qobject {
         /// The next message's delivery option: "", "high" or "urgent".
         #[qinvokable]
         fn set_next_importance(self: Pin<&mut ChatBackend>, importance: &QString);
-        /// The next message sent from the compose box isn't its chat's
-        /// draft (a new chat's first message, written in the New chat
-        /// form): its send leaves the chat's draft as it is. Taken by that
-        /// send; `false` drops it (the box refused it).
-        #[qinvokable]
-        fn set_next_keeps_draft(self: Pin<&mut ChatBackend>, keeps: bool);
         /// The next channel post's fields from Teams' post composer:
         /// {"subject", "title", "theme"} (theme "0".."11" for an
         /// announcement, "" otherwise); "" clears them.
@@ -1552,8 +1546,6 @@ pub struct ChatRust {
     /// The message the next send quotes.
     pub(super) reply_quote: Option<api::messages::Quote>,
     pub(super) next_importance: String,
-    /// The next send leaves its chat's draft (set_next_keeps_draft).
-    pub(super) next_keeps_draft: bool,
     /// The next message's link preview (compose's).
     pub(super) next_url_preview: Option<teams_cli::api::url_preview::UrlPreview>,
     /// Compose had none yet: fetch it as the message goes.
@@ -1657,16 +1649,6 @@ pub(super) struct Compose {
     /// The device copies the message carries (a clip's recordings),
     /// deleted once it has gone (TASK-0995).
     pub(super) local_files: Vec<String>,
-    /// The message isn't its chat's draft (a new chat's first message,
-    /// TASK-1071): its send leaves that draft, at Send and once it went.
-    pub(super) keeps_draft: bool,
-}
-
-impl Compose {
-    /// Whether the message's send is done with its chat's draft.
-    pub(super) fn clears_draft(&self) -> bool {
-        !self.keeps_draft
-    }
 }
 
 /// A rich message as Send left it while its pictures upload: the chat it
@@ -1727,7 +1709,6 @@ impl ChatRust {
             ams_refs: std::mem::take(&mut self.next_ams_refs),
             blur_hash: std::mem::take(&mut self.next_blur_hash),
             local_files: Vec::new(),
-            keeps_draft: std::mem::take(&mut self.next_keeps_draft),
         }
     }
 
@@ -1757,14 +1738,11 @@ impl ChatRust {
             return None;
         }
         let compose = self.take_compose();
-        // (A first message from the New chat form: the chat's draft is the
-        // user's own, never done with, TASK-1071.)
         let draft_at_send = self
             .drafts
             .as_ref()
             .and_then(|all| all.get(&chat))
-            .map(|d| d.time)
-            .filter(|_| compose.clears_draft());
+            .map(|d| d.time);
         Some(RichSend {
             chat,
             html,
@@ -5144,9 +5122,8 @@ impl qobject::ChatBackend {
         let chat = self.rust().current_chat_id.to_string();
         // (What the box set, for this chat.)
         let compose = self.as_mut().rust_mut().take_compose();
-        let clears = compose.clears_draft();
         // (A refusal is shown by send_composed.)
-        self.send_clip(chat, clip_json, editor_html, media_json, compose, clears)
+        self.send_clip(chat, clip_json, editor_html, media_json, compose, true)
     }
 
     pub fn send_with_clip_to(
@@ -7870,7 +7847,6 @@ impl qobject::ChatBackend {
         self.as_mut().rust_mut().typers.clear();
         self.as_mut().rust_mut().reply_quote = None;
         self.as_mut().rust_mut().next_importance.clear();
-        self.as_mut().rust_mut().next_keeps_draft = false;
         self.as_mut().rust_mut().next_url_preview = None;
         self.as_mut().rust_mut().next_url_preview_on_send = false;
         self.as_mut().rust_mut().next_app_card = None;
@@ -8614,14 +8590,13 @@ impl qobject::ChatBackend {
         }
         // (What the box set, for this chat.)
         let compose = self.as_mut().rust_mut().take_compose();
-        let clears = compose.clears_draft();
         self.send_composed(
             chat_id.clone(),
             chat_id,
             api::outbox::plain_html(&body),
             String::new(),
             compose,
-            clears,
+            true,
             None,
         );
     }
@@ -10203,10 +10178,6 @@ impl qobject::ChatBackend {
     pub fn set_next_importance(mut self: Pin<&mut Self>, importance: &QString) {
         let v = importance.to_string();
         self.as_mut().rust_mut().next_importance = chat_logic::delivery_option(&v);
-    }
-
-    pub fn set_next_keeps_draft(mut self: Pin<&mut Self>, keeps: bool) {
-        self.as_mut().rust_mut().next_keeps_draft = keeps;
     }
 
     pub fn set_next_post(mut self: Pin<&mut Self>, post_json: &QString) {
