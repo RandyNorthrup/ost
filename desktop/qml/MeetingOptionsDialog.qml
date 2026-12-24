@@ -64,6 +64,11 @@ Popup {
     /// A new meeting's options still being set (TASK-1091): shown as
     /// picked, and said under the heading.
     property var beingSet: []
+    /// Picks that answer said weren't set (the calendar's notice has Try
+    /// again), and whether the dialog still shows them as picked (the
+    /// meeting's own values not read since).
+    property var notSet: []
+    property bool notSetPicked: false
     signal apply(var changes)
     /// Teams for personal use's Upgrade (the banner and the premium marks).
     signal upgrade()
@@ -316,9 +321,12 @@ Popup {
     Text {
         objectName: "optionsBeingSet"
         x: 24; y: 54; width: root.width - 48; height: 20; verticalAlignment: Text.AlignVCenter
-        visible: root.beingSet.length > 0
+        visible: root.beingSet.length > 0 || root.notSet.length > 0
         elide: Text.ElideRight; textFormat: Text.PlainText
-        text: qsTr("Still being set: %1").arg(root.beingSet.map(n => root.fromReply(n, n)).join(", "))
+        text: [root.beingSet.length ? qsTr("Still being set: %1").arg(root.beingSet.map(n => root.fromReply(n, n)).join(", ")) : "",
+               !root.notSet.length ? ""
+               : root.notSetPicked ? qsTr("Not set (shown as picked): %1. Try again is in the calendar's notice.").arg(root.notSet.map(n => root.fromReply(n, n)).join(", "))
+               : qsTr("Not set: %1. Try again is in the calendar's notice.").arg(root.notSet.map(n => root.fromReply(n, n)).join(", "))].filter(s => s).join("  ")
         font.family: root.th.font; font.pixelSize: 12
         color: root.th.textSecondary
         Accessible.role: Accessible.StaticText

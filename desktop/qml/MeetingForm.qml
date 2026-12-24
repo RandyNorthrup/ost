@@ -5621,9 +5621,28 @@ Item {
             const byName = {}
             for (const o of r.options || []) byName[o.name] = o
             // (A new meeting's picks still being set: TASK-1091.)
-            if (op === "eventOptions") meetingOptions.beingSet = r.beingSet || []
+            if (op === "eventOptions" && optionsRefresh) {
+                // (Read again once the picks were answered: what wasn't set
+                // is said, and isn't "being set" even if a later start will
+                // try it; shown as picked when the read still lays it over.)
+                const not = optionsNotSet
+                const being = r.beingSet || []
+                meetingOptions.beingSet = being.filter(n => not.indexOf(n) < 0)
+                meetingOptions.notSet = not
+                meetingOptions.notSetPicked = not.some(n => being.indexOf(n) >= 0)
+            } else if (op === "eventOptions") { meetingOptions.beingSet = r.beingSet || []; meetingOptions.notSet = []; meetingOptions.notSetPicked = false }
             if (optionsWanted) { optionsWanted = false; meetingOptions.options = byName; meetingOptions.people = r; meetingOptions.open() }
-            else if (op === "setEventOptions") { meetingOptions.options = byName; meetingOptions.people = r }
+            // (The dialog's unsaved changes stay: they're shown over these.)
+            else if (op === "setEventOptions" || optionsRefresh) { optionsRefresh = false; meetingOptions.options = byName; meetingOptions.people = r }
+        }
+        // (Read again once the picks were answered, and that read failed:
+        // nothing is still being set; what wasn't is said, still shown as
+        // picked, as it was being set.)
+        else if (op === "eventOptions" && error && optionsRefresh) {
+            optionsRefresh = false
+            meetingOptions.notSetPicked = optionsNotSet.some(n => meetingOptions.beingSet.indexOf(n) >= 0)
+            meetingOptions.beingSet = []
+            meetingOptions.notSet = optionsNotSet
         }
         else if ((op === "personalMeetingOptions" || op === "setPersonalMeetingOptions") && r.draft !== undefined && r.draft !== personalDraft) return
         else if ((op === "personalMeetingOptions" || op === "setPersonalMeetingOptions") && !error) {
@@ -5646,6 +5665,23 @@ Item {
         else if (op === "editorOptions" || op === "setEditorOptions") editorSettings.answer(op, r, error)
     }
     property bool optionsWanted: false
+    /// The open options dialog is being read again (TASK-1091: its meeting's
+    /// picks were answered meanwhile), and the picks that answer said
+    /// weren't set.
+    property bool optionsRefresh: false
+    property var optionsNotSet: []
+    /// A new meeting's picks answered (a "newMeetingOptions" or Try again
+    /// answer and its error): an options dialog open on that meeting reads
+    /// the meeting's options again and says which picks weren't set (the
+    /// calendar's notice has Try again). Its unsaved changes stay; another
+    /// meeting's dialog, or a closed one, is left alone.
+    function optionsAnswered(answer, error) {
+        const joinUrl = (answer || {}).joinUrl || ""
+        if (!joinUrl || !meetingOptions.visible || !event || event.join_url !== joinUrl) return
+        optionsNotSet = PaneOptions.notSetNames(answer, error)
+        optionsRefresh = true
+        calendarCall("eventOptions", { joinUrl: joinUrl })
+    }
     /// A OneDrive file's link at the cursor, as Outlook's Share link and
     /// Upload and share put it (captured 2026-11-24): its read-only link
     /// entity, `<a … class="OWAAutoLink eScj0 none" data-loopstyle="linkonly"
@@ -5768,6 +5804,7 @@ Item {
     // Options: Teams' Meeting options dialog for the event's meeting.
     MeetingOptionsDialog {
         id: meetingOptions
+        objectName: "meetingOptionsDialog"
         onApply: changes => {
             if (root.personalMeeting && !root.existing) root.calendarCall("setPersonalMeetingOptions", { meeting: root.personalMeeting, changes: changes, draft: root.personalDraft })
             else root.calendarCall("setEventOptions", { joinUrl: root.event.join_url, changes: changes })

@@ -840,7 +840,11 @@ Item {
         }
         // A new meeting's picked options, set after its form closed, and
         // the notice's Try again (TASK-1091).
-        else if (op === "newMeetingOptions" || op === "retryMeetingOptions") noteMeetingOptions(r, error)
+        else if (op === "newMeetingOptions" || op === "retryMeetingOptions") {
+            noteMeetingOptions(r, error)
+            // (An options dialog open on that meeting shows what it has now.)
+            if (form) form.optionsAnswered(r, error)
+        }
         // A change made elsewhere (Teams' push): the other calendars shown
         // are read again with yours.
         else if (op === "pushed") loadExtraEvents()
