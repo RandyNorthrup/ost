@@ -267,6 +267,25 @@ fn take_still() -> anyhow::Result<Vec<u8>> {
     still_jpeg(&frame).ok_or_else(|| anyhow::anyhow!("the picture couldn't be made"))
 }
 
+/// A JPEG's width and height, from its frame header (SOF0 or SOF2).
+fn jpeg_size(j: &[u8]) -> Option<(u16, u16)> {
+    let mut i = 2;
+    while i + 9 <= j.len() && j[i] == 0xFF {
+        let m = j[i + 1];
+        let len = u16::from_be_bytes([j[i + 2], j[i + 3]]) as usize;
+        if m == 0xC0 || m == 0xC2 {
+            let h = u16::from_be_bytes([j[i + 5], j[i + 6]]);
+            let w = u16::from_be_bytes([j[i + 7], j[i + 8]]);
+            return Some((w, h));
+        }
+        if m == 0xDA || len < 2 {
+            return None;
+        }
+        i += 2 + len;
+    }
+    None
+}
+
 /// The JPEG a still goes out as.
 fn still_jpeg(frame: &frames::Frame) -> Option<Vec<u8>> {
     jpeg_of(frame, STILL_SIZE.0, STILL_SIZE.1)
@@ -401,10 +420,9 @@ pub async fn generate(key: &str) -> Result<Vec<String>, Failure> {
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_default();
     REQUESTS.fetch_add(chosen.len() as u32, Ordering::SeqCst);
+    let (w, h) = jpeg_size(&jpeg).unwrap_or_default();
     tracing::info!(
-        "Style my room: the still as sent: {}x{}, {} bytes",
-        STILL_SIZE.0,
-        STILL_SIZE.1,
+        "Style my room: the still as sent: {w}x{h} (read from the JPEG), {} bytes",
         jpeg.len()
     );
     let calls = chosen
@@ -692,6 +710,9 @@ mod tests {
         let j = still_jpeg(&frames::Frame::from_rgba(w, h, px)).unwrap();
         assert_eq!(&j[..2], b"\xFF\xD8");
         assert_eq!(jpeg_facts(&j), ((1280, 720), 90), "{} bytes", j.len());
+        // (As the log line reads it.)
+        assert_eq!(jpeg_size(&j), Some((1280, 720)));
+        assert_eq!(jpeg_size(b"\xFF\xD8\xFF\xDA\x00\x02"), None);
     }
     use super::*;
 
