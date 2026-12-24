@@ -81,7 +81,8 @@ Item {
         target: Backends.appHost
         enabled: root.appId.length > 0 && root.tileUrl.length === 0
         function onAppAboutJsonChanged() {
-            const r = Backends.appHost.appAboutJson ? JSON.parse(Backends.appHost.appAboutJson) : null
+            const about = Backends.appHost.appAboutJson
+            const r = about ? JSON.parse(about) : null
             if (r && r.app === root.appId && r.about && r.about.icon) root.tileUrl = r.about.icon
         }
     }
@@ -322,7 +323,7 @@ Item {
                                              meetingBoard: root.meetingBoard ? { organizer: root.meetingBoard.organizer || "", message: root.meetingBoard.message || "" } : null,
                                              video: root.videoApp, extensibleAppContext: root.extensibleAppContext, cart: root.marketplaceCart, tabSettings: root.hostTabSettings,
                                              launchDomains: root.launchDomains, launchMicrosoftOwned: root.launchMicrosoftOwned,
-                                             validFirst: root.validFirst })
+                                             validFirst: root.validFirst, harnessGuard: Backends.appHost.harnessGuardOn() })
         root.hostLoading = true
         // (A new page: it opts in to caching afresh.)
         root.hostCacheable = false; root.hostCacheState = ""; unloadTimer.stop()

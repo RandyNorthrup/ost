@@ -456,30 +456,40 @@ const EVENT_ID_KEYS: &[&str] = &[
     "AssociatedCalendarItemId",
 ];
 
-/// The event an Outlook action's body names: the first ItemId:#Exchange
-/// under one of [`EVENT_ID_KEYS`] (EventId, an ItemChange's ItemId…).
-fn owa_event(body: &Value) -> Option<String> {
-    fn id_of(v: &Value) -> Option<String> {
-        (v.get("__type").and_then(Value::as_str) == Some("ItemId:#Exchange"))
-            .then(|| v.get("Id").and_then(Value::as_str))
-            .flatten()
-            .filter(|i| !i.is_empty())
-            .map(rest_id)
-    }
-    fn walk(v: &Value) -> Option<String> {
+/// An ItemId:#Exchange's id, as a REST id.
+fn owa_item_id(v: &Value) -> Option<String> {
+    (v.get("__type").and_then(Value::as_str) == Some("ItemId:#Exchange"))
+        .then(|| v.get("Id").and_then(Value::as_str))
+        .flatten()
+        .filter(|i| !i.is_empty())
+        .map(rest_id)
+}
+
+/// The events an Outlook action's body names: each ItemId:#Exchange under
+/// one of [`EVENT_ID_KEYS`] (EventId, an ItemChange's ItemId…), in order.
+fn owa_events(body: &Value) -> Vec<String> {
+    fn walk(v: &Value, out: &mut Vec<String>) {
         match v {
-            Value::Object(m) => m.iter().find_map(|(k, x)| {
-                if EVENT_ID_KEYS.contains(&k.as_str()) {
-                    id_of(x).or_else(|| walk(x))
-                } else {
-                    walk(x)
+            Value::Object(m) => {
+                for (k, x) in m {
+                    match owa_item_id(x).filter(|_| EVENT_ID_KEYS.contains(&k.as_str())) {
+                        Some(id) => out.push(id),
+                        None => walk(x, out),
+                    }
                 }
-            }),
-            Value::Array(a) => a.iter().find_map(walk),
-            _ => None,
+            }
+            Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+            _ => {}
         }
     }
-    walk(body)
+    let mut out = Vec::new();
+    walk(body, &mut out);
+    out
+}
+
+/// The event an Outlook action's body names: the first of [`owa_events`].
+fn owa_event(body: &Value) -> Option<String> {
+    owa_events(body).into_iter().next()
 }
 
 /// Whether an Outlook gateway GraphQL body only reads (every operation a
@@ -764,6 +774,77 @@ pub(crate) async fn check_from(
     body: Body<'_>,
     calendar_code: bool,
 ) -> Result<()> {
+    let from = if calendar_code {
+        Asker::CalendarCode
+    } else {
+        Asker::Request
+    };
+    check_as(method, url, headers, body, from).await
+}
+
+/// Whose request [`check_as`] checks.
+#[derive(Clone, Copy, PartialEq)]
+enum Asker {
+    /// One OST sends ([`check`]).
+    Request,
+    /// The calendar code's ([`GuardedSend`]).
+    CalendarCode,
+    /// A hosted page's change to an existing event ([`check_page`]).
+    Page,
+}
+
+/// The event a hosted page's change reaches, for [`check_page`]: only an
+/// event (or a team's calendar) the classifier places. Anything else, a
+/// new event, a host or an id form it doesn't know (outlook.live.com), a
+/// read, is a no: the page asks only about a change to an existing event,
+/// and a yes needs that event's people read.
+pub(crate) fn page_target(
+    method: &Method,
+    url: &reqwest::Url,
+    headers: &HeaderMap,
+    json: &Value,
+) -> Result<Target> {
+    match kind(method, url, headers, json) {
+        Kind::Change(Target::Nothing) | Kind::Other | Kind::Read => bail!(
+            "Refused in a test run: {method} {}{} names no event OST can read",
+            url.host_str().unwrap_or_default(),
+            url.path()
+        ),
+        // (An Outlook batch, UpdateItem's ItemChanges, can reach several
+        // events; only the one placed would be read: no. Codex on #926.)
+        Kind::Change(_) if distinct(&owa_events(json)) > 1 => bail!(
+            "Refused in a test run: {method} {}{} names more than one event",
+            url.host_str().unwrap_or_default(),
+            url.path()
+        ),
+        Kind::Change(t) => Ok(t),
+    }
+}
+
+/// How many different ids `ids` holds.
+fn distinct(ids: &[String]) -> usize {
+    ids.iter().collect::<std::collections::HashSet<_>>().len()
+}
+
+/// Whether the people read for an event name anyone (an event has its
+/// organizer at least): an empty read checks no one, so it can't clear a
+/// page's change.
+pub(crate) fn people_named(people: &Value) -> bool {
+    match people {
+        Value::String(s) => !s.trim().is_empty(),
+        Value::Array(a) => a.iter().any(people_named),
+        Value::Object(m) => m.values().any(people_named),
+        _ => false,
+    }
+}
+
+async fn check_as(
+    method: &Method,
+    url: &reqwest::Url,
+    headers: &HeaderMap,
+    body: Body<'_>,
+    from: Asker,
+) -> Result<()> {
     if !harness_run() {
         return Ok(());
     }
@@ -773,11 +854,14 @@ pub(crate) async fn check_from(
     let seen = json
         .clone()
         .unwrap_or_else(|| json!({ "participants": [] }));
-    let target = match kind(method, url, headers, &seen) {
-        Kind::Change(t) => t,
-        Kind::Read => return Ok(()),
-        Kind::Other if calendar_code => Target::Nothing,
-        Kind::Other => return Ok(()),
+    let target = match from {
+        Asker::Page => page_target(method, url, headers, &seen)?,
+        _ => match kind(method, url, headers, &seen) {
+            Kind::Change(t) => t,
+            Kind::Read => return Ok(()),
+            Kind::Other if from == Asker::CalendarCode => Target::Nothing,
+            Kind::Other => return Ok(()),
+        },
     };
     let what = format!(
         "{method} {}{}",
@@ -793,6 +877,9 @@ pub(crate) async fn check_from(
             let mut cleared = std::collections::HashSet::new();
             let read = async {
                 let mut p = people(&target).await?;
+                if from == Asker::Page && !people_named(&p) {
+                    anyhow::bail!("the event's people came back empty");
+                }
                 if !ids.is_empty() {
                     let (named, ok) = id_people(&ids).await?;
                     p = json!([p, named]);
@@ -809,6 +896,143 @@ pub(crate) async fn check_from(
         tracing::warn!("{e}");
     }
     r
+}
+
+// ── A hosted page's change to an existing event (TASK-0844) ─────────────
+//
+// The page guard (desktop/src/harness_web_guard.js) can't read the people
+// already on an event, so it asks: the request goes, as the page would send
+// it, through the frame's host (app_host.js) to [`check_page`], and the
+// answer, signed with this run's key, lets that one request through or not.
+// Nothing else is done with it: no request is sent from here.
+
+/// This run's key for the page guard's answers: random, made once, and
+/// known only to OST and the guard it bakes the key into.
+pub fn page_key() -> &'static str {
+    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        format!(
+            "{}{}",
+            uuid::Uuid::new_v4().simple(),
+            uuid::Uuid::new_v4().simple()
+        )
+    })
+}
+
+/// The text OST signs for its answer to the page guard's question `id`:
+/// the id, the verdict and the request asked about (method, address,
+/// action, x-owa-urlpostdata, body, each as its length in UTF-16 units, as
+/// JavaScript counts, and its text), so a yes is good for that request
+/// only (Codex on #926). The guard's signedText makes the same.
+pub fn page_answer_text(id: &str, ok: bool, r: &PageRequest) -> String {
+    let mut t = format!("ost-harness-check|{id}|{}", if ok { "ok" } else { "no" });
+    for f in [&r.method, &r.url, &r.action, &r.post_data, &r.body] {
+        t.push_str(&format!("|{}:{f}", f.encode_utf16().count()));
+    }
+    t
+}
+
+/// The signature on the answer to the page guard's question `id` about
+/// request `r`: HMAC-SHA-256 under `key` of [`page_answer_text`], in
+/// lowercase hex (the guard checks it with the browser's crypto.subtle).
+pub fn page_answer_sig(key: &str, id: &str, ok: bool, r: &PageRequest) -> String {
+    use hmac::{Hmac, KeyInit, Mac};
+    let mut mac = <Hmac<sha2::Sha256> as KeyInit>::new_from_slice(key.as_bytes())
+        .expect("HMAC takes a key of any length");
+    mac.update(page_answer_text(id, ok, r).as_bytes());
+    mac.finalize()
+        .into_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// How many page questions a run remembers (a test run asks a few dozen).
+const PAGE_QUESTIONS_MAX: usize = 4096;
+
+/// Whether question `id` is asked for the first time in this harness run:
+/// a second question under an id already asked is answered no (Codex on
+/// #926). Outside a harness run nothing is kept (every answer is no), and
+/// past [`PAGE_QUESTIONS_MAX`] ids every new one is a no as well, so a
+/// page posting questions can't grow OST's memory.
+pub fn page_question_first(id: &str) -> bool {
+    static SEEN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+        std::sync::OnceLock::new();
+    harness_run()
+        && SEEN
+            .get_or_init(Default::default)
+            .lock()
+            .map(|mut seen| seen.len() < PAGE_QUESTIONS_MAX && seen.insert(id.to_string()))
+            .unwrap_or(false)
+}
+
+/// The page guard's question: the request as the page would send it.
+#[derive(Debug, Default, Clone, serde::Deserialize)]
+#[serde(default)]
+pub struct PageRequest {
+    pub method: String,
+    pub url: String,
+    /// Its `action` header (Outlook's service.svc), if any.
+    pub action: String,
+    /// Its `x-owa-urlpostdata` header (URL-encoded JSON), if any.
+    #[serde(rename = "postData")]
+    pub post_data: String,
+    /// Its body as text.
+    pub body: String,
+}
+
+/// A page's request as [`check_from`] takes it: an https address and a
+/// method a change uses; None for anything else.
+pub(crate) fn page_request(r: &PageRequest) -> Option<(Method, reqwest::Url, HeaderMap)> {
+    let method = match r.method.to_ascii_uppercase().as_str() {
+        "POST" => Method::POST,
+        "PUT" => Method::PUT,
+        "PATCH" => Method::PATCH,
+        "DELETE" => Method::DELETE,
+        _ => return None,
+    };
+    let url = reqwest::Url::parse(&r.url)
+        .ok()
+        .filter(|u| u.scheme() == "https")?;
+    let mut headers = HeaderMap::new();
+    for (name, v) in [("action", &r.action), ("x-owa-urlpostdata", &r.post_data)] {
+        if !v.is_empty() {
+            headers.insert(name, reqwest::header::HeaderValue::from_str(v).ok()?);
+        }
+    }
+    Some((method, url, headers))
+}
+
+/// Whether a hosted page's change to an existing event may go: in a
+/// harness run only, and only when the classifier places the event
+/// ([`page_target`]) and its people are read and name someone; then held
+/// to the same rule as OST's own requests (everyone the body names, and
+/// everyone already on the event, is a test account). Refused outside a
+/// harness run (the guard isn't there to ask), for a request that isn't one
+/// a change uses, for an event that can't be placed or read, and for one
+/// naming its change in two places: x-owa-urlpostdata and a body both
+/// filled (only one of them would be read, and the other could name
+/// another event; Outlook's own changes use one or the other).
+pub async fn check_page(r: &PageRequest) -> Result<()> {
+    if !harness_run() {
+        bail!("Refused: not a test run");
+    }
+    if !r.post_data.trim().is_empty() && !r.body.trim().is_empty() {
+        bail!(
+            "Refused in a test run: a page's request that names its change in two places (x-owa-urlpostdata and a body)"
+        );
+    }
+    let Some((method, url, headers)) = page_request(r) else {
+        bail!("Refused in a test run: a page's request that isn't a change");
+    };
+    check_as(
+        &method,
+        &url,
+        &headers,
+        Body::Bytes(Some(r.body.as_bytes())),
+        Asker::Page,
+    )
+    .await
 }
 
 /// A request's body for the check: its bytes, or a stream that can't be

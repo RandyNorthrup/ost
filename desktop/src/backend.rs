@@ -5286,15 +5286,22 @@ fn media_gate_key() -> &'static str {
 /// The script every embedded page gets in a harness run only: no page
 /// can change a calendar there (src/harness_web_guard.js, TASK-0841); ""
 /// in a normal run.
-fn harness_guard_source(harness_run: bool, extra: &[String]) -> String {
+fn harness_guard_source(harness_run: bool, extra: &[String], key: &str) -> String {
     if !harness_run {
         return String::new();
     }
-    include_str!("harness_web_guard.js").replacen(
-        "\"__OST_HARNESS_ACCOUNTS__\"",
-        &serde_json::to_string(extra).unwrap_or_else(|_| "[]".to_string()),
-        1,
-    )
+    include_str!("harness_web_guard.js")
+        .replacen(
+            "\"__OST_HARNESS_ACCOUNTS__\"",
+            &serde_json::to_string(extra).unwrap_or_else(|_| "[]".to_string()),
+            1,
+        )
+        // (The key its host's answers are signed with: TASK-0844.)
+        .replacen(
+            "\"__OST_HARNESS_KEY__\"",
+            &serde_json::to_string(key).unwrap_or_default(),
+            1,
+        )
 }
 
 fn media_gate_source(key: &str) -> String {
