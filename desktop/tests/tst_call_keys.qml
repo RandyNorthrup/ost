@@ -35,7 +35,9 @@ Item {
     property var cardAsked: []
     Ost.CallKeys {
         id: keys
-        inAppToast: kind => { top.cardAsked = top.cardAsked.concat([kind]); return top.cardTakes }
+        card: Ost.MeetingToastCard {
+            function take(kind: string): bool { top.cardAsked = top.cardAsked.concat([kind]); return top.cardTakes }
+        }
     }
     SignalSpy { id: toolbarSpy; target: keys; signalName: "sharingToolbar" }
     SignalSpy { id: chatSpy; target: keys; signalName: "showChat" }

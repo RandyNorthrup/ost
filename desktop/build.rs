@@ -41,6 +41,7 @@ fn main() {
         "qml/WebAuthDialog.qml",
         "qml/DeviceSignInCard.qml",
         "qml/CallKeys.qml",
+        "qml/MeetingToastCard.qml",
         "qml/CallWindow.qml",
         "qml/CallsView.qml",
         "qml/CallsDialPane.qml",

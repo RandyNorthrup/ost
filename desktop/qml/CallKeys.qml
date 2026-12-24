@@ -23,9 +23,9 @@ import com.ost.desktop
 // 400 ms is dropped.
 QtObject {
     id: keys
-    /// The in-app "meeting started" card's action for a key
-    /// (NotificationBanners.meetingToastAction): true when a card took it.
-    property var inAppToast: kind => false
+    /// The in-app "meeting started" card (MeetingToastCard): a key it
+    /// takes runs there; with none, or no card, the system notification's.
+    property MeetingToastCard card: null
     /// The call window's sharing toolbar should take the keyboard.
     signal sharingToolbar()
     /// A system notification's meeting chat opened: show Chat.
@@ -45,7 +45,7 @@ QtObject {
         else if (id === "accept-video") { if (ringing) call.acceptCall(call.callVideoOffered && (!toast || toast.videoAllowed !== false)) }
         else if (id === "decline") { if (ringing) call.declineCall() }
         else if (id === "sharing-toolbar") { if (call.callSharing) keys.sharingToolbar() }
-        else if (id === "join-from-toast") { if (!keys.inAppToast("join") && Backends.chat.meetingToastAction("join")) keys.showChat() }
-        else if (id === "chat-from-toast") { if (!keys.inAppToast("chat") && Backends.chat.meetingToastAction("chat")) keys.showChat() }
+        else if (id === "join-from-toast") { if (!(keys.card && keys.card.take("join")) && Backends.chat.meetingToastAction("join")) keys.showChat() }
+        else if (id === "chat-from-toast") { if (!(keys.card && keys.card.take("chat")) && Backends.chat.meetingToastAction("chat")) keys.showChat() }
     }
 }

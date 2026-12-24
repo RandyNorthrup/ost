@@ -670,7 +670,7 @@ Window {
     // also hands to OST's own shortcut runs once).
     CallKeys {
         id: callKeys
-        inAppToast: kind => banners.meetingToastAction(kind)
+        card: MeetingToastCard { banners: banners }
         onSharingToolbar: window.needCallWindow().goToSharingToolbar()
         onShowChat: window.showChatView()
     }
