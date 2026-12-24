@@ -6410,15 +6410,56 @@ pub async fn mark_read(
     Ok(())
 }
 
+/// Whether Teams reads a chat's members' read horizons, as 26334's
+/// membersConsumptionHorizon resolver decides before it asks (TASK-0916):
+/// not for your notes, a chat being made or a preview thread; not for a chat
+/// of one, a 1:1 with a bot, or a group over [`MAX_ROSTER`]; and not when
+/// you've turned read receipts off (`receipts_on`; Teams takes an unset
+/// preference as on).
+pub fn reads_horizons(chat_id: &str, members: &[String], receipts_on: bool) -> bool {
+    if !receipts_on || chat_id == "48:notes" || chat_id == "newchat" || chat_id.contains("preview-")
+    {
+        return false;
+    }
+    let bot_one_on_one = members.len() <= 2 && members.iter().any(|m| m.starts_with("28:"));
+    (2..=MAX_ROSTER).contains(&members.len()) && !bot_one_on_one
+}
+
+/// Whether your read receipts are on, as last read or saved here (no
+/// request: Teams reads the preference from its store; unknown or unset is
+/// on).
+fn receipts_on_as_known(client: &TeamsClient) -> bool {
+    const NAME: &str = "readReceiptsEnabled";
+    let known = match super::user_props::last_known(client) {
+        Some(v) => v.get(NAME).and_then(|r| r.as_str()).map(str::to_string),
+        None => super::user_props::saved_here(client, NAME),
+    };
+    known.is_none_or(|r| !r.trim().eq_ignore_ascii_case("false"))
+}
+
 /// How far the other members of a chat have read (Teams' Seen rule over
 /// `/threads/{id}/consumptionhorizons` and the chat's members). Teams only
 /// publishes horizons for members who have read receipts on, so a member
-/// without one means "not shared": `None`, as Teams has it.
+/// without one means "not shared": `None`, as Teams has it. A chat Teams
+/// doesn't read them for ([`reads_horizons`]) is `None` with no request.
 pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Option<SeenRule>> {
     use super::missing::{What, asked, found_missing, known_missing};
-    // (Refused once, "You don't have access to this": no read receipts in
-    // this chat, and not asked again until a push names it; TASK-0916.)
+    // (Refused once, "You don't have access to this", and not asked again
+    // until a push names it; TASK-0916.)
     if known_missing(client, What::ReadHorizons(chat_id)) {
+        return Ok(None);
+    }
+    let members = chat_member_ids(client, chat_id).await?;
+    rosters()
+        .lock()
+        .unwrap()
+        .insert(chat_id.to_string(), members.len());
+    if !reads_horizons(chat_id, &members, receipts_on_as_known(client)) {
+        tracing::debug!(
+            chat = chat_id,
+            members = members.len(),
+            "read horizons not read, as Teams"
+        );
         return Ok(None);
     }
     let at = asked(What::ReadHorizons(chat_id));
@@ -6438,11 +6479,6 @@ pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Op
     };
     let text = resp.text().await.context("Consumption horizons reply")?;
     let me = client.self_mri().unwrap_or_default();
-    let members = chat_member_ids(client, chat_id).await?;
-    rosters()
-        .lock()
-        .unwrap()
-        .insert(chat_id.to_string(), members.len());
     let rule = peer_horizon(&text, &me, &members);
     if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
         kept_horizons()
@@ -6921,6 +6957,11 @@ pub async fn set_read_receipts_enabled(client: &TeamsClient, on: bool) -> Result
             &serde_json::json!({ "readReceiptsEnabled": if on { "true" } else { "false" } }),
         )
         .await?;
+    super::user_props::note_saved(
+        client,
+        "readReceiptsEnabled",
+        if on { "true" } else { "false" },
+    );
     Ok(())
 }
 

@@ -1133,7 +1133,11 @@ async fn an_open_asks_nothing_answered_as_missing_and_reads_the_conversation_onc
         "GET",
         &format!("{thread}?"),
         200,
-        json!({ "properties": {} }),
+        // (A group of two: Teams reads its read horizons.)
+        json!({
+            "members": [{ "id": format!("8:orgid:{ME_OID}") }, { "id": "8:orgid:bbbb" }],
+            "properties": {}
+        }),
     );
     server.json("GET", &drafts, 404, json!({}));
     let cl = &client;
