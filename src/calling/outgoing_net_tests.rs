@@ -96,6 +96,7 @@ fn call() -> OutgoingCall {
         }),
         links_at: (SURL.into(), EP.into()),
         relinks: 0,
+        pushes_at_relink: 0,
         group_links: (Some(l("joinMeetingGroup")), Some(l("leaveMeetingGroup"))),
         interpretation: Default::default(),
         capability: Default::default(),
@@ -3000,12 +3001,12 @@ fn pushes_reach_the_new_session_only_once_the_conversation_took_the_callbacks_th
     // Asked, not answered yet: still the old address.
     assert!(!c.pushes_reach_live_session());
     assert_eq!(c.relinks(), 0);
-    c.links_moved_to(update.to());
+    c.links_moved_to(update.to(), 3);
     assert!(c.pushes_reach_live_session());
-    assert_eq!(c.relinks(), 1);
-    // Told again: no second move.
-    c.links_moved_to(update.to());
-    assert_eq!(c.relinks(), 1);
+    assert_eq!((c.relinks(), c.pushes_at_relink()), (1, 3));
+    // Told again: no second move (nor a newer push count).
+    c.links_moved_to(update.to(), 5);
+    assert_eq!((c.relinks(), c.pushes_at_relink()), (1, 3));
     crate::trouter::test_endpoint::set(None);
 }
 
@@ -3039,9 +3040,9 @@ fn a_late_answer_for_an_older_address_doesnt_take_the_callbacks_back() {
     let first = c.links_update_for(NEW_SESSION, NEW_EP).unwrap();
     let third = "https://pub-ent-usea-03-t.trouter.teams.microsoft.com/v4/f/ghi/";
     let second = c.links_update_for(third, "ep-3").unwrap();
-    c.links_moved_to(first.to());
+    c.links_moved_to(first.to(), 0);
     assert_eq!(c.relinks(), 0);
-    c.links_moved_to(second.to());
+    c.links_moved_to(second.to(), 0);
     assert_eq!(c.relinks(), 1);
     assert_eq!(c.links_at, *second.to());
 }

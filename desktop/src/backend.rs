@@ -13124,6 +13124,7 @@ async fn look_at_watched_call(call_id: String, tag: String) -> roster_push_watch
         pushes: roster_pushes_of(&tag),
         reaches_us: call.is_none_or(|c| c.pushes_reach_live_session()),
         relinks: call.map_or(0, |c| c.relinks()),
+        pushes_at_relink: call.map_or(0, |c| c.pushes_at_relink()),
     }
 }
 
@@ -13202,7 +13203,10 @@ async fn move_call_links(
             let Some(call) = call.filter(|c| c.call_id() == call_id) else {
                 continue;
             };
-            call.links_moved_to(update.to());
+            // (The pushes counted now: one after this is one at the new
+            // address, roster_push_watch.rs.)
+            let pushes = roster_pushes_of(call.call_tag());
+            call.links_moved_to(update.to(), pushes);
             roster
                 .as_ref()
                 .and_then(|r| call.apply_processing(r).then(|| call.processing()))

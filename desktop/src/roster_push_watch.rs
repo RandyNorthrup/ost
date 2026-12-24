@@ -50,6 +50,8 @@ pub(super) struct Seen {
     pub reaches_us: bool,
     /// How many times the conversation took its callbacks at a new address.
     pub relinks: u64,
+    /// The pushes counted when it last did: those after it came there.
+    pub pushes_at_relink: u64,
 }
 
 /// Why the notice shows.
@@ -109,9 +111,21 @@ impl PushWatch {
             .is_some_and(|r| r != seen.relinks)
         {
             // At a new address: lost (from now, if it wasn't yet) until a
-            // push comes there.
+            // push comes there. A push counts as one there when it came
+            // after the conversation took the callbacks, not after this
+            // look: Teams pushes a rosterUpdate right after the move (10 to
+            // 177 ms after it in TASK-0914's live run), often before the
+            // next look, and counted from the look that push would leave
+            // the notice on until the next one (Codex). This errs the other
+            // way only for a push still on its way to the old address as
+            // the answer came: it counts as one at the new address, so the
+            // notice stays off though none has come there yet. That's the
+            // lesser error: a push did reach us a moment after the
+            // conversation took the callbacks at the live session, while
+            // the other way showed the notice wrongly after a reconnect.
             self.moved = true;
-            self.lost.get_or_insert((now, seen.pushes));
+            let at = self.lost.map_or(now, |(at, _)| at);
+            self.lost = Some((at, seen.pushes_at_relink));
         }
         if seen.reaches_us && !self.moved {
             self.lost = None;
