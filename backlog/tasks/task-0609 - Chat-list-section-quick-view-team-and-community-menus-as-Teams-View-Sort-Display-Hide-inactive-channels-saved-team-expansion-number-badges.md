@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-12T00:52:00Z'
+updated_date: '2026-12-24T06:25:00Z'
 labels:
   - parity
   - desktop
@@ -109,5 +109,6 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - AC #5, number badges (2026-12-12 00:30–00:42 UTC, Teams desktop 26304 on testpc2 as OST Test 2):
   - A collapsed Chats shows a brand pill (31, 18 x 16, 12 in from the row end, 10/600 on #5B5FC7). OST draws the same (sectionBadge).
   - A team row has no number badge, and neither does a collapsed Teams and channels. OST Test 3 posted in OST Test Team ▸ General, then a post that @mentioned OST Test 2. Collapsed, the team was only bold, with no badge and no dot. OST matches this already: a folded team is bold when a channel is unread, and Teams and channels' count is 0.
-  - The Chats count itself differs. Teams counted 31 unread chats; OST's --chat-badge-check counted 17 (205 chats loaded). OST has as read 7 "OST and OST Test 3" group chats, "+1 805-697-1662 and OST", OST TEST 513 recording consent, OST TEST 350 copy, OST TEST 348 ost / invite / invite B, "Event group: Quarterly all-hands" and OST large chat test. One known gap: chat_unread_states reads only the chat service's first 100 conversations. Left open until the unread state matches (a follow-up task).
+  - The Chats count itself differs. Teams counted 31 unread chats; OST's --chat-badge-check counted 17 (205 chats loaded). OST has as read 7 "OST and OST Test 3" group chats, "+1 805-555-0100 and OST", OST TEST 513 recording consent, OST TEST 350 copy, OST TEST 348 ost / invite / invite B, "Event group: Quarterly all-hands" and OST large chat test. One known gap: chat_unread_states reads only the chat service's first 100 conversations. Left open until the unread state matches (a follow-up task).
+- (Here the test line's number is written as the reserved example 805-555-0100, digit for digit in each form; the real number stays out of the repository.)
 <!-- SECTION:NOTES:END -->
