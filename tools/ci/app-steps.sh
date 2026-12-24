@@ -46,10 +46,12 @@
 APPSTEPS_SELF=$0; export APPSTEPS_SELF
 if [ -n "${APPSTEPS_IN_CONTAINER:-}" ] && ! command -v python3 > /dev/null; then
   echo "app-steps: installing python3 in the container" >&2
-  # Through CI's apt wrapper (a time limit per try, three tries, a report of what hung), which
-  # sits next to this script: a tree older than the wrapper needs it copied in with this script.
+  # Through CI's apt wrapper (a time limit per try, three tries, a report of what hung): next to
+  # this script in tools/ci, or, for a job in an image of its own, in .app-steps-apt/ beside the
+  # copy of this script the container runs (both copied in from beside the script that started it).
   wrapper=$(dirname "$0")/apt-install.sh
-  [ -f "$wrapper" ] || { echo "app-steps: no $wrapper to install python3 with; copy it in with this script" >&2; exit 2; }
+  [ -f "$wrapper" ] || wrapper=$(dirname "$0")/.app-steps-apt/apt-install.sh
+  [ -f "$wrapper" ] || { echo "app-steps: no apt-install.sh beside $0 to install python3 with; copy tools/ci/apt-install.sh and apt-prefetch.sh in with this script" >&2; exit 2; }
   sh "$wrapper" install -y -q --no-install-recommends python3 >&2 ||
     { echo "app-steps: couldn't install python3 in the container" >&2; exit 2; }
 fi
@@ -554,6 +556,14 @@ def run_container(job_id, img, outputs, passthrough):
         die(f"can't find this script ({self_!r}) to run it in the container")
     inner = ".app-steps-container.sh"
     shutil.copyfile(self_, inner)
+    # The apt wrapper beside this script goes in with it, for an image without python3 (the tree
+    # may be older than the wrapper; see the top of this file).
+    apt_dir, apt_files = ".app-steps-apt", ("apt-install.sh", "apt-prefetch.sh")
+    here = os.path.dirname(self_)
+    if all(os.path.isfile(os.path.join(here, f)) for f in apt_files):
+        os.makedirs(apt_dir, exist_ok=True)
+        for f in apt_files:
+            shutil.copyfile(os.path.join(here, f), os.path.join(apt_dir, f))
     args = ["--job", job_id] + passthrough
     for k, v in outputs.items():
         if f"{k}=" not in " ".join(passthrough):
@@ -570,6 +580,15 @@ def run_container(job_id, img, outputs, passthrough):
     try:
         return subprocess.run(cmd, stdin=subprocess.DEVNULL).returncode
     finally:
+        for f in apt_files:
+            try:
+                os.remove(os.path.join(apt_dir, f))
+            except OSError:
+                pass
+        try:
+            os.rmdir(apt_dir)
+        except OSError:
+            pass
         try:
             os.remove(inner)
         except OSError:
