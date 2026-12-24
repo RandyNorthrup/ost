@@ -7,6 +7,7 @@
 #include <QtCore/QThread>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
+#include <cstdint>
 #include <cstring>
 
 // Qt's GUI objects (the clipboard, windows, items) belong to the GUI
@@ -912,12 +913,12 @@ extern "C" int ost_banner_support() noexcept
 //
 // The rule, as a function of its state (bits) and an event, so a unit test
 // can run it without a compositor (window_tool.rs).
-enum LayerKeysBit : unsigned {
+enum LayerKeysBit : std::uint8_t {
     LayerKeysOver = 1,    // the pointer is over it
     LayerKeysActive = 2,  // it holds the keyboard
     LayerKeysPressed = 4, // a touch or pen press, until it is active or 1 s has passed
 };
-enum LayerKeysEvent : int {
+enum LayerKeysEvent : std::uint8_t {
     LayerKeysEnter = 0,
     LayerKeysLeave = 1,
     LayerKeysActivated = 2,

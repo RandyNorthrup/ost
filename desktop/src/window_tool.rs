@@ -235,6 +235,7 @@ impl qobject::WindowTool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     // native.cpp's rule for the keyboard of OST's layer-shell windows
     // (TASK-1085): the state's bits and the events, as there.
