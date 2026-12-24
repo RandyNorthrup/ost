@@ -2216,7 +2216,7 @@ async fn a_new_session_takes_the_reoffer_pace_of_the_one_it_replaces() {
     }
     let next = version_plus(&storm, 100);
     assert!(!a.reoffer_hold(&next).is_zero());
-    let (fresh, _other) = video_pair().await;
+    let (mut fresh, _other) = video_pair().await;
     assert!(fresh.reoffer_hold(&next).is_zero());
     fresh.take_reoffer_pace(&a);
     assert_eq!(fresh.reoffer_hold(&next), a.reoffer_hold(&next));
