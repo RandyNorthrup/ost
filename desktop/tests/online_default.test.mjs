@@ -37,6 +37,46 @@ test("the form opens a new event with the rule, not always on", () => {
     const qml = readFileSync(new URL("../qml/MeetingForm.qml", import.meta.url), "utf8");
     const open = qml.slice(qml.indexOf("    function openNew("), qml.indexOf("    function openVirtualAppointment("));
     assert.match(open, /OnlineDefault\.atOpen\(/);
-    assert.match(qml, /OnlineDefault\.afterInvites\(/);
     assert.match(qml, /onlineExplicit = true/);
+    // The people invited, the channel and Outlook's setting all go through
+    // follow, with the form as it is.
+    assert.match(qml, /onInvitedCountChanged: followOnline\("invites"\)/);
+    assert.match(qml, /onChannelChanged: followOnline\("channel"\)/);
+    assert.match(qml, /onOnlineByDefaultChanged: followOnline\("byDefault"\)/);
+    assert.match(qml, /OnlineDefault\.follow\(\{ loading: loading, mode: mode, channel: channel, personal: backend\.personalAccount, virtualAppointment: virtualAppointment,/);
+});
+
+// A new event's form, open, as openNew leaves it.
+const form = o => Object.assign({ loading: false, mode: "new", channel: null, personal: false, virtualAppointment: false,
+    byDefault: null, explicit: false, invited: 0, joinUrl: "", online: false }, o);
+
+test("taking the channel off puts the switch as at opening", () => {
+    // Opened with a channel: on. The channel taken off with nobody invited:
+    // off, so the event gets no join link (Codex/coordinator on TASK-1016).
+    assert.equal(O.follow(form({ online: true }), "channel"), false);
+    assert.equal(O.follow(form({ online: true, invited: 2 }), "channel"), true);
+    assert.equal(O.follow(form({ online: true, byDefault: false, invited: 2 }), "channel"), false);
+    // Changed by hand: as set.
+    assert.equal(O.follow(form({ online: true, explicit: true }), "channel"), true);
+    // While the channel is still there (one picked): as it was.
+    assert.equal(O.follow(form({ online: true, channel: { channelId: "c" } }), "channel"), true);
+});
+
+test("Outlook's setting read after the form opened puts the switch as at opening", () => {
+    // Schedule meeting from a chat: people in, the setting still unknown,
+    // so on; then it reads off.
+    assert.equal(O.follow(form({ online: true, invited: 2, byDefault: false }), "byDefault"), false);
+    assert.equal(O.follow(form({ online: false, invited: 2, byDefault: true }), "byDefault"), true);
+    assert.equal(O.follow(form({ online: true, invited: 2, byDefault: false, explicit: true }), "byDefault"), true);
+});
+
+test("only an open new event's own form follows", () => {
+    for (const o of [{ loading: true }, { mode: "edit" }, { channel: { channelId: "c" } }, { personal: true }, { virtualAppointment: true }])
+        for (const what of ["invites", "channel", "byDefault"]) {
+            assert.equal(O.follow(form(Object.assign({ online: true }, o)), what), true, JSON.stringify(o) + " " + what);
+            assert.equal(O.follow(form(Object.assign({ online: false, invited: 3, byDefault: true }, o)), what), false, JSON.stringify(o) + " " + what);
+        }
+    // The people invited: as afterInvites.
+    assert.equal(O.follow(form({ invited: 1 }), "invites"), true);
+    assert.equal(O.follow(form({ online: true, invited: 0 }), "invites"), false);
 });
