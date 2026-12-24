@@ -1443,6 +1443,9 @@ Window {
         meetingAppTabs = []; pendingAppTabId = ""; pendingAppAdd = ""; pendingStaticPanel = null
         if (side === "app") side = ""
         meetingAppTab = null
+        // (Its list emptied, the next answer is a first load's: the thread's
+        // tabs at once, TASK-1092.)
+        appHost.meetingTabsForget()
         if (live && appsThread) appHost.meetingTabsLoad(appsThread)
     }
     onAppsThreadChanged: loadAppTabs()
