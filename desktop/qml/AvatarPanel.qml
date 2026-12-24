@@ -53,6 +53,10 @@ Item {
         // Teams frames it afresh for the avatar and background chosen.
         property string url: ""
         onActiveChanged: if (active) url = root.panelUrl()
+        // (Made already shown, as when the app's address is known before
+        // the panel is: active from the start, which onActiveChanged
+        // doesn't see.)
+        Component.onCompleted: if (active) url = root.panelUrl()
         sourceComponent: WebApp {
             appName: avatarHost.app.name || "Avatars"
             appId: avatarHost.app.appId || ""
