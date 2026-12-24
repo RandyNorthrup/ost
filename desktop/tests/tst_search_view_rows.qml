@@ -10,7 +10,9 @@ import "../qml" as Ost
 // its backends read through the Backends registry (TASK-0782, TASK-0846):
 // each result is a ResultRow that loads the card its kind names, and the
 // card reads the row from it. Each tab's cards draw from a search page,
-// with no name that doesn't resolve and no required property left unset.
+// with no name that doesn't resolve and no required property left unset;
+// a channel card's Copy link and Open in new window act on its channel,
+// and a meeting the user doesn't organize offers Chat, by name too.
 Item {
     id: top
     width: 1200
@@ -75,6 +77,24 @@ Item {
             return null
         }
 
+        function test_channel_card_actions() {
+            failOnWarning(bad)
+            const v = view("channels")
+            let c = null
+            tryVerify(() => !!(c = card(v, "c", "Planning")), 2000, "the Planning card")
+            backend.mockCalls = []
+            const copy = find(c, i => i.label === "Copy link" && i.clicked !== undefined)
+            verify(copy, "Copy link")
+            copy.clicked()
+            const call = backend.mockCalls.find(x => x[0] === "copyText")
+            verify(call, "copyText called")
+            compare(call[1], "https://teams.microsoft.com/l/channel/" + encodeURIComponent("19:chan1@thread.tacv2") + "/Planning?groupId=g1")
+            const opened = []
+            v.openChatWindow.connect((id, name) => opened.push([id, name]))
+            find(c, i => i.label === "Open chat in new window" && i.clicked !== undefined).clicked()
+            compare(opened, [["19:chan1@thread.tacv2", "Planning"]])
+        }
+
         function test_people_chats_and_headings() {
             failOnWarning(bad)
             for (const [tab, prop, name] of [["people", "p", "Ada Plan"], ["groupchats", "c", "Plan chat"]]) {
@@ -85,6 +105,17 @@ Item {
             const all = view("all")
             tryVerify(() => texts(all).indexOf("More people") >= 0, 2000, "More people")
             verify(texts(all).indexOf("More channels") >= 0, "More channels")
+        }
+
+        function test_meeting_chat_button() {
+            failOnWarning(bad)
+            const v = view("meetings")
+            let c = null
+            tryVerify(() => !!(c = find(v, i => i.visible && i.e !== undefined && i.e && i.e.subject === "Plan review" && i.row !== undefined)), 2000, "the meeting card")
+            const b = find(c, i => i.chat !== undefined && i.Accessible.name !== undefined && i.Accessible.role === Accessible.Button)
+            verify(b, "the Chat button")
+            compare(b.chat, true)
+            compare(b.Accessible.name, "Chat with participantsPlan review")
         }
     }
 }
