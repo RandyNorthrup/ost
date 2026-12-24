@@ -34,7 +34,20 @@ Item {
         id: appHostBackend
         Component.onCompleted: Backends.appHost = appHostBackend
     }
-    Component.onCompleted: Backends.core = backend
+    // Conversation.qml still reads these from Main.qml's context too (its
+    // registry pass is round 3c, TASK-0782), so they're here by their ids;
+    // `window` and Mri's functions still warn (Main's window, and a
+    // singleton this folder import doesn't load as one).
+    CallBackend { id: callBackend }
+    SettingsBackend { id: settingsBackend }
+    FilesBackend { id: filesBackend }
+    QtObject { id: chatStore; property var list: []; property var byId: ({}) }
+    Component.onCompleted: {
+        Backends.core = backend
+        Backends.call = callBackend
+        Backends.settings = settingsBackend
+        Backends.files = filesBackend
+    }
 
     readonly property string channel: "19:channel@thread.v2"
 
