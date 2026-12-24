@@ -1276,7 +1276,9 @@ fn probes(from: jiff::Timestamp) -> impl Iterator<Item = jiff::Timestamp> {
 /// Whether two zones keep the same offsets on the 15th of every month for
 /// two years from now: from now on, not from the start of the year, so a
 /// zone whose rules changed this year matches the zone it now keeps time
-/// with (TASK-1011).
+/// with (TASK-1011). (The tests' check; the code passes its own `from`.)
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 fn same_offsets(a: &jiff::tz::TimeZone, b: &jiff::tz::TimeZone) -> bool {
     same_offsets_from(a, b, jiff::Timestamp::now())
 }
