@@ -82,6 +82,28 @@ async fn wait_for<S>(stats: &Arc<Mutex<S>>, done: impl Fn(&S) -> bool) {
     panic!("timed out waiting for media");
 }
 
+/// `what` within five seconds, or the test fails naming what didn't come
+/// (a test that waits for ever would hold CI up for hours).
+async fn within<T>(what: &str, f: impl std::future::Future<Output = T>) -> T {
+    time::timeout(Duration::from_secs(5), f)
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
+}
+
+/// Reads what `socket` gets, `each` for every packet, until nothing comes
+/// for 100 ms, but for a second at most.
+async fn read_until_quiet(socket: &UdpSocket, mut each: impl FnMut(&[u8])) {
+    let until = time::Instant::now() + Duration::from_secs(1);
+    let mut buf = [0u8; 2048];
+    loop {
+        let quiet = (time::Instant::now() + Duration::from_millis(100)).min(until);
+        let Ok(r) = time::timeout_at(quiet, socket.recv_from(&mut buf)).await else {
+            return;
+        };
+        each(&buf[..r.unwrap().0]);
+    }
+}
+
 /// Waits (up to five seconds) for a decoded frame for the speaker,
 /// letting the receive loop run meanwhile.
 async fn next_frame(rx: &mpsc::Receiver<Vec<i16>>) -> Vec<i16> {
@@ -162,12 +184,15 @@ async fn microphone_frames_are_sent_as_pcmu_padded_and_muting_sends_silence() {
     // frame (80 samples) goes out padded with silence.
     wait_for(&sent, |s| s.packets_sent >= 1).await;
     mic_tx.send(vec![1000; 80]).unwrap();
-    let voiced = loop {
-        let f = next_frame(&spk_rx).await;
-        if f[0] != 0 {
-            break f;
+    let voiced = within("a voiced frame", async {
+        loop {
+            let f = next_frame(&spk_rx).await;
+            if f[0] != 0 {
+                break f;
+            }
         }
-    };
+    })
+    .await;
     assert_eq!(voiced.len(), 160);
     // μ-law keeps 1000 within its step size.
     assert!(
@@ -445,15 +470,15 @@ async fn bound() -> (UdpSocket, SocketAddr) {
 /// seconds at most).
 async fn next_media(socket: &UdpSocket) -> (Vec<u8>, SocketAddr) {
     let mut buf = [0u8; 2048];
-    loop {
-        let (n, from) = time::timeout(Duration::from_secs(5), socket.recv_from(&mut buf))
-            .await
-            .expect("no media")
-            .unwrap();
-        if !ice::is_stun_message(&buf[..n]) {
-            return (buf[..n].to_vec(), from);
+    within("media", async {
+        loop {
+            let (n, from) = socket.recv_from(&mut buf).await.unwrap();
+            if !ice::is_stun_message(&buf[..n]) {
+                return (buf[..n].to_vec(), from);
+            }
         }
-    }
+    })
+    .await
 }
 
 /// The RTP payload of an SRTP packet our side sent.
@@ -523,9 +548,8 @@ async fn a_session_checks_its_peer_then_media_goes_both_ways() {
     .unwrap();
     // Media comes to the address that answered, from our socket, under our
     // key: silence while nothing is said.
-    let (answered, first, from) = time::timeout(Duration::from_secs(5), answering)
+    let (answered, first, from) = within("media at the peer that answered", answering)
         .await
-        .unwrap()
         .unwrap();
     assert!(answered >= 1);
     assert_eq!(from, our_addr);
@@ -547,20 +571,20 @@ async fn a_session_checks_its_peer_then_media_goes_both_ways() {
     let check = ice::build_ice_binding_request(&txn, "ua:ub", ours.pwd.as_bytes(), 1, true, 1);
     peer.send_to(&check, our_addr).await.unwrap();
     let mut buf = [0u8; 2048];
-    loop {
-        let (n, _) = time::timeout(Duration::from_secs(5), peer.recv_from(&mut buf))
-            .await
-            .expect("no answer")
-            .unwrap();
-        if ice::is_stun_response(&buf[..n]) {
-            assert_eq!(ice::get_transaction_id(&buf[..n]), Some(txn));
-            assert!(ice::verify_message_integrity(
-                &buf[..n],
-                ours.pwd.as_bytes()
-            ));
-            break;
+    let n = within("the answer to their check during media", async {
+        loop {
+            let (n, _) = peer.recv_from(&mut buf).await.unwrap();
+            if ice::is_stun_response(&buf[..n]) {
+                break n;
+            }
         }
-    }
+    })
+    .await;
+    assert_eq!(ice::get_transaction_id(&buf[..n]), Some(txn));
+    assert!(ice::verify_message_integrity(
+        &buf[..n],
+        ours.pwd.as_bytes()
+    ));
 
     // Muted, what the microphone says goes out as silence.
     assert!(!s.is_muted());
@@ -602,14 +626,12 @@ async fn a_session_checks_its_peer_then_media_goes_both_ways() {
         assert!(unmuted, "unmuted, the microphone is heard");
         // Until the end, nothing said while muted comes.
         s.stop().await;
-        let mut buf = [0u8; 2048];
-        while let Ok(r) = time::timeout(Duration::from_millis(100), peer.recv_from(&mut buf)).await
-        {
-            let (n, _) = r.unwrap();
-            if !ice::is_stun_message(&buf[..n]) {
-                heard(&buf[..n], &mut their_ctx);
+        read_until_quiet(&peer, |pkt| {
+            if !ice::is_stun_message(pkt) {
+                heard(pkt, &mut their_ctx);
             }
-        }
+        })
+        .await;
     }
 
     // Stopped, nothing more goes out.
@@ -664,14 +686,10 @@ async fn with_no_check_answered_media_goes_to_the_best_ipv4_candidate() {
     let mut their_ctx = srtp::sdes_context(&their_keys, &our_keys).unwrap();
     assert_eq!(payload(&mut their_ctx, &pkt), vec![0xFF; 160]);
     // The low one only had our checks; the TCP and RTCP ones nothing.
-    let mut buf = [0u8; 2048];
-    while let Ok(r) = time::timeout(Duration::from_millis(100), low.recv_from(&mut buf)).await {
-        let (n, _) = r.unwrap();
-        assert!(
-            ice::is_stun_request(&buf[..n]),
-            "only checks at the low one"
-        );
-    }
+    read_until_quiet(&low, |pkt| {
+        assert!(ice::is_stun_request(pkt), "only checks at the low one");
+    })
+    .await;
     assert_eq!(quiet_for(&other, 50).await, 0);
 
     // Dropped, the session sends no more.
