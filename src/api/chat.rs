@@ -7024,6 +7024,35 @@ mod header_flag_tests {
         assert!(!super::truthy_prop(&json!(null)));
         assert!(!super::truthy_prop(&json!(1)));
     }
+
+    // TASK-0894: a meeting chat's isLiveChatEnabled as Teams reads it (true,
+    // 1, or "true", "on" or "1" in any case); live chat keeps a join from
+    // waking the chat.
+    #[test]
+    fn live_chat_reads_as_teams_reads_it() {
+        for on in [
+            json!(true),
+            json!(1),
+            json!(1.0),
+            json!("TRUE"),
+            json!("On"),
+            json!("1"),
+        ] {
+            assert!(super::live_chat_on(&on), "{on}");
+        }
+        for off in [
+            json!(false),
+            json!(0),
+            json!(2),
+            json!("false"),
+            json!("yes"),
+            json!(""),
+            json!(null),
+            json!([true]),
+        ] {
+            assert!(!super::live_chat_on(&off), "{off}");
+        }
+    }
 }
 
 #[cfg(test)]
