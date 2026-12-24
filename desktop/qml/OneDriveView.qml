@@ -1286,7 +1286,7 @@ Item {
                         // A click selects the row alone (Ctrl adds or removes
                         // it); a double click opens it.
                         TapHandler {
-                            onTapped: (ev, button) => (ev.modifiers & Qt.ControlModifier) ? root.toggle(frow.modelData) : root.selectOnly(frow.modelData)
+                            onTapped: (ev, button) => (point.modifiers & Qt.ControlModifier) ? root.toggle(frow.modelData) : root.selectOnly(frow.modelData)
                             onDoubleTapped: frow.activate()
                         }
                         Accessible.role: Accessible.Row
@@ -2156,7 +2156,7 @@ Item {
                 }
                 HoverHandler { id: srh }
                 TapHandler {
-                    onTapped: (ev, button) => (ev.modifiers & Qt.ControlModifier) ? root.toggle(sr.modelData) : root.selectOnly(sr.modelData)
+                    onTapped: (ev, button) => (point.modifiers & Qt.ControlModifier) ? root.toggle(sr.modelData) : root.selectOnly(sr.modelData)
                     onDoubleTapped: root.openSharedFile(sr.modelData)
                 }
                 TapHandler {
@@ -2453,7 +2453,7 @@ Item {
         HoverHandler { id: tileHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: hovered ? tileDwell.restart() : tileDwell.stop() }
         Timer { id: tileDwell; interval: 250; onTriggered: root.prefetch(tile.modelData) }
         TapHandler {
-            onTapped: (ev, button) => (ev.modifiers & Qt.ControlModifier) ? root.toggle(tile.modelData) : tile.modelData.remote_id && tile.modelData.is_folder ? root.openFolder(tile.modelData.name, tile.modelData.remote_drive_id, tile.modelData.remote_id) : tile.modelData.is_folder ? root.openFolder(tile.modelData.name, tile.modelData.drive_id, tile.modelData.id) : root.selectOnly(tile.modelData)
+            onTapped: (ev, button) => (point.modifiers & Qt.ControlModifier) ? root.toggle(tile.modelData) : tile.modelData.remote_id && tile.modelData.is_folder ? root.openFolder(tile.modelData.name, tile.modelData.remote_drive_id, tile.modelData.remote_id) : tile.modelData.is_folder ? root.openFolder(tile.modelData.name, tile.modelData.drive_id, tile.modelData.id) : root.selectOnly(tile.modelData)
             onDoubleTapped: if (!tile.modelData.is_folder && tile.modelData.web_url) Backends.files.openFile(tile.modelData.web_url, tile.modelData.name, JSON.stringify(tile.modelData))
         }
         TapHandler { acceptedButtons: Qt.RightButton; onTapped: (ev) => actions.popup(tile.modelData, tile, ev.position.x, ev.position.y) }
