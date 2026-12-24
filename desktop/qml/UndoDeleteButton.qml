@@ -3,6 +3,7 @@
 
 import QtQuick
 
+import com.ost.desktop
 // Teams' Undo after your deleted post's or reply's tombstone in a posts
 // channel and its post view (message-undo-delete-btn, 4584 `W`; shown
 // while the message can be restored, TASK-0418). Measured on winpc
@@ -33,7 +34,7 @@ Text {
         font.family: undo.th.font; font.pixelSize: undo.th.base; font.italic: true
         text: qsTr("This message has been deleted.")
     }
-    function restore() { if (undo.messageId) chatBackend.undoDeleteMessage(undo.messageId) }
+    function restore() { if (undo.messageId) Backends.chat.undoDeleteMessage(undo.messageId) }
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     TapHandler { onTapped: undo.restore() }
     activeFocusOnTab: true

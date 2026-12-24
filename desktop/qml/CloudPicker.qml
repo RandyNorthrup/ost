@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 
@@ -132,14 +133,14 @@ Popup {
     readonly property real mediaName: mediaNames ? 44 : 0
     function loadUx() {
         let u = {}
-        try { u = JSON.parse(settingsBackend.setting("photosUxSetting") || "{}") || {} } catch (e) {}
+        try { u = JSON.parse(Backends.settings.setting("photosUxSetting") || "{}") || {} } catch (e) {}
         mediaLayout = ["river", "masonry", "grid"].indexOf(u.layoutAlgorithm) >= 0 ? u.layoutAlgorithm : "river"
         mediaZoom = Math.max(150, Math.min(500, Math.round(u.zoomLevel || 200)))
     }
     function mergeUx(o) {
         let u = {}
-        try { u = JSON.parse(settingsBackend.setting("photosUxSetting") || "{}") || {} } catch (e) {}
-        settingsBackend.setSetting("photosUxSetting", JSON.stringify(Object.assign(u, o)))
+        try { u = JSON.parse(Backends.settings.setting("photosUxSetting") || "{}") || {} } catch (e) {}
+        Backends.settings.setSetting("photosUxSetting", JSON.stringify(Object.assign(u, o)))
     }
     function setLayout(l) { mediaLayout = l; mergeUx({ layoutAlgorithm: l }) }
     function setZoom(z) { mediaZoom = Math.max(150, Math.min(500, z)); mergeUx({ zoomLevel: mediaZoom }) }
@@ -237,7 +238,7 @@ Popup {
     // The tiles' and Media's pictures: each answer reaches only the tiles
     // showing that file (ThumbFeed, TASK-0470).
     readonly property ThumbFeed thumbFeed: ThumbFeed { size: "c400x400" }
-    function ask(op, args, item) { seq++; loading = true; filesBackend.driveAction(tag + seq + ":" + op, JSON.stringify(item || {}), JSON.stringify(args || {})) }
+    function ask(op, args, item) { seq++; loading = true; Backends.files.driveAction(tag + seq + ":" + op, JSON.stringify(item || {}), JSON.stringify(args || {})) }
     function openPlace(key) {
         navOpen = false; place = key; trail = []; rows = []; people = []
         if (key === "home") ask("attach_recent")
@@ -302,14 +303,14 @@ Popup {
     onOpened: {
         selected = []; navOpen = false
         loadUx()
-        filesBackend.driveAction(tag + "quick_access", "{}", "{}")
+        Backends.files.driveAction(tag + "quick_access", "{}", "{}")
         if (entry && entry.channel_id) {
             place = "channel"; rows = []; trail = []
             ask("attach_place", { place: "channel", team_id: entry.team_id, channel_id: entry.channel_id })
         } else openPlace(entry === "myfiles" ? "myfiles" : "home")
     }
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, error) {
             if (!op.startsWith(dlg.tag)) return
             const v = result ? JSON.parse(result) : null
@@ -1175,10 +1176,10 @@ Popup {
         if (!n || !here) return
         newFolderDialog.close()
         loading = true
-        filesBackend.driveAction(tag + "picker_create_folder", "{}", JSON.stringify({ drive_id: here.drive_id, item_id: here.item_id, name: n, color: newFolderColor }))
+        Backends.files.driveAction(tag + "picker_create_folder", "{}", JSON.stringify({ drive_id: here.drive_id, item_id: here.item_id, name: n, color: newFolderColor }))
     }
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, error) {
             if (op !== dlg.tag + "picker_create_folder" && op !== dlg.tag + "picker_upload") return
             dlg.loading = false
@@ -1296,7 +1297,7 @@ Popup {
     function upload(paths) {
         if (!here || !paths.length) return
         loading = true
-        filesBackend.driveAction(tag + "picker_upload", "{}", JSON.stringify({ drive_id: here.drive_id, item_id: here.item_id, paths: paths }))
+        Backends.files.driveAction(tag + "picker_upload", "{}", JSON.stringify({ drive_id: here.drive_id, item_id: here.item_id, paths: paths }))
     }
     // Media's bar buttons (Fluent subtle, 32 x 31.3, 20 px icons).
     component MediaBtn: Rectangle {
@@ -1435,7 +1436,7 @@ Popup {
         else if (op === "zoom") setZoom(arg)
         const t = mediaTiles.tiles, first = t.find(x => x.y + x.h >= mediaFlick.contentY)
         const day = it => it ? takenOf(it).toISOString().slice(0, 10) : ""
-        return { layout: mediaLayout, zoom: mediaZoom, saved: settingsBackend.setting("photosUxSetting"), contentY: Math.round(mediaFlick.contentY),
+        return { layout: mediaLayout, zoom: mediaZoom, saved: Backends.settings.setting("photosUxSetting"), contentY: Math.round(mediaFlick.contentY),
                  contentHeight: Math.round(mediaFlick.contentHeight), first: first ? rows[first.i].name + " " + day(rows[first.i]) : "",
                  newest: day(rows[0]), oldest: day(rows[rows.length - 1]), markY: Math.round(channel.markY), month: channel.markDate.toLocaleDateString(Qt.locale(), "MMMM yyyy") }
     }

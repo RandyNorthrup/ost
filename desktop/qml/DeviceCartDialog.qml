@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' device store cart (measured on winpc 2026-11-20; CSS px): a 720
@@ -83,7 +84,7 @@ Popup {
                     width: parent.width; height: 96.7
                     Rectangle {
                         y: 20; width: 92.5; height: 56.1; radius: 4; color: "#FFFFFF"
-                        Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.picture(row.modelData.image || "") }
+                        Image { anchors.fill: parent; source: { Backends.core.emoticonsVersion; return Backends.core.picture(row.modelData.image || "") }
                             fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true; sourceSize: Qt.size(185, 112) }
                         Accessible.role: Accessible.Graphic; Accessible.name: (row.modelData.name || "") + "-image"
                     }
@@ -136,14 +137,14 @@ Popup {
             Text {
                 text: qsTr("Privacy"); font.family: root.th.font; font.pixelSize: 12; color: root.th.brandForeground1
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: backend.openExternal("https://unifiedcommunications.com/docs/teams-marketplace/en-us/privacy-policy") }
+                TapHandler { onTapped: Backends.core.openExternal("https://unifiedcommunications.com/docs/teams-marketplace/en-us/privacy-policy") }
                 Accessible.role: Accessible.Link; Accessible.name: text
             }
             Text { text: "|"; font.family: root.th.font; font.pixelSize: 12; color: root.th.brandForeground1 }
             Text {
                 text: qsTr("Terms of service"); font.family: root.th.font; font.pixelSize: 12; color: root.th.brandForeground1
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: backend.openExternal("https://unifiedcommunications.com/docs/teams-marketplace/en-us/terms-of-service") }
+                TapHandler { onTapped: Backends.core.openExternal("https://unifiedcommunications.com/docs/teams-marketplace/en-us/terms-of-service") }
                 Accessible.role: Accessible.Link; Accessible.name: text
             }
         }

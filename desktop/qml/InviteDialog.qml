@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls
 
 // Teams' "Invite people to join you" (share-meeting-invite-dialog, measured
@@ -69,7 +70,7 @@ Popup {
         label: root.copied ? qsTr("Copied to clipboard") : qsTr("Copy meeting link")
         onClicked: {
             if (root.copied) return
-            backend.copyText(root.link)
+            Backends.core.copyText(root.link)
             root.copied = true
             copiedTimer.restart()
         }
@@ -85,7 +86,7 @@ Popup {
         y: root.showAdd ? 202 : 146
         icon: "invite-mail-16"
         label: qsTr("Share via default email")
-        onClicked: backend.openExternal("mailto:?subject=" + encodeURIComponent(qsTr("Join Teams meeting in progress"))
+        onClicked: Backends.core.openExternal("mailto:?subject=" + encodeURIComponent(qsTr("Join Teams meeting in progress"))
             + "&body=" + encodeURIComponent(qsTr("You're invited to join a Microsoft Teams meeting\r\n\r\nUse the link below to join\r\n%1").arg(root.link)))
     }
 

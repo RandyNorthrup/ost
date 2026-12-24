@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
+import com.ost.desktop
 // Teams' Attach for a compose box: the Attach popover, the cloud file
 // picker, the files picked for the next message (each read for its card
 // first) and their cards' Link settings. Used by a conversation's compose
@@ -98,7 +99,7 @@ Item {
             // file, say in another chat, is told apart.)
             const seq = ++ca.seq
             pending = pending.concat([{ key: key, name: f.name, kind: f.kind || "", loading: true, seq: seq }])
-            filesBackend.driveAction(tag + seq + "|" + encodeURIComponent(key) + ":attach_prepare",
+            Backends.files.driveAction(tag + seq + "|" + encodeURIComponent(key) + ":attach_prepare",
                 JSON.stringify({ name: f.name, web_url: f.web_url, drive_id: f.drive_id || "", id: f.id || "", kind: f.kind || "" }),
                 JSON.stringify({ check_chat: checkChat || "" }))
         }
@@ -118,7 +119,7 @@ Item {
     signal accessChecked(string key, bool noAccess, bool group)
     function update(key, changes) { pending = pending.map(c => c.key === key ? Object.assign({}, c, changes) : c) }
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, error) {
             if (!op.startsWith(ca.tag)) return
             const rest = op.slice(ca.tag.length)
@@ -176,7 +177,7 @@ Item {
         id: attachMenuC
         AttachMenu {
             id: attachMenu
-            onAttachCloud: { if (backend.personalAccount) { ca.personalPickerNow().open(); return } ca.cloudPickerNow().entry = "home"; ca.cloudPickerNow().open() }
+            onAttachCloud: { if (Backends.core.personalAccount) { ca.personalPickerNow().open(); return } ca.cloudPickerNow().entry = "home"; ca.cloudPickerNow().open() }
             onBrowseChannels: { ca.cloudPickerNow().entry = { team: ca.teamName, team_id: ca.teamId, channel_id: ca.chatId }; ca.cloudPickerNow().open() }
             onUpload: ca.uploadRequested()
             onPicked: f => ca.attach([f])
@@ -270,7 +271,7 @@ Item {
         // (Numbered as its read is, TASK-0978: its answer is this card's.)
         const seq = ++ca.seq
         ca.update(key, { linking: true, linkSeq: seq, wantLine: line, link: { scope: scope, edit: edit, expiration: expiration, password: password } })
-        filesBackend.driveAction(ca.tag + seq + "|" + encodeURIComponent(key) + ":attach_link", "{}", JSON.stringify({ site: c.file.site_url, list: c.file.list_id, item: c.file.unique_id,
+        Backends.files.driveAction(ca.tag + seq + "|" + encodeURIComponent(key) + ":attach_link", "{}", JSON.stringify({ site: c.file.site_url, list: c.file.list_id, item: c.file.unique_id,
             scope: scope, edit: edit, expiration: expiration, password: password, chat_id: ca.chatId }))
     }
     property var linkDialogObj: null

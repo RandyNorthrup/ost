@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import "message_date.mjs" as MessageDate
 import "markdown_safe.mjs" as MarkdownSafe
 import "local_date.mjs" as LocalDate
@@ -124,7 +125,7 @@ QtObject {
     /// Teams' regional formats (Settings ▸ General ▸ Language and regional
     /// formats; read once, as a change applies after a restart). Every
     /// date and time OST shows goes through these.
-    readonly property var regional: JSON.parse(backend.regionalFormatsJson())
+    readonly property var regional: JSON.parse(Backends.core.regionalFormatsJson())
     /// Teams' App language reads right to left (Arabic, Hebrew, Persian):
     /// it then mirrors its whole layout (dir="rtl"); src/i18n.cpp mirrors
     /// OST's windows the same way.
@@ -132,7 +133,7 @@ QtObject {
     /// The icons Teams mirrors then (its Fluent icons' flipInRtl), by stem.
     readonly property var rtlFlips: {
         const m = ({})
-        if (rtl) JSON.parse(backend.rtlFlipIconsJson()).forEach(n => m[n] = true)
+        if (rtl) JSON.parse(Backends.core.rtlFlipIconsJson()).forEach(n => m[n] = true)
         return m
     }
     /// Whether a Fluent icon ("arrow-reply-20-filled") is drawn mirrored.

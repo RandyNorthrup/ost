@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Effects
 
 // Teams' in-call alerts (calling-alerts; seen on winpc 2026-11-11 in a
@@ -74,7 +75,7 @@ Item {
         // Alerts whose text Teams gives as HTML (a span at 600, a link).
         text: root.richText ? "<style>a { color: " + root.th.brandLink + "; text-decoration: none; }</style>" + root.text : root.text
         textFormat: root.richText ? Text.RichText : Text.PlainText
-        onLinkActivated: link => backend.openExternal(link)
+        onLinkActivated: link => Backends.core.openExternal(link)
         HoverHandler { enabled: root.richText; cursorShape: body.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         font.family: root.th.font; font.pixelSize: 14
         color: root.icon.length > 0 ? root.th.textSecondary : root.th.text

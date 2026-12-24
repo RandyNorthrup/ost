@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' picture viewer (its PhotoSwipe lightbox, measured on winpc
@@ -107,7 +108,7 @@ Item {
                 BarButton { icon: "zoom-in-20"; tip: qsTr("Zoom in"); onClicked: root.zoom = Math.min(8, root.zoom * 1.5) }
             }
             Item { width: 8.7; height: 31.3; Rectangle { x: 0; y: 5.67; width: 0.67; height: 20; color: "#525252" } }
-            BarButton { icon: "arrow-download-20"; tip: qsTr("Download"); onClicked: if (root.current) chatBackend.imageDownload(root.current.local_path || "", "image") }
+            BarButton { icon: "arrow-download-20"; tip: qsTr("Download"); onClicked: if (root.current) Backends.chat.imageDownload(root.current.local_path || "", "image") }
         }
     }
 

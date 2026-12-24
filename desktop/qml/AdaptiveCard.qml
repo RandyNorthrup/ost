@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import "card_markdown.mjs" as CardMd
 
@@ -102,7 +103,7 @@ Item {
     function setValue(id, v) { if (!id) return; const o = Object.assign({}, values); o[id] = v; values = o }
     function run(a) {
         const t = lc(a.type, "")
-        if (t === "action.openurl") { if (card.hostsLinks) card.openLink(a.url); else backend.openExternal(a.url) }
+        if (t === "action.openurl") { if (card.hostsLinks) card.openLink(a.url); else Backends.core.openExternal(a.url) }
         else if (t === "action.showcard") openShowCard = openShowCard === (a.id || a.title) ? "" : (a.id || a.title)
         else if (t === "action.togglevisibility") toggle(a.targetElements)
         else card.action(a, values)
@@ -110,7 +111,7 @@ Item {
     /// A card link's href, or "" for a link Teams wouldn't open (file:,
     /// smb:, other apps' schemes: shown as plain text, as Teams' sanitizer
     /// leaves them).
-    function href(url) { return url ? backend.linkHref(String(url)) : "" }
+    function href(url) { return url ? Backends.core.linkHref(String(url)) : "" }
     // Markdown as Teams' cards support it: **bold**, _italic_ / *italic*,
     // [links](url) (their text may hold brackets: "[sample[bot]](url)"),
     // backslash escapes, "- " and "1. " lists, line breaks.
@@ -328,7 +329,7 @@ Item {
             color: card.colorOf(e.color, e.isSubtle === true)
             linkColor: card.th.brandForeground1
             horizontalAlignment: card.lc(e.horizontalAlignment, "left") === "center" ? Text.AlignHCenter : card.lc(e.horizontalAlignment, "left") === "right" ? Text.AlignRight : Text.AlignLeft
-            onLinkActivated: link => backend.openExternal(link)
+            onLinkActivated: link => Backends.core.openExternal(link)
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
     }
@@ -362,7 +363,7 @@ Item {
                 if (link) t = '<a href="' + link + '">' + t + "</a>"
                 return t
             }).join("")
-            onLinkActivated: link => backend.openExternal(link)
+            onLinkActivated: link => Backends.core.openExternal(link)
         }
     }
     Component {
@@ -387,7 +388,7 @@ Item {
                 Image {
                     id: pic
                     anchors.fill: parent
-                    source: { backend.emoticonsVersion; return backend.cardImage(img.e.url || "") }
+                    source: { Backends.core.emoticonsVersion; return Backends.core.cardImage(img.e.url || "") }
                     fillMode: picBox.corner > 0 ? Image.PreserveAspectCrop : Image.PreserveAspectFit
                     asynchronous: true
                     smooth: true
@@ -479,7 +480,7 @@ Item {
                     required property var modelData
                     readonly property real side: card.imagePx[card.lc(imageFlow.e.imageSize, "medium")] || 54
                     width: side; height: side
-                    source: { backend.emoticonsVersion; return backend.cardImage(modelData.url || "") }
+                    source: { Backends.core.emoticonsVersion; return Backends.core.cardImage(modelData.url || "") }
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
                 }
@@ -501,7 +502,7 @@ Item {
             Image {
                 visible: !!cont.e.backgroundImage
                 anchors.fill: parent
-                source: { backend.emoticonsVersion; return cont.e.backgroundImage ? backend.cardImage(typeof cont.e.backgroundImage === "string" ? cont.e.backgroundImage : cont.e.backgroundImage.url) : "" }
+                source: { Backends.core.emoticonsVersion; return cont.e.backgroundImage ? Backends.core.cardImage(typeof cont.e.backgroundImage === "string" ? cont.e.backgroundImage : cont.e.backgroundImage.url) : "" }
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
             }
@@ -705,7 +706,7 @@ Item {
                             lineHeight: 20; lineHeightMode: Text.FixedHeight
                             font.family: card.th.font; font.pixelSize: 14; color: card.th.text
                             linkColor: card.th.brandForeground1
-                            onLinkActivated: link => backend.openExternal(link)
+                            onLinkActivated: link => Backends.core.openExternal(link)
                         }
                     }
                 }

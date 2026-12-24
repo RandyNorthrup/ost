@@ -3,6 +3,7 @@
 
 import QtQuick
 
+import com.ost.desktop
 // Teams' avatars retirement notice (module 811151; ECS
 // enableAvatarRetirementNotice, avatarRetirementLinkUrl; measured in the
 // pre-join picker on winpc 2026-11-17): a Fluent warning message bar
@@ -51,7 +52,7 @@ Item {
                 font.underline: true
                 color: root.th.brandForeground1
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: backend.openExternal("https://aka.ms/AvatarsUpdate") }
+                TapHandler { onTapped: Backends.core.openExternal("https://aka.ms/AvatarsUpdate") }
                 Accessible.role: Accessible.Link
                 Accessible.name: qsTr("Learn more about the Avatars retirement update")
             }
