@@ -7727,10 +7727,14 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "inviter": c.inviter,
                 "inviterName": c.inviter_name,
                 "external": c.external,
+                // A one-on-one chat with a phone number (Teams' "(SMS)").
                 "favorite": fav_rank(&c.id).is_some(),
                 "favoriteRank": fav_rank(&c.id),
             });
             row["nameUnresolved"] = Value::Bool(c.name_unresolved);
+            // A one-on-one with a phone number: "(SMS)" for "(External)"
+            // (Teams' isTFWSmsChat; apart, for json!'s recursion limit).
+            row["sms"] = Value::Bool(c.sms);
             // A meeting chat muted (or not) by your meeting-chat
             // notification settings: its mute follows them
             // (remute_by_settings, TASK-0924). (Set apart: one more key

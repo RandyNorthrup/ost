@@ -2888,6 +2888,33 @@ mod external_label_tests {
         ));
         assert!(!is_external_record(&json!({"userType": "Guest"})));
     }
+
+    #[test]
+    fn a_one_on_one_with_a_phone_number_is_an_sms_chat() {
+        use super::is_sms_chat;
+        let m = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let me = "8:orgid:00000000-0000-0000-0000-000000000001";
+        assert!(is_sms_chat(true, false, &m(&[me, "4:+18055550100"])));
+        // Not a group, not a chat with no phone number, not with someone on
+        // Teams free in it, not on a personal account.
+        assert!(!is_sms_chat(false, false, &m(&[me, "4:+18055550100"])));
+        assert!(!is_sms_chat(
+            true,
+            false,
+            &m(&[me, "8:orgid:00000000-0000-0000-0000-000000000002"])
+        ));
+        assert!(!is_sms_chat(
+            true,
+            false,
+            &m(&[me, "4:+18055550100", "8:live:.cid.5310ca1"])
+        ));
+        assert!(!is_sms_chat(
+            true,
+            true,
+            &m(&["8:live:.cid.1", "4:+18055550100"])
+        ));
+        assert!(!is_sms_chat(true, false, &[]));
+    }
 }
 
 #[cfg(test)]
@@ -4011,6 +4038,22 @@ pub struct ChatInfo {
     /// Someone in it uses Teams free (an `8:live:` member): Teams shows
     /// them as External and turns off calls and files in the chat.
     pub external: bool,
+    /// A one-on-one chat with a phone number (an SMS chat, see
+    /// [`is_sms_chat`]): Teams tags its row "(SMS)" where others get
+    /// "(External)".
+    pub sms: bool,
+}
+
+/// Whether a work account's chat is an SMS chat, as Teams 26334 tells
+/// (isTFWSmsChat, module 417750 lC): a one-on-one chat with no one on
+/// Teams free in it and a phone number (`4:`) among its members. Its row
+/// shows Teams' "(SMS)" (sms_external_tag_with_brackets) after the
+/// preview, in place of "(External)".
+pub fn is_sms_chat(one_on_one: bool, personal: bool, members: &[String]) -> bool {
+    !personal
+        && one_on_one
+        && !members.iter().any(|m| crate::identity::is_consumer_mri(m))
+        && members.iter().any(|m| m.starts_with("4:"))
 }
 
 /// Teams' backroom chat kind from the thread's properties (its
@@ -4750,6 +4793,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         } else {
             members.iter().any(|m| crate::identity::is_consumer_mri(m))
         };
+        let sms = is_sms_chat(one_on_one_thread, personal, &members);
         let peer = one_on_one_thread
             .then(|| {
                 members
@@ -5061,6 +5105,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 }),
             peer,
             external,
+            sms,
             activity_ms: {
                 let message = conv
                     .last_message

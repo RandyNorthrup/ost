@@ -2791,7 +2791,9 @@ Rectangle {
         }
         // The last message (Show message previews), then "(External)" for
         // a chat with someone outside your org (Teams' federation tag after
-        // the preview, chat-list-federation-tag).
+        // the preview, chat-list-federation-tag), or "(SMS)" for a
+        // one-on-one chat with a phone number (Teams 26334 shows the SMS tag
+        // in its place: isTFWSmsChat before isExternal).
         // (The tag is its own text after the preview, so a long preview
         // elides before it and the tag stays.)
         Text {
@@ -2813,10 +2815,10 @@ Rectangle {
         }
         Text {
             id: externalTag
-            visible: previewText.visible && row.chat.external === true
+            visible: previewText.visible && (row.chat.sms === true || row.chat.external === true)
             x: previewText.x + previewText.width + (previewText.text ? 4 : 0); y: 26
             textFormat: Text.PlainText
-            text: qsTr("(External)")
+            text: row.chat.sms === true ? qsTr("(SMS)") : qsTr("(External)")
             font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
             font.weight: row.unread ? Font.DemiBold : Font.Normal
             color: root.th.onFill(hcFill2, row.unread ? root.th.text : root.th.textSecondary)
