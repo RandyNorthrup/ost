@@ -6447,7 +6447,7 @@ pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Op
     // (Refused once, "You don't have access to this", and not asked again
     // until a push names it; TASK-0916.)
     if known_missing(client, What::ReadHorizons(chat_id)) {
-        return Ok(None);
+        return Ok(not_read(chat_id));
     }
     let receipts_on = receipts_on_as_known(client);
     // Members known (a 1:1's id, or kept): decided at once. Not yet known:
@@ -6463,7 +6463,7 @@ pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Op
                     members = members.len(),
                     "read horizons not read, as Teams"
                 );
-                return Ok(None);
+                return Ok(not_read(chat_id));
             }
             let horizons = read_horizons(client, chat_id).await?;
             (members, horizons)
@@ -6476,14 +6476,14 @@ pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Op
             let members = members?;
             if !reads_horizons(chat_id, &members, receipts_on) {
                 note_roster(chat_id, members.len());
-                return Ok(None);
+                return Ok(not_read(chat_id));
             }
             (members, horizons?)
         }
     };
     note_roster(chat_id, members.len());
     let Some(text) = horizons else {
-        return Ok(None);
+        return Ok(not_read(chat_id));
     };
     let me = client.self_mri().unwrap_or_default();
     let rule = peer_horizon(&text, &me, &members);
@@ -6494,6 +6494,19 @@ pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Op
             .insert(chat_id.to_string(), (v, me, members));
     }
     Ok(rule)
+}
+
+/// No Seen for the chat, and none kept: horizons read at an earlier open
+/// don't outlive this open's "not read" (receipts switched off since, the
+/// chat grown past 20, refused), as Teams' query answers null then and its
+/// hook shows no Seen (139267 626375); a pushed receipt then reads nothing
+/// either, until an open reads them again.
+fn not_read(chat_id: &str) -> Option<SeenRule> {
+    kept_horizons()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(chat_id);
+    None
 }
 
 /// A chat's members if known with no request: a work account's 1:1 (its
