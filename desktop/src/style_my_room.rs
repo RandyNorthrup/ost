@@ -238,8 +238,14 @@ pub fn info() -> serde_json::Value {
         "asks": ASKS.load(Ordering::SeqCst),
         "stills": STILLS.load(Ordering::SeqCst),
         "requests": REQUESTS.load(Ordering::SeqCst),
+        "statuses": STATUSES.lock().map(|s| s.clone()).unwrap_or_default(),
     })
 }
+
+/// The last generation's calls: each one's HTTP status, 0 for no answer
+/// (the live harness stops at a 429 and tries another theme only after an
+/// answer).
+static STATUSES: Mutex<Vec<u16>> = Mutex::new(Vec::new());
 
 /// One still of the camera (the preview's or the call's, before the video
 /// effects), as a JPEG in memory. Only [`generate`] asks for it.
@@ -359,6 +365,9 @@ impl Failure {
 /// why there are none.
 pub async fn generate(key: &str) -> Result<Vec<String>, Failure> {
     ASKS.fetch_add(1, Ordering::SeqCst);
+    if let Ok(mut s) = STATUSES.lock() {
+        s.clear();
+    }
     let mood = mood_id(key).ok_or(Failure::Service)?;
     let n = parallel();
     if generated_today() + n > generation_limit() {
@@ -392,6 +401,12 @@ pub async fn generate(key: &str) -> Result<Vec<String>, Failure> {
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_default();
     REQUESTS.fetch_add(chosen.len() as u32, Ordering::SeqCst);
+    tracing::info!(
+        "Style my room: the still as sent: {}x{}, {} bytes",
+        STILL_SIZE.0,
+        STILL_SIZE.1,
+        jpeg.len()
+    );
     let calls = chosen
         .iter()
         .map(|theme| api::score(&client, &path, &jpeg, theme, false));
@@ -402,6 +417,17 @@ pub async fn generate(key: &str) -> Result<Vec<String>, Failure> {
     .await
     .map_err(|_| Failure::Service)?;
     drop(jpeg);
+    if let Ok(mut s) = STATUSES.lock() {
+        *s = answers
+            .iter()
+            .map(|a| match a {
+                Ok(_) => 200,
+                Err(api::ScoreError::Http(code)) => *code,
+                Err(api::ScoreError::NotPicture { .. }) => 200,
+                Err(api::ScoreError::Call(_)) => 0,
+            })
+            .collect();
+    }
     let mut keys = Vec::new();
     for a in answers {
         match read_answer(a) {

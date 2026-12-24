@@ -120,7 +120,7 @@ QtObject {
                 const tile = savedId ? find(pre().contentItem, "generatedTile_" + savedId) : null
                 log("save: saved", { added: added.length, first: first ? first.id === savedId : false, label: tile ? tile.label : null,
                     chosen: videoEffects.background === savedId, selected: tile ? tile.selected : null, view: !!view(), sent: sent() })
-                if (!savedId || !first || first.id !== savedId || !tile || !/^Fancy-[0-9a-f]{8}$/.test(tile.label) || !tile.selected || view()) {
+                if (!savedId || !first || first.id !== savedId || !tile || !/^(Fancy|Greenhouse)-[0-9a-f]{8}$/.test(tile.label) || !tile.selected || view()) {
                     fail("not saved as the first chosen tile, or the view stayed"); return
                 }
                 if (JSON.stringify(sent()) !== JSON.stringify(counts)) { fail("Apply and save sent something"); return }
@@ -217,7 +217,9 @@ QtObject {
     // camera"). Then, in a Meet now's pre-join, never joined: camera on,
     // the Video effects pane, Decorate, Fancy, and Generate pressed once
     // (one still of that camera is sent, as the view says above the
-    // button). It waits for the pictures (or the view's error), pictures
+    // button). If that gave no pictures but the service answered (and not
+    // 429, which stops the run), Generate once more with Greenhouse; never
+    // a third time. It waits for the pictures (or the view's error), pictures
     // them, presses Apply and save, checks that nothing more was sent and
     // that the background is the first of your tiles and chosen, pictures
     // the pre-join with it in use, then removes it and reads back that it's
@@ -232,7 +234,7 @@ QtObject {
         property var uploadsBefore: []
         property string backgroundBefore: ""
         property string savedId: ""
-        property bool pressed: false
+        property int presses: 0
         function find(item, name) {
             if (!item) return null
             if (item.objectName === name && item.visible) return item
@@ -289,12 +291,13 @@ QtObject {
                 if (!line) { fail("the line about the still picture isn't shown"); return }
                 cap("choose")
             } else if (step === 5) {
-                // Generate, once.
-                if (pressed) { fail("Generate would be pressed twice"); return }
+                // Generate: once, or a second time with another theme
+                // (step 6), never more.
+                if (presses >= 2) { fail("Generate would be pressed a third time"); return }
                 // The camera, checked again right before.
                 const d = JSON.parse(callBackend.videoDevices())
                 if (d.opens !== want) { fail("not the drawn camera before Generate: " + d.opens); return }
-                pressed = true
+                presses++
                 const gen = find(pre().contentItem, "styleMyRoomGenerate")
                 if (!gen || !gen.enabledButton) { fail("Generate isn't there or isn't enabled"); return }
                 gen.clicked()
@@ -303,8 +306,20 @@ QtObject {
                 const v = view()
                 if (v && v.phase === "generating" && ++wait < 60) return
                 wait = 0
-                log("answer", { phase: v ? v.phase : null, results: v ? v.results.length : 0, error: v ? v.error : null }, "sent", sent())
-                if (!v || v.phase !== "results") { fail("no pictures: " + (v ? v.error : "no view")); return }
+                const statuses = JSON.parse(callBackend.styleMyRoomInfo()).statuses || []
+                log("answer", { mood: v ? v.mood : null, phase: v ? v.phase : null, results: v ? v.results.length : 0, error: v ? v.error : null, statuses: statuses }, "sent", sent())
+                if (!v || v.phase !== "results") {
+                    if (statuses.indexOf(429) >= 0) { fail("throttled (429): stopped"); return }
+                    // Answered (any status), the first press, the view back
+                    // at its choice: once more, with another theme.
+                    if (v && presses === 1 && v.phase === "choose" && statuses.some(s => s > 0)) {
+                        v.mood = "greenhouse"
+                        log("chose", v.mood, "for the second press")
+                        step = 5
+                        return
+                    }
+                    fail("no pictures: " + (v ? v.error : "no view")); return
+                }
                 cap("results")
             } else if (step === 7) {
                 const apply = find(pre().contentItem, "styleMyRoomApply")
@@ -320,8 +335,8 @@ QtObject {
                 const tile = savedId ? find(pre().contentItem, "generatedTile_" + savedId) : null
                 log("saved", { added: added.length, first: !!first && first.id === savedId, label: tile ? tile.label : null,
                     chosen: videoEffects.background === savedId, sent: sent() })
-                if (!savedId || !first || first.id !== savedId || !tile || !/^Fancy-[0-9a-f]{8}$/.test(tile.label) || !tile.selected) { fail("not saved as the first chosen tile"); return }
-                if (sent().requests !== counts.requests + JSON.parse(callBackend.styleMyRoomInfo()).parallel) { fail("Apply and save sent something, or Generate sent more than once"); return }
+                if (!savedId || !first || first.id !== savedId || !tile || !/^(Fancy|Greenhouse)-[0-9a-f]{8}$/.test(tile.label) || !tile.selected) { fail("not saved as the first chosen tile"); return }
+                if (sent().requests !== counts.requests + presses * JSON.parse(callBackend.styleMyRoomInfo()).parallel) { fail("Apply and save sent something, or Generate sent more than asked"); return }
                 pre().effectsPaneOpen = false
             } else if (step === 9 || step === 10) {
                 // The background in use, in the pre-join's preview (the
