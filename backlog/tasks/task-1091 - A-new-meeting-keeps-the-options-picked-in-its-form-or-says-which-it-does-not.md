@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@callbar'
 created_date: '2026-12-24T10:41:00Z'
-updated_date: '2026-12-24T10:54:00Z'
+updated_date: '2026-12-24T11:30:00Z'
 labels:
   - calendar
 dependencies: []
@@ -38,4 +38,8 @@ The scheduling form's Options pane (Who can bypass the lobby, Record and transcr
 - Repeating meeting: the create gives the series' join link, so the options are set once for the whole series.
 - Channel meeting: the same set on its join link (to measure in the live check).
 - "Teams meeting" off: no join link, and the pane offers nothing.
+
+- 2026-12-24 (Teams 26334 on testpc1, test1, measured): New ▸ Event is Outlook's hosted form; turning on "Microsoft Teams meeting" makes the online meeting at once (createOnlineMeeting), and its options are readable 1.2 s later (200, no 404). Options opens the whole Meeting options dialog with the server's real values (this tenant: People in my org and guests, Off); Apply POSTs every option (AutoRecordAndTranscribeMode "AutoRecordingAndTranscription" for Record and transcribe) and gets a success per option; Save is CreateCalendarEvent with no options request after it. Teams has no "More options" link.
+- The pane (AC #3): OST makes its meeting at Save, so there is nothing to read before then. Both lists open at "Organization default", which names no value and sends nothing; every real value picked, Off included, is set. A virtual appointment's recording starts there too. Editing an existing meeting is unchanged (no pane).
+- Teams' lists have more values (lobby: People in my org, trusted orgs, and guests; recording: Transcribe only, Record only): main, not this hotfix.
 <!-- SECTION:NOTES:END -->
