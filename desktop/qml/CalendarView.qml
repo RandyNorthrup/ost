@@ -34,6 +34,8 @@ import "html_text.mjs" as HtmlText
 //   series), and the expand button for the event page (MeetingForm).
 Item {
     id: root
+    /// The window's theme, for the parts given one by name.
+    readonly property Theme th: theme
     property var events: []
     /// The first day shown (local midnight).
     property date start: CalLayout.workWeekStart(new Date(), 0)
@@ -5583,7 +5585,7 @@ Item {
                 id: composeClose
                 anchors.right: parent.right; width: 48; height: 48
                 color: ccHover.hovered ? composeBar.hoverFill : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(composeClose, composeBar.glyph) }
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(composeClose, composeBar.glyph) }
                 HoverHandler { id: ccHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.closeCompose() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
@@ -5613,7 +5615,7 @@ Item {
     // else "Discard event" first (PageCloseGuard, TASK-0740).
     PageCloseGuard {
         id: composeGuard
-        th: theme
+        th: root.th
         page: composeHost.item
         onClosed: composeLayer.visible = false
     }
