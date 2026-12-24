@@ -8,7 +8,7 @@
    "unqualified": 1
   },
   "desktop/qml/ActivityView.qml": {
-   "unqualified": 98
+   "unqualified": 1
   },
   "desktop/qml/AdaptiveCard.qml": {
    "unqualified": 1
@@ -238,8 +238,8 @@
    "unqualified": 2
   },
   "desktop/qml/ChatList.qml": {
-   "missing-property": 40,
-   "unqualified": 594
+   "missing-property": 1,
+   "unqualified": 2
   },
   "desktop/qml/ChatNotesTab.qml": {
    "unqualified": 1
@@ -882,7 +882,7 @@
    "unqualified": 24
   },
   "desktop/qml/SearchSuggest.qml": {
-   "unqualified": 136
+   "unqualified": 1
   },
   "desktop/qml/SearchView.qml": {
    "missing-property": 2,
@@ -1010,7 +1010,7 @@
   },
   "desktop/qml/TitleBar.qml": {
    "missing-property": 1,
-   "unqualified": 43
+   "unqualified": 1
   },
   "desktop/qml/TranscriptPane.qml": {
    "unqualified": 1
