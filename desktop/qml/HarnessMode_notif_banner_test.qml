@@ -24,7 +24,8 @@ QtObject {
     // (BR, Comfy); then the same Compact in the top left, then the top
     // right. BANNERS lines give each card's place in the window. Puts the
     // position and size settings back as they were. "NBT-DONE <failures>" and
-    // quit: a report without its three cards (four with the @mention), or a
+    // quit: a report without the call, the meeting and the first message
+    // (Teams shows three; the @mention, fourth, waits off screen), or a
     // setting not back as it was, is a failure. (The settings it writes are
     // the run's own, TASK-1047: a run that wrote the device's exits 6.)
     Timer {
@@ -50,7 +51,11 @@ QtObject {
                 }
             }
             console.warn("BANNERS", tag, banners.corner, banners.compact, banners.width, banners.height, JSON.stringify(cards))
-            if (cards.length < (tag.startsWith("br-comfy-3") ? 4 : 3)) { fails++; console.warn("NBT-FAIL " + tag + ": " + cards.length + " cards") }
+            // Teams' three slots (generateUpdatedActiveState): the call, the
+            // meeting and the oldest message; the @mention comes fourth, so it
+            // waits off screen.
+            const ids = cards.map(c => c[0]).sort().join(",")
+            if (ids !== "call,t1,t2") { fails++; console.warn("NBT-FAIL " + tag + ": cards " + (ids || "none") + ", not call,t1,t2") }
             banners.contentItem.grabToImage(r => r.saveToFile("/tmp/act/banner-" + tag + ".png"))
         }
         onTriggered: {
