@@ -98,22 +98,45 @@ Item {
             compare(scheduled(form).options, {})
         }
 
+        function failed(subject, names) {
+            return JSON.stringify({ id: subject, meetingOptions: { set: [], failed: names, error: "500", subject: subject } })
+        }
+        function fine(subject) {
+            return JSON.stringify({ id: subject, meetingOptions: { set: ["AutoAdmittedUsers"], failed: [], error: "", subject: subject } })
+        }
+
         function test_options_not_set_are_said_until_closed() {
             const notice = findChild(view, "optionsNotSetNotice")
             verify(notice, "the notice")
-            view.scheduledSubject = "Plan"
-            view.actionDone("schedule", JSON.stringify({ id: "E", meetingOptions: { set: ["AutoRecordAndTranscribeMode"], failed: ["AutoAdmittedUsers"], error: "403" } }), "")
+            view.optionsNotSet = []
+            view.actionDone("schedule", failed("Plan", ["AutoAdmittedUsers"]), "")
             verify(notice.visible, "said")
-            compare(view.optionsNotSet, "\u201cWho can bypass the lobby?\u201d")
+            compare(view.optionsNotSet, [{ subject: "Plan", options: "\u201cWho can bypass the lobby?\u201d" }])
             wait(200)
             verify(notice.visible, "still said")
-            view.optionsNotSet = ""
-            verify(!notice.visible, "closed")
-            // Every pick set, or none picked: nothing said.
-            view.actionDone("schedule", JSON.stringify({ id: "E", meetingOptions: { set: ["AutoAdmittedUsers"], failed: [], error: "" } }), "")
-            verify(!notice.visible)
+            // Every pick set, or none picked: nothing more said, nothing taken back.
+            view.actionDone("schedule", fine("Other"), "")
             view.actionDone("schedule", JSON.stringify({ id: "E" }), "")
-            verify(!notice.visible)
+            compare(view.optionsNotSet.length, 1)
+            verify(notice.visible)
+            view.optionsNotSet = []
+            verify(!notice.visible, "closed")
+        }
+
+        // Two saves close together, answered in reverse order: the first
+        // one's options not set, the second's all set. The notice names the
+        // first meeting, and stays.
+        function test_answers_in_any_order_name_their_own_meeting() {
+            view.optionsNotSet = []
+            view.actionDone("schedule", fine("Second"), "")
+            view.actionDone("schedule", failed("First", ["AutoRecordAndTranscribeMode"]), "")
+            compare(view.optionsNotSet, [{ subject: "First", options: "\u201cRecord and transcribe automatically\u201d" }])
+            view.actionDone("schedule", fine("Third"), "")
+            compare(view.optionsNotSet.length, 1, "kept after a later fine answer")
+            // Two failures: both lines.
+            view.actionDone("schedule", failed("Fourth", ["AutoAdmittedUsers"]), "")
+            compare(view.optionsNotSet.map(x => x.subject), ["First", "Fourth"])
+            view.optionsNotSet = []
         }
     }
 }

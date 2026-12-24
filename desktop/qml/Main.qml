@@ -3525,7 +3525,9 @@ Window {
             }
             const to = CalPlace.route(from, cw ? cw.calendarKey : "")
             if (to === "window") { cw.calendarActionDone(op, result, error); return }
-            if (to === "none") return
+            // (A closed Calendar window's new meeting whose options weren't
+            // set: said in the main window's calendar, TASK-1091.)
+            if (to === "none") { if (CalPlace.outlivesWindow(op, result) && window.calendarView) window.calendarView.noteOptionsNotSet(JSON.parse(result)); return }
             // (Not made yet: nothing of it waits for an answer.)
             if (window.calendarView) window.calendarView.actionDone(op, result, error)
         }

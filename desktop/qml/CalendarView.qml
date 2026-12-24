@@ -779,7 +779,7 @@ Item {
             formLayer.visible = false; loadExtraEvents()
             // (A new meeting whose picked options weren't all set: said
             // until it's closed.)
-            if (op === "schedule") optionsNotSet = PaneOptions.notSet(r, { lobby: qsTr("Who can bypass the lobby?"), record: qsTr("Record and transcribe automatically") })
+            if (op === "schedule") noteOptionsNotSet(r)
         }
         // A change made elsewhere (Teams' push): the other calendars shown
         // are read again with yours.
@@ -5485,30 +5485,45 @@ Item {
         }
     }
 
-    // A new meeting's options that weren't set (TASK-1091): the meeting
-    // exists; the notice names each option and stays until it's closed.
-    property string scheduledSubject: ""
-    property string optionsNotSet: ""
+    // A new meeting's options that weren't confirmed as set (TASK-1091):
+    // the meeting exists; one line per meeting, each naming its options,
+    // kept until Close (a later answer only adds). The meeting's subject
+    // comes with its answer, so answers in any order name their own.
+    property var optionsNotSet: []
+    /// A schedule answer's options not set, noted (also for a Calendar
+    /// window closed before its answer came: Main.qml, calendar_place.mjs).
+    function noteOptionsNotSet(r) {
+        const names = PaneOptions.notSet(r, { lobby: qsTr("Who can bypass the lobby?"), record: qsTr("Record and transcribe automatically") })
+        if (names) optionsNotSet = optionsNotSet.concat([{ subject: (r.meetingOptions && r.meetingOptions.subject) || "", options: names }])
+    }
     Rectangle {
         id: optionsNotice
         objectName: "optionsNotSetNotice"
-        visible: root.optionsNotSet !== ""
+        visible: root.optionsNotSet.length > 0
         // (Under an open form, over the calendar once it's closed.)
         z: 9
         anchors { top: parent.top; left: parent.left; right: parent.right; topMargin: 8; leftMargin: 8; rightMargin: root.copilotWidth + 8 }
-        height: visible ? Math.max(40, optionsNoticeText.implicitHeight + 16) : 0
-        radius: 4; color: theme.surface; border.width: 1; border.color: "#C50F1F"
-        FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "warning-20"; size: 20; color: "#C50F1F" }
-        Text {
-            id: optionsNoticeText
+        height: visible ? Math.max(40, optionsNoticeLines.implicitHeight + 16) : 0
+        radius: 4; color: theme.surface; border.width: 1; border.color: theme.danger
+        FluentIcon { x: 10; y: 10; name: "warning-20"; size: 20; color: theme.danger }
+        Column {
+            id: optionsNoticeLines
             x: 40; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 40 - 48
-            wrapMode: Text.Wrap; textFormat: Text.PlainText
-            text: qsTr("\"%1\" was created, but these options weren't set: %2. They're still as your organization sets them; change them in the meeting's Meeting options.")
-                .arg(root.scheduledSubject || qsTr("(No title)")).arg(root.optionsNotSet)
-            font.family: theme.font; font.pixelSize: 14; color: theme.text
-            Accessible.role: Accessible.AlertMessage; Accessible.name: text
+            spacing: 4
+            Repeater {
+                model: root.optionsNotSet
+                Text {
+                    required property var modelData
+                    width: parent.width
+                    wrapMode: Text.Wrap; textFormat: Text.PlainText
+                    text: qsTr("\u201c%1\u201d was created, but these options weren't confirmed as set: %2. Check them in the meeting's Meeting options.")
+                        .arg(modelData.subject || qsTr("(No title)")).arg(modelData.options)
+                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    Accessible.role: Accessible.AlertMessage; Accessible.name: text
+                }
+            }
         }
-        NavButton { anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter; icon: "dismiss-20"; tip: qsTr("Close"); onClicked: root.optionsNotSet = "" }
+        NavButton { anchors.right: parent.right; anchors.rightMargin: 6; y: 4; icon: "dismiss-20"; tip: qsTr("Close"); onClicked: root.optionsNotSet = [] }
     }
 
     // ── the scheduling form and event page (Teams' own, MeetingForm) ────
@@ -5579,11 +5594,8 @@ Item {
                         // its iCalUId and start, as Teams' form sends a team event's.)
                         if (out.editingId) root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, joinUrl: form.event.join_url || "", eventType: form.event.event_type || "",
                                                                                           icalUid: out.channel ? form.event.ical_uid || "" : "", startUtc: form.event.start_utc || "", seriesMasterId: form.event.series_master_id || "", calendar: form.event.calendar_id || "" }))
-                        else {
-                            // (The Options pane's picks, set once it's made: TASK-1091.)
-                            root.scheduledSubject = out.subject
-                            root.calendarAction("schedule", JSON.stringify({ form: out, options: f.meetingOptions || {} }))
-                        }
+                        // (The Options pane's picks, set once it's made: TASK-1091.)
+                        else root.calendarAction("schedule", JSON.stringify({ form: out, options: f.meetingOptions || {} }))
                     }
                     onCancelMeeting: (note, scope) => {
                         const e = root.withTeam(form.event)

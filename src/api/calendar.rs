@@ -4793,6 +4793,8 @@ pub async fn schedule_with_options(
             made = serde_json::json!({});
         }
         made["meetingOptions"] = serde_json::to_value(got).unwrap_or_default();
+        // (Its own subject: answers can come in any order.)
+        made["meetingOptions"]["subject"] = form.subject.trim().into();
     }
     Ok(made)
 }

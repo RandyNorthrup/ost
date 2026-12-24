@@ -2902,7 +2902,7 @@ async fn a_new_meetings_picked_options_are_set_after_it_is_made() {
     assert_eq!(v["objectId"], "OBJ");
     assert_eq!(
         v["meetingOptions"],
-        json!({"set": ["AutoAdmittedUsers", "AutoRecordAndTranscribeMode"], "failed": [], "error": ""})
+        json!({"set": ["AutoAdmittedUsers", "AutoRecordAndTranscribeMode"], "failed": [], "error": "", "subject": "Plan"})
     );
     // Made, then set: the options' save comes after the event's create.
     let order: Vec<String> = server
