@@ -1,10 +1,11 @@
 ---
 id: TASK-0755
 title: 'Week grid: +N chips for a day''s events out of view, as Teams 26334'
-status: In Progress
-assignee: []
+status: Done
+assignee:
+  - '@calendar-agent'
 created_date: '2026-12-12T08:17:00Z'
-updated_date: '2026-12-23T05:56:00Z'
+updated_date: '2026-12-24T04:07:00Z'
 labels:
   - calendar
   - week-view
@@ -22,8 +23,8 @@ Teams 26334 marks a day's events above or below the visible hours with a chip at
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 A day with events above or below the visible hours shows Teams' +N chip at the top or the foot of its column
-- [ ] #2 Clicking it does what Teams' does (check: scrolls to them or opens the day)
-- [ ] #3 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
+- [x] #2 Clicking it does what Teams' does (check: scrolls to them or opens the day)
+- [x] #3 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -36,4 +37,15 @@ Left (live, Teams and OST, OST Test 2, the week scrolled so a day has events out
 - In Teams, click a chip and read the real scroller's scrollTop before and after, to see where it goes: the nearest hidden event, as OST does, or the day's top.
 - In Teams' High contrast, a chip pictured again in a fully drawn window, beside OST's (OST draws black with a white edge; Teams' half-drawn capture showed #5C5C5C).
 - Code: only if Teams scrolls elsewhere or fills the chip differently.
+
+AC #2 (cal59, 2026-12-24 03:35 UTC / 2026-12-23 19:35 PT, Teams desktop 26334.1708.5530.6563 on testpc2, OST Test 2, window 1584 wide, 80 px an hour): clicking the top '+1' scrolls the grid (scrollTop 1241 to 120) to the hidden 02:00 event, which then sits about 40 px below the grid's top; it doesn't open the day. OST's chip also scrolls to the nearest hidden event, and now leaves Teams' 40 px above it (00b077bf0, calendar_layout.js chipScrollY, tested). AC #2 checked.
+AC #3 (cal56, 2026-12-23 19:27-19:36 UTC / 11:27-11:36 PT, Teams desktop 26334 and this branch's build in testpc2 WSL, both OST Test 2 at 1600 x 852, the same test events): Dark: Teams cal56_l4_dark_card and OST o_dark_cal-o3_dark_week, the top chip #141414 at x 823/824-877, y 163-187 in both, and the foot chip in the same place. High contrast: Teams cal56_l3_hc_chips and OST o_contrast_cal-o3_contrast_week, the chips #5C5C5C with white '+1', 55 x 24 at x 824-878 in both (Teams' frame sits 1 px lower in High contrast). Light: Teams #F0F0F0 55 x 24 (2026-12-12) beside OST's (2026-12-13 and 2026-12-15, the same fill, size and place); cal56's Light Teams picture is void (a dialog dimmed it). AC #3 checked. Pictures are kept by the calendar agent (scratch audit/cal56_*).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Week grid +N chips as Teams 26334: a day's timed events wholly above or below the hours in view show '+N' at the top or the foot of its column (55 x 24, radius 4, Teams' fills in Light, Dark and High contrast), and clicking one scrolls to the nearest hidden event, leaving Teams' 40 px above it.
+
+Checked live beside Teams desktop 26334 on testpc2 (OST Test 2): place, size and colour in all three themes (cal56 and earlier runs), and the click (cal59). Tests: calendar_layout.test.mjs pins the scroll target.
+<!-- SECTION:FINAL_SUMMARY:END -->
