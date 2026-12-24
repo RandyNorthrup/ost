@@ -15191,6 +15191,7 @@ fn clip_message_html(clip: &serde_json::Value) -> Option<(String, String)> {
 
 /// A files message's formatted text: the compose box's HTML, its pictures
 /// and emoticons, and a quoted message.
+#[derive(Clone)]
 struct FilesText {
     html: String,
     media: Vec<api::messages::ComposeMedia>,

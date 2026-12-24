@@ -543,7 +543,7 @@ fn every_file_send_hands_a_failure_back() {
     };
     for caller in [
         "send_files",
-        "send_files_html",
+        "send_chat_files_html_as",
         "send_chat_window_files",
         "send_thread_files",
         "send_thread_files_html_as",

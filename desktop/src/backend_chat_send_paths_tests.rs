@@ -83,6 +83,52 @@ fn a_chat_windows_message_that_couldnt_go_goes_back_to_its_window() {
     assert!(offer < hand && hand < draft);
 }
 
+/// A message with files whose pictures upload while the sign-in changes
+/// goes nowhere under the other account: each files way checks the
+/// session at Send before it sends, and again when the upload comes back
+/// (it calls itself with the session at Send).
+#[test]
+fn files_sent_before_a_sign_in_change_go_nowhere() {
+    let now = teams_cli::auth::session();
+    assert!(!super::session_changed(now, &[]));
+    assert!(super::session_changed(now.wrapping_add(1), &[pasted(true)]));
+    for name in ["send_chat_files_html_as", "send_thread_files_html_as"] {
+        let b = body_of(name);
+        let check = b.find("if session_changed(session, ").unwrap_or(usize::MAX);
+        assert!(
+            check < b.find("upload_compose_pictures_or(").unwrap(),
+            "{name}"
+        );
+        assert!(check < b.find("self.send_files_in(").unwrap(), "{name}");
+        // (The upload's continuation keeps the session at Send.)
+        assert!(b.contains("session,\n"), "{name}");
+        assert!(!b.contains("session: teams_cli::auth::session()"), "{name}");
+    }
+    for caller in [
+        "send_files_html",
+        "send_chat_window_files_html",
+        "send_thread_files_html",
+    ] {
+        assert!(
+            body_of(caller).contains("teams_cli::auth::session(),"),
+            "{caller}"
+        );
+    }
+}
+
+/// A thread reply with files whose pictures can't upload is back in its
+/// box (or its post's draft) with its files, as a chat's is.
+#[test]
+fn a_reply_with_files_whose_pictures_cant_upload_comes_back() {
+    let b = body_of("send_thread_files_html_as");
+    assert!(b.contains("upload_compose_pictures_or("), "{b}");
+    assert!(
+        b.contains("pictures_failed_files_draft(&paths, &text, &importance)"),
+        "{b}"
+    );
+    assert!(b.contains("chat: thread,"), "{b}");
+}
+
 /// The bug a chat window had (F9): its message's HTML made straight from
 /// the box, the pasted picture not uploaded, goes as an empty picture.
 #[test]
@@ -157,4 +203,80 @@ fn a_chat_windows_message_is_sent_through_the_picture_upload() {
     let r = body("send_rich_as");
     let up = r.find("upload_compose_pictures_or(").unwrap();
     assert!(up < r.find("finish_rich(").unwrap());
+}
+
+/// A chat's message with files and its box's HTML (the main window's
+/// filesHtml path, a chat window's files with more than plain text): its
+/// pictures upload first, as a thread reply's do, and it goes to the chat
+/// it was sent in; pictures that can't upload send nothing, and the
+/// message is back in its box with its files (F2, F3).
+#[test]
+fn files_with_the_boxs_html_upload_its_pictures_first() {
+    let src = include_str!("backend_chat.rs");
+    let body = |name: &str| {
+        let at = src
+            .find(&format!("    pub fn {name}("))
+            .or_else(|| src.find(&format!("    pub(super) fn {name}(")))
+            .unwrap();
+        let b = &src[at..];
+        b[..b.find("\n    }\n").unwrap()].to_string()
+    };
+    for caller in ["send_files_html", "send_chat_window_files_html"] {
+        let b = body(caller);
+        assert!(b.contains("self.send_chat_files_html_as("), "{caller}");
+        assert!(b.contains("media,"), "{caller}: its pictures");
+        assert!(b.contains("quote"), "{caller}: its quote");
+        assert!(b.contains("importance"), "{caller}");
+    }
+    let f = body("send_chat_files_html_as");
+    let up = f.find("upload_compose_pictures_or(").unwrap();
+    assert!(up < f.find("self.send_files_in(").unwrap());
+    assert!(f.contains("pictures_failed_files_draft(&paths, &text, &importance)"));
+    assert!(f.contains("give_back_to(RichBack {"));
+    // (The files message carries its pictures in its HTML.)
+    assert!(f.contains("Some(text),"));
+}
+
+/// What goes back to the box when the pictures can't upload: all of it.
+#[test]
+fn files_whose_pictures_cant_upload_come_back_whole() {
+    let text = super::FilesText {
+        html: BOX_HTML.into(),
+        media: vec![pasted(false)],
+        quote: Some(quote()),
+    };
+    let d =
+        super::pictures_failed_files_draft("/tmp/a.txt\n cloud:{\"id\":\"x\"}\n\n", &text, "high");
+    assert_eq!(
+        d["files"],
+        serde_json::json!(["/tmp/a.txt", "cloud:{\"id\":\"x\"}"])
+    );
+    assert_eq!(d["html"], BOX_HTML);
+    assert_eq!(d["media"][0]["kind"], "pasted");
+    assert_eq!(d["quote"]["message_id"], "1797900000001");
+    assert_eq!(d["importance"], "high");
+}
+
+/// The files message's HTML with its uploaded pictures: Teams' picture,
+/// not an empty one, and the quote first.
+#[test]
+fn a_files_messages_html_carries_its_uploaded_pictures() {
+    let (html, _) = api::messages::teams_html_with_media(BOX_HTML, &[pasted(true)]);
+    assert!(html.contains(&format!("itemid=\"{PIC}\"")), "{html}");
+    assert!(!html.contains("file:///"), "{html}");
+}
+
+/// The plain-text files send keeps a quote set for it, before its text.
+#[test]
+fn the_plain_files_send_keeps_its_quote() {
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("    pub fn send_files(").unwrap();
+    let b = &src[at..];
+    let b = &b[..b.find("\n    }\n").unwrap()];
+    assert!(!b.contains("_quote"), "{b}");
+    assert!(b.contains("quote: Some(q),"), "{b}");
+    assert_eq!(super::plain_files_html("  "), "");
+    let html = super::plain_files_html("hello <b>");
+    let (sent, _) = api::messages::teams_html_with_media(&html, &[]);
+    assert!(sent.contains("hello") && !sent.contains("<b>"), "{sent}");
 }

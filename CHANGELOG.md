@@ -27,6 +27,13 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   from a private chat in a call window, went as an empty picture: it was
   never uploaded. It now uploads first, as in the main window, and a
   message that can't go comes back to its window's box (TASK-1076).
+- **A message with files keeps its pictures, emoji and quote.** Pictures,
+  emoji, GIFs and stickers in a box with files were dropped from the
+  message, and so was a quote with plain text. From a chat in its own
+  window, files went with plain text only: formatting, @mentions,
+  pictures and the quote were lost. They now go with the files, pasted
+  pictures uploaded first; if a picture can't upload, the message comes
+  back to its box with its files, a thread reply's too (TASK-1077).
 
 ## [0.6.4] - 2026-12-24
 

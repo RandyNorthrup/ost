@@ -46,7 +46,7 @@ QtObject {
         // plain lines and a white span (TASK-1020). The export writes the
         // pictures in their places, at their sizes.
         if (box.clip) return Object.assign(p("clip", "html", box.formatted, media), { clip: box.clip })
-        if (box.hasFiles) return p(text && root.formattedHtml.test(box.formatted) ? "filesHtml" : "files", "html", box.formatted, media)
+        if (box.hasFiles) return p(root.filesAsHtml(box, text) ? "filesHtml" : "files", "html", box.formatted, media)
         // Picked emoticons, GIFs and stickers go in Teams' own form.
         if (media.length > 0) return p("rich", "rich", box.formatted, media)
         // A Loop component goes as Teams' HTML (the text, then the
@@ -54,6 +54,14 @@ QtObject {
         if (box.loop || box.appCardFromApp) return p("rich", "rich", text ? box.formatted : "", [])
         if (!text) return p("", "html", "", [])
         return root.formattedHtml.test(box.formatted) ? p("rich", "rich", box.formatted, []) : p("message", "message", box.text, [])
+    }
+
+    /// Whether a box's files go with its HTML (`text`: it has text): its
+    /// formatting or mentions, pictures (emoticons, GIFs, stickers, pasted
+    /// pictures: uploaded first) or a quote, which the plain-text files
+    /// send can't carry (0.6.4 dropped them).
+    function filesAsHtml(box, text) {
+        return !!box.quoting || (box.media || []).length > 0 || (text && root.formattedHtml.test(box.formatted))
     }
 
     /// Whether a new channel post's fields (`p`: Conversation.postKept)
@@ -132,7 +140,10 @@ QtObject {
             // (taken by the window's send).
             c.setNextImportance(box.importance || "")
             if (box.hasFiles) {
-                c.sendChatWindowFiles(box.chatId, box.fileLines, box.text)
+                // (Its formatting, mentions, pictures and quote go too.)
+                if (root.filesAsHtml(box, String(box.text || "").trim().length > 0))
+                    c.sendChatWindowFilesHtml(box.chatId, box.fileLines, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
+                else c.sendChatWindowFiles(box.chatId, box.fileLines, box.text)
                 // (The file message can't carry it: a Loop component in
                 // the box goes after the files, on its own.)
                 if (box.loopJson) c.sendChatWindowMessage(box.chatId, "", "[]", "")
@@ -161,7 +172,7 @@ QtObject {
         } else if (p.path === "filesHtml" || p.path === "files") {
             // Formatted text (or a mention) goes with the files as Teams
             // HTML, as without files.
-            if (p.path === "filesHtml") c.sendFilesHtml(box.fileLines, p.body)
+            if (p.path === "filesHtml") c.sendFilesHtml(box.fileLines, p.body, JSON.stringify(p.media))
             else c.sendFiles(box.fileLines, box.text)
             // (The file message can't carry it: a Loop component in the
             // box goes after the files, on its own.)
