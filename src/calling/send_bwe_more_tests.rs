@@ -224,3 +224,38 @@ fn arrivals_running_backwards_keep_the_window_bounded() {
     let kept = (HISTORY.as_millis() / 10) as usize + 1;
     assert_eq!(e.acked.len(), kept);
 }
+
+/// Sixty reports in one compound, each claiming 65,535 packets (half with
+/// statuses that read: all lost in run-lengths; half without): none is
+/// read and loss visits nothing. A real report on the hundred sent, sixty
+/// times over, visits each of them once. (Work counted, not timed.)
+#[test]
+fn reports_claiming_more_than_was_sent_cost_no_work() {
+    let mut s = SendSide::default();
+    let t0 = Instant::now();
+    for i in 0..100u64 {
+        s.stamp(&mut rtp(), t0 + Duration::from_millis(i * 10));
+    }
+    let mut compound = Vec::new();
+    for i in 0..60 {
+        if i % 2 == 0 {
+            let mut chunks = vec![8191u16; 8];
+            chunks.push(7);
+            compound.extend(feedback(1, u16::MAX, &chunks, &[]));
+        } else {
+            compound.extend(feedback(1, u16::MAX, &[(1 << 13) | 8191], &[]));
+        }
+    }
+    let at = t0 + Duration::from_secs(1);
+    PARSED.with(|n| n.set(0));
+    VISITED.with(|v| v.set(0));
+    assert_eq!(s.on_rtcp(&compound, at), None);
+    assert_eq!(PARSED.with(std::cell::Cell::get), 0);
+    assert_eq!(VISITED.with(std::cell::Cell::get), 0);
+    assert_eq!(s.estimator.lost_window, (0, 0));
+    let all = feedback(1, 100, &[100], &[]);
+    for i in 0..60u64 {
+        s.on_rtcp(&all, at + Duration::from_millis(i));
+    }
+    assert_eq!(VISITED.with(std::cell::Cell::get), 100);
+}
