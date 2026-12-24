@@ -240,7 +240,18 @@ fn files_with_the_boxs_html_upload_its_pictures_first() {
     }
     let f = body("send_chat_files_html_as");
     let up = f.find("upload_compose_pictures_or(").unwrap();
-    assert!(up < f.find("self.send_files_in(").unwrap());
+    let send = f.find("self.send_files_in(").unwrap();
+    assert!(up < send);
+    // (The upload's answer decides: while its pictures upload, the message
+    // waits for them; it isn't sent at once beside the upload too.)
+    let gate = f
+        .find("        if self.as_mut().upload_compose_pictures_or(")
+        .expect("the upload's answer is the whole condition");
+    assert!(
+        f[gate..send].contains(") {\n            return;\n        }"),
+        "{}",
+        &f[gate..send]
+    );
     assert!(f.contains("pictures_failed_files_draft(&paths, &text, &importance)"));
     assert!(f.contains("give_back_to(RichBack {"));
     // (The files message carries its pictures in its HTML.)
