@@ -300,7 +300,7 @@
   },
   "desktop/qml/CompactCallWindow.qml": {
    "missing-property": 6,
-   "unqualified": 4
+   "unqualified": 1
   },
   "desktop/qml/CompanionSelection.qml": {
    "unqualified": 1
@@ -970,7 +970,7 @@
   },
   "desktop/qml/SharingControlBar.qml": {
    "missing-property": 3,
-   "unqualified": 65
+   "unqualified": 1
   },
   "desktop/qml/SignIn.qml": {
    "unqualified": 3
@@ -1091,10 +1091,10 @@
    "unqualified": 5
   },
   "desktop/qml/VideoFlyout.qml": {
-   "unqualified": 41
+   "unqualified": 30
   },
   "desktop/qml/VideoTileMenu.qml": {
-   "unqualified": 16
+   "unqualified": 1
   },
   "desktop/qml/VoiceCaptureDialog.qml": {
    "unqualified": 13
