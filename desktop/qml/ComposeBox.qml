@@ -1122,7 +1122,7 @@ Item {
     // "&" as "&amp;").
     function mediaInUse() {
         const html = input.getFormattedText(0, input.length)
-        return media.filter(m => html.indexOf(m.src) >= 0 || html.indexOf(theme.esc(m.src)) >= 0)
+        return media.filter(m => html.indexOf(m.src) >= 0 || html.indexOf(root.th.esc(m.src)) >= 0)
     }
     // A picture the box shows that lost its picture: more picture
     // characters (U+FFFC) in the text than pictures in it, while one of
