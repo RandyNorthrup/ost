@@ -364,3 +364,7 @@ mod tests {
 #[cfg(test)]
 #[path = "notify_bus_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "notify_bus_server_tests.rs"]
+mod server_tests;
