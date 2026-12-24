@@ -803,12 +803,14 @@ impl qobject::CalendarBackend {
                             let on = api::meeting_options::saving(held_in.as_deref(), &key, api::meeting_options::SAVE_WAIT, api::meeting_options::set_facilitator(&client, &tenant, &organizer, &link.thread_id, &link.message_id, args["on"].as_bool().unwrap_or(true))).await?;
                             return Ok(json!({ "facilitator": on, "joinUrl": s("joinUrl") }));
                         }
-                        let mut o = if op == "setEventOptions" {
+                        // (An Apply's answer names what it didn't confirm: the
+                        // service may say success and refuse single options.)
+                        let (mut o, unconfirmed) = if op == "setEventOptions" {
                             let changes: Vec<(String, serde_json::Value)> = args["changes"].as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
                             let c: Vec<(&str, serde_json::Value)> = changes.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
-                            api::meeting_options::saving(held_in.as_deref(), &key, api::meeting_options::SAVE_WAIT, api::meeting_options::set(&client, &tenant, &organizer, &link.thread_id, &link.message_id, &c)).await?
+                            api::meeting_options::saving(held_in.as_deref(), &key, api::meeting_options::SAVE_WAIT, api::meeting_options::set_confirmed(&client, &tenant, &organizer, &link.thread_id, &link.message_id, &c)).await?
                         } else {
-                            api::meeting_options::get(&client, &tenant, &organizer, &link.thread_id, &link.message_id).await?
+                            (api::meeting_options::get(&client, &tenant, &organizer, &link.thread_id, &link.message_id).await?, Vec::new())
                         };
                         // (A new meeting's picks still being set show as
                         // picked, not as the values they replace: TASK-1091.)
@@ -823,7 +825,7 @@ impl qobject::CalendarBackend {
                         Ok(json!({
                             "options": o.options, "invitees": o.invitees, "people": people, "organizer": organizer_person,
                             "tenantId": tenant, "translations": o.translations, "facilitator": facilitator, "joinUrl": s("joinUrl"),
-                            "beingSet": being_set,
+                            "beingSet": being_set, "unconfirmed": unconfirmed,
                         }))
                     }
                     // Attach ▸ OneDrive (Share link) and Upload and share:

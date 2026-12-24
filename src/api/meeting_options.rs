@@ -492,6 +492,64 @@ pub fn unconfirmed(changes: &[(&str, Value)], options: &[Value]) -> Vec<String> 
         .collect()
 }
 
+/// Which of `sent` a save's answer (`saved`, its options) doesn't confirm
+/// ([`unconfirmed`]), options the answer doesn't list read back first
+/// (`read`); with the read's error when that failed (they stay
+/// unconfirmed then). The one judge of every save's answer: the service
+/// may say success and still refuse single options.
+async fn confirmed_by<F, Fut>(
+    sent: &[(&str, Value)],
+    saved: &[Value],
+    read: F,
+) -> (Vec<String>, Option<String>)
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<MeetingOptions>>,
+{
+    let not = unconfirmed(sent, saved);
+    let unlisted = not
+        .iter()
+        .any(|n| !saved.iter().any(|o| o["name"].as_str() == Some(n)));
+    if !unlisted {
+        return (not, None);
+    }
+    match read().await {
+        Ok(after) => {
+            let listed: Vec<Value> = saved
+                .iter()
+                .cloned()
+                .chain(
+                    after
+                        .options
+                        .into_iter()
+                        .filter(|o| !saved.iter().any(|s| s["name"] == o["name"])),
+                )
+                .collect();
+            (unconfirmed(sent, &listed), None)
+        }
+        Err(e) => (not, Some(format!("{e:#}"))),
+    }
+}
+
+/// [`set`] (an Apply in the event's dialog or the call) with the names of
+/// `changes` its answer didn't confirm, judged as the background save of a
+/// new meeting's picks judges its own ([`confirmed_by`]).
+pub async fn set_confirmed(
+    client: &TeamsClient,
+    tenant: &str,
+    organizer: &str,
+    thread: &str,
+    message: &str,
+    changes: &[(&str, Value)],
+) -> Result<(MeetingOptions, Vec<String>)> {
+    let saved = set(client, tenant, organizer, thread, message, changes).await?;
+    let (not, _) = confirmed_by(changes, &saved.options, || {
+        get(client, tenant, organizer, thread, message)
+    })
+    .await;
+    Ok((saved, not))
+}
+
 /// A new meeting's options, set on its join link once it's made (the
 /// scheduling form's Options pane; Teams' own form sets them on the
 /// meeting it made). Only the options picked are sent, each checked in
@@ -519,6 +577,22 @@ pub async fn set_for_new_meeting_since(
     join_url: &str,
     changes: &[(&str, Value)],
     seen: Option<&serde_json::Map<String, Value>>,
+) -> NewMeetingOptions {
+    set_for_new_meeting_keeping(client, join_url, changes, seen, |_| {}).await
+}
+
+/// [`set_for_new_meeting_since`], handing the values it read (and posts
+/// over) to `keep` before it posts: [`settle`] keeps them with the picks,
+/// so a start after a run that ended mid-post checks them as a Try again
+/// does (`seen`), never posting over a change made in Teams meanwhile.
+/// With `seen`, picks the meeting already has count as set, nothing posted
+/// (that run's post went through).
+pub async fn set_for_new_meeting_keeping(
+    client: &TeamsClient,
+    join_url: &str,
+    changes: &[(&str, Value)],
+    seen: Option<&serde_json::Map<String, Value>>,
+    keep: impl FnOnce(&serde_json::Map<String, Value>),
 ) -> NewMeetingOptions {
     if changes.is_empty() {
         return NewMeetingOptions::default();
@@ -580,7 +654,15 @@ pub async fn set_for_new_meeting_since(
             got.seen = seen_now;
             return got;
         }
+        if changes.iter().all(|(n, want)| value_of(n) == *want) {
+            return NewMeetingOptions {
+                set: changes.iter().map(|(n, _)| n.to_string()).collect(),
+                seen: seen_now,
+                ..NewMeetingOptions::default()
+            };
+        }
     }
+    keep(&seen_now);
     type Changes<'a> = Vec<(&'a str, Value)>;
     let (sent, locked): (Changes, Changes) = changes.iter().cloned().partition(|(name, _)| {
         before
@@ -627,26 +709,9 @@ pub async fn set_for_new_meeting_since(
                     .join("; ");
             }
             Ok(saved) => {
-                let mut not = unconfirmed(&sent, &saved.options);
-                // (An answer that doesn't list an option: read back.)
-                let unlisted = not
-                    .iter()
-                    .any(|n| !saved.options.iter().any(|o| o["name"].as_str() == Some(n)));
-                if unlisted {
-                    match read().await {
-                        Ok(after) => {
-                            let listed: Vec<Value> = saved
-                                .options
-                                .iter()
-                                .cloned()
-                                .chain(after.options.into_iter().filter(|o| {
-                                    !saved.options.iter().any(|s| s["name"] == o["name"])
-                                }))
-                                .collect();
-                            not = unconfirmed(&sent, &listed);
-                        }
-                        Err(e) => error = format!("{e:#}"),
-                    }
+                let (not, read_error) = confirmed_by(&sent, &saved.options, read).await;
+                if let Some(e) = read_error {
+                    error = e;
                 }
                 if !not.is_empty() && error.is_empty() {
                     error = "Teams didn't confirm the option".to_string();
@@ -879,6 +944,24 @@ pub fn pending_add(file: &std::path::Path, p: &PendingOptions) -> Result<Claimed
     Ok(Claimed::Mine(claim))
 }
 
+/// The values `p`'s set read (and posts over), kept with its picks while
+/// they're still the same picks (a Try again since keeps its own).
+fn pending_keep_seen(
+    file: &std::path::Path,
+    p: &PendingOptions,
+    read: &serde_json::Map<String, Value>,
+) -> Result<()> {
+    let key = link_key(&p.join_url);
+    pending_change(file, |all| {
+        if let Some(e) = all
+            .iter_mut()
+            .find(|o| link_key(&o.join_url) == key && o.picks == p.picks)
+        {
+            e.seen = read.clone();
+        }
+    })
+}
+
 /// The meeting's picks are answered for: not kept any more.
 pub fn pending_remove(file: &std::path::Path, join_url: &str) -> Result<()> {
     let key = link_key(join_url);
@@ -997,7 +1080,16 @@ pub async fn settle(
     file: Option<&std::path::Path>,
 ) -> Value {
     let seen = (!p.seen.is_empty()).then_some(&p.seen);
-    let got = set_for_new_meeting_since(client, &p.join_url, &p.changes(), seen).await;
+    // (The values read are kept with the picks before the post: a run that
+    // ends before its answer leaves them for the next start's check.)
+    let keep = |read: &serde_json::Map<String, Value>| {
+        if let Some(file) = file
+            && let Err(e) = pending_keep_seen(file, p, read)
+        {
+            tracing::warn!("pending meeting options: {e:#}");
+        }
+    };
+    let got = set_for_new_meeting_keeping(client, &p.join_url, &p.changes(), seen, keep).await;
     // (A 404 for a meeting never read: kept too, for a later start, until
     // its time.)
     if let Some(file) = file

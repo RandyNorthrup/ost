@@ -476,6 +476,24 @@ Item {
             compare(said.text, notSetLine)
         }
 
+        // (An Apply the service answers with success but refuses one option
+        // of: that one is still said, the other isn't.)
+        function test_an_apply_that_refuses_one_option_keeps_it_said() {
+            const [form, dialog, said] = openBeingSet()
+            const names = Object.assign({}, lobbyName, { meetingsOptions_AllowMeetingChat: "Allow meeting chat" })
+            view.actionDone("newMeetingOptions", saved(["AutoAdmittedUsers", "AllowMeetingChat"]), "")
+            form.actionDone("eventOptions", Object.assign(read("Everyone"), { translations: names }), "")
+            verify(said.text.indexOf("Allow meeting chat") >= 0, said.text)
+            verify(said.text.indexOf("Who can bypass the lobby?") >= 0, said.text)
+            dialog.change("AutoAdmittedUsers", "OrganizerOnly")
+            dialog.change("AllowMeetingChat", "Disabled")
+            dialog.tryApply()
+            form.actionDone("setEventOptions", Object.assign(read("OrganizerOnly"), { translations: names, unconfirmed: ["AllowMeetingChat"] }), "")
+            verify(said.visible, "the refused one still said")
+            verify(said.text.indexOf("Allow meeting chat") >= 0, said.text)
+            verify(said.text.indexOf("Who can bypass the lobby?") < 0, said.text)
+        }
+
         // Try again started, then Options opened: being set again, and said so.
         function test_try_again_started_then_options_opened() {
             const form = dlgForm()
