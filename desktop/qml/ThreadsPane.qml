@@ -39,7 +39,9 @@ Rectangle {
         return host.threadStarters(host.messages).filter(t => t.thread_replies > 0)
             .sort((a, b) => (b.thread_last || "").localeCompare(a.thread_last || ""))
     }
-    readonly property var rootMessage: host ? host.messages.find(m => m.id === threadsPane.rootId) || null : null
+    readonly property var rootMessage: messageById(threadsPane.rootId)
+    /// A message of the channel by id, or null.
+    function messageById(id) { return host ? host.messages.find(m => m.id === id) || null : null }
     signal closed()
     /// The thread's bots' actions, agents' meetings and pictures, handled
     /// as the conversation's.
@@ -125,7 +127,7 @@ Rectangle {
         }
     }
     function openThread(id) {
-        const m = host ? host.messages.find(m => m.id === id) : null
+        const m = messageById(id)
         title = m ? (m.text || "").split("\n")[0] : ""
         rootId = id
     }
