@@ -7,7 +7,8 @@ import com.ost.desktop
 import "../qml" as Ost
 
 // A chat's Notes tab (ChatNotesTab.qml) with the file's component behaviour
-// bound and Loop's page typed (TASK-0782): the tab's state reads its page as
+// bound, its backend read from the Backends registry and Loop's page typed
+// (TASK-0782): the tab's state reads its page as
 // a LoopPage (root.page), which is null until the page loads. Opening the
 // tab asks for the chat's notes (made when there are none), and while the
 // file is being made, or is there without a page to show, the tab says
@@ -18,10 +19,15 @@ Item {
     width: 600
     height: 500
 
-    // What ChatNotesTab reads from Main.qml's context (the backends' stand-ins).
+    // What ChatNotesTab reads: the theme from Main.qml's context, its chat
+    // backend as Backends.chat (TASK-0846; the stand-in registry's member is
+    // this test's), and Avatar's backend from the context.
     Ost.Theme { id: theme }
     Backend { id: backend; mockReturns: ({ regionalFormatsJson: "{}" }) }
-    ChatBackend { id: chatBackend }
+    ChatBackend {
+        id: chatBackend
+        Component.onCompleted: Backends.chat = chatBackend
+    }
 
     TestCase {
         name: "ChatNotesTabState"

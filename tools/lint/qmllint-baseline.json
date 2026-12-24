@@ -32,7 +32,7 @@
    "unqualified": 1
   },
   "desktop/qml/AiInterpreterModeDialog.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/AiPopover.qml": {
    "unqualified": 2
@@ -87,13 +87,13 @@
    "unqualified": 1
   },
   "desktop/qml/AttendanceView.qml": {
-   "unqualified": 6
+   "unqualified": 1
   },
   "desktop/qml/AudioFlyout.qml": {
    "unqualified": 1
   },
   "desktop/qml/AudioRecapPlayer.qml": {
-   "unqualified": 4
+   "unqualified": 2
   },
   "desktop/qml/AudioSettingsPane.qml": {
    "unqualified": 1
@@ -150,7 +150,7 @@
   },
   "desktop/qml/BreakoutTab.qml": {
    "missing-property": 1,
-   "unqualified": 5
+   "unqualified": 1
   },
   "desktop/qml/BreakoutTextDialog.qml": {
    "unqualified": 1
@@ -197,7 +197,7 @@
    "unqualified": 1
   },
   "desktop/qml/CaptionsWindow.qml": {
-   "unqualified": 3
+   "unqualified": 2
   },
   "desktop/qml/CardResponseBar.qml": {
    "unqualified": 1
@@ -253,7 +253,7 @@
    "unqualified": 594
   },
   "desktop/qml/ChatNotesTab.qml": {
-   "unqualified": 4
+   "unqualified": 1
   },
   "desktop/qml/ChatRequestView.qml": {
    "unqualified": 2
@@ -327,7 +327,7 @@
    "unqualified": 14
   },
   "desktop/qml/ContentStage.qml": {
-   "unqualified": 6
+   "unqualified": 1
   },
   "desktop/qml/ContextlessDialog.qml": {
    "unqualified": 15
@@ -380,7 +380,7 @@
    "unqualified": 1
   },
   "desktop/qml/CustomizeReactions.qml": {
-   "unqualified": 11
+   "unqualified": 1
   },
   "desktop/qml/DatePickerField.qml": {
    "unqualified": 1
@@ -551,7 +551,7 @@
    "use-proper-function": 4
   },
   "desktop/qml/LiveMeetingsDialog.qml": {
-   "unqualified": 6
+   "unqualified": 1
   },
   "desktop/qml/LiveStreamPlayer.qml": {
    "unqualified": 1
@@ -602,7 +602,7 @@
    "unqualified": 1
   },
   "desktop/qml/MeetingFileShareDialog.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/MeetingForm.qml": {
    "missing-property": 13,
@@ -610,14 +610,14 @@
    "use-proper-function": 1
   },
   "desktop/qml/MeetingInfoPane.qml": {
-   "unqualified": 4
+   "unqualified": 1
   },
   "desktop/qml/MeetingNotesPane.qml": {
    "unqualified": 1
   },
   "desktop/qml/MeetingOptionsDialog.qml": {
    "missing-property": 2,
-   "unqualified": 3
+   "unqualified": 1
   },
   "desktop/qml/MeetingPeoplePicker.qml": {
    "unqualified": 1
@@ -626,10 +626,10 @@
    "unqualified": 1
   },
   "desktop/qml/MeetingReportDialog.qml": {
-   "unqualified": 7
+   "unqualified": 1
   },
   "desktop/qml/MeetingTabDialog.qml": {
-   "unqualified": 4
+   "unqualified": 1
   },
   "desktop/qml/MeetingTile.qml": {
    "unqualified": 2
@@ -799,7 +799,7 @@
    "unqualified": 198
   },
   "desktop/qml/PptLiveStage.qml": {
-   "unqualified": 7
+   "unqualified": 2
   },
   "desktop/qml/PreJoin.qml": {
    "missing-property": 11,
@@ -842,29 +842,29 @@
    "unqualified": 1
   },
   "desktop/qml/ReactionSummary.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/ReasoningBlock.qml": {
    "unqualified": 5
   },
   "desktop/qml/RecapCard.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/RecapShareDialog.qml": {
-   "unqualified": 7
+   "unqualified": 1
   },
   "desktop/qml/RecapTab.qml": {
    "unqualified": 1
   },
   "desktop/qml/RecapTemplateEditor.qml": {
-   "unqualified": 7
+   "unqualified": 1
   },
   "desktop/qml/RecapTemplateNameDialog.qml": {
    "unqualified": 1
   },
   "desktop/qml/RecapWindow.qml": {
    "missing-property": 3,
-   "unqualified": 35
+   "unqualified": 2
   },
   "desktop/qml/RecordStartDialog.qml": {
    "unqualified": 3
@@ -906,7 +906,7 @@
    "unqualified": 1
   },
   "desktop/qml/RttBox.qml": {
-   "unqualified": 5
+   "unqualified": 1
   },
   "desktop/qml/ScheduledMeetingCard.qml": {
    "unqualified": 1
@@ -956,7 +956,7 @@
    "unqualified": 22
   },
   "desktop/qml/ShareMeetingInviteDialog.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/ShareToOutlookDialog.qml": {
    "unqualified": 4
