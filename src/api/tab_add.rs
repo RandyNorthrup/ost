@@ -1293,12 +1293,27 @@ pub async fn chat_tabs_then(
         "chat tabs: the thread's in {thread_ms} ms (shown then), the middle tier's in {} ms more",
         asked.elapsed().as_millis()
     );
+    // A failed read (throttled, offline, a refused token) keeps the ones
+    // last read for this chat, so a refresh doesn't take an open app's tab
+    // away; with none read yet, the thread's alone.
+    let key = (account_of(client), chat_id.to_string());
     let stored = match read {
-        Ok(v) => v,
-        Err(e) => {
-            tracing::info!("chat tabs from the middle tier: {e:#}");
-            return Ok(built);
+        Ok(v) => {
+            mt_known(|known| {
+                known.insert(key, v.clone());
+            });
+            v
         }
+        Err(e) => match mt_known(|known| known.get(&key).cloned()) {
+            Some(v) => {
+                tracing::info!("chat tabs from the middle tier: {e:#} (the last read kept)");
+                v
+            }
+            None => {
+                tracing::info!("chat tabs from the middle tier: {e:#}");
+                return Ok(built);
+            }
+        },
     };
     // In Teams' order (the thread's and the middle tier's sorted together):
     // the middle tier's usually come last, having the higher orders. The
@@ -1316,6 +1331,29 @@ pub async fn chat_tabs_then(
         out.push(chat_tab(client, chat_id, &t, &ctx, !own_ids.contains(&id)).await);
     }
     Ok(out)
+}
+
+/// Whose tabs these are: the signed-in account (the tenant and the user).
+fn account_of(client: &TeamsClient) -> String {
+    account_name(
+        &client.tenant_id().unwrap_or_default(),
+        &client.user_principal_name().unwrap_or_default(),
+    )
+}
+
+/// An account's name for its chats' tabs: its tenant and user.
+pub fn account_name(tenant: &str, upn: &str) -> String {
+    format!("{tenant}/{upn}")
+}
+
+/// The middle tier's tabs last read, by (account, chat).
+type KnownMtTabs = HashMap<(String, String), Vec<serde_json::Value>>;
+
+/// `f` on the middle tier's tabs last read for each (account, chat).
+fn mt_known<T>(f: impl FnOnce(&mut KnownMtTabs) -> T) -> T {
+    static KNOWN: Mutex<Option<KnownMtTabs>> = Mutex::new(None);
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    f(known.get_or_insert_with(HashMap::new))
 }
 
 /// One of a chat's tabs, from its thread property or the middle tier's
@@ -1342,11 +1380,21 @@ async fn chat_tab(
             .cloned()
             .collect()
     };
+    // Rename, and Settings (whose save writes the thread's property: how
+    // Teams saves a middle-tier tab's isn't known), aren't offered for the
+    // middle tier's tabs; nor the divider that shows with Rename.
     let here = |m: &Vec<tabs::MenuItem>| -> Vec<tabs::MenuItem> {
-        here(m)
-            .into_iter()
-            .filter(|i| !from_mt || i.key != "renameTab")
-            .collect()
+        let mut out = here(m);
+        if from_mt {
+            if let Some(i) = out.iter().position(|i| i.key == "renameTab")
+                && i > 0
+                && out[i - 1].key == "divider"
+            {
+                out.remove(i - 1);
+            }
+            out.retain(|i| i.key != "renameTab" && i.key != "updateTab");
+        }
+        out
     };
     tab.menu = here(&menu);
     tab.context_menu = here(&context);
@@ -1508,6 +1556,12 @@ pub async fn remove_chat_tab(client: &TeamsClient, thread_id: &str, tab_id: &str
         .await?
         .error_for_status()
         .context("Remove the tab")?;
+    // (Gone from what a failed read keeps, too.)
+    mt_known(|known| {
+        if let Some(v) = known.get_mut(&(account_of(client), thread_id.to_string())) {
+            v.retain(|t| str_at(t, "/id") != tab_id);
+        }
+    });
     Ok(())
 }
 

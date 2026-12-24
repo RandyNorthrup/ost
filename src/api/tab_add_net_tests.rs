@@ -1640,7 +1640,8 @@ async fn a_meeting_chats_tabs_include_the_ones_teams_added_in_the_middle_tier() 
         "GET",
         &format!("{MT}/beta/users/apps/definitions/{polls}"),
         200,
-        json!({"staticTabs": [], "galleryTabs": [{"context": ["meetingSidePanel"], "scopes": ["groupchat"]}]}),
+        json!({"staticTabs": [], "galleryTabs": [{"context": ["meetingSidePanel"], "scopes": ["groupchat"],
+            "canUpdateConfiguration": true, "configurationUrl": "https://polls.example.test/config"}]}),
     );
     let thread = "19:meeting_mt1092@thread.v2";
     let web = new_tab_id();
@@ -1681,6 +1682,9 @@ async fn a_meeting_chats_tabs_include_the_ones_teams_added_in_the_middle_tier() 
     // Rename isn't offered for it; Remove is.
     let keys = |m: &[tabs::MenuItem]| m.iter().map(|i| i.key).collect::<Vec<_>>();
     assert!(!keys(&p.menu).contains(&"renameTab"), "{:?}", keys(&p.menu));
+    assert!(!keys(&p.menu).contains(&"updateTab"), "{:?}", keys(&p.menu));
+    assert!(!keys(&p.context_menu).contains(&"updateTab"));
+    assert!(p.config_url.is_empty());
     assert!(keys(&p.menu).contains(&"removeTab"), "{:?}", keys(&p.menu));
     assert!(keys(&tabs[1].menu).contains(&"renameTab"));
     let sent = server.requests_to(&tabs_url);
@@ -1759,4 +1763,47 @@ async fn a_middle_tier_that_fails_leaves_the_threads_tabs_and_a_plain_chat_doesn
             .requests_to(&format!("{MT}/beta/chats/{}/tabs", enc(plain)))
             .is_empty()
     );
+}
+
+#[tokio::test]
+async fn a_refresh_whose_middle_tier_read_fails_keeps_the_tabs_last_read_there() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let thread = "19:meeting_mtkeep@thread.v2";
+    let web = new_tab_id();
+    serve_meeting_chat(&server, thread, &[tab_json(&web, "Site", 120000)]);
+    let mt_tab = "024acb4f-0000-4000-8000-000000002092";
+    let tabs_url = format!("{MT}/beta/chats/{}/tabs", enc(thread));
+    let polls = json!({"value": [
+        {"id": mt_tab, "appId": "polls-keep-1092", "name": "Polls", "order": 110000,
+         "directive": "extension-tab", "configuration": {"entityId": "e"}},
+    ]});
+    // Read, then throttled, unavailable, the token refused, and read again
+    // (now without the tab).
+    server.sequence(
+        "GET",
+        &tabs_url,
+        vec![
+            Reply::json(200, polls),
+            Reply::json(429, json!({})),
+            Reply::json(503, json!({})),
+            Reply::json(401, json!({})),
+            Reply::json(200, json!({"value": []})),
+        ],
+    );
+    let names = |tabs: Vec<Tab>| tabs.into_iter().map(|t| t.name).collect::<Vec<_>>();
+    assert_eq!(
+        names(chat_tabs(&client, thread).await.unwrap()),
+        ["Polls", "Site"]
+    );
+    for status in [429, 503, 401] {
+        assert_eq!(
+            names(chat_tabs(&client, thread).await.unwrap()),
+            ["Polls", "Site"],
+            "after a {status}"
+        );
+    }
+    assert_eq!(names(chat_tabs(&client, thread).await.unwrap()), ["Site"]);
+    assert_eq!(server.requests_to(&tabs_url).len(), 5);
 }
