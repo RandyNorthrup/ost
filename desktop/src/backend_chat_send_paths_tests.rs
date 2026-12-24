@@ -280,3 +280,33 @@ fn the_plain_files_send_keeps_its_quote() {
     let (sent, _) = api::messages::teams_html_with_media(&html, &[]);
     assert!(sent.contains("hello") && !sent.contains("<b>"), "{sent}");
 }
+
+/// An app's card with no text goes (F1): the main window's rich message
+/// and a chat window's both end in finish_rich, which sent nothing for it,
+/// and the box had already cleared. With nothing at all, nothing goes.
+#[test]
+fn an_apps_card_with_no_text_goes() {
+    let card = || api::link_unfurl::AppCard {
+        url: "https://example.com/poll".into(),
+        app_id: "app-polls".into(),
+        ..Default::default()
+    };
+    let mut chat = ChatRust::showing_for_tests(CHAT);
+    chat.next_app_card = Some(card());
+    let send = chat.rich_send(String::new(), Vec::new()).unwrap();
+    let (o, _) = chat.finish_rich(send, &[]).expect("the card goes");
+    assert_eq!(o.conversation_id, CHAT);
+    assert_eq!(
+        o.app_card.as_ref().map(|(c, _)| c.app_id.as_str()),
+        Some("app-polls")
+    );
+    // A chat window's.
+    chat.next_app_card = Some(card());
+    let send = chat.window_send(OTHER.into(), String::new(), Vec::new(), None);
+    let (o, _) = chat.finish_rich(send, &[]).expect("the window's card goes");
+    assert_eq!(o.conversation_id, OTHER);
+    assert!(o.app_card.is_some());
+    // Nothing: nothing goes.
+    let send = chat.rich_send("  ".into(), Vec::new()).unwrap();
+    assert!(chat.finish_rich(send, &[]).is_none());
+}

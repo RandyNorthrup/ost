@@ -1869,8 +1869,11 @@ impl ChatRust {
             compose.blur_hash = hashes;
         }
         let (html, mentions) = api::messages::teams_html_with_media(&html, media);
-        // A Loop component goes even without text.
-        if html.trim().is_empty() && compose.loop_component.is_none() {
+        // A Loop component or an app's card goes even without text (as a
+        // reply's: 0.6.4 sent nothing for a card alone, and its box
+        // cleared).
+        if html.trim().is_empty() && compose.loop_component.is_none() && compose.app_card.is_none()
+        {
             return None;
         }
         let mentions = if mentions.is_empty() {

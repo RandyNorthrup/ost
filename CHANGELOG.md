@@ -34,6 +34,9 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   pictures and the quote were lost. They now go with the files, pasted
   pictures uploaded first; if a picture can't upload, the message comes
   back to its box with its files, a thread reply's too (TASK-1077).
+- **An app's card sent on its own arrives.** A poll or another app's card
+  sent with no text was never posted, and the box cleared. It now goes, as
+  it already did in a reply (TASK-1073).
 
 ## [0.6.4] - 2026-12-24
 

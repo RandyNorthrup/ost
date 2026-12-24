@@ -458,6 +458,20 @@ Item {
                 if (tk === "formatting") verify(has(st.formatted), where + " " + JSON.stringify(send))
             }
         }
+        // F1: an app's card alone (a poll, no text) goes, from the main
+        // box (rich, its card set first) and from a chat window.
+        function test_an_apps_card_alone_goes() {
+            for (const popout of [false, true]) {
+                init()
+                box.st = boxState({ popout: popout, text: "", formatted: "", appCardFromApp: true, appCard: "{\"appId\":\"polls\"}" })
+                compare(sender.sendFrom(box), "")
+                const n = names()
+                const send = popout ? "sendChatWindowMessage" : "sendRich"
+                verify(n.indexOf(send) >= 0, JSON.stringify(n))
+                compare(chats.calls.find(c => c[0] === "setNextAppCard"), ["setNextAppCard", "{\"appId\":\"polls\"}"])
+                verify(n.indexOf("setNextAppCard") < n.indexOf(send))
+            }
+        }
         // What the autosave stores (Conversation.saveDraft) is all still
         // there after a refusal: text, HTML, pictures, quote, delivery
         // option and schedule; and no send went (a send clears the chat's

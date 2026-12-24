@@ -147,8 +147,9 @@ QtObject {
                 // (The file message can't carry it: a Loop component in
                 // the box goes after the files, on its own.)
                 if (box.loopJson) c.sendChatWindowMessage(box.chatId, "", "[]", "")
-            } else if (p.body || box.loop) {
-                // (A Loop component goes even with no text, as Teams'.)
+            } else if (p.body || box.loop || box.appCardFromApp) {
+                // (A Loop component or an app's card goes even with no
+                // text, as Teams'; 0.6.4 sent nothing for a card alone.)
                 c.sendChatWindowMessage(box.chatId, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
             }
             // (The component and the delivery option go with this message
