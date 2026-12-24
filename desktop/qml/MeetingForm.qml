@@ -11,6 +11,7 @@ import "html_attr.mjs" as HtmlAttr
 import "command_bar.mjs" as CommandBar
 import "rsvp_day.mjs" as RsvpDay
 import "series_start.mjs" as SeriesStart
+import "body_colors.mjs" as BodyColors
 import "meeting_join.mjs" as MeetingJoin
 import "activity_meeting.mjs" as ActivityMeeting
 
@@ -602,9 +603,19 @@ Item {
     readonly property color pageCard: theme.pick(theme.surface, "#292929", "#292929")
     readonly property color pageCardHcBlack: theme.pick(theme.surface, "#292929", "#000000")
     property string bodyLinkSet: ""
+    /// A read-only body as it came (its own colours), drawn again when the
+    /// theme changes.
+    property string bodyAsSent: ""
     function setBody(html) {
         bodyLinkSet = bodyLink.toString()
+        bodyAsSent = readOnly ? String(html || "") : ""
         html = keepBodyParts(String(html || ""))
+        // A body's own colours adapted as Teams adapts a received body: in
+        // Dark its text and backgrounds together (Teams' meeting template's
+        // #242424 lightened, a white paper with black text made dark with
+        // light text), in High contrast white on black with yellow links; a
+        // body you edit keeps its own (TASK-0829).
+        if (readOnly && (theme.dark || theme.highContrast)) html = BodyColors.adaptBody(html, theme.highContrast ? "contrast" : "dark", theme.text.toString())
         // (Qt imports only what lies between fragment markers, which would
         // leave the style sheet out; a browser ignores them.)
         editor.text = html ? "<style>a { color: " + bodyLinkSet + "; }</style>" + html.replace(/<!--(Start|End)Fragment-->/g, "") : ""
@@ -674,7 +685,9 @@ Item {
         return null
     }
     function regexEscape(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") }
-    onBodyLinkChanged: if (bodyLinkSet && editor.length > 0) { const was = loading; loading = true; setBody(bodyHtml()); loading = was }
+    onBodyLinkChanged: if (bodyLinkSet && editor.length > 0) { const was = loading; loading = true; setBody(readOnly && bodyAsSent ? bodyAsSent : bodyHtml()); loading = was }
+    // (Dark to High contrast keeps the links' colour but not the card's.)
+    onPageCardHcBlackChanged: if (readOnly && bodyAsSent && editor.length > 0) { const was = loading; loading = true; setBody(bodyAsSent); loading = was }
 
     // (and the rooms', whose chips show their free/busy)
     function allMails() { return required.concat(optional).concat(places.filter(p => p.room)).map(p => (p.address || "").toLowerCase()).filter(m => m) }

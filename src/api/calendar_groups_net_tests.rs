@@ -434,7 +434,20 @@ async fn the_weather_is_outlooks_forecast_for_the_first_place() {
     let server = MockServer::start();
     let _client = web(&server);
     // No place set: no weather, and nothing asked.
-    assert_eq!(weather(&json!({"unit": 1})).await.unwrap(), Value::Null);
+    assert_eq!(
+        weather(&json!({"enabled": true, "unit": 1})).await.unwrap(),
+        Value::Null
+    );
+    assert!(server.requests_to(WEATHER).is_empty());
+    // Where Teams wouldn't offer it (TASK-0799): nothing asked, no place sent.
+    let seattle =
+        json!([{"Name": "Seattle", "LocationId": "loc1", "Latitude": "47.6", "Longitude": -122.3}]);
+    for off in [
+        json!({"enabled": false, "unit": 1, "locations": seattle}),
+        json!({"unit": 1, "locations": seattle}),
+    ] {
+        assert_eq!(weather(&off).await.unwrap(), Value::Null, "{off}");
+    }
     assert!(server.requests_to(WEATHER).is_empty());
 
     server.json(
@@ -449,7 +462,7 @@ async fn the_weather_is_outlooks_forecast_for_the_first_place() {
             ]},
         }]}),
     );
-    let w = weather(&json!({"unit": 1, "locations": [
+    let w = weather(&json!({"enabled": true, "unit": 1, "locations": [
         {"Name": "Seattle", "LocationId": "loc1", "Latitude": "47.6", "Longitude": -122.3},
         {"Name": "Elsewhere"},
     ]}))
@@ -469,7 +482,7 @@ async fn the_weather_is_outlooks_forecast_for_the_first_place() {
     assert_eq!(b["ids"][0]["EntityId"], "loc1");
 
     // Fahrenheit otherwise; a place without coordinates is at 0, 0.
-    let w = weather(&json!({"unit": 2, "locations": [{"Name": "Nowhere"}]}))
+    let w = weather(&json!({"enabled": true, "unit": 2, "locations": [{"Name": "Nowhere"}]}))
         .await
         .unwrap();
     assert_eq!(w["unit"], "F");

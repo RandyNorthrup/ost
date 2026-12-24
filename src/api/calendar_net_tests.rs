@@ -1561,6 +1561,50 @@ async fn charms_and_cancellations_through_outlook() {
     );
 }
 
+/// A cancel counts only when Outlook's answer says so (TASK-0836): a 200
+/// without a ResponseCode (empty, a page, another shape) isn't a cancelled
+/// meeting.
+#[tokio::test]
+async fn a_cancel_outlook_doesnt_confirm_is_a_failure() {
+    let server = MockServer::start();
+    let _client = web(&server);
+    server.sequence(
+        "POST",
+        &format!("{OWA}CancelCalendarEvent"),
+        vec![
+            Reply::text(200, ""),
+            Reply::bytes(200, "text/html", b"<html><body>Sign in</body></html>".to_vec()),
+            Reply::json(200, json!({"Body": {"__type": "CancelCalendarEventResponse:#Exchange"}})),
+            Reply::json(200, json!({"Body": {"ResponseClass": "Success", "ResponseCode": "NoError"}})),
+            Reply::json(200, json!({"Body": {"ResponseMessages": {"Items": [{"ResponseClass": "Success", "ResponseCode": "NoError"}]}}})),
+            Reply::json(200, json!({"Body": {"ResponseMessages": {"Items": [{"ResponseClass": "Warning", "ResponseCode": "ErrorItemNotFound"}]}}})),
+        ],
+    );
+    let ev = json!({"id": "OCC-1"});
+    for shape in ["an empty answer", "a page", "an answer without a code"] {
+        let err = cancel_event(&ev, "", "").await.unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("Outlook didn't confirm that it could cancel the event"),
+            "{shape}: {err}"
+        );
+    }
+    cancel_event(&ev, "", "").await.unwrap();
+    cancel_event(&ev, "", "").await.unwrap();
+    let err = cancel_event(&ev, "", "").await.unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("Outlook didn't cancel the event: ErrorItemNotFound"),
+        "{err}"
+    );
+    assert_eq!(
+        server
+            .requests_to(&format!("{OWA}CancelCalendarEvent"))
+            .len(),
+        6
+    );
+}
+
 #[tokio::test]
 async fn the_calendars_own_settings_live_in_outlooks_service() {
     let server = MockServer::start();
@@ -2410,6 +2454,19 @@ async fn an_event_update_goes_to_outlook_as_its_form_sends_it() {
         err.to_string().contains("ErrorIrresolvableConflict"),
         "{err}"
     );
+    // An answer without a code isn't a saved update (TASK-0836).
+    server.json(
+        "POST",
+        &format!("{OWA}UpdateCalendarEvent"),
+        200,
+        json!({"Body": {}}),
+    );
+    let err = send_event_update(&client, "OCC1", &f).await.unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("Outlook didn't confirm that it could update the event"),
+        "{err}"
+    );
     assert!(send_event_update(&client, "a/b", &f).await.is_err());
     server.json("GET", &format!("{GRAPH}/me/events/OCC1?"), 404, json!({}));
     assert!(send_event_update(&client, "OCC1", &f).await.is_err());
@@ -2858,6 +2915,56 @@ async fn outlooks_start_up_saves_a_new_mailboxs_language_and_time_zone_before_it
     cancel_event(&json!({"id": "EV_2"}), "", "").await.unwrap();
     assert_eq!(server.requests_to(STARTUP).len(), 2);
     assert_eq!(server.requests_to(LANG).len(), 1);
+}
+
+/// TASK-0799: the weather's gate is the start-up's answer (its flight and
+/// optional connected experiences), kept for the run; a start-up that
+/// never answers leaves it unknown, so the weather stays hidden.
+#[tokio::test]
+async fn outlooks_start_up_answer_sets_the_weathers_gate() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.json(
+        "POST",
+        STARTUP,
+        200,
+        json!({"owaUserConfig": {"PrimeSettings": {"Items": [{"Id": "PrivacyConfiguration",
+            "Value": {"settings": {"enableOptionalConnectedExperiences": true}}}]}},
+            "applicationSettings": {"Features": {"cal-mf-calendarWeatherDetails": true}}}),
+    );
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    assert_eq!(weather_gate(), None);
+    cancel_event(&json!({"id": "EV_1"}), "", "").await.unwrap();
+    let g = weather_gate().expect("the start-up's gate");
+    assert!(g.allows(), "{g:?}");
+
+    // Privacy roaming on: unknown, hidden.
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.json(
+        "POST",
+        STARTUP,
+        200,
+        json!({"owaUserConfig": {"PrimeSettings": {"Items": [{"Id": "PrivacyConfiguration",
+            "Value": {"settings": {"enableOptionalConnectedExperiences": true}}}]}},
+            "applicationSettings": {"Features": {"cal-mf-calendarWeatherDetails": true,
+                "settings-privacySettingsRoaming": true}}}),
+    );
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    cancel_event(&json!({"id": "EV_2"}), "", "").await.unwrap();
+    assert!(!weather_gate().unwrap().allows());
+
+    // No start-up at all (it keeps failing): no gate.
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.on("POST", STARTUP, |_| Reply::status(403));
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    cancel_event(&json!({"id": "EV_3"}), "", "").await.unwrap();
+    assert_eq!(weather_gate(), None);
 }
 
 /// A mailbox Outlook on the web already knows: one StartupData, no
