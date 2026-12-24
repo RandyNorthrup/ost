@@ -3,9 +3,11 @@ id: TASK-1033
 title: >-
   Harness check: a kept scheduled reply goes with its time, quote and delivery
   option
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-23T15:47:00Z'
+updated_date: '2026-12-24T21:27:00Z'
 labels:
   - compose
   - harness
@@ -25,3 +27,12 @@ priority: medium
 - [ ] #2 The same with a time already passed: refused, the reply kept in its box
 - [ ] #3 Both reply boxes covered (ChannelPosts' and PostThread's); a red drill
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. A QML unit test (offscreen, the backends' mocks), not a harness mode: HarnessTimers.qml stays as it is; the mock ChatBackend records the calls, gives the kept draft (draftJson) and refuses a passed time (sendRefusal), as the backend does.
+2. Both reply boxes: ChannelPosts.openReply and PostThread.reopen take the kept draft; Send (submit) then gives the reply its quote (sendThreadReply's quote: main has no setReplyQuote), Urgent and time before it; a passed time is refused and the box keeps it all.
+3. Hold on main and on 0.6.5 (its sendAsReply adds refusals for files only).
+4. Red drill: sendAsReply without the time (the reply would go at once).
+<!-- SECTION:PLAN:END -->
