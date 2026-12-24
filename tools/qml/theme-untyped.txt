@@ -2,7 +2,6 @@
 # tools/qml/type_theme.py --check (lint.sh qml) fails on any other file that
 # does, and on a listed file that no longer does. The list only shrinks: type
 # a file with tools/qml/type_theme.py <file> and take it off.
-desktop/qml/ActivityView.qml
 desktop/qml/CalendarView.qml
 desktop/qml/ChannelPosts.qml
 desktop/qml/MeetingForm.qml
