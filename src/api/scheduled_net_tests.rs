@@ -90,13 +90,17 @@ async fn a_post_for_other_channels_is_never_scheduled() {
     o.cross_post_channels = vec!["19:other@thread.tacv2".into()];
     let err = schedule(&client, &o, 1_794_326_400_000).await.unwrap_err();
     assert!(err.to_string().contains("other channels"), "{err}");
-    assert!(edit(&client, "1794321304556", &o, 1_794_326_400_000)
-        .await
-        .is_err());
+    assert!(
+        edit(&client, "1794321304556", &o, 1_794_326_400_000)
+            .await
+            .is_err()
+    );
     assert!(server.requests_to(DRAFTS).is_empty());
-    assert!(server
-        .requests_to(&format!("{DRAFTS}/1794321304556"))
-        .is_empty());
+    assert!(
+        server
+            .requests_to(&format!("{DRAFTS}/1794321304556"))
+            .is_empty()
+    );
     // This channel alone: scheduled as before.
     o.cross_post_channels.clear();
     assert_eq!(
