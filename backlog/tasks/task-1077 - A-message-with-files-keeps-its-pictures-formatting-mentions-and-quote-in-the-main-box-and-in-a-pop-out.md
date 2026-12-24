@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T06:34:00Z'
-updated_date: '2026-12-24T06:49:00Z'
+updated_date: '2026-12-24T09:07:00Z'
 labels:
   - compose
   - files
@@ -27,6 +27,7 @@ Found in the send-path audit and the closing sweep (2026-12-24, at 14861816f). C
 - [ ] #2 A message with files from a pop-out or an in-call private tab goes with its formatting, mentions, pictures and quote, as the main box sends it
 - [ ] #3 A plain-text message with files keeps the box's quote
 - [ ] #4 Tests for each, red without the fix
+- [ ] #5 On main, the files send and the clip message each have a test that runs the path against the mock server, with the picture upload answering after the send would have gone: exactly one message goes, with the uploaded picture. A rewrite that keeps the behaviour must not break these tests (0.6.5 checks the source text instead)
 <!-- AC:END -->
 
 ## Implementation Notes
