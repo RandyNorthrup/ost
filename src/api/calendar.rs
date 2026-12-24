@@ -5332,6 +5332,95 @@ fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<ser
     mt_event_in(form, me, group_mail, &crate::clock::local_zone())
 }
 
+/// A new event's form with its zone as the middle tier reads it: the form's
+/// times are the system's wall-clock times with the system's offset, but the
+/// middle tier reads them as wall-clock times in the form's `eventTimeZone`
+/// (your mailbox's, from its free/busy answer) and drops the offset: with
+/// the system on New York and the mailbox on Pacific, a 1:30 PM meeting was
+/// booked for 1:30 PM Pacific, three hours late (tz4, 2026-12-24). So:
+/// - the system's zone is the form's (by Teams' key): the form as it is;
+/// - an all-day event: its days at midnight in the form's zone, as they are
+///   (the middle tier reads its days there);
+/// - the system's zone has another Teams key: that key, so the times, the
+///   repeat's weekdays and its dates all stay the system's, as the form
+///   shows them;
+/// - a system zone without one (America/Vancouver, America/Edmonton since
+///   2026's changes): a single meeting's moments in the form's zone; a
+///   repeating one only while the two zones keep the same offsets over its
+///   range (24 months without an end), else refused before anything is
+///   sent.
+fn in_event_zone<'a>(
+    form: &'a MeetingForm,
+    system: &jiff::tz::TimeZone,
+) -> Result<std::borrow::Cow<'a, MeetingForm>> {
+    use std::borrow::Cow;
+    if form.time_zone.is_empty() {
+        return Ok(Cow::Borrowed(form));
+    }
+    let system_key = system.iana_name().and_then(super::events_tz::teams_key);
+    if system_key == Some(form.time_zone.as_str()) {
+        return Ok(Cow::Borrowed(form));
+    }
+    let Some(zone) = super::events_tz::zone_named(&form.time_zone) else {
+        bail!("Outlook has no time zone for {:?}", form.time_zone);
+    };
+    let instant =
+        |t: &str| crate::clock::parse_instant(t).with_context(|| format!("Not a time: {t}"));
+    let in_zone = |t: &str, tz: &jiff::tz::TimeZone| -> Result<String> {
+        Ok(crate::clock::format(
+            &instant(t)?.to_zoned_datetime(tz.clone()),
+            "%Y-%m-%dT%H:%M:%S%:z",
+        ))
+    };
+    let mut f = form.clone();
+    if form.all_day {
+        // (Its days as the form has them, each at midnight in the event's
+        // zone.)
+        let midnight = |t: &str| -> Result<String> {
+            let day = t
+                .get(..10)
+                .and_then(|d| crate::clock::parse_date(d, "%Y-%m-%d"))
+                .with_context(|| format!("Not a date: {t}"))?;
+            let at = crate::clock::earliest(&zone, day.to_datetime(jiff::civil::Time::midnight()))
+                .with_context(|| format!("Not a time: {t}"))?;
+            Ok(crate::clock::format(&at, "%Y-%m-%dT%H:%M:%S%:z"))
+        };
+        f.start = midnight(&form.start)?;
+        f.end = midnight(&form.end)?;
+        return Ok(Cow::Owned(f));
+    }
+    if let Some(key) = system_key {
+        f.time_zone = key.to_string();
+        return Ok(Cow::Owned(f));
+    }
+    if let Some(r) = &form.recurrence {
+        let from = instant(&form.start)?;
+        let until = r
+            .pointer("/range/endDate")
+            .and_then(|d| d.as_str())
+            .and_then(|d| d.get(..10))
+            .and_then(|d| crate::clock::parse_date(d, "%Y-%m-%d"))
+            .and_then(|d| crate::clock::as_utc(d.to_datetime(jiff::civil::Time::midnight())))
+            .map_or_else(
+                || from + crate::clock::days(731),
+                |t| t + crate::clock::days(1),
+            );
+        let mut t = from;
+        while t <= until {
+            if system.to_offset(t) != zone.to_offset(t) {
+                bail!(
+                    "Outlook has no time zone that keeps {}'s time for this repeat. Make the meeting without a repeat, or in Outlook. Nothing was sent.",
+                    system.iana_name().unwrap_or("your system's zone")
+                );
+            }
+            t += crate::clock::days(1);
+        }
+    }
+    f.start = in_zone(&form.start, &zone)?;
+    f.end = in_zone(&form.end, &zone)?;
+    Ok(Cow::Owned(f))
+}
+
 /// [`mt_event`] with the system's zone `system`.
 fn mt_event_in(
     form: &MeetingForm,
@@ -5525,6 +5614,9 @@ pub async fn schedule(
     } else {
         form
     };
+    // (The zone the middle tier reads the form's times in: tz4.)
+    let zoned = in_event_zone(form, &crate::clock::local_zone())?;
+    let form = &*zoned;
     // Another of your calendars (the form's picker): Graph's create in it.
     if !form.calendar_id.is_empty() && form.channel.is_none() {
         // (The zone the form's local times and dates are in. The middle
@@ -9888,6 +9980,191 @@ mod older_tests {
         let ev = super::mt_event(&form, &me, None).unwrap();
         assert_eq!(ev["isAppointment"], false);
         assert_eq!(ev["attendees"].as_array().unwrap().len(), 2);
+    }
+
+    /// tz4 (2026-12-24): a new meeting is booked at its time in the
+    /// system's zone, whatever zone the mailbox is in. The middle tier reads
+    /// startTime as a wall-clock time in eventTimeZone and drops the offset,
+    /// so the two have to agree: system × mailbox.
+    #[test]
+    fn a_new_meeting_is_at_the_systems_time_whatever_the_mailboxs_zone() {
+        let me = super::Me {
+            name: "Me".into(),
+            mail: "me@x.com".into(),
+            mri: "8:orgid:1".into(),
+        };
+        let tz = |n: &str| jiff::tz::TimeZone::get(n).unwrap();
+        let key = |n: &str| crate::api::events_tz::teams_key(n).unwrap();
+        let weekly = serde_json::json!({
+            "pattern": { "patternType": 1, "interval": 1, "daysOfWeek": ["Saturday"] },
+            "range": { "startDate": "2026-12-26", "endDate": "2027-04-30" }
+        });
+        let form = |start: &str, end: &str, zone: &str| super::MeetingForm {
+            subject: "tz".into(),
+            start: start.into(),
+            end: end.into(),
+            time_zone: zone.into(),
+            ..Default::default()
+        };
+        // (Sent as the middle tier gets it: the moment it reads.)
+        let sent = |f: &super::MeetingForm, system: &jiff::tz::TimeZone| {
+            let f = super::in_event_zone(f, system).unwrap();
+            let ev = super::mt_event_in(&f, &me, None, system).unwrap();
+            let zone =
+                crate::api::events_tz::zone_named(ev["eventTimeZone"].as_str().unwrap()).unwrap();
+            let wall = ev["startTime"]
+                .as_str()
+                .unwrap()
+                .get(..19)
+                .unwrap()
+                .to_string();
+            let at = crate::clock::earliest(
+                &zone,
+                crate::clock::parse_naive(&wall, "%Y-%m-%dT%H:%M:%S").unwrap(),
+            )
+            .unwrap()
+            .timestamp();
+            (ev, at)
+        };
+        let utc = |t: &str| crate::clock::parse_instant(t).unwrap();
+        // The same zone: the form as it was, byte for byte.
+        let ny = tz("America/New_York");
+        let same = form(
+            "2026-12-25T13:30:00-05:00",
+            "2026-12-25T14:00:00-05:00",
+            key("America/New_York"),
+        );
+        assert!(matches!(
+            super::in_event_zone(&same, &ny).unwrap(),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        assert_eq!(
+            super::mt_event_in(&same, &me, None, &ny).unwrap()["startTime"],
+            "2026-12-25T13:30:00-05:00"
+        );
+        // New York on a Pacific mailbox: 1:30 PM New York, not Pacific.
+        let a = form(
+            "2026-12-25T13:30:00-05:00",
+            "2026-12-25T14:00:00-05:00",
+            key("America/Los_Angeles"),
+        );
+        let (ev, at) = sent(&a, &ny);
+        assert_eq!(at, utc("2026-12-25T18:30:00Z"), "{ev}");
+        assert_eq!(ev["eventTimeZone"], key("America/New_York"));
+        assert_eq!(ev["utcOffset"], -300);
+        // A weekly one at 11:30 PM Friday New York: its weekdays and dates
+        // as the form has them, in the zone they're the days of.
+        let mut b1 = form(
+            "2026-12-25T23:30:00-05:00",
+            "2026-12-26T00:00:00-05:00",
+            key("America/Los_Angeles"),
+        );
+        b1.recurrence = Some(weekly.clone());
+        let (ev, at) = sent(&b1, &ny);
+        assert_eq!(at, utc("2026-12-26T04:30:00Z"));
+        assert_eq!(ev["eventTimeZone"], key("America/New_York"));
+        assert_eq!(ev["eventRecurrencePattern"], weekly["pattern"]);
+        assert_eq!(ev["eventRecurrenceRange"], weekly["range"]);
+        // Tokyo on a Pacific mailbox, just after midnight Saturday Tokyo
+        // (Friday in Pacific): Tokyo's Saturday.
+        let mut t = form(
+            "2026-12-26T00:30:00+09:00",
+            "2026-12-26T01:00:00+09:00",
+            key("America/Los_Angeles"),
+        );
+        t.recurrence = Some(weekly.clone());
+        let (ev, at) = sent(&t, &tz("Asia/Tokyo"));
+        assert_eq!(at, utc("2026-12-25T15:30:00Z"));
+        assert_eq!(ev["eventTimeZone"], key("Asia/Tokyo"));
+        // Phoenix on a Denver mailbox, a series across March (Denver changes
+        // its clocks, Phoenix doesn't): Phoenix's zone.
+        let mut p = form(
+            "2027-02-05T09:00:00-07:00",
+            "2027-02-05T09:30:00-07:00",
+            key("America/Denver"),
+        );
+        p.recurrence = Some(serde_json::json!({
+            "pattern": { "patternType": 1, "interval": 1, "daysOfWeek": ["Friday"] },
+            "range": { "startDate": "2027-02-05", "endDate": "2027-04-30" }
+        }));
+        let (ev, at) = sent(&p, &tz("America/Phoenix"));
+        assert_eq!(at, utc("2027-02-05T16:00:00Z"));
+        assert_eq!(ev["eventTimeZone"], key("America/Phoenix"));
+        // Kolkata on a UTC mailbox.
+        let k = form(
+            "2026-12-25T09:00:00+05:30",
+            "2026-12-25T09:30:00+05:30",
+            "Utc",
+        );
+        let (ev, at) = sent(&k, &tz("Asia/Kolkata"));
+        assert_eq!(at, utc("2026-12-25T03:30:00Z"));
+        assert_eq!(ev["eventTimeZone"], key("Asia/Kolkata"));
+        // A monthly "first Saturday": the pattern as the form has it.
+        let mut m = form(
+            "2027-01-02T01:00:00-05:00",
+            "2027-01-02T01:30:00-05:00",
+            key("America/Los_Angeles"),
+        );
+        let monthly = serde_json::json!({
+            "pattern": { "patternType": 3, "interval": 1, "daysOfWeek": ["Saturday"], "index": "First" },
+            "range": { "startDate": "2027-01-02" }
+        });
+        m.recurrence = Some(monthly.clone());
+        let (ev, at) = sent(&m, &ny);
+        assert_eq!(at, utc("2027-01-02T06:00:00Z"));
+        assert_eq!(ev["eventRecurrencePattern"], monthly["pattern"]);
+        // All day: its days, at midnight in the mailbox's zone, which the
+        // middle tier reads them in.
+        let mut c = form(
+            "2026-12-26T00:00:00-05:00",
+            "2026-12-27T00:00:00-05:00",
+            key("America/Los_Angeles"),
+        );
+        c.all_day = true;
+        let f = super::in_event_zone(&c, &ny).unwrap();
+        assert_eq!(f.time_zone, key("America/Los_Angeles"));
+        assert_eq!(f.start, "2026-12-26T00:00:00-08:00");
+        assert_eq!(f.end, "2026-12-27T00:00:00-08:00");
+    }
+
+    /// A system zone Teams' list has no key for (a fixed UTC-7 here, as
+    /// British Columbia keeps since 2026): a single meeting at its moment in
+    /// the mailbox's zone; a repeating one only where the two zones keep the
+    /// same offsets over its range, else refused before anything is sent.
+    #[test]
+    fn a_system_zone_without_a_key_is_never_read_as_the_mailboxs() {
+        let me = super::Me {
+            name: "Me".into(),
+            mail: "me@x.com".into(),
+            mri: "8:orgid:1".into(),
+        };
+        let system = jiff::tz::TimeZone::fixed(jiff::tz::offset(-7));
+        let pacific = crate::api::events_tz::teams_key("America/Los_Angeles").unwrap();
+        let arizona = crate::api::events_tz::teams_key("America/Phoenix").unwrap();
+        let mut f = super::MeetingForm {
+            subject: "tz".into(),
+            start: "2026-12-25T13:30:00-07:00".into(),
+            end: "2026-12-25T14:00:00-07:00".into(),
+            time_zone: pacific.into(),
+            ..Default::default()
+        };
+        let one = super::in_event_zone(&f, &system).unwrap();
+        assert_eq!(one.time_zone, pacific);
+        assert_eq!(one.start, "2026-12-25T12:30:00-08:00");
+        assert_eq!(one.end, "2026-12-25T13:00:00-08:00");
+        let ev = super::mt_event_in(&one, &me, None, &system).unwrap();
+        assert_eq!(ev["startTime"], "2026-12-25T12:30:00-08:00");
+        f.recurrence = Some(serde_json::json!({
+            "pattern": { "patternType": 1, "interval": 1, "daysOfWeek": ["Friday"] },
+            "range": { "startDate": "2026-12-25" }
+        }));
+        let refused = super::in_event_zone(&f, &system).unwrap_err().to_string();
+        assert!(refused.contains("Nothing was sent"), "{refused}");
+        // (Arizona keeps UTC-7 all year: the same time, so it's sent there.)
+        f.time_zone = arizona.into();
+        let kept = super::in_event_zone(&f, &system).unwrap();
+        assert_eq!(kept.time_zone, arizona);
+        assert_eq!(kept.start, "2026-12-25T13:30:00-07:00");
     }
 
     /// A personal account's all-day events are their own dates (floating
