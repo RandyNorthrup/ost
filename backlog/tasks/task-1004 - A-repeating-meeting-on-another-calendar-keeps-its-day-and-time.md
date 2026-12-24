@@ -1,11 +1,11 @@
 ---
 id: TASK-1004
 title: A repeating meeting on another calendar keeps its day and time
-status: In Progress
+status: Done
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-22T16:48:00Z'
-updated_date: '2026-12-23T02:02:00Z'
+updated_date: '2026-12-24T07:17:00Z'
 labels:
   - calendar
   - bug
@@ -52,4 +52,12 @@ Codex on #882, round 3:
 - Another calendar without the form's zone: a repeating or all-day event goes in the system's zone (no mailbox read). When the event's zone puts the first meeting on another day than the form's, the weekdays and last day move with it.
 - Your own calendar (the middle tier) is sent exactly as 0.6.2 sent it, a later Start and its range included (pinned against v0.6.2). What Teams does there with a later Start, and what an edit of a series does with its StartDate, needs a live check first: a task of its own on main.
 - Every recurrence dialog field checked for another calendar: interval, several weekdays, end date, no end, start date; monthly and yearly are still refused there, as in 0.6.2.
+
+Closing sweep 2026-12-24: on main since #882 (0ba601161; 15c93eee3, 7fbe87844, 4d2e934e5, efe877004, de1eb80d0) and in v0.6.3. Proved by src/api/calendar_other_calendar_tests.rs (a_wednesday_evening_weekly_in_pacific_repeats_on_wednesdays_at_its_time, an_early_morning_in_tokyo_keeps_its_day, a_daily_repeat_keeps_its_time_of_day_across_the_march_and_november_changes, an_all_day_event_is_midnight_to_midnight_of_its_days_in_its_zone, a_repeat_or_all_day_event_in_a_zone_outlook_cant_name_is_refused_never_sent_as_utc), calendar_event_zone_tests.rs, calendar_range_start_tests.rs and calendar_cal52_pin_tests.rs.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A repeating or all-day meeting on another calendar keeps its day and time in its own zone, across DST changes. A zone Outlook can't name is refused, never sent as UTC. Shipped in #882 and v0.6.3. Proved by calendar_other_calendar_tests.rs and the zone and range tests.
+<!-- SECTION:FINAL_SUMMARY:END -->
