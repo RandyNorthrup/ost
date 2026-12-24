@@ -46,6 +46,12 @@ test("Banners: Blur by the org, or managed settings when the policy limits to th
     assert.equal(banner({ bannerOn: true, mandatoryTenant: true, tenantOn: true, policy: ALL_FILTERS, tenantCount: 2 }), "");
     assert.equal(banner({ bannerOn: true, mandatoryTenant: true, tenantOn: true, policy: BLUR_ONLY, tenantCount: 0 }), "");
     assert.equal(banner({ bannerOn: true, required: true }), "custom");
+    // Segmentation stopped for good: said first while a background is
+    // applied, whatever the policy; not with none (TASK-1084).
+    assert.equal(banner({ segmentationStopped: true, applied: "blur" }), "stopped");
+    assert.equal(banner({ segmentationStopped: true, applied: "tenant:x", bannerOn: true, mandatoryBlur: true }), "stopped");
+    assert.equal(banner({ segmentationStopped: true, applied: "none" }), "");
+    assert.equal(banner({ segmentationStopped: false, applied: "blur", bannerOn: true, mandatoryBlur: true }), "blur");
     assert.equal(banner({ bannerOn: false, mandatoryBlur: true }), "");
 });
 

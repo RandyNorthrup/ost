@@ -681,10 +681,13 @@ pub const MASK_WAIT: std::time::Duration = std::time::Duration::from_millis(15);
 const MASK_WAIT_MARGIN: std::time::Duration = std::time::Duration::from_millis(3);
 
 /// The segmentation model couldn't be loaded or its worker stopped, in
-/// some camera's processor: backgrounds cover the whole frame there.
+/// some camera's processor: backgrounds cover the whole frame there. A
+/// worker that delivers a mask clears it (each camera start loads the
+/// model again: turning the camera off and on may bring it back).
 static MODEL_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Whether the person segmentation has failed (the app can say so).
+/// Whether the person segmentation has failed, and no worker has delivered
+/// a mask since (the app can say so).
 pub fn model_failed() -> bool {
     MODEL_FAILED.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -924,6 +927,7 @@ impl Processor {
                         let started = std::time::Instant::now();
                         if let Ok(mask) = seg.segment(&rgb) {
                             *newest.lock().unwrap() = Some((taken, started.elapsed(), mask));
+                            MODEL_FAILED.store(false, std::sync::atomic::Ordering::Relaxed);
                             ready.notify_all();
                         }
                     }
@@ -1076,9 +1080,11 @@ impl Processor {
         }
         if self.model_dead.load(std::sync::atomic::Ordering::Relaxed) {
             self.have_mask = false;
+            // (Every frame while dead: another camera's worker that
+            // delivered meanwhile doesn't make it untrue here.)
+            MODEL_FAILED.store(true, std::sync::atomic::Ordering::Relaxed);
             if !self.told_dead {
                 self.told_dead = true;
-                MODEL_FAILED.store(true, std::sync::atomic::Ordering::Relaxed);
                 eprintln!(
                     "ost-vfx: person segmentation stopped: with a background or blur chosen, the camera's whole picture is covered"
                 );

@@ -275,6 +275,23 @@ fn a_model_that_never_loads_keeps_the_frame_covered_and_says_so() {
 }
 
 #[test]
+fn a_model_working_again_takes_back_that_it_failed() {
+    let _g = fresh();
+    choose(Background::Blur(Blur::Standard));
+    let mut p = Processor::with_segmenter(never_loads);
+    run(&mut p, &room(W, H, true), W, H, Duration::from_millis(100));
+    assert!(model_failed());
+    // The camera off and on: a new processor, whose model loads.
+    drop(p);
+    let mut p = Processor::with_segmenter(answers);
+    let (shown, _) = run(&mut p, &room(W, H, true), W, H, Duration::from_millis(300));
+    assert!(p.have_mask, "the stand-in's masks came");
+    assert_eq!(shown, 0);
+    assert!(!model_failed());
+    choose(Background::None);
+}
+
+#[test]
 fn a_worker_that_stops_leaves_the_frame_covered() {
     let _g = fresh();
     choose(Background::Picture(blue()));
