@@ -1253,7 +1253,9 @@ pub async fn chat_member_upns(client: &TeamsClient, thread_id: &str) -> Result<V
 /// keep them, the page turning them on or off by the tab's place
 /// ([`meeting_tab_moves`]).
 pub async fn chat_tabs(client: &TeamsClient, chat_id: &str) -> Result<Vec<Tab>> {
+    let started = std::time::Instant::now();
     let props = thread_properties(client, chat_id).await?;
+    let thread_ms = started.elapsed().as_millis();
     let ctx = tabs::TabContext {
         tenant: client.tenant_id().unwrap_or_default(),
         upn: client.user_principal_name().unwrap_or_default(),
@@ -1262,7 +1264,14 @@ pub async fn chat_tabs(client: &TeamsClient, chat_id: &str) -> Result<Vec<Tab>> 
     // The middle tier's tabs too, where Teams reads them (TASK-1092): a
     // failed read leaves the thread's own.
     let stored = if reads_mt_tabs(&props, chat_id) {
-        match mt_chat_tabs(client, chat_id).await {
+        let asked = std::time::Instant::now();
+        let read = mt_chat_tabs(client, chat_id).await;
+        // (How long the middle tier adds to a meeting chat's tab strip.)
+        tracing::info!(
+            "chat tabs: the thread's in {thread_ms} ms, the middle tier's in {} ms",
+            asked.elapsed().as_millis()
+        );
+        match read {
             Ok(v) => v,
             Err(e) => {
                 tracing::info!("chat tabs from the middle tier: {e:#}");
