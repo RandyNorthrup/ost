@@ -1680,11 +1680,10 @@ fn main() {
     remove_other_qml_caches();
     let _qml_status = app.as_mut().map(|app| app.exec()).unwrap_or(0);
     // A harness run that changed the device's config fails (TASK-1047); one
-    // restarting keeps its folder for the next process.
+    // restarting keeps its folder, and what it found, for the next process.
     #[cfg(feature = "test-harness")]
-    if !backend::restart_requested()
-        && let Some(iso) = config_isolation
-        && iso.finish()
+    if let Some(iso) = config_isolation
+        && iso.finish(backend::restart_requested())
     {
         EXIT_OVERRIDE.store(
             harness_config::CHANGED_STATUS,
