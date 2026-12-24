@@ -2303,6 +2303,9 @@ Rectangle {
             HoverHandler { id: picHover; enabled: parent.canChangePicture; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: parent.canChangePicture; onTapped: groupPictureDialog.start(root.chatId, root.chatName) }
             ToolTip.visible: canChangePicture && picHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Change profile picture")
+            // (An F6 stop: named and given a role, TASK-1109.)
+            Accessible.role: opensProfile || canChangePicture ? Accessible.Button : Accessible.Graphic
+            Accessible.name: qsTr("Profile picture of %1.").arg(root.chatName)
         }
         GroupPictureDialog {
             id: groupPictureDialog
@@ -2319,6 +2322,8 @@ Rectangle {
             name: root.teamName
             initialsText: root.teamName.split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
             photoId: root.teamId ? "team:" + root.teamId : ""
+            Accessible.role: Accessible.Graphic
+            Accessible.name: qsTr("Profile picture of %1.").arg(root.teamName)
         }
         // The keyboard ring on the header's picture (2 px, outside it).
         Rectangle {
@@ -3548,7 +3553,7 @@ Rectangle {
     /// calling_call_ended_aria_label; an ad hoc meeting's "Meeting ended at
     /// {time} after {duration}"); a missed one or a start, what it shows.
     function callRowAria(m, shown) {
-        const plain = String(shown || "").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ")
+        const plain = root.th.plain(shown)
         const time = root.stamp(m.time)
         if (m.call_state === "missed") return plain
         if (m.call_state === "started" || root.meetingStartRow(m)) return time + " " + plain
@@ -3556,7 +3561,7 @@ Rectangle {
         if (m.call_huddle && !root.backroom && !root.isMeetingChat) return qsTr("Meeting ended at %1 after %2", "messaging:k706les27").arg(time).arg(full)
         // (The row's text without its duration: "Meeting ended:" keeps its
         // colon, as Teams reads it.)
-        const what = String(shown || "").split("&nbsp;<b>")[0].replace(/<[^>]*>/g, "")
+        const what = root.th.plain(String(shown || "").split("&nbsp;<b>")[0])
         return qsTr("%1 at %2 after %3", "messaging:k8wz1fjxn").arg(what).arg(time).arg(full)
     }
     function editedTip(m) { return m && m.edit_time > 0 ? qsTr("Edited %1").arg(root.th.messageStampLong(m.edit_time)) : qsTr("Edited") }
@@ -3888,7 +3893,7 @@ Rectangle {
             // Teams' message: a group named by its sender, text and time.
             Accessible.role: Accessible.Grouping
             Accessible.focusable: true
-            Accessible.name: isRow ? (rowLoader.item ? rowLoader.item.label : "") : [modelData.sender || "", modelData.deleted ? qsTr("This message has been deleted.") : (modelData.text || ""), root.stamp(modelData.time)].filter(x => x).join(", ")
+            Accessible.name: isRow ? (rowLoader.item ? rowLoader.item.spoken : "") : [modelData.sender || "", modelData.deleted ? qsTr("This message has been deleted.") : (modelData.text || ""), root.stamp(modelData.time)].filter(x => x).join(", ")
             // (A control or call row as shown, for the harness.)
             function rowForTest() { return { kind: modelData.kind, event: modelData.event ? modelData.event.kind : "", state: modelData.call_state || "", time: isCall || recordingRow ? root.stamp(modelData.time) : "", text: rowLoader.item ? rowLoader.item.label : "", attendance: attendanceCard } }
             readonly property bool reactionsFocused: !!actions.item && (actions.item as HoverBar).activeFocus
@@ -4038,7 +4043,11 @@ Rectangle {
                 id: rowLoader
                 active: msg.isRow
                 sourceComponent: Item {
+                id: rowItem
                 readonly property string label: rowLabel.rowText
+                // What a screen reader reads: the text as shown (theme.plain
+                // only for markup: a plain text's "<" is its own, TASK-1109).
+                readonly property string spoken: rowLabel.textFormat === Text.PlainText ? rowLabel.rowText : root.th.plain(rowLabel.rowText)
                 // (Pane rows: 20 a line, whatever the text's format; rich
                 // text's first line is 16, the others 20, and its lineCount
                 // reads 1.)
@@ -4071,7 +4080,7 @@ Rectangle {
                 // "Call ended at 3:04 PM after 2 minutes 6 seconds"; a
                 // missed call, its text alone (TASK-0616).
                 Accessible.role: Accessible.StaticText
-                Accessible.name: msg.isCall ? root.callRowAria(msg.modelData, rowLabel.text) : rowLabel.text.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ")
+                Accessible.name: msg.isCall ? root.callRowAria(msg.modelData, rowLabel.text) : rowItem.spoken
                 Text {
                     id: rowStamp
                     visible: msg.isCall || msg.recordingRow

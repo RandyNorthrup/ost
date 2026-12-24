@@ -2217,7 +2217,7 @@ Item {
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: sendToMenu.open() }
             Accessible.role: Accessible.ButtonMenu
-            Accessible.name: sendToLabel.text.replace(/<[^>]+>/g, "")
+            Accessible.name: root.th.plain(sendToLabel.text)
             MenuPopup {
                 id: sendToMenu
                 y: -height - 4; x: -35
@@ -2285,10 +2285,10 @@ Item {
             FluentIcon { x: scheduleLabel.width + 4; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.th.brandForeground1 }
             HoverHandler { id: scheduleHover; cursorShape: Qt.PointingHandCursor }
             ToolTip.visible: scheduleLabel.truncated && scheduleHover.hovered; ToolTip.delay: 1000
-            ToolTip.text: scheduleLabel.text.replace(/<[^>]+>/g, "")
+            ToolTip.text: root.th.plain(scheduleLabel.text)
             TapHandler { onTapped: schedulePopup.openFor(scheduleRow, !root.editing) }
             Accessible.role: Accessible.ButtonMenu
-            Accessible.name: scheduleLabel.text.replace(/<[^>]+>/g, "")
+            Accessible.name: root.th.plain(scheduleLabel.text)
         }
         // The formatting bar (Teams' simplified-formatting-toolbar).
         FormatBar {

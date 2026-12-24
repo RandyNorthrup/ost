@@ -193,7 +193,7 @@ Rectangle {
                     HoverHandler { cursorShape: notice.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 }
                 Accessible.role: Accessible.StaticText
-                Accessible.name: qsTr("RTT") + ". " + notice.text.replace(/<[^>]*>/g, "")
+                Accessible.name: qsTr("RTT") + ". " + root.th.plain(notice.text)
             }
             Avatar {
                 visible: cap.header && !cap.intro

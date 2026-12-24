@@ -1814,6 +1814,9 @@ Item {
         Flickable {
             id: paneFlick
             anchors.fill: parent; anchors.rightMargin: 1
+            // (F6's stop in the side pane: named by its heading, TASK-1109.)
+            Accessible.role: Accessible.Pane
+            Accessible.name: qsTr("Calendar")
             contentHeight: paneCol.y + paneCol.height + 16
             clip: true
             boundsBehavior: Flickable.StopAtBounds

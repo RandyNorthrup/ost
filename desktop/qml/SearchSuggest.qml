@@ -499,7 +499,7 @@ FluentSurface {
                 color: sr.th.onFill(srf, sr.th.textStrong)
             }
             Accessible.role: Accessible.ListItem
-            Accessible.name: sr.it.kind === "moreapps" ? sr.it.title : "/" + sr.it.name + ", " + String(sr.it.desc || "").replace(/<[^>]*>/g, "")
+            Accessible.name: sr.it.kind === "moreapps" ? sr.it.title : "/" + sr.it.name + ", " + root.th.plain(sr.it.desc)
         }
     }
     // A meeting: its date box, subject, time line | who invited whom.

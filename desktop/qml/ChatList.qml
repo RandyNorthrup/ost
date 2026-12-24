@@ -1558,6 +1558,7 @@ Rectangle {
         ToolTip.visible: hb.tip !== "" && hbHover.hovered
         ToolTip.delay: 600
         ToolTip.text: hb.tip
+        Accessible.role: Accessible.Button
     }
 
     // Header: "Chat", then more / filter / new message (with its menu).

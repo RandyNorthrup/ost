@@ -911,7 +911,7 @@ Window {
             onLinkActivated: link => win.core.openExternal(link)
             HoverHandler { cursorShape: alertText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             Accessible.role: Accessible.AlertMessage
-            Accessible.name: alertText.text.replace(/<[^>]*>/g, "")
+            Accessible.name: win.th.plain(alertText.text)
         }
     }
     function alertBarForTest() { return alertBar }
