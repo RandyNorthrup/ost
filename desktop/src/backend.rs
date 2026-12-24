@@ -1720,6 +1720,9 @@ pub struct BackendRust {
     /// the web view (once: should it too need the user, the sign-in page
     /// shows). Reset once the chat list loads.
     renewed_after_refusal: bool,
+    /// The next renewal answers a refused refresh token (its start line
+    /// says so, TASK-0838); taken by renew_sign_in.
+    renew_refused: bool,
     room_mode: bool,
     room_name: QString,
     room_qr: QString,
@@ -1788,6 +1791,9 @@ mod links_update;
 mod other_device;
 #[path = "presenting.rs"]
 mod presenting;
+/// The silent sign-in renewal's lines in the default log (TASK-0838).
+#[path = "renewal_log.rs"]
+mod renewal_log;
 /// A joined meeting's roster pushes, watched (TASK-0876).
 #[path = "roster_push_watch.rs"]
 mod roster_push_watch;
