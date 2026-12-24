@@ -68,6 +68,10 @@ pub enum Background {
     Picture(Arc<Picture>),
     /// A moving picture: its newest frame, kept up to date by its player.
     Animated(Arc<Animated>),
+    /// A background chosen but not ready: still loading, or it can't be
+    /// loaded. Not None: the camera's picture is covered (the Standard
+    /// blur over the whole frame) until it is ready (TASK-1084).
+    Loading,
 }
 
 impl Background {
@@ -1050,7 +1054,8 @@ impl Processor {
         }
         // Green Screen with your backdrop's colour set keys it out by
         // colour alone: it needs no mask.
-        let keyed = matches!(s.green_screen, Some(GreenScreen { color: Some(_) }));
+        let keyed = matches!(s.green_screen, Some(GreenScreen { color: Some(_) }))
+            && !matches!(s.background, Background::Loading);
         if !self.have_mask && !keyed {
             // Nothing to cut you out with yet (the model still starting,
             // or gone): with a background chosen, nothing of the room
@@ -1096,7 +1101,8 @@ impl Processor {
                 &self.fitted.as_ref().unwrap().3
             }
             (Background::None, _) => return,
-            // An animation with no frame yet: the whole frame covered.
+            // An animation with no frame yet, or a background not ready:
+            // the whole frame covered.
             _ => {
                 self.cover(s, w, h, data);
                 return;
@@ -1157,8 +1163,9 @@ impl Processor {
             return;
         }
         // The blur made of this frame while the model worked, or one made
-        // now (Standard for anything but Portrait: an animation with no
-        // frame yet, a frame sealed before it leaves).
+        // now (Standard for anything but Portrait: a background still
+        // loading, an animation with no frame yet, a frame sealed before
+        // it leaves).
         if !self.blurred_now || self.blurred.len() != w * h * 3 / 2 {
             let f = if matches!(s.background, Background::Blur(Blur::Portrait)) {
                 4

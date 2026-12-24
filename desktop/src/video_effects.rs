@@ -1169,11 +1169,12 @@ pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
         Choice::Catalog(id) => {
             // The current background stays until the new one is ready; a
             // required organization image has Blur meanwhile (never the
-            // camera as it is), and Blur stays if it can't load.
+            // camera as it is), and Blur stays if it can't load. With
+            // nothing covering yet (None: at the start, after a restart,
+            // a first choice), the camera is covered while it loads, and
+            // stays covered if it can't be loaded (TASK-1084).
             let required = Enforcement::current().required.as_deref() == Some(id.as_str());
-            if required {
-                s.background = Background::Blur(Blur::Standard);
-            }
+            s.background = while_loading(s.background, required);
             ost_vfx::set(s.clone());
             crate::backend::runtime().spawn(async move {
                 if let Err(e) = load_background(&id, generation).await {
@@ -1194,6 +1195,20 @@ pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
         }
     }
     ost_vfx::set(s);
+}
+
+/// What covers the camera while a chosen picture loads (and if it can't
+/// be loaded): a required organization image has Blur; otherwise what was
+/// in use stays if it covers, and nothing covering (None) becomes
+/// Loading, never the camera as it is (TASK-1084).
+fn while_loading(current: Background, required: bool) -> Background {
+    if required {
+        Background::Blur(Blur::Standard)
+    } else if current.covers() {
+        current
+    } else {
+        Background::Loading
+    }
 }
 
 async fn load_background(id: &str, generation: u64) -> anyhow::Result<()> {
@@ -1277,6 +1292,26 @@ fn play(path: &Path, generation: u64) -> anyhow::Result<()> {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// A chosen picture that is still loading, or can't be loaded, covers
+    /// the camera: None never stands in for it (TASK-1084).
+    #[test]
+    fn a_picture_loading_covers_the_camera() {
+        assert!(matches!(
+            while_loading(Background::None, false),
+            Background::Loading
+        ));
+        assert!(matches!(
+            while_loading(Background::Blur(Blur::Portrait), false),
+            Background::Blur(Blur::Portrait)
+        ));
+        assert!(matches!(
+            while_loading(Background::None, true),
+            Background::Blur(Blur::Standard)
+        ));
+        assert!(Background::Loading.covers());
+        assert!(!Background::None.covers());
+    }
 
     /// Green Screen is offered only under a policy that allows virtual
     /// backgrounds, with the preference on (TASK-0721).
