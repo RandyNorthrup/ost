@@ -5511,9 +5511,9 @@ impl qobject::Backend {
         unsafe { ost_banner_prepare(BANNER_WINDOW_TITLE.as_ptr()) }
     }
 
-    pub fn banner_window_keys(&self, on: bool) {
+    pub fn banner_window_keys(&self, on: bool, exclusive: bool) {
         // SAFETY: on the Qt thread; the title is a C string.
-        unsafe { ost_banner_keys(BANNER_WINDOW_TITLE.as_ptr(), on) }
+        unsafe { ost_banner_keys(BANNER_WINDOW_TITLE.as_ptr(), on, exclusive) }
     }
 
     pub fn prepare_annotation_overlay(&self, title: &QString) -> bool {
