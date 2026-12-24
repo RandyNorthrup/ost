@@ -674,7 +674,8 @@ fn decoding_on_the_gpu_is_opt_in() {
 
 /// A peer that jumps far in frame_num (gaps allowed, 16-bit frame_num, one
 /// reference) costs no more than a short gap: only the frames that can
-/// stay references are made, and the counts go on as if all were.
+/// stay references are made, one step each, and the counts go on as if all
+/// were (counted, no clock).
 #[test]
 fn a_far_jump_in_frame_num_makes_only_the_references_kept() {
     let (mut sps, pics) = headers(&fixture("temporal_layers.h264"));
@@ -688,12 +689,14 @@ fn a_far_jump_in_frame_num_makes_only_the_references_kept() {
         .find(|h| h.nal_ref_idc != 0 && !h.idr())
         .unwrap()
         .clone();
-    let t = std::time::Instant::now();
     for step in 1..=20u32 {
         p.frame_num = (step * 60_000) % (1 << 16);
         p.poc_lsb = (step * 2) % (1 << sps.log2_max_poc_lsb);
         // (A lost reference may fail it; it mustn't cost the surfaces.)
+        super::GAP_STEPS.with(|s| s.set(0));
         let _ = dpb.simulate(&p, &sps);
+        let steps = super::GAP_STEPS.with(|s| s.get());
+        assert!(steps <= 1, "step {step}: {steps} frames stepped through");
         assert!(dpb.surfaces_accounted(count), "step {step}");
         assert!(
             dpb.pics.len() <= count + 1,
@@ -705,13 +708,46 @@ fn a_far_jump_in_frame_num_makes_only_the_references_kept() {
         let behind = (p.frame_num + (1 << 16) - dpb.poc.prev_ref_frame_num) % (1 << 16);
         assert!(behind <= 1, "step {step}: {behind} behind");
     }
-    assert!(
-        t.elapsed() < std::time::Duration::from_secs(1),
-        "{:?}",
-        t.elapsed()
-    );
     h.frame_num = 0;
     dpb.simulate(&h, &sps).unwrap();
+}
+
+/// The frame_nums a gap passes over in one step leave the order counts
+/// as stepping through them one by one did (8.2.1's FrameNumOffset wraps).
+#[test]
+fn skipped_frame_nums_count_as_if_each_went_by() {
+    for log2 in [4u32, 8, 16] {
+        let max = 1u32 << log2;
+        let picks = [0, 1, max / 2, max - 2, max - 1];
+        for first in picks {
+            for prev in picks {
+                for skip in [0, 1, 2, max / 2, max - first, max - first + 1, max - 1] {
+                    if skip >= max {
+                        continue;
+                    }
+                    let mut dpb = Dpb::default();
+                    dpb.poc.prev_frame_num = prev;
+                    dpb.poc.prev_ref_frame_num = prev;
+                    dpb.poc.prev_frame_num_offset = 7 * max;
+                    let next = dpb.skip_frame_nums(first, skip, max);
+                    // One by one, as the gap's frames went by before.
+                    let (mut f, mut offset, mut last) = (first, 7 * max, prev);
+                    for _ in 0..skip {
+                        if last > f {
+                            offset = offset.wrapping_add(max);
+                        }
+                        last = f;
+                        f = (f + 1) % max;
+                    }
+                    let case = format!("max {max} first {first} prev {prev} skip {skip}");
+                    assert_eq!(next, f, "{case}");
+                    assert_eq!(dpb.poc.prev_frame_num_offset, offset, "{case}");
+                    assert_eq!(dpb.poc.prev_frame_num, last, "{case}");
+                    assert_eq!(dpb.poc.prev_ref_frame_num, last, "{case}");
+                }
+            }
+        }
+    }
 }
 
 /// A picture that fails after it has its surface (a reference lost with

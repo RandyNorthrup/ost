@@ -1136,6 +1136,12 @@ struct Current {
     slices: Vec<Slice>,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Frames `fill_gap` stepped through one by one (tests).
+    static GAP_STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// POC and frame_num state of the last pictures.
 #[derive(Default)]
 struct PocState {
@@ -1612,22 +1618,15 @@ impl Dpb {
         // Only the last num_ref_frames inferred frames can stay references:
         // the ones before would be pushed out of the sliding window again
         // (and, with every earlier short-term reference, they are). Those
-        // are only counted, so a stream jumping far in frame_num costs no
-        // more than one that jumps a little.
+        // are passed over in one step (`skip_frame_nums`), so a stream
+        // jumping far in frame_num costs no more than one that jumps a
+        // little.
         let gap = (frame_num + max - f) % max;
-        let mut skip = gap.saturating_sub(sps.num_ref_frames.max(1));
+        let skip = gap.saturating_sub(sps.num_ref_frames.max(1));
+        f = self.skip_frame_nums(f, skip, max);
         while f != frame_num {
-            if skip > 0 {
-                skip -= 1;
-                if self.poc.prev_frame_num > f {
-                    self.poc.prev_frame_num_offset =
-                        self.poc.prev_frame_num_offset.wrapping_add(max);
-                }
-                self.poc.prev_frame_num = f;
-                self.poc.prev_ref_frame_num = f;
-                f = (f + 1) % max;
-                continue;
-            }
+            #[cfg(test)]
+            GAP_STEPS.with(|s| s.set(s.get() + 1));
             if !self.slide(f, sps) {
                 // Only long-term references left: the inferred frame
                 // stays out (it would never be referred to anyway).
@@ -1650,6 +1649,30 @@ impl Dpb {
             f = (f + 1) % max;
         }
         self.release();
+    }
+
+    /// The `skip` frame_nums from `first` on (modulo `max`) go by as
+    /// inferred frames that are pushed out again at once: the last becomes
+    /// the previous frame_num, and FrameNumOffset grows by `max` at each
+    /// wrap (8.2.1), the first if the previous frame_num is past `first`,
+    /// and where the run passes from `max - 1` to 0. Returns the frame_num
+    /// after them.
+    fn skip_frame_nums(&mut self, first: u32, skip: u32, max: u32) -> u32 {
+        if skip == 0 {
+            return first;
+        }
+        let mut wraps = u32::from(self.poc.prev_frame_num > first);
+        if first != 0 && max - first < skip {
+            wraps += 1;
+        }
+        self.poc.prev_frame_num_offset = self
+            .poc
+            .prev_frame_num_offset
+            .wrapping_add(max.wrapping_mul(wraps));
+        let last = (first + skip - 1) % max;
+        self.poc.prev_frame_num = last;
+        self.poc.prev_ref_frame_num = last;
+        (first + skip) % max
     }
 
     /// Output pictures while more wait than may.
