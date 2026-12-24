@@ -530,8 +530,20 @@ async fn wake_with_at(
         w.unhide,
         mode.name()
     );
+    // (Asked again before each write, the first taking time: a field you
+    // set yourself since the act isn't written at all, or the service would
+    // have the wake after you; Codex on #835.)
+    let yours_since = |field| {
+        with_store(|st| {
+            st.session == session
+                && st
+                    .own
+                    .get(&(chat_id.to_string(), field))
+                    .is_some_and(|own| *own > now)
+        })
+    };
     let mut done = Wake::default();
-    if w.unmute {
+    if w.unmute && !yours_since(Field::Alerts) {
         match super::channels::set_property(client, chat_id, "alerts", "true").await {
             Ok(()) => done.unmute = true,
             Err(e) => {
@@ -540,7 +552,7 @@ async fn wake_with_at(
             }
         }
     }
-    if w.unhide {
+    if w.unhide && !yours_since(Field::Hidden) {
         match super::channels::set_property(
             client,
             chat_id,
