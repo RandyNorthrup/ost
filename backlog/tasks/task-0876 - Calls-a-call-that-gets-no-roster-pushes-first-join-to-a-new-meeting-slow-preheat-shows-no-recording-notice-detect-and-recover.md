@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-17T17:18:00Z'
-updated_date: '2026-12-24T02:48:00Z'
+updated_date: '2026-12-24T17:45:00Z'
 labels:
   - calling
   - compliance
@@ -73,4 +73,6 @@ Live 2026-12-22 23:15-23:43 UTC (testpc1 WSL OST test4; Teams web test1 in winpc
 - m4 bbn cut: the reconnect took a new push address; 0 pushes after the cut; OST's bar never showed the recording and still listed test1 after it left; the notice came 10.5 s after the cut and stayed until hang-up. Case (b) holds (one run).
 - m5 bbn normal: as m1. m6 b792 cut: as m3 (same address, pushes kept coming).
 - Cleanup: 6 Meet now meetings (no Graph id) kept; graph-as can't read test1's chats (403), files yes: its Recordings folder still had 46 items at 23:43 (the run's recordings not landed yet or kept elsewhere): to be listed and removed another way.
+
+2026-12-24: case (b) (a reconnect at a new push address) is handled by the re-registration on a Trouter URL change (its own task), shown live there (three cuts, pushes and the recording's start and stop back after each). AC #2-#5 stay open: case (a) (no first push) with the recorder, the harness run with a slow preheat, and the live repeats.
 <!-- SECTION:NOTES:END -->
