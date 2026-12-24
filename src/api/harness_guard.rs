@@ -811,6 +811,102 @@ pub(crate) async fn check_from(
     r
 }
 
+// ── A hosted page's change to an existing event (TASK-0844) ─────────────
+//
+// The page guard (desktop/src/harness_web_guard.js) can't read the people
+// already on an event, so it asks: the request goes, as the page would send
+// it, through the frame's host (app_host.js) to [`check_page`], and the
+// answer, signed with this run's key, lets that one request through or not.
+// Nothing else is done with it: no request is sent from here.
+
+/// This run's key for the page guard's answers: random, made once, and
+/// known only to OST and the guard it bakes the key into.
+pub fn page_key() -> &'static str {
+    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        format!(
+            "{}{}",
+            uuid::Uuid::new_v4().simple(),
+            uuid::Uuid::new_v4().simple()
+        )
+    })
+}
+
+/// The signature on the answer to the page guard's question `id`:
+/// HMAC-SHA-256 under `key` of "ost-harness-check|<id>|<ok|no>", in
+/// lowercase hex (the guard checks it with the browser's crypto.subtle).
+pub fn page_answer_sig(key: &str, id: &str, ok: bool) -> String {
+    use hmac::{Hmac, KeyInit, Mac};
+    let mut mac = <Hmac<sha2::Sha256> as KeyInit>::new_from_slice(key.as_bytes())
+        .expect("HMAC takes a key of any length");
+    mac.update(format!("ost-harness-check|{id}|{}", if ok { "ok" } else { "no" }).as_bytes());
+    mac.finalize()
+        .into_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The page guard's question: the request as the page would send it.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct PageRequest {
+    pub method: String,
+    pub url: String,
+    /// Its `action` header (Outlook's service.svc), if any.
+    pub action: String,
+    /// Its `x-owa-urlpostdata` header (URL-encoded JSON), if any.
+    #[serde(rename = "postData")]
+    pub post_data: String,
+    /// Its body as text.
+    pub body: String,
+}
+
+/// A page's request as [`check_from`] takes it: an https address and a
+/// method a change uses; None for anything else.
+pub(crate) fn page_request(r: &PageRequest) -> Option<(Method, reqwest::Url, HeaderMap)> {
+    let method = match r.method.to_ascii_uppercase().as_str() {
+        "POST" => Method::POST,
+        "PUT" => Method::PUT,
+        "PATCH" => Method::PATCH,
+        "DELETE" => Method::DELETE,
+        _ => return None,
+    };
+    let url = reqwest::Url::parse(&r.url)
+        .ok()
+        .filter(|u| u.scheme() == "https")?;
+    let mut headers = HeaderMap::new();
+    for (name, v) in [("action", &r.action), ("x-owa-urlpostdata", &r.post_data)] {
+        if !v.is_empty() {
+            headers.insert(name, reqwest::header::HeaderValue::from_str(v).ok()?);
+        }
+    }
+    Some((method, url, headers))
+}
+
+/// Whether a hosted page's calendar change may go: in a harness run only,
+/// held to the same rule as OST's own requests, the calendar code's
+/// (a change the classifier doesn't place is still held to it), so the
+/// people already on the event it changes are read and checked. Refused
+/// outside a harness run (the guard isn't there to ask), and for a request
+/// that isn't one a change uses.
+pub async fn check_page(r: &PageRequest) -> Result<()> {
+    if !harness_run() {
+        bail!("Refused: not a test run");
+    }
+    let Some((method, url, headers)) = page_request(r) else {
+        bail!("Refused in a test run: a page's request that isn't a change");
+    };
+    check_from(
+        &method,
+        &url,
+        &headers,
+        Body::Bytes(Some(r.body.as_bytes())),
+        true,
+    )
+    .await
+}
+
 /// A request's body for the check: its bytes, or a stream that can't be
 /// read.
 fn body_of(request: &reqwest::Request) -> Body<'_> {

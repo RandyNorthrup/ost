@@ -942,6 +942,7 @@ impl qobject::AppHostBackend {
             harness_guard_source(
                 teams_cli::api::harness_guard::harness_run(),
                 teams_cli::api::harness_guard::extra_test_accounts(),
+                teams_cli::api::harness_guard::page_key(),
             )
             .as_str(),
         )
@@ -1085,6 +1086,19 @@ impl qobject::AppHostBackend {
                     }
                     .await;
                     api::app_host::joined_teams_from(&r.unwrap_or_default()).to_string()
+                }
+                // The page guard's question about a hosted page's change
+                // to an existing event, in a harness run (TASK-0844): the
+                // same check as OST's own requests', answered for that
+                // question only and signed with this run's key, so only the
+                // guard that asked can take it. Nothing is sent from here.
+                "harnessCheck" => {
+                    let q = s("id");
+                    use teams_cli::api::harness_guard as guard;
+                    let r: guard::PageRequest = serde_json::from_value(p.clone()).unwrap_or_default();
+                    let ok = !q.is_empty() && q.len() <= 64 && guard::check_page(&r).await.is_ok();
+                    let sig = guard::page_answer_sig(guard::page_key(), &q, ok);
+                    json!({ "id": q, "ok": ok, "sig": sig }).to_string()
                 }
                 // The token Teams posts with a server-rendered app's first
                 // page (Copilot): brokered for the app's own Azure AD app

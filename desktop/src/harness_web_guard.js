@@ -15,8 +15,14 @@
 //    look them up;
 //  - a body that can't be read (not JSON, a Blob, FormData) is refused;
 //  - a change to an existing event (an Outlook ItemId, a Graph or middle
-//    tier event id) is refused: the people already on it can't be read
-//    from a page;
+//    tier event id): the people already on it can't be read from a page,
+//    so the guard asks OST (TASK-0844). The request goes, as the page would
+//    send it, to the frame's host (app_host.js, in the top page's isolated
+//    world), which asks OST's own check (src/api/harness_guard.rs
+//    check_page); the answer, for this question only and signed with this
+//    run's key, lets that one request through or not. No answer (no host,
+//    a closed page, 15 s), a wrong signature or a synchronous request
+//    (XMLHttpRequest's, sendBeacon) refuses it;
 //  - a new event naming only test accounts goes through (Outlook's hosted
 //    New event saves as Teams' does).
 // Calendar changes: Outlook's service.svc actions other than reads and
@@ -52,6 +58,8 @@
 
     // The test accounts besides the test tenant's (OST fills this in).
     const EXTRA = "__OST_HARNESS_ACCOUNTS__";
+    // The key OST signs its answers with (OST fills this in: TASK-0844).
+    const KEY = "__OST_HARNESS_KEY__";
     const ADDRESS_KEYS = ["address", "email", "emailaddress", "mail", "upn", "userprincipalname", "organizeraddress", "emailaddressstring"];
     const EVENT_ID_KEYS = ["EventId", "ItemId", "ParentItemId", "CalendarItemId", "AssociatedCalendarItemId"];
 
@@ -202,17 +210,81 @@
         return Promise.resolve("");
     }
 
-    // Whether a page's request is refused (see the top).
-    function refuses(method, url, action, body, postData) {
+    // What becomes of a page's request (see the top): "pass", "refuse",
+    // or "ask" (a change to an existing event whose body names only test
+    // accounts: OST reads the people already on it).
+    function verdict(method, url, action, body, postData) {
         const change = calendarChange(method, url, action, body === UNREADABLE ? "" : body);
-        if (!change) return false;
-        if (body === UNREADABLE) return true;
+        if (!change) return "pass";
+        if (body === UNREADABLE) return "refuse";
         const json = bodyJson(body, postData);
         // A body that isn't JSON (form fields, text): its people can't be
         // checked (fail closed).
-        if (json === null && typeof body === "string" && body.trim() !== "") return true;
-        if (json && (nonTest(json) > 0 || personIds(json) > 0)) return true;
-        return change.event || (json !== null && namesEvent(json));
+        if (json === null && typeof body === "string" && body.trim() !== "") return "refuse";
+        if (json && (nonTest(json) > 0 || personIds(json) > 0)) return "refuse";
+        return change.event || (json !== null && namesEvent(json)) ? "ask" : "pass";
+    }
+
+    // ── Asking OST about a change to an existing event (TASK-0844) ──────
+    // What the page could replace later is kept now: the guard runs before
+    // any of the page's own scripts.
+    const ASK_MS = 15000;
+    const ASK_MAX_BODY = 1024 * 1024;
+    const top = window.top;
+    const subtle = window.crypto && window.crypto.subtle;
+    const random = window.crypto && typeof window.crypto.getRandomValues === "function" ? window.crypto.getRandomValues.bind(window.crypto) : null;
+    const listen = typeof window.addEventListener === "function" ? window.addEventListener.bind(window) : null;
+    const setTimer = typeof window.setTimeout === "function" ? window.setTimeout.bind(window) : null;
+    const Encoder = typeof TextEncoder === "function" ? TextEncoder : null;
+    const asked = new Map();
+    let keyed = null;
+
+    function hex(bytes) {
+        let s = "";
+        for (const b of new Uint8Array(bytes)) s += (b < 16 ? "0" : "") + b.toString(16);
+        return s;
+    }
+
+    // Whether `sig` is OST's signature on answer `ok` to question `id`
+    // (HMAC-SHA-256 of "ost-harness-check|<id>|<ok|no>" under KEY).
+    function signed(id, ok, sig) {
+        if (typeof KEY !== "string" || !KEY || typeof sig !== "string") return Promise.resolve(false);
+        const enc = new Encoder();
+        keyed = keyed || subtle.importKey("raw", enc.encode(KEY), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+        return keyed
+            .then(k => subtle.sign("HMAC", k, enc.encode("ost-harness-check|" + id + "|" + (ok ? "ok" : "no"))))
+            .then(m => hex(m) === sig.toLowerCase(), () => false);
+    }
+
+    if (listen) listen("message", e => {
+        const a = e && e.data && e.data.ostHarnessAnswer;
+        // (Only the top page's host answers, and only a question asked.)
+        if (!a || typeof a !== "object" || e.source !== top) return;
+        const q = asked.get(a.id);
+        if (!q) return;
+        asked.delete(a.id);
+        const ok = a.ok === true;
+        signed(String(a.id), ok, a.sig).then(good => q(ok && good));
+    });
+
+    // OST's answer to whether this change may go: true or false, never
+    // an error.
+    function ask(method, url, action, body, postData) {
+        if (!top || typeof top.postMessage !== "function" || !subtle || !random || !listen || !setTimer || !Encoder) return Promise.resolve(false);
+        if (typeof body !== "string" || body.length > ASK_MAX_BODY) return Promise.resolve(false);
+        let href;
+        try { href = new URL(String(url), location.href).href; } catch (e) { return Promise.resolve(false); }
+        const id = hex(random(new Uint8Array(16)));
+        return new Promise(resolve => {
+            asked.set(id, resolve);
+            setTimer(() => { if (asked.delete(id)) resolve(false); }, ASK_MS);
+            try {
+                top.postMessage({ ostHarnessCheck: { id: id, method: String(method).toUpperCase(), url: href, action: String(action || ""), postData: String(postData || ""), body: body } }, "*");
+            } catch (e) {
+                asked.delete(id);
+                resolve(false);
+            }
+        });
     }
 
     function refused(method, url) {
@@ -231,7 +303,10 @@
             if (!calendarChange(method, url, action, "") && String(url).indexOf("graphql") < 0) return fetch0.apply(this, arguments);
             const self = this, args = arguments;
             return fetchBodyText(init, req).then(text => {
-                if (refuses(method, url, action, text, postData)) {
+                const v = verdict(method, url, action, text, postData);
+                return v === "ask" ? ask(method, url, action, text, postData).then(ok => ok ? "pass" : "refuse") : v;
+            }).then(v => {
+                if (v !== "pass") {
                     refused(method, url);
                     throw new TypeError("OST harness: a calendar change from a page is refused");
                 }
@@ -243,8 +318,8 @@
     const XHR = window.XMLHttpRequest;
     if (typeof XHR === "function") {
         const open0 = XHR.prototype.open, header0 = XHR.prototype.setRequestHeader, send0 = XHR.prototype.send;
-        XHR.prototype.open = function (method, url) {
-            this.__ostHarness = { method: method, url: url, action: "", postData: "" };
+        XHR.prototype.open = function (method, url, async) {
+            this.__ostHarness = { method: method, url: url, action: "", postData: "", sync: arguments.length > 2 && !async };
             return open0.apply(this, arguments);
         };
         XHR.prototype.setRequestHeader = function (name, value) {
@@ -255,11 +330,25 @@
         };
         XHR.prototype.send = function (body) {
             const h = this.__ostHarness;
-            if (h && refuses(h.method, h.url, h.action, bodyText(body), h.postData)) {
+            const text = bodyText(body);
+            const v = h ? verdict(h.method, h.url, h.action, text, h.postData) : "pass";
+            // (A synchronous request can't wait for OST's answer.)
+            if (v === "refuse" || (v === "ask" && h.sync)) {
                 refused(h.method, h.url);
                 throw new TypeError("OST harness: a calendar change from a page is refused");
             }
-            return send0.apply(this, arguments);
+            if (v === "pass") return send0.apply(this, arguments);
+            // Sent once OST says it may go; else it fails as a network
+            // error does (error, then loadend).
+            const xhr = this, args = arguments;
+            ask(h.method, h.url, h.action, text, h.postData).then(ok => {
+                if (ok) return send0.apply(xhr, args);
+                refused(h.method, h.url);
+                for (const type of ["error", "loadend"]) {
+                    try { xhr.dispatchEvent(new ProgressEvent(type)); } catch (e) { /* no events here */ }
+                }
+            });
+            return undefined;
         };
     }
 
@@ -267,7 +356,8 @@
     if (nav && typeof nav.sendBeacon === "function") {
         const beacon0 = nav.sendBeacon;
         nav.sendBeacon = function (url, data) {
-            if (refuses("POST", url, "", bodyText(data), "")) {
+            // (A beacon can't wait for OST's answer.)
+            if (verdict("POST", url, "", bodyText(data), "") !== "pass") {
                 refused("POST", url);
                 return false;
             }

@@ -806,3 +806,144 @@ fn a_person_known_only_by_an_id_that_resolves_to_a_test_account_is_allowed() {
         .is_err()
     );
 }
+
+// ── A hosted page's question (TASK-0844) ──────────────────────────────────
+
+#[test]
+fn the_page_guards_answers_are_signed_for_their_question_and_verdict() {
+    // (The same HMAC the guard checks with crypto.subtle; Python's hmac
+    // gives these.)
+    let id = "0123456789abcdef0123456789abcdef";
+    assert_eq!(
+        page_answer_sig("k-test-0844", id, true),
+        "86114afd9f950a0e6a5317c1c2f837051bc5667943e1d7eecc6fb8c2dd327275"
+    );
+    assert_eq!(
+        page_answer_sig("k-test-0844", id, false),
+        "25e51ef9d4f7351cd63c1c11f8b26e4cd2d00816152320c7c4ce2cc77de622e9"
+    );
+    assert_ne!(
+        page_answer_sig("k-test-0844", "ffffffffffffffffffffffffffffffff", true),
+        page_answer_sig("k-test-0844", id, true)
+    );
+    // This run's key: long, and the same each time it's asked for.
+    assert!(page_key().len() >= 64);
+    assert_eq!(page_key(), page_key());
+}
+
+#[test]
+fn a_pages_question_is_read_as_a_change_request_only() {
+    let q = |method: &str, url: &str, action: &str, post: &str| PageRequest {
+        method: method.into(),
+        url: url.into(),
+        action: action.into(),
+        post_data: post.into(),
+        body: String::new(),
+    };
+    let (m, u, h) = page_request(&q(
+        "post",
+        "https://outlook.office.com/owa/service.svc?action=UpdateCalendarEvent",
+        "UpdateCalendarEvent",
+        "%7B%7D",
+    ))
+    .unwrap();
+    assert_eq!(m, Method::POST);
+    assert_eq!(u.host_str(), Some("outlook.office.com"));
+    assert_eq!(h.get("action").unwrap(), "UpdateCalendarEvent");
+    assert_eq!(h.get("x-owa-urlpostdata").unwrap(), "%7B%7D");
+    for method in ["PUT", "PATCH", "DELETE"] {
+        assert!(
+            page_request(&q(
+                method,
+                "https://graph.microsoft.com/v1.0/me/events/A",
+                "",
+                ""
+            ))
+            .is_some()
+        );
+    }
+    // A read, an address that isn't https, a header that can't be one: none.
+    assert!(
+        page_request(&q(
+            "GET",
+            "https://graph.microsoft.com/v1.0/me/events/A",
+            "",
+            ""
+        ))
+        .is_none()
+    );
+    assert!(
+        page_request(&q(
+            "POST",
+            "http://graph.microsoft.com/v1.0/me/events",
+            "",
+            ""
+        ))
+        .is_none()
+    );
+    assert!(page_request(&q("POST", "not an address", "", "")).is_none());
+    assert!(
+        page_request(&q(
+            "POST",
+            "https://outlook.office.com/owa/service.svc",
+            "a\nb",
+            ""
+        ))
+        .is_none()
+    );
+}
+
+#[tokio::test]
+async fn a_pages_change_is_held_to_the_rule_in_a_harness_run_only() {
+    let page = |method: &str, url: &str, body: serde_json::Value| PageRequest {
+        method: method.into(),
+        url: url.into(),
+        body: body.to_string(),
+        ..Default::default()
+    };
+    let tests =
+        json!({ "attendees": [{ "emailAddress": { "address": "ost-test5@scnetsolutions.com" } }] });
+    let real = json!({ "attendees": [{ "emailAddress": { "address": "someone@example.com" } }] });
+    let new = page(
+        "POST",
+        "https://graph.microsoft.com/v1.0/me/events",
+        tests.clone(),
+    );
+    // Not a harness run: never a yes (no guard is there to ask).
+    harness_run_in_tests(false);
+    assert!(check_page(&new).await.is_err());
+    harness_run_in_tests(true);
+    // A new event naming only test accounts: yes; anyone else: no.
+    assert!(check_page(&new).await.is_ok());
+    let e = check_page(&page(
+        "POST",
+        "https://graph.microsoft.com/v1.0/me/events",
+        real,
+    ))
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("aren't OST test accounts"), "{e}");
+    // An existing event: its people are read; here they can't be (no
+    // sign-in), so no.
+    let e = check_page(&page(
+        "PATCH",
+        "https://graph.microsoft.com/v1.0/me/events/AAMk1",
+        tests,
+    ))
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("couldn't be read"), "{e}");
+    // A read: no.
+    assert!(
+        check_page(&page(
+            "GET",
+            "https://graph.microsoft.com/v1.0/me/events/AAMk1",
+            json!(null)
+        ))
+        .await
+        .is_err()
+    );
+    harness_run_in_tests(false);
+}

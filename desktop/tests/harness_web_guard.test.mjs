@@ -54,7 +54,7 @@ test("a page's new event naming only test accounts goes through; anyone else is 
     assert.equal(sent.length, 2);
 });
 
-test("a change to an existing event is refused from a page: its people can't be read there", async () => {
+test("a change to an existing event is refused from a page with no host to ask: its people can't be read there", async () => {
     const { window } = page();
     const upd = { Body: { ItemChanges: [{ ItemId: { __type: "ItemId:#Exchange", Id: "AAkX" }, Updates: [] }] } };
     await assert.rejects(window.fetch(SVC("UpdateCalendarEvent"), post(upd)), /refused/);
@@ -163,4 +163,140 @@ test("fail closed: an address under any key, a body that isn't JSON and a person
     // Not a calendar change: untouched, whatever its body.
     assert.equal(await window.fetch("https://graph.microsoft.com/v1.0/chats/19:a@thread.v2/messages", { method: "POST", body: "to=someone@example.com" }), "ok");
     assert.equal(sent.length, 2);
+});
+
+// ── Asking OST about a change to an existing event (TASK-0844) ────────────
+import { createHmac, webcrypto } from "node:crypto";
+
+const KEY = "k-test-0844";
+const sign = (key, id, ok) => createHmac("sha256", key).update(`ost-harness-check|${id}|${ok ? "ok" : "no"}`).digest("hex");
+
+// A frame's window with the guard (its key filled in), the top page that
+// receives its questions, and its timers, run by hand.
+function framed() {
+    const sent = [], questions = [], listeners = [], timers = [];
+    class XMLHttpRequest {
+        constructor() { this.events = []; }
+        open(method, url) { this.m = method; this.u = url; }
+        setRequestHeader() {}
+        send() { sent.push(["xhr", this.m, this.u]); }
+        dispatchEvent(e) { this.events.push(e.type); }
+    }
+    const top = { postMessage: (data, target) => questions.push({ q: JSON.parse(JSON.stringify(data)).ostHarnessCheck, target }) };
+    const window = {
+        fetch: (input, init) => { sent.push(["fetch", (init && init.method) || "GET", String(input)]); return Promise.resolve("ok"); },
+        XMLHttpRequest,
+        navigator: { sendBeacon: url => { sent.push(["beacon", "POST", url]); return true; } },
+        top, crypto: webcrypto,
+        addEventListener: (type, f) => { if (type === "message") listeners.push(f); },
+        setTimeout: f => { timers.push(f); return timers.length; },
+    };
+    const sandbox = { window, URL, URLSearchParams, TextDecoder, TextEncoder, Uint8Array, Request, Blob,
+        ProgressEvent: class { constructor(type) { this.type = type; } },
+        location: { href: "https://outlook.office.com/hosted/calendar/" }, console: { warn() {} } };
+    vm.createContext(sandbox);
+    vm.runInContext(SOURCE.replace("\"__OST_HARNESS_KEY__\"", JSON.stringify(KEY)), sandbox);
+    // OST's answer to the last question, as the host posts it.
+    const answer = ({ ok = true, key = KEY, id, source = top, sig } = {}) => {
+        const q = questions[questions.length - 1].q;
+        const a = { id: id || q.id, ok, sig: sig || sign(key, id || q.id, ok) };
+        for (const f of listeners) f({ data: { ostHarnessAnswer: a }, source });
+    };
+    return { window, sent, questions, answer, timers };
+}
+
+const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r)); };
+// (The signature's check runs in WebCrypto's own threads: wait for it.)
+const until = async ok => { for (let i = 0; i < 200 && !ok(); i++) await new Promise(r => setTimeout(r, 5)); };
+const PATCH = { method: "PATCH", body: JSON.stringify({ subject: "x", attendees: [{ emailAddress: { address: "ost-test5@scnetsolutions.com" } }] }) };
+const EVENT = "https://graph.microsoft.com/v1.0/me/events/AAMk1";
+
+test("a change to an existing event asks OST, with the request as the page sends it", async () => {
+    const f = framed();
+    const p = f.window.fetch(EVENT, PATCH);
+    await settle();
+    assert.equal(f.questions.length, 1);
+    const { q, target } = f.questions[0];
+    assert.match(q.id, /^[0-9a-f]{32}$/);
+    assert.deepEqual(Object.assign({}, q, { id: "" }), { id: "", method: "PATCH", url: EVENT, action: "", postData: "", body: PATCH.body });
+    assert.equal(target, "*");
+    // Not sent while OST hasn't answered.
+    assert.equal(f.sent.length, 0);
+    f.answer({ ok: true });
+    assert.equal(await p, "ok");
+    assert.deepEqual(f.sent, [["fetch", "PATCH", EVENT]]);
+    // Outlook's own: its action header and x-owa-urlpostdata, the address made whole.
+    const upd = encodeURIComponent(JSON.stringify({ Body: { ItemChanges: [{ ItemId: { __type: "ItemId:#Exchange", Id: "AAkX" }, Updates: [] }] } }));
+    const o = f.window.fetch("/owa/service.svc?action=UpdateCalendarEvent", { method: "POST", headers: { action: "UpdateCalendarEvent", "x-owa-urlpostdata": upd } });
+    await settle();
+    const q2 = f.questions[1].q;
+    assert.deepEqual([q2.url, q2.action, q2.postData, q2.body],
+        ["https://outlook.office.com/owa/service.svc?action=UpdateCalendarEvent", "UpdateCalendarEvent", upd, ""]);
+    f.answer({ ok: true });
+    assert.equal(await o, "ok");
+});
+
+test("OST's no, a wrong signature, another window's answer and no answer all refuse", async () => {
+    const f = framed();
+    let p = f.window.fetch(EVENT, PATCH);
+    await settle();
+    f.answer({ ok: false });
+    await assert.rejects(p, /refused/);
+    // (A yes signed with another key, or a no's signature on a yes.)
+    p = f.window.fetch(EVENT, PATCH);
+    await settle();
+    f.answer({ ok: true, key: "guessed" });
+    await assert.rejects(p, /refused/);
+    p = f.window.fetch(EVENT, PATCH);
+    await settle();
+    const id = f.questions[f.questions.length - 1].q.id;
+    f.answer({ ok: true, sig: sign(KEY, id, false) });
+    await assert.rejects(p, /refused/);
+    // A yes posted by the page itself (not the top page) is ignored; the
+    // question then runs out.
+    p = f.window.fetch(EVENT, PATCH);
+    await settle();
+    f.answer({ ok: true, source: f.window });
+    for (const t of f.timers.splice(0)) t();
+    await assert.rejects(p, /refused/);
+    // A yes for a question already answered lets nothing else through.
+    p = f.window.fetch(EVENT, PATCH);
+    await settle();
+    const first = f.questions[f.questions.length - 1].q.id;
+    f.answer({ ok: false });
+    await assert.rejects(p, /refused/);
+    f.answer({ ok: true, id: first });
+    assert.deepEqual(f.sent, []);
+});
+
+test("an existing event's people outside the test accounts are still refused without asking", async () => {
+    const f = framed();
+    await assert.rejects(f.window.fetch(EVENT, { method: "PATCH", body: JSON.stringify({ attendees: [{ emailAddress: { address: "someone@example.com" } }] }) }), /refused/);
+    assert.equal(f.questions.length, 0);
+});
+
+test("XMLHttpRequest waits for OST's answer; a synchronous one and a beacon can't, and are refused", async () => {
+    const f = framed();
+    const x = new f.window.XMLHttpRequest();
+    x.open("PATCH", EVENT);
+    assert.equal(x.send(PATCH.body), undefined);
+    await settle();
+    assert.deepEqual(f.sent, []);
+    f.answer({ ok: true });
+    await until(() => f.sent.length > 0);
+    assert.deepEqual(f.sent, [["xhr", "PATCH", EVENT]]);
+    // A no: it fails as a network error does.
+    const n = new f.window.XMLHttpRequest();
+    n.open("PATCH", EVENT, true);
+    n.send(PATCH.body);
+    await settle();
+    f.answer({ ok: false });
+    await until(() => n.events.length > 1);
+    assert.deepEqual(n.events, ["error", "loadend"]);
+    assert.equal(f.sent.length, 1);
+    const s = new f.window.XMLHttpRequest();
+    s.open("PATCH", EVENT, false);
+    assert.throws(() => s.send(PATCH.body), /refused/);
+    assert.equal(f.window.navigator.sendBeacon(EVENT, PATCH.body), false);
+    assert.equal(f.questions.length, 2);
 });

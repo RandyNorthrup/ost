@@ -1276,8 +1276,12 @@ fn share_sources_by_name() {
 /// gets no script (TASK-0841).
 #[test]
 fn the_pages_harness_guard_is_for_harness_runs_only() {
-    assert_eq!(harness_guard_source(false, &[]), "");
-    let s = harness_guard_source(true, &["ost.personal.x@outlook.example".to_string()]);
+    assert_eq!(harness_guard_source(false, &[], "k"), "");
+    let s = harness_guard_source(
+        true,
+        &["ost.personal.x@outlook.example".to_string()],
+        "k\"1",
+    );
     assert!(s.contains("OST harness: refused"), "{s}");
     // (The extra test accounts in place of the placeholder.)
     assert!(!s.contains("__OST_HARNESS_ACCOUNTS__"));
@@ -1285,6 +1289,9 @@ fn the_pages_harness_guard_is_for_harness_runs_only() {
         s.contains(r#"const EXTRA = ["ost.personal.x@outlook.example"];"#),
         "{s}"
     );
+    // (The key its host's answers are signed with, quoted: TASK-0844.)
+    assert!(!s.contains("__OST_HARNESS_KEY__"));
+    assert!(s.contains(r#"const KEY = "k\"1";"#), "{s}");
 }
 
 /// The media gate script carries its key, quoted, in place of the
