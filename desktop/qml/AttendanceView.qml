@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import com.ost.desktop
 
 // Teams' Attendance view (meeting-attendance-view-wrapper): what its
 // Attendance card opens, a meeting chat's Attendance tab or a channel
@@ -46,14 +47,14 @@ Rectangle {
     /// Meetings with more attendees than this (More's filter).
     property int minAttendees: 0
 
-    readonly property var att: calendarBackend.attendanceJson ? JSON.parse(calendarBackend.attendanceJson) : ({})
+    readonly property var att: Backends.calendar.attendanceJson ? JSON.parse(Backends.calendar.attendanceJson) : ({})
     readonly property bool mine: att.key === thread + "|" + message
     readonly property var reports: mine ? (att.reports || []).filter(r => (r.attendeeCount || 0) > minAttendees) : []
     readonly property string callId: mine ? (att.callId || "") : ""
     readonly property var report: mine && att.report ? att.report : null
     readonly property var current: reports.find(r => r.callId === callId) || null
 
-    function load(call) { calendarBackend.loadAttendance(thread, organizer, message, call || "") }
+    function load(call) { Backends.calendar.loadAttendance(thread, organizer, message, call || "") }
     Component.onCompleted: if (thread && organizer) load(initialCall)
 
     function time(iso) { return iso ? root.th.time(new Date(iso)) : "" }
@@ -69,7 +70,7 @@ Rectangle {
         return u === "h" ? qsTr("%1h", "messaging:k7gf07fy9") : u === "m" ? qsTr("%1m", "messaging:k2r3m66s9") : qsTr("%1s", "messaging:k8v6yafyl")
     }
     // A row's duration: the report's calling_duration_mf (Teams).
-    function durationText(sec) { return backend.durationText("attendance", Math.max(0, Math.round(sec || 0))) }
+    function durationText(sec) { return Backends.core.durationText("attendance", Math.max(0, Math.round(sec || 0))) }
     // Big numbers with small units, as Teams' summary cards.
     function big(parts) {
         const small = t => t ? "<span style=\"font-size:20px\">" + t + "</span>" : ""
@@ -168,7 +169,7 @@ Rectangle {
                 Text { leftPadding: 5; text: qsTr("Download"); font.family: root.th.font; font.pixelSize: 14; color: dlH.hovered ? root.th.brand : root.th.text; height: 20; verticalAlignment: Text.AlignVCenter }
             }
             HoverHandler { id: dlH; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: calendarBackend.downloadAttendanceReport(root.thread, root.organizer, root.callId) }
+            TapHandler { onTapped: Backends.calendar.downloadAttendanceReport(root.thread, root.organizer, root.callId) }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Download")
         }

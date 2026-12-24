@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 
 // Teams' RTT box (real-time-text-input, the captions window's bottom while
 // RTT is on; measured on winpc, 2026-11-09): an outlined Fluent input, 32
@@ -37,7 +38,7 @@ Column {
     function barForTest() { return onlySpaces ? "onlySpaces" : tooLong ? "tooLong" : "" }
     function enterForTest() { root.commit(true) }
     function commit(manual) {
-        const sent = callBackend.rttCommit(manual)
+        const sent = Backends.call.rttCommit(manual)
         if (manual) onlySpaces = !sent
         else if (sent) onlySpaces = false
         idle.stop()
@@ -45,12 +46,12 @@ Column {
     }
     onActiveChanged: if (!active && input.text.length > 0) commit(false)
     Connections {
-        target: callBackend
+        target: Backends.call
         function onRttInputCleared() { root.clearBox(); idle.stop() }
     }
     Timer {
         interval: 300; repeat: true; running: root.active
-        onTriggered: if (callBackend.rttFlush()) root.onlySpaces = false
+        onTriggered: if (Backends.call.rttFlush()) root.onlySpaces = false
     }
     Timer { id: idle; interval: 3000; onTriggered: root.commit(false) }
 
@@ -97,7 +98,7 @@ Column {
             clip: true
             onTextChanged: {
                 if (root.quiet) return
-                if (!callBackend.rttInput(text)) {
+                if (!Backends.call.rttInput(text)) {
                     // Past 2000: the box keeps what it had.
                     const at = Math.min(cursorPosition, root.accepted.length)
                     root.quiet = true

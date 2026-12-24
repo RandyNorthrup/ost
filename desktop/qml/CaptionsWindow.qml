@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Teams' live captions window (closed-caption-renderer-wrapper, captions
 // v2; measured on winpc, 2026-11-09): a strip 4 px in from the window's
@@ -188,7 +189,7 @@ Rectangle {
                         .arg(qsTr("Microsoft Privacy Statement")).replace("<0>", () => "<a href=\"" + root.th.esc(root.privacyUrl) + "\">").replace("</0>", "</a>")
                     font.family: root.th.font; font.pixelSize: 14
                     color: root.th.onFill(root, root.th.text)
-                    onLinkActivated: link => { if (link) backend.openExternal(link) }
+                    onLinkActivated: link => { if (link) Backends.core.openExternal(link) }
                     HoverHandler { cursorShape: notice.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 }
                 Accessible.role: Accessible.StaticText

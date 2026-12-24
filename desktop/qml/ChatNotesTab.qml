@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // A chat's Notes tab (Teams' FluidThread, chattabs.chatnotes), measured in
 // Teams on the web on 2026-11-16 (docs/spec/chat-tabs.md):
@@ -30,7 +31,7 @@ Rectangle {
     property string location: ""
     color: root.th.surface
     readonly property var notes: {
-        const s = chatBackend.chatNotesJson ? JSON.parse(chatBackend.chatNotesJson) : null
+        const s = Backends.chat.chatNotesJson ? JSON.parse(Backends.chat.chatNotesJson) : null
         return s && s.chat === chat ? s : null
     }
     /// The harness shows each page (--chat-tab-test).
@@ -42,7 +43,7 @@ Rectangle {
                                      : !page || page.state_ === "loading" ? "preparing"
                                      : page.state_ === "error" ? "failed" : "ready")
     readonly property bool busy: !notes || !!notes.busy
-    function load(create, recreate) { if (chat) chatBackend.chatNotesLoad(chat, create, recreate) }
+    function load(create, recreate) { if (chat) Backends.chat.chatNotesLoad(chat, create, recreate) }
     // Opening the tab makes the notes when the chat has none (Teams).
     onChatChanged: load(true, false)
     Component.onCompleted: load(true, false)

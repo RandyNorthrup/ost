@@ -18,11 +18,19 @@ Item {
     width: 900
     height: 400
 
-    // What CaptionsWindow, its avatars and its RTT box read from Main.qml's
-    // context (the backends' QML stand-ins).
+    // What CaptionsWindow, its avatars and its RTT box read: the theme and
+    // Avatar's backend from Main.qml's context, and the backends as Backends'
+    // members (TASK-0846; the stand-in registry's members are this test's).
     Ost.Theme { id: theme }
-    CallBackend { id: callBackend }
-    Backend { id: backend; mockReturns: ({ regionalFormatsJson: JSON.stringify({ shortTime: "h:mm AP", longTime: "h:mm:ss AP", shortDate: "M/d/yyyy" }) }) }
+    CallBackend {
+        id: callBackend
+        Component.onCompleted: Backends.call = callBackend
+    }
+    Backend {
+        id: backend
+        mockReturns: ({ regionalFormatsJson: JSON.stringify({ shortTime: "h:mm AP", longTime: "h:mm:ss AP", shortDate: "M/d/yyyy" }) })
+        Component.onCompleted: Backends.core = backend
+    }
 
     TestCase {
         name: "CaptionsWindowRows"
