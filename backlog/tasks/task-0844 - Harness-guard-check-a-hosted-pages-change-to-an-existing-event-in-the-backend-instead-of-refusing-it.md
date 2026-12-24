@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-15T21:49:00Z'
-updated_date: '2026-12-24T18:43:00Z'
+updated_date: '2026-12-24T19:32:00Z'
 labels:
   - calendar
   - harness
@@ -45,4 +45,6 @@ Built so far (#926): the page guard (desktop/src/harness_web_guard.js) asks OST 
 2026-12-24 (calendar agent), the coordinator's review of 1f58bcef2, amended into the same commit: AC #5 reworded to the code (fetch: the one Request built from the page's arguments; XHR: the page's send() arguments); XHR's "pass" sends the checked copy, and URL parameters are copied from their text (URLSearchParams.toString kept), not through their own Symbol.iterator; a typed array's or DataView's bytes are copied through the kept buffer/byteOffset/byteLength getters, not the page's own properties; no instanceof is left: forms, events, bodies and XHR events are told by the kept getter or method, which throws on another object (a page's Symbol.hasInstance answers nothing). Also, found on the way: verdict checks the body and x-owa-urlpostdata each (before, a JSON body hid a postdata naming someone else, and a non-JSON body beside a JSON postdata passed). Tests 31, each change drilled red (pass sends arguments; copy through the iterator; instanceof in the getter check; the view's own buffer property; postdata unchecked beside a body); the new tests fail on 1f58bcef2.
 
 2026-12-24 (calendar agent), the coordinator's review of 7a6f7febd: OST's side had the same gap: request_json reads x-owa-urlpostdata only when it is there, so a page's body naming another event went unread. check_page now refuses a page's request with both x-owa-urlpostdata and a body filled ("names its change in two places") before anything is read; Outlook's own changes use one or the other (OST's own uploads, a file as the body, are unchanged: the rule is in check_page only). Test a_pages_change_named_in_both_postdata_and_body_is_refused_before_anything_is_read; drilled red without the check.
+
+2026-12-24 (calendar agent), Codex on aa1dbba6b (harness_web_guard.js:513): native open() fires readystatechange (OPENED) synchronously, and the guard kept the new request's state only after it returned, so a page sending from that handler was checked as no request (first use) or as the request before (reuse). The state is now in place before native open(); if native open() throws, the state before is put back (unless a handler's own open() replaced it). Test: send() from the OPENED handler on first use, on reuse, after a handler's own open(), and a refused open() leaving the request before in place; red on aa1dbba6b, and red with the state kept after open() or without the put-back.
 <!-- SECTION:NOTES:END -->

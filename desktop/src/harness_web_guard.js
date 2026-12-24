@@ -490,7 +490,7 @@
         // can't reach it: what OST is asked about is what native XHR has
         // (Codex on #926).
         const STATE = new WeakMap();
-        const wmGet = WeakMap.prototype.get, wmSet = WeakMap.prototype.set;
+        const wmGet = WeakMap.prototype.get, wmSet = WeakMap.prototype.set, wmDelete = WeakMap.prototype.delete;
         const state = x => apply(wmGet, STATE, [x]), keep = (x, v) => apply(wmSet, STATE, [x, v]);
         // The state a refused request was left in (see failed below): an
         // open() starts afresh.
@@ -509,9 +509,22 @@
             if (was && was.pageTimeout !== undefined && tmo && typeof tmo.set === "function") {
                 try { apply(tmo.set, this, [was.pageTimeout]); } catch (e) { /* as it was */ }
             }
-            const r = apply(open0, this, args);
-            keep(this, { method: args[0], url: args[1], action: "", postData: "", sync: args.length > 2 && !async });
-            return r;
+            // (The new request's state is in place before native open()
+            // runs: it fires readystatechange (OPENED) synchronously, and a
+            // page's handler may set headers and send() from there (Codex
+            // on #926). If native open() throws, the request it refused
+            // never replaced the one before, so neither does its state,
+            // unless a handler's own open() has replaced it since.)
+            const fresh = { method: args[0], url: args[1], action: "", postData: "", sync: args.length > 2 && !async };
+            keep(this, fresh);
+            try {
+                return apply(open0, this, args);
+            } catch (e) {
+                if (state(this) === fresh) {
+                    if (was) keep(this, was); else apply(wmDelete, STATE, [this]);
+                }
+                throw e;
+            }
         };
         // A refused request ends as a network error does: DONE (readyState
         // 4, status 0), then readystatechange, error and loadend, so a page

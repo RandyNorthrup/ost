@@ -238,7 +238,16 @@ function framed(clock, baseHref) {
     class XMLHttpRequest {
         constructor() { this.events = []; }
         // (As a native one: the method and the address made strings when opened.)
-        open(method, url) { this.m = String(method); this.u = String(url); }
+        // (As a native one: an invalid method throws before anything
+        // changes; else OPENED, and readystatechange fires at once, inside
+        // open(); a handler's exception is reported, not thrown from open().)
+        open(method, url) {
+            if (/\s/.test(String(method))) throw new SyntaxError("invalid method");
+            this.m = String(method); this.u = String(url);
+            if (typeof this.onreadystatechange === "function") {
+                try { this.onreadystatechange(); } catch (e) { this.handlerErrors = (this.handlerErrors || []).concat(e); }
+            }
+        }
         // (As a native one, OPENED after open(), DONE only from its own send.)
         get readyState() { return 1; }
         get status() { return 0; }
@@ -909,4 +918,42 @@ test("Outlook's body and its x-owa-urlpostdata are each checked: a harmless one 
     await assert.rejects(window.fetch(svc, { method: "POST", headers: { action: "CreateCalendarEvent", "x-owa-urlpostdata": "%E0%A4%A" }, body: JSON.stringify(newEvent(TEST)) }), /refused/);
     assert.equal(await window.fetch(svc, { method: "POST", headers: { action: "CreateCalendarEvent", "x-owa-urlpostdata": encodeURIComponent(JSON.stringify(newEvent(TEST))) }, body: JSON.stringify(newEvent(TEST)) }), "ok");
     assert.equal(sent.length, 1);
+});
+
+test("a request a page sends from its OPENED readystatechange is checked as the one just opened (Codex on #926)", () => {
+    const f = framed();
+    const change = (x, who) => { x.setRequestHeader("action", "CreateCalendarEvent"); x.send(JSON.stringify(newEvent(who))); };
+    // First use: send() from inside open().
+    const x = new f.window.XMLHttpRequest();
+    let once = true;
+    x.onreadystatechange = function () { if (once) { once = false; change(this, REAL); } };
+    x.open("POST", SVC("CreateCalendarEvent"));
+    assert.match(String(x.handlerErrors), /refused/);
+    // Reused: a read first, then a change sent from inside its open().
+    const y = new f.window.XMLHttpRequest();
+    y.open("GET", "https://outlook.office.com/owa/service.svc?action=GetCalendarView");
+    y.send();
+    let again = true;
+    y.onreadystatechange = function () { if (again) { again = false; change(this, REAL); } };
+    y.open("POST", SVC("CreateCalendarEvent"));
+    assert.match(String(y.handlerErrors), /refused/);
+    // A handler's own open() inside open(): its request is the one checked.
+    const z = new f.window.XMLHttpRequest();
+    let inner = true;
+    z.onreadystatechange = function () {
+        if (!inner) return;
+        inner = false;
+        this.open("POST", SVC("CreateCalendarEvent"));
+        change(this, REAL);
+    };
+    z.open("GET", "https://outlook.office.com/owa/service.svc?action=GetCalendarView");
+    assert.match(String(z.handlerErrors), /refused/);
+    assert.deepEqual(f.sent.filter(s => s[1] !== "GET"), []);
+    // An open() native refuses leaves the request before it in place.
+    const w = new f.window.XMLHttpRequest();
+    w.open("POST", SVC("CreateCalendarEvent"));
+    w.setRequestHeader("action", "CreateCalendarEvent");
+    assert.throws(() => w.open("BAD METHOD", "https://example.com/"), /invalid method/);
+    assert.throws(() => w.send(JSON.stringify(newEvent(REAL))), /refused/);
+    assert.deepEqual(f.sent.filter(s => s[1] !== "GET"), []);
 });
