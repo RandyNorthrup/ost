@@ -227,3 +227,163 @@ async fn no_office_networks_or_no_list() {
     assert!(e.to_string().contains("HTTP 503"), "{e:#}");
     assert!(allow.is_none());
 }
+
+/// The tenant's flights and this device's stationary building, as a test
+/// sets them.
+struct Desk {
+    checkout: bool,
+    home: &'static str,
+}
+
+impl Office for Desk {
+    fn flag(&self, key: &str, default: bool) -> bool {
+        match key {
+            "adlCheckout" => self.checkout,
+            _ => default,
+        }
+    }
+
+    fn home_building(&self) -> String {
+        self.home.into()
+    }
+}
+
+/// A server where your work location came from a check-in at Building 1,
+/// and the check-out (removing the network) is taken.
+fn checked_in() -> MockServer {
+    let server = located(&["Office"]);
+    server.json(
+        "POST",
+        &format!("{UPS}/v1/presence/getpresence/"),
+        200,
+        json!([{"mri": format!("8:orgid:{}", teams_cli::test_support::ME_OID), "presence": {
+            "availability": "Available",
+            "workLocation": {"location": "Office", "locationSource": "VerifiedLocation",
+                             "approximateDetails": {"id": "b1", "idType": "Directory", "name": "Building 1"}}}}]),
+    );
+    server.json("DELETE", &format!("{LOC}/v1/me/endpoints/"), 200, json!({}));
+    server
+}
+
+fn check_outs(server: &MockServer) -> Vec<String> {
+    server
+        .requests_to(&format!("{LOC}/v1/me/endpoints/"))
+        .into_iter()
+        .filter(|r| r.method == "DELETE")
+        .map(|r| r.url)
+        .collect()
+}
+
+/// Run `process` with the banners it raises collected.
+async fn with_banners(
+    f: impl std::future::Future<Output = anyhow::Result<String>>,
+) -> (String, Vec<(String, serde_json::Value)>) {
+    let _sink = SINK_LOCK.lock().await;
+    let banners = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = banners.clone();
+    *SINK.lock().unwrap() = Some(Box::new(move |kind, data| {
+        seen.lock().unwrap().push((kind.to_string(), data));
+    }));
+    let r = f.await;
+    *SINK.lock().unwrap() = None;
+    let b = banners.lock().unwrap().clone();
+    (r.unwrap(), b)
+}
+
+/// A check-out removes the network your check-in reported; a wired one on
+/// a device with no stationary building raises Teams' "Your work location
+/// was cleared…" banner, one off Wi-Fi doesn't.
+#[tokio::test]
+async fn a_check_out_from_a_check_in_removes_its_network() {
+    let server = checked_in();
+    let desk = Desk {
+        checkout: true,
+        home: "",
+    };
+    let mut allow = None;
+    let (r, banners) = with_banners(process(Mode::On, &Network::Wired, &mut allow, &desk)).await;
+    assert_eq!(r, "WIRED_CONNECTION: checked out");
+    assert_eq!(
+        banners,
+        [("deviceHome".to_string(), json!({"placeId": "b1"}))]
+    );
+    let out = check_outs(&server);
+    assert_eq!(out.len(), 1);
+    assert!(out[0].ends_with("/location/wifiNetwork"), "{}", out[0]);
+
+    let (r, banners) = with_banners(process(Mode::On, &wifi("Cafe"), &mut allow, &desk)).await;
+    assert_eq!(r, "SSID_MISMATCH: checked out");
+    assert!(banners.is_empty(), "{banners:?}");
+    assert_eq!(check_outs(&server).len(), 2);
+}
+
+/// A stationary device stays checked in at its own building on a wired
+/// connection (not at another building, and not off Wi-Fi); with the
+/// check-out flight off nobody is checked out.
+#[tokio::test]
+async fn a_stationary_device_or_the_flight_off_checks_nobody_out() {
+    let server = checked_in();
+    let mut allow = None;
+    let at_home = Desk {
+        checkout: true,
+        home: "b1",
+    };
+    assert_eq!(
+        process(Mode::On, &Network::Wired, &mut allow, &at_home)
+            .await
+            .unwrap(),
+        "WIRED_CONNECTION: at this device's stationary building"
+    );
+    assert!(check_outs(&server).is_empty());
+    // Its home elsewhere: checked out, and no banner (it has a home).
+    let elsewhere = Desk {
+        checkout: true,
+        home: "b2",
+    };
+    let (r, banners) =
+        with_banners(process(Mode::On, &Network::Wired, &mut allow, &elsewhere)).await;
+    assert_eq!(r, "WIRED_CONNECTION: checked out");
+    assert!(banners.is_empty(), "{banners:?}");
+    assert_eq!(check_outs(&server).len(), 1);
+    // Off Wi-Fi at its own building: checked out.
+    assert_eq!(
+        process(Mode::On, &wifi("Cafe"), &mut allow, &at_home)
+            .await
+            .unwrap(),
+        "SSID_MISMATCH: checked out"
+    );
+    assert_eq!(check_outs(&server).len(), 2);
+
+    let server = checked_in();
+    let flight_off = Desk {
+        checkout: false,
+        home: "",
+    };
+    let mut allow = None;
+    for network in [Network::Wired, wifi("Cafe")] {
+        let r = process(Mode::On, &network, &mut allow, &flight_off)
+            .await
+            .unwrap();
+        assert!(r.ends_with(": check-out flight off"), "{r}");
+    }
+    assert!(check_outs(&server).is_empty());
+}
+
+/// Before you choose, a listed network the service knows no building for
+/// still raises the first-run banner, with no building named.
+#[tokio::test]
+async fn before_you_choose_a_network_with_no_building_raises_the_banner_unnamed() {
+    let server = located(&["Office"]);
+    server.json("GET", &format!("{LOC}/v1/me/endpoints/"), 404, json!({}));
+    let mut allow = None;
+    let (r, banners) =
+        with_banners(process(Mode::Ask, &wifi("Office"), &mut allow, &ThisDevice)).await;
+    assert!(r.starts_with("first run: "), "{r}");
+    assert_eq!(
+        banners,
+        [(
+            "firstRun".to_string(),
+            json!({"building": "", "placeId": ""})
+        )]
+    );
+}

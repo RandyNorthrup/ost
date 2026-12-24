@@ -661,6 +661,11 @@ mod tests {
 #[path = "work_location_more_tests.rs"]
 mod more_tests;
 
+// Its watcher, and NetworkManager's reads, through stand-ins.
+#[cfg(test)]
+#[path = "work_location_watch_tests.rs"]
+mod watch_tests;
+
 // Its network handling against the engine's test server.
 #[cfg(test)]
 #[path = "work_location_net_tests.rs"]
