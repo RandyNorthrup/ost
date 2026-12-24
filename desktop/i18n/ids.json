@@ -683,6 +683,7 @@
 ["Apply and save background", "calling:k9todnuuq", "calling:k9todnuuq", []],
 ["Apply", "x.odsp.fb.o:8282.ApplyFilterButtonLabel", "x.odsp.fb.o:8282.ApplyFilterButtonLabel", []],
 ["Apply and turn on video", "", "calling:kdxdj0u9e", []],
+["Apply and turn on video", "calling:kdxdj0u9e", "calling:kdxdj0u9e", []],
 ["Apply avatars", "", "calling:k8vdilrym", []],
 ["Apply bold style", "", "shortcut:k95plqz1w", []],
 ["Apply italic style", "", "shortcut:k1zrwdbt7", []],

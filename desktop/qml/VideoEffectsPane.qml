@@ -205,8 +205,10 @@ Rectangle {
             onVideoOff: root.turnOffVideo()
             // Apply and save: the background is listed and chosen; the view
             // goes back to the backgrounds, where it is the first of yours.
-            // Your video stays as it is (off in a meeting after Start).
             onSaved: id => root.fx.takeGenerated(id)
+            // In a meeting, Apply and turn on video, once the background is
+            // shown: the pane's preview stops and your camera goes on.
+            onTurnOnVideo: { root.setPreview(false); root.turnOnVideo() }
         }
         // Video effects.
         Column {

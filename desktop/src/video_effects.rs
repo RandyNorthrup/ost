@@ -1199,6 +1199,29 @@ async fn serve_filter_page(stream: tokio::net::TcpStream, path: &str) -> anyhow:
 /// Each apply's number: a background still loading or playing stops when a
 /// newer choice is made.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// The [`GENERATION`] whose chosen background is in use now (its picture,
+/// or an animation's first frame, is what the effects put behind you).
+static SHOWN: AtomicU64 = AtomicU64::new(0);
+/// The chosen background that couldn't be loaded, if the choice in use is
+/// one.
+static FAILED: Mutex<Option<String>> = Mutex::new(None);
+
+/// Whether the background `id` is the one in use, as Style my room's
+/// in-meeting Apply asks before it turns your video on: "ready" (loaded
+/// and in use), "failed" (it couldn't be loaded) or "loading".
+pub fn background_state(id: &str) -> &'static str {
+    if FAILED.lock().unwrap().as_deref() == Some(id) {
+        return "failed";
+    }
+    let applied = APPLIED.lock().unwrap().clone();
+    if applied == Some(Choice::Catalog(id.to_string()))
+        && SHOWN.load(Ordering::SeqCst) == GENERATION.load(Ordering::SeqCst)
+    {
+        "ready"
+    } else {
+        "loading"
+    }
+}
 
 fn flag(map: &serde_json::Map<String, serde_json::Value>, key: &str) -> bool {
     map.get(key).and_then(|v| v.as_str()) == Some("true")
@@ -1257,6 +1280,7 @@ pub fn choice(map: &serde_json::Map<String, serde_json::Value>) -> Choice {
 /// Apply the effects chosen in `map`.
 pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    *FAILED.lock().unwrap() = None;
     APPLIED_GREEN.store(green_screen_wanted(map), Ordering::SeqCst);
     let mut s = Settings {
         brightness: flag(map, "adjustBrightness"),
@@ -1305,6 +1329,9 @@ pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
             crate::backend::runtime().spawn(async move {
                 if let Err(e) = load_background(&id, generation).await {
                     tracing::warn!("background {id}: {e:#}");
+                    if GENERATION.load(Ordering::SeqCst) == generation {
+                        *FAILED.lock().unwrap() = Some(id.clone());
+                    }
                     // Not applied: the next refresh of what the
                     // organization enforces tries it again.
                     let mut applied = APPLIED.lock().unwrap();
@@ -1375,6 +1402,7 @@ fn set_background(b: Background, generation: u64) -> bool {
     let mut s = ost_vfx::current();
     s.background = b;
     ost_vfx::set(s);
+    SHOWN.store(generation, Ordering::SeqCst);
     true
 }
 
@@ -1932,6 +1960,35 @@ mod tests {
         // Licence check on: the Premium seat.
         assert!(style_my_room_rule(true, true, true, true));
         assert!(!style_my_room_rule(true, true, true, false));
+    }
+
+    /// Style my room's in-meeting Apply turns your video on only once
+    /// its background is the one in use.
+    #[test]
+    fn a_background_is_ready_only_once_its_own_choice_is_shown() {
+        let id = "1b7136b3-71e1-4b1c-bf86-70fc7a066e42";
+        *APPLIED.lock().unwrap() = Some(Choice::Catalog(id.into()));
+        *FAILED.lock().unwrap() = None;
+        let g = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+        // Chosen, still loading: the camera's frames don't have it yet.
+        assert_eq!(background_state(id), "loading");
+        assert!(set_background(Background::None, g));
+        assert_eq!(background_state(id), "ready");
+        assert_eq!(
+            background_state("53df6282-6b2d-451b-a148-a2f33f482c53"),
+            "loading"
+        );
+        // Something chosen since: not ready until that is shown.
+        GENERATION.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(background_state(id), "loading");
+        // A load from before doesn't count.
+        assert!(!set_background(Background::None, g));
+        assert_eq!(background_state(id), "loading");
+        // It couldn't be loaded.
+        *FAILED.lock().unwrap() = Some(id.into());
+        assert_eq!(background_state(id), "failed");
+        *FAILED.lock().unwrap() = None;
+        *APPLIED.lock().unwrap() = None;
     }
 
     /// Built, the tile still needs Teams' gate: with no ECS answer (as
