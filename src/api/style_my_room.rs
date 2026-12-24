@@ -256,9 +256,14 @@ pub async fn score(
         .await
         .map_err(|e| call_failed(format!("{e:#}")))?;
     let status = resp.status();
-    if !status.is_success() {
-        return Err(ScoreError::Http(status.as_u16()));
-    }
+    // (For a refusal, its headers' names, never their values: what a next
+    // guess at the request would rest on.)
+    let names = (!status.is_success()).then(|| {
+        let mut n: Vec<&str> = resp.headers().keys().map(|k| k.as_str()).collect();
+        n.sort_unstable();
+        n.dedup();
+        n.join(", ")
+    });
     let answer_type = resp
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
@@ -274,6 +279,16 @@ pub async fn score(
         .bytes()
         .await
         .map_err(|e| call_failed(format!("{e:#}")))?;
+    // Each call's outcome (never the answer's body or a token).
+    tracing::info!(
+        "Style my room: theme {theme_id}: HTTP {} {answer_type}, {} bytes",
+        status.as_u16(),
+        png.len()
+    );
+    if let Some(names) = names {
+        tracing::info!("Style my room: theme {theme_id}: the answer's headers: {names}");
+        return Err(ScoreError::Http(status.as_u16()));
+    }
     if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Err(ScoreError::NotPicture {
             content_type: answer_type,
