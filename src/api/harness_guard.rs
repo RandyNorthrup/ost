@@ -764,6 +764,65 @@ pub(crate) async fn check_from(
     body: Body<'_>,
     calendar_code: bool,
 ) -> Result<()> {
+    let from = if calendar_code {
+        Asker::CalendarCode
+    } else {
+        Asker::Request
+    };
+    check_as(method, url, headers, body, from).await
+}
+
+/// Whose request [`check_as`] checks.
+#[derive(Clone, Copy, PartialEq)]
+enum Asker {
+    /// One OST sends ([`check`]).
+    Request,
+    /// The calendar code's ([`GuardedSend`]).
+    CalendarCode,
+    /// A hosted page's change to an existing event ([`check_page`]).
+    Page,
+}
+
+/// The event a hosted page's change reaches, for [`check_page`]: only an
+/// event (or a team's calendar) the classifier places. Anything else, a
+/// new event, a host or an id form it doesn't know (outlook.live.com), a
+/// read, is a no: the page asks only about a change to an existing event,
+/// and a yes needs that event's people read.
+pub(crate) fn page_target(
+    method: &Method,
+    url: &reqwest::Url,
+    headers: &HeaderMap,
+    json: &Value,
+) -> Result<Target> {
+    match kind(method, url, headers, json) {
+        Kind::Change(Target::Nothing) | Kind::Other | Kind::Read => bail!(
+            "Refused in a test run: {method} {}{} names no event OST can read",
+            url.host_str().unwrap_or_default(),
+            url.path()
+        ),
+        Kind::Change(t) => Ok(t),
+    }
+}
+
+/// Whether the people read for an event name anyone (an event has its
+/// organizer at least): an empty read checks no one, so it can't clear a
+/// page's change.
+pub(crate) fn people_named(people: &Value) -> bool {
+    match people {
+        Value::String(s) => !s.trim().is_empty(),
+        Value::Array(a) => a.iter().any(people_named),
+        Value::Object(m) => m.values().any(people_named),
+        _ => false,
+    }
+}
+
+async fn check_as(
+    method: &Method,
+    url: &reqwest::Url,
+    headers: &HeaderMap,
+    body: Body<'_>,
+    from: Asker,
+) -> Result<()> {
     if !harness_run() {
         return Ok(());
     }
@@ -773,11 +832,14 @@ pub(crate) async fn check_from(
     let seen = json
         .clone()
         .unwrap_or_else(|| json!({ "participants": [] }));
-    let target = match kind(method, url, headers, &seen) {
-        Kind::Change(t) => t,
-        Kind::Read => return Ok(()),
-        Kind::Other if calendar_code => Target::Nothing,
-        Kind::Other => return Ok(()),
+    let target = match from {
+        Asker::Page => page_target(method, url, headers, &seen)?,
+        _ => match kind(method, url, headers, &seen) {
+            Kind::Change(t) => t,
+            Kind::Read => return Ok(()),
+            Kind::Other if from == Asker::CalendarCode => Target::Nothing,
+            Kind::Other => return Ok(()),
+        },
     };
     let what = format!(
         "{method} {}{}",
@@ -793,6 +855,9 @@ pub(crate) async fn check_from(
             let mut cleared = std::collections::HashSet::new();
             let read = async {
                 let mut p = people(&target).await?;
+                if from == Asker::Page && !people_named(&p) {
+                    anyhow::bail!("the event's people came back empty");
+                }
                 if !ids.is_empty() {
                     let (named, ok) = id_people(&ids).await?;
                     p = json!([p, named]);
@@ -884,12 +949,13 @@ pub(crate) fn page_request(r: &PageRequest) -> Option<(Method, reqwest::Url, Hea
     Some((method, url, headers))
 }
 
-/// Whether a hosted page's calendar change may go: in a harness run only,
-/// held to the same rule as OST's own requests, the calendar code's
-/// (a change the classifier doesn't place is still held to it), so the
-/// people already on the event it changes are read and checked. Refused
-/// outside a harness run (the guard isn't there to ask), and for a request
-/// that isn't one a change uses.
+/// Whether a hosted page's change to an existing event may go: in a
+/// harness run only, and only when the classifier places the event
+/// ([`page_target`]) and its people are read and name someone; then held
+/// to the same rule as OST's own requests (everyone the body names, and
+/// everyone already on the event, is a test account). Refused outside a
+/// harness run (the guard isn't there to ask), for a request that isn't one
+/// a change uses, and for an event that can't be placed or read.
 pub async fn check_page(r: &PageRequest) -> Result<()> {
     if !harness_run() {
         bail!("Refused: not a test run");
@@ -897,12 +963,12 @@ pub async fn check_page(r: &PageRequest) -> Result<()> {
     let Some((method, url, headers)) = page_request(r) else {
         bail!("Refused in a test run: a page's request that isn't a change");
     };
-    check_from(
+    check_as(
         &method,
         &url,
         &headers,
         Body::Bytes(Some(r.body.as_bytes())),
-        true,
+        Asker::Page,
     )
     .await
 }

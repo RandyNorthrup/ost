@@ -318,6 +318,7 @@
     const XHR = window.XMLHttpRequest;
     if (typeof XHR === "function") {
         const open0 = XHR.prototype.open, header0 = XHR.prototype.setRequestHeader, send0 = XHR.prototype.send;
+        const abort0 = XHR.prototype.abort;
         XHR.prototype.open = function (method, url, async) {
             this.__ostHarness = { method: method, url: url, action: "", postData: "", sync: arguments.length > 2 && !async };
             return open0.apply(this, arguments);
@@ -328,6 +329,14 @@
             if (this.__ostHarness && n === "x-owa-urlpostdata") this.__ostHarness.postData = String(value);
             return header0.apply(this, arguments);
         };
+        // An abort while OST is asked drops the request: nothing is sent
+        // when the answer comes.
+        if (typeof abort0 === "function") {
+            XHR.prototype.abort = function () {
+                if (this.__ostHarness) this.__ostHarness.dropped = true;
+                return abort0.apply(this, arguments);
+            };
+        }
         XHR.prototype.send = function (body) {
             const h = this.__ostHarness;
             const text = bodyText(body);
@@ -342,6 +351,9 @@
             // error does (error, then loadend).
             const xhr = this, args = arguments;
             ask(h.method, h.url, h.action, text, h.postData).then(ok => {
+                // Only the request OST was asked about: not one the page
+                // has opened since, nor one it aborted.
+                if (xhr.__ostHarness !== h || h.dropped) return undefined;
                 if (ok) return send0.apply(xhr, args);
                 refused(h.method, h.url);
                 for (const type of ["error", "loadend"]) {

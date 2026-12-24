@@ -913,17 +913,21 @@ async fn a_pages_change_is_held_to_the_rule_in_a_harness_run_only() {
     harness_run_in_tests(false);
     assert!(check_page(&new).await.is_err());
     harness_run_in_tests(true);
-    // A new event naming only test accounts: yes; anyone else: no.
-    assert!(check_page(&new).await.is_ok());
+    // A new event: no, even naming only test accounts (the page asks only
+    // about an existing event, and a yes needs that event's people read).
+    let e = check_page(&new).await.unwrap_err().to_string();
+    assert!(e.contains("names no event"), "{e}");
+    // An existing event whose body names someone else: no (here its
+    // people can't be read either, without a sign-in).
     let e = check_page(&page(
-        "POST",
-        "https://graph.microsoft.com/v1.0/me/events",
+        "PATCH",
+        "https://graph.microsoft.com/v1.0/me/events/AAMk1",
         real,
     ))
     .await
     .unwrap_err()
     .to_string();
-    assert!(e.contains("aren't OST test accounts"), "{e}");
+    assert!(e.starts_with("Refused in a test run"), "{e}");
     // An existing event: its people are read; here they can't be (no
     // sign-in), so no.
     let e = check_page(&page(
@@ -946,4 +950,108 @@ async fn a_pages_change_is_held_to_the_rule_in_a_harness_run_only() {
         .is_err()
     );
     harness_run_in_tests(false);
+}
+
+/// A page's question gets a yes only for an event the classifier places:
+/// an id form or host it doesn't know (outlook.live.com), or a change
+/// naming no event, is a no before anything is read (TASK-0844, Codex P1
+/// on #926: such a change was held to the body's people only).
+#[test]
+fn a_pages_change_must_name_an_event_ost_can_read() {
+    let url = |u: &str| reqwest::Url::parse(u).unwrap();
+    let none = HeaderMap::new();
+    let mut owa = HeaderMap::new();
+    owa.insert("action", "UpdateItem".parse().unwrap());
+    let item = json!({ "Body": { "ItemChanges": [{ "ItemId": { "__type": "ItemId:#Exchange", "Id": "AAkX" } }] } });
+    let empty = json!({ "Body": { "ItemChanges": [] } });
+    let placed = |m: &Method, u: &str, h: &HeaderMap, b: &serde_json::Value| {
+        page_target(m, &url(u), h, b).ok()
+    };
+    // outlook.live.com: a host the classifier doesn't place, with an
+    // ItemId, a Graph id or a middle-tier id: no.
+    for u in [
+        "https://outlook.live.com/owa/service.svc?action=UpdateItem",
+        "https://outlook.live.com/calendar/api/v2.0/me/events/AAMk1",
+        "https://outlook.live.com/mt/calendars/default/events/AAMk1",
+    ] {
+        assert_eq!(placed(&Method::POST, u, &owa, &item), None, "{u}");
+        assert_eq!(placed(&Method::PATCH, u, &none, &json!({})), None, "{u}");
+    }
+    // Outlook's ItemId: placed with one, no without.
+    let svc = "https://outlook.office.com/owa/service.svc?action=UpdateItem";
+    assert_eq!(
+        placed(&Method::POST, svc, &owa, &item),
+        Some(Target::Event("AAkX".into()))
+    );
+    assert_eq!(placed(&Method::POST, svc, &owa, &empty), None);
+    // Graph's id: placed with one, no for the collection (a new event).
+    assert_eq!(
+        placed(
+            &Method::PATCH,
+            "https://graph.microsoft.com/v1.0/me/events/AAMk1",
+            &none,
+            &json!({})
+        ),
+        Some(Target::Event("AAMk1".into()))
+    );
+    assert_eq!(
+        placed(
+            &Method::POST,
+            "https://graph.microsoft.com/v1.0/me/events",
+            &none,
+            &json!({})
+        ),
+        None
+    );
+    // The middle tier's id: placed with one, no without.
+    assert_eq!(
+        placed(
+            &Method::PUT,
+            "https://teams.microsoft.com/api/mt/part/amer-02/v2.0/me/calendars/default/events/AAMk1",
+            &none,
+            &json!({})
+        ),
+        Some(Target::Event("AAMk1".into()))
+    );
+    assert_eq!(
+        placed(
+            &Method::POST,
+            "https://teams.microsoft.com/api/mt/part/amer-02/v2.0/me/calendars/default/events",
+            &none,
+            &json!({})
+        ),
+        None
+    );
+    // A read or a request that isn't a calendar's: no.
+    assert_eq!(
+        placed(
+            &Method::GET,
+            "https://graph.microsoft.com/v1.0/me/events/AAMk1",
+            &none,
+            &json!({})
+        ),
+        None
+    );
+    assert_eq!(
+        placed(
+            &Method::POST,
+            "https://graph.microsoft.com/v1.0/me/chats",
+            &none,
+            &json!({})
+        ),
+        None
+    );
+}
+
+/// An event's people read back empty name no one, so they clear nothing.
+#[test]
+fn an_empty_read_of_an_events_people_names_no_one() {
+    assert!(!people_named(&json!([])));
+    assert!(!people_named(&json!([[], []])));
+    assert!(!people_named(&json!([""])));
+    assert!(!people_named(&json!(null)));
+    assert!(people_named(&json!(["ost-test1@scnetsolutions.com"])));
+    assert!(people_named(
+        &json!([[], [{ "address": "ost-test1@scnetsolutions.com" }]])
+    ));
 }

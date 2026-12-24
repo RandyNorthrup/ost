@@ -180,6 +180,7 @@ function framed() {
         open(method, url) { this.m = method; this.u = url; }
         setRequestHeader() {}
         send() { sent.push(["xhr", this.m, this.u]); }
+        abort() { this.events.push("abort"); }
         dispatchEvent(e) { this.events.push(e.type); }
     }
     const top = { postMessage: (data, target) => questions.push({ q: JSON.parse(JSON.stringify(data)).ostHarnessCheck, target }) };
@@ -299,4 +300,38 @@ test("XMLHttpRequest waits for OST's answer; a synchronous one and a beacon can'
     assert.throws(() => s.send(PATCH.body), /refused/);
     assert.equal(f.window.navigator.sendBeacon(EVENT, PATCH.body), false);
     assert.equal(f.questions.length, 2);
+});
+
+test("an XMLHttpRequest reopened or aborted while OST is asked sends nothing on the answer", async () => {
+    const f = framed();
+    // Reopened for another request: OST's yes was for the first, so
+    // neither goes.
+    const r = new f.window.XMLHttpRequest();
+    r.open("PATCH", EVENT);
+    r.send(PATCH.body);
+    await settle();
+    r.open("DELETE", "https://graph.microsoft.com/v1.0/me/events/AAMk2");
+    f.answer({ ok: true });
+    await until(() => f.sent.length > 0);
+    assert.deepEqual(f.sent, []);
+    // Aborted: nothing is sent, and no error is made up after the abort.
+    const a = new f.window.XMLHttpRequest();
+    a.open("PATCH", EVENT);
+    a.send(PATCH.body);
+    await settle();
+    a.abort();
+    f.answer({ ok: true });
+    await until(() => f.sent.length > 0);
+    assert.deepEqual(f.sent, []);
+    assert.deepEqual(a.events, ["abort"]);
+    // (The same, answered no: still only the abort.)
+    const b = new f.window.XMLHttpRequest();
+    b.open("PATCH", EVENT);
+    b.send(PATCH.body);
+    await settle();
+    b.abort();
+    f.answer({ ok: false });
+    await until(() => b.events.length > 1);
+    assert.deepEqual(b.events, ["abort"]);
+    assert.equal(f.questions.length, 3);
 });
