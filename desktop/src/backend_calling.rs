@@ -2845,7 +2845,7 @@ impl qobject::CallBackend {
             // policy's requireBackgroundEffect (TASK-0934).
             "mandatoryBlur": crate::video_effects::mandatory_blur(),
             // Teams' Style my room ("Decorate", TASK-0778): its gate in one
-            // place, pinned off until saving works.
+            // place (ECS and the Teams Premium licence, as Teams).
             "styleMyRoom": crate::video_effects::style_my_room_offered(),
         });
         QString::from(v.to_string().as_str())
