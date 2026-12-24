@@ -151,3 +151,76 @@ fn an_estimate_without_feedback_is_none() {
     assert_eq!(s.estimate(at), Some((est as u64, false)));
     assert_eq!(s.estimate(at + SETTLE), Some((est as u64, true)));
 }
+
+/// Four packets sent and reported on, then the same report 10,000 times
+/// more: each packet counts once, for its arrival and its loss alike, and
+/// the estimate doesn't move.
+#[test]
+fn a_report_repeated_counts_each_packet_once() {
+    let mut s = SendSide::default();
+    let t0 = Instant::now();
+    for i in 0..4u64 {
+        s.stamp(&mut rtp(), t0 + Duration::from_millis(i * 10));
+    }
+    let report = feedback(1, 4, &[(1 << 13) | 4], &[40, 40, 40, 40]);
+    let at = t0 + Duration::from_millis(50);
+    s.on_rtcp(&report, at).expect("an estimate");
+    let before = s.bps();
+    assert_eq!(s.estimator.acked.len(), 4);
+    for i in 0..10_000u64 {
+        assert_eq!(s.on_rtcp(&report, at + Duration::from_micros(i)), None);
+    }
+    assert_eq!(s.estimator.acked.len(), 4);
+    assert_eq!(s.estimator.lost_window, (4, 4));
+    assert_eq!(s.bps(), before);
+}
+
+/// Two of four packets reported lost, then reported again as arrived:
+/// their arrivals count (once), their loss as the first report had it.
+#[test]
+fn a_packet_reported_lost_then_arrived_counts_once() {
+    let mut s = SendSide::default();
+    let t0 = Instant::now();
+    for i in 0..4u64 {
+        s.stamp(&mut rtp(), t0 + Duration::from_millis(i * 10));
+    }
+    let at = t0 + Duration::from_millis(50);
+    // Two arrived (run-length, symbol 1), two not (symbol 0).
+    s.on_rtcp(&feedback(1, 4, &[(1 << 13) | 2, 2], &[40, 40]), at)
+        .expect("an estimate");
+    assert_eq!(s.estimator.acked.len(), 2);
+    s.on_rtcp(
+        &feedback(3, 2, &[(1 << 13) | 2], &[4, 4]),
+        at + Duration::from_millis(20),
+    )
+    .expect("an estimate");
+    assert_eq!(s.estimator.acked.len(), 4);
+    s.on_rtcp(
+        &feedback(3, 2, &[(1 << 13) | 2], &[4, 4]),
+        at + Duration::from_millis(40),
+    );
+    assert_eq!(s.estimator.acked.len(), 4);
+    assert_eq!(s.estimator.lost_window, (2, 4));
+}
+
+/// Arrivals the peer reports running backwards (so the one-second span of
+/// arrivals is never passed) for 60 s of sending: the window still keeps
+/// only what was sent within the send history.
+#[test]
+fn arrivals_running_backwards_keep_the_window_bounded() {
+    let mut e = Estimator::new(START_BPS);
+    let t0 = Instant::now();
+    for i in 0..6_000u64 {
+        let sent = t0 + Duration::from_millis(i * 10);
+        e.update(
+            &[PacketResult {
+                send: sent,
+                size: 1200,
+                arrival_us: 1_000_000_000 - i as i64 * 1000,
+            }],
+            sent,
+        );
+    }
+    let kept = (HISTORY.as_millis() / 10) as usize + 1;
+    assert_eq!(e.acked.len(), kept);
+}
