@@ -10,6 +10,8 @@ import QtQuick.Window
 // child-window title row over the post view (PostThread).
 Window {
     id: win
+    /// The window's theme, typed: read it as win.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property string channelId: ""
     property string rootId: ""
     property string teamId: ""
@@ -27,7 +29,7 @@ Window {
     function toggleFind() { view.toggleFind() }
     title: teamName + " | " + channelName
     width: 588; height: 493
-    color: theme.channelPage
+    color: win.th.channelPage
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
 
     // Test hooks.

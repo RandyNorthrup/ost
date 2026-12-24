@@ -61,6 +61,12 @@ Rectangle {
     color: root.th.pane
 
     property string tab: "effects"
+    /// In a call without video effects (Teams' pane when the policy offers
+    /// no backgrounds, the organization no images and no effects app runs:
+    /// "Video settings") there's no Video effects tab, and the pane shows
+    /// Settings (TASK-0721).
+    readonly property bool effectsTab: !inCall || fx.effectsOn
+    readonly property string shownTab: tab === "effects" && !effectsTab ? "settings" : tab
     /// Teams' Show all view (the Backgrounds list with your uploads).
     property bool showAll: false
     /// The info bar's text ("" hides it).
@@ -100,7 +106,8 @@ Rectangle {
         Text {
             x: 20.67; y: 17.67; height: 22
             verticalAlignment: Text.AlignVCenter
-            text: root.avatarsOnly ? qsTr("Avatars") : root.inCall ? qsTr("Video effects and settings") : qsTr("Video effects")
+            text: root.avatarsOnly ? qsTr("Avatars") : !root.inCall ? qsTr("Video effects") : root.fx.effectsOn ? qsTr("Video effects and settings")
+                : root.avatarsOffered ? qsTr("Video settings and avatar") : qsTr("Video settings")
             font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
             color: root.th.text
             Accessible.role: Accessible.Heading
@@ -130,11 +137,11 @@ Rectangle {
         x: 8.67; y: header.y + header.height + 2
         height: visible ? 44 : 0
         Repeater {
-            model: [{ k: "effects", t: qsTr("Video effects") }].concat(root.avatarsOffered ? [{ k: "avatars", t: qsTr("Avatars") }] : []).concat([{ k: "settings", t: qsTr("Settings") }])
+            model: (root.effectsTab ? [{ k: "effects", t: qsTr("Video effects") }] : []).concat(root.avatarsOffered ? [{ k: "avatars", t: qsTr("Avatars") }] : []).concat([{ k: "settings", t: qsTr("Settings") }])
             Item {
                 id: tb
                 required property var modelData
-                readonly property bool chosen: root.tab === modelData.k
+                readonly property bool chosen: root.shownTab === modelData.k
                 width: tabText.implicitWidth + 20; height: 44
                 Text {
                     id: tabText
@@ -162,7 +169,7 @@ Rectangle {
     function refreshFrames() { if (avatarPanel.visible) avatarPanel.refreshFrame() }
     AvatarPanel {
         id: avatarPanel
-        visible: root.visible && (root.avatarsOnly || (root.inCall && root.tab === "avatars"))
+        visible: root.visible && (root.avatarsOnly || (root.inCall && root.shownTab === "avatars"))
         anchors { top: tabs.visible ? tabs.bottom : header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
         inCall: root.inCall
         cameraOn: root.cameraOn
@@ -173,7 +180,7 @@ Rectangle {
         id: flick
         visible: !avatarPanel.visible
         anchors { top: tabs.visible ? tabs.bottom : header.bottom; topMargin: 10; left: parent.left; right: parent.right; bottom: foot.top }
-        contentHeight: (root.tab === "effects" || !root.inCall ? effectsCol.implicitHeight : settingsCol.implicitHeight) + 10
+        contentHeight: (root.shownTab === "effects" || !root.inCall ? effectsCol.implicitHeight : settingsCol.implicitHeight) + 10
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
@@ -181,7 +188,7 @@ Rectangle {
         // Video effects.
         Column {
             id: effectsCol
-            visible: root.tab === "effects" || !root.inCall
+            visible: root.shownTab === "effects" || !root.inCall
             x: 2; width: 341.3
             // Show all: back to the main view.
             Item {
@@ -355,7 +362,7 @@ Rectangle {
             // "Green screen settings" (14/500, brand) and Teams' info
             // button, 8 above the grid's bottom padding ends.
             Item {
-                visible: !root.showAll && root.expanded.backgrounds
+                visible: !root.showAll && root.expanded.backgrounds && root.fx.greenScreenShown
                 width: 341.3; height: visible ? 28 : 0
                 Row {
                     x: 18.7; y: -8
@@ -440,7 +447,7 @@ Rectangle {
         // Settings.
         Column {
             id: settingsCol
-            visible: root.inCall && root.tab === "settings"
+            visible: root.inCall && root.shownTab === "settings"
             x: 4; width: 337.3
             SectionHeader { key: "camera"; title: qsTr("Camera") }
             Column {

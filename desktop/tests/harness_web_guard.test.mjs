@@ -146,3 +146,21 @@ test("headers in any form fetch takes are read: pairs, a Headers, an object", as
     const tests = encodeURIComponent(JSON.stringify(newEvent(TEST)));
     assert.equal(await window.fetch(svc, { method: "POST", headers: [["action", "CreateCalendarEvent"], ["x-owa-urlpostdata", tests]] }), "ok");
 });
+
+test("fail closed: an address under any key, a body that isn't JSON and a person named by id are refused", async () => {
+    const { window, sent } = page();
+    const mt = "https://teams.microsoft.com/api/mt/amer/v2.0/me/calendars/events";
+    // An address under a key the guard has no name for.
+    await assert.rejects(window.fetch(SVC("CreateCalendarEvent"), post({ Body: { Items: [{ Subject: "x", To: "someone@example.com" }] } })), /refused/);
+    // Form fields or text instead of JSON: who it reaches can't be read.
+    await assert.rejects(window.fetch(mt, { method: "POST", body: "attendee=someone@example.com" }), /refused/);
+    // A person named by id beside a test address, or by a directory id: a page can't look them up.
+    await assert.rejects(window.fetch(mt, post({ attendees: [{ address: "ost-test2@scnetsolutions.com", mri: "8:orgid:22222222-2222-4222-8222-222222222222" }] })), /refused/);
+    await assert.rejects(window.fetch("https://graph.microsoft.com/v1.0/me/onlineMeetings", post({ participants: { attendees: [{ upn: "ost-test3@scnetsolutions.com", identity: { user: { id: "33333333-3333-4333-8333-333333333333" } } }] } })), /refused/);
+    // Thread ids, meeting ids and join links aren't people.
+    assert.equal(await window.fetch(mt, post({ attendees: [{ address: "ost-test2@scnetsolutions.com" }], threadId: "19:meeting_x@thread.v2",
+        meetingId: "9c1d0f3e-7b2a-4c1e-8f00-0a1b2c3d4e5f", joinUrl: "https://teams.microsoft.com/l/meetup-join/19%3ameeting_x%40thread.v2/0" })), "ok");
+    // Not a calendar change: untouched, whatever its body.
+    assert.equal(await window.fetch("https://graph.microsoft.com/v1.0/chats/19:a@thread.v2/messages", { method: "POST", body: "to=someone@example.com" }), "ok");
+    assert.equal(sent.length, 2);
+});

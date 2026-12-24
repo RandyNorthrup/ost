@@ -12,8 +12,9 @@
 # Usage: tools/ci/qml-tests.sh [tst_file.qml...]   (default: every one found)
 #
 # Fails when a test fails or skips, when a file doesn't load, when a file
-# runs no test function, and when there are no tests at all: the step can't
-# pass by testing nothing. QMLTESTRUNNER overrides the runner (default
+# runs no test function, when its output has a "Binding loop detected"
+# (TASK-0923), and when there are no tests at all: the step can't pass by
+# testing nothing. QMLTESTRUNNER overrides the runner (default
 # /usr/lib/qt6/bin/qmltestrunner, where Debian, Ubuntu and Arch install it,
 # else the one in qtpaths6's Qt binaries folder).
 set -eu
@@ -65,6 +66,11 @@ while IFS= read -r f; do
     failed=$((failed + 1))
   elif grep -qE '^SKIP +: ' "$out"; then
     echo "::error file=$f::a QML test skipped: in CI that is a test that never runs"
+    failed=$((failed + 1))
+  elif loops=$(grep -c 'Binding loop detected' "$out"); then
+    # (2026-12-20, TASK-0923: the stand-ins re-ran each other's bindings
+    # without end, and the tests passed through thousands of these.)
+    echo "::error file=$f::$loops \"Binding loop detected\" line(s): a binding re-runs itself; a test passing through one proves little"
     failed=$((failed + 1))
   fi
 done < "$list"

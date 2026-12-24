@@ -81,6 +81,11 @@ import urllib.parse
 DEFAULT_TIMEOUT = 120
 HERE = os.path.dirname(os.path.abspath(__file__))
 STARTED = r"qml: RC state"
+# Checked in every flow, as a `nolog` of its own would be: QML's warning for
+# a binding that re-ran while it was evaluated. The harness ran a js command
+# as a binding until #796, and a side effect in it could run again
+# (TASK-0926: the flows guard in run.py itself).
+ALWAYS_UNLOGGED = [r"Binding loop detected"]
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
@@ -104,7 +109,7 @@ class Flow:
         self.wanted = []
         self.unwanted = []
         self.counted = []
-        self.unlogged = []
+        self.unlogged = list(ALWAYS_UNLOGGED)
         self.same = []
         self.pushes = 0
         self.steps = self.read_steps()
@@ -436,6 +441,7 @@ def main(argv=None):
     # (absolute: the harness reads --rc-commands as a file:// path)
     work = os.path.abspath(a.work or tempfile.mkdtemp(prefix="ost-flows-"))
     failed = []
+    first = None  # (flow, its first failed check), for the last line
     for path in a.flows:
         app = shlex.split(a.app)
         if len(app) == 1:
@@ -445,12 +451,14 @@ def main(argv=None):
         if a.budget is not None and started - began >= a.budget:
             failed.append(os.path.basename(os.path.normpath(path)))
             print(f"FAIL {failed[-1]}: not run, the flows' budget ({a.budget:.0f}s) is spent")
+            first = first or (failed[-1], "not run, the flows' budget is spent")
             continue
         try:
             flow = Flow(path, app, os.path.abspath(a.mock), work)
         except FlowFailed as e:
             failed.append(os.path.basename(os.path.normpath(path)))
             print(f"FAIL {failed[-1]}: {e}")
+            first = first or (failed[-1], str(e))
             continue
         if a.budget is not None:
             flow.timeout = min(flow.timeout, a.budget - (started - began))
@@ -471,6 +479,7 @@ def main(argv=None):
         took = time.time() - started
         if error:
             failed.append(flow.name)
+            first = first or (flow.name, error)
             print(f"FAIL {flow.name} ({took:.0f}s): {error}")
             print(f"  its log: {flow.log}; the app's last lines:")
             for line in flow.lines()[-25:]:
@@ -479,6 +488,10 @@ def main(argv=None):
             print(f"ok   {flow.name} ({took:.0f}s)")
     summary = f"{len(a.flows) - len(failed)} of {len(a.flows)} flows passed in {time.time() - began:.0f}s"
     print(summary + (f"; failed: {', '.join(failed)}" if failed else ""))
+    # (The last line names the first flow that failed and its first failed
+    # check, so a CI step's summary shows what broke: TASK-0926.)
+    if first:
+        print(f"first failure: {first[0]}: {first[1][:300]}")
     return 1 if failed else 0
 
 

@@ -19,6 +19,8 @@ import QtQuick.Controls.Basic
 // Esc or Back closes it; Left / Right step through the message's pictures.
 Item {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     visible: images.length > 0
     property var images: []
     property int index: 0
@@ -36,7 +38,7 @@ Item {
 
     // Swallow clicks and wheel under it.
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: w => w.accepted = true }
-    Rectangle { anchors.fill: parent; color: theme.hc("#3D3D3D", "#000000"); opacity: 0.9 }
+    Rectangle { anchors.fill: parent; color: root.th.hc("#3D3D3D", "#000000"); opacity: 0.9 }
 
     // The picture.
     Item {
@@ -63,7 +65,7 @@ Item {
     // The bar.
     Rectangle {
         width: parent.width; height: 60
-        color: theme.hc("#292929", "#000000")
+        color: root.th.hc("#292929", "#000000")
         BarButton { x: 20; y: 14.33; icon: "arrow-left-20"; tip: qsTr("Back"); onClicked: root.close() }
         Column {
             x: 62; y: 12
@@ -73,22 +75,22 @@ Item {
                 textFormat: Text.PlainText
                 text: root.sender
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
                 color: "white"
             }
             Row {
                 height: 16
                 spacing: 4
-                Text { text: qsTr("image"); font.family: theme.font; font.pixelSize: 12; color: "#D6D6D6"; height: 16; verticalAlignment: Text.AlignVCenter }
+                Text { text: qsTr("image"); font.family: root.th.font; font.pixelSize: 12; color: "#D6D6D6"; height: 16; verticalAlignment: Text.AlignVCenter }
                 Rectangle { y: 2; width: 0.67; height: 12; color: "#525252" }
-                Text { textFormat: Text.PlainText; text: root.when; font.family: theme.font; font.pixelSize: 12; color: "#D6D6D6"; height: 16; verticalAlignment: Text.AlignVCenter }
+                Text { textFormat: Text.PlainText; text: root.when; font.family: root.th.font; font.pixelSize: 12; color: "#D6D6D6"; height: 16; verticalAlignment: Text.AlignVCenter }
                 Rectangle { y: 2; width: 0.67; height: 12; color: "#525252" }
                 Text {
                     text: qsTr("Show message")
                     height: 16; verticalAlignment: Text.AlignVCenter
                     rightPadding: 4
-                    font.family: theme.font; font.pixelSize: 12; font.underline: showHover.hovered
-                    color: theme.hc("#7F85F5", "#FFFF00")
+                    font.family: root.th.font; font.pixelSize: 12; font.underline: showHover.hovered
+                    color: root.th.hc("#7F85F5", "#FFFF00")
                     HoverHandler { id: showHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { const id = root.messageId; root.close(); root.showMessage(id) } }
                     Accessible.role: Accessible.Button; Accessible.name: text

@@ -1092,6 +1092,100 @@ async fn every_read_of_a_chat_open_asks_again_after_a_throttle() {
     }
 }
 
+/// TASK-0916: an open asks nothing the service already answered as
+/// missing, and reads the conversation once. TASK-0849's ten opens read
+/// your drafts list (404: none) and six chats' rcmetadata (404) on every
+/// open, a refused chat's read horizons (403) on every open, and the
+/// conversation twice per open (its facts and its suggested replies).
+/// Teams 26334 read none of them.
+#[tokio::test]
+async fn an_open_asks_nothing_answered_as_missing_and_reads_the_conversation_once() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let chat = "19:open-missing-net0916@thread.v2";
+    let seg = "19%3Aopen-missing-net0916%40thread.v2";
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    let drafts = format!("{CHAT_SVC}/v1/users/ME/drafts");
+    server.json(
+        "GET",
+        &format!("{conv}/messages"),
+        200,
+        json!({ "messages": [], "_metadata": {} }),
+    );
+    // (Answered after a moment: the open's readers ask while it's on its
+    // way, as in a real open.)
+    server.on("GET", &format!("{conv}?"), move |_| {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        Reply::json(
+            200,
+            json!({ "id": "19:open-missing-net0916@thread.v2", "properties": {} }),
+        )
+    });
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        403,
+        json!({ "message": "You don't have access to this" }),
+    );
+    server.json("GET", &format!("{conv}/rcmetadata"), 404, json!({}));
+    server.json(
+        "GET",
+        &format!("{thread}?"),
+        200,
+        json!({ "properties": {} }),
+    );
+    server.json("GET", &drafts, 404, json!({}));
+    let cl = &client;
+    let open = move || async move {
+        let (reads, suggestions, drafts_page) = tokio::join!(
+            open_reads(cl, chat),
+            teams_cli::api::smart_replies::for_chat(cl, chat),
+            teams_cli::api::drafts::page(cl),
+        );
+        let (page, state, horizons, rc, _) = reads;
+        assert!(page.is_ok() && state.is_ok(), "{:?}", state.err());
+        // (Refused: no read receipts in this chat, not an error.)
+        assert!(horizons.unwrap().is_none());
+        assert!(rc.unwrap().0.is_empty());
+        assert!(suggestions.unwrap().is_none());
+        assert_eq!(drafts_page.unwrap()["drafts"], json!([]));
+    };
+    open().await;
+    open().await;
+    // (Reads only: a write's URL begins the same way, "…/rcmetadata/100".)
+    let count = |p: &str| server.requests_to(p).len();
+    assert_eq!(count(&format!("{conv}/messages")), 2);
+    // Once per open: the facts and the suggested replies share it.
+    assert_eq!(count(&format!("{conv}?")), 2);
+    // Once in all: what answered 404 or 403 isn't asked again.
+    assert_eq!(count(&format!("{thread}/consumptionhorizons")), 1);
+    assert_eq!(count(&format!("{conv}/rcmetadata?")), 1);
+    assert_eq!(count(&format!("{drafts}?")), 1);
+    // A draft written here (a scheduled message cancelled) and the chat's
+    // reply-chain metadata written (a follow): each is asked for again.
+    server.json("DELETE", &format!("{drafts}/1700000000001"), 200, json!({}));
+    teams_cli::api::scheduled::cancel(&client, "1700000000001")
+        .await
+        .unwrap();
+    server.json("PUT", &format!("{conv}/rcmetadata/100"), 200, json!({}));
+    server.json(
+        "PUT",
+        &format!("{conv}/messages/100/properties"),
+        200,
+        json!({}),
+    );
+    teams_cli::api::msgactions::set_following(&client, chat, "100", true)
+        .await
+        .unwrap();
+    // A push naming the chat: its read horizons too.
+    teams_cli::api::missing::changed(teams_cli::api::missing::What::ReadHorizons(chat));
+    open().await;
+    assert_eq!(count(&format!("{conv}/rcmetadata?")), 2);
+    assert_eq!(count(&format!("{drafts}?")), 2);
+    assert_eq!(count(&format!("{thread}/consumptionhorizons")), 2);
+}
+
 /// A chat's open reads its thread once (TASK-0881, TASK-0849 AC #3): the
 /// open round (its pins, and a group chat's members for its read
 /// receipts), the members pane, the layout, the meeting and the chat's tabs
@@ -1167,4 +1261,665 @@ async fn a_chat_open_reads_its_thread_once() {
     ] {
         assert_eq!(server.requests_to(&prefix).len(), 1, "{prefix}");
     }
+}
+
+/// 0.6.1 (S4): a rich message goes to the chat it was sent in, with what
+/// its box set then (quote, delivery option, schedule), though another
+/// chat is clicked while its pictures upload. (Before: the upload's end
+/// read the chat shown and the box again: the message went to the other
+/// chat, and a scheduled one at once.)
+#[tokio::test]
+async fn a_rich_message_goes_to_the_chat_it_was_sent_in() {
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let a = "19:rich-a-net061@thread.v2";
+    let b = "19:rich-b-net061@thread.v2";
+    let url = |c: &str| {
+        format!(
+            "{CHAT_SVC}/v1/users/ME/conversations/{}/messages",
+            c.replace(':', "%3A").replace('@', "%40")
+        )
+    };
+    for c in [a, b] {
+        server.json("POST", &url(c), 201, json!({ "OriginalArrivalTime": 1 }));
+    }
+    let later = teams_cli::clock::now_ms() + 3_600_000;
+    let quote = api::messages::Quote {
+        message_id: "1797900000001".into(),
+        sender_mri: "8:orgid:bbbb".into(),
+        sender_name: "Bee".into(),
+        preview: "the question".into(),
+    };
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    chat.reply_quote = Some(quote.clone());
+    chat.next_importance = "urgent".into();
+    chat.next_schedule_ms = Some(later);
+    // Send, in chat A: a pasted picture starts uploading...
+    let send = chat.rich_send("<p>hello A</p>".into(), Vec::new()).unwrap();
+    // ... chat B is clicked meanwhile ...
+    chat.select_for_tests(b);
+    // ... and the upload ends (its references set for the message).
+    chat.next_ams_refs = vec!["0-pic-net061".into()];
+    let (o, schedule) = chat.finish_rich(send, &[]).unwrap();
+    assert_eq!(o.conversation_id, a);
+    assert_eq!(schedule, Some(later), "its schedule kept");
+    let _ = api::outbox::post(&o).await;
+    assert!(server.requests_to(&url(b)).is_empty(), "nothing to B");
+    let sent = server.requests_to(&url(a));
+    assert_eq!(sent.len(), 1);
+    let body = sent[0].json();
+    assert_eq!(
+        body["content"],
+        format!("{}<p>hello A</p>", api::messages::quote_html(&quote))
+    );
+    assert_eq!(body["properties"]["importance"], "urgent");
+    assert_eq!(body["amsreferences"], json!(["0-pic-net061"]));
+}
+
+/// 0.6.1 (S5, S6): a notification banner's quick reply to another chat
+/// takes nothing the compose box set for the open one (its quote, delivery
+/// option, schedule, Loop component, link preview, app card, post fields):
+/// its text alone, to that chat; and the box keeps what it set. (Before:
+/// enqueue took them all, and outgoing() cloned the preview and card.)
+#[tokio::test]
+async fn a_banner_reply_takes_nothing_the_compose_box_set() {
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let a = "19:banner-a-net061@thread.v2";
+    let x = "19:banner-x-net061@thread.v2";
+    let url = |c: &str| {
+        format!(
+            "{CHAT_SVC}/v1/users/ME/conversations/{}/messages",
+            c.replace(':', "%3A").replace('@', "%40")
+        )
+    };
+    for c in [a, x] {
+        server.json("POST", &url(c), 201, json!({ "OriginalArrivalTime": 1 }));
+    }
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    chat.reply_quote = Some(api::messages::Quote {
+        message_id: "1797900000002".into(),
+        sender_mri: "8:orgid:bbbb".into(),
+        sender_name: "Bee".into(),
+        preview: "for A".into(),
+    });
+    chat.next_importance = "urgent".into();
+    chat.next_schedule_ms = Some(teams_cli::clock::now_ms() + 3_600_000);
+    chat.next_url_preview = Some(teams_cli::api::url_preview::UrlPreview {
+        url: "https://example.com/for-a".into(),
+        title: "For A".into(),
+        enabled: true,
+        ..Default::default()
+    });
+    chat.next_app_card = Some(teams_cli::api::link_unfurl::AppCard {
+        url: "https://example.com/card-for-a".into(),
+        app_id: "app-for-a".into(),
+        ..Default::default()
+    });
+    let o = chat.banner_outgoing(x, "on my way").unwrap();
+    assert_eq!(o.conversation_id, x);
+    assert!(o.quote.is_none() && o.importance.is_empty() && o.loop_component.is_none());
+    assert!(o.url_preview.is_none() && !o.url_preview_on_send && o.app_card.is_none());
+    let _ = api::outbox::post(&o).await;
+    assert!(server.requests_to(&url(a)).is_empty(), "nothing to A");
+    let sent = server.requests_to(&url(x));
+    assert_eq!(sent.len(), 1);
+    let body = sent[0].json();
+    assert_eq!(body["content"], api::outbox::plain_html("on my way"));
+    assert_eq!(body["properties"]["importance"], "");
+    assert_eq!(body["properties"]["links"], "[]");
+    // The box keeps what it set for its own chat.
+    let kept = chat.take_compose();
+    assert!(kept.quote.is_some() && kept.importance == "urgent" && kept.schedule_ms.is_some());
+    assert!(kept.url_preview.is_some() && kept.app_card.is_some());
+}
+
+/// 0.6.1 (S5): a channel window's new post takes the post fields its
+/// composer set, and no link preview or app card of the main window's.
+#[tokio::test]
+async fn a_channel_window_post_takes_no_preview_of_the_main_window() {
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let channel = "19:post-net061@thread.tacv2";
+    let url = format!(
+        "{CHAT_SVC}/v1/users/ME/conversations/{}/messages",
+        channel.replace(':', "%3A").replace('@', "%40")
+    );
+    server.json("POST", &url, 201, json!({ "OriginalArrivalTime": 1 }));
+    let mut chat = super::super::chat::ChatRust::showing_for_tests("19:main-net061@thread.v2");
+    chat.next_url_preview = Some(teams_cli::api::url_preview::UrlPreview {
+        url: "https://example.com/main".into(),
+        title: "Main".into(),
+        enabled: true,
+        ..Default::default()
+    });
+    chat.next_app_card = Some(teams_cli::api::link_unfurl::AppCard {
+        url: "https://example.com/main-card".into(),
+        app_id: "app-main".into(),
+        ..Default::default()
+    });
+    let o = chat.channel_post_outgoing(channel, "<p>news</p>".into(), String::new(), None);
+    assert!(o.url_preview.is_none() && !o.url_preview_on_send && o.app_card.is_none());
+    let _ = api::outbox::post(&o).await;
+    let sent = server.requests_to(&url);
+    assert_eq!(sent.len(), 1);
+    let body = sent[0].json();
+    assert_eq!(body["content"], "<p>news</p>");
+    assert_eq!(body["properties"]["links"], "[]");
+}
+
+/// A listed legacy channel (#404) through 0.6.1's outgoing builders: a
+/// post there is the channel's (in_channel, which the outbox needs to send
+/// its post fields and its other channels), keeps its post fields, and
+/// goes to channels only among its others; the same suffix the teams list
+/// doesn't name is a group chat, with none; a reply in the channel's
+/// thread is the channel's too.
+#[test]
+fn a_listed_legacy_channels_post_keeps_its_post_fields() {
+    let legacy = "19:legacy-net061@thread.skype";
+    let other = "19:other-net061@thread.skype";
+    let unlisted = "19:group-net061@thread.skype";
+    let modern = "19:modern-net061@thread.tacv2";
+    let post = || {
+        super::super::NextPost::from_json(
+            &json!({
+                "subject": "News",
+                "replyPermission": "AuthorAndOwners",
+                "crossPost": [legacy, other, unlisted, modern],
+            })
+            .to_string(),
+        )
+    };
+    let mut chat = super::super::chat::ChatRust::showing_for_tests("19:main-net061@thread.v2");
+    chat.teams_for_tests(&json!([{ "channels": [{ "id": legacy }, { "id": other }] }]));
+    chat.next_post = post();
+    let o = chat.channel_post_outgoing(legacy, "<p>news</p>".into(), String::new(), None);
+    assert!(o.in_channel);
+    assert_eq!(o.subject, "News");
+    assert_eq!(o.reply_permission, "AuthorAndOwners");
+    assert_eq!(o.cross_post_channels, [other, modern]);
+    chat.next_post = post();
+    let o = chat.channel_post_outgoing(unlisted, "<p>news</p>".into(), String::new(), None);
+    assert!(!o.in_channel);
+    assert!(o.subject.is_empty() && o.reply_permission.is_empty());
+    assert!(o.cross_post_channels.is_empty());
+    let reply = chat
+        .banner_outgoing(&format!("{legacy};messageid=1797900000001"), "thanks")
+        .unwrap();
+    assert!(reply.in_channel);
+    assert!(reply.subject.is_empty());
+}
+
+/// 0.6.1 (S4): a rich message whose pictures couldn't upload goes back to
+/// the chat it was sent in, never to the one clicked meanwhile: its HTML,
+/// pictures, quote, delivery option and schedule as at Send, into that
+/// chat's kept draft (it isn't shown), with a draft typed there since after
+/// it; and nothing is posted anywhere.
+#[tokio::test]
+async fn a_rich_message_that_cant_upload_goes_back_to_its_own_chat() {
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let a = "19:back-a-net061@thread.v2";
+    let b = "19:back-b-net061@thread.v2";
+    let later = teams_cli::clock::now_ms() + 3_600_000;
+    let quote = api::messages::Quote {
+        message_id: "1797900000003".into(),
+        sender_mri: "8:orgid:bbbb".into(),
+        sender_name: "Bee".into(),
+        preview: "the question".into(),
+    };
+    let picture = json!({ "src": "file:///tmp/pasted-net061.png", "kind": "pasted",
+        "path": "file:///tmp/pasted-net061.png" });
+    let html =
+        "<html><body><p>see this</p><img src=\"file:///tmp/pasted-net061.png\" /></body></html>";
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    chat.reply_quote = Some(quote.clone());
+    chat.next_importance = "high".into();
+    chat.next_schedule_ms = Some(later);
+    let send = chat.rich_send(html.into(), vec![picture.clone()]).unwrap();
+    chat.select_for_tests(b);
+    // B's own box state stays B's.
+    chat.next_importance = "urgent".into();
+    let back = chat.rich_back(send).unwrap();
+    assert_eq!(back.chat, a);
+    assert!(!back.open, "A isn't shown: it goes to A's kept draft");
+    let d = back.draft;
+    assert_eq!(d["html"], html);
+    assert_eq!(d["media"], json!([picture]));
+    assert_eq!(d["quote"], serde_json::to_value(&quote).unwrap());
+    assert_eq!(d["scheduleAt"], later);
+    assert_eq!(d["importance"], "high");
+    assert_eq!(chat.next_importance, "urgent");
+    // Over the draft typed in A since (formatted, with a picture of its
+    // own): the message first, then that draft whole, both pictures kept.
+    let newer = json!({ "src": "file:///tmp/newer-net061.png", "kind": "pasted" });
+    let kept = Draft {
+        text: "and another thing".into(),
+        html: "<p>and <b>another</b> thing</p><img src=\"file:///tmp/newer-net061.png\" />".into(),
+        media: vec![newer.clone()],
+        ..Default::default()
+    };
+    let draft = super::super::chat::returned_draft(d, kept);
+    assert_eq!(draft.text, "see this\nand another thing");
+    assert_eq!(
+        draft.html,
+        "<html><body><p>see this</p><img src=\"file:///tmp/pasted-net061.png\" />\
+         <p>and <b>another</b> thing</p><img src=\"file:///tmp/newer-net061.png\" />\
+         </body></html>"
+    );
+    assert!(draft.qt_html);
+    assert_eq!(draft.quote, Some(quote.clone()));
+    assert_eq!(draft.schedule_ms, later);
+    assert_eq!(draft.importance, "high");
+    assert_eq!(draft.media, vec![picture, newer]);
+    // Its quote, delivery option and schedule stay through the box's own
+    // saves of it (edited, saved in RichText's form), as after a restart.
+    let saved = super::super::chat::saved_draft(
+        draft,
+        "see this, edited".into(),
+        "<p>see this, edited</p>".into(),
+        Vec::new(),
+        7,
+    );
+    assert!(!saved.qt_html);
+    assert_eq!(saved.quote, Some(quote));
+    assert_eq!(saved.schedule_ms, later);
+    assert_eq!(saved.importance, "high");
+    assert_eq!(saved.html, "<p>see this, edited</p>");
+    assert!(
+        server
+            .requests()
+            .iter()
+            .all(|r| !(r.method == "POST" && r.url.contains("/messages"))),
+        "nothing sent"
+    );
+    // Still shown when it comes back: to its box (QML's onComposeReturned).
+    let mut shown = super::super::chat::ChatRust::showing_for_tests(a);
+    let send = shown.rich_send("<p>x</p>".into(), Vec::new()).unwrap();
+    assert!(shown.rich_back(send).unwrap().open);
+}
+
+/// 0.6.1 (S4): signed out, or in as another account, while a rich
+/// message's pictures upload: the rest of the send doesn't go out under the
+/// new sign-in, and nothing goes back into a draft.
+#[tokio::test]
+async fn a_rich_message_doesnt_go_under_another_sign_in() {
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let a = "19:session-a-net061@thread.v2";
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    let mut send = chat
+        .rich_send("<p>for the first account</p>".into(), Vec::new())
+        .unwrap();
+    assert_eq!(send.session, teams_cli::auth::session());
+    // (The session moved on since Send, as sign-out or sign-in renews it.)
+    send.session = send.session.wrapping_sub(1);
+    chat.next_ams_refs = vec!["0-pic-session-net061".into()];
+    assert!(chat.finish_rich(send.clone(), &[]).is_none());
+    assert!(
+        chat.next_ams_refs.is_empty(),
+        "the upload's references aren't left for the next send"
+    );
+    assert!(chat.rich_back(send).is_none());
+    assert!(
+        server
+            .requests()
+            .iter()
+            .all(|r| !(r.method == "POST" && r.url.contains("/messages"))),
+        "nothing sent"
+    );
+}
+
+/// 0.6.1: with files and a Loop component in the box, the files message
+/// takes its quote and delivery option, and the Loop component goes in the
+/// message QML sends after it (`sendRich("")`), to the same chat. (Before
+/// the fix, the files send took the component too, and it was lost.)
+#[tokio::test]
+async fn a_loop_component_goes_after_the_files_in_its_own_message() {
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let a = "19:files-loop-net061@thread.v2";
+    let url = format!(
+        "{CHAT_SVC}/v1/users/ME/conversations/{}/messages",
+        a.replace(':', "%3A").replace('@', "%40")
+    );
+    server.json("POST", &url, 201, json!({ "OriginalArrivalTime": 1 }));
+    let quote = api::messages::Quote {
+        message_id: "1797900000005".into(),
+        sender_mri: "8:orgid:bbbb".into(),
+        sender_name: "Bee".into(),
+        preview: "about the files".into(),
+    };
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    chat.reply_quote = Some(quote.clone());
+    chat.next_importance = "high".into();
+    chat.next_loop = Some(api::outbox::LoopEmbed {
+        component_url: "https://loop.example/files-net061".into(),
+        card_client_id: "card-files-net061".into(),
+    });
+    // The files message: its quote and delivery option.
+    let (files_quote, files_importance) = chat.take_files_compose();
+    assert_eq!(files_quote, Some(quote));
+    assert_eq!(files_importance, "high");
+    // Then the Loop component, on its own.
+    let send = chat.rich_send(String::new(), Vec::new()).unwrap();
+    let (o, schedule) = chat.finish_rich(send, &[]).unwrap();
+    assert_eq!(schedule, None);
+    assert_eq!(o.conversation_id, a);
+    let _ = api::outbox::post(&o).await;
+    let sent = server.requests_to(&url);
+    assert_eq!(sent.len(), 1);
+    let body = sent[0].json();
+    assert_eq!(
+        body["content"],
+        api::outbox::loop_embed_span("card-files-net061")
+    );
+    assert!(
+        body["properties"]["cards"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("https://loop.example/files-net061")
+    );
+    // (Its quote and delivery option went with the files.)
+    assert_eq!(body["properties"]["importance"], "");
+}
+
+/// 0.6.1: a returned message's quote, delivery option and schedule, each
+/// cleared in the box, stay cleared in its kept draft (the box's options go
+/// with each save: switching away and back keeps them cleared); a draft
+/// that never carried any takes none from the box.
+#[test]
+fn a_returned_drafts_options_cleared_in_the_box_stay_cleared() {
+    use super::super::chat::{draft_options_from_box, saved_draft};
+    let quote = api::messages::Quote {
+        message_id: "1797900000006".into(),
+        sender_mri: "8:orgid:bbbb".into(),
+        sender_name: "Bee".into(),
+        preview: "q".into(),
+    };
+    let returned = || Draft {
+        text: "later".into(),
+        quote: Some(quote.clone()),
+        schedule_ms: 1_900_000_000_000,
+        importance: "urgent".into(),
+        ..Default::default()
+    };
+    let shown =
+        json!({ "quote": quote, "importance": "urgent", "scheduleAt": 1_900_000_000_000_i64 });
+    // As loaded: nothing changes.
+    let mut d = returned();
+    assert!(!draft_options_from_box(&mut d, &shown));
+    // Each removed in the box, then the chat left (its save) and opened
+    // again (the save of that draft as the box keeps it): gone.
+    for (cleared, check) in [
+        (
+            "quote",
+            (|d: &Draft| d.quote.is_none()) as fn(&Draft) -> bool,
+        ),
+        ("importance", |d: &Draft| d.importance.is_empty()),
+        ("scheduleAt", |d: &Draft| d.schedule_ms == 0),
+    ] {
+        let mut d = returned();
+        let mut box_now = shown.clone();
+        box_now[cleared] = match cleared {
+            "quote" => serde_json::Value::Null,
+            "importance" => "".into(),
+            _ => 0.into(),
+        };
+        assert!(draft_options_from_box(&mut d, &box_now), "{cleared}");
+        let d = saved_draft(d, "later".into(), "<p>later</p>".into(), Vec::new(), 9);
+        assert!(check(&d), "{cleared} stays cleared");
+        // The other two stay.
+        let left = [
+            d.quote.is_some(),
+            !d.importance.is_empty(),
+            d.schedule_ms > 0,
+        ];
+        assert_eq!(left.iter().filter(|x| **x).count(), 2, "{cleared}");
+    }
+    // A draft that never carried any takes none of the box's.
+    let mut plain = Draft {
+        text: "plain".into(),
+        ..Default::default()
+    };
+    assert!(!draft_options_from_box(&mut plain, &shown));
+    assert!(plain.quote.is_none() && plain.importance.is_empty() && plain.schedule_ms == 0);
+}
+
+/// TASK-0978: a message whose pictures couldn't upload while its chat is
+/// open comes back in the box, and its quote, delivery option and schedule
+/// go into its chat's draft too (as the closed chat's path keeps them):
+/// the box's text saves keep them, so switching chats or a restart brings
+/// them back. Before, only the box had them, and a scheduled retry sent at
+/// once after switching chats.
+#[test]
+fn an_open_chats_returned_message_keeps_its_options_in_its_draft() {
+    use super::super::chat::{draft_options_from_box, returned_options_kept, saved_draft};
+    use std::collections::HashMap;
+    let quote = api::messages::Quote {
+        message_id: "1797900000007".into(),
+        sender_mri: "8:orgid:bbbb".into(),
+        sender_name: "Bee".into(),
+        preview: "q".into(),
+    };
+    let back = json!({
+        "text": "with a picture", "html": "<p>with a picture</p>", "qtHtml": true, "media": [],
+        "quote": quote, "scheduleAt": 1_900_000_000_000_i64, "importance": "urgent",
+    });
+    let has_all = |d: &Draft| {
+        d.quote.as_ref().map(|q| q.message_id.as_str()) == Some("1797900000007")
+            && d.schedule_ms == 1_900_000_000_000
+            && d.importance == "urgent"
+    };
+    // Its draft went when the box emptied at Send: a draft of the message.
+    let mut drafts = HashMap::new();
+    assert!(returned_options_kept(&mut drafts, "19:a@thread.v2", &back));
+    assert!(has_all(&drafts["19:a@thread.v2"]));
+    assert_eq!(drafts["19:a@thread.v2"].text, "with a picture");
+    // The box's saves as you leave and come back: the options stay, and
+    // one cleared in the box goes.
+    let d = drafts.remove("19:a@thread.v2").unwrap();
+    let mut d = saved_draft(
+        d,
+        "with a picture".into(),
+        "<p>with a picture</p>".into(),
+        Vec::new(),
+        9,
+    );
+    assert!(has_all(&d));
+    let shown = json!({ "quote": quote, "importance": "urgent", "scheduleAt": 0 });
+    assert!(draft_options_from_box(&mut d, &shown));
+    assert_eq!(d.schedule_ms, 0);
+    // Text typed there since, saved: it stays, and takes the options.
+    let mut drafts = HashMap::from([(
+        "19:a@thread.v2".to_string(),
+        Draft {
+            text: "typed since".into(),
+            ..Default::default()
+        },
+    )]);
+    assert!(returned_options_kept(&mut drafts, "19:a@thread.v2", &back));
+    assert_eq!(drafts["19:a@thread.v2"].text, "typed since");
+    assert!(has_all(&drafts["19:a@thread.v2"]));
+    // A message that set none: no draft made, none changed.
+    let plain = json!({ "text": "x", "html": "<p>x</p>", "media": [], "quote": null, "scheduleAt": 0, "importance": "" });
+    let mut drafts = HashMap::new();
+    assert!(!returned_options_kept(
+        &mut drafts,
+        "19:a@thread.v2",
+        &plain
+    ));
+    assert!(drafts.is_empty());
+}
+
+/// TASK-0978: a message kept in its box (refused at Send, or held with its
+/// clip) has its quote, delivery option and schedule kept in its chat's
+/// draft, which carried none before (keep_draft_options): the box's saves
+/// keep them from then on, and clear what the box clears.
+#[test]
+fn a_kept_messages_options_go_into_a_plain_draft() {
+    use super::super::chat::{draft_options_from_box, keep_options_in_draft, saved_draft};
+    let mut d = Draft {
+        text: "too long".into(),
+        ..Default::default()
+    };
+    let options =
+        json!({ "quote": null, "importance": "important", "scheduleAt": 1_900_000_000_000_i64 });
+    assert!(keep_options_in_draft(&mut d, &options));
+    assert!(!keep_options_in_draft(&mut d, &options));
+    let mut d = saved_draft(d, "shorter".into(), String::new(), Vec::new(), 9);
+    assert_eq!(
+        (d.schedule_ms, d.importance.as_str()),
+        (1_900_000_000_000, "important")
+    );
+    assert!(draft_options_from_box(
+        &mut d,
+        &json!({ "quote": null, "importance": "", "scheduleAt": 1_900_000_000_000_i64 })
+    ));
+    assert!(d.importance.is_empty() && d.schedule_ms == 1_900_000_000_000);
+}
+
+/// 0.6.1: a rich message's finished send clears only the draft its chat had
+/// at Send, as it was then. A newer message typed there while its pictures
+/// uploaded, saved when you left the chat, stays (Codex on #851: the
+/// finished send cleared it, and with it that newer message).
+#[test]
+fn a_finished_rich_send_leaves_a_draft_written_since() {
+    let a = "19:since-a-net061@thread.v2";
+    let b = "19:since-b-net061@thread.v2";
+    let picture = json!({ "src": "file:///tmp/since-net061.png", "kind": "pasted" });
+    let draft = |text: &str, time: u64| Draft {
+        text: text.into(),
+        html: format!("<p>{text}</p>"),
+        time,
+        ..Default::default()
+    };
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    // The message as the box's typing kept it, then sent.
+    chat.drafts = Some(std::collections::HashMap::from([(
+        a.to_string(),
+        draft("see this", 5),
+    )]));
+    let send = chat
+        .rich_send("<p>see this</p>".into(), vec![picture.clone()])
+        .unwrap();
+    // Still that draft when it goes: done with it.
+    assert!(chat.sent_draft_is_done(&send));
+    // The box's save after Send dropped it, a newer message was typed and
+    // the chat left (its save) before the picture was up: it stays.
+    chat.drafts.as_mut().unwrap().remove(a);
+    chat.drafts
+        .as_mut()
+        .unwrap()
+        .insert(a.to_string(), draft("and another thing", 9));
+    chat.select_for_tests(b);
+    assert!(!chat.sent_draft_is_done(&send));
+    // Nothing kept at Send, one written since: it stays too.
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    chat.drafts = Some(std::collections::HashMap::new());
+    let send = chat
+        .rich_send("<p>see this</p>".into(), vec![picture])
+        .unwrap();
+    chat.drafts
+        .as_mut()
+        .unwrap()
+        .insert(a.to_string(), draft("and another thing", 9));
+    assert!(!chat.sent_draft_is_done(&send));
+}
+
+/// 0.6.1: a rich message with a Loop component whose pictures can't upload
+/// comes back with the component's link after its text, on its own line
+/// (the box can't take the component back: it would make a new one), so
+/// sending it again doesn't silently drop it (Codex on #851).
+#[test]
+fn a_returned_messages_loop_component_comes_back_as_its_link() {
+    let a = "19:loopback-a-net061@thread.v2";
+    let picture = json!({ "src": "file:///tmp/loopback-net061.png", "kind": "pasted" });
+    let html = "<html><body><p>see this</p></body></html>";
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    chat.next_loop = Some(api::outbox::LoopEmbed {
+        component_url: "https://contoso.sharepoint.com/:fl:/g/x?a=1&b=2".into(),
+        card_client_id: "card-loopback-net061".into(),
+    });
+    let send = chat.rich_send(html.into(), vec![picture]).unwrap();
+    let back = chat.rich_back(send).unwrap();
+    assert!(back.loop_as_link);
+    assert_eq!(
+        back.draft["html"],
+        "<html><body><p>see this</p>\
+         <p><a href=\"https://contoso.sharepoint.com/:fl:/g/x?a=1&amp;b=2\">\
+         https://contoso.sharepoint.com/:fl:/g/x?a=1&amp;b=2</a></p></body></html>"
+    );
+    let text = back.draft["text"].as_str().unwrap_or_default();
+    assert!(text.contains("see this"), "{text}");
+    assert!(
+        text.contains("https://contoso.sharepoint.com/:fl:/g/x?a=1&b=2"),
+        "{text}"
+    );
+    // Without one, the message as it was.
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    let send = chat.rich_send(html.into(), Vec::new()).unwrap();
+    let back = chat.rich_back(send).unwrap();
+    assert!(!back.loop_as_link);
+    assert_eq!(back.draft["html"], html);
+}
+
+/// A scheduled message Teams didn't take (offline, throttled, refused)
+/// comes back as typed, into its chat's or thread's kept draft when no box
+/// shows it: its text, pictures, quote, delivery option and time, ahead
+/// of a draft typed there since. Its box and draft were cleared at Send:
+/// before, it was lost.
+#[test]
+fn a_message_that_couldnt_be_scheduled_comes_back_whole() {
+    use super::super::chat::{back_draft, returned_draft};
+    let quote = teams_cli::api::messages::Quote {
+        message_id: "1797900000001".into(),
+        sender_mri: "8:orgid:00000000-0000-0000-0000-0000000009a1".into(),
+        sender_name: "OST Test 2".into(),
+        preview: "the plan".into(),
+    };
+    let picture = json!({ "src": "file:///tmp/pasted-sched.png", "kind": "pasted", "path": "/tmp/pasted-sched.png" });
+    let at = 1_798_561_020_000_i64;
+    // The box's own HTML (a chat's message or a thread's reply).
+    let d = back_draft(
+        "<html><body><p>see this</p><img src=\"file:///tmp/pasted-sched.png\" /></body></html>",
+        true,
+        json!([picture]),
+        json!(quote),
+        at,
+        "urgent",
+    );
+    let draft = returned_draft(d, Draft::default());
+    assert_eq!(draft.text, "see this");
+    assert!(draft.qt_html && draft.html.contains("pasted-sched.png"));
+    assert_eq!(draft.media, vec![picture.clone()]);
+    assert_eq!(draft.quote, Some(quote.clone()));
+    assert_eq!(draft.schedule_ms, at);
+    assert_eq!(draft.importance, "urgent");
+    // Plain text as sent, over a draft typed since: both kept, it first.
+    let kept = Draft {
+        text: "and more".into(),
+        ..Default::default()
+    };
+    let plain = back_draft(
+        &teams_cli::api::outbox::plain_html("hello <there>"),
+        false,
+        json!([]),
+        json!(null),
+        at,
+        "",
+    );
+    let draft = returned_draft(plain, kept);
+    assert!(
+        draft.text.starts_with("hello") && draft.text.ends_with("\nand more"),
+        "{}",
+        draft.text
+    );
+    assert!(
+        draft.html.contains("hello &lt;there&gt;") && draft.html.contains("and more"),
+        "{}",
+        draft.html
+    );
+    assert_eq!(draft.schedule_ms, at);
+    assert_eq!(draft.quote, None);
 }

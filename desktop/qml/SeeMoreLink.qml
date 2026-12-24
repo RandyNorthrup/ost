@@ -9,14 +9,16 @@ import QtQuick
 // hover) on a 20 px row right under the cut text, at the text's start.
 Text {
     id: link
+    /// The window's theme, typed: read it as link.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property bool expanded: false
     signal toggled()
     height: 20
     verticalAlignment: Text.AlignVCenter
     text: expanded ? qsTr("see less", "channels:ka9z5xy9i") : qsTr("see more", "channels:k5k7nxeca")
-    font.family: theme.font; font.pixelSize: 14
+    font.family: link.th.font; font.pixelSize: 14
     font.underline: hover.hovered
-    color: hover.hovered ? theme.brandForeground2 : theme.brandForeground1
+    color: hover.hovered ? link.th.brandForeground2 : link.th.brandForeground1
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     TapHandler { onTapped: link.toggled() }
     Accessible.role: Accessible.Button

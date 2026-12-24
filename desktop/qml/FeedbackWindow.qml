@@ -73,7 +73,8 @@ Window {
     function folder() { if (!dir) dir = backend.feedbackDir(); return dir }
     function addFile(p) { if (p && files.indexOf(p) < 0) files = files.concat([p]) }
     function capture() {
-        if (!captureTarget) return
+        // (No owner-only folder for the report: nothing is kept.)
+        if (!captureTarget || !folder()) return
         const path = folder() + "/Screenshot " + (files.filter(f => /Screenshot/.test(f)).length + 1) + ".png"
         captureTarget.grabToImage(r => { if (r.saveToFile(path)) win.addFile(path) })
     }
@@ -90,7 +91,7 @@ Window {
         // written or opened.)
         if (!url) { managedOff = true; reviewing = false; sent = true; return }
         openUrl(url)
-        if (dryRun) console.warn("FEEDBACK open", "file://" + folder()); else backend.openLocalPath(folder())
+        if (dryRun) console.warn("FEEDBACK open", "file://" + folder()); else if (folder()) backend.openLocalPath(folder())
         blankSent = blank
         reviewing = false
         sent = true
@@ -176,7 +177,7 @@ Window {
                             selectByMouse: true
                             // Pasting a picture adds it to the report.
                             Keys.onPressed: e => {
-                                if (e.matches(StandardKey.Paste)) {
+                                if (e.matches(StandardKey.Paste) && win.folder()) {
                                     const p = chatBackend.pasteClipboardImage(win.folder())
                                     if (p) { win.addFile(p); e.accepted = true }
                                 }

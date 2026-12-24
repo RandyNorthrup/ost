@@ -5586,26 +5586,54 @@ pub async fn reaction_users_page(
     Ok(page)
 }
 
+/// Who reacted with one key ([`reaction_users`]).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Reactors {
+    /// The people, named, in the service's order.
+    pub people: Vec<Reactor>,
+    /// Whether that is everyone: false when a later page couldn't be had
+    /// (throttled, offline, refused) or the service said there was more and
+    /// gave no way to it, so the list is shown as not complete rather than
+    /// as if fewer people had reacted.
+    pub complete: bool,
+}
+
 /// Everyone who reacted with `key` (a pill's common key), page after page
 /// as Teams' list fetches them while it's open, named, in the service's
-/// order.
+/// order. Fails only when the first page does: a later page that fails
+/// keeps the people already had, marked not complete.
 pub async fn reaction_users(
     client: &TeamsClient,
     chat_id: &str,
     message_id: &str,
     key: &str,
     me: &str,
-) -> Result<Vec<Reactor>> {
+) -> Result<Reactors> {
     let mut mris: Vec<String> = Vec::new();
     let mut cursor = String::new();
+    let mut complete = false;
     for _ in 0..REACTION_USERS_PAGES {
-        let page = reaction_users_page(client, chat_id, message_id, key, &cursor).await?;
+        let page = match reaction_users_page(client, chat_id, message_id, key, &cursor).await {
+            Ok(page) => page,
+            Err(e) if !mris.is_empty() => {
+                tracing::warn!(
+                    "who reacted: a later page failed, {} people kept: {e:#}",
+                    mris.len()
+                );
+                break;
+            }
+            Err(e) => return Err(e),
+        };
         for m in page.mris {
             if !mris.contains(&m) {
                 mris.push(m);
             }
         }
-        if !page.has_next || page.cursor.is_empty() || page.cursor == cursor {
+        if !page.has_next {
+            complete = true;
+            break;
+        }
+        if page.cursor.is_empty() || page.cursor == cursor {
             break;
         }
         cursor = page.cursor;
@@ -5623,7 +5651,7 @@ pub async fn reaction_users(
             }
         }
     }
-    Ok(mris
+    let people = mris
         .into_iter()
         .map(|mri| Reactor {
             name: cached_name(&mri)
@@ -5633,7 +5661,8 @@ pub async fn reaction_users(
             time: 0,
             mri,
         })
-        .collect())
+        .collect();
+    Ok(Reactors { people, complete })
 }
 
 /// Add (`on`) or remove our reaction `key` on a message.
@@ -6308,17 +6337,28 @@ pub async fn mark_read(
 /// publishes horizons for members who have read receipts on, so a member
 /// without one means "not shared": `None`, as Teams has it.
 pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Option<SeenRule>> {
+    use super::missing::{What, asked, found_missing, known_missing};
+    // (Refused once, "You don't have access to this": no read receipts in
+    // this chat, and not asked again until a push names it; TASK-0916.)
+    if known_missing(client, What::ReadHorizons(chat_id)) {
+        return Ok(None);
+    }
+    let at = asked(What::ReadHorizons(chat_id));
     let url = format!(
         "{}/v1/threads/{}/consumptionhorizons",
         client.chat_service_url(),
         super::path_segment(chat_id)
     );
-    let text = client
-        .chat_get(&url)
-        .await?
-        .text()
-        .await
-        .context("Consumption horizons reply")?;
+    let resp = match client.chat_get(&url).await {
+        Ok(r) => r,
+        Err(e) if format!("{e:#}").contains("HTTP 403") => {
+            tracing::debug!(chat = chat_id, "read horizons refused: none in this chat");
+            found_missing(client, What::ReadHorizons(chat_id), at);
+            return Ok(None);
+        }
+        Err(e) => return Err(e),
+    };
+    let text = resp.text().await.context("Consumption horizons reply")?;
     let me = client.self_mri().unwrap_or_default();
     let members = chat_member_ids(client, chat_id).await?;
     rosters()
@@ -6602,17 +6642,7 @@ pub async fn thread_modality(client: &TeamsClient, thread_id: &str) -> Result<Op
 }
 
 pub async fn conversation_facts(client: &TeamsClient, chat_id: &str) -> Result<ConversationFacts> {
-    let url = format!(
-        "{}/v1/users/ME/conversations/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        super::path_segment(chat_id)
-    );
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("Conversation reply")?;
+    let v = super::thread_read::conversation_view(client, chat_id).await?;
     Ok(ConversationFacts::from_reply(&v))
 }
 
@@ -6621,22 +6651,13 @@ pub async fn my_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Opti
 }
 
 /// A conversation's facts and your read position, from one read of it
-/// (the same reply carries both: a chat's open asks once, TASK-0457).
+/// (the same reply carries both: a chat's open asks once, TASK-0457; and
+/// its suggested replies share it, TASK-0916).
 pub async fn conversation_state(
     client: &TeamsClient,
     chat_id: &str,
 ) -> Result<(ConversationFacts, Option<u64>)> {
-    let url = format!(
-        "{}/v1/users/ME/conversations/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        super::path_segment(chat_id)
-    );
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("Conversation reply")?;
+    let v = super::thread_read::conversation_view(client, chat_id).await?;
     let position = read_position(
         v.pointer("/properties/consumptionhorizon")
             .and_then(|h| h.as_str()),
@@ -7696,8 +7717,7 @@ async fn chat_unread_pages(
                     .to_string()
             };
             tracing::info!(
-                "UNREAD-SERVICE {id} unread={unread} topic={:?} last.id={} type={} from={} horizon={:?} bookmark={:?}",
-                s("/threadProperties/topic"),
+                "UNREAD-SERVICE {id} unread={unread} last.id={} type={} from={} horizon={:?} bookmark={:?}",
                 s("/lastMessage/id"),
                 s("/lastMessage/messagetype"),
                 s("/lastMessage/from")
@@ -11203,6 +11223,14 @@ mod compose_media_kinds_tests;
 #[cfg(test)]
 #[path = "messages_edit_form_tests.rs"]
 mod edit_form_tests;
+
+#[cfg(test)]
+#[path = "messages_sanitize_tests.rs"]
+mod sanitize_tests;
+
+#[cfg(test)]
+#[path = "messages_reactors_net_tests.rs"]
+mod reactors_net_tests;
 
 /// A chat's newest messages as the chat service gives them (its first
 /// page, newest first): what Teams reads for a chat it was told of while

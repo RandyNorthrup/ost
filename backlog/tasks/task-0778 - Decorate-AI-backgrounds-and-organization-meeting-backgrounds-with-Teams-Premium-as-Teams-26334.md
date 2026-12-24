@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T19:04:00Z'
-updated_date: '2026-12-14T02:43:00Z'
+updated_date: '2026-12-21T04:13:00Z'
 labels:
   - calls
   - video-effects
@@ -51,4 +51,11 @@ Follow-up to TASK-0641, whose live checks ran on a tenant without Teams Premium:
   - calling.enableDecorateMeetingBackground not set by ECS (Teams' built-in default applies);
   - ai.enableDecorateMeetingBackgroundAiAccessPolicyCheck not set.
   So with test2's Premium seat (isTPManagement) in place, Decorate hinges on the calling switch's default and Microsoft's rollout for this tenant. The tenant can't change that. The default's value isn't in the entry bundle; still to find.
+
+- 2026-12-21, Decorate's default, from Teams 26334.1703.5459.7547's code (its hashed assets, kept local):
+  - The gate (module 478241, the hook the panel uses): ECS Calling enableDecorateMeetingBackground must be on. Then, for a work account, either the Premium licence check is off or isTPManagement holds. If ECS Ai.enableDecorateMeetingBackgroundAiAccessPolicyCheck is on, the AI access policy must also allow "decorate_meeting_background".
+  - The commercial cloud's prod config sets enableDecorateMeetingBackground to [{value: false}]. It isn't a policy-backed setting (async-entry's policy map doesn't name it).
+  - ECS didn't set it for the tenant (read 2026-12-14). So Teams offers Decorate to no one here, Premium or not, until Microsoft's ECS turns it on for the tenant. That matches what was seen live: no Decorate tile for test2 with the licence active.
+  - OST has no Decorate either, so the two match today. Building Decorate's flow (generateMeetingBackgroundImages) can't be checked side by side until ECS turns it on. AC #1 and #2 wait for that; re-read ECS calling.enableDecorateMeetingBackground for a test account before starting them.
+- AC #3 (organization backgrounds under a tenant branding policy) is a tenant-wide setting. Per the coordinator (2026-12-21), it goes to Randy, not to the coordinator's per-user test policies.
 <!-- SECTION:NOTES:END -->

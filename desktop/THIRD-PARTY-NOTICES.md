@@ -64,7 +64,11 @@ Where they come from depends on the package:
   them, and FFmpeg built from its upstream release with only what OST
   uses (usr/share/doc/ffmpeg: its licence, BUILD-INFO with its
   configure line, and SOURCES; its release tarball and build script are
-  in the source archive below). Inside the AppImage (or /usr/lib/ost for
+  in the source archive below). The AppImage and the tarball also carry
+  Ubuntu 26.04's OpenSSL 3 (libssl3t64, Apache-2.0; usr/lib/openssl3),
+  which AppRun uses only on a system without OpenSSL 3 of its own;
+  everywhere else, and always with ost-bin, OpenSSL is the system's.
+  Inside the AppImage (or /usr/lib/ost for
   ost-bin), usr/share/doc/ost/BUNDLED-LIBRARIES.md lists every bundled
   library with its Ubuntu package, version and source package,
   usr/share/doc/<package>/copyright has each package's copyright and
@@ -425,7 +429,7 @@ Every crate compiled into ost-desktop:
 | time | 0.3.55 | MIT OR Apache-2.0 | https://github.com/time-rs/time |
 | time-core | 0.1.9 | MIT OR Apache-2.0 | https://github.com/time-rs/time |
 | tinystr | 0.8.5 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
-| tokio | 1.54.1 | MIT | https://github.com/tokio-rs/tokio |
+| tokio | 1.54.2 | MIT | https://github.com/tokio-rs/tokio |
 | tokio-macros | 2.7.2 | MIT | https://github.com/tokio-rs/tokio |
 | tokio-native-tls | 0.3.1 | MIT | https://github.com/tokio-rs/tls |
 | tokio-stream | 0.1.19 | MIT | https://github.com/tokio-rs/tokio |
@@ -439,11 +443,11 @@ Every crate compiled into ost-desktop:
 | tower-http | 0.6.11 | MIT | https://github.com/tower-rs/tower-http |
 | tower-layer | 0.3.3 | MIT | https://github.com/tower-rs/tower |
 | tower-service | 0.3.3 | MIT | https://github.com/tower-rs/tower |
-| tracing | 0.1.44 | MIT | https://github.com/tokio-rs/tracing |
-| tracing-attributes | 0.1.31 | MIT | https://github.com/tokio-rs/tracing |
+| tracing | 0.1.45 | MIT | https://github.com/tokio-rs/tracing |
+| tracing-attributes | 0.1.32 | MIT | https://github.com/tokio-rs/tracing |
 | tracing-core | 0.1.36 | MIT | https://github.com/tokio-rs/tracing |
 | tracing-log | 0.2.0 | MIT | https://github.com/tokio-rs/tracing |
-| tracing-subscriber | 0.3.23 | MIT | https://github.com/tokio-rs/tracing |
+| tracing-subscriber | 0.3.24 | MIT | https://github.com/tokio-rs/tracing |
 | tract-core | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
 | tract-data | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
 | tract-extra | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
@@ -461,7 +465,6 @@ Every crate compiled into ost-desktop:
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | https://github.com/dtolnay/unicode-ident |
 | unicode-segmentation | 1.13.3 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-segmentation |
 | unicode-truncate | 2.0.1 | MIT OR Apache-2.0 | https://github.com/Aetf/unicode-truncate |
-| unicode-width | 0.1.14 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-width |
 | unicode-width | 0.2.3 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-width |
 | url | 2.5.9 | MIT OR Apache-2.0 | https://github.com/servo/rust-url |
 | utf8_iter | 1.1.0 | Apache-2.0 OR MIT | https://github.com/hsivonen/utf8_iter |
@@ -495,8 +498,8 @@ Every crate compiled into ost-desktop:
 | zlib-rs | 0.6.8 | Zlib | https://github.com/trifectatechfoundation/zlib-rs |
 | zmij | 1.0.23 | MIT | https://github.com/dtolnay/zmij |
 | zruntime | 0.2.2 | MIT | https://github.com/z-galaxy/zruntime |
-| zune-core | 0.5.3 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image |
-| zune-jpeg | 0.5.15 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg |
+| zune-core | 0.5.6 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image |
+| zune-jpeg | 0.5.17 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg |
 
 ### Licence texts
 
@@ -5692,7 +5695,6 @@ DEALINGS IN THE SOFTWARE.
 
 - heck 0.5.0
 - unicode-segmentation 1.13.3 (by kwantam, Manish Goregaokar)
-- unicode-width 0.1.14 (by kwantam, Manish Goregaokar)
 - unicode-width 0.2.3 (by kwantam, Manish Goregaokar)
 
 ````text
@@ -8278,7 +8280,7 @@ SOFTWARE.
 
 #### MIT License (MIT)
 
-- tokio 1.54.1 (by Tokio Contributors)
+- tokio 1.54.2 (by Tokio Contributors)
 - tokio-stream 0.1.19 (by Tokio Contributors)
 - tokio-util 0.7.20 (by Tokio Contributors)
 
@@ -8338,11 +8340,11 @@ SOFTWARE.
 #### MIT License (MIT)
 
 - tokio-native-tls 0.3.1 (by Tokio Contributors)
-- tracing 0.1.44 (by Eliza Weisman, Tokio Contributors)
-- tracing-attributes 0.1.31 (by Tokio Contributors, Eliza Weisman, David Barsky)
+- tracing 0.1.45 (by Eliza Weisman, Tokio Contributors)
+- tracing-attributes 0.1.32 (by Tokio Contributors, Eliza Weisman, David Barsky)
 - tracing-core 0.1.36 (by Tokio Contributors)
 - tracing-log 0.2.0 (by Tokio Contributors)
-- tracing-subscriber 0.3.23 (by Eliza Weisman, David Barsky, Tokio Contributors)
+- tracing-subscriber 0.3.24 (by Eliza Weisman, David Barsky, Tokio Contributors)
 
 ````text
 Copyright (c) 2019 Tokio Contributors
@@ -9002,8 +9004,8 @@ Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 
 #### MIT License (MIT)
 
-- zune-core 0.5.3
-- zune-jpeg 0.5.15 (by caleb)
+- zune-core 0.5.6
+- zune-jpeg 0.5.17 (by caleb)
 
 ````text
 MIT License
@@ -10855,7 +10857,7 @@ Paths are relative to desktop/assets.
 | `icons/window-pop-in-20.svg` | The Pop in glyph of Teams' popped-out live captions window, copied from the Teams client so the window looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `lobby/guest-*.svg` | The eight avatars Teams gives a guest its join shield flagged, copied from the Teams web client so the lobby looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `dialogs/meeting-lock*.svg`, `dialogs/meeting-unlock.svg` | The illustration of Teams' "Lock the meeting?" / "Unlock the meeting" dialog, copied from the Teams client so the dialog looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
-| `fonts/OSTSans-*.ttf` | OST Sans 1.0, a modified [Selawik](https://github.com/microsoft/Selawik) 1.01 (renamed; the Semibold's advance widths scaled: `fonts/FONTLOG.txt`, built by `tools/fonts/build_ost_sans.py`) | SIL Open Font License 1.1, see `fonts/OFL.txt` |
+| `fonts/OSTSans-*.ttf` | OST Sans 1.1, a modified [Selawik](https://github.com/microsoft/Selawik) 1.01 (renamed; the Semibold's advance widths scaled; a missing-glyph box drawn for OST: `fonts/FONTLOG.txt`, built by `tools/fonts/build_ost_sans.py`) | SIL Open Font License 1.1, see `fonts/OFL.txt` |
 | `fonts/CascadiaMono-Regular.ttf` | [Cascadia Code](https://github.com/microsoft/cascadia-code) 2407.24 (the code font Teams uses) | SIL Open Font License 1.1, see `fonts/CASCADIA-LICENSE.txt` |
 | `../src/meeting_palette.rs` (code, not an asset) | The adaptive colour recipes of [FAST](https://github.com/microsoft/fast) (its RGB palette, accent fill, accent foreground and foreground-on-accent recipes), ported to Rust so a meeting theme's shades come out as Teams 26304 makes them with FAST. Copyright (c) Microsoft Corporation | MIT, see `LICENSE-fast` |
 | `logo.svg`, `logo.png`, `../packaging/io.github.RandyNorthrup.ost.png`, `../../docs/logo_ost.png` | The OST app icon: a wide, centred "OST" plate in front of three people (one at each side, one in the middle), shaded with soft gradients in Fluent UI's brand purples, the people in pale lavender; drawn for this project by `make_logo.py` (the wordmark is Selawik Bold, outlined). It is OST's own mark, not Microsoft's: no Teams logo artwork, letterform or exact logo colours are used | MIT, as the rest of OST |
@@ -10910,6 +10912,7 @@ Paths are relative to desktop/assets.
 | `icons/loop-page-20.svg`, `icons/lists-new-20.svg` | The glyphs of a channel's Add a tab menu (New page, New list), copied from the Teams client so they look the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/meeting-notes-*-standard.svg`, `illustrations/tag-*-standard.svg`, `illustrations/warning-*-standard.svg`, `illustrations/workspace-*-standard.svg` | The pictures of a chat's Notes and Recap tabs (empty recap, no AI notes, mentions, notes loading and error; light and dark), copied from the Teams client so those tabs look the same. Not covered by an open-source licence; review before redistributing. |
 | `icons/loop-commanding.json` | The glyphs of Loop's formatting toolbar (the commanding surface) by Loop's icon names (FFXCBold, FFXCMore, …), copied from the Teams client's icon map (Fabric MDL2 and Fluent System glyphs) so the toolbar looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
+| `icons/text-bullet-list-indent-20.svg` | The description glyph of Teams' invitation page beside Activity (a bullet list whose second and third rows are indented), drawn for OST from its measured geometry (cal42, Teams 26334): three dots and three rounded bars, not Teams' own paths. No Fluent UI System Icons file draws it (none in release 1.1.347 matches) | MIT (OST's own) |
 | `tray/*` | The tray icons: the OST logo with a presence badge, and the coloured presence glyphs of the tray menu, made by `tray/make.py` from the OST logo and the Fluent UI System Icons presence glyphs in `icons/` | MIT (OST's own, and Fluent UI System Icons' MIT licence) |
 | `help/hero-*.png` | Help's three home cards: screenshots of OST itself | MIT, as the rest of OST |
 | `illustrations/attendance-no-data.png`, `illustrations/channel-layout-*.svg`, `illustrations/content-camera-*.svg`, `illustrations/copilot-history-empty.svg`, `illustrations/discover-caught-up.svg`, `illustrations/drafts-empty.png`, `illustrations/events-insights-empty.svg`, `illustrations/personal-attendant-avatar.svg`, `illustrations/reminders.svg`, `illustrations/share-window.svg` | Teams' pictures for the attendance report without data, the channel layout choices, Content from camera's modes, the empty Copilot history, Discover's "caught up", the empty Drafts, the empty event insights, the personal attendant, Remind me and the share tray's window choice. Their source wasn't recorded when they were added; by their use, copied from the Teams client so those views look the same. Not covered by an open-source licence; review before redistributing | Microsoft |
@@ -11237,6 +11240,7 @@ icons/clipboard-20.svg: 1.1.347 assets/Clipboard/SVG/ic_fluent_clipboard_20_regu
 icons/clipboard-task-list-20.svg: 1.1.347 assets/Clipboard Task List/SVG/ic_fluent_clipboard_task_list_20_regular_ltr.svg
 icons/clipboard-task-list-ltr-24-filled.svg: 1.1.347 assets/Clipboard Task List LTR/SVG/ic_fluent_clipboard_task_list_ltr_24_filled.svg
 icons/clipboard-task-list-ltr-24.svg: 1.1.347 assets/Clipboard Task List LTR/SVG/ic_fluent_clipboard_task_list_ltr_24_regular.svg
+icons/clover-20.svg: 1.1.347 assets/Clover/SVG/ic_fluent_clover_20_regular.svg
 icons/clock-12-filled.svg: 1.1.347 assets/Clock/SVG/ic_fluent_clock_12_filled.svg
 icons/clock-12.svg: 1.1.347 assets/Clock/SVG/ic_fluent_clock_12_regular.svg
 icons/clock-16.svg: 1.1.347 assets/Clock/SVG/ic_fluent_clock_16_regular.svg
@@ -11258,6 +11262,7 @@ icons/comment-16.svg: 1.1.347 assets/Comment/SVG/ic_fluent_comment_16_regular.sv
 icons/compass-northwest-20-filled.svg: 1.1.347 assets/Compass Northwest/SVG/ic_fluent_compass_northwest_20_filled.svg
 icons/compass-northwest-20.svg: 1.1.347 assets/Compass Northwest/SVG/ic_fluent_compass_northwest_20_regular.svg
 icons/compose-20.svg: 1.1.272 assets/Compose/SVG/ic_fluent_compose_20_regular.svg
+icons/conference-room-20-filled.svg: 1.1.347 assets/Conference Room/SVG/ic_fluent_conference_room_20_filled.svg
 icons/conference-room-20.svg: 1.1.347 assets/Conference Room/SVG/ic_fluent_conference_room_20_regular.svg
 icons/conference-room-24.svg: 1.1.347 assets/Conference Room/SVG/ic_fluent_conference_room_24_regular.svg
 icons/consult.svg: 1.1.347 assets/People Call/SVG/ic_fluent_people_call_24_regular.svg
@@ -11286,6 +11291,7 @@ icons/copilot-send-16.svg: 1.1.347 assets/Arrow Right/SVG/ic_fluent_arrow_right_
 icons/copy-16.svg: 1.1.347 assets/Copy/SVG/ic_fluent_copy_16_regular.svg
 icons/copy-20.svg: 1.1.347 assets/Copy/SVG/ic_fluent_copy_20_regular.svg
 icons/copy-add-20.svg: 1.1.347 assets/Copy Add/SVG/ic_fluent_copy_add_20_regular.svg
+icons/copy-select-20.svg: 1.1.347 assets/Copy Select/SVG/ic_fluent_copy_select_20_regular.svg
 icons/cursor-click-20.svg: 1.1.347 assets/Cursor Click/SVG/ic_fluent_cursor_click_20_regular.svg
 icons/cut-20.svg: 1.1.347 assets/Cut/SVG/ic_fluent_cut_20_regular.svg
 icons/dark-theme-20.svg: 1.1.347 assets/Dark Theme/SVG/ic_fluent_dark_theme_20_regular.svg
@@ -12206,6 +12212,15 @@ Changes from Selawik 1.01 (TASK-0727)
   substitutions are untouched.
 - The DSIG table is dropped from every file, because Microsoft's signature
   doesn't cover modified files.
+- .notdef (the missing-glyph shape) is an outlined box from the baseline to
+  the cap height in every file (OST Sans 1.1, TASK-0975). Selawik's is empty,
+  so where OST Sans stands in for Segoe UI in web pages, a character that no
+  font on the system has drew as a blank. The box is drawn for OST: two
+  rectangular contours, 160 units in from each side of Selawik's .notdef
+  advance width (unchanged) with a 110-unit stroke. It is part of the
+  modified Font Software, under the OFL like the rest. The build no longer
+  recalculates bounding boxes or maxp, so every other glyph's bytes stay
+  upstream's.
 - Every other table is as upstream. Regular, Bold, Semilight and Light keep
   Selawik's advance widths byte for byte (tools/fonts/test_ost_sans.py checks
   this).
@@ -12220,6 +12235,8 @@ build is reproducible: the same inputs give byte-identical outputs, with
 head.modified kept as upstream's.
 
 1.0 (2026-12-12): first release.
+1.1 (2026-12-22): a visible missing-glyph box (.notdef); name ID 5 says
+"OST Sans 1.1".
 ````
 
 ### Cascadia Code (fonts/CASCADIA-LICENSE.txt)

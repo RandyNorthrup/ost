@@ -73,6 +73,8 @@ pub mod much;
 pub mod muted_speech;
 pub mod network_quality;
 pub mod outgoing;
+#[cfg(feature = "video")]
+pub mod packet_pacer;
 pub mod phone_audio;
 pub mod phone_lines;
 #[cfg(feature = "video")]
@@ -89,6 +91,7 @@ pub mod recording_consent;
 pub mod relays;
 #[cfg(feature = "screencast")]
 pub mod remote_input;
+pub mod reoffer_pace;
 #[cfg(feature = "audio")]
 pub mod ringtone;
 pub mod room_devices;
@@ -117,6 +120,14 @@ pub mod transcript;
 pub mod turn;
 pub mod twcc;
 pub mod ubar;
+#[cfg(all(feature = "video", target_os = "linux"))]
+pub mod vaapi;
+#[cfg(all(feature = "video", target_os = "linux"))]
+pub mod vaapi_h264;
+#[cfg(all(feature = "video", target_os = "linux"))]
+pub mod vaapi_h264_dec;
+#[cfg(all(feature = "video", target_os = "linux"))]
+pub mod vaapi_jpeg;
 pub mod video;
 pub mod voice_isolation;
 pub mod webrtc_audio;

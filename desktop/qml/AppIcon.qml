@@ -9,9 +9,11 @@ import QtQuick.Window
 // and corner-shape superellipse(2), i.e. the curve |x|^4 + |y|^4 = 1).
 Rectangle {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property url source
     radius: width / 2.6
-    color: pic.visible ? "transparent" : theme.pick("#FAFAFA", "#1F1F1F", "#000000")
+    color: pic.visible ? "transparent" : root.th.pick("#FAFAFA", "#1F1F1F", "#000000")
 
     Image {
         id: src

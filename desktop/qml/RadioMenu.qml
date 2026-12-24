@@ -13,6 +13,8 @@ import QtQuick.Controls.Basic
 // every language).
 Popup {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// [{label, checked}]
     property var items: []
     property bool dividerAfterFirst: false
@@ -26,7 +28,7 @@ Popup {
         readonly property real value: root.items.reduce((w, i) => Math.max(w, 26 + metrics.advanceWidth(i.label || "") + 6), 0)
             + (column.implicitHeight > 270 ? 14 : 0)
     }
-    FontMetrics { id: metrics; font.family: theme.font; font.pixelSize: theme.base }
+    FontMetrics { id: metrics; font.family: root.th.font; font.pixelSize: root.th.base }
     /// Scroll the chosen row into view (as the list opens on it).
     function ensureCheckedVisible() { flick.contentY = 0 }
 
@@ -51,11 +53,11 @@ Popup {
                     Rectangle {
                         id: hcFill1
                         width: parent.width; height: 32; radius: 4
-                        color: rowHover.hovered ? theme.menuHover : "transparent"
+                        color: rowHover.hovered ? root.th.menuHover : "transparent"
                         FluentIcon {
                             visible: entry.modelData.checked === true
                             x: 6; y: 8; size: 16
-                            name: "view-check-16"; color: theme.onFill(hcFill1, rowHover.hovered ? theme.text : theme.textStrong)
+                            name: "view-check-16"; color: root.th.onFill(hcFill1, rowHover.hovered ? root.th.text : root.th.textStrong)
                         }
                         Text {
                             x: 26; width: parent.width - 32
@@ -63,8 +65,8 @@ Popup {
                             elide: Text.ElideRight
                             textFormat: Text.PlainText
                             text: entry.modelData.label || ""
-                            font.family: theme.font; font.pixelSize: theme.base
-                            color: theme.onFill(hcFill1, rowHover.hovered ? theme.text : theme.textStrong)
+                            font.family: root.th.font; font.pixelSize: root.th.base
+                            color: root.th.onFill(hcFill1, rowHover.hovered ? root.th.text : root.th.textStrong)
                         }
                         HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { root.close(); root.picked(entry.index) } }
@@ -76,7 +78,7 @@ Popup {
                     Item {
                         visible: root.dividerAfterFirst && entry.index === 0
                         width: parent.width; height: visible ? 10.67 : 0
-                        Rectangle { y: 6; x: -root.padding; width: root.width; height: 0.67; color: theme.divider }
+                        Rectangle { y: 6; x: -root.padding; width: root.width; height: 0.67; color: root.th.divider }
                     }
                 }
             }

@@ -19,6 +19,8 @@ import QtQuick.Controls
 // (Backend::voice_capture_start/end).
 Popup {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
@@ -26,7 +28,7 @@ Popup {
     height: finished ? done.height : 374.2
     anchors.centerIn: Overlay.overlay
     closePolicy: phase === "learning" ? Popup.NoAutoClose : Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
 
     property bool faceEnrolled: false
@@ -108,8 +110,8 @@ Popup {
             x: 32; y: 3; height: 32
             verticalAlignment: Text.AlignVCenter
             text: qsTr("Create your voice profile")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
+            color: root.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
@@ -126,20 +128,20 @@ Popup {
             x: 32; y: 105.4; height: 20
             verticalAlignment: Text.AlignVCenter
             text: qsTr("Start voice capture and read the text below out loud.")
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold
+            color: root.th.text
         }
         Rectangle {
             x: 32; y: 130.2; width: 536; height: readText.height + 15
             color: "transparent"
-            border.width: 0.67; border.color: theme.textSecondary
+            border.width: 0.67; border.color: root.th.textSecondary
             Text {
                 id: readText
                 x: 40; y: 7.5; width: parent.width - 80
                 wrapMode: Text.Wrap
                 text: qsTr("Hi, Teams. I’m going to speak for a moment to help you get to know my voice better. You need to hear more than just a few words to be able to accurately recognize me in meetings. If I make a mistake, that’s all right you’ll let me know if I need to read this again.")
-                font.family: theme.font; font.pixelSize: 16; lineHeight: 22; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 16; lineHeight: 22; lineHeightMode: Text.FixedHeight
+                color: root.th.text
             }
         }
         // Teams' meter: 13 bars filling left to right with your level.
@@ -151,7 +153,7 @@ Popup {
                 delegate: Rectangle {
                     required property int index
                     width: 6; height: 14; radius: 3
-                    color: (index + 1) / 13 <= root.level / 100 + 0.0001 && root.level > 0 ? theme.brandFill : theme.pick("#BDBDBD", "#5C5C5C", "#000000")
+                    color: (index + 1) / 13 <= root.level / 100 + 0.0001 && root.level > 0 ? root.th.brandFill : root.th.pick("#BDBDBD", "#5C5C5C", "#000000")
                 }
             }
             Accessible.role: Accessible.Indicator
@@ -161,19 +163,19 @@ Popup {
             visible: root.phase === "learning"
             x: 32; y: 276.9; spacing: 8
             BusyIndicator { width: 20; height: 20; running: parent.visible }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Learning your voice..."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Learning your voice..."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
         }
         Row {
             visible: root.phase === "error"
             x: 32; y: 274.9; width: 536; spacing: 8
-            FluentIcon { name: "error-circle-20-filled"; size: 16; color: theme.pick("#C50F1F", "#DC626D", "#FFFFFF") }
+            FluentIcon { name: "error-circle-20-filled"; size: 16; color: root.th.pick("#C50F1F", "#DC626D", "#FFFFFF") }
             Text {
                 width: 512
                 textFormat: Text.PlainText
                 text: root.errorText
                 wrapMode: Text.Wrap
-                font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-                color: theme.pick("#C50F1F", "#DC626D", "#FFFFFF")
+                font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                color: root.th.pick("#C50F1F", "#DC626D", "#FFFFFF")
             }
         }
         Row {

@@ -12,6 +12,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 #![warn(clippy::undocumented_unsafe_blocks)]
 
+mod account_files;
 mod avatars;
 mod backend;
 mod better_together;
@@ -23,6 +24,8 @@ mod clip_edit;
 mod clip_frames;
 mod clip_mask;
 mod desktop_dnd;
+mod edit_drafts;
+mod failed_actions;
 mod ffi;
 mod help_bundle;
 mod hfp_calls;
@@ -31,6 +34,9 @@ mod key_typer;
 mod launcher_badge;
 mod link_gate;
 mod lock_watch;
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod log_lint_tests;
 mod loopback_ws;
 mod meeting_palette;
 mod mem_trim;
@@ -42,6 +48,9 @@ mod open_timing;
 mod presence_watch;
 #[cfg(test)]
 mod qml_cache_key;
+#[cfg(test)]
+mod qml_list;
+mod qt_env;
 mod rich_text;
 mod room_ble;
 mod room_host;
@@ -75,6 +84,14 @@ unsafe extern "C" {
     /// plugin, at Qt's QML path), ahead of the silent renewal; true once
     /// they are (src/webengine.cpp).
     fn ost_webengine_preload() -> bool;
+    /// OST Sans for web pages' "Segoe UI" where Segoe UI isn't installed:
+    /// its files in OST's cache folder, added to fontconfig's current
+    /// configuration with an alias (src/webengine.cpp, TASK-0975). The
+    /// faces added, 0 with Segoe UI installed, -1 without fontconfig, -2
+    /// when the cache folder can't be written, -3 when fontconfig refused
+    /// them.
+    #[cfg(target_os = "linux")]
+    fn ost_webengine_fonts() -> i32;
     /// Quitting, before the QML engine goes: pending deleteLater()s done,
     /// the web views counted and the web profiles (their pages with them)
     /// closed (src/webengine.cpp).
@@ -428,6 +445,22 @@ fn prepare_private_folders() {
             eprintln!("ost-desktop: couldn't make {} private: {e}", d.display());
         }
     }
+    // Qt's own folders for OST (its picture and emoji caches, its ini
+    // settings): owner-only too (TASK-0995). One the user moved and linked
+    // is theirs to make: followed, then checked the same way.
+    for (var, fallback) in [("XDG_CACHE_HOME", ".cache"), ("XDG_CONFIG_HOME", ".config")] {
+        let base = std::env::var_os(var)
+            .filter(|v| !v.is_empty())
+            .map(std::path::PathBuf::from)
+            .filter(|b| b.is_absolute())
+            .unwrap_or_else(|| home.join(fallback));
+        if let Err(e) = teams_cli::private_fs::private_dirs_below_own_link(&base, &["OST"]) {
+            eprintln!(
+                "ost-desktop: couldn't make {}/OST private: {e}",
+                base.display()
+            );
+        }
+    }
 }
 
 /// The QML disk cache in a folder of this build's own, named by its QML and
@@ -552,6 +585,117 @@ mod no_depth_buffer_tests {
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
+mod qt_env_tests {
+    use crate::qt_env::{SYSTEM_QT_VARS, restore, take};
+    use std::collections::HashMap;
+    use std::ffi::OsString;
+
+    /// Every variable that's set is taken out and kept with its value; the
+    /// rest, and the ones not set, stay as they are.
+    #[test]
+    fn the_system_qt_variables_are_taken_out_and_kept() {
+        let mut env: HashMap<String, OsString> = [
+            ("QT_PLUGIN_PATH", "/usr/lib/x86_64-linux-gnu/qt6/plugins"),
+            ("QML2_IMPORT_PATH", "/usr/lib/x86_64-linux-gnu/qt6/qml"),
+            (
+                "QTWEBENGINEPROCESS_PATH",
+                "/usr/lib/qt6/libexec/QtWebEngineProcess",
+            ),
+            ("QT_QPA_PLATFORMTHEME", "kde"),
+            ("LD_LIBRARY_PATH", "/opt/x"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), OsString::from(v)))
+        .collect();
+        let before = env.clone();
+        let removed = std::cell::RefCell::new(Vec::new());
+        let kept = take(
+            |k| env.get(k).cloned(),
+            |k| removed.borrow_mut().push(k.to_string()),
+        );
+        for k in removed.borrow().iter() {
+            env.remove(k);
+        }
+        assert_eq!(
+            kept.iter().map(|(k, _)| *k).collect::<Vec<_>>(),
+            [
+                "QT_PLUGIN_PATH",
+                "QML2_IMPORT_PATH",
+                "QTWEBENGINEPROCESS_PATH"
+            ]
+        );
+        assert_eq!(kept[0].1, before["QT_PLUGIN_PATH"]);
+        for k in SYSTEM_QT_VARS {
+            assert!(!env.contains_key(k), "{k} is still set");
+        }
+        assert_eq!(env["QT_QPA_PLATFORMTHEME"], "kde");
+        assert_eq!(env["LD_LIBRARY_PATH"], "/opt/x");
+    }
+
+    /// The covered set: every variable that points a Qt at another Qt's
+    /// plugins, QML or Qt WebEngine, and not LD_LIBRARY_PATH.
+    #[test]
+    fn the_covered_variables() {
+        for k in [
+            "QT_PLUGIN_PATH",
+            "QT_QPA_PLATFORM_PLUGIN_PATH",
+            "QML_IMPORT_PATH",
+            "QML2_IMPORT_PATH",
+            "QTWEBENGINEPROCESS_PATH",
+            "QTWEBENGINE_RESOURCES_PATH",
+            "QTWEBENGINE_LOCALES_PATH",
+        ] {
+            assert!(SYSTEM_QT_VARS.contains(&k), "{k}");
+        }
+        assert!(!SYSTEM_QT_VARS.contains(&"LD_LIBRARY_PATH"));
+    }
+
+    /// Save and restart starts OST again with the user's values back (its
+    /// shield keeps them again), without the link or --autostart.
+    #[test]
+    fn a_restart_gets_the_users_values_back() {
+        let kept = vec![
+            ("QT_PLUGIN_PATH", OsString::from("/usr/lib/qt6/plugins")),
+            ("QML_IMPORT_PATH", OsString::from("/usr/lib/qt6/qml")),
+        ];
+        let link = "msteams:/l/chat/0/0";
+        let args: Vec<String> = ["--x", link, super::AUTOSTART_FLAG]
+            .map(String::from)
+            .to_vec();
+        let cmd = super::restart_command("/opt/ost/ost".into(), &args, Some(link), &kept);
+        assert_eq!(cmd.get_program(), "/opt/ost/ost");
+        assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["--x"]);
+        let envs: HashMap<_, _> = cmd.get_envs().collect();
+        assert_eq!(envs.len(), 2);
+        assert_eq!(
+            envs[std::ffi::OsStr::new("QT_PLUGIN_PATH")],
+            Some(std::ffi::OsStr::new("/usr/lib/qt6/plugins"))
+        );
+        assert_eq!(
+            envs[std::ffi::OsStr::new("QML_IMPORT_PATH")],
+            Some(std::ffi::OsStr::new("/usr/lib/qt6/qml"))
+        );
+    }
+
+    /// A program OST starts gets the user's values back.
+    #[test]
+    fn a_child_gets_the_users_values_back() {
+        let kept = vec![("QT_PLUGIN_PATH", OsString::from("/usr/lib/qt6/plugins"))];
+        let mut cmd = std::process::Command::new("xdg-open");
+        restore(&mut cmd, &kept);
+        let envs: Vec<_> = cmd.get_envs().collect();
+        assert_eq!(
+            envs,
+            [(
+                std::ffi::OsStr::new("QT_PLUGIN_PATH"),
+                Some(std::ffi::OsStr::new("/usr/lib/qt6/plugins"))
+            )]
+        );
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod qml_cache_key_tests {
     use crate::qml_cache_key::{key, sources};
 
@@ -612,6 +756,55 @@ mod qml_cache_key_tests {
             assert_ne!(k, key(other));
         }
         assert_eq!(k.len(), 16);
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod qml_list_tests {
+    use crate::qml_list::{error, unlisted};
+
+    /// A .qml or .js file that no list has is reported; a listed one, an
+    /// .mjs module, another kind of file and an editor's lock file aren't.
+    #[test]
+    fn only_an_unlisted_qml_or_js_file_is_reported() {
+        let names = [
+            "Main.qml",
+            "SearchCarousel.qml",
+            "chat_nav.js",
+            "helper.js",
+            "text_format.mjs",
+            "README.md",
+            ".#Main.qml",
+            "HarnessMode_x.qml",
+        ];
+        let found = unlisted(names, |rel| {
+            matches!(
+                rel,
+                "qml/Main.qml" | "qml/chat_nav.js" | "qml/HarnessMode_x.qml"
+            )
+        });
+        assert_eq!(found, ["qml/SearchCarousel.qml", "qml/helper.js"]);
+        assert!(unlisted(["Main.qml", "chat_nav.js"], |_| true).is_empty());
+    }
+
+    /// The build error names each file, the list to add it to, and the
+    /// harness list for a test-harness-only file.
+    #[test]
+    fn the_error_names_each_file_and_its_list() {
+        let e = error(&[
+            "qml/SearchCarousel.qml".to_string(),
+            "qml/helper.js".to_string(),
+        ]);
+        assert!(
+            e.contains("desktop/qml/SearchCarousel.qml: add \"qml/SearchCarousel.qml\" to `qml` in desktop/build.rs"),
+            "{e}"
+        );
+        assert!(
+            e.contains("desktop/qml/helper.js: add \"qml/helper.js\""),
+            "{e}"
+        );
+        assert!(e.contains("`harness_qml`"), "{e}");
     }
 }
 
@@ -841,6 +1034,25 @@ const AUTOSTART_FLAG: &str = "--autostart";
 /// locales starts fine and aborts only at its first web page.
 const CHECK_WEB_FLAG: &str = "--check-web";
 
+/// Theme.qml's modes: a harness run's --theme=<mode> (Main.qml's
+/// Theme.forced) must be one of them.
+const THEME_MODES: [&str; 5] = ["light", "dark", "highContrast", "classic", "system"];
+
+/// Why a harness run won't start with its --theme (None: it will). Any other
+/// value drew Light without a word (2026-12-22: a run given --theme=hc for
+/// High contrast showed Light, and its pictures passed for High contrast's;
+/// TASK-0675).
+#[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
+fn harness_theme_error(args: &[String]) -> Option<String> {
+    let given = args.iter().find_map(|a| a.strip_prefix("--theme="))?;
+    (!THEME_MODES.contains(&given)).then(|| {
+        format!(
+            "HARNESS: unknown --theme={given} (one of {})",
+            THEME_MODES.join(", ")
+        )
+    })
+}
+
 /// Why a build without the test harness won't start with these arguments
 /// (None: it will). Only OST's own options (--help, --version, --room),
 /// Qt's and one Teams link are taken; the harness's flags and positional
@@ -998,12 +1210,36 @@ fn video_filter_in_use(settings: &serde_json::Map<String, serde_json::Value>) ->
         .is_some_and(|f| !f.trim().is_empty())
 }
 
+/// What Save and restart (and Sign out) exec: the same arguments, but not
+/// the link (it was opened already) nor --autostart (a restart you asked
+/// for shows the window), and the user's Qt variables that `qt_env::shield`
+/// took out (`kept`) put back, so the new run's shield keeps them again for
+/// the programs it starts.
+fn restart_command(
+    exe: std::path::PathBuf,
+    args: &[String],
+    link: Option<&str>,
+    kept: &[(&'static str, std::ffi::OsString)],
+) -> std::process::Command {
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(
+        args.iter()
+            .filter(|a| Some(a.as_str()) != link && a.as_str() != AUTOSTART_FLAG),
+    );
+    qt_env::restore(&mut cmd, kept);
+    cmd
+}
+
 fn main() {
     // Copilot's code-mode sandbox (TASK-0379): before anything else starts
     // (no logging, settings, tokens or Qt), so the process holds nothing.
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(ka_sandbox::CHILD_FLAG)) {
         ka_sandbox::child_main();
     }
+    // The bundled Qt (AppImage, tarball, ost-bin): no variable may point it
+    // at the system's Qt, which crashed it at start; their values go back
+    // to the programs OST starts. Before any thread exists (qt_env.rs).
+    qt_env::shield();
     // The allocator's limits, before any thread exists (TASK-0492).
     mem_trim::tune();
     // Sign-in errors in the desktop app's words: it signs in in its own
@@ -1035,6 +1271,12 @@ fn main() {
                 "ost-desktop: unrecognized option '{arg}' (test-harness flags need a build with the test-harness feature)\nTry 'ost-desktop --help' for more information."
             );
         }
+        std::process::exit(2);
+    }
+    // A harness run's --theme: one of Theme.qml's modes, or no run.
+    #[cfg(feature = "test-harness")]
+    if let Some(err) = harness_theme_error(&args) {
+        eprintln!("ost-desktop: {err}");
         std::process::exit(2);
     }
     // QML reads local files with XMLHttpRequest: bundled ones (qrc:/:
@@ -1123,6 +1365,32 @@ fn main() {
     // Opened once the window is up and signed in.
     if let Some(l) = link.clone() {
         backend::request_open_link(l);
+    }
+    // Earlier versions' logs, at the first start of this one (TASK-0995):
+    // not one another profile's OST is still writing (its socket answers,
+    // or it was written in the last 10 minutes by an OST from before the
+    // socket); this profile's own is never that.
+    if let Some(state) = teams_cli::private_fs::state_dir() {
+        let me = teams_cli::config::profile();
+        let running = |p: Option<&str>| {
+            if p == me.as_deref() {
+                return false;
+            }
+            let answers = backend::instance_socket_for(p.unwrap_or_default())
+                .is_some_and(|s| std::os::unix::net::UnixStream::connect(s).is_ok());
+            let name = match p {
+                Some(p) => format!("ost-desktop-{p}.log"),
+                None => "ost-desktop.log".to_string(),
+            };
+            let recent = std::fs::symlink_metadata(state.join(name))
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| {
+                    t.elapsed()
+                        .is_ok_and(|a| a < std::time::Duration::from_secs(600))
+                });
+            answers || recent
+        };
+        account_files::clean_up_old_logs(&state, env!("CARGO_PKG_VERSION"), &running);
     }
     let log = log_path();
     // Owner-only. Settings ▸ Privacy ▸ Extended diagnostics data: keep
@@ -1223,6 +1491,40 @@ fn main() {
         app.as_mut().set_application_name(&QString::from("OST"));
         app.as_mut()
             .set_application_version(&QString::from(env!("CARGO_PKG_VERSION")));
+    }
+    // Web pages' "Segoe UI" is OST Sans where Segoe UI isn't installed,
+    // before the first web view (TASK-0975).
+    // Whatever goes wrong, OST starts as before, with one line in the log.
+    // (A test-harness build's --no-web-segoe-alias leaves it off, for a
+    // before and after; release builds refuse the flag.)
+    #[cfg(target_os = "linux")]
+    {
+        #[cfg(feature = "test-harness")]
+        let off = args.iter().any(|a| a == "--no-web-segoe-alias");
+        #[cfg(not(feature = "test-harness"))]
+        let off = false;
+        if off {
+            tracing::info!("web views' Segoe UI: left as it is (--no-web-segoe-alias)");
+        } else {
+            let started = std::time::Instant::now();
+            // SAFETY: no arguments; on the main thread, the application
+            // made (its resources and cache path), before any web view.
+            let faces = unsafe { ost_webengine_fonts() };
+            let ms = started.elapsed().as_millis() as u64;
+            match faces {
+                0 => tracing::info!(ms, "web views' Segoe UI: installed, used as it is"),
+                n if n > 0 => tracing::info!(faces = n, ms, "web views' Segoe UI: OST Sans"),
+                -1 => tracing::warn!(
+                    "web views' Segoe UI: no fontconfig in the process; pages fall back as before"
+                ),
+                -2 => tracing::warn!(
+                    "web views' Segoe UI: the cache folder can't be written; pages fall back as before"
+                ),
+                _ => tracing::warn!(
+                    "web views' Segoe UI: fontconfig refused OST Sans; pages fall back as before"
+                ),
+            }
+        }
     }
     // Teams' App language: its text, direction and culture, before any QML.
     backend::install_app_language();
@@ -1364,6 +1666,9 @@ fn main() {
     // (The harness tests' QML ends with its own status.)
     remove_other_qml_caches();
     let _qml_status = app.as_mut().map(|app| app.exec()).unwrap_or(0);
+    // The launcher's "Up next" meetings that are over by now come out
+    // (TASK-0995).
+    launcher_badge::up_next_at_quit();
     // --check-web: its page's verdict is the exit status.
     if check_web {
         drop(engine);
@@ -1413,14 +1718,7 @@ fn main() {
         if single {
             release_instance_socket();
         }
-        // The same arguments, but not the link: it was opened already.
-        let err =
-            std::process::Command::new(exe)
-                // (Nor --autostart: a restart you asked for shows the window.)
-                .args(args.iter().filter(|a| {
-                    Some(a.as_str()) != link.as_deref() && a.as_str() != AUTOSTART_FLAG
-                }))
-                .exec();
+        let err = restart_command(exe, &args, link.as_deref(), qt_env::kept()).exec();
         tracing::warn!("restart failed: {err}");
     }
     // Tear down our own Qt objects while the application still exists: the
@@ -1508,6 +1806,28 @@ fn exit_without_static_teardown() -> ! {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// A harness run's --theme: Theme.qml's modes only (TASK-0675).
+    #[test]
+    fn a_harness_theme_is_one_of_theme_qmls_modes() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        for ok in THEME_MODES {
+            assert_eq!(
+                harness_theme_error(&args(&["--x-test", &format!("--theme={ok}")])),
+                None,
+                "{ok}"
+            );
+        }
+        assert_eq!(harness_theme_error(&args(&["--x-test"])), None);
+        for bad in ["hc", "", "HighContrast", "Dark"] {
+            let e = harness_theme_error(&args(&[&format!("--theme={bad}")]));
+            assert_eq!(
+                e.as_deref(),
+                Some(format!("HARNESS: unknown --theme={bad} (one of light, dark, highContrast, classic, system)").as_str()),
+                "{bad}"
+            );
+        }
+    }
 
     /// Chromium's anti-throttling flags only with a video filter chosen.
     #[test]

@@ -15,6 +15,8 @@ import QtQuick.Controls.Basic
 // added to chat automatically show up here." (14/20).
 Item {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property string chatId: ""
     property var dayLabel: t => t
     signal openImage(var list, int index, var message)
@@ -136,7 +138,7 @@ Item {
     }
     function stateForTest() { return { loaded: loaded, more: more, photos: photos.map(p => ({ name: p.name, day: root.dayLabel(p.time), thumb: !!thumbs[p.preview_url] })) } }
 
-    Rectangle { anchors.fill: parent; color: theme.surface }
+    Rectangle { anchors.fill: parent; color: root.th.surface }
 
     // Day groups: [{ day, items }].
     readonly property var groups: {
@@ -166,7 +168,7 @@ Item {
                     required property var modelData
                     width: groupsCol.width
                     spacing: 12
-                    Text { x: 3; textFormat: Text.PlainText; text: group.modelData.day; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { x: 3; textFormat: Text.PlainText; text: group.modelData.day; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                     Flow {
                         width: parent.width
                         spacing: 4
@@ -176,7 +178,7 @@ Item {
                                 id: tile
                                 required property var modelData
                                 width: 240; height: 200
-                                color: theme.pick("#F0F0F0", "#292929", "#000000")
+                                color: root.th.pick("#F0F0F0", "#292929", "#000000")
                                 clip: true
                                 Image {
                                     anchors.fill: parent
@@ -201,14 +203,14 @@ Item {
         Image {
             anchors.horizontalCenter: parent.horizontalCenter
             width: 256; height: 256
-            source: { backend.emoticonsVersion; return backend.picture("https://tflteams.public.onecdn.static.microsoft/evergreen-assets/illustrations/v2/photos-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard.svg") }
+            source: { backend.emoticonsVersion; return backend.picture("https://tflteams.public.onecdn.static.microsoft/evergreen-assets/illustrations/v2/photos-" + (root.th.dark || root.th.highContrast ? "d" : "l") + "-standard.svg") }
             sourceSize: Qt.size(256, 256)
             asynchronous: true
         }
         Item { width: 1; height: 12 }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("No photos shared in the chat"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("No photos shared in the chat"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
         Item { width: 1; height: 8 }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Photos added to chat automatically show up here."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Photos added to chat automatically show up here."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
     }
     BusyIndicator { anchors.centerIn: parent; running: root.loading && !root.loaded; visible: running }
 }

@@ -120,6 +120,22 @@ bench = false
 required-features = ["video"]
 
 [[bin]]
+name = "h264_headers"
+path = "fuzz_targets/h264_headers.rs"
+test = false
+doc = false
+bench = false
+required-features = ["video"]
+
+[[bin]]
+name = "mjpeg_headers"
+path = "fuzz_targets/mjpeg_headers.rs"
+test = false
+doc = false
+bench = false
+required-features = ["video"]
+
+[[bin]]
 name = "trouter_frame"
 path = "fuzz_targets/trouter_frame.rs"
 test = false

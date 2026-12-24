@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtCore
 import "calendar_layout.js" as CalLayout
+import "meet_now.js" as MeetNow
 import "local_date.mjs" as LocalDate
 import "html_text.mjs" as HtmlText
 
@@ -465,6 +466,10 @@ Item {
     signal addMeetingTab(string home, string teamId)
     /// An added tab's Settings on a channel meeting's page.
     signal updateMeetingTab(var tab, string home, string teamThread)
+    /// A picture from the page's tabs (an invitation's Shared).
+    signal openImageViewer(var images, int index, var message)
+    /// A chat at a message (an invitation's Shared item: Go to chat).
+    signal openChatMessage(string thread, string messageId, string subject)
     /// The channel meeting page's added tabs read again (after Settings).
     function reloadMeetingTabs() { if (pageOpen && form) form.loadAddedTabs() }
     signal searchPeople(string query)
@@ -560,6 +565,13 @@ Item {
     function pageForTest(subject, scope) {
         const ch = subject.endsWith("#channel"), t = ch ? subject.slice(0, -8) : subject
         const e = ch ? root.events.find(x => x.subject === t && !!x.channel_id) : eventBySubject(t)
+        if (e) openPage(e, scope || "")
+        return !!e
+    }
+    /// The event page of the event with this id (harness --cal-cancel,
+    /// TASK-0835: by id, not by a subject two events may share).
+    function pageByIdForTest(id, scope) {
+        const e = root.events.find(x => x.id === id)
         if (e) openPage(e, scope || "")
         return !!e
     }
@@ -697,6 +709,8 @@ Item {
         needForm()
         formLayer.visible = true; layerOpen = true
         form.detail = ({})
+        // (Its old time only from the update that opened it: hostEvent.)
+        form.previousTime = null
         form.openEvent(ev, !!ev.is_organizer, scope || "")
         calendarAction("detail", JSON.stringify({ id: ev.id, calendar: ev.calendar_id || "" }))
         // Outlook's form reads the rest from Outlook (GetCalendarEvent) and
@@ -820,8 +834,16 @@ Item {
         // are read again with yours.
         else if (op === "pushed") loadExtraEvents()
         else if (op === "joinById" && !error && r.joinUrl) root.joinMeeting(r.joinUrl, r.subject || qsTr("Meeting"))
-        else if (op === "meetNow" && !error && r.joinUrl) {
-            if (meetNowDialog.linkOnly) { meetNowDialog.link = r.joinUrl } else { meetNowDialog.close(); root.startMeetNow(r.joinUrl, r.subject || qsTr("Meeting")) }
+        else if (op === "meetNow" || op === "meetNowStart") {
+            // (Meet now's answer: the link shown, or the meeting joined. A
+            // link asked for by a panel since closed isn't shown in the one
+            // opened after it, which starts afresh as Teams' does.)
+            // (The answer says which it was: Present's own Meet now, from
+            // the main window, starts too.)
+            const a = MeetNow.answer(meetNowDialog, op, r, error)
+            meetNowDialog.busy = false
+            if (a.link) { meetNowDialog.link = a.link; meetNowDialog.linkSubject = a.linkSubject }
+            else if (a.join) { meetNowDialog.close(); root.startMeetNow(a.join.url, a.join.subject || qsTr("Meeting")) }
         }
     }
 
@@ -3420,7 +3442,7 @@ Item {
         if (!formFree()) return false
         hostedMissing = false; hostedFailed = null
         var e = hostedEventOf(m)
-        if (e) { hostEvent(host, e); return true }
+        if (e) { hostEvent(host, e, null, m); return true }
         var d = new Date(m.start || "")
         if (isNaN(d)) return false
         // (Not in the loaded events: its week read afresh, as the loaded
@@ -3441,7 +3463,9 @@ Item {
     /// lookup's answer comes.
     property string windowsJson: ""
     onWindowsJsonChanged: settlePendingHosted()
-    function hostEvent(host, e, list) {
+    /// (`m`, Activity's meeting: an update's old time, m.previous, for the
+    /// page's time-change banner.)
+    function hostEvent(host, e, list, m) {
         if (pendingHosted) { lookupDone(pendingHosted.key); pendingHosted = null }
         hostedMissing = false
         // (Activity hosts a work account's meetings only: Main asks for none on a personal one.)
@@ -3451,12 +3475,13 @@ Item {
         // changes discarded.)
         var kept = keepHostedEdits && form && form.event && form.event.id === e.id
         // (Another meeting in place of one left with changes: Discard event first.)
-        if (!kept && guardRetained(function () { hostEvent(host, e) })) return
+        if (!kept && guardRetained(function () { hostEvent(host, e, list, m) })) return
         keepHostedEdits = false
         if (!kept) openPage(e, "")
         if (form) {
             // (That day's events, for the RSVP popover's day view.)
             if (!kept) root.form.dayEvents = root.sameDayEvents(list || root.events, e)
+            if (!kept) root.form.previousTime = m && m.previous ? m.previous : null
             form.parent = host
             formLayer.visible = false; layerOpen = false
             formHost = host
@@ -3476,7 +3501,7 @@ Item {
             return
         }
         var he = hostedEventOf(ph.m, list)
-        if (he) hostEvent(ph.host, he, list)
+        if (he) hostEvent(ph.host, he, list, ph.m)
         else { lookupDone(ph.key); pendingHosted = null; hostedMissing = true }
     }
     /// The form back in the calendar (its pane closed or left).
@@ -5187,9 +5212,26 @@ Item {
         onAboutToShow: meetNowInside.active = true
         // (Teams': 218 tall, 35 under its buttons.)
         bottomPadding: 35
-        property bool linkOnly: false
+        // The meeting Get a link to share made, and its name then: Start
+        // meeting joins that one (TASK-0976, meet_now.js). A request on its
+        // way: neither button sends another.
         property string link: ""
-        function openFresh() { linkOnly = false; link = ""; meetNowInside.active = true; meetNameRef.text = qsTr("Meeting with %1").arg(root.me.name || ""); open() }
+        property string linkSubject: ""
+        property bool busy: false
+        // (Each opening is a panel of its own: `sentIn` is the one that
+        // sent the request on its way. One request at a time, even across
+        // a close and an opening: `busy` lasts until its answer.)
+        property int panel: 0
+        property int sentIn: -1
+        function openFresh() { panel++; link = ""; linkSubject = ""; meetNowInside.active = true; meetNameRef.text = qsTr("Meeting with %1").arg(root.me.name || ""); open() }
+        // Its two buttons (the harness presses them too).
+        function pressStart() { return send(MeetNow.start(meetNowDialog, meetNameRef ? meetNameRef.text : "")) }
+        function pressGetLink() {
+            const a = MeetNow.getLink(meetNowDialog, meetNameRef ? meetNameRef.text : "")
+            if (a.copy) { textCopy.text = a.copy; textCopy.selectAll(); textCopy.copy(); return true }
+            return send(a)
+        }
+        function send(a) { if (!a.op) return false; busy = true; sentIn = panel; root.calendarAction(a.op, JSON.stringify(a.args)); return true }
         property var meetNameRef: null
         // What it shows, made when it first opens (TASK-0492).
         contentItem: Loader {
@@ -5216,14 +5258,11 @@ Item {
                     Item { visible: !!meetNowDialog.link; width: 1; height: 12 }
                     Row {
                         anchors.right: parent.right; spacing: 8
-                        CardButton { primary: true; icon: "video-20"; label: qsTr("Start meeting"); onClicked: { meetNowDialog.linkOnly = false; root.calendarAction("meetNow", JSON.stringify({ subject: meetName.text.trim() || "Meeting", start: true })) } }
+                        CardButton { primary: true; icon: "video-20"; label: qsTr("Start meeting"); enabled: !meetNowDialog.busy; onClicked: meetNowDialog.pressStart() }
                         CardButton {
                             icon: "link-20"; label: meetNowDialog.link ? qsTr("Copy link") : qsTr("Get a link to share")
-                            onClicked: {
-                                if (meetNowDialog.link) { textCopy.text = meetNowDialog.link; textCopy.selectAll(); textCopy.copy(); return }
-                                meetNowDialog.linkOnly = true
-                                root.calendarAction("meetNow", JSON.stringify({ subject: meetName.text.trim() || "Meeting", start: false }))
-                            }
+                            enabled: !!meetNowDialog.link || !meetNowDialog.busy
+                            onClicked: meetNowDialog.pressGetLink()
                         }
                     }
                 }
@@ -5938,6 +5977,8 @@ Item {
                     // "+" on a channel meeting's page: Teams' Add a tab picker.
                     onAddTabRequested: home => root.addMeetingTab(home, form.channel ? form.channel.teamId || "" : "")
                     onUpdateTabRequested: (t, home) => root.updateMeetingTab(t, home, form.teamThread)
+                    onOpenImages: (list, i, m) => root.openImageViewer(list, i, m)
+                    onOpenChatAt: (thread, id) => root.openChatMessage(thread, id, form.event.subject || qsTr("Meeting"))
                     onAvailabilityWanted: mails => {
                         const s = form.startAt, e = form.endAt
                         root.calendarAction("availability", JSON.stringify({ people: mails.map(m => [m, m]), start: root.isoLocal(s), end: root.isoLocal(e) }))

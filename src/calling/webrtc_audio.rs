@@ -805,6 +805,9 @@ pub struct OfferedVideo {
     /// That payload type's profile-level-id (echoed in our answer, so the
     /// formats match).
     pub profile: String,
+    /// That payload type's fmtp parameters (lower case), for the limits its
+    /// level and `max-fs` / `max-mbps` set.
+    pub fmtp: String,
     pub ssrc: Option<u32>,
     /// The peer sends video (`sendrecv` or `sendonly`).
     pub sends: bool,
@@ -941,7 +944,8 @@ fn video_line(sdp: &str, mid: &str, avoid: Option<u8>) -> Option<OfferedVideo> {
                 .and_then(|r| r.split_whitespace().next()?.parse().ok())
         });
     let dir = section_direction(text);
-    let profile = fmtp(payload_type)
+    let params = fmtp(payload_type);
+    let profile = params
         .split(';')
         .find_map(|p| p.trim().strip_prefix("profile-level-id="))
         .unwrap_or("42e01f")
@@ -950,6 +954,7 @@ fn video_line(sdp: &str, mid: &str, avoid: Option<u8>) -> Option<OfferedVideo> {
         mid: mid.to_string(),
         payload_type,
         profile,
+        fmtp: params,
         ssrc,
         sends: matches!(dir, "sendrecv" | "sendonly"),
         receives: matches!(dir, "sendrecv" | "recvonly"),
@@ -1059,13 +1064,46 @@ fn restore_section(ours: &str, base: &str, mid: &str) -> String {
         .collect()
 }
 
-/// Whether an answer receives what we send on line `mid` (not rejected,
-/// and receiving).
+/// Whether an answer (or a peer's re-offer) receives what we send on line
+/// `mid` (not rejected, and receiving).
 pub fn answer_receives(answer: &str, mid: &str) -> bool {
     sections(answer).iter().any(|(m, text)| {
         m.as_deref() == Some(mid)
             && text.split_whitespace().nth(1) != Some("0")
             && matches!(section_direction(text), "recvonly" | "sendrecv")
+    })
+}
+
+/// What the peer's level in `sdp` takes on our camera's line `mid` for
+/// payload type `pt`, the one the camera is sent on (see
+/// [`super::webrtc_video::negotiated_limits`]; Some(None): all we send).
+/// None when that line doesn't carry `pt` as H.264: the ceiling stays as
+/// it is. (Not the line's best-ranked payload type: a re-offer may add
+/// another, at another level, while the camera keeps its own.)
+#[cfg(feature = "video")]
+fn camera_ceiling(
+    sdp: &str,
+    mid: &str,
+    pt: u8,
+    subscribed: bool,
+) -> Option<Option<super::webrtc_video::SendLimits>> {
+    let text = section_with_mid(sdp, mid)?;
+    let attr = |name: &str| {
+        let prefix = format!("a={name}:{pt} ");
+        text.lines()
+            .find_map(|l| l.trim_end().strip_prefix(&prefix).map(str::to_string))
+    };
+    if !attr("rtpmap")?.to_ascii_uppercase().starts_with("H264/") {
+        return None;
+    }
+    let fmtp = attr("fmtp").unwrap_or_default().to_ascii_lowercase();
+    let profile = fmtp
+        .split(';')
+        .find_map(|p| p.trim().strip_prefix("profile-level-id="))
+        .unwrap_or("42e01f");
+    Some(match subscribed {
+        true => super::webrtc_video::subscribed_limits(profile, &fmtp),
+        false => super::webrtc_video::negotiated_limits(profile, &fmtp),
     })
 }
 
@@ -2054,6 +2092,8 @@ pub struct WebRtcAudioSession {
     /// The description we last sent (answer, re-answer or accepted
     /// re-offer): what our own re-offers start from.
     current_sdp: std::sync::Mutex<String>,
+    /// A 1:1 call's limits-only re-offers, paced (TASK-1007).
+    reoffer_pace: std::sync::Mutex<super::reoffer_pace::ReofferPacer>,
     /// Our re-offer awaiting the other side's answer: its SDP, its version,
     /// what it changes and its token ([`Self::pending_reoffer`]).
     pending_offer: std::sync::Mutex<Option<(String, u64, Reoffer, u64)>>,
@@ -2305,6 +2345,39 @@ impl WebRtcAudioSession {
         None
     }
 
+    /// How long to hold back the answer to a 1:1 peer's re-offer: zero
+    /// unless it only asks for other video limits than the last one
+    /// answered, again ([`super::reoffer_pace`]). A meeting's are answered
+    /// at once.
+    pub fn reoffer_hold(&self, offer: &str) -> Duration {
+        // Glare: with a re-offer of ours waiting, theirs is answered at
+        // once, so ours goes again without a held answer's wait.
+        if self.meeting
+            || self
+                .pending_offer
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some()
+        {
+            return Duration::ZERO;
+        }
+        self.reoffer_pace
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .hold(offer)
+    }
+
+    /// The re-offers paced so far, carried into the session a new offer
+    /// moved the call to: Teams counts the call leg's, not the session's.
+    pub fn take_reoffer_pace(&self, from: &Self) {
+        let pace = from
+            .reoffer_pace
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        *self.reoffer_pace.lock().unwrap_or_else(|e| e.into_inner()) = pace;
+    }
+
     /// Answer the peer's re-offer, noting whether it holds the call.
     ///
     /// Glare: when a re-offer of ours still waits for its answer, it is
@@ -2348,7 +2421,30 @@ impl WebRtcAudioSession {
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .map(|m| m.to_ours(offer));
+        if !self.meeting {
+            self.reoffer_pace
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .answered(offer);
+        }
         let offer = mapped.as_deref().unwrap_or(offer);
+        // A re-offer that receives our camera says what the peer's level
+        // takes now, as an answer to ours does. A 1:1 peer's re-offer may
+        // be Teams' P2P video subscription fallback: its max-fs is the
+        // tile's size (`subscribed_limits`). A meeting processor's isn't
+        // (it asks by vdclc), and keeps the level's reading.
+        #[cfg(feature = "video")]
+        if let Some(ceiling) = self
+            .video_mid
+            .as_deref()
+            .filter(|mid| answer_receives(offer, mid))
+            .zip(self.video_out.as_ref())
+            .and_then(|(mid, v)| {
+                camera_ceiling(offer, mid, v.pt.load(Ordering::Relaxed), !self.meeting)
+            })
+        {
+            self.send_control.set_ceiling(ceiling);
+        }
         *self.current_sdp.lock().unwrap_or_else(|e| e.into_inner()) = sdp.clone();
         self.held_by_peer
             .store(offer_holds(offer), Ordering::Relaxed);
@@ -2975,6 +3071,20 @@ impl WebRtcAudioSession {
             let mut n = self.negotiated.lock().unwrap_or_else(|e| e.into_inner());
             *n = change.apply(*n);
         }
+        // An answer that takes our camera says again what the peer's level
+        // takes: a call whose first answer had no video (or a lower or
+        // higher level) is held to this one's. Whatever the re-offer was
+        // for: an answer refusing our screen can still lower the camera's.
+        #[cfg(feature = "video")]
+        if let Some(ceiling) = self
+            .video_mid
+            .as_deref()
+            .filter(|mid| answer_receives(answer, mid))
+            .zip(self.video_out.as_ref())
+            .and_then(|(mid, v)| camera_ceiling(answer, mid, v.pt.load(Ordering::Relaxed), false))
+        {
+            self.send_control.set_ceiling(ceiling);
+        }
         // The sharing line we added (TASK-0523), taken: it's ours from now
         // on, in what later re-offers are answered from.
         #[cfg(feature = "video")]
@@ -3197,6 +3307,7 @@ impl WebRtcAudioSession {
                 mid: ADDED_SHARE_MID.into(),
                 payload_type: PT_H264_SHARE_OFFER,
                 profile: "42e01f".into(),
+                fmtp: String::new(),
                 ssrc: None,
                 sends: false,
                 receives: false,
@@ -3248,6 +3359,7 @@ impl WebRtcAudioSession {
                 mid: video_mid.into(),
                 payload_type: PT_H264_OFFER,
                 profile: "42e01f".into(),
+                fmtp: String::new(),
                 ssrc: None,
                 sends: false,
                 receives: false,
@@ -3258,6 +3370,7 @@ impl WebRtcAudioSession {
                 mid: share_mid.into(),
                 payload_type: PT_H264_SHARE_OFFER,
                 profile: "42e01f".into(),
+                fmtp: String::new(),
                 ssrc: None,
                 sends: false,
                 receives: false,
@@ -3370,6 +3483,16 @@ impl WebRtcAudioSession {
         // What a meeting's processor asks our camera for.
         #[cfg(feature = "video")]
         let send_control = super::webrtc_video::SendControl::for_call(local.meeting);
+        // A peer whose level takes less than 720p30 gets less than that,
+        // with no processor to ask (and again from each answer that takes
+        // our camera, see `take_reoffer_answer`).
+        #[cfg(feature = "video")]
+        send_control.set_ceiling(
+            offer
+                .video
+                .as_ref()
+                .and_then(|v| super::webrtc_video::negotiated_limits(&v.profile, &v.fmtp)),
+        );
         #[cfg(feature = "video")]
         let share_control = super::webrtc_video::SendControl::for_call(local.meeting);
         #[cfg(feature = "video")]
@@ -3984,6 +4107,7 @@ impl WebRtcAudioSession {
             dtmf_tx,
             local_sdp: std::sync::Mutex::new((String::new(), 2)),
             current_sdp: std::sync::Mutex::new(String::new()),
+            reoffer_pace: std::sync::Mutex::default(),
             held_by_peer: AtomicBool::new(false),
             offer_content_type: std::sync::Mutex::new(
                 super::signaling::OFFER_CONTENT_TYPE.to_string(),
@@ -4665,9 +4789,11 @@ fn tone_packet(tone: &Tone, step: u32) -> Option<(bool, [u8; 4])> {
 /// Seal and send what a camera or screen sender produced, counting it for
 /// Call health, with an RTCP sender report each second (as WebRTC sends
 /// for video: the processor's receiver reports on it then carry the
-/// round-trip time). On a line given as `probe_line` (the camera's and the
-/// shared screen's), bandwidth probes go out between frames whenever the
-/// call's send side asks for one and nothing is waiting to be sent
+/// round-trip time). The packets are paced (TASK-0921): a frame's go out
+/// spread at a multiple of the target bitrate `probe_line`'s sender aims
+/// at, not back to back. On a line given as `probe_line` (the camera's and
+/// the shared screen's), bandwidth probes go out between frames whenever
+/// the call's send side asks for one and nothing is waiting to be sent
 /// (TASK-0845); with both lines sending, whichever asks first sends it.
 #[cfg(feature = "video")]
 #[allow(clippy::too_many_arguments)]
@@ -4681,64 +4807,90 @@ async fn forward_video(
     bwe: Option<super::send_bwe::Shared>,
     probe_line: Option<Arc<super::webrtc_video::RtpLine>>,
 ) {
+    use super::packet_pacer::PacketPacer;
     let health = super::call_health::current().stream(kind, ssrc);
-    let (mut packets, mut octets, mut last_ts) = (0u32, 0u32, 0u32);
-    let mut last_pt: Option<u8> = None;
-    let mut last_seq = 0u16;
-    // Whether the last packet sent ended a frame (the marker bit): probes
-    // go between frames, never inside one.
-    let mut frame_done = false;
+    let mut sent = SentVideo::default();
+    let pacing = super::packet_pacer::enabled();
+    let mut pacer = PacketPacer::new(pacing);
+    // Each keyframe's time in the queue, for the log (TASK-0921).
+    let mut clock = super::packet_pacer::FrameClock::default();
+    let mut open = true;
     let mut last_report = std::time::Instant::now();
+    let mut paced_logged = std::time::Instant::now();
     let mut idle = tokio::time::interval(Duration::from_millis(100));
     idle.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
-        let got = tokio::select! {
-            p = rx.recv() => match p {
-                Some(p) => Some(p),
-                None => break,
+        let now = std::time::Instant::now();
+        // The pacer's next slot (an hour away: nothing is waiting).
+        let slot = pacer
+            .next_at(now)
+            .unwrap_or(now + Duration::from_secs(3600));
+        tokio::select! {
+            p = rx.recv(), if open => match p {
+                Some(p) => {
+                    let now = std::time::Instant::now();
+                    clock.handed(&p, now);
+                    pacer.push(p, now);
+                }
+                None => open = false,
             },
-            _ = idle.tick() => None,
-        };
-        if let Some(mut p) = got {
-            let plain_len = p.len();
-            if let Some(b) = &bwe {
-                b.lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .stamp(&mut p, std::time::Instant::now());
+            _ = tokio::time::sleep_until(tokio::time::Instant::from_std(slot)) => {}
+            _ = idle.tick() => {}
+        }
+        // A frame's packets come together: queue them all.
+        while let Ok(p) = rx.try_recv() {
+            let now = std::time::Instant::now();
+            clock.handed(&p, now);
+            pacer.push(p, now);
+        }
+        if !open && pacer.is_empty() {
+            break;
+        }
+        let target = probe_line.as_ref().map_or(0, |l| l.target_bps());
+        while let Some(p) = pacer.pop(target, std::time::Instant::now()) {
+            let keyframe = clock.sent(&p, std::time::Instant::now());
+            sent.send(p, &socket, peer, &srtp, bwe.as_ref(), &health)
+                .await;
+            if let Some(k) = keyframe {
+                tracing::info!(
+                    ssrc,
+                    packets = k.packets,
+                    kbytes = k.bytes / 1000,
+                    queued_ms = k.queued.as_millis() as u64,
+                    pacing,
+                    target_kbps = target / 1000,
+                    "keyframe sent"
+                );
             }
-            let sealed = srtp.lock().await.as_mut().and_then(|c| c.protect(&p).ok());
-            if let Some(sealed) = sealed
-                && socket.send_to(&sealed, peer).await.is_ok()
-            {
-                let payload = plain_len.saturating_sub(12);
-                health.sent(payload);
-                packets = packets.wrapping_add(1);
-                octets = octets.wrapping_add(payload as u32);
-                if let Some(b) = p.get(4..8) {
-                    last_ts = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
-                }
-                last_pt = p.get(1).map(|b| b & 0x7f);
-                frame_done = p.get(1).is_some_and(|b| b & 0x80 != 0);
-                if let Some(b) = p.get(2..4) {
-                    last_seq = u16::from_be_bytes([b[0], b[1]]);
-                }
+        }
+        if paced_logged.elapsed() >= Duration::from_secs(10) {
+            paced_logged = std::time::Instant::now();
+            let waited = pacer.take_max_wait();
+            if !waited.is_zero() {
+                tracing::debug!(
+                    ssrc,
+                    max_wait_ms = waited.as_millis() as u64,
+                    target_kbps = target / 1000,
+                    "video packets paced"
+                );
             }
         }
         // A probe, between frames: nothing waits behind it.
-        if let (Some(b), Some(line), Some(pt)) = (&bwe, &probe_line, last_pt)
-            && frame_done
+        if let (Some(b), Some(line), Some(pt)) = (&bwe, &probe_line, sent.last_pt)
+            && sent.frame_done
             && rx.is_empty()
+            && pacer.is_empty()
         {
             let due = b
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .probe_due(std::time::Instant::now());
             if let Some(cluster) = due {
-                last_seq = send_probe(
+                sent.last_seq = send_probe(
                     cluster,
                     line,
                     pt,
-                    (last_seq, last_ts),
+                    (sent.last_seq, sent.last_ts),
                     &socket,
                     peer,
                     &srtp,
@@ -4747,14 +4899,14 @@ async fn forward_video(
                 .await;
             }
         }
-        if last_report.elapsed() >= Duration::from_secs(1) && packets > 0 {
+        if last_report.elapsed() >= Duration::from_secs(1) && sent.packets > 0 {
             last_report = std::time::Instant::now();
             let sr = super::rtcp::build_sender_report(
                 &super::rtcp::RtpSendStats {
-                    packets_sent: packets,
-                    bytes_sent: octets,
+                    packets_sent: sent.packets,
+                    bytes_sent: sent.octets,
                     ssrc,
-                    last_rtp_timestamp: last_ts,
+                    last_rtp_timestamp: sent.last_ts,
                 },
                 &super::rtcp::RtpRecvStats::default(),
                 0,
@@ -4768,6 +4920,59 @@ async fn forward_video(
             if let Some(sealed) = sealed {
                 let _ = socket.send_to(&sealed, peer).await;
             }
+        }
+    }
+}
+
+/// What a video line has sent: the sender report's counts, and where its
+/// numbering and frames stand (for probes).
+#[cfg(feature = "video")]
+#[derive(Default)]
+struct SentVideo {
+    packets: u32,
+    octets: u32,
+    last_ts: u32,
+    last_pt: Option<u8>,
+    last_seq: u16,
+    /// Whether the last packet sent ended a frame (the marker bit): probes
+    /// go between frames, never inside one.
+    frame_done: bool,
+}
+
+#[cfg(feature = "video")]
+impl SentVideo {
+    /// Stamp, seal and send one packet, counting it.
+    async fn send(
+        &mut self,
+        mut p: Vec<u8>,
+        socket: &MediaSocket,
+        peer: Route,
+        srtp: &Mutex<Option<srtp::SrtpStreams>>,
+        bwe: Option<&super::send_bwe::Shared>,
+        health: &super::call_health::Stream,
+    ) {
+        let plain_len = p.len();
+        if let Some(b) = bwe {
+            b.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .stamp(&mut p, std::time::Instant::now());
+        }
+        let sealed = srtp.lock().await.as_mut().and_then(|c| c.protect(&p).ok());
+        let Some(sealed) = sealed else { return };
+        if socket.send_to(&sealed, peer).await.is_err() {
+            return;
+        }
+        let payload = plain_len.saturating_sub(12);
+        health.sent(payload);
+        self.packets = self.packets.wrapping_add(1);
+        self.octets = self.octets.wrapping_add(payload as u32);
+        if let Some(b) = p.get(4..8) {
+            self.last_ts = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+        }
+        self.last_pt = p.get(1).map(|b| b & 0x7f);
+        self.frame_done = p.get(1).is_some_and(|b| b & 0x80 != 0);
+        if let Some(b) = p.get(2..4) {
+            self.last_seq = u16::from_be_bytes([b[0], b[1]]);
         }
     }
 }
@@ -5279,7 +5484,7 @@ fn split_srtp_keys(
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
-mod tests {
+pub(in crate::calling) mod tests {
     use super::*;
 
     const OFFER: &str = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0 1 2\r\n\
@@ -5364,6 +5569,53 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         ];
         let share = offered_sharing(&sdp, &sections, Some(107)).unwrap();
         assert_eq!((share.mid.as_str(), share.payload_type), ("11", 107));
+    }
+
+    #[cfg(feature = "video")]
+    #[test]
+    fn the_ceiling_follows_the_payload_type_the_camera_is_sent_on() {
+        // A re-offer whose camera line adds PT 107 at 3.1, ranked first,
+        // while the camera keeps sending on PT 108 at 3.0.
+        let sdp = "v=0\r\nm=video 9 RTP/SAVP 107 108\r\na=mid:1\r\na=sendrecv\r\n\
+                   a=rtpmap:107 H264/90000\r\n\
+                   a=fmtp:107 packetization-mode=1;profile-level-id=42e01f\r\n\
+                   a=rtpmap:108 H264/90000\r\n\
+                   a=fmtp:108 packetization-mode=1;profile-level-id=42E01E\r\n";
+        let held = camera_ceiling(sdp, "1", 108, false).expect("PT 108 is there");
+        let held = held.expect("3.0 holds the camera");
+        assert_eq!((held.max_fs, held.max_fps), (1620, 25));
+        // On PT 107 nothing would hold it.
+        assert_eq!(camera_ceiling(sdp, "1", 107, false), Some(None));
+        // A payload type the line doesn't carry, or another line: the
+        // ceiling is left as it is.
+        assert_eq!(camera_ceiling(sdp, "1", 99, false), None);
+        assert_eq!(camera_ceiling(sdp, "2", 108, false), None);
+    }
+
+    // (Video's own limits: the engine's tests also build without video,
+    // as tools/ci/dtls-openssl4.sh builds them with audio alone.)
+    #[cfg(feature = "video")]
+    #[test]
+    fn a_peers_level_reaches_the_camera_limits() {
+        let line = |fmtp: &str| {
+            format!(
+                "v=0\r\nm=video 9 RTP/SAVP 107\r\na=mid:1\r\na=sendrecv\r\n\
+                 a=rtpmap:107 H264/90000\r\na=fmtp:107 {fmtp}\r\n"
+            )
+        };
+        let limits = |fmtp: &str| {
+            let v = video_line(&line(fmtp), "1", None).unwrap();
+            super::super::webrtc_video::negotiated_limits(&v.profile, &v.fmtp)
+        };
+        // Baseline 3.0 and nothing raised: less than 720p30.
+        let l = limits("profile-level-id=42C01E;packetization-mode=1").unwrap();
+        assert_eq!((l.max_fs, l.max_fps), (1620, 25));
+        // Raised by max-fs and max-mbps, or a higher level: no limit.
+        assert!(
+            limits("profile-level-id=42C01E;packetization-mode=1;max-fs=3600;max-mbps=108000")
+                .is_none()
+        );
+        assert!(limits("profile-level-id=42C02A;packetization-mode=1").is_none());
     }
 
     #[test]
@@ -5649,6 +5901,8 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
                 mid: "1".into(),
                 payload_type: 108,
                 profile: "42e01f".into(),
+                fmtp: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"
+                    .into(),
                 ssrc: Some(3236),
                 sends: true,
                 receives: true
@@ -6244,7 +6498,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
     /// came live (2026-11-16): the lines of our first offer under its own
     /// mids (audio 1, camera 2, slots 5–13, sharing 3, data 4), Teams'
     /// RTP/AVP dialect, no setup or directions, H.265 first.
-    fn processor_move_offer() -> String {
+    pub(in crate::calling) fn processor_move_offer() -> String {
         let video = |mid: &str, label: &str, stream: u32, range: (u32, u32)| {
             format!(
                 "m=video 3478 RTP/AVP 114 122 107 123 115 125 99\r\nc=IN IP4 52.113.222.85\r\n\

@@ -16,6 +16,16 @@ targets). The dumps and screenshots live in the session scratchpad.
     at 16.7 and the label (14) at 49.7.
   - The open page is white with a 0.67 rgba(0,0,0,0.05) border, and its icon is filled in
     brand.
+  - The list is a vertical Fluent TabList (`data-tid=settings-list`, 13 tabs with About last;
+    Teams 26334.1703.5459.7547 on testpc2, 2026-12-19, over CDP). A page under the pointer
+    looks like the open one: white with a 1 px rgba(0,0,0,0.05) border (Dark #242424 with
+    rgba(255,255,255,0.1); High contrast #1AEBFF with black text, no border), radius 4, its
+    label NeutralForeground1 (#242424) and not bold; its icon stays regular. At rest the
+    labels are NeutralForeground2 (#424242, Dark #D6D6D6).
+  - Keyboard: Tab reaches the open page. Up and Down move the focus between pages without
+    opening them, and wrap (About Down goes to General, General Up to About). Home and End
+    go to the first and last page. Tab from the list goes into the page. The focused page
+    has a 2 px black ring just outside its 32 px box.
   - About sits at the bottom, 17 up.
 - **Page order:** General, Appearance, Chats and channels, Notifications and activity,
   Accounts and orgs, Privacy, Accessibility, Devices, Calls, Files and links, App permissions,
@@ -192,6 +202,37 @@ Everything below is in userPersonalSettings unless marked local.
   - Meet now start: toastSettings.HuddleStartedNotification (off by default).
   - Meeting chat: chatSettings.meetingChatNotificationFor{Accepted,Tentative}Meetings.
 - **Calendar:** userGraphSettings.{app id}.{toastSettings,activityGenerationSettings}.privateMeeting….
+
+### Notifications and activity: the dropdown rows' layout (measured 2026-12-19)
+
+Teams 26334.1703.5459.7547 on testpc2, over CDP: the page at 1600, at 984 by emulation and by
+really resizing the window to 1000 x 800 (the same rows), then the width emulated from 720 to
+1600 with every change of layout found to 1 px (TASK-0670, `desktop/qml/settings_rows.mjs`).
+
+- The layouts follow the width of the page's area, Teams' `slot-container` size container (the
+  window less the 68 px app bar and the pages list), not the window's. At a 1280 wide window
+  the list widens from 320 to 380, the area narrows from 891 to 832 and the rows don't change.
+- **Missed activity emails, Chat message notifications, @Mentions, Replies, Likes and
+  reactions, Reminders, Meeting chat notifications, Calendar:** from an area 768 wide the
+  dropdown (250 x 32) sits at the row's end, beside the label (rows padded 15 56 15 20, or
+  18 56 18 0 inside a card). Narrower, the row wraps: the dropdown goes 6 under the label, 40
+  in from the row's start (where the label starts after the icon), and stretches to the row's
+  end, which then pads 8. At 984 (cards 594) a card row's dropdown runs 61 to 585 (524 wide)
+  and the rows inside a card end theirs 10 in from the card's edge (@Mentions 520 wide, the
+  meeting chat and Calendar rows 527). Rows grow from 64 to 90 (cards) and 70 to 96 (rows in a
+  card); the tentative meeting row's value fits on one line, so it's 96 too.
+- **Dismiss notifications after this amount of time:** its 294 px dropdown sits at the row's
+  end (67 in from the card's edge) from an area 834 wide, and 10 under the label below that.
+- **The dropdowns** (Fluent's outline Dropdown): 250 x 32 with a 1 px border, #D1D1D1 with a
+  #616161 bottom (Dark #666666 and #ADADAD, High contrast white), radius 4, on white (Dark
+  #292929, High contrast black); the value 14/20 12 in, a 20 px chevron 10 from the end. The
+  listbox: white (Dark #292929, High contrast black), radius 4, padding 4, Fluent's shadow16;
+  options 32 tall, radius 4, the chosen one's 16 px check 6 in.
+- **Sound:** a grid of the checkbox's 32, two equal columns and Preview's 32, in a row 62
+  narrower than the card. Labels wrap in their column (234 at 984, 472 at 1600). The dropdown
+  is as wide as its column up to 250, and ends 45 in from the card's edge. Only an area
+  narrower than 420 (a window under 768) puts it under the label.
+
 
 ## App permissions (measured 2026-11-13)
 
@@ -446,16 +487,41 @@ How OST does it:
 Teams changed these pages since the 2026-11-10/14 captures (ost-test1 now also has Teams Phone
 and a Copilot licence, and is in Targeted release):
 
-- **General ▸ Opening content in Teams windows** (`window-mode-section`, card 331.7 tall): it
-  absorbed the old "Starting chats" card. Under the subtitle ("Choose to open the following
-  content in either the main window or a new window. This will only apply to this account.") the
-  two pictures (`evergreen-assets/settings/new-chat/new-chat-{mainwindow,popout}-{default,dark,
-  contrast,classic}.svg`, 148 x 88, 24.6 under the header, their labels 4 under them), then a
-  table 24.7 lower: "Content" (14/700) with "Main window" and "New window" columns (108 wide from
-  346.5 in), a 29 tall header and 32 tall rows, each row a radio pair centred in the columns:
-  - "Notifications and links to chats, channels, and messages": the client preference
-    windowing.shouldOpenContentInNewWindow (device).
-  - "New chats": the synced messagingSettings.alwaysPopOutNewChat.
+- **General ▸ Opening content in Teams windows** (Teams 26334's settings-app, TASK-0675): the
+  layout is ECS's. With `core.enableConsolidatedWindowModeSetting` on it is one card,
+  `window-mode-section`; off, a card per content. Prod defaults: `core.enableWindowModeLayout`
+  false, `chat.enableNewChatPopOut` true on desktop, the FCM and consolidated flags unset. On
+  2026-12-22 ost-test2 on testpc2 had enableWindowModeLayout and enableNewChatPopOut on, the others
+  unset (read from Teams' memory), so it showed two cards. On 2026-12-12 the same account showed
+  the one card. OST picks the cards from its own ECS answers (window_cards.mjs) and re-reads them
+  when ECS loads.
+  - **One card** (re-measured on Teams 26334 on testpc2, 2026-12-12): under the subtitle ("Choose
+    to open the following content in either the main window or a new window. This will only apply
+    to this account."), 16 lower, two preview tiles 12 apart (164 x 130, a 1 px NeutralStroke2
+    frame, radius 4; the picture `evergreen-assets/settings/new-chat/new-chat-{mainwindow,popout}-
+    {default,dark,contrast,classic}.svg`, 148 x 88, 9 in; its label 4 under it), then a table 16
+    lower: "Content" (14/700, 324 wide) with "Main window" and "New window" columns 108 wide, a 29
+    tall header and a row per content as tall as its text (32; 48 for two lines), each a radio
+    group of two radios centred in the columns. Rows by flag: "Notifications and links to chats,
+    channels, and messages" (enableWindowModeLayout), "Pages" (`core.enableFCMWindowModeSetting`),
+    "New chats" (enableNewChatPopOut, unless `messaging.enableComposeDisabledBasedOnPolicy` and
+    chat is off by policy). No row: no card.
+  - **A card each**, each with two image radio tiles (Main window, New window) in a radio group
+    (Tab reaches the chosen tile; the arrows choose the other): "Opening content in Teams windows"
+    ("Open incoming notifications and links in the main window or a new window. This will only
+    apply to this account."), "Open pages in Teams window" ("Open in the main window or a new
+    window. ..."), "Starting chats" ("Create new chats in the main window or a new window. This
+    will only apply to this account."). Their sections are `new-window-section`,
+    `new-fcm-window-section` and `new-chat-section`. In Teams 26334's accessibility tree (testpc2,
+    2026-12-22) each card's group is a radiogroup with no name, and its radios are "Main window"
+    and "New window" with no description: native radios of one name, so the arrows stay in the
+    group.
+  - Find in Settings finds the cards the page shows and no other, by their titles and subtitles:
+    the one card (`window-mode-section`), or each separate card shown. Teams' index holds what its
+    General page renders.
+  - Stores: content is the client preference windowing.shouldOpenContentInNewWindow (device; OST's
+    local openContentIn); pages is the synced messagingSettings.shouldOpenFCMInNewWindow; new
+    chats is the synced messagingSettings.alwaysPopOutNewChat.
 - **General ▸ Language and regional formats**: the subtitle is now "Please restart Teams to apply
   language settings. Date and time format settings are applied automatically."
   (`restart_teams_to_apply_language_and_regional_settings_autoapplied`, when the host applies OS

@@ -349,6 +349,26 @@ pub mod qobject {
         /// that item in Activity.
         #[qsignal]
         fn activity_item_requested(self: Pin<&mut ChatBackend>, id: QString);
+        /// A message that couldn't go, back to its chat's box (shown now):
+        /// its draft (draftJson's form, with quote, scheduleAt, importance).
+        #[qsignal]
+        fn compose_returned(self: Pin<&mut ChatBackend>, chat_id: QString, draft_json: QString);
+        /// An edit that wasn't saved (TASK-1012): what the edit box held is
+        /// kept as that message's edit draft (`edit_draft_json`).
+        #[qsignal]
+        fn edit_not_saved(self: Pin<&mut ChatBackend>, chat_id: QString, message_id: QString);
+        /// The edit draft kept for a message shown here whose edit wasn't
+        /// saved (TASK-1012): {html, quote, media, importance}, or "" for
+        /// none. (By the message's chat, as the edit found it.)
+        #[qinvokable]
+        fn edit_draft_json(self: &ChatBackend, message_id: &QString) -> QString;
+        /// Forget a message's edit draft (the edit cancelled).
+        #[qinvokable]
+        fn drop_edit_draft(self: Pin<&mut ChatBackend>, message_id: &QString);
+        /// The box showing `chat_id` took the message compose_returned
+        /// handed back (else it goes to that chat's kept draft).
+        #[qinvokable]
+        fn take_returned(self: Pin<&mut ChatBackend>, chat_id: &QString, clip_taken: bool);
         /// Open a chat and load its messages.
         #[qinvokable]
         fn select_chat(self: Pin<&mut ChatBackend>, chat_id: &QString, chat_name: &QString);
@@ -365,6 +385,12 @@ pub mod qobject {
         /// `{message_id, sender_mri, sender_name, preview}`, or "" to drop it.
         #[qinvokable]
         fn set_reply_quote(self: Pin<&mut ChatBackend>, message_id: &QString);
+        /// The compose box's quote for its next send, as the box holds it
+        /// (`{message_id, sender_mri, sender_name, preview}`, or "" for
+        /// none): rebuilt by quote_from_view, so a quote kept in the chat's
+        /// draft (TASK-0978) whose message isn't loaded any more still goes.
+        #[qinvokable]
+        fn set_reply_quote_from_box(self: Pin<&mut ChatBackend>, quote_json: &QString);
         /// The next message's delivery option: "", "high" or "urgent".
         #[qinvokable]
         fn set_next_importance(self: Pin<&mut ChatBackend>, importance: &QString);
@@ -392,6 +418,13 @@ pub mod qobject {
         /// when it can't be read, or "" when there's no picture to paste.
         #[qinvokable]
         fn paste_compose_picture(self: &ChatBackend) -> QString;
+        /// Where a picture OST draws goes (a captioned sticker, a cropped
+        /// banner, a custom emoji): a new owner-only `<uuid>.png` in this
+        /// profile's pasted pictures folder, as a path, or "" when it can't
+        /// be made. Sending removes it, and the start and sign-out
+        /// clean-ups know it, as a pasted picture.
+        #[qinvokable]
+        fn new_picture_path(self: &ChatBackend) -> QString;
         /// A picture picked with Teams free's Attach media, copied where
         /// pasted pictures go (the upload removes its copy, never the
         /// picked file): `{path}`, or "" when it can't be read.
@@ -421,10 +454,27 @@ pub mod qobject {
         /// Rename the open group chat (Teams' Name group chat).
         #[qinvokable]
         fn rename_chat(self: Pin<&mut ChatBackend>, topic: &QString);
+        /// A rename of the open chat (`chat`) wasn't saved: the name typed,
+        /// for the rename box again, and why, naming the rename; `named`
+        /// says it with the name, for a box with another name being typed
+        /// (TASK-1013).
+        #[qsignal]
+        fn rename_failed(
+            self: Pin<&mut ChatBackend>,
+            chat: QString,
+            typed: QString,
+            why: QString,
+            named: QString,
+        );
         /// Name a Meet now you started (its pre-join's title field, as
         /// Teams: "<you> named the meeting <title>.").
         #[qinvokable]
         fn set_meeting_topic(self: Pin<&mut ChatBackend>, thread_id: &QString, topic: &QString);
+        /// A set_meeting_topic that wasn't saved (refused, throttled, no
+        /// network, too long): the meeting goes on untitled, so the person
+        /// is told, with the title they typed (TASK-1012).
+        #[qsignal]
+        fn meeting_topic_not_saved(self: Pin<&mut ChatBackend>, thread_id: QString, topic: QString);
         /// The chat list's Mark as read / Mark as unread for any chat.
         #[qinvokable]
         fn set_chat_unread(self: Pin<&mut ChatBackend>, chat_id: &QString, unread: bool);
@@ -616,14 +666,32 @@ pub mod qobject {
         );
         /// Send the compose box with a recorded clip before its text
         /// (`clip_json`: {id, duration (ms), width, height}), as Teams'
-        /// message carries it.
+        /// message carries it. False when it didn't go (refused as Send
+        /// refuses: a schedule in the past, too large; the refusal is
+        /// shown), so the box keeps it.
         #[qinvokable]
         fn send_with_clip(
             self: Pin<&mut ChatBackend>,
             clip_json: &QString,
             editor_html: &QString,
             media_json: &QString,
-        );
+        ) -> bool;
+        /// A new chat's first message whose clip was stored after you'd
+        /// moved to another chat (TASK-0953): that message as its box held
+        /// it when you left (its HTML, pictures and `options_json`: {quote,
+        /// importance, scheduleAt}) with the clip, into `chat`; nothing of
+        /// the open chat's box, and its draft left to the caller (only the
+        /// draft that is this message goes). False when it didn't go (as
+        /// its box's Send refuses: a schedule in the past, too large).
+        #[qinvokable]
+        fn send_with_clip_to(
+            self: Pin<&mut ChatBackend>,
+            chat: &QString,
+            clip_json: &QString,
+            editor_html: &QString,
+            media_json: &QString,
+            options_json: &QString,
+        ) -> bool;
         /// A card's or suggested action's item (an imBack button, a
         /// suggested imBack) as the bot gave it, from the masked view's
         /// copy (its JSON; `shown_key` the card version the view shows, or
@@ -680,6 +748,16 @@ pub mod qobject {
         /// its draft alone.
         #[qinvokable]
         fn send_quick_message(self: Pin<&mut ChatBackend>, target: &QString, text: &QString);
+        /// A send_quick_message finished: named by what was asked (`target`
+        /// as given, `text` trimmed), so each sender takes only its own
+        /// send's answer (TASK-0951; callActionDone("quick", ok) names none).
+        #[qsignal]
+        fn quick_message_done(
+            self: Pin<&mut ChatBackend>,
+            target: QString,
+            text: QString,
+            ok: bool,
+        );
         /// Add or remove our reaction on a message in the open chat.
         #[qinvokable]
         fn toggle_reaction(
@@ -758,6 +836,26 @@ pub mod qobject {
             html: &QString,
             media_json: &QString,
         );
+        /// The box's quote, delivery option and schedule now (JSON {quote,
+        /// importance, scheduleAt}), for a returned message's kept draft:
+        /// those the user cleared go from it too (0.6.1).
+        #[qinvokable]
+        fn set_draft_options(
+            self: Pin<&mut ChatBackend>,
+            chat_id: &QString,
+            options_json: &QString,
+        );
+        /// A message kept in its box (refused at Send, or held with its
+        /// clip): its quote, delivery option and schedule (JSON {quote,
+        /// importance, scheduleAt}) into its chat's draft, whatever it
+        /// carried, so switching chats or a restart keeps them
+        /// (TASK-0978). False when the chat has no draft to keep them in.
+        #[qinvokable]
+        fn keep_draft_options(
+            self: Pin<&mut ChatBackend>,
+            chat_id: &QString,
+            options_json: &QString,
+        ) -> bool;
         /// The unsent text kept for a chat, or "".
         #[qinvokable]
         fn draft_for(self: Pin<&mut ChatBackend>, chat_id: &QString) -> QString;
@@ -781,6 +879,27 @@ pub mod qobject {
             editor_html: &QString,
             media_json: &QString,
         ) -> bool;
+        /// Why Send would refuse this message, asked before a box lets go
+        /// of anything (0.6.2): Teams' words, or "" when it goes. `kind`
+        /// names the send path and what it measures: "message" (sendMessage,
+        /// a quick message: the text), "rich" (sendRich, sendRichMedia: the
+        /// quote and the editor HTML with its pictures), else ("reply",
+        /// "post", "window" and the rest) the editor HTML with its pictures.
+        /// `schedule_ms` is the time it's scheduled for ("" for none), and
+        /// `clip_json` a recorded clip that goes with it (the recorder's
+        /// `{id, url, duration, width, height}`, "" for none): its card
+        /// counts. The same check those paths make (`refusal` over
+        /// `sent_len`).
+        #[qinvokable]
+        fn send_refusal(
+            self: &ChatBackend,
+            kind: &QString,
+            body: &QString,
+            media_json: &QString,
+            quote_json: &QString,
+            schedule_ms: &QString,
+            clip_json: &QString,
+        ) -> QString;
         /// Read which message actions you used (messageActionUsageJson).
         #[qinvokable]
         fn load_message_action_usage(self: Pin<&mut ChatBackend>);
@@ -1135,6 +1254,16 @@ pub mod qobject {
             key: QString,
             users_json: QString,
         );
+        /// Who reacted with `key` couldn't be listed in full (the first
+        /// page failed, or a later one did after `reaction_users_loaded`
+        /// gave the people before it): the list says so rather than look
+        /// as if fewer people reacted.
+        #[qsignal]
+        fn reaction_users_incomplete(
+            self: Pin<&mut ChatBackend>,
+            message_id: QString,
+            key: QString,
+        );
         /// A chat's draft changed from another device (Teams' roamed
         /// drafts): its compose box loads it again if untouched.
         #[qsignal]
@@ -1165,9 +1294,30 @@ pub mod qobject {
         /// url, error}.
         #[qsignal]
         fn video_clip_uploaded(self: Pin<&mut ChatBackend>, path: QString, json: QString);
+        /// leave_chat left `chat_id` (what waited to go there goes with it:
+        /// FirstMessageClip).
+        #[qsignal]
+        fn chat_left(self: Pin<&mut ChatBackend>, chat_id: QString);
+        /// remove_chat_history deleted `chat_id` for you (what a compose box
+        /// kept for it goes with it: KeptBoxes).
+        #[qsignal]
+        fn chat_removed(self: Pin<&mut ChatBackend>, chat_id: QString);
         /// create_group_chat made the chat and opened it.
         #[qsignal]
         fn group_chat_created(self: Pin<&mut ChatBackend>, id: QString);
+        /// What a start_external_chat or create_group_chat request got, named
+        /// by what was asked (`asked`: the person's mri, or the oids as
+        /// given), so what waits for that chat (a call, a first message) is
+        /// bound to it, never to whichever chat opens next (TASK-0946):
+        /// `outcome` "made" (with the chat's `id`, open by then), "refused"
+        /// (after new_chat_refused) or "failed". Every request gets one.
+        #[qsignal]
+        fn new_chat_answered(
+            self: Pin<&mut ChatBackend>,
+            asked: QString,
+            id: QString,
+            outcome: QString,
+        );
         /// Teams free's groups service refused a new chat (a personal
         /// account's start_external_chat or create_group_chat): its first
         /// message shows as "Failed to send." in the new chat form.
@@ -1263,6 +1413,13 @@ pub(super) fn pushed_replies_shown(
     current == chat || windows.get(&format!("win:{chat}")).is_some_and(|n| *n > 0)
 }
 
+/// Whether selecting `chat` starts its messages' load: not while a load of
+/// that chat is on its way (`opening`), which serves the second select too
+/// (TASK-0916).
+pub(super) fn select_loads(chat: &str, opening: Option<&str>) -> bool {
+    !chat.is_empty() && opening != Some(chat)
+}
+
 /// Your teams' tag cards for the To: line, kept 10 minutes (Teams keeps
 /// them in its people-targeting cache).
 static TAG_CARDS: std::sync::Mutex<Option<(std::time::Instant, Vec<serde_json::Value>)>> =
@@ -1290,6 +1447,19 @@ async fn my_tag_cards_cached(client: &TeamsClient) -> Vec<serde_json::Value> {
 }
 pub(crate) fn chats_json() -> QString {
     CHAT.with(|o| o.chats_json().clone()).unwrap_or_default()
+}
+/// Your meeting-chat notification settings changed (TASK-0924): the
+/// meeting chats muted by them follow, with no list read (publish_chats
+/// mutes them again as the settings now are; also any list read in flight
+/// meanwhile, as it's published).
+pub(crate) fn meeting_chat_settings_changed() {
+    CHAT.queue(|mut o| {
+        let changed =
+            remute_by_settings(&mut o.as_mut().rust_mut().chats, api::meeting_chat_muted_in);
+        if changed {
+            o.as_mut().publish_chats();
+        }
+    });
 }
 pub(crate) fn set_chats_json(v: QString) {
     CHAT.with(|o| o.show_chats(&v.to_string()));
@@ -1380,6 +1550,15 @@ pub(crate) fn current_chat_id() -> QString {
 pub(crate) fn set_current_chat_id(v: QString) {
     CHAT.with(|o| o.set_current_chat_id(v));
 }
+/// Sign-out: the drafts kept in memory go, none written until the next
+/// sign-in (`seal_drafts`).
+pub(crate) fn seal_signed_out_drafts() {
+    CHAT.with(|mut o| seal_drafts(&mut o.as_mut().rust_mut().drafts));
+}
+/// Signed in: drafts written again (`unseal_drafts`).
+pub(crate) fn unseal_drafts_signed_in() {
+    CHAT.with(|mut o| unseal_drafts(&mut o.as_mut().rust_mut().drafts));
+}
 pub(crate) fn current_chat_name() -> QString {
     CHAT.with(|o| o.current_chat_name().clone())
         .unwrap_or_default()
@@ -1417,16 +1596,8 @@ pub(crate) fn compose_copilot_update(
 
 /// A chat's name in the chat list, if it's there (for the call code).
 pub(crate) fn chat_name(id: &str) -> Option<String> {
-    CHAT.with(|c| {
-        c.rust()
-            .chats
-            .iter()
-            .find(|c| c.get("id").and_then(|i| i.as_str()) == Some(id))
-            .and_then(|c| c.get("name").or_else(|| c.get("title")))
-            .and_then(|n| n.as_str())
-            .map(str::to_string)
-    })
-    .flatten()
+    CHAT.with(|c| chat_logic::call_chat_name(&c.rust().chats, id))
+        .flatten()
 }
 
 /// How many "changed the group profile picture" rows each chat's timeline
@@ -1644,6 +1815,7 @@ pub struct ChatRust {
     pub(super) shared_to: String,
     scheduled_json: QString,
     window_scheduled_json: QString,
+    scheduled_loads: chat_logic::ScheduledLoads,
     /// The next message from the compose goes at this time (Schedule
     /// message), epoch ms.
     pub(super) next_schedule_ms: Option<i64>,
@@ -1725,6 +1897,9 @@ pub struct ChatRust {
     pub(super) next_loop: Option<teams_cli::api::outbox::LoopEmbed>,
     /// The media-store objects the next message carries (a recorded clip).
     pub(super) next_ams_refs: Vec<String>,
+    /// The chat whose box took the message just handed back
+    /// (take_returned, during compose_returned).
+    pub(super) returned_taken: Option<(String, bool)>,
     /// The next message's pasted pictures' BlurHash (hash, AMS id).
     pub(super) next_blur_hash: Vec<(String, String)>,
     /// The next channel post's subject, headline and banner colour.
@@ -1732,6 +1907,9 @@ pub struct ChatRust {
     pub(super) last_typing_sent: Option<std::time::Instant>,
     /// Chats with messages pushed since the user last opened them.
     pub(super) unread: UnreadChats,
+    /// Renames on their way, by chat: the name the service last confirmed
+    /// (TASK-1013).
+    pub(super) renames: HashMap<String, crate::failed_actions::Confirmed<String>>,
     /// The chat list as loaded, before unread flags are applied.
     pub(super) chats: Vec<serde_json::Value>,
     /// The newest message id in the open chat.
@@ -1786,6 +1964,777 @@ impl cxx_qt::Constructor<()> for qobject::ChatBackend {
     fn initialize(self: Pin<&mut Self>, _: ()) {
         CHAT.register(self);
     }
+}
+
+/// What a compose box set for the message it sends next (setReplyQuote,
+/// setNextImportance, setNextSchedule, setNextUrlPreview, setNextAppCard,
+/// setNextLoop, setNextPost, and the pasted pictures' references): taken
+/// whole at the moment of Send, for the chat that Send is in, and carried
+/// with that message only. A send with no compose box (a notification
+/// banner's quick reply, a card's message back, a scheduled message's
+/// edit) takes none of it. (0.6.1: a picture's upload, a quick reply or a
+/// files message sent things set for one chat to another.)
+#[derive(Default, Clone, Debug)]
+pub(super) struct Compose {
+    pub(super) schedule_ms: Option<i64>,
+    pub(super) quote: Option<api::messages::Quote>,
+    pub(super) importance: String,
+    pub(super) url_preview: Option<teams_cli::api::url_preview::UrlPreview>,
+    pub(super) url_preview_on_send: bool,
+    pub(super) app_card: Option<teams_cli::api::link_unfurl::AppCard>,
+    pub(super) loop_component: Option<teams_cli::api::outbox::LoopEmbed>,
+    pub(super) post: Option<NextPost>,
+    pub(super) ams_refs: Vec<String>,
+    pub(super) blur_hash: Vec<(String, String)>,
+    /// The device copies the message carries (a clip's recordings),
+    /// deleted once it has gone (TASK-0995).
+    pub(super) local_files: Vec<String>,
+}
+
+/// A rich message as Send left it while its pictures upload: the chat it
+/// was sent in and what its box set then (0.6.1: the upload's end read the
+/// chat shown and the box again, so a click on another chat meanwhile sent
+/// it there, and a scheduled one went at once).
+#[derive(Clone, Debug)]
+pub(super) struct RichSend {
+    pub(super) chat: String,
+    pub(super) html: String,
+    pub(super) compose: Compose,
+    /// The box's pictures as QML had them (back in its chat's draft if
+    /// they can't upload).
+    pub(super) box_media: Vec<serde_json::Value>,
+    /// The sign-in session at Send: nothing of it goes out, or back into a
+    /// draft, under another account.
+    pub(super) session: u64,
+    /// Its chat's draft at Send (when it was saved), if it had one: the
+    /// draft its sending is done with, cleared once it goes unless written
+    /// again since (0.6.1).
+    pub(super) draft_at_send: Option<u64>,
+}
+
+/// A rich message that couldn't go, back to its chat (0.6.1): `draft` is
+/// its box as at Send (draft_json's form, with its quote, delivery option
+/// and schedule); `open` when that chat is the one shown.
+#[derive(Debug)]
+pub(super) struct RichBack {
+    pub(super) chat: String,
+    pub(super) open: bool,
+    /// The sign-in session it was sent under: never back under another.
+    pub(super) session: u64,
+    /// Its recorded clip (the box's `{id, url, duration, width, height,
+    /// path, thumb}`; null for none) and that clip's files here: when no
+    /// box takes the clip back, its recording is moved to Downloads.
+    pub(super) clip: serde_json::Value,
+    pub(super) clip_files: Vec<String>,
+    pub(super) draft: serde_json::Value,
+    /// Its Loop component came back as its link in the text.
+    pub(super) loop_as_link: bool,
+}
+
+impl ChatRust {
+    /// Take every next-message field the compose boxes set: they go with
+    /// the send that takes them, and with no other.
+    pub(super) fn take_compose(&mut self) -> Compose {
+        Compose {
+            schedule_ms: self.next_schedule_ms.take(),
+            quote: self.reply_quote.take(),
+            importance: std::mem::take(&mut self.next_importance),
+            url_preview: self.next_url_preview.take(),
+            url_preview_on_send: std::mem::take(&mut self.next_url_preview_on_send),
+            app_card: self.next_app_card.take(),
+            loop_component: self.next_loop.take(),
+            post: self.next_post.take(),
+            ams_refs: std::mem::take(&mut self.next_ams_refs),
+            blur_hash: std::mem::take(&mut self.next_blur_hash),
+            local_files: Vec::new(),
+        }
+    }
+
+    /// What a files message takes of what its box set: its quote and
+    /// delivery option. A Loop component, link preview, app card and post
+    /// fields stay for the rich message QML sends after the files (a Loop
+    /// component goes on its own: `sendRich("")`); picture references
+    /// don't (a files message carries its pictures in its HTML).
+    pub(super) fn take_files_compose(&mut self) -> (Option<api::messages::Quote>, String) {
+        self.next_ams_refs.clear();
+        self.next_blur_hash.clear();
+        (
+            self.reply_quote.take(),
+            std::mem::take(&mut self.next_importance),
+        )
+    }
+
+    /// The chat shown and what its box set, taken at Send for a rich
+    /// message (`html`); None with no chat shown.
+    pub(super) fn rich_send(
+        &mut self,
+        html: String,
+        box_media: Vec<serde_json::Value>,
+    ) -> Option<RichSend> {
+        let chat = self.current_chat_id.to_string();
+        if chat.is_empty() {
+            return None;
+        }
+        let compose = self.take_compose();
+        let draft_at_send = self
+            .drafts
+            .as_ref()
+            .and_then(|all| all.get(&chat))
+            .map(|d| d.time);
+        Some(RichSend {
+            chat,
+            html,
+            compose,
+            box_media,
+            session: teams_cli::auth::session(),
+            draft_at_send,
+        })
+    }
+
+    /// Whether its chat's draft goes once a rich message is sent: only the
+    /// draft it had at Send, as it was then. One written since (newer text
+    /// typed there while the pictures uploaded, saved when you left the
+    /// chat) stays (0.6.1: the finished send cleared it).
+    pub(super) fn sent_draft_is_done(&self, send: &RichSend) -> bool {
+        send.draft_at_send.is_some()
+            && self
+                .drafts
+                .as_ref()
+                .and_then(|all| all.get(&send.chat))
+                .map(|d| d.time)
+                == send.draft_at_send
+    }
+
+    /// A rich message whose pictures couldn't upload, back to the chat it
+    /// was sent in (never the one shown now) with its pictures, quote,
+    /// delivery option and schedule; None when the account signed out or
+    /// in again since Send (its drafts went with it).
+    pub(super) fn rich_back(&self, send: RichSend) -> Option<RichBack> {
+        if send.session != teams_cli::auth::session() {
+            return None;
+        }
+        let open = self.current_chat_id.to_string() == send.chat;
+        let c = send.compose;
+        // Its Loop component can't go back in the box as a component (the
+        // box makes a new one): its link, after the text on its own line,
+        // so nothing of it is dropped (the link is the component's shared
+        // link: whoever it was shared with can open it).
+        let html = match &c.loop_component {
+            Some(l) => with_link_after(&send.html, &l.component_url),
+            None => send.html,
+        };
+        Some(RichBack {
+            loop_as_link: c.loop_component.is_some(),
+            draft: json!({
+                "text": api::strip_html(&html),
+                "html": html,
+                "qtHtml": true,
+                "media": send.box_media,
+                "quote": c.quote,
+                "scheduleAt": c.schedule_ms.unwrap_or(0),
+                "importance": c.importance,
+            }),
+            chat: send.chat,
+            open,
+            session: send.session,
+            clip: serde_json::Value::Null,
+            clip_files: Vec::new(),
+        })
+    }
+
+    /// A rich message whose pictures are uploaded (`media`), to the chat
+    /// and with what its box set at Send, whatever is shown now; the
+    /// references the upload set go with it. None when nothing is left to
+    /// send.
+    pub(super) fn finish_rich(
+        &mut self,
+        send: RichSend,
+        media: &[api::messages::ComposeMedia],
+    ) -> Option<(api::outbox::Outgoing, Option<i64>)> {
+        let refs = std::mem::take(&mut self.next_ams_refs);
+        let hashes = std::mem::take(&mut self.next_blur_hash);
+        // Signed out or in again since Send: not under the other account.
+        if send.session != teams_cli::auth::session() {
+            tracing::info!("a rich message sent before the sign-in changed: not sent");
+            return None;
+        }
+        let RichSend {
+            chat,
+            html,
+            mut compose,
+            ..
+        } = send;
+        if !refs.is_empty() {
+            compose.ams_refs = refs;
+            compose.blur_hash = hashes;
+        }
+        let (html, mentions) = api::messages::teams_html_with_media(&html, media);
+        // A Loop component goes even without text.
+        if html.trim().is_empty() && compose.loop_component.is_none() {
+            return None;
+        }
+        let mentions = if mentions.is_empty() {
+            String::new()
+        } else {
+            serde_json::to_string(&mentions).unwrap_or_default()
+        };
+        let schedule = compose.schedule_ms.take();
+        Some((
+            compose_outgoing(
+                &self.teams_json,
+                &chat,
+                chat.clone(),
+                html,
+                mentions,
+                compose,
+            ),
+            schedule,
+        ))
+    }
+
+    /// A notification banner's quick reply to `chat`: its text alone,
+    /// nothing a compose box set (0.6.1: it took the open chat's quote,
+    /// delivery option, schedule, Loop component and link preview).
+    pub(super) fn banner_outgoing(&self, chat: &str, text: &str) -> Option<api::outbox::Outgoing> {
+        if chat.is_empty() || text.trim().is_empty() {
+            return None;
+        }
+        Some(new_outgoing(
+            &self.teams_json,
+            chat,
+            chat.to_string(),
+            api::outbox::plain_html(text),
+            String::new(),
+            None,
+            String::new(),
+        ))
+    }
+
+    /// A channel window's new post: its text, quote and the post fields its
+    /// composer set (setNextPost, just before), and no link preview or app
+    /// card (0.6.1: it took the main window's).
+    pub(super) fn channel_post_outgoing(
+        &mut self,
+        channel: &str,
+        html: String,
+        mentions: String,
+        quote: Option<api::messages::Quote>,
+    ) -> api::outbox::Outgoing {
+        let mut o = new_outgoing(
+            &self.teams_json,
+            &format!("win:{channel}"),
+            channel.to_string(),
+            html,
+            mentions,
+            quote,
+            String::new(),
+        );
+        if let Some(p) = self.next_post.take() {
+            apply_post(&mut o, p, &self.teams_json);
+        }
+        o
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+impl ChatRust {
+    /// A chat backend's state showing `chat` (tests of what a send takes).
+    #[allow(clippy::field_reassign_with_default)]
+    pub(super) fn showing_for_tests(chat: &str) -> Self {
+        // (ChatRust has a Drop: no struct update from a default.)
+        let mut c = Self::default();
+        c.current_chat_id = QString::from(chat);
+        c
+    }
+
+    /// Another chat clicked: shown, and what the box set dropped, as
+    /// select_chat does.
+    pub(super) fn select_for_tests(&mut self, chat: &str) {
+        self.current_chat_id = QString::from(chat);
+        drop(self.take_compose());
+    }
+
+    /// The teams list as the service gave it (teams_json).
+    pub(super) fn teams_for_tests(&mut self, teams: &serde_json::Value) {
+        self.teams_json = QString::from(teams.to_string().as_str());
+    }
+}
+
+/// What a held first message's box had set (TASK-0953), from its
+/// `options` ({quote, importance, scheduleAt}, as the box gives them to
+/// setReplyQuote, setNextImportance and setNextSchedule): its quote,
+/// delivery option and schedule, as its box's Send would take them.
+pub(super) fn options_compose(options: &serde_json::Value) -> Compose {
+    Compose {
+        quote: serde_json::from_value(options["quote"].clone()).ok(),
+        importance: chat_logic::delivery_option(options["importance"].as_str().unwrap_or_default()),
+        schedule_ms: options["scheduleAt"]
+            .as_f64()
+            .map(|ms| ms.round() as i64)
+            .filter(|ms| *ms > 0),
+        ..Compose::default()
+    }
+}
+
+/// A message to send to `conversation`: its arrival placed after the
+/// newest message of `timeline` (the conversation shown), sent or still
+/// being sent. Nothing of a compose box goes with it unless the caller
+/// puts it there ([`compose_outgoing`]). `teams` (the backend's
+/// teams_json) says whether a legacy `@thread.skype` conversation is a
+/// channel: the outbox can't tell by its id alone.
+pub(super) fn new_outgoing(
+    teams: &QString,
+    timeline: &str,
+    conversation: String,
+    content: String,
+    mentions: String,
+    quote: Option<api::messages::Quote>,
+    importance: String,
+) -> api::outbox::Outgoing {
+    let chat_id = timeline.to_string();
+    let content = match &quote {
+        Some(q) => format!("{}{}", api::messages::quote_html(q), content),
+        None => content,
+    };
+    let now = teams_cli::clock::now_ms();
+    // The newest message in the chat, sent or still being sent.
+    let last_server = server_timelines()
+        .lock()
+        .unwrap()
+        .get(&chat_id)
+        .and_then(|t| t.iter().filter_map(|m| m.id.parse::<i64>().ok()).max());
+    let last_lie = outbox()
+        .for_conversation(&chat_id)
+        .iter()
+        .map(|o| o.arrival_ms)
+        .max();
+    let last = last_server.max(last_lie);
+    let in_channel = {
+        let thread = conversation
+            .split_once(";messageid=")
+            .map_or(conversation.as_str(), |(c, _)| c);
+        chat_logic::is_channel_conversation(thread, || teams_value(teams))
+    };
+    api::outbox::Outgoing {
+        conversation_id: conversation,
+        client_message_id: api::outbox::new_client_message_id(),
+        content,
+        display_name: core_user_name(),
+        sender_mri: my_mri().unwrap_or_default(),
+        compose_time: teams_cli::clock::now_iso_ms(),
+        arrival_ms: api::outbox::lie_arrival(now, last),
+        created_ms: now,
+        state: api::outbox::SendState::Sending,
+        pipeline_status: None,
+        failures: 0,
+        queued: true,
+        server_id: None,
+        quote,
+        importance,
+        mentions,
+        subject: String::new(),
+        title: String::new(),
+        banner_theme: None,
+        banner_image: None,
+        shared_in_main: false,
+        threads_layout: false,
+        ams_references: Vec::new(),
+        blur_hash: Vec::new(),
+        url_preview: None,
+        url_preview_on_send: false,
+        app_card: None,
+        bot_message_back: false,
+        loop_component: None,
+        reply_permission: String::new(),
+        cross_post_channels: Vec::new(),
+        in_channel,
+        local_files: Vec::new(),
+    }
+}
+
+/// The teams list (teams_json) as JSON.
+fn teams_value(teams: &QString) -> serde_json::Value {
+    serde_json::from_str(&teams.to_string()).unwrap_or_default()
+}
+
+/// [`new_outgoing`] with what its compose box set (`compose`, taken at
+/// Send): its quote, delivery option, link preview, app card, Loop
+/// component, pasted pictures and post fields. (Its schedule is the
+/// caller's.)
+pub(super) fn compose_outgoing(
+    teams: &QString,
+    timeline: &str,
+    conversation: String,
+    content: String,
+    mentions: String,
+    compose: Compose,
+) -> api::outbox::Outgoing {
+    let mut o = new_outgoing(
+        teams,
+        timeline,
+        conversation,
+        content,
+        mentions,
+        compose.quote,
+        compose.importance,
+    );
+    o.url_preview_on_send = compose.url_preview_on_send && compose.app_card.is_none();
+    o.url_preview = compose.url_preview;
+    o.app_card = compose
+        .app_card
+        .map(|c| (c, api::link_unfurl::new_card_client_id()));
+    o.loop_component = compose.loop_component;
+    o.ams_references = compose.ams_refs;
+    o.blur_hash = compose.blur_hash;
+    o.local_files = compose.local_files;
+    if let Some(p) = compose.post {
+        apply_post(&mut o, p, teams);
+    }
+    o
+}
+
+/// Why Teams' Send refuses a message whose sent content is `len` bytes
+/// (maxMessageContentSize), scheduled for `schedule` (ms), at `now`:
+/// Teams' words for it, or None when it goes. Every send path asks this,
+/// and so does `send_refusal` before a box lets go (0.6.2).
+pub(super) fn refusal(len: usize, schedule: Option<i64>, now: i64) -> Option<String> {
+    if len > api::outbox::MAX_MESSAGE_CONTENT_SIZE {
+        // Teams' words for each.
+        return Some(if schedule.is_some() {
+            tr("Failed to schedule. Message too large.")
+        } else {
+            teams_cli::i18n::tr_id("Message is too large to send.", "messaging:k9etc63g")
+        });
+    }
+    if schedule.is_some_and(|ms| ms <= now) {
+        return Some(tr("This message was scheduled for a time in the past."));
+    }
+    None
+}
+
+/// The longest a picture's media store link and id run (they are known
+/// only once it is uploaded): what `sent_len` counts for one not up yet,
+/// so a message it allows still fits once the real ones are in.
+const PICTURE_LINK_ROOM: usize = 160;
+
+/// What `kind`'s send path measures against maxMessageContentSize for
+/// `body` with `media` (and, for "rich", the quote set for it): "message"
+/// the text as Teams' plain HTML; "rich" the quote and the editor HTML in
+/// Teams' form; the rest ("reply", "post", "window", a clip's message) the
+/// editor HTML in Teams' form, after a recorded `clip`'s card (its card id
+/// is always 32 digits, so its length is the card that goes). Pictures not
+/// uploaded yet count with the longest link they can get.
+pub(super) fn sent_len(
+    kind: &str,
+    body: &str,
+    media: &[api::messages::ComposeMedia],
+    quote: Option<&api::messages::Quote>,
+    clip: Option<&serde_json::Value>,
+) -> usize {
+    if kind == "message" {
+        return api::outbox::plain_html(body).len();
+    }
+    let pending = |m: &api::messages::ComposeMedia| {
+        (m.kind == "image" || m.kind == "pasted") && m.id.is_empty()
+    };
+    let longest: Vec<api::messages::ComposeMedia> = media
+        .iter()
+        .map(|m| {
+            let mut m = m.clone();
+            if pending(&m) {
+                m.id = "x".repeat(PICTURE_LINK_ROOM);
+                m.url = "x".repeat(PICTURE_LINK_ROOM);
+                m.file_size = u64::MAX;
+            }
+            m
+        })
+        .collect();
+    let (html, _) = api::messages::teams_html_with_media(body, &longest);
+    let card = clip
+        .and_then(clip_message_html)
+        .map_or(0, |(card, _)| card.len());
+    match (kind, quote) {
+        ("rich", Some(q)) => api::messages::quote_html(q).len() + html.len(),
+        _ => card + html.len(),
+    }
+}
+
+/// Put the post composer's fields on a new channel post (not on a chat's
+/// message or a reply): a channel's, a listed legacy one's too (`teams`,
+/// as [`new_outgoing`] marked it), and only channels among its others.
+pub(super) fn apply_post(o: &mut api::outbox::Outgoing, p: NextPost, teams: &QString) {
+    if !o.in_channel || o.conversation_id.contains(";messageid=") {
+        return;
+    }
+    o.subject = p.subject.trim().chars().take(250).collect();
+    o.threads_layout = p.threads;
+    if !p.threads {
+        o.reply_permission = p.reply_permission;
+        if !p.cross_post.is_empty() {
+            o.cross_post_channels = chat_logic::cross_post_targets(
+                p.cross_post,
+                &o.conversation_id,
+                &teams_value(teams),
+            );
+        }
+    }
+    if !p.threads && !p.theme.is_empty() && p.theme.parse::<u8>().is_ok_and(|t| t < 12) {
+        o.title = p.title.trim().chars().take(44).collect();
+        o.banner_theme = Some(p.theme);
+        if !p.image.is_empty() {
+            o.banner_image = Some(api::outbox::BannerImage {
+                path: p.image,
+                width: p.image_w,
+                height: p.image_h,
+                ..Default::default()
+            });
+        }
+    }
+}
+
+/// A clip that couldn't be scheduled and that no box took back: its
+/// recording (and picture) moved to Downloads, into a folder of their own,
+/// or set aside beside the account's folder when that can't be; the
+/// person told where, never left for the start clean-up.
+fn keep_unsent_clip(files: &[String]) {
+    let files: Vec<std::path::PathBuf> = files
+        .iter()
+        .map(|f| std::path::PathBuf::from(f.strip_prefix("file://").unwrap_or(f)))
+        .collect();
+    let kept = crate::account_files::keep_unsent(
+        &files,
+        teams_cli::private_fs::account_root().as_deref(),
+        super::download_dir().as_deref(),
+    );
+    if let Some(at) = kept.kept_in.or(kept.downloads) {
+        core_folder_toast(
+            &tr("The video clip couldn't be scheduled. Its recording is in %1.")
+                .replace("%1", &at.display().to_string()),
+            "error",
+        );
+    }
+}
+
+/// A scheduled message Teams didn't take, as its box gets it back
+/// (draft_json's form): `html` the box's own (`qt_html`) or as sent, its
+/// pictures (`media`, the box's), quote, time and delivery option.
+pub(super) fn back_draft(
+    html: &str,
+    qt_html: bool,
+    media: serde_json::Value,
+    quote: serde_json::Value,
+    schedule_ms: i64,
+    importance: &str,
+) -> serde_json::Value {
+    json!({
+        "text": api::strip_html(html),
+        "html": html,
+        "qtHtml": qt_html,
+        "media": media,
+        "quote": quote,
+        "scheduleAt": schedule_ms,
+        "importance": importance,
+    })
+}
+
+/// A rich message that couldn't go (`back`, [`RichBack`]'s draft) as its
+/// chat's kept draft, over `kept` (the draft kept for that chat now): the
+/// message as at Send, with its quote, delivery option and schedule, and
+/// the text of a draft typed since after it (0.6.1).
+pub(super) fn returned_draft(back: serde_json::Value, kept: Draft) -> Draft {
+    let field = |k: &str| back[k].as_str().unwrap_or_default().to_string();
+    let mut text = field("text");
+    let mut html = field("html");
+    if text.trim().is_empty() {
+        // (Its pictures alone: the Drafts list shows one.)
+        text = "\u{1F5BC}".into();
+    }
+    // The draft kept since, whole (its formatting and pictures), after it:
+    // nothing newer is lost.
+    let mut media = back["media"].as_array().cloned().unwrap_or_default();
+    let (kept_html, kept_media) = if !kept.edit_html.is_empty() {
+        (kept.edit_html.clone(), kept.edit_media.clone())
+    } else if !kept.html.is_empty() {
+        (kept.html.clone(), kept.media.clone())
+    } else if !kept.text.trim().is_empty() {
+        (api::outbox::plain_html(&kept.text), Vec::new())
+    } else {
+        (String::new(), Vec::new())
+    };
+    if !kept_html.is_empty() {
+        let since = body_of(&kept_html);
+        match html.rfind("</body>") {
+            Some(i) => html.insert_str(i, since),
+            None => html.push_str(since),
+        }
+        media.extend(kept_media);
+        let kept_text = kept.text.trim();
+        if !kept_text.is_empty() {
+            text = format!("{text}\n{kept_text}");
+        }
+    }
+    let quote = serde_json::from_value(back["quote"].clone()).ok();
+    let schedule_ms = back["scheduleAt"].as_i64().unwrap_or(0);
+    let importance = field("importance");
+    Draft {
+        text,
+        html,
+        media,
+        time: teams_cli::clock::now_ms().max(0) as u64,
+        roam: kept.roam,
+        conflict: kept.conflict,
+        qt_html: true,
+        quote: quote.or(kept.quote),
+        schedule_ms: if schedule_ms > 0 {
+            schedule_ms
+        } else {
+            kept.schedule_ms
+        },
+        importance: if importance.is_empty() {
+            kept.importance
+        } else {
+            importance
+        },
+        ..Default::default()
+    }
+}
+
+/// The box's draft as saved over `old`: its roaming place and any other
+/// device's draft stay, the box's own form replaces one taken from another
+/// device, and a message that came back keeps its quote, delivery option
+/// and schedule through the box's saves (0.6.1).
+pub(super) fn saved_draft(
+    old: Draft,
+    text: String,
+    html: String,
+    media: Vec<serde_json::Value>,
+    now: u64,
+) -> Draft {
+    Draft {
+        text,
+        html,
+        media,
+        time: now,
+        roam: old.roam,
+        conflict: old.conflict,
+        quote: old.quote,
+        schedule_ms: old.schedule_ms,
+        importance: old.importance,
+        ..Default::default()
+    }
+}
+
+/// The files of the pictures we drew or pasted that are uploaded (their
+/// message carries the uploaded copy), as paths.
+pub(super) fn uploaded_picture_files(media: &[api::messages::ComposeMedia]) -> Vec<String> {
+    media
+        .iter()
+        .filter(|m| {
+            (m.kind == "image" || m.kind == "pasted") && !m.id.is_empty() && !m.path.is_empty()
+        })
+        .map(|m| crate::link_gate::file_url_to_path_string(&m.path))
+        .collect()
+}
+
+/// A clip's files on this device (`clip`: {path, thumb, ...} as its box
+/// has it), as paths.
+pub(super) fn clip_local_files(clip: &serde_json::Value) -> Vec<String> {
+    ["path", "thumb"]
+        .iter()
+        .filter_map(|k| clip[*k].as_str().filter(|p| !p.is_empty()))
+        .map(crate::link_gate::file_url_to_path_string)
+        .collect()
+}
+
+/// A returned message's kept draft takes the box's quote, delivery option
+/// and schedule as they are now (`box_options`: {quote, importance,
+/// scheduleAt}), so one the user cleared stays cleared (0.6.1). A draft
+/// that carries none (any other draft) takes none. Whether it changed.
+pub(super) fn draft_options_from_box(d: &mut Draft, box_options: &serde_json::Value) -> bool {
+    if d.quote.is_none() && d.schedule_ms == 0 && d.importance.is_empty() {
+        return false;
+    }
+    keep_options_in_draft(d, box_options)
+}
+
+/// A message back in (or kept in) its box: its quote, delivery option and
+/// schedule (`options`: {quote, importance, scheduleAt}) into its chat's
+/// draft `d`, whatever it carried before. The box's own saves then keep
+/// them (saved_draft, draft_options_from_box), so switching chats or a
+/// restart doesn't lose them: a lost schedule would send it at once
+/// (TASK-0978). Whether it changed.
+pub(super) fn keep_options_in_draft(d: &mut Draft, options: &serde_json::Value) -> bool {
+    let quote = serde_json::from_value(options["quote"].clone()).ok();
+    let schedule_ms = options["scheduleAt"].as_f64().map_or(0, |v| v as i64);
+    let importance = options["importance"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let changed = d.quote != quote || d.schedule_ms != schedule_ms || d.importance != importance;
+    d.quote = quote;
+    d.schedule_ms = schedule_ms;
+    d.importance = importance;
+    changed
+}
+
+/// A message whose pictures couldn't upload, back in its open chat's box
+/// (`back`: rich_back's draft): its quote, delivery option and schedule
+/// kept in `chat`'s draft as the closed chat's path keeps them, or a draft
+/// of the message itself when the chat has none (its box emptied at Send,
+/// and that save removed it). Nothing when it set none (TASK-0978). Whether
+/// the drafts changed.
+pub(super) fn returned_options_kept(
+    drafts: &mut HashMap<String, Draft>,
+    chat: &str,
+    back: &serde_json::Value,
+) -> bool {
+    let set = !back["quote"].is_null()
+        || back["scheduleAt"].as_f64().unwrap_or(0.0) > 0.0
+        || !back["importance"].as_str().unwrap_or_default().is_empty();
+    if !set {
+        return false;
+    }
+    match drafts.get_mut(chat) {
+        Some(d) => keep_options_in_draft(d, back),
+        None => {
+            drafts.insert(
+                chat.to_string(),
+                returned_draft(back.clone(), Draft::default()),
+            );
+            true
+        }
+    }
+}
+
+/// The inside of an HTML document's `<body>`, or the HTML as it is.
+/// `html` (a compose box's document or a fragment) with `url` as a link
+/// after it, in a paragraph of its own.
+pub(super) fn with_link_after(html: &str, url: &str) -> String {
+    let esc = |t: &str| {
+        t.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    let link = format!("<p><a href=\"{0}\">{0}</a></p>", esc(url));
+    match html.rfind("</body>") {
+        Some(end) => format!("{}{link}{}", &html[..end], &html[end..]),
+        None => format!("{html}{link}"),
+    }
+}
+
+fn body_of(html: &str) -> &str {
+    let Some(open) = html.find("<body") else {
+        return html;
+    };
+    let Some(start) = html[open..].find('>').map(|i| open + i + 1) else {
+        return html;
+    };
+    let end = html[start..]
+        .rfind("</body>")
+        .map_or(html.len(), |i| start + i);
+    &html[start..end]
 }
 
 impl qobject::ChatBackend {
@@ -2534,9 +3483,13 @@ impl qobject::ChatBackend {
         });
     }
 
-    /// Run a contacts change, then reload.
-    pub(super) fn contacts_change<F, Fut>(mut self: Pin<&mut Self>, notice: &str, f: F)
-    where
+    /// Run a contacts change, then reload; `refused` names it if it fails.
+    pub(super) fn contacts_change<F, Fut>(
+        mut self: Pin<&mut Self>,
+        notice: &str,
+        refused: crate::failed_actions::Refused<'static>,
+        f: F,
+    ) where
         F: FnOnce(TeamsClient) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = anyhow::Result<()>> + Send,
     {
@@ -2550,7 +3503,7 @@ impl qobject::ChatBackend {
                 Err(e) => {
                     tracing::warn!("Contacts change: {}", short_error(&e));
                     this.as_mut().set_contacts_busy(false);
-                    core_status(QString::from(short_error(&e).as_str()));
+                    core_status(QString::from(refused.line(&e, &short_error).as_str()));
                 }
             });
         });
@@ -2558,7 +3511,8 @@ impl qobject::ChatBackend {
 
     pub fn contacts_add(self: Pin<&mut Self>, contact_json: &QString) {
         let text = contact_json.to_string();
-        self.contacts_change("Contact saved.", move |c| async move {
+        let refused = crate::failed_actions::Refused::Contact("add", true);
+        self.contacts_change("Contact saved.", refused, move |c| async move {
             let new: api::contacts::NewContact = serde_json::from_str(&text)?;
             api::contacts::create(&c, &new).await.map(|_| ())
         });
@@ -2569,14 +3523,16 @@ impl qobject::ChatBackend {
             serde_json::from_str(&contact_json.to_string()).unwrap_or_default();
         let f = move |k: &str| v[k].as_str().unwrap_or_default().to_string();
         let (id, mri, email) = (f("id"), f("mri"), f("email"));
-        self.contacts_change("", move |c| async move {
+        let refused = crate::failed_actions::Refused::Contact("favorite", on);
+        self.contacts_change("", refused, move |c| async move {
             api::contacts::set_favorite(&c, &id, &mri, &email, on).await
         });
     }
 
     pub fn contacts_delete(self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
-        self.contacts_change("Contact deleted.", move |c| async move {
+        let refused = crate::failed_actions::Refused::Contact("delete", true);
+        self.contacts_change("Contact deleted.", refused, move |c| async move {
             api::contacts::delete(&c, &id).await
         });
     }
@@ -2598,7 +3554,21 @@ impl qobject::ChatBackend {
             "speedDial" => "Removed from speed dial.",
             _ => "",
         };
-        self.contacts_change(notice, move |c| async move {
+        // (The op's name lives as long as the app: a handful of literals.)
+        let named: &'static str = match op.as_str() {
+            "add" => "add",
+            "edit" => "edit",
+            "favorite" => "favorite",
+            "speedDial" => "speedDial",
+            "tflBlock" => "tflBlock",
+            "tflDelete" => "tflDelete",
+            "tflForget" => "tflForget",
+            "tflAdd" => "tflAdd",
+            "category" => "category",
+            _ => "",
+        };
+        let refused = crate::failed_actions::Refused::Contact(named, on);
+        self.contacts_change(notice, refused, move |c| async move {
             match op.as_str() {
                 "add" => {
                     let p: api::contacts::PickedContact =
@@ -3602,6 +4572,13 @@ impl qobject::ChatBackend {
 
     /// Hand the chat list, with unread flags, to QML.
     pub(super) fn publish_chats(mut self: Pin<&mut Self>) {
+        // The rows your meeting-chat settings mute, as the settings now
+        // are: a list read in flight when they changed made its rows by
+        // the old ones (TASK-0924; Codex on #822).
+        remute_by_settings(
+            &mut self.as_mut().rust_mut().chats,
+            api::meeting_chat_muted_in,
+        );
         let unread = &self.rust().unread;
         let list: Vec<_> = self
             .rust()
@@ -3755,6 +4732,15 @@ impl qobject::ChatBackend {
         thumb: &QString,
     ) {
         let (chat, path, thumb) = (chat_id.to_string(), path.to_string(), thumb.to_string());
+        // (The recorder's files, owner-only like their folder: TASK-0995.)
+        for f in [&path, &thumb] {
+            if !f.is_empty() {
+                let f = crate::link_gate::file_url_to_path(f);
+                if f.parent() == recordings_dir().as_deref() {
+                    teams_cli::private_fs::make_private(&f);
+                }
+            }
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -3786,28 +4772,93 @@ impl qobject::ChatBackend {
         clip_json: &QString,
         editor_html: &QString,
         media_json: &QString,
-    ) {
+    ) -> bool {
+        let chat = self.rust().current_chat_id.to_string();
+        // (What the box set, for this chat.)
+        let compose = self.as_mut().rust_mut().take_compose();
+        // (A refusal is shown by send_composed.)
+        self.send_clip(chat, clip_json, editor_html, media_json, compose, true)
+    }
+
+    pub fn send_with_clip_to(
+        self: Pin<&mut Self>,
+        chat: &QString,
+        clip_json: &QString,
+        editor_html: &QString,
+        media_json: &QString,
+        options_json: &QString,
+    ) -> bool {
+        let options: serde_json::Value =
+            serde_json::from_str(&options_json.to_string()).unwrap_or_default();
+        // (Its own box's settings as you left it; its draft is the caller's.)
+        let mut compose = options_compose(&options);
+        // Its quote rebuilt from the stored message by its id, never as the
+        // box's (masked) view had it (TASK-0642, quote_from_view).
+        compose.quote = (!options["quote"].is_null())
+            .then(|| {
+                self.quote_from_view(
+                    &chat.to_string(),
+                    &QString::from(options["quote"].to_string().as_str()),
+                )
+            })
+            .flatten();
+        self.send_clip(
+            chat.to_string(),
+            clip_json,
+            editor_html,
+            media_json,
+            compose,
+            false,
+        )
+    }
+
+    /// A clip message into `chat` with what its box set (`compose`);
+    /// `clears_draft` when the chat's draft is done once it goes.
+    fn send_clip(
+        self: Pin<&mut Self>,
+        chat_id: String,
+        clip_json: &QString,
+        editor_html: &QString,
+        media_json: &QString,
+        mut compose: Compose,
+        clears_draft: bool,
+    ) -> bool {
         let clip: serde_json::Value =
             serde_json::from_str(&clip_json.to_string()).unwrap_or_default();
         let Some((clip_html, id)) = clip_message_html(&clip) else {
-            return;
+            return false;
         };
         let media: Vec<api::messages::ComposeMedia> =
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
         let (text, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
         let html = clip_html + &text;
-        let chat_id = self.rust().current_chat_id.to_string();
         if chat_id.is_empty() {
-            return;
+            return false;
         }
         let mentions = if mentions.is_empty() {
             String::new()
         } else {
             serde_json::to_string(&mentions).unwrap_or_default()
         };
-        self.as_mut().rust_mut().next_ams_refs = vec![id];
-        self.enqueue_with(chat_id, html, mentions);
+        // (The clip's recording.)
+        compose.ams_refs = vec![id];
+        // (Its file here, deleted once the message has gone: TASK-0995.)
+        compose.local_files = clip_local_files(&clip);
+        let box_state = (
+            editor_html.to_string(),
+            serde_json::from_str(&media_json.to_string()).unwrap_or_else(|_| json!([])),
+            clip.clone(),
+        );
+        self.send_composed(
+            chat_id.clone(),
+            chat_id,
+            html,
+            mentions,
+            compose,
+            clears_draft,
+            Some(box_state),
+        )
     }
 
     pub fn video_clip_download(self: Pin<&mut Self>, url: &QString) {
@@ -3989,7 +5040,8 @@ impl qobject::ChatBackend {
                 &target.thread_id,
                 raw["reply_root"].as_str().unwrap_or_default(),
             );
-            let mut o = self.outgoing(
+            let mut o = new_outgoing(
+                &self.rust().teams_json,
                 &chat,
                 chat.clone(),
                 text,
@@ -4639,11 +5691,7 @@ impl qobject::ChatBackend {
         let chat_name = if channel {
             self.channel_label(&m.conversation_id)
         } else {
-            self.rust()
-                .chats
-                .iter()
-                .find(|c| c["id"].as_str() == Some(m.conversation_id.as_str()))
-                .and_then(|c| c["name"].as_str().map(str::to_string))
+            listed_chat_name(&self.rust().chats, &Value::Null, &m.conversation_id)
                 .unwrap_or_default()
         };
         // Teams' wording (react-web-client 1920 `ir`): a 1:1 chat's
@@ -5039,13 +6087,7 @@ impl qobject::ChatBackend {
         if decision == Toast::Drop || desktop_dnd_holds(false) {
             return;
         }
-        let chat_name = self
-            .rust()
-            .chats
-            .iter()
-            .find(|c| c["id"].as_str() == Some(start.thread_id.as_str()))
-            .and_then(|c| c["name"].as_str().map(str::to_string))
-            .filter(|n| !n.is_empty())
+        let chat_name = listed_chat_name(&self.rust().chats, &Value::Null, &start.thread_id)
             .unwrap_or_else(|| tr("(No title)"));
         let who = if start.initiator_name.is_empty() {
             tr("Someone")
@@ -5480,12 +6522,47 @@ impl qobject::ChatBackend {
         });
     }
 
-    pub fn start_external_chat(self: Pin<&mut Self>, mri: &QString, name: &QString) {
+    /// The answer to a start_external_chat or create_group_chat request for
+    /// `asked`: its steps (new_chat_steps), each request answered once with
+    /// new_chat_answered, a made chat opened (`name`) and listed around it.
+    fn answer_new_chat(mut self: Pin<&mut Self>, asked: &str, answer: NewChatAnswer, name: &str) {
+        let (id, outcome) = match &answer {
+            NewChatAnswer::Made(id) => (id.as_str(), NEW_CHAT_MADE),
+            NewChatAnswer::Refused => ("", NEW_CHAT_REFUSED),
+            NewChatAnswer::Failed(_) => ("", NEW_CHAT_FAILED),
+        };
+        for step in new_chat_steps(&answer) {
+            match step {
+                NewChatStep::Select => self
+                    .as_mut()
+                    .select_chat(&QString::from(id), &QString::from(name)),
+                NewChatStep::Created => self.as_mut().group_chat_created(QString::from(id)),
+                NewChatStep::Answered => self.as_mut().new_chat_answered(
+                    QString::from(asked),
+                    QString::from(id),
+                    QString::from(outcome),
+                ),
+                NewChatStep::Reload => self.as_mut().reload_chats(),
+                NewChatStep::Refused => self.as_mut().new_chat_refused(),
+                NewChatStep::Status => {
+                    if let NewChatAnswer::Failed(e) = &answer
+                        && !e.is_empty()
+                    {
+                        core_status(QString::from(e.as_str()));
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn start_external_chat(mut self: Pin<&mut Self>, mri: &QString, name: &QString) {
         let (mri, name) = (mri.to_string(), name.to_string());
         let Some(me) = teams_cli::config::Config::load()
             .ok()
             .and_then(|c| c.self_mri())
         else {
+            self.as_mut()
+                .answer_new_chat(&mri, NewChatAnswer::Failed(String::new()), "");
             return;
         };
         // (A personal account starts every chat this way, with work users
@@ -5494,31 +6571,24 @@ impl qobject::ChatBackend {
         let allowed = teams_cli::identity::is_consumer_mri(&mri)
             || (personal && teams_cli::identity::is_person_mri(&mri));
         if !allowed {
+            self.as_mut()
+                .answer_new_chat(&mri, NewChatAnswer::Failed(String::new()), "");
             return;
         }
         with_core(|b| b.set_busy(true));
+        let asked = mri.clone();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                api::start_external_chat(&client, &me, &mri).await
-            }
-            .await;
+            let answer = match TeamsClient::new().await {
+                Ok(client) => made_external_chat(&client, &me, &mri).await,
+                Err(e) => NewChatAnswer::of(Err(e)),
+            };
             let _ = qt.queue(move |mut this| {
                 with_core(|b| b.set_busy(false));
-                match result {
-                    Ok(id) => {
-                        tracing::info!("chat with a Teams free user started");
-                        this.as_mut().select_chat(
-                            &QString::from(id.as_str()),
-                            &QString::from(name.as_str()),
-                        );
-                        this.as_mut().group_chat_created(QString::from(id.as_str()));
-                        this.as_mut().reload_chats();
-                    }
-                    Err(e) if api::is_chat_refused(&e) => this.as_mut().new_chat_refused(),
-                    Err(e) => core_status(QString::from(short_error(&e).as_str())),
+                if matches!(answer, NewChatAnswer::Made(_)) {
+                    tracing::info!("chat with a Teams free user started");
                 }
+                this.as_mut().answer_new_chat(&asked, answer, &name);
             });
         });
     }
@@ -5600,7 +6670,19 @@ impl qobject::ChatBackend {
         if text.is_empty() || target.is_empty() {
             return;
         }
+        // Too large: refused before it goes, and given back as one that
+        // didn't send (the card's unsent list, the Calls box), with why.
+        let len = sent_len("message", &text, &[], None, None);
+        if let Some(why) = refusal(len, None, teams_cli::clock::now_ms()) {
+            core_status(QString::from(why.as_str()));
+            CALL.with(|call| call.call_action_done(QString::from("quick"), false));
+            let (target, text) = (QString::from(target.as_str()), QString::from(text.as_str()));
+            self.quick_message_done(target, text, false);
+            return;
+        }
         let current = self.rust().current_chat_id.to_string();
+        // (Named back with its answer.)
+        let asked = (target.clone(), text.clone());
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -5620,18 +6702,26 @@ impl qobject::ChatBackend {
                 anyhow::Ok(chat)
             }
             .await;
-            let _ = qt.queue(move |mut this| match result {
-                Ok(chat) => {
-                    // The open chat shows it (the compose box is untouched).
-                    if chat == current && this.rust().current_chat_id.to_string() == chat {
-                        this.as_mut().reload_messages();
+            let _ = qt.queue(move |mut this| {
+                let ok = match result {
+                    Ok(chat) => {
+                        // The open chat shows it (the compose box is untouched).
+                        if chat == current && this.rust().current_chat_id.to_string() == chat {
+                            this.as_mut().reload_messages();
+                        }
+                        true
                     }
-                    CALL.with(|call| call.call_action_done(QString::from("quick"), true));
-                }
-                Err(e) => {
-                    tracing::warn!("quick message failed: {}", short_error(&e));
-                    CALL.with(|call| call.call_action_done(QString::from("quick"), false));
-                }
+                    Err(e) => {
+                        tracing::warn!("quick message failed: {}", short_error(&e));
+                        false
+                    }
+                };
+                CALL.with(|call| call.call_action_done(QString::from("quick"), ok));
+                this.as_mut().quick_message_done(
+                    QString::from(asked.0.as_str()),
+                    QString::from(asked.1.as_str()),
+                    ok,
+                );
             });
         });
     }
@@ -5642,7 +6732,16 @@ impl qobject::ChatBackend {
             return;
         }
         let at = id.clone();
-        self.message_action(&at, move |client, chat| {
+        // (Kept as the box's HTML: the text, escaped, its lines as breaks.)
+        let back = crate::edit_drafts::EditBack {
+            html: text
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('\n', "<br>"),
+            ..Default::default()
+        };
+        self.message_action_kept(&at, Some(back), move |client, chat| {
             Box::pin(async move { api::messages::edit_message(&client, &chat, &id, &text).await })
         });
     }
@@ -5702,7 +6801,15 @@ impl qobject::ChatBackend {
         // (In the chat the edited message shows in: a pop-out's too; Codex.)
         let quote = self.quote_from_view(&self.chat_of(&message_id.to_string()), quote_json);
         let at = id.clone();
-        self.message_action(&at, move |client, chat| {
+        let back = crate::edit_drafts::EditBack {
+            html: editor_html.to_string(),
+            // (Its quote as rebuilt from the stored message, never the
+            // box's masked view; shown masked again by edit_draft_json.)
+            quote: crate::edit_drafts::kept_quote(&quote),
+            media: media_json.to_string(),
+            ..Default::default()
+        };
+        self.message_action_kept(&at, Some(back), move |client, chat| {
             Box::pin(async move {
                 api::messages::edit_message_html(
                     &client,
@@ -5844,7 +6951,17 @@ impl qobject::ChatBackend {
         // (A listed legacy channel's id doesn't say it's a channel.)
         let in_channel = self.is_channel_conversation(&self.chat_of(&id));
         let qt = self.qt_thread();
-        self.message_action(&at, move |client, chat| {
+        let back = crate::edit_drafts::EditBack {
+            html: editor_html.to_string(),
+            // (Its quote as rebuilt from the stored message, never the
+            // box's masked view; shown masked again by edit_draft_json.)
+            quote: crate::edit_drafts::kept_quote(&quote),
+            media: media_json.to_string(),
+            importance: extras.importance.clone().unwrap_or_default(),
+            extras: extras_json.to_string(),
+            ..Default::default()
+        };
+        self.message_action_kept(&at, Some(back), move |client, chat| {
             Box::pin(async move {
                 // New files as a send makes them: uploaded to your chat
                 // files (a channel's folder for a channel), or a cloud
@@ -5932,9 +7049,41 @@ impl qobject::ChatBackend {
         });
     }
 
+    pub fn edit_draft_json(&self, message_id: &QString) -> QString {
+        let id = message_id.to_string();
+        // identity_mask: its quote as the chat's meeting allows (shown_json)
+        crate::edit_drafts::shown_json(&self.chat_of(&id), &id)
+            .map(|j| QString::from(j.as_str()))
+            .unwrap_or_default()
+    }
+
+    pub fn drop_edit_draft(self: Pin<&mut Self>, message_id: &QString) {
+        let id = message_id.to_string();
+        crate::edit_drafts::drop_draft(&self.chat_of(&id), &id);
+    }
+
     /// Run a message change in the open chat, then reload it.
     pub(super) fn message_action<F>(self: Pin<&mut Self>, message_id: &str, act: F)
     where
+        F: FnOnce(
+                TeamsClient,
+                String,
+            ) -> std::pin::Pin<
+                Box<dyn std::future::Future<Output = anyhow::Result<()>> + Send>,
+            > + Send
+            + 'static,
+    {
+        self.message_action_kept(message_id, None, act);
+    }
+
+    /// [`message_action`](Self::message_action) for an edit: when it fails,
+    /// what the edit box held comes back with `edit_not_saved` (TASK-1012).
+    pub(super) fn message_action_kept<F>(
+        self: Pin<&mut Self>,
+        message_id: &str,
+        back: Option<crate::edit_drafts::EditBack>,
+        act: F,
+    ) where
         F: FnOnce(
                 TeamsClient,
                 String,
@@ -5948,15 +7097,37 @@ impl qobject::ChatBackend {
             return;
         }
         let qt = self.qt_thread();
+        let message_id = message_id.to_string();
+        // (An edit's sign-in session, taken as it starts.)
+        let back = back.map(|b| crate::edit_drafts::EditBack {
+            session: teams_cli::auth::session(),
+            ..b
+        });
         runtime().spawn(async move {
             let changed = chat_id.clone();
             let result = match TeamsClient::new().await {
                 Ok(client) => act(client, chat_id).await,
                 Err(e) => Err(e),
             };
-            let _ = qt.queue(move |mut this| match result {
-                Ok(()) => this.as_mut().reload_where(&changed),
-                Err(e) => core_status(QString::from(short_error(&e).as_str())),
+            let _ = qt.queue(move |mut this| {
+                // (An edit: saved, its draft goes; not saved, what its box
+                // held is kept as its draft and the person told.)
+                let edit = back.is_some();
+                let tell = back
+                    .is_some_and(|b| crate::edit_drafts::settle(&changed, &message_id, b, &result));
+                match result {
+                    Ok(()) => this.as_mut().reload_where(&changed),
+                    // (An edit's failure is the notice's, or no one's after
+                    // a sign-out: not the request's raw line.)
+                    Err(_) if edit => core_status(QString::default()),
+                    Err(e) => core_status(QString::from(short_error(&e).as_str())),
+                }
+                if tell {
+                    this.as_mut().edit_not_saved(
+                        QString::from(changed.as_str()),
+                        QString::from(message_id.as_str()),
+                    );
+                }
             });
         });
     }
@@ -6060,13 +7231,8 @@ impl qobject::ChatBackend {
                         };
                     });
                     this.as_mut().reload_where(&changed);
-                    // A message at the service's size limit takes no more
-                    // reactions (413); Teams' words for it.
-                    let text = if format!("{e:#}").contains("HTTP 413") {
-                        tr("Current message size limit reached. We can't add any more reactions.")
-                    } else {
-                        short_error(&e)
-                    };
+                    // (Saying which: added or taken off, TASK-1013.)
+                    let text = crate::failed_actions::reaction_not_sent(on, &e, &short_error);
                     core_status(QString::from(text.as_str()));
                 }
             });
@@ -6089,23 +7255,36 @@ impl qobject::ChatBackend {
                 api::messages::reaction_users(&client, &chat_id, &message_id, wire, &me).await
             }
             .await;
-            let _ = qt.queue(move |mut this| match result {
-                Ok(mut users) => {
-                    // (Named by the pill's key, as the list shows it.)
-                    for u in &mut users {
-                        u.key = key.clone();
+            let _ = qt.queue(move |mut this| {
+                let complete = match result {
+                    Ok(mut users) => {
+                        // (Named by the pill's key, as the list shows it.)
+                        for u in &mut users.people {
+                            u.key = key.clone();
+                        }
+                        let text =
+                            serde_json::to_string(&users.people).unwrap_or_else(|_| "[]".into());
+                        // As the chat's meeting allows (TASK-0642).
+                        let text = identity_mask::scrub_chat_json(&chat_id, &text);
+                        this.as_mut().reaction_users_loaded(
+                            // identity_mask: scrubbed above
+                            QString::from(message_id.as_str()),
+                            QString::from(key.as_str()),
+                            QString::from(text.as_str()),
+                        );
+                        users.complete
                     }
-                    let text = serde_json::to_string(&users).unwrap_or_else(|_| "[]".into());
-                    // As the chat's meeting allows (TASK-0642).
-                    let text = identity_mask::scrub_chat_json(&chat_id, &text);
-                    this.as_mut().reaction_users_loaded(
-                        // identity_mask: scrubbed above
+                    Err(e) => {
+                        tracing::warn!("who reacted unavailable: {}", short_error(&e));
+                        false
+                    }
+                };
+                if !complete {
+                    this.as_mut().reaction_users_incomplete(
                         QString::from(message_id.as_str()),
                         QString::from(key.as_str()),
-                        QString::from(text.as_str()),
                     );
                 }
-                Err(e) => tracing::warn!("who reacted unavailable: {}", short_error(&e)),
             });
         });
     }
@@ -6415,6 +7594,23 @@ impl qobject::ChatBackend {
         for id in ids.iter().filter(|i| i.starts_with("48:")) {
             api::quick_views::stream_changed(id);
         }
+        // (Drafts roamed from another device: the drafts list, kept as
+        // missing, is read again; a save, follow or reminder anywhere: any
+        // chat's rcmetadata may exist now; TASK-0916.)
+        if ids.iter().any(|i| i == "48:drafts") {
+            api::missing::changed(api::missing::What::Drafts);
+        }
+        // (A chat a push names may have changed its members: its read
+        // horizons, refused before, are asked for again.)
+        for id in ids.iter().filter(|i| !i.starts_with("48:")) {
+            api::missing::changed(api::missing::What::ReadHorizons(id));
+        }
+        if ids
+            .iter()
+            .any(|i| i == "48:saved" || i == "48:threads" || i == "48:reminders")
+        {
+            api::missing::rcmetadata_may_exist();
+        }
         // Followed threads, Saved or Mentions changed: the list's Quick
         // views recount.
         if ids
@@ -6685,6 +7881,18 @@ impl qobject::ChatBackend {
 
     pub fn select_chat(mut self: Pin<&mut Self>, chat_id: &QString, chat_name: &QString) {
         use crate::open_timing::{Watch, mark};
+        // (Selected again while it opens: the load on its way serves both,
+        // and what it set up for the open (its read position, its kept
+        // page) stays. TASK-0849's ten opens read three chats twice from a
+        // second select during the load; TASK-0916, Codex on #800.)
+        let opening = self.rust().messages_load.as_ref().map(|(c, _)| c.as_str());
+        if !chat_id.is_empty()
+            && self.rust().current_chat_id == *chat_id
+            && !select_loads(&chat_id.to_string(), opening)
+        {
+            tracing::debug!("chat selected again while it opens: its load serves");
+            return;
+        }
         crate::open_timing::open_started();
         // (Listed from now on in this sign-in even if nothing's been said in
         // it, as Teams lists a chat it fetched: TASK-0890.)
@@ -6856,71 +8064,93 @@ impl qobject::ChatBackend {
     /// The open chat's scheduled messages (from your 48:drafts stream),
     /// and those of the channels shown in windows of their own.
     pub(super) fn load_scheduled(mut self: Pin<&mut Self>) {
-        let chat_id = self.rust().current_chat_id.to_string();
+        let chat = self.rust().current_chat_id.to_string();
         self.as_mut().set_scheduled_json(QString::from("[]"));
-        let chat_shown = !chat_id.is_empty() && !chat_id.starts_with("48:");
-        if !chat_shown && self.rust().thread_windows.is_empty() {
-            return;
-        }
-        let me = my_mri().unwrap_or_default();
-        let name = core_user_name();
-        let qt = self.qt_thread();
-        runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                api::drafts::page(&client).await
-            }
-            .await;
-            let _ = qt.queue(move |mut this| {
-                // Other devices' drafts come in with it (Teams' drafts sync).
-                if let Ok(page) = &result {
-                    this.as_mut().apply_roamed(page);
-                }
-                let list = match result {
-                    Ok(page) => api::scheduled::scheduled_from(&page, &me, &name),
-                    Err(e) => {
-                        tracing::debug!("scheduled messages unavailable: {}", short_error(&e));
-                        return;
-                    }
-                };
-                this.as_mut().show_window_scheduled(&list);
-                if !chat_shown || this.rust().current_chat_id.to_string() != chat_id {
-                    return;
-                }
-                // The chat's or channel's, with a channel's replies
-                // waiting in their threads (TASK-0420).
-                let mine: Vec<_> = list
-                    .into_iter()
-                    .filter(|s| in_conversation(&s.conversation, &chat_id))
-                    .collect();
-                let json = serde_json::to_string(&mine).unwrap_or_else(|_| "[]".into());
-                this.as_mut()
-                    .set_scheduled_json(QString::from(json.as_str()));
-            });
-        });
+        self.load_scheduled_for((!chat.is_empty() && !chat.starts_with("48:")).then_some(chat));
     }
 
     /// Only the windows' scheduled messages (a window opened): the open
     /// chat's list stays as it is.
     pub(super) fn load_window_scheduled(self: Pin<&mut Self>) {
+        self.load_scheduled_for(None);
+    }
+
+    fn load_scheduled_for(mut self: Pin<&mut Self>, chat: Option<String>) {
+        if chat.is_none() && self.rust().thread_windows.is_empty() {
+            return;
+        }
+        // From now on this load supersedes the ones still on their way (their
+        // pages and their pictures' downloads), so a refresh that fails
+        // leaves nothing older to publish (Codex on #504).
+        let revision = self
+            .as_mut()
+            .rust_mut()
+            .scheduled_loads
+            .publish(chat.is_some());
         let me = my_mri().unwrap_or_default();
         let name = core_user_name();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                api::drafts::page(&client).await
-            }
-            .await;
-            let _ = qt.queue(move |mut this| match result {
-                Ok(page) => {
-                    this.as_mut().apply_roamed(&page);
-                    let list = api::scheduled::scheduled_from(&page, &me, &name);
+            let (client, page) = match chat_logic::scheduled_page().await {
+                Ok(pair) => pair,
+                Err(e) => {
+                    tracing::debug!("scheduled messages unavailable: {}", short_error(&e));
+                    return;
+                }
+            };
+            let mut list = api::scheduled::scheduled_from(&page, &me, &name);
+            let _ = qt.queue(move |mut this| {
+                this.as_mut().apply_roamed(&page);
+                let (windows, chat_current) = this.rust().scheduled_loads.current(revision);
+                let chat = chat
+                    .filter(|id| chat_current && *id == this.rust().current_chat_id.to_string());
+                let channels = if windows {
+                    chat_logic::window_channels(&this.rust().thread_windows, |c| {
+                        this.is_channel_conversation(c)
+                    })
+                } else {
+                    Vec::new()
+                };
+                list.retain(|s| chat_logic::displayed(&s.conversation, chat.as_deref(), &channels));
+                if windows {
                     this.as_mut().show_window_scheduled(&list);
                 }
-                Err(e) => tracing::debug!("scheduled messages unavailable: {}", short_error(&e)),
+                if let Some(id) = &chat {
+                    this.as_mut().show_chat_scheduled(id, &list);
+                }
+                if list.is_empty() {
+                    return;
+                }
+                let qt = this.qt_thread();
+                runtime().spawn(async move {
+                    chat_logic::localize_scheduled(&client, &mut list).await;
+                    let _ = qt.queue(move |mut this| {
+                        let (windows, chat_current) = this.rust().scheduled_loads.current(revision);
+                        if windows {
+                            this.as_mut().show_window_scheduled(&list);
+                        }
+                        if let Some(id) = chat
+                            && chat_current
+                            && this.rust().current_chat_id.to_string() == id
+                        {
+                            this.as_mut().show_chat_scheduled(&id, &list);
+                        }
+                    });
+                });
             });
         });
+    }
+
+    fn show_chat_scheduled(
+        mut self: Pin<&mut Self>,
+        chat: &str,
+        list: &[api::scheduled::Scheduled],
+    ) {
+        let json = chat_logic::scheduled_json(list, Some(chat), &[]);
+        if self.rust().scheduled_json.to_string() != json {
+            self.as_mut()
+                .set_scheduled_json(QString::from(json.as_str()));
+        }
     }
 
     /// window_scheduled_json from your scheduled messages: those in the
@@ -6929,18 +8159,10 @@ impl qobject::ChatBackend {
         mut self: Pin<&mut Self>,
         list: &[api::scheduled::Scheduled],
     ) {
-        let channels: Vec<String> = self
-            .rust()
-            .thread_windows
-            .iter()
-            .map(|t| window_channel(t).to_string())
-            .filter(|c| self.is_channel_conversation(c))
-            .collect();
-        let shown: Vec<_> = list
-            .iter()
-            .filter(|s| channels.iter().any(|c| in_conversation(&s.conversation, c)))
-            .collect();
-        let json = serde_json::to_string(&shown).unwrap_or_else(|_| "[]".into());
+        let channels = chat_logic::window_channels(&self.rust().thread_windows, |c| {
+            self.is_channel_conversation(c)
+        });
+        let json = chat_logic::scheduled_json(list, None, &channels);
         if self.rust().window_scheduled_json.to_string() != json {
             self.as_mut()
                 .set_window_scheduled_json(QString::from(json.as_str()));
@@ -6962,11 +8184,19 @@ impl qobject::ChatBackend {
         let (Some(ext), true) = (ext, src.is_file()) else {
             return QString::default();
         };
-        let dir = pasted_dir();
-        let _ = std::fs::create_dir_all(&dir);
-        let dest = dir.join(format!("{}.{ext}", uuid::Uuid::new_v4()));
-        if let Err(e) = std::fs::copy(&src, &dest) {
+        let Some(dir) = pasted_dir() else {
+            return QString::default();
+        };
+        let name = format!("{}.{ext}", uuid::Uuid::new_v4());
+        let dest = dir.join(&name);
+        // (Owner-only: a copy never takes the picked file's rights.)
+        let copied = std::fs::File::open(&src).and_then(|mut from| {
+            let mut to = teams_cli::private_fs::create_private_file(&dir, &name)?;
+            std::io::copy(&mut from, &mut to)
+        });
+        if let Err(e) = copied {
             tracing::warn!("attach media: {e}");
+            let _ = teams_cli::private_fs::remove_file_inside(&dir, &dest);
             return QString::default();
         }
         QString::from(
@@ -6976,16 +8206,31 @@ impl qobject::ChatBackend {
         )
     }
 
+    pub fn new_picture_path(&self) -> QString {
+        let Some(dir) = pasted_dir() else {
+            return QString::default();
+        };
+        match crate::account_files::new_picture_in(&dir) {
+            Ok(path) => QString::from(path.display().to_string().as_str()),
+            Err(e) => {
+                tracing::warn!("picture file: {e}");
+                QString::default()
+            }
+        }
+    }
+
     pub fn paste_compose_picture(&self) -> QString {
-        let base = std::env::var_os("XDG_CACHE_HOME")
-            .map(std::path::PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache"))
-            })
-            .unwrap_or_else(std::env::temp_dir);
-        let dir = base.join("ost").join("pasted");
-        let _ = std::fs::create_dir_all(&dir);
-        let path = dir.join(format!("{}.png", uuid::Uuid::new_v4()));
+        let Some(dir) = pasted_dir() else {
+            return QString::default();
+        };
+        let name = format!("{}.png", uuid::Uuid::new_v4());
+        let path = dir.join(&name);
+        // Made owner-only first: Qt writes the picture over it, keeping
+        // its rights (TASK-0996).
+        if let Err(e) = teams_cli::private_fs::create_private_file(&dir, &name) {
+            tracing::warn!("paste picture: {e}");
+            return QString::default();
+        }
         let Ok(c) = std::ffi::CString::new(path.display().to_string()) else {
             return QString::default();
         };
@@ -6994,8 +8239,14 @@ impl qobject::ChatBackend {
         let r = unsafe { ost_save_clipboard_picture(c.as_ptr(), &mut w, &mut h) };
         let out = match r {
             1 => json!({ "path": format!("file://{}", path.display()), "width": w, "height": h }),
-            -1 => json!({ "failed": true }),
-            _ => return QString::default(),
+            -1 => {
+                let _ = teams_cli::private_fs::remove_file_inside(&dir, &path);
+                json!({ "failed": true })
+            }
+            _ => {
+                let _ = teams_cli::private_fs::remove_file_inside(&dir, &path);
+                return QString::default();
+            }
         };
         QString::from(out.to_string().as_str())
     }
@@ -7039,7 +8290,7 @@ impl qobject::ChatBackend {
                 match dir {
                     Some(dir) => {
                         let path = api::drive::download(&client, &item, &dir).await?;
-                        tracing::info!(path = %path.display(), "file downloaded");
+                        tracing::info!(kind = %path.extension().and_then(|e| e.to_str()).unwrap_or(""), "file downloaded");
                         Ok(file_downloaded(false))
                     }
                     None => {
@@ -7084,7 +8335,11 @@ impl qobject::ChatBackend {
                     }
                     this.as_mut().load_scheduled()
                 }
-                Err(e) => core_status(QString::from(short_error(&e).as_str())),
+                Err(e) => core_status(QString::from(
+                    crate::failed_actions::Refused::CancelScheduled
+                        .line(&e, &short_error)
+                        .as_str(),
+                )),
             });
         });
     }
@@ -7155,7 +8410,15 @@ impl qobject::ChatBackend {
             .to_string();
         // (Its quote, as the edit box still has it.)
         let quote = self.quote_from_view(&timeline, quote_json);
-        let mut o = self.outgoing(&timeline, conversation, html, mentions, quote, importance);
+        let mut o = new_outgoing(
+            &self.rust().teams_json,
+            &timeline,
+            conversation,
+            html,
+            mentions,
+            quote,
+            importance,
+        );
         // (And a Threads reply sent to the channel too stays so.)
         o.shared_in_main = found
             .as_ref()
@@ -7215,7 +8478,15 @@ impl qobject::ChatBackend {
     }
 
     /// Schedule `o` (Teams' Schedule message), then show it waiting.
-    pub(super) fn schedule_outgoing(self: Pin<&mut Self>, o: api::outbox::Outgoing, at_ms: i64) {
+    /// `back`: the message as its box had it, put back in its chat's box
+    /// or draft when Teams doesn't take it (offline, throttled, refused):
+    /// its box and draft were cleared at Send, so nothing typed is lost.
+    pub(super) fn schedule_outgoing(
+        self: Pin<&mut Self>,
+        o: api::outbox::Outgoing,
+        at_ms: i64,
+        back: Option<RichBack>,
+    ) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -7223,14 +8494,82 @@ impl qobject::ChatBackend {
                 api::scheduled::schedule(&client, &o, at_ms).await
             }
             .await;
+            // (In Teams' drafts now: its device copies are done with,
+            // TASK-0995. Not scheduled: they stay for the box it's back in.)
+            if result.is_ok() {
+                outbox().release_files_of(&o);
+            }
             let _ = qt.queue(move |mut this| match result {
                 Ok(_) => this.as_mut().load_scheduled(),
                 Err(e) => {
                     tracing::warn!("schedule failed: {}", short_error(&e));
-                    core_status(QString::from(tr("Failed to schedule.")))
+                    let kept = back.is_some_and(|b| this.as_mut().give_back(b));
+                    // (The request may have reached Teams all the same (a
+                    // timeout, a lost answer): if it did, it's listed with
+                    // the scheduled messages too, to delete one of the two.)
+                    this.as_mut().load_scheduled();
+                    core_status(QString::from(tr(if kept {
+                        "Couldn't schedule the message. It's back in its box."
+                    } else {
+                        "Failed to schedule."
+                    })))
                 }
             });
         });
+    }
+
+    /// A message that didn't go, back where it was typed: the box showing
+    /// its chat takes it (compose_returned; that box calls take_returned),
+    /// else it goes to that chat's kept draft, after what's there. Never
+    /// under another sign-in. Whether it was put back.
+    pub(super) fn give_back(mut self: Pin<&mut Self>, back: RichBack) -> bool {
+        if back.session != teams_cli::auth::session() {
+            return false;
+        }
+        self.as_mut().rust_mut().returned_taken = None;
+        let mut handed = identity_mask::shown_draft(&back.chat, &back.draft);
+        if !back.clip.is_null() {
+            handed["clip"] = back.clip.clone();
+        }
+        let json = handed.to_string();
+        // identity_mask: its quote as the chat's meeting allows (above)
+        self.as_mut().compose_returned(
+            QString::from(back.chat.as_str()),
+            QString::from(json.as_str()),
+        );
+        let (taken, clip_taken) = match self.as_mut().rust_mut().returned_taken.take() {
+            Some((chat, clip)) if chat == back.chat => (true, clip),
+            _ => (false, false),
+        };
+        // Its clip where no box took it (a draft can't hold one): its
+        // recording to Downloads, never left for the clean-up to take.
+        if !back.clip.is_null() && !clip_taken {
+            keep_unsent_clip(&back.clip_files);
+        }
+        let drafts = self.as_mut().drafts_mut();
+        let changed = if taken {
+            // Its quote, delivery option and schedule in the draft too: the
+            // box's saves keep them from there (TASK-0978).
+            returned_options_kept(drafts, &back.chat, &back.draft)
+        } else {
+            let old = drafts.remove(&back.chat).unwrap_or_default();
+            drafts.insert(back.chat.clone(), returned_draft(back.draft, old));
+            true
+        };
+        if changed {
+            if let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
+                tracing::warn!("saving drafts failed: {}", short_error(&e));
+            }
+            self.as_mut().publish_drafts();
+        }
+        if !taken {
+            self.as_mut().roam_draft(back.chat);
+        }
+        true
+    }
+
+    pub fn take_returned(mut self: Pin<&mut Self>, chat_id: &QString, clip_taken: bool) {
+        self.as_mut().rust_mut().returned_taken = Some((chat_id.to_string(), clip_taken));
     }
 
     /// Fetch the open chat's members (names and e-mail from Graph).
@@ -7287,13 +8626,23 @@ impl qobject::ChatBackend {
         });
     }
 
-    pub fn send_message(self: Pin<&mut Self>, text: &QString) {
+    pub fn send_message(mut self: Pin<&mut Self>, text: &QString) {
         let body = text.to_string();
         let chat_id = self.rust().current_chat_id.to_string();
         if body.trim().is_empty() || chat_id.is_empty() {
             return;
         }
-        self.enqueue(chat_id, api::outbox::plain_html(&body));
+        // (What the box set, for this chat.)
+        let compose = self.as_mut().rust_mut().take_compose();
+        self.send_composed(
+            chat_id.clone(),
+            chat_id,
+            api::outbox::plain_html(&body),
+            String::new(),
+            compose,
+            true,
+            None,
+        );
     }
 
     /// The conversation a message action applies to: where that message
@@ -7504,13 +8853,19 @@ impl qobject::ChatBackend {
         if html.trim().is_empty() && loop_component.is_none() {
             return;
         }
+        // (The window's box asked send_refusal, "window", before it let go.)
+        if let Some(why) = refusal(html.len(), None, teams_cli::clock::now_ms()) {
+            core_status(QString::from(why.as_str()));
+            return;
+        }
         let mentions = if mentions.is_empty() {
             String::new()
         } else {
             serde_json::to_string(&mentions).unwrap_or_default()
         };
         let quote = this.quote_from_view(&chat, quote_json);
-        let mut o = this.outgoing(
+        let mut o = new_outgoing(
+            &this.rust().teams_json,
             &format!("win:{chat}"),
             chat.clone(),
             html,
@@ -7519,6 +8874,14 @@ impl qobject::ChatBackend {
             String::new(),
         );
         o.loop_component = loop_component;
+        // (The window's link preview and app card, set just before: taken
+        // for this message, 0.6.1.)
+        let app_card = this.as_mut().rust_mut().next_app_card.take();
+        o.url_preview_on_send =
+            std::mem::take(&mut this.as_mut().rust_mut().next_url_preview_on_send)
+                && app_card.is_none();
+        o.url_preview = this.as_mut().rust_mut().next_url_preview.take();
+        o.app_card = app_card.map(|c| (c, api::link_unfurl::new_card_client_id()));
         this.submit_outgoing(o);
     }
 
@@ -7532,7 +8895,8 @@ impl qobject::ChatBackend {
         if !is_chat_id(&chat) {
             return;
         }
-        self.send_files_in(chat.clone(), chat, paths, text, None);
+        // (A chat window's files take nothing the main window's box set.)
+        self.send_files_in(chat.clone(), chat, paths, text, None, String::new());
     }
 
     pub fn close_channel_window(mut self: Pin<&mut Self>, channel_id: &QString) {
@@ -7552,7 +8916,14 @@ impl qobject::ChatBackend {
         media_json: &QString,
         quote_json: &QString,
     ) {
-        self.send_channel_post_as(channel_id, None, editor_html, media_json, quote_json);
+        self.send_channel_post_as(
+            channel_id,
+            None,
+            Vec::new(),
+            editor_html,
+            media_json,
+            quote_json,
+        );
     }
 
     /// A channel window's new post with a recorded clip (Teams' post
@@ -7568,16 +8939,25 @@ impl qobject::ChatBackend {
     ) {
         let clip: serde_json::Value =
             serde_json::from_str(&clip_json.to_string()).unwrap_or_default();
+        let files = clip_local_files(&clip);
         let Some(clip) = clip_message_html(&clip) else {
             return;
         };
-        self.send_channel_post_as(channel_id, Some(clip), editor_html, media_json, quote_json);
+        self.send_channel_post_as(
+            channel_id,
+            Some(clip),
+            files,
+            editor_html,
+            media_json,
+            quote_json,
+        );
     }
 
     pub(super) fn send_channel_post_as(
         mut self: Pin<&mut Self>,
         channel_id: &QString,
         clip: Option<(String, String)>,
+        clip_files: Vec<String>,
         editor_html: &QString,
         media_json: &QString,
         quote_json: &QString,
@@ -7598,11 +8978,8 @@ impl qobject::ChatBackend {
         if html.trim().is_empty() {
             return;
         }
-        if html.len() > api::outbox::MAX_MESSAGE_CONTENT_SIZE {
-            core_status(QString::from(&teams_cli::i18n::tr_id(
-                "Message is too large to send.",
-                "messaging:k9etc63g",
-            )));
+        if let Some(why) = refusal(html.len(), None, teams_cli::clock::now_ms()) {
+            core_status(QString::from(why.as_str()));
             return;
         }
         let mentions = if mentions.is_empty() {
@@ -7611,17 +8988,16 @@ impl qobject::ChatBackend {
             serde_json::to_string(&mentions).unwrap_or_default()
         };
         let quote = self.quote_from_view(&channel_id.to_string(), quote_json);
-        let mut o = self.outgoing(
-            &format!("win:{channel}"),
-            channel.clone(),
-            html,
-            mentions,
-            quote,
-            String::new(),
-        );
+        // (Its own text, quote and post fields; no link preview or app card
+        // of the main window's, 0.6.1.)
+        let mut o = self
+            .as_mut()
+            .rust_mut()
+            .channel_post_outgoing(&channel, html, mentions, quote);
         // (The clip's recording, as Teams lists it with the message.)
         o.ams_references.extend(clip_id);
-        self.as_mut().apply_next_post(&mut o);
+        // (Its clip's files go once it has: TASK-0995.)
+        o.local_files = clip_files;
         self.submit_outgoing(o);
     }
 
@@ -7702,7 +9078,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn send_thread_reply(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         channel_id: &QString,
         root_id: &QString,
         editor_html: &QString,
@@ -7723,13 +9099,16 @@ impl qobject::ChatBackend {
                 .and_then(|q| serde_json::to_string(&q).ok())
                 .unwrap_or_default(),
             also_channel,
-            url_preview: self.rust().next_url_preview.clone(),
-            url_preview_on_send: self.rust().next_url_preview_on_send,
-            app_card: self.rust().next_app_card.clone(),
+            url_preview: self.as_mut().rust_mut().next_url_preview.take(),
+            url_preview_on_send: std::mem::take(
+                &mut self.as_mut().rust_mut().next_url_preview_on_send,
+            ),
+            app_card: self.as_mut().rust_mut().next_app_card.take(),
             importance: String::new(),
             loop_component: None,
             schedule_ms: None,
             clip: None,
+            clip_files: Vec::new(),
         };
         self.send_thread_reply_with(reply, media);
     }
@@ -7784,6 +9163,7 @@ impl qobject::ChatBackend {
             loop_component: None,
             schedule_ms: None,
             clip: Some((html, id)),
+            clip_files: clip_local_files(&clip),
         };
         self.send_thread_reply_with(reply, media);
     }
@@ -7819,23 +9199,10 @@ impl qobject::ChatBackend {
         if html.trim().is_empty() && reply.app_card.is_none() && reply.loop_component.is_none() {
             return;
         }
-        if html.len() > api::outbox::MAX_MESSAGE_CONTENT_SIZE {
-            // Teams' words for each.
-            let text = if reply.schedule_ms.is_some() {
-                tr("Failed to schedule. Message too large.")
-            } else {
-                teams_cli::i18n::tr_id("Message is too large to send.", "messaging:k9etc63g")
-            };
-            core_status(QString::from(text));
-            return;
-        }
-        if reply
-            .schedule_ms
-            .is_some_and(|ms| ms <= teams_cli::clock::now_ms())
-        {
-            core_status(QString::from(tr(
-                "This message was scheduled for a time in the past.",
-            )));
+        if let Some(why) = refusal(html.len(), reply.schedule_ms, teams_cli::clock::now_ms()) {
+            // (Not sent: its uploaded pictures' files are done with.)
+            Self::remove_uploaded_pictures(&media);
+            core_status(QString::from(why.as_str()));
             return;
         }
         let mentions = if mentions.is_empty() {
@@ -7845,7 +9212,28 @@ impl qobject::ChatBackend {
         };
         let quote: Option<api::messages::Quote> = serde_json::from_str(&reply.quote).ok();
         let thread = format!("{channel};messageid={root}");
-        let mut o = self.outgoing(
+        // (Not scheduled after all: back in its thread's box or draft, as
+        // typed, with its pictures, quote, flag and time.)
+        let back = reply.schedule_ms.map(|ms| RichBack {
+            chat: thread.clone(),
+            open: false,
+            session: teams_cli::auth::session(),
+            // (A thread's clip reply isn't scheduled: Teams' reply box has
+            // no Schedule with a clip.)
+            clip: serde_json::Value::Null,
+            clip_files: Vec::new(),
+            loop_as_link: false,
+            draft: back_draft(
+                &reply.html,
+                true,
+                json!(media),
+                json!(quote),
+                ms,
+                &reply.importance,
+            ),
+        });
+        let mut o = new_outgoing(
+            &self.rust().teams_json,
             &thread,
             thread.clone(),
             html,
@@ -7866,9 +9254,12 @@ impl qobject::ChatBackend {
         if let Some((_, id)) = reply.clip {
             o.ams_references.push(id);
         }
+        // (Its pictures' and clip's files go once it has: TASK-0995/0996.)
+        o.local_files = uploaded_picture_files(&media);
+        o.local_files.extend(reply.clip_files);
         // Schedule message: Teams' drafts, in the post's thread.
         if let Some(ms) = reply.schedule_ms {
-            self.schedule_outgoing(o, ms);
+            self.schedule_outgoing(o, ms, back);
             return;
         }
         let _rt = runtime().enter();
@@ -7894,126 +9285,89 @@ impl qobject::ChatBackend {
 
     /// Send as Teams does: the message shows at once (Sending) and goes
     /// through the outbox, which retries and queues it as Teams' send
-    /// pipeline does (docs/spec/send-pipeline.md).
+    /// pipeline does (docs/spec/send-pipeline.md). A message with no
+    /// compose box behind it: nothing a compose box set goes with it.
     pub(super) fn enqueue(self: Pin<&mut Self>, conversation: String, content: String) {
-        self.enqueue_with(conversation, content, String::new())
+        let timeline = conversation
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .to_string();
+        let o = new_outgoing(
+            &self.rust().teams_json,
+            &timeline,
+            conversation,
+            content,
+            String::new(),
+            None,
+            String::new(),
+        );
+        self.submit_outgoing(o);
     }
 
-    pub(super) fn enqueue_with(
+    /// A compose box's message to `chat` (`conversation` there), with what
+    /// the box set (`compose`, taken at Send for that chat).
+    pub(super) fn send_composed(
         mut self: Pin<&mut Self>,
+        chat: String,
         conversation: String,
         content: String,
         mentions: String,
-    ) {
-        let schedule = self.as_mut().rust_mut().next_schedule_ms.take();
-        if content.len() > api::outbox::MAX_MESSAGE_CONTENT_SIZE {
-            // Teams' words for each.
-            let text = if schedule.is_some() {
-                tr("Failed to schedule. Message too large.")
-            } else {
-                teams_cli::i18n::tr_id("Message is too large to send.", "messaging:k9etc63g")
+        mut compose: Compose,
+        clears_draft: bool,
+        box_state: Option<(String, serde_json::Value, serde_json::Value)>,
+    ) -> bool {
+        let schedule = compose.schedule_ms.take();
+        if let Some(why) = refusal(content.len(), schedule, teams_cli::clock::now_ms()) {
+            core_status(QString::from(why.as_str()));
+            return false;
+        }
+        // (Not scheduled after all: back in its chat's box or draft, as the
+        // box had it (`box_state`: its HTML and pictures), else as sent.)
+        let back = schedule.map(|ms| {
+            let (html, qt_html, media, clip) = match &box_state {
+                Some((h, m, c)) => (h.clone(), true, m.clone(), c.clone()),
+                None => (content.clone(), false, json!([]), serde_json::Value::Null),
             };
-            core_status(QString::from(text));
-            return;
-        }
-        if schedule.is_some_and(|ms| ms <= teams_cli::clock::now_ms()) {
-            core_status(QString::from(tr(
-                "This message was scheduled for a time in the past.",
-            )));
-            return;
-        }
-        let chat_id = self.rust().current_chat_id.to_string();
-        let quote = self.as_mut().rust_mut().reply_quote.take();
-        let importance = std::mem::take(&mut self.as_mut().rust_mut().next_importance);
-        let mut o = self.outgoing(&chat_id, conversation, content, mentions, quote, importance);
-        o.ams_references = std::mem::take(&mut self.as_mut().rust_mut().next_ams_refs);
-        o.blur_hash = std::mem::take(&mut self.as_mut().rust_mut().next_blur_hash);
-        // The compose Loop component goes with this message only.
-        o.loop_component = self.as_mut().rust_mut().next_loop.take();
-        self.as_mut().apply_next_post(&mut o);
+            RichBack {
+                chat: chat.clone(),
+                open: false,
+                session: teams_cli::auth::session(),
+                clip_files: if clip.is_null() {
+                    Vec::new()
+                } else {
+                    compose.local_files.clone()
+                },
+                clip,
+                loop_as_link: false,
+                draft: back_draft(
+                    &html,
+                    qt_html,
+                    media,
+                    json!(compose.quote),
+                    ms,
+                    &compose.importance,
+                ),
+            }
+        });
+        let o = compose_outgoing(
+            &self.rust().teams_json,
+            &chat,
+            conversation,
+            content,
+            mentions,
+            compose,
+        );
         // Sent: the draft for this chat is done.
-        self.as_mut()
-            .set_draft(&QString::from(chat_id.as_str()), &QString::default());
+        if clears_draft {
+            self.as_mut()
+                .set_draft(&QString::from(chat.as_str()), &QString::default());
+        }
         match schedule {
-            Some(ms) => self.schedule_outgoing(o, ms),
+            Some(ms) => self.schedule_outgoing(o, ms, back),
             None => self.submit_outgoing(o),
         }
-    }
-
-    /// A message to send: its arrival placed after the newest message of
-    /// `timeline` (the conversation shown), sent or still being sent.
-    pub(super) fn outgoing(
-        &self,
-        timeline: &str,
-        conversation: String,
-        content: String,
-        mentions: String,
-        quote: Option<api::messages::Quote>,
-        importance: String,
-    ) -> api::outbox::Outgoing {
-        let chat_id = timeline.to_string();
-        let content = match &quote {
-            Some(q) => format!("{}{}", api::messages::quote_html(q), content),
-            None => content,
-        };
-        let now = teams_cli::clock::now_ms();
-        // The newest message in the chat, sent or still being sent.
-        let last_server = server_timelines()
-            .lock()
-            .unwrap()
-            .get(&chat_id)
-            .and_then(|t| t.iter().filter_map(|m| m.id.parse::<i64>().ok()).max());
-        let last_lie = outbox()
-            .for_conversation(&chat_id)
-            .iter()
-            .map(|o| o.arrival_ms)
-            .max();
-        let last = last_server.max(last_lie);
-        // The outbox can't tell a listed legacy channel by its id alone.
-        let thread = conversation
-            .split_once(";messageid=")
-            .map_or(conversation.as_str(), |(c, _)| c);
-        let in_channel = self.is_channel_conversation(thread);
-        api::outbox::Outgoing {
-            conversation_id: conversation,
-            client_message_id: api::outbox::new_client_message_id(),
-            content,
-            display_name: core_user_name(),
-            sender_mri: my_mri().unwrap_or_default(),
-            compose_time: teams_cli::clock::now_iso_ms(),
-            arrival_ms: api::outbox::lie_arrival(now, last),
-            created_ms: now,
-            state: api::outbox::SendState::Sending,
-            pipeline_status: None,
-            failures: 0,
-            queued: true,
-            server_id: None,
-            quote,
-            importance,
-            mentions,
-            subject: String::new(),
-            title: String::new(),
-            banner_theme: None,
-            banner_image: None,
-            shared_in_main: false,
-            threads_layout: false,
-            ams_references: Vec::new(),
-            blur_hash: Vec::new(),
-            // Compose sets it before each send (none when it has none).
-            url_preview: self.rust().next_url_preview.clone(),
-            url_preview_on_send: self.rust().next_url_preview_on_send
-                && self.rust().next_app_card.is_none(),
-            app_card: self
-                .rust()
-                .next_app_card
-                .clone()
-                .map(|c| (c, api::link_unfurl::new_card_client_id())),
-            bot_message_back: false,
-            loop_component: None,
-            reply_permission: String::new(),
-            cross_post_channels: Vec::new(),
-            in_channel,
-        }
+        true
     }
 
     pub fn copy_message_link(&self, message_json: &QString, place_json: &QString) {
@@ -8278,6 +9632,7 @@ impl qobject::ChatBackend {
         if changed {
             self.as_mut().publish_chats();
         }
+        let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -8288,10 +9643,29 @@ impl qobject::ChatBackend {
                 }
             }
             .await;
-            if let Err(e) = result {
-                tracing::warn!("mark read/unread failed: {}", short_error(&e));
+            if let Err(e) = &result {
+                tracing::warn!("mark read/unread failed: {}", short_error(e));
+            }
+            // (Not marked: the list shows what the service has, and says
+            // so, TASK-1013.)
+            let what = crate::failed_actions::Shown::ChatUnread(unread);
+            if let Some(line) = crate::failed_actions::after_shown(what, &result, &short_error) {
+                let _ = qt.queue(move |this| this.unread_not_marked(chat_id, line));
             }
         });
+    }
+
+    /// A Mark as read or unread of `chat_id` that failed: the line says
+    /// which didn't happen, and the chat's unread state is read back from
+    /// the service (not put back from what the list showed before: that may
+    /// be only another mark on its way), unless something marks it
+    /// meanwhile (TASK-1013).
+    fn unread_not_marked(self: Pin<&mut Self>, chat_id: String, line: String) {
+        core_status(QString::from(line.as_str()));
+        if let Ok(mut s) = unread_to_check().lock() {
+            s.insert(chat_id);
+        }
+        self.check_unread();
     }
 
     pub fn add_chat_members(self: Pin<&mut Self>, mris_json: &QString, days: i32) {
@@ -8372,6 +9746,8 @@ impl qobject::ChatBackend {
             .find(|c| c["id"].as_str() == Some(chat_id.as_str()))
         {
             c["muted"] = json!(muted);
+            // (Yours now, not your meeting-chat settings'.)
+            c["settingsMute"] = serde_json::Value::Null;
         }
         self.as_mut().publish_chats();
         let qt = self.qt_thread();
@@ -8383,7 +9759,8 @@ impl qobject::ChatBackend {
             .await;
             let _ = qt.queue(move |mut this| {
                 if let Err(e) = &result {
-                    core_status(QString::from(short_error(e).as_str()));
+                    let refused = crate::failed_actions::Refused::ChatMute(muted);
+                    core_status(QString::from(refused.line(e, &short_error).as_str()));
                 }
                 this.as_mut().reload_chats();
             });
@@ -8393,7 +9770,14 @@ impl qobject::ChatBackend {
     pub fn set_meeting_topic(self: Pin<&mut Self>, thread_id: &QString, topic: &QString) {
         let topic = topic.to_string().trim().to_string();
         let thread = thread_id.to_string();
-        if topic.is_empty() || topic.chars().count() > 250 || thread.is_empty() {
+        if topic.is_empty() || thread.is_empty() {
+            return;
+        }
+        if topic.chars().count() > 250 {
+            self.meeting_topic_not_saved(
+                QString::from(thread.as_str()),
+                QString::from(topic.as_str()),
+            );
             return;
         }
         let qt = self.qt_thread();
@@ -8407,7 +9791,15 @@ impl qobject::ChatBackend {
                 Ok(()) => {
                     let _ = qt.queue(|mut this| this.as_mut().reload_chats());
                 }
-                Err(e) => tracing::warn!("meeting title: {}", short_error(&e)),
+                Err(e) => {
+                    tracing::warn!("meeting title: {}", short_error(&e));
+                    let _ = qt.queue(move |this| {
+                        this.meeting_topic_not_saved(
+                            QString::from(thread.as_str()),
+                            QString::from(topic.as_str()),
+                        )
+                    });
+                }
             }
         });
     }
@@ -8445,7 +9837,8 @@ impl qobject::ChatBackend {
                 }
                 if let Err(e) = &result {
                     tracing::warn!("chat request {action}: {}", short_error(e));
-                    core_status(QString::from(short_error(e).as_str()));
+                    let refused = crate::failed_actions::Refused::ChatRequest(&action);
+                    core_status(QString::from(refused.line(e, &short_error).as_str()));
                 } else if let Some(c) = this
                     .as_mut()
                     .rust_mut()
@@ -8483,6 +9876,17 @@ impl qobject::ChatBackend {
         {
             return;
         }
+        // (The header shows the new name at once; a failure puts back the
+        // name the service has and the typed one in the rename box,
+        // TASK-1013.)
+        let before = self.rust().current_chat_name.to_string();
+        let n = self
+            .as_mut()
+            .rust_mut()
+            .renames
+            .entry(chat_id.clone())
+            .or_insert_with(|| crate::failed_actions::Confirmed::new(before))
+            .change();
         self.as_mut()
             .set_current_chat_name(QString::from(topic.as_str()));
         let qt = self.qt_thread();
@@ -8492,9 +9896,52 @@ impl qobject::ChatBackend {
                 api::msgactions::set_chat_topic(&client, &chat_id, &topic).await
             }
             .await;
-            let _ = qt.queue(move |mut this| match result {
-                Ok(()) => this.as_mut().reload_chats(),
-                Err(e) => core_status(QString::from(short_error(&e).as_str())),
+            let _ = qt.queue(move |mut this| {
+                let open = this.rust().current_chat_id.to_string();
+                let shown = this.rust().current_chat_name.to_string();
+                let back = (this.as_mut().rust_mut().renames.get_mut(&chat_id))
+                    .and_then(|t| t.settled(n, topic.clone(), result.is_ok()));
+                if this.rust().renames.get(&chat_id).is_some_and(|t| t.idle()) {
+                    this.as_mut().rust_mut().renames.remove(&chat_id);
+                }
+                use crate::failed_actions::{RenameAfter, after_rename};
+                match after_rename(
+                    &chat_id,
+                    back.as_deref(),
+                    &topic,
+                    &open,
+                    &shown,
+                    &result,
+                    &short_error,
+                ) {
+                    RenameAfter::Saved => {
+                        // (Saved after a later rename failed and went back:
+                        // this name is the service's.)
+                        if let Some(name) = back.filter(|_| open == chat_id) {
+                            this.as_mut()
+                                .set_current_chat_name(QString::from(name.as_str()));
+                        }
+                        this.as_mut().reload_chats()
+                    }
+                    RenameAfter::BackInBox {
+                        name,
+                        typed,
+                        why,
+                        named,
+                    } => {
+                        if let Some(name) = name {
+                            this.as_mut()
+                                .set_current_chat_name(QString::from(name.as_str()));
+                        }
+                        this.as_mut().rename_failed(
+                            QString::from(chat_id.as_str()),
+                            QString::from(typed.as_str()),
+                            QString::from(why.as_str()),
+                            QString::from(named.as_str()),
+                        );
+                    }
+                    RenameAfter::Told { line } => core_status(QString::from(line.as_str())),
+                }
             });
         });
     }
@@ -8578,14 +10025,19 @@ impl qobject::ChatBackend {
         if self.as_mut().rust_mut().unread.insert(chat_id.clone()) {
             self.as_mut().publish_chats();
         }
+        let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
                 api::msgactions::mark_unread(&client, &chat_id, arrival, &cmid).await
             }
             .await;
-            if let Err(e) = result {
-                tracing::warn!("mark as unread failed: {}", short_error(&e));
+            if let Err(e) = &result {
+                tracing::warn!("mark as unread failed: {}", short_error(e));
+            }
+            let what = crate::failed_actions::Shown::MessageUnread;
+            if let Some(line) = crate::failed_actions::after_shown(what, &result, &short_error) {
+                let _ = qt.queue(move |this| this.unread_not_marked(chat_id, line));
             }
         });
     }
@@ -8881,41 +10333,6 @@ impl qobject::ChatBackend {
         self.as_mut().rust_mut().next_post = NextPost::from_json(&post_json.to_string());
     }
 
-    /// Put the post composer's fields on a new channel post.
-    pub(super) fn apply_next_post(mut self: Pin<&mut Self>, o: &mut api::outbox::Outgoing) {
-        let Some(p) = self.as_mut().rust_mut().next_post.take() else {
-            return;
-        };
-        if !self.is_channel_conversation(&o.conversation_id)
-            || o.conversation_id.contains(";messageid=")
-        {
-            return;
-        }
-        o.subject = p.subject.trim().chars().take(250).collect();
-        o.threads_layout = p.threads;
-        if !p.threads {
-            o.reply_permission = p.reply_permission;
-            if !p.cross_post.is_empty() {
-                let teams =
-                    serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default();
-                o.cross_post_channels =
-                    chat_logic::cross_post_targets(p.cross_post, &o.conversation_id, &teams);
-            }
-        }
-        if !p.threads && !p.theme.is_empty() && p.theme.parse::<u8>().is_ok_and(|t| t < 12) {
-            o.title = p.title.trim().chars().take(44).collect();
-            o.banner_theme = Some(p.theme);
-            if !p.image.is_empty() {
-                o.banner_image = Some(api::outbox::BannerImage {
-                    path: p.image,
-                    width: p.image_w,
-                    height: p.image_h,
-                    ..Default::default()
-                });
-            }
-        }
-    }
-
     /// Send `o`: an announcement's picture goes to AMS first (readable in
     /// the channel), as Teams uploads it before posting.
     pub(super) fn submit_outgoing(self: Pin<&mut Self>, mut o: api::outbox::Outgoing) {
@@ -9154,6 +10571,18 @@ impl qobject::ChatBackend {
         self.as_mut().rust_mut().reply_quote = quote;
     }
 
+    /// The box's quote, rebuilt from the stored message by its id when the
+    /// chat holds it, else as a stored message quotes it, else as the box
+    /// has it unless its author is masked (quote_from_view). A quote back
+    /// from the chat's draft after a switch or a restart may be of a
+    /// message no longer loaded (TASK-0978 on main, TASK-0642).
+    pub fn set_reply_quote_from_box(mut self: Pin<&mut Self>, quote_json: &QString) {
+        let quote = (!quote_json.is_empty())
+            .then(|| self.quote_from_view(&self.rust().current_chat_id.to_string(), quote_json))
+            .flatten();
+        self.as_mut().rust_mut().reply_quote = quote;
+    }
+
     /// Redraw the open chat's messages being sent over its last timeline.
     pub(super) fn refresh_lies(mut self: Pin<&mut Self>) {
         self.as_mut().refresh_thread_windows();
@@ -9302,6 +10731,7 @@ impl qobject::ChatBackend {
         self.reload_messages();
     }
 
+    #[track_caller]
     pub(super) fn reload_messages(self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         if chat_id.is_empty() {
@@ -9313,6 +10743,7 @@ impl qobject::ChatBackend {
     /// Read the open chat's newest page again, the rest kept from its last
     /// full read (TASK-0849: a push it couldn't apply in place, or pushes
     /// that may have been missed while the push channel reconnected).
+    #[track_caller]
     pub(super) fn reload_messages_page(self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         if chat_id.is_empty() {
@@ -9323,11 +10754,34 @@ impl qobject::ChatBackend {
 
     /// Load a chat's messages into the open chat's (applied only while it
     /// is the open one).
+    #[track_caller]
     pub(super) fn start_messages_load(self: Pin<&mut Self>, chat_id: String) {
         self.start_messages_load_as(chat_id, false);
     }
 
+    fn recover_direct_title(mut self: Pin<&mut Self>, chat: &str) {
+        let Some(owner) = super::my_mri() else { return };
+        let title = server_timelines()
+            .lock()
+            .unwrap()
+            .get(chat)
+            .and_then(|messages| {
+                chat_logic::fill_unresolved(
+                    &mut self.as_mut().rust_mut().chats,
+                    chat,
+                    &owner,
+                    messages,
+                )
+            });
+        if let Some(title) = title {
+            self.as_mut()
+                .set_current_chat_name(QString::from(title.as_str()));
+            self.publish_chats();
+        }
+    }
+
     /// [`start_messages_load`], `page_only` reading the newest page alone.
+    #[track_caller]
     fn start_messages_load_as(mut self: Pin<&mut Self>, chat_id: String, page_only: bool) {
         if self
             .rust()
@@ -9335,6 +10789,13 @@ impl qobject::ChatBackend {
             .as_ref()
             .is_some_and(|(c, _)| *c == chat_id)
         {
+            // (Who asked: TASK-0849's ten opens ran three chats' open round
+            // twice, from a load asked for while theirs ran; TASK-0916.)
+            tracing::debug!(
+                page_only,
+                at = %std::panic::Location::caller(),
+                "messages load asked again while one runs"
+            );
             self.as_mut().rust_mut().messages_load_again = true;
             if !page_only {
                 self.as_mut().rust_mut().messages_load_again_full = true;
@@ -9401,6 +10862,7 @@ impl qobject::ChatBackend {
                         let shown = this.messages_json().to_string();
                         super::prefetch_photos(message_senders(&shown));
                         crate::open_timing::mark("gui: set messages_json", watch.ms(), n);
+                        this.as_mut().recover_direct_title(&wanted);
                         // (A message shown from a push after this load kept
                         // its timeline is in the kept one, not in `json`.)
                         if has_pushed(&wanted) {
@@ -9622,6 +11084,39 @@ impl qobject::ChatBackend {
         );
     }
 
+    pub fn keep_draft_options(
+        mut self: Pin<&mut Self>,
+        chat_id: &QString,
+        options_json: &QString,
+    ) -> bool {
+        let options: serde_json::Value =
+            serde_json::from_str(&options_json.to_string()).unwrap_or_default();
+        let id = chat_id.to_string();
+        let Some(d) = self.as_mut().drafts_mut().get_mut(&id) else {
+            return false;
+        };
+        if keep_options_in_draft(d, &options)
+            && let Err(e) = save_drafts(self.as_mut().drafts_mut())
+        {
+            tracing::warn!("saving drafts failed: {}", short_error(&e));
+        }
+        true
+    }
+
+    pub fn set_draft_options(mut self: Pin<&mut Self>, chat_id: &QString, options_json: &QString) {
+        let box_options: serde_json::Value =
+            serde_json::from_str(&options_json.to_string()).unwrap_or_default();
+        let id = chat_id.to_string();
+        let changed = self
+            .as_mut()
+            .drafts_mut()
+            .get_mut(&id)
+            .is_some_and(|d| draft_options_from_box(d, &box_options));
+        if changed && let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
+            tracing::warn!("saving drafts failed: {}", short_error(&e));
+        }
+    }
+
     pub fn save_draft(
         self: Pin<&mut Self>,
         chat_id: &QString,
@@ -9662,18 +11157,7 @@ impl qobject::ChatBackend {
             // Its roaming place and any other device's draft stay; the
             // box's own form replaces one taken from another device.
             let old = drafts.remove(&id).unwrap_or_default();
-            drafts.insert(
-                id.clone(),
-                Draft {
-                    text,
-                    html,
-                    media,
-                    time: now,
-                    roam: old.roam,
-                    conflict: old.conflict,
-                    ..Default::default()
-                },
-            );
+            drafts.insert(id.clone(), saved_draft(old, text, html, media, now));
             true
         } else {
             false
@@ -10057,6 +11541,36 @@ impl qobject::ChatBackend {
         }
     }
 
+    pub fn send_refusal(
+        &self,
+        kind: &QString,
+        body: &QString,
+        media_json: &QString,
+        quote_json: &QString,
+        schedule_ms: &QString,
+        clip_json: &QString,
+    ) -> QString {
+        let media: Vec<api::messages::ComposeMedia> =
+            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        // (Measured as it would be sent: rebuilt from the stored message by
+        // its id, TASK-0642.)
+        let quote = self.quote_from_view(&self.rust().current_chat_id.to_string(), quote_json);
+        let schedule = schedule_ms.to_string().trim().parse::<i64>().ok();
+        let clip: Option<serde_json::Value> = serde_json::from_str(&clip_json.to_string()).ok();
+        let len = sent_len(
+            &kind.to_string(),
+            &body.to_string(),
+            &media,
+            quote.as_ref(),
+            clip.as_ref(),
+        );
+        QString::from(
+            refusal(len, schedule, teams_cli::clock::now_ms())
+                .unwrap_or_default()
+                .as_str(),
+        )
+    }
+
     pub fn compose_too_large(&self, editor_html: &QString, media_json: &QString) -> bool {
         let media: Vec<api::messages::ComposeMedia> =
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
@@ -10086,20 +11600,39 @@ impl qobject::ChatBackend {
                 // organization's policy turns connected experiences off.)
                 let (html, media) = without_giphy(&d.html, &d.media);
                 let (edit_html, edit_media) = without_giphy(&d.edit_html, &d.edit_media);
-                json!({
+                let mut j = json!({
                     "text": d.text, "html": html, "media": media,
                     "editHtml": edit_html, "editMedia": edit_media,
                     "conflict": d.conflict.as_ref().map(|c| json!({
                         "text": c.text, "editHtml": c.edit_html, "editMedia": c.edit_media, "time": c.time,
                     })),
-                })
-                .to_string()
+                });
+                // A message that couldn't go, back as at Send (0.6.1): in the
+                // box's own HTML until the box saves it, its send options
+                // kept through those saves.
+                if d.qt_html {
+                    j["qtHtml"] = true.into();
+                }
+                if d.quote.is_some() || d.schedule_ms > 0 || !d.importance.is_empty() {
+                    // (As the chat's meeting allows: the box shows it.)
+                    j["quote"] = identity_mask::shown_quote(&id, &json!(d.quote));
+                    j["scheduleAt"] = d.schedule_ms.into();
+                    j["importance"] = d.importance.clone().into();
+                }
+                j.to_string()
             })
             .unwrap_or_default();
         QString::from(json.as_str())
     }
 
     /// The drafts list for Quick views > Drafts, newest first.
+    /// The drafts read from disk go (another account's, gone from disk
+    /// too): read again when next asked for.
+    pub(super) fn forget_kept_drafts(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().drafts = None;
+        self.publish_drafts();
+    }
+
     pub(super) fn publish_drafts(mut self: Pin<&mut Self>) {
         let mut list: Vec<(String, String, u64)> = self
             .as_mut()
@@ -10178,7 +11711,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn create_group_chat(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         oids: &QString,
         topic: &QString,
         first_message: &QString,
@@ -10187,6 +11720,11 @@ impl qobject::ChatBackend {
             .ok()
             .and_then(|c| c.self_mri())
         else {
+            self.as_mut().answer_new_chat(
+                &oids.to_string(),
+                NewChatAnswer::Failed(String::new()),
+                "",
+            );
             return;
         };
         let mut members = vec![me];
@@ -10199,39 +11737,26 @@ impl qobject::ChatBackend {
         );
         let (topic, text) = (topic.to_string(), first_message.to_string());
         with_core(|b| b.set_busy(true));
+        let asked = oids.to_string();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                let id = api::create_group_chat(&client, &members, &topic).await?;
-                if !text.trim().is_empty() {
-                    api::send_message_with_client(&client, &id, &text).await?;
-                }
-                anyhow::Ok(id)
-            }
-            .await;
+            let answer = match TeamsClient::new().await {
+                Ok(client) => made_group_chat(&client, &members, &topic, &text).await,
+                Err(e) => NewChatAnswer::of(Err(e)),
+            };
             let _ = qt.queue(move |mut this| {
                 with_core(|b| b.set_busy(false));
-                match result {
-                    Ok(id) => {
-                        tracing::info!("group chat created");
-                        // (Listed though nothing's been sent in it yet.)
-                        api::note_chat_opened(&id);
-                        let name = if topic.trim().is_empty() {
-                            tr("New group chat")
-                        } else {
-                            topic
-                        };
-                        this.as_mut().select_chat(
-                            &QString::from(id.as_str()),
-                            &QString::from(name.as_str()),
-                        );
-                        this.as_mut().group_chat_created(QString::from(id.as_str()));
-                        this.as_mut().reload_chats();
-                    }
-                    Err(e) if api::is_chat_refused(&e) => this.as_mut().new_chat_refused(),
-                    Err(e) => core_status(QString::from(short_error(&e).as_str())),
+                if let NewChatAnswer::Made(id) = &answer {
+                    tracing::info!("group chat created");
+                    // (Listed though nothing's been sent in it yet.)
+                    api::note_chat_opened(id);
                 }
+                let name = if topic.trim().is_empty() {
+                    tr("New group chat")
+                } else {
+                    topic
+                };
+                this.as_mut().answer_new_chat(&asked, answer, &name);
             });
         });
     }
@@ -10260,6 +11785,13 @@ impl qobject::ChatBackend {
                 if let Err(e) = &result {
                     tracing::warn!("hide chat failed: {}", short_error(e));
                 }
+                // (Not hidden or unhidden: says so; the list read back just
+                // below shows what the service has, TASK-1013.)
+                let what = crate::failed_actions::Shown::ChatHidden(hidden);
+                if let Some(line) = crate::failed_actions::after_shown(what, &result, &short_error)
+                {
+                    core_status(QString::from(line.as_str()));
+                }
                 this.as_mut().reload_chats_soon(true);
             });
         });
@@ -10267,6 +11799,7 @@ impl qobject::ChatBackend {
 
     pub fn remove_chat_history(mut self: Pin<&mut Self>, chat_id: &QString) {
         let id = chat_id.to_string();
+        self.as_mut().chat_removed(chat_id.clone());
         if let Some(c) = self
             .as_mut()
             .rust_mut()
@@ -10339,6 +11872,7 @@ impl qobject::ChatBackend {
                     if this.rust().current_chat_id.to_string() == id {
                         this.as_mut().load_chat_members();
                     }
+                    this.as_mut().chat_left(QString::from(id.as_str()));
                 }
                 Err(e) => {
                     tracing::warn!("leave chat failed: {}", short_error(&e));
@@ -11863,11 +13397,14 @@ impl qobject::ChatBackend {
     }
 
     pub fn banner_reply(self: Pin<&mut Self>, chat_id: &QString, text: &QString) {
-        let (chat, body) = (chat_id.to_string(), text.to_string());
-        if chat.is_empty() || body.trim().is_empty() {
+        // (Its text alone: nothing the compose boxes set goes with it.)
+        let Some(o) = self
+            .rust()
+            .banner_outgoing(&chat_id.to_string(), &text.to_string())
+        else {
             return;
-        }
-        self.enqueue(chat, api::outbox::plain_html(&body));
+        };
+        self.submit_outgoing(o);
     }
 
     pub fn banner_react(
@@ -11891,7 +13428,11 @@ impl qobject::ChatBackend {
             let _ = qt.queue(move |mut this| match result {
                 Ok(()) => this.as_mut().reload_where(&chat),
                 Err(e) => {
-                    tracing::warn!("reaction from a notification not sent: {}", short_error(&e))
+                    tracing::warn!("reaction from a notification not sent: {}", short_error(&e));
+                    // (The overlay played: the status line says it didn't
+                    // go, TASK-1013.)
+                    let text = crate::failed_actions::reaction_not_sent(true, &e, &short_error);
+                    core_status(QString::from(text.as_str()));
                 }
             });
         });
@@ -12046,9 +13587,11 @@ impl qobject::ChatBackend {
         });
     }
 
-    pub fn send_files(self: Pin<&mut Self>, paths: &QString, text: &QString) {
+    pub fn send_files(mut self: Pin<&mut Self>, paths: &QString, text: &QString) {
         let chat_id = self.rust().current_chat_id.to_string();
-        self.send_files_in(chat_id.clone(), chat_id, paths, text, None);
+        // (What the box set goes with this message, and with no other.)
+        let (_quote, importance) = self.as_mut().rust_mut().take_files_compose();
+        self.send_files_in(chat_id.clone(), chat_id, paths, text, None, importance);
     }
 
     pub fn load_bot_messaging(self: Pin<&mut Self>, chat_id: &QString, bot: &QString) {
@@ -12261,9 +13804,12 @@ impl qobject::ChatBackend {
         }
     }
 
-    pub fn send_files_html(self: Pin<&mut Self>, paths: &QString, editor_html: &QString) {
+    pub fn send_files_html(mut self: Pin<&mut Self>, paths: &QString, editor_html: &QString) {
         let chat_id = self.rust().current_chat_id.to_string();
         let html = editor_html.to_string();
+        // (What the box set goes with this message, its quote too, and with
+        // no other: 0.6.1, a quote left set went with the next quick reply.)
+        let (quote, importance) = self.as_mut().rust_mut().take_files_compose();
         self.send_files_in(
             chat_id.clone(),
             chat_id,
@@ -12272,8 +13818,9 @@ impl qobject::ChatBackend {
             Some(FilesText {
                 html,
                 media: Vec::new(),
-                quote: None,
+                quote,
             }),
+            importance,
         );
     }
 
@@ -12294,7 +13841,7 @@ impl qobject::ChatBackend {
             return;
         }
         let thread = format!("{channel};messageid={root}");
-        self.send_files_in(channel, thread, paths, text, None);
+        self.send_files_in(channel, thread, paths, text, None, String::new());
     }
 
     /// Files into a post's thread with the reply box's formatted text (its
@@ -12318,25 +13865,47 @@ impl qobject::ChatBackend {
         }
         let media: Vec<api::messages::ComposeMedia> =
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
-        // Pasted pictures and captioned stickers go to the media store first.
-        let (paths_in, html_in) = (paths.to_string(), editor_html.to_string());
-        let (channel_in, root_in, quote_in) =
-            (channel.clone(), root.clone(), quote_json.to_string());
-        // (Its delivery option waits with it.)
-        let importance = self.rust().next_importance.clone();
+        // (Its delivery option, set just before, waits with it through the
+        // pictures' upload.)
+        let importance = std::mem::take(&mut self.as_mut().rust_mut().next_importance);
+        self.send_thread_files_html_as(
+            channel,
+            root,
+            paths.to_string(),
+            editor_html.to_string(),
+            media,
+            quote_json.to_string(),
+            importance,
+        );
+    }
+
+    /// [`Self::send_thread_files_html`] with its delivery option taken.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn send_thread_files_html_as(
+        mut self: Pin<&mut Self>,
+        channel: String,
+        root: String,
+        paths_in: String,
+        html_in: String,
+        media: Vec<api::messages::ComposeMedia>,
+        quote_in: String,
+        importance: String,
+    ) {
+        let waiting = (
+            channel.clone(),
+            root.clone(),
+            paths_in.clone(),
+            html_in.clone(),
+            quote_in.clone(),
+            importance.clone(),
+        );
         if self.as_mut().upload_compose_pictures(
             channel.clone(),
             media.clone(),
-            move |mut this, media| {
-                let json = serde_json::to_string(&media).unwrap_or_default();
-                this.as_mut().rust_mut().next_importance = importance;
-                this.send_thread_files_html(
-                    &QString::from(channel_in.as_str()),
-                    &QString::from(root_in.as_str()),
-                    &QString::from(paths_in.as_str()),
-                    &QString::from(html_in.as_str()),
-                    &QString::from(json.as_str()),
-                    &QString::from(quote_in.as_str()),
+            move |this, media| {
+                let (channel, root, paths, html, quote, importance) = waiting;
+                this.send_thread_files_html_as(
+                    channel, root, paths, html, media, quote, importance,
                 );
             },
         ) {
@@ -12346,35 +13915,39 @@ impl qobject::ChatBackend {
         // references set for them mustn't go with the next message.)
         self.as_mut().rust_mut().next_ams_refs.clear();
         self.as_mut().rust_mut().next_blur_hash.clear();
+        // (Its uploaded pictures' files are done with.)
+        Self::remove_uploaded_pictures(&media);
         let thread = format!("{channel};messageid={root}");
-        let quote_view = self.quote_from_view(&thread, quote_json);
+        let quote_view = self.quote_from_view(&thread, &QString::from(quote_in.as_str()));
         self.send_files_in(
             channel,
             thread,
-            paths,
+            &QString::from(paths_in.as_str()),
             &QString::default(),
             Some(FilesText {
-                html: editor_html.to_string(),
+                html: html_in,
                 media,
                 quote: quote_view,
             }),
+            importance,
         );
     }
 
     /// Upload `paths` for `chat_id`'s files and send them, with `text`, to
     /// `conversation`.
     pub(super) fn send_files_in(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         chat_id: String,
         conversation: String,
         paths: &QString,
         text: &QString,
         editor_html: Option<FilesText>,
+        importance: String,
     ) {
         let text = text.to_string();
         // Formatted text (the compose box's HTML) goes as Teams HTML, with
-        // its mentions and the delivery option set for this message.
-        let importance = std::mem::take(&mut self.as_mut().rust_mut().next_importance);
+        // its mentions and the delivery option set for this message (the
+        // caller's: taken at Send, 0.6.1).
         // (A quoted message goes first, as Teams' reply with a quote.)
         let rich = editor_html
             .filter(|t| !t.html.trim().is_empty() || t.quote.is_some())
@@ -12534,7 +14107,11 @@ impl qobject::ChatBackend {
                             )
                         });
                     }
-                    Err(e) => core_status(QString::from(short_error(&e).as_str())),
+                    Err(e) => core_status(QString::from(
+                        crate::failed_actions::Refused::SendFiles
+                            .line(&e, &short_error)
+                            .as_str(),
+                    )),
                 }
             });
         });
@@ -12553,11 +14130,29 @@ impl qobject::ChatBackend {
     pub(super) fn upload_compose_pictures<F>(
         self: Pin<&mut Self>,
         chat_id: String,
-        mut media: Vec<api::messages::ComposeMedia>,
+        media: Vec<api::messages::ComposeMedia>,
         then: F,
     ) -> bool
     where
         F: FnOnce(Pin<&mut Self>, Vec<api::messages::ComposeMedia>) + Send + 'static,
+    {
+        self.upload_compose_pictures_or(chat_id, media, then, |_| {})
+    }
+
+    /// [`Self::upload_compose_pictures`], with `failed` run (after the
+    /// status line says why) when they couldn't upload; the pasted pictures
+    /// stay on disk until all are up, for the message to go back to its
+    /// box.
+    pub(super) fn upload_compose_pictures_or<F, G>(
+        self: Pin<&mut Self>,
+        chat_id: String,
+        mut media: Vec<api::messages::ComposeMedia>,
+        then: F,
+        failed: G,
+    ) -> bool
+    where
+        F: FnOnce(Pin<&mut Self>, Vec<api::messages::ComposeMedia>) + Send + 'static,
+        G: FnOnce(Pin<&mut Self>) + Send + 'static,
     {
         let pending = |m: &api::messages::ComposeMedia| {
             (m.kind == "image" || m.kind == "pasted") && m.id.is_empty()
@@ -12588,8 +14183,9 @@ impl qobject::ChatBackend {
                         hashes.push((h, id.clone()));
                     }
                     m.id = id;
-                    let _ = std::fs::remove_file(&path);
                 }
+                // (Their files stay until the message is taken, for it to
+                // go back to its box if it's refused: remove_uploaded_pictures.)
                 anyhow::Ok((media, hashes))
             }
             .await;
@@ -12608,46 +14204,132 @@ impl qobject::ChatBackend {
                     }
                     then(this, media);
                 }
-                Err(e) => core_status(QString::from(
-                    tr("Couldn't send the picture: %1")
-                        .replace("%1", &short_error(&e))
-                        .as_str(),
-                )),
+                Err(e) => {
+                    core_status(QString::from(
+                        tr("Couldn't send the picture: %1")
+                            .replace("%1", &short_error(&e))
+                            .as_str(),
+                    ));
+                    failed(this);
+                }
             });
         });
         true
     }
 
+    /// The pictures we drew or pasted, once uploaded and their message
+    /// gone without sending: their files go.
+    pub(super) fn remove_uploaded_pictures(media: &[api::messages::ComposeMedia]) {
+        for f in uploaded_picture_files(media) {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+
     pub fn send_rich_media(mut self: Pin<&mut Self>, editor_html: &QString, media_json: &QString) {
         let media: Vec<api::messages::ComposeMedia> =
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
-        let chat_id = self.rust().current_chat_id.to_string();
-        let html_in = editor_html.to_string();
-        if self
+        // Where it goes and what its box set: as at Send, carried through
+        // the pictures' upload (0.6.1).
+        let box_media: Vec<serde_json::Value> =
+            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        // (Its chat's draft as at Send: loaded.)
+        self.as_mut().drafts_mut();
+        let Some(send) = self
             .as_mut()
-            .upload_compose_pictures(chat_id, media.clone(), move |this, media| {
-                let json = serde_json::to_string(&media).unwrap_or_default();
-                this.send_rich_media(
-                    &QString::from(html_in.as_str()),
-                    &QString::from(json.as_str()),
-                );
-            })
-        {
+            .rust_mut()
+            .rich_send(editor_html.to_string(), box_media)
+        else {
             return;
-        }
-        let (html, mentions) =
-            api::messages::teams_html_with_media(&editor_html.to_string(), &media);
-        let chat_id = self.rust().current_chat_id.to_string();
-        // A Loop component goes even without text.
-        if chat_id.is_empty() || (html.trim().is_empty() && self.rust().next_loop.is_none()) {
-            return;
-        }
-        let mentions = if mentions.is_empty() {
-            String::new()
-        } else {
-            serde_json::to_string(&mentions).unwrap_or_default()
         };
-        self.enqueue_with(chat_id, html, mentions);
+        self.send_rich_as(send, media);
+    }
+
+    /// A rich message sent (`send`), its pictures uploaded first.
+    pub(super) fn send_rich_as(
+        mut self: Pin<&mut Self>,
+        send: RichSend,
+        media: Vec<api::messages::ComposeMedia>,
+    ) {
+        let waiting = send.clone();
+        let back = send.clone();
+        if self.as_mut().upload_compose_pictures_or(
+            send.chat.clone(),
+            media.clone(),
+            move |this, media| this.send_rich_as(waiting, media),
+            move |this| this.rich_failed(back),
+        ) {
+            return;
+        }
+        let chat = send.chat.clone();
+        let draft_done = self.rust().sent_draft_is_done(&send);
+        let refused_back = send.clone();
+        let Some((o, schedule)) = self.as_mut().rust_mut().finish_rich(send, &media) else {
+            // (Not sent: signed in again since, or nothing to send.)
+            Self::remove_uploaded_pictures(&media);
+            return;
+        };
+        // Refused once its pictures are up (its schedule passed meanwhile;
+        // the box asked send_refusal before it let go): back to its chat,
+        // as one whose pictures couldn't upload, with the reason (0.6.2).
+        if let Some(why) = refusal(o.content.len(), schedule, teams_cli::clock::now_ms()) {
+            self.as_mut().rich_failed(refused_back);
+            core_status(QString::from(why.as_str()));
+            return;
+        }
+        // (Its pictures' files go once it has: TASK-0996.)
+        let mut o = o;
+        o.local_files.extend(uploaded_picture_files(&media));
+        // (Not scheduled after all: back where it was typed, as at Send.)
+        let back = schedule.and_then(|_| self.rust().rich_back(refused_back));
+        // Sent: the draft for its chat is done, unless written since.
+        if draft_done {
+            self.as_mut()
+                .set_draft(&QString::from(chat.as_str()), &QString::default());
+        }
+        match schedule {
+            Some(ms) => self.schedule_outgoing(o, ms, back),
+            None => self.submit_outgoing(o),
+        }
+    }
+
+    /// A rich message whose pictures couldn't upload: back in its chat's
+    /// box when that chat is shown (as at Send, the text typed since after
+    /// it), else in its kept draft; never in another chat's (0.6.1).
+    pub(super) fn rich_failed(mut self: Pin<&mut Self>, send: RichSend) {
+        let Some(back) = self.rust().rich_back(send) else {
+            return;
+        };
+        if back.loop_as_link {
+            core_status(QString::from(tr(
+                "Couldn't send the picture. Your Loop component is in the message as a link.",
+            )));
+        }
+        if back.open {
+            // Its quote, delivery option and schedule in its chat's draft
+            // too: the box's saves keep them from there (TASK-0978).
+            if returned_options_kept(self.as_mut().drafts_mut(), &back.chat, &back.draft) {
+                if let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
+                    tracing::warn!("saving drafts failed: {}", short_error(&e));
+                }
+                self.as_mut().publish_drafts();
+            }
+            let json = identity_mask::shown_draft(&back.chat, &back.draft).to_string();
+            // identity_mask: its quote as the chat's meeting allows (above)
+            self.compose_returned(
+                QString::from(back.chat.as_str()),
+                QString::from(json.as_str()),
+            );
+            return;
+        }
+        let drafts = self.as_mut().drafts_mut();
+        let old = drafts.remove(&back.chat).unwrap_or_default();
+        let draft = returned_draft(back.draft, old);
+        drafts.insert(back.chat.clone(), draft);
+        if let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
+            tracing::warn!("saving drafts failed: {}", short_error(&e));
+        }
+        self.as_mut().publish_drafts();
+        self.as_mut().roam_draft(back.chat);
     }
 }
 
@@ -13217,6 +14899,99 @@ fn message_senders(json: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// new_chat_answered's outcomes.
+const NEW_CHAT_MADE: &str = "made";
+const NEW_CHAT_REFUSED: &str = "refused";
+const NEW_CHAT_FAILED: &str = "failed";
+
+/// What a start_external_chat or create_group_chat request got.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum NewChatAnswer {
+    /// Made, as this chat id.
+    Made(String),
+    /// Refused by Teams (Teams free's groups service, ChatRefused).
+    Refused,
+    /// Not made: the error for the status line ("" for none).
+    Failed(String),
+}
+
+impl NewChatAnswer {
+    fn of(result: anyhow::Result<String>) -> Self {
+        match result {
+            Ok(id) => Self::Made(id),
+            Err(e) if api::is_chat_refused(&e) => Self::Refused,
+            Err(e) => Self::Failed(short_error(&e)),
+        }
+    }
+}
+
+/// start_external_chat's request: the chat with `mri` (a Teams free person,
+/// or anyone on a personal account), made.
+async fn made_external_chat(client: &TeamsClient, me: &str, mri: &str) -> NewChatAnswer {
+    NewChatAnswer::of(api::start_external_chat(client, me, mri).await)
+}
+
+/// create_group_chat's request: the group chat with `members` and `topic`
+/// made, with `text` sent in it first when there is any.
+async fn made_group_chat(
+    client: &TeamsClient,
+    members: &[String],
+    topic: &str,
+    text: &str,
+) -> NewChatAnswer {
+    NewChatAnswer::of(
+        async {
+            let id = api::create_group_chat(client, members, topic).await?;
+            if !text.trim().is_empty() {
+                api::send_message_with_client(client, &id, text).await?;
+            }
+            anyhow::Ok(id)
+        }
+        .await,
+    )
+}
+
+/// What an answer does, one step each (answer_new_chat).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NewChatStep {
+    /// select_chat: the chat opens (current_chat_id is the new id).
+    Select,
+    /// group_chat_created(id).
+    Created,
+    /// new_chat_answered(asked, id, outcome): every request's, once.
+    Answered,
+    /// reload_chats: the chat list (and the chat's row) comes after.
+    Reload,
+    /// new_chat_refused (Teams refused it).
+    Refused,
+    /// The error on the status line.
+    Status,
+}
+
+/// The order a made chat is announced in. What waits for it can't rely on
+/// the chat list having its row yet: the list reloads last. The QML tests'
+/// fake backends follow the same order (backend_chat_new_chat_tests.rs
+/// checks they match).
+const NEW_CHAT_MADE_ORDER: [NewChatStep; 4] = [
+    NewChatStep::Select,
+    NewChatStep::Created,
+    NewChatStep::Answered,
+    NewChatStep::Reload,
+];
+
+/// An answer's steps: each has new_chat_answered once.
+fn new_chat_steps(answer: &NewChatAnswer) -> &'static [NewChatStep] {
+    match answer {
+        NewChatAnswer::Made(_) => &NEW_CHAT_MADE_ORDER,
+        NewChatAnswer::Refused => &[NewChatStep::Refused, NewChatStep::Answered],
+        NewChatAnswer::Failed(_) => &[NewChatStep::Status, NewChatStep::Answered],
+    }
+}
+
+#[cfg(test)]
+#[path = "backend_chat_new_chat_tests.rs"]
+mod new_chat_tests;
+
 #[cfg(test)]
 #[path = "backend_chat_reach_tests.rs"]
 mod reach_tests;
@@ -13420,3 +15195,10 @@ mod picture_prefetch_tests {
         assert!(message_senders("not json").is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "backend_chat_clip_tests.rs"]
+mod clip_tests;
+#[cfg(test)]
+#[path = "backend_chat_refusal_tests.rs"]
+mod refusal_tests;

@@ -40,6 +40,9 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
   QMAKE: /usr/lib/qt6/bin/qmake6
+  # A QML file whose qmlcachegen needs more than 2 GB fails the build here
+  # (vendor/qt-build-utils; only a warning outside CI). TASK-1017.
+  OST_QMLCACHEGEN_LIMIT_FAIL: "1"
 
 jobs:
   # A push to a PR that only touches the backlog, docs or Markdown (an agent
@@ -63,6 +66,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
       tidy: ${{ steps.tidy.outputs.files }}
+      tls: ${{ steps.tls.outputs.tls }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -121,6 +125,25 @@ jobs:
             fi
           fi
           echo "files=$files" | tee -a "$GITHUB_OUTPUT"
+      # Whether the Ubuntu 26.10 job also runs calls' DTLS-SRTP tests against
+      # OpenSSL 4 (tools/ci/dtls-openssl4.sh, TASK-0989; several minutes, so
+      # only when what they test changes): a pull request or push that
+      # changes Cargo.lock, src/tls.rs, src/calling/, the script or this
+      # workflow. A run with nothing to compare (a new branch, a dispatch)
+      # runs them. The release workflow runs them every time.
+      - id: tls
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          tls=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$(git rev-list --no-walk --parents HEAD | wc -w)" = 3 ]; then
+            changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
+          elif [ "$GITHUB_EVENT_NAME" = push ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            changed=$(git diff --no-renames --name-only "$BEFORE" HEAD)
+          else changed=Cargo.lock
+          fi
+          printf '%s\n' "$changed" | grep -qE '^(Cargo\.lock|src/tls\.rs|src/calling/.*|tools/ci/dtls-openssl4\.sh|\.github/workflows/ci\.yml)$' || tls=false
+          echo "tls=$tls" | tee -a "$GITHUB_OUTPUT"
       # AGENTS.md: "Never reference future tasks (only tasks with id < current
       # task id)": an added task-file line naming a higher-numbered task fails
       # (tools/lint/task_refs.py, TASK-0810; Done tasks' older mentions are
@@ -342,6 +365,17 @@ jobs:
       # Coverage workflow leaves out by name (docs/testing/coverage.md).
       - name: The release check finds test-support code (tools/ci/no-test-support.sh)
         run: sh tools/ci/test_no_test_support.sh
+      - name: The fuzz runner leaves out video-only targets without video (fuzz/run.sh)
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/test_fuzz_run.sh
+      - name: The release check finds processes left after the Flatpak's quit (tools/ci/flatpak-quit-check.sh)
+        run: sh tools/ci/test_flatpak_quit_check.sh
+      # Box runs and agent builds read Build and test's steps out of this
+      # file (tools/ci/app-steps.sh): a step it can't run there (an action,
+      # a GitHub expression, a condition) fails here, with its tests.
+      - name: Every Build and test step can run outside GitHub (tools/ci/app-steps.sh)
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/test_app_steps.sh
       - name: Rust test code is left out of coverage
         if: ${{ !cancelled() }}
         run: sh tools/lint/lint.sh cov
@@ -417,7 +451,9 @@ jobs:
     # ost-desktop with the test harness, as development builds, and teams-cli
     # with the features ost-desktop turns on anyway.
     env:
-      TEST_FEATURES: ost-desktop/test-harness,teams-cli/audio,teams-cli/video,teams-cli/screencast
+      # (teams-cli's test-support: the harness flows' mock-services route;
+      # inert unless a flow starts the mock services, TASK-0926.)
+      TEST_FEATURES: ost-desktop/test-harness,teams-cli/audio,teams-cli/video,teams-cli/screencast,teams-cli/test-support
       OST_SAVE_COMPILER_CACHE: ${{ github.ref == 'refs/heads/main' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -550,6 +586,44 @@ jobs:
           [ "$out" = "teams-cli $v" ] || { echo "::error::teams-cli --version printed '$out', expected 'teams-cli $v'"; exit 1; }
       - name: Engine, desktop and video effects tests
         run: cargo test --locked -p teams-cli -p ost-desktop -p ost-vfx --features "$TEST_FEATURES" --lib --bins
+      # The harness flows (tools/coverage/flows; docs/testing/coverage.md,
+      # "Integration coverage") on this build, before a change merges: the
+      # app offscreen against ost-mock-services only (the flows' fake
+      # account, ids and tokens; no secret, so a fork's pull request runs
+      # them too). The Coverage workflow runs them again instrumented on
+      # main. No re-run: a flow that fails now and then is a flaky flow or a
+      # race in the app, and either wants fixing (TASK-0926).
+      - name: Harness flows (mock services only)
+        id: flows
+        timeout-minutes: 15
+        run: |
+          # (The build above made ost-mock-services: teams-cli's test-support
+          # is in TEST_FEATURES, and its own build here would rebuild the
+          # dependencies with other features, about 5 minutes.)
+          test -x target/debug/ost-mock-services || { echo "::error title=Harness flows::the build made no ost-mock-services"; exit 1; }
+          start=$(date +%s)
+          # (POSIX sh: run.py's own status through a file, as the pipe's is tee's;
+          # set +e there, as dash keeps -e inside a pipeline's group.)
+          { set +e; python3 tools/coverage/flows/run.py --app target/debug/ost-desktop --mock target/debug/ost-mock-services \
+              --work "$RUNNER_TEMP/flows" --budget 600 tools/coverage/flows/*/ 2>&1; echo $? > "$RUNNER_TEMP/flows.rc"; } | tee "$RUNNER_TEMP/flows.out"
+          rc=$(cat "$RUNNER_TEMP/flows.rc")
+          end=$(date +%s)
+          echo "Harness flows: $((end - start)) s" | tee -a "$GITHUB_STEP_SUMMARY"
+          # (On a failure the last line names the flow and its first failed
+          # check, as an error the pull request's checks show.)
+          if [ "$rc" != 0 ]; then echo "::error title=Harness flows::$(tail -1 "$RUNNER_TEMP/flows.out")"; exit "$rc"; fi
+      # A failed flow's logs and what the mock services got (synthetic data
+      # only).
+      - if: ${{ failure() && steps.flows.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: harness-flow-logs
+          path: |
+            ${{ runner.temp }}/flows/*/app.log
+            ${{ runner.temp }}/flows/*/mock.log
+            ${{ runner.temp }}/flows/*/mock/requests.json
+            ${{ runner.temp }}/flows/*/mock/trouter.jsonl
+          retention-days: 7
       - name: Compiler cache statistics
         if: ${{ !cancelled() }}
         run: sh tools/ci/ccache.sh finish
@@ -687,11 +761,28 @@ jobs:
           sh desktop/packaging/build-deb.sh "$v-ci" out
       - name: Install them and start the app headless
         run: sh desktop/packaging/test-deb-install.sh out
+      # Their programs link Ubuntu 26.10's OpenSSL 4, not another TLS
+      # library (desktop/packaging/check-tls-library.sh, TASK-1006; the
+      # release and its dry runs check every package the same way).
+      - name: The packages link OpenSSL 4
+        run: |
+          for f in out/ost-desktop_*.deb out/teams-cli_*.deb; do
+            d=$(mktemp -d)
+            dpkg-deb -x "$f" "$d"
+            sh desktop/packaging/check-tls-library.sh "$(basename "$f")" "$d"
+            rm -rf "$d"
+          done
       # The integration flows' mock-services route (teams-cli's test-support
       # feature) is never in a release: unpacked, no file in the packages
       # has its names (tools/ci/no-test-support.sh).
       - name: No test-support code in the packages
         run: sh tools/ci/no-test-support.sh out/*.deb
+      # Ubuntu 26.10 has OpenSSL 4, which its .deb (and Fedora 45's .rpm)
+      # links: calls' DTLS-SRTP tests against it (TASK-0989), when the
+      # changes job says what they test changed.
+      - name: Calls' DTLS-SRTP on OpenSSL 4
+        if: needs.changes.outputs.tls == 'true'
+        run: sh tools/ci/dtls-openssl4.sh
       - name: Compiler cache statistics
         if: ${{ !cancelled() }}
         run: sh tools/ci/ccache.sh finish

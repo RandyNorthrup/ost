@@ -64,7 +64,9 @@ Item {
     Rectangle {
         id: hcFill1
         anchors.fill: parent; radius: 4
-        color: root.filled ? root.fluentTheme.pick("#F5F5F5", "#141414", "#000000") : root.fluentTheme.surface
+        // (Fluent's NeutralBackground1: white, #292929 in Dark, black in
+        // High contrast; Teams 26334's Notifications dropdowns, TASK-0670.)
+        color: root.filled ? root.fluentTheme.pick("#F5F5F5", "#141414", "#000000") : root.fluentTheme.input
         border.color: root.filled ? "transparent" : !root.enabled ? root.fluentTheme.pick("#E0E0E0", "#424242", "#FFFFFF") : hover.hovered ? root.fluentTheme.strokeHover : root.fluentTheme.stroke; border.width: 0.67
         Rectangle { visible: !root.filled || list.opened; anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: list.opened ? 2 : 0.67; color: list.opened ? root.fluentTheme.brand : root.enabled ? root.fluentTheme.textSecondary : root.fluentTheme.pick("#E0E0E0", "#424242", "#000000") }
         Text {
@@ -89,7 +91,8 @@ Item {
         y: root.height + 2; width: root.width
         padding: 4
         height: Math.min(view.contentHeight, root.maxListHeight) + 8
-        background: FluentSurface { depth: 16; radius: 4; color: root.fluentTheme.surface }
+        // (The same #292929 in Dark: Teams 26334's listbox, TASK-0670.)
+        background: FluentSurface { depth: 16; radius: 4; color: root.fluentTheme.menu }
         onOpened: { view.currentIndex = Math.max(0, root.current); view.positionViewAtIndex(Math.max(0, root.current), ListView.Center); view.forceActiveFocus() }
         onClosed: if (view.activeFocus) root.forceActiveFocus()
         contentItem: ListView {

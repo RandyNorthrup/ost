@@ -1634,7 +1634,18 @@ fn web_storage_is_per_profile() {
         assert!(d.to_string_lossy().contains(&name), "{}", d.display());
     }
     assert!(ost_cache_dir().ends_with("ost"));
-    assert_eq!(feedback_base(), ost_cache_dir().join("feedback"));
+    // (This profile's own folder: TASK-0996.)
+    let base = feedback_base().unwrap();
+    assert!(base.ends_with("feedback"));
+    assert!(base.to_string_lossy().contains("/ost/accounts/"));
+    // Only a report folder made there counts as one (C: never the working
+    // folder, never a path out of it).
+    assert!(is_feedback_dir(&base.join("2026-12-22 10-00-00")));
+    assert!(!is_feedback_dir(&base));
+    assert!(!is_feedback_dir(&base.join("..")));
+    assert!(!is_feedback_dir(&base.join("a/b")));
+    assert!(!is_feedback_dir(std::path::Path::new("")));
+    assert!(!is_feedback_dir(std::path::Path::new("/tmp/x")));
     assert_eq!(local_open_roots()[0], ost_cache_dir());
     assert!(cache_base().ends_with("ost"));
 }
@@ -1777,6 +1788,194 @@ fn sign_out_removes_only_this_profiles_state_files() {
     remove_state_files_in(&dir, Some("test2"));
     let left = std::fs::read_dir(&dir).unwrap().count();
     assert_eq!(left, 1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Codex on #870 (security): signing out with a chat open whose box has a
+/// quote, delivery option or schedule set. Sign-out removes drafts.json,
+/// then the window leaves the chat, and the box keeps its options in the
+/// chat's draft (keep_draft_options) and saves its text (store_draft):
+/// neither may find the signed-out account's drafts, nor write drafts.json
+/// again, which the next account to sign in here would be shown. Once
+/// someone signs in, drafts are written again.
+#[test]
+fn signing_out_with_a_draft_open_doesnt_write_drafts_again() {
+    let dir = std::env::temp_dir().join(format!("ost-drafts-sealed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("drafts.json");
+    let chat = "19:sealed-a-0978@thread.v2";
+    let draft = |text: &str| Draft {
+        text: text.into(),
+        time: 7,
+        ..Default::default()
+    };
+    let mut drafts = Some(HashMap::from([(
+        chat.to_string(),
+        draft("A's unsent text"),
+    )]));
+    save_drafts_at(&path, drafts.as_ref().unwrap()).unwrap();
+    assert!(path.exists());
+    // Sign-out: the state files go (forget_signed_out_account_state), then
+    // the drafts in memory, before the window leaves its chat.
+    std::fs::remove_file(&path).unwrap();
+    seal_drafts(&mut drafts);
+    // The window leaves its chat: the box's options find no draft to keep
+    // them in, and its text saved, as store_draft does, isn't written.
+    let all = drafts.as_mut().unwrap();
+    assert!(all.get_mut(chat).is_none());
+    let options =
+        json!({ "quote": null, "importance": "urgent", "scheduleAt": 1_900_000_000_000_i64 });
+    assert!(
+        !all.get_mut(chat)
+            .is_some_and(|d| chat::keep_options_in_draft(d, &options))
+    );
+    all.insert(chat.to_string(), draft("A's unsent text"));
+    save_drafts_at(&path, all).unwrap();
+    assert!(!path.exists(), "drafts.json written again after sign-out");
+    // Signed in again: read again from that account's file, and written.
+    unseal_drafts(&mut drafts);
+    assert!(drafts.is_none());
+    save_drafts_at(
+        &path,
+        &HashMap::from([(chat.to_string(), draft("B's own"))]),
+    )
+    .unwrap();
+    assert!(path.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// 0.6.1: a sign-in as another account than the one this profile kept
+/// sends, drafts and answered requests for removes them (A's draft is never
+/// roamed, nor A's queue sent, as B); the same account signing in again,
+/// its id in another case or form, keeps every one.
+#[test]
+fn another_accounts_kept_state_goes_at_sign_in_and_the_same_accounts_stays() {
+    use teams_cli::identity::AccountIdentity;
+    let dir = std::env::temp_dir().join(format!("ost-account-switch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let a_oid = "0a0a0a0a-0000-4000-8000-00000000000a";
+    let b_oid = "0b0b0b0b-0000-4000-8000-00000000000b";
+    let a = AccountIdentity::work(a_oid, Some("t".into()), None, None);
+    let b = AccountIdentity::work(b_oid, Some("t".into()), None, None);
+    let keep = |dir: &std::path::Path| {
+        for n in ["outbox.json", "drafts.json", "chat-requests.json"] {
+            std::fs::write(
+                dir.join(n),
+                b"{\"19:x@thread.v2\":{\"text\":\"A's\",\"time\":1}}",
+            )
+            .unwrap();
+        }
+    };
+    let kept = |dir: &std::path::Path| {
+        let mut v: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    };
+    let marker = |dir: &std::path::Path| std::fs::read_to_string(dir.join("account.json")).unwrap();
+    let all = [
+        "account.json",
+        "chat-requests.json",
+        "drafts.json",
+        "outbox.json",
+    ];
+    // A signed in (state from before 0.6.1: no account recorded, A's queue).
+    keep(&dir);
+    assert!(!forget_another_accounts_files_in(
+        &dir,
+        None,
+        &a,
+        &[format!("8:orgid:{a_oid}")]
+    ));
+    assert_eq!(kept(&dir), all);
+    assert!(marker(&dir).contains(&a.mri));
+    // A again, its session ended: kept, whatever the case.
+    let a_upper = AccountIdentity::work(&a_oid.to_uppercase(), Some("t".into()), None, None);
+    assert!(!forget_another_accounts_files_in(&dir, None, &a_upper, &[]));
+    assert_eq!(kept(&dir), all);
+    // B signs in: A's go; B is recorded.
+    assert!(forget_another_accounts_files_in(&dir, None, &b, &[]));
+    assert_eq!(kept(&dir), ["account.json"]);
+    assert!(marker(&dir).contains(&b.mri));
+    // No account recorded: told by the queue's senders (A's, bare id).
+    std::fs::remove_file(dir.join("account.json")).unwrap();
+    keep(&dir);
+    assert!(forget_another_accounts_files_in(
+        &dir,
+        None,
+        &b,
+        &[a_oid.to_string()]
+    ));
+    assert_eq!(kept(&dir), ["account.json"]);
+    // No account and nothing queued (a first start): nothing goes.
+    std::fs::remove_file(dir.join("account.json")).unwrap();
+    keep(&dir);
+    assert!(!forget_another_accounts_files_in(&dir, None, &b, &[]));
+    assert_eq!(kept(&dir), all);
+    // The identity not known yet (no object ID: an early start, a renewal
+    // under way): nothing goes, nothing is recorded, B is told later.
+    let unknown = AccountIdentity {
+        object_id: String::new(),
+        ..b.clone()
+    };
+    assert!(!forget_another_accounts_files_in(&dir, None, &unknown, &[]));
+    assert!(marker(&dir).contains(b_oid), "the record stands");
+    std::fs::remove_file(dir.join("account.json")).unwrap();
+    assert!(!forget_another_accounts_files_in(
+        &dir,
+        None,
+        &unknown,
+        &[format!("8:orgid:{a_oid}")]
+    ));
+    assert_eq!(
+        kept(&dir),
+        ["chat-requests.json", "drafts.json", "outbox.json"],
+        "kept, unrecorded"
+    );
+    // A personal account: its queue under its Skype ID while this sign-in
+    // knows only its cid form can't be told: kept, unrecorded. Its cid
+    // form, or a record of its object ID, is sure: kept and recorded.
+    let personal = |mri: &str| AccountIdentity {
+        kind: teams_cli::identity::AccountKind::Personal,
+        mri: mri.into(),
+        object_id: "00000000-0000-0000-0ca2-738c364862c6".into(),
+        tenant_id: None,
+        display_name: None,
+        upn: None,
+    };
+    let early = personal("8:live:.cid.ca2738c364862c6");
+    assert!(!forget_another_accounts_files_in(
+        &dir,
+        None,
+        &early,
+        &["8:live:someone_1".into()]
+    ));
+    assert!(!dir.join("account.json").exists());
+    assert!(!forget_another_accounts_files_in(
+        &dir,
+        None,
+        &early,
+        &["8:live:.cid.ca2738c364862c6".into()]
+    ));
+    assert!(marker(&dir).contains("0ca2-738c364862c6"));
+    let known = personal("8:live:someone_1");
+    assert!(!forget_another_accounts_files_in(
+        &dir,
+        None,
+        &known,
+        &["8:live:someone_1".into()]
+    ));
+    assert_eq!(kept(&dir), all);
+    // Another personal account (its own object ID) signing in here: goes.
+    let other = AccountIdentity {
+        object_id: "00000000-0000-0000-0111-111111111111".into(),
+        ..personal("8:live:someone_else")
+    };
+    assert!(forget_another_accounts_files_in(&dir, None, &other, &[]));
+    assert_eq!(kept(&dir), ["account.json"]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -2001,4 +2200,54 @@ fn pushed_suggested_replies_reach_a_chat_in_its_own_window() {
         &windows,
         "19:a@thread.v2"
     ));
+}
+
+/// TASK-0916: a chat selected again while its load is on its way doesn't
+/// start another (TASK-0849's ten opens read three chats twice that way).
+#[test]
+fn a_second_select_of_a_chat_opening_reads_nothing_more() {
+    assert!(chat::select_loads("19:a@thread.v2", None));
+    assert!(!chat::select_loads(
+        "19:a@thread.v2",
+        Some("19:a@thread.v2")
+    ));
+    // Another chat's load on its way: this one loads.
+    assert!(chat::select_loads("19:a@thread.v2", Some("19:b@thread.v2")));
+    assert!(!chat::select_loads("", None));
+}
+
+/// TASK-0924: a meeting chat muted by your meeting-chat notification
+/// settings follows them when they change, in its own RSVP mode (its
+/// rsvpMode; none: v2); one whose alerts say (no settingsMute) or that you
+/// muted from the menu (settingsMute null) doesn't.
+#[test]
+fn meeting_chats_muted_by_your_settings_follow_them() {
+    let mut rows = vec![
+        json!({"id": "19:meeting_a@thread.v2", "muted": false, "rsvpMode": "v2", "settingsMute": {"madeByYou": false, "rsvp": "Accepted"}}),
+        json!({"id": "19:meeting_b@thread.v2", "muted": true, "rsvpMode": "v2", "settingsMute": {"madeByYou": false, "rsvp": null}}),
+        json!({"id": "19:meeting_c@thread.v2", "muted": false, "rsvpMode": "v2", "settingsMute": {"madeByYou": true, "rsvp": "Accepted"}}),
+        json!({"id": "19:meeting_d@thread.v2", "muted": false, "rsvpMode": "v2", "settingsMute": null}),
+        json!({"id": "19:meeting_e@thread.v2", "muted": false, "rsvpMode": "v1"}),
+        json!({"id": "19:meeting_f@thread.v2", "muted": true, "rsvpMode": "v1", "settingsMute": {"madeByYou": false, "rsvp": null}}),
+        json!({"id": "19:meeting_g@thread.v2", "muted": true, "rsvpMode": "legacy", "settingsMute": {"madeByYou": true, "rsvp": null}}),
+        json!({"id": "19:meeting_h@thread.v2", "muted": false, "settingsMute": {"madeByYou": false, "rsvp": "Tentative"}}),
+    ];
+    // Accepted meetings' chats muted in v2 (yours never), nothing in v1 or
+    // legacy; each row by its own mode.
+    let rule = |mode: api::RsvpMode, mine: bool, rsvp: Option<&str>| {
+        mode == api::RsvpMode::V2 && !mine && rsvp == Some("Accepted")
+    };
+    assert!(remute_by_settings(&mut rows, rule));
+    let muted: Vec<bool> = rows.iter().map(|c| c["muted"].as_bool().unwrap()).collect();
+    assert_eq!(
+        muted,
+        [true, false, false, false, false, false, false, false]
+    );
+    // The same settings again: nothing changes.
+    assert!(!remute_by_settings(&mut rows, rule));
+    // Back to Teams' defaults (api's rule, nothing handed over here): v2
+    // mutes the unanswered one, v1 the unanswered one, legacy yours too.
+    assert!(remute_by_settings(&mut rows, api::meeting_chat_muted_in));
+    let muted: Vec<bool> = rows.iter().map(|c| c["muted"].as_bool().unwrap()).collect();
+    assert_eq!(muted, [false, true, false, false, false, true, true, false]);
 }

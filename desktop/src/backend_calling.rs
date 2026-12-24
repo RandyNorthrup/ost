@@ -76,6 +76,9 @@ pub mod qobject {
         #[qproperty(QString, call_language_mismatch)]
         /// The meeting is locked (Teams' Lock the meeting).
         #[qproperty(bool, call_meeting_locked)]
+        /// The meeting's updates (roster pushes) aren't reaching OST, so
+        /// it can't show who joins or whether it's recorded (TASK-0876).
+        #[qproperty(bool, call_roster_pushes_missing)]
         /// The call is a scheduled meeting joined from its link (not a
         /// chat's group call or Meet now).
         #[qproperty(bool, call_scheduled)]
@@ -422,8 +425,14 @@ pub mod qobject {
         fn video_tenant_backgrounds(self: Pin<&mut CallBackend>) -> QString;
         /// What Teams' effects pane reads from ECS Calling for the
         /// backgrounds: {policy (customVideoBackgroundsFilterByPolicy:
-        /// NoFilters, BlurOnly, BlurAndDefaultBackgrounds, AllFilters),
-        /// tenantOn, mandatoryTenant, requiredOn, bannerOn, mandatoryBlur}.
+        /// NoFilters, BlurOnly, BlurAndDefaultBackgrounds, AllFilters: the
+        /// meeting policy's videoFiltersMode, else ECS'; AllFilters when
+        /// neither has one, and then policySet is false),
+        /// tenantOn, mandatoryTenant, requiredOn, bannerOn, mandatoryBlur,
+        /// videoBackground, userUpload, greenScreenPref, extensibility,
+        /// tenantCount}
+        /// (TASK-0721). Once ECS loads, video_tenant_backgrounds_ready
+        /// follows.
         #[qinvokable]
         fn video_background_policy(self: &CallBackend) -> QString;
         /// Teams' Add new: keep the picture at `url` (a decoded file URL or
@@ -1867,6 +1876,9 @@ pub(crate) fn call_meeting_locked() -> bool {
 pub(crate) fn set_call_meeting_locked(v: bool) {
     CALL.with(|o| o.set_call_meeting_locked(v));
 }
+pub(crate) fn set_call_roster_pushes_missing(v: bool) {
+    CALL.with(|o| o.set_call_roster_pushes_missing(v));
+}
 pub(crate) fn call_scheduled() -> bool {
     CALL.with(|o| *o.call_scheduled()).unwrap_or_default()
 }
@@ -2487,6 +2499,7 @@ pub struct CallRust {
     chat_live_roster_json: QString,
     call_muted_remotely: i32,
     call_meeting_locked: bool,
+    call_roster_pushes_missing: bool,
     call_network_strength: QString,
     call_language_mismatch: QString,
     call_scheduled: bool,
@@ -2621,7 +2634,7 @@ pub struct CallRust {
     /// banner's dismissed calls, and a read in flight.
     pub(super) other_device_calls: Vec<api::active_calls::UserCall>,
     pub(super) other_device_dismissed: HashSet<String>,
-    pub(super) other_device_reading: bool,
+    pub(super) other_device_reading: super::other_device::ReadGate,
     /// Join now (or as an attendee) is looking at the preheated call.
     pub(super) prejoin_picking: bool,
     /// The calls' ids, mirrored from the call slot (the Qt thread never
@@ -2786,21 +2799,38 @@ impl qobject::CallBackend {
     }
 
     pub fn video_background_policy(&self) -> QString {
-        let raw = |k: &str| teams_cli::api::ecs::setting("calling", k);
+        // (ECS loading tells the views to read this again: the call bar and
+        // Settings read it before any picker opens.)
+        let _ = crate::video_effects::PICKER_QT.set(self.qt_thread());
         let flag = crate::video_effects::ecs_flag;
-        let policy = raw("customVideoBackgroundsFilterByPolicy")
-            .and_then(|v| v.as_str().map(str::to_string))
-            .filter(|p| !p.is_empty())
-            .unwrap_or_else(|| "AllFilters".into());
+        // The meeting policy's video filters mode (Teams' setting is
+        // policy-backed, meetingPolicy.videoFiltersMode); ECS' key only
+        // where the policy has none.
+        let set = crate::video_effects::video_filters_policy();
+        let policy_set = set.is_some();
+        let policy = set.unwrap_or_else(|| "AllFilters".into());
         let v = serde_json::json!({
             "policy": policy,
+            "policySet": policy_set,
+            "videoBackground": flag("enableVideoBackground", true),
+            "userUpload": flag("enableVideoBackgroundUserUpload", true),
+            // Teams 26334's own defaults where ECS says nothing (its prod
+            // config, for the desktop app): video backgrounds on, uploads on,
+            // the green screen preference on.
+            "greenScreenPref": crate::video_effects::green_screen_pref(),
+            // Teams' video effects apps (its video extensibility): OST's
+            // Custom Filters, unless the organization blocks the app.
+            "extensibility": teams_cli::policy::current().app_allowed(crate::video_effects::FILTERS_APP, false),
+            // The organization's images loaded so far (their count, without
+            // starting a load: ECS loading loads them).
+            "tenantCount": crate::video_effects::tenant().len(),
             "tenantOn": flag("enableTenantMeetingBackgroundImages", true),
             "mandatoryTenant": flag("enableMandatoryTenantBackground", true),
             "requiredOn": flag("enableRequiredTenantBackground", true),
             "bannerOn": flag("enableManagedBackgroundEffectsBanner", true),
-            // Teams: enableMandatoryBackground and the tenant's
-            // enableMandatoryBackgroundPolicy.
-            "mandatoryBlur": flag("enableMandatoryBackground", true) && flag("enableMandatoryBackgroundPolicy", false),
+            // Teams: ECS enableMandatoryBackground and the branding
+            // policy's requireBackgroundEffect (TASK-0934).
+            "mandatoryBlur": crate::video_effects::mandatory_blur(),
         });
         QString::from(v.to_string().as_str())
     }
@@ -9664,7 +9694,7 @@ impl qobject::CallBackend {
                     "[]".to_string()
                 }
             };
-            tracing::info!(query = %query, rooms = %json, "rooms found");
+            tracing::info!(query_len = query.chars().count(), "rooms found");
             let _ = qt.queue(move |mut this| {
                 this.as_mut()
                     .tenant_rooms_ready(QString::from(query.as_str()), QString::from(json.as_str()))
@@ -11119,8 +11149,8 @@ impl qobject::CallBackend {
             teams_cli::calling::meeting_options::utf16le_with_bom(&self.rust().attendance.tsv());
         let msg =
             match teams_cli::api::files::save_unique(&dir, "meetingAttendanceList.csv", &bytes) {
-                Ok(path) => {
-                    tracing::info!(path = %path.display(), "attendance list saved");
+                Ok(_) => {
+                    tracing::info!("attendance list saved");
                     file_downloaded(true)
                 }
                 Err(e) => {
@@ -11243,9 +11273,12 @@ impl qobject::CallBackend {
                 if !latest(&key) {
                     return Ok(None);
                 }
-                // One at a time, in OST's private runtime folder.
-                let path =
-                    teams_cli::private_files::write_new(&format!("voicemail.{ext}"), &bytes)?;
+                // One at a time, in this profile's own part of OST's
+                // private runtime folder, gone at sign-out (TASK-0996).
+                let dir = teams_cli::private_fs::account_runtime_dir()?;
+                let (path, mut f) =
+                    teams_cli::private_files::create_new_in(&dir, &format!("voicemail.{ext}"))?;
+                std::io::Write::write_all(&mut f, &bytes)?;
                 anyhow::Ok(Some(serde_json::json!({
                     "key": key,
                     "transcript": vm.transcript,
@@ -11802,7 +11835,7 @@ pub(crate) async fn room_incoming(
         kind.and_then(|k| k.end),
         thread_meeting.as_ref().map(|m| m.end.as_str()),
     );
-    tracing::info!(%title, %meeting_end, auto_exit, "room mode: call title");
+    tracing::info!(title_len = title.chars().count(), %meeting_end, auto_exit, "room mode: call title");
     let accept = calling_logic::room_accepts(&decision);
     if let Decision::Ring(reason) = decision {
         tracing::info!(reason, "room mode: ringing on the console");

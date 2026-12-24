@@ -15,6 +15,9 @@ import QtQuick
 // Main.qml's (its context), which the linter can't see from here:
 // qmllint disable unqualified
 QtObject {
+    id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property list<QtObject> timers: [
 
     // --paste-picture-test: in the test group chat, the clipboard's picture is
@@ -57,7 +60,7 @@ QtObject {
                 c.focusEditor()
                 if (inChannel || file) {
                     // The text before the picture.
-                    const esc = t => theme.esc(t)
+                    const esc = t => root.th.esc(t)
                     c.insertText(lines.slice(0, picAt + 1).map(l => esc(l.replace("[pic]", "").trim())).join("<br>") + "<br>")
                 }
                 if (file) { const sz = arg("--paste-picture-size=").split("x"); c.pictureForTest(file, parseInt(sz[0]) || 0, parseInt(sz[1]) || 0); log("pasted file", file, "media", c.mediaInUse()) }
@@ -67,7 +70,7 @@ QtObject {
             case 3: cap(""); if (Qt.application.arguments.indexOf("--paste-picture-send") < 0) { Qt.quit(); return } break
             case 4:
                 if (!inChannel && !file) c.insertText(text)
-                else if (picAt + 1 < lines.length) c.insertText("<br>" + lines.slice(picAt + 1).map(l => theme.esc(l.trim())).join("<br>"))
+                else if (picAt + 1 < lines.length) c.insertText("<br>" + lines.slice(picAt + 1).map(l => root.th.esc(l.trim())).join("<br>"))
                 break
             case 5: log("check", c.preSendCheck() || "fine"); conversation.sendForTest(); break
             case 10: {

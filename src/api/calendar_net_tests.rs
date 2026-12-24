@@ -934,6 +934,47 @@ async fn events_by_ical_uid_and_their_bodies() {
 }
 
 #[tokio::test]
+async fn an_invitations_page_names_its_teams_meetings_organizer() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let organizer = "01c4860d-5776-4b16-8736-6a739fcc8b34";
+    let props = json!({"cid": "19:meeting_x@thread.v2", "uid": null, "private": true}).to_string();
+    let event = |is_organizer: bool| {
+        json!({"id": "EV1", "body": {"content": ""}, "isOrganizer": is_organizer,
+               "organizer": {"emailAddress": {"name": "OST Test 3", "address": "ost-test3@x.test"}},
+               "singleValueExtendedProperties": [{"id": "p", "value": props}]})
+    };
+    server.json("GET", &format!("{GRAPH}/me/events/EV1?"), 200, event(false));
+    server.json(
+        "GET",
+        &format!("{GRAPH}/users/ost-test3%40x.test"),
+        200,
+        json!({"id": organizer, "displayName": "OST Test 3", "mail": "ost-test3@x.test"}),
+    );
+    let d = event_detail(&client, "", "EV1").await.unwrap();
+    let r = one(&server, "GET", &format!("{GRAPH}/me/events/EV1?"));
+    assert!(r.query("$select").unwrap().contains("isOrganizer"));
+    let u = one(&server, "GET", &format!("{GRAPH}/users/"));
+    assert_eq!(u.query("$select").as_deref(), Some("id,displayName,mail"));
+    assert_eq!(d["teams_organizer"]["mri"], format!("8:orgid:{organizer}"));
+    assert_eq!(d["teams_organizer"]["name"], "OST Test 3");
+    assert_eq!(d["teams_organizer"]["address"], "ost-test3@x.test");
+    assert_eq!(d["teams_thread"], "19:meeting_x@thread.v2");
+
+    // Your own meeting: no lookup (the page has you).
+    server.json("GET", &format!("{GRAPH}/me/events/EV1?"), 200, event(true));
+    let d = event_detail(&client, "", "EV1").await.unwrap();
+    assert_eq!(d["teams_organizer"], Value::Null);
+    assert_eq!(server.requests_to(&format!("{GRAPH}/users/")).len(), 1);
+
+    // An organizer Graph can't name (another tenant's): none.
+    server.json("GET", &format!("{GRAPH}/me/events/EV1?"), 200, event(false));
+    server.json("GET", &format!("{GRAPH}/users/"), 404, json!({}));
+    let d = event_detail(&client, "", "EV1").await.unwrap();
+    assert_eq!(d["teams_organizer"], Value::Null);
+}
+
+#[tokio::test]
 async fn an_events_page_reads_its_series_and_channel_organizer() {
     let server = MockServer::start();
     let client = server.sign_in();
@@ -983,6 +1024,7 @@ async fn an_events_page_reads_its_series_and_channel_organizer() {
     assert_eq!(d["teams_organizer"]["address"], "olive@x.test");
     assert_eq!(d["teams_organizer"]["mri"], format!("8:orgid:{organizer}"));
     assert_eq!(d["conference_id"], "998877");
+    assert_eq!(d["teams_thread"], "19:chan@thread.tacv2");
     assert_eq!(d["reminder"], -1);
     assert_eq!(d["response_requested"], false);
     assert_eq!(d["hide_attendees"], true);
@@ -2141,6 +2183,53 @@ async fn a_meet_nows_chat_is_updated_as_teams_does() {
     );
 }
 
+// TASK-0976: a Meet now's chat the chat service doesn't have yet (404 just
+// after the meeting is made) is asked for again, then updated.
+#[tokio::test]
+async fn a_meet_nows_chat_not_there_yet_is_asked_for_again() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let join =
+        "https://teams.microsoft.com/l/meetup-join/19%3ameeting_late%40thread.v2/0?context=x";
+    let thread = format!("{CHAT}/v1/threads/19%3Ameeting_late%40thread.v2");
+    let gets = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = gets.clone();
+    server.on("GET", &thread, move |_| {
+        if seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            Reply::json(
+                404,
+                json!({"errorCode": 404, "message": "Thread not found"}),
+            )
+        } else {
+            Reply::json(200, json!({"properties": {"meeting": {"subject": "x"}}}))
+        }
+    });
+    server.on("PUT", &thread, |_| Reply::json(200, json!({})));
+    update_instant_meeting(&client, join, "Started", true)
+        .await
+        .unwrap();
+    assert_eq!(gets.load(std::sync::atomic::Ordering::SeqCst), 2);
+    let puts: Vec<Request> = server
+        .requests_to(&thread)
+        .into_iter()
+        .filter(|r| r.method == "PUT")
+        .collect();
+    assert_eq!(puts.len(), 2, "the topic and the meeting property");
+    // Any other failure isn't asked again.
+    let gets2 = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen2 = gets2.clone();
+    server.on("GET", &thread, move |_| {
+        seen2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Reply::json(403, json!({}))
+    });
+    assert!(
+        update_instant_meeting(&client, join, "x", true)
+            .await
+            .is_err()
+    );
+    assert_eq!(gets2.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
 #[tokio::test]
 async fn a_new_work_events_id_is_translated_to_its_immutable_id() {
     let server = MockServer::start();
@@ -3100,4 +3189,65 @@ async fn a_personal_events_people_by_ical_come_from_the_middle_tier() {
         json!({ "address": "someone@outlook.test" })
     );
     assert!(server.requests_to(GRAPH).is_empty());
+}
+
+#[tokio::test]
+async fn this_and_following_with_its_start_moved_sends_the_masters_own_rule() {
+    // (TASK-1015) "The first Monday, 12 times": its occurrence of February 1
+    // edited this and following, only its Start date moved a week later.
+    // Graph gives the occurrence no recurrence: the master's is read.
+    let server = MockServer::start();
+    let client = web(&server);
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/events/OCC1?"),
+        200,
+        json!({"subject": "Plan", "isAllDay": false, "showAs": "busy", "seriesMasterId": "MASTER1",
+               "type": "occurrence",
+               "start": {"dateTime": "2027-02-01T18:00:00.0000000", "timeZone": "UTC"},
+               "end": {"dateTime": "2027-02-01T18:30:00.0000000", "timeZone": "UTC"},
+               "location": {"displayName": ""}, "attendees": []}),
+    );
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/events/MASTER1?"),
+        200,
+        json!({"subject": "Plan", "isAllDay": false, "showAs": "busy", "type": "seriesMaster",
+               "start": {"dateTime": "2027-01-04T18:00:00.0000000", "timeZone": "UTC"},
+               "end": {"dateTime": "2027-01-04T18:30:00.0000000", "timeZone": "UTC"},
+               "location": {"displayName": ""}, "attendees": [],
+               "recurrence": {"pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["monday"], "index": "first"},
+                              "range": {"type": "numbered", "startDate": "2027-01-04", "numberOfOccurrences": 12}}}),
+    );
+    server.json("POST", &format!("{OWA}UpdateCalendarEvent"), 200, owa_ok());
+    let mut f = form("2027-02-08T10:00:00-08:00", "2027-02-08T10:30:00-08:00");
+    f.subject = "Plan".into();
+    f.show_as = "Busy".into();
+    f.scope = "following".into();
+    f.recurrence = Some(
+        json!({"pattern": {"patternType": 3, "monthly": {"interval": 1, "dayOfMonth": 8}},
+                               "range": {"startDate": "2027-02-08T00:00:00-08:00", "endDate": null}}),
+    );
+    f.recurrence_changed = true;
+    f.recurrence_kept = true;
+    send_event_update(&client, "OCC1", &f).await.unwrap();
+    one(&server, "GET", &format!("{GRAPH}/me/events/MASTER1?"));
+    let b = owa_json(&one(&server, "POST", &format!("{OWA}UpdateCalendarEvent")));
+    // To the occurrence, this and following, with the master's rule.
+    assert_eq!(b["Body"]["EventId"]["Id"], "OCC1");
+    assert_eq!(b["Body"]["EventScope"], 2);
+    let rec = b["Body"]["ItemChange"]["Updates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["Path"]["FieldURI"] == "Recurrence")
+        .map(|u| u["Item"]["Recurrence"].clone())
+        .unwrap_or_default();
+    assert_eq!(
+        rec["RecurrencePattern"]["__typename"],
+        "RelativeMonthlyRecurrence"
+    );
+    assert_eq!(rec["RecurrencePattern"]["DayOfWeekIndex"], "First");
+    assert_eq!(rec["RecurrenceRange"]["NumberOfOccurrences"], 12);
+    assert_eq!(rec["RecurrenceRange"]["StartDate"], "2027-02-08");
 }

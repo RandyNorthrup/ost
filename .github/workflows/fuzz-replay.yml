@@ -69,6 +69,7 @@ on:
       - src/api/me.rs
       - src/api/meeting_notes.rs
       - src/api/messages.rs
+      - src/api/missing.rs
       - src/api/mod.rs
       - src/api/msgactions.rs
       - src/api/outbox.rs
@@ -159,6 +160,7 @@ on:
       - src/calling/much.rs
       - src/calling/network_quality.rs
       - src/calling/outgoing.rs
+      - src/calling/packet_pacer.rs
       - src/calling/phone_audio.rs
       - src/calling/pixfmt.rs
       - src/calling/playout.rs
@@ -167,6 +169,7 @@ on:
       - src/calling/recording.rs
       - src/calling/recording_consent.rs
       - src/calling/relays.rs
+      - src/calling/reoffer_pace.rs
       - src/calling/room_mode.rs
       - src/calling/roster.rs
       - src/calling/rtcp.rs
@@ -186,10 +189,15 @@ on:
       - src/calling/system_sound.rs
       - src/calling/task_guard.rs
       - src/calling/test_tone.rs
+      - src/calling/testdata/colour17x9.jpg
       - src/calling/testdata/grey16x8.jpg
       - src/calling/transcript.rs
       - src/calling/turn.rs
       - src/calling/twcc.rs
+      - src/calling/vaapi.rs
+      - src/calling/vaapi_h264.rs
+      - src/calling/vaapi_h264_dec.rs
+      - src/calling/vaapi_jpeg.rs
       - src/calling/video.rs
       - src/calling/voice_isolation.rs
       - src/calling/webrtc_audio.rs
@@ -214,6 +222,7 @@ on:
       - src/trouter/mod.rs
       - src/trouter/registrar.rs
       - src/trouter/session.rs
+      - src/trouter/v4c.rs
       - src/trouter/websocket.rs
       - vfx/selfie_segmentation_landscape.onnx
       - vfx/src/avatar.rs
@@ -278,6 +287,7 @@ on:
       - src/api/me.rs
       - src/api/meeting_notes.rs
       - src/api/messages.rs
+      - src/api/missing.rs
       - src/api/mod.rs
       - src/api/msgactions.rs
       - src/api/outbox.rs
@@ -368,6 +378,7 @@ on:
       - src/calling/much.rs
       - src/calling/network_quality.rs
       - src/calling/outgoing.rs
+      - src/calling/packet_pacer.rs
       - src/calling/phone_audio.rs
       - src/calling/pixfmt.rs
       - src/calling/playout.rs
@@ -376,6 +387,7 @@ on:
       - src/calling/recording.rs
       - src/calling/recording_consent.rs
       - src/calling/relays.rs
+      - src/calling/reoffer_pace.rs
       - src/calling/room_mode.rs
       - src/calling/roster.rs
       - src/calling/rtcp.rs
@@ -395,10 +407,15 @@ on:
       - src/calling/system_sound.rs
       - src/calling/task_guard.rs
       - src/calling/test_tone.rs
+      - src/calling/testdata/colour17x9.jpg
       - src/calling/testdata/grey16x8.jpg
       - src/calling/transcript.rs
       - src/calling/turn.rs
       - src/calling/twcc.rs
+      - src/calling/vaapi.rs
+      - src/calling/vaapi_h264.rs
+      - src/calling/vaapi_h264_dec.rs
+      - src/calling/vaapi_jpeg.rs
       - src/calling/video.rs
       - src/calling/voice_isolation.rs
       - src/calling/webrtc_audio.rs
@@ -423,6 +440,7 @@ on:
       - src/trouter/mod.rs
       - src/trouter/registrar.rs
       - src/trouter/session.rs
+      - src/trouter/v4c.rs
       - src/trouter/websocket.rs
       - vfx/selfie_segmentation_landscape.onnx
       - vfx/src/avatar.rs

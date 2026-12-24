@@ -13,6 +13,8 @@ import QtQuick.Controls.Basic
 // popover; Rich style its Heading 1-3 / Paragraph menu.
 Item {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     height: 43
     /// What applies at the cursor (RichText.state).
     property var st: ({})
@@ -145,7 +147,7 @@ Item {
             required property var modelData
             x: modelData.x - (modelData.divider ? 9 : 0); y: 9
             width: (modelData.divider ? 9 : 0) + (modelData.item.wide ? 100 : 32); height: 32
-            Rectangle { visible: slotItem.modelData.divider; x: 4; y: 6; width: 1; height: 20; color: theme.stroke }
+            Rectangle { visible: slotItem.modelData.divider; x: 4; y: 6; width: 1; height: 20; color: root.th.stroke }
             Rectangle {
                 id: btn
                 x: slotItem.modelData.divider ? 9 : 0
@@ -155,14 +157,14 @@ Item {
                 FluentIcon {
                     x: slotItem.modelData.item.wide ? 6 : (32 - size) / 2; anchors.verticalCenter: parent.verticalCenter; size: slotItem.modelData.glyph
                     name: slotItem.modelData.item.icon
-                    color: hover.hovered || btn.on ? theme.brand : theme.textStrong
+                    color: hover.hovered || btn.on ? root.th.brand : root.th.textStrong
                 }
                 Text {
                     visible: !!slotItem.modelData.item.wide
                     x: 30; anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: slotItem.modelData.item.label
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                 }
                 HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.act(slotItem.modelData.item, btn) }
@@ -170,7 +172,7 @@ Item {
                     visible: hover.hovered && !slotItem.modelData.item.wide; delay: 500
                     y: -height - 4; padding: 8
                     background: FluentSurface { depth: 16; radius: 4 }
-                    contentItem: Text { textFormat: Text.PlainText; text: slotItem.modelData.item.label; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                    contentItem: Text { textFormat: Text.PlainText; text: slotItem.modelData.item.label; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
                 }
                 Accessible.role: Accessible.Button
                 Accessible.name: slotItem.modelData.item.label
@@ -184,7 +186,7 @@ Item {
         visible: root.layout.over.length > 0
         x: root.layout.moreX; y: 9; width: 32; height: 32; radius: 4
         color: "transparent"
-        FluentIcon { anchors.centerIn: parent; size: 16; name: "fmt-more"; color: moreHover.hovered || overflow.opened ? theme.brand : theme.textStrong }
+        FluentIcon { anchors.centerIn: parent; size: 16; name: "fmt-more"; color: moreHover.hovered || overflow.opened ? root.th.brand : root.th.textStrong }
         HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: overflow.show() }
         Accessible.role: Accessible.Button
@@ -195,7 +197,7 @@ Item {
         visible: !root.post && root.discard
         x: root.width - 6 - 32; y: 9; width: 32; height: 32; radius: 4
         color: "transparent"
-        FluentIcon { anchors.centerIn: parent; size: root.editing ? 20 : 16; name: root.editing ? "dismiss-20" : "fmt-discard"; color: discardHover.hovered ? theme.brand : theme.textStrong }
+        FluentIcon { anchors.centerIn: parent; size: root.editing ? 20 : 16; name: root.editing ? "dismiss-20" : "fmt-discard"; color: discardHover.hovered ? root.th.brand : root.th.textStrong }
         HoverHandler { id: discardHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.discardRequested() }
         Accessible.role: Accessible.Button
@@ -220,7 +222,7 @@ Item {
             y = Math.max(8, p.y - height)
             open()
         }
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         Flickable {
             anchors.fill: parent; anchors.topMargin: 8; anchors.bottomMargin: 8
             contentHeight: menuCol.height; clip: true
@@ -236,7 +238,7 @@ Item {
                         Item {
                             visible: grp.index > 0
                             width: 247; height: 16.7
-                            Rectangle { x: 0; y: 8; width: 247; height: 1; color: theme.stroke }
+                            Rectangle { x: 0; y: 8; width: 247; height: 1; color: root.th.stroke }
                         }
                         Repeater {
                             model: grp.modelData
@@ -245,18 +247,18 @@ Item {
                                 required property var modelData
                                 width: 245.3; x: 0.7
                                 height: modelData.wide ? 34.3 : 32
-                                color: rowHover.hovered ? theme.menuHover : "transparent"
+                                color: rowHover.hovered ? root.th.menuHover : "transparent"
                                 FluentIcon {
                                     x: 15.7; anchors.verticalCenter: parent.verticalCenter
                                     size: row.modelData.wide ? 20 : 16
                                     name: row.modelData.icon
-                                    color: theme.onFill(row, row.modelData.on ? theme.brand : theme.textStrong)
+                                    color: root.th.onFill(row, row.modelData.on ? root.th.brand : root.th.textStrong)
                                 }
                                 Text {
                                     x: row.modelData.wide ? 45.7 : 41.7; anchors.verticalCenter: parent.verticalCenter
                                     textFormat: Text.PlainText
                                     text: row.modelData.menuLabel || row.modelData.label
-                                    font.family: theme.font; font.pixelSize: 14; color: theme.onFill(row, theme.text)
+                                    font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(row, root.th.text)
                                 }
                                 HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler {
@@ -319,12 +321,12 @@ Item {
             y = Math.max(8, Math.min(Overlay.overlay.height - height - 8, py))
             open()
         }
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         Text {
             x: 31.67; y: 16.67 - 2
             textFormat: Text.PlainText
             text: qsTr("Insert %1x%2 table").arg(tableGrid.cols).arg(tableGrid.rows)
-            font.family: theme.font; font.pixelSize: 14; color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.text
         }
         Grid {
             x: 16.67; y: 36.67; columns: 7
@@ -336,8 +338,8 @@ Item {
                     readonly property int r: Math.floor(index / 7) + 1
                     readonly property bool on: c <= tableGrid.cols && r <= tableGrid.rows
                     width: 24; height: 24
-                    color: on ? theme.brand : theme.surface
-                    border.width: 0.67; border.color: on ? "white" : theme.pick("#424242", "#ADADAD", "#FFFFFF")
+                    color: on ? root.th.brand : root.th.surface
+                    border.width: 0.67; border.color: on ? "white" : root.th.pick("#424242", "#ADADAD", "#FFFFFF")
                     HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) { tableGrid.cols = parent.c; tableGrid.rows = parent.r } }
                     TapHandler { onTapped: { tableGrid.close(); overflow.close(); root.command("table", parent.c + "x" + parent.r) } }
                     Accessible.role: Accessible.MenuItem
@@ -365,13 +367,13 @@ Item {
             x = p.x - width / 2; y = p.y - height
             open()
         }
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         Rectangle {
             id: hcFill1
             x: 12.7; y: 8.7; width: 100; height: 24.3; radius: 4
-            color: noneHover.hovered ? theme.menuHover : theme.surface
-            border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-            Text { anchors.centerIn: parent; text: colors.highlight ? qsTr("No highlight") : qsTr("Automatic"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill1, theme.text) }
+            color: noneHover.hovered ? root.th.menuHover : root.th.surface
+            border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+            Text { anchors.centerIn: parent; text: colors.highlight ? qsTr("No highlight") : qsTr("Automatic"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill1, root.th.text) }
             HoverHandler { id: noneHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { colors.close(); root.command(colors.highlight ? "bg" : "fg", "") } }
             Accessible.role: Accessible.Button
@@ -407,7 +409,7 @@ Item {
             x = p.x - width / 2; y = p.y - height
             open()
         }
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         Repeater {
             model: !sizes.visible ? [] : [[qsTr("Large"), "24"], [qsTr("Medium"), ""], [qsTr("Small"), "13"]]
             Rectangle {
@@ -415,8 +417,8 @@ Item {
                 required property var modelData
                 required property int index
                 x: 6.7; y: 10.7 + index * 32; width: 91.5; height: 28; radius: 4
-                color: szHover.hovered ? theme.menuHover : "transparent"
-                Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData[0]; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, theme.text) }
+                color: szHover.hovered ? root.th.menuHover : "transparent"
+                Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData[0]; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill2, root.th.text) }
                 HoverHandler { id: szHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { sizes.close(); root.command("size", parent.modelData[1]) } }
                 Accessible.role: Accessible.RadioButton
@@ -439,7 +441,7 @@ Item {
             x = Math.min(Overlay.overlay.width - width - 8, x)
             open()
         }
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         Repeater {
             model: !styles.visible ? [] : [{ t: qsTr("Heading 1"), l: 1, s: 18, w: Font.Light, y: 10.7, h: 33 }, { t: qsTr("Heading 2"), l: 2, s: 14, w: Font.Bold, y: 47.7, h: 28 },
                     { t: qsTr("Heading 3"), l: 3, s: 12, w: Font.Bold, y: 79.7, h: 28 }, { t: qsTr("Paragraph"), l: 0, s: 14, w: Font.Normal, y: 111.7, h: 28 }]
@@ -447,13 +449,13 @@ Item {
                 id: hcFill3
                 required property var modelData
                 x: 6.7; y: modelData.y; width: 117; height: modelData.h; radius: 4
-                color: stHover.hovered ? theme.menuHover : "transparent"
+                color: stHover.hovered ? root.th.menuHover : "transparent"
                 Text {
                     x: 12; anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: parent.modelData.t
-                    font.family: theme.font; font.pixelSize: parent.modelData.s; font.weight: parent.modelData.w
-                    color: theme.onFill(hcFill3, theme.pick("#424242", "#D6D6D6", "#FFFFFF"))
+                    font.family: root.th.font; font.pixelSize: parent.modelData.s; font.weight: parent.modelData.w
+                    color: root.th.onFill(hcFill3, root.th.pick("#424242", "#D6D6D6", "#FFFFFF"))
                 }
                 HoverHandler { id: stHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { styles.close(); overflow.close(); root.command("heading", String(parent.modelData.l)) } }
@@ -484,32 +486,32 @@ Item {
             const target = shown.text ? address : shown
             target.forceActiveFocus()
         }
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
-        Text { x: 16.7; y: 17.3; text: qsTr("Insert link"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-        Text { x: 16.7; y: 44.7; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Text to display"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
+        Text { x: 16.7; y: 17.3; text: qsTr("Insert link"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+        Text { x: 16.7; y: 44.7; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Text to display"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
         Rectangle {
             x: 16.7; y: 68.7; width: 270; height: 32; radius: 4
-            color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
+            color: root.th.pick("#F5F5F5", "#1F1F1F", "#000000")
             TextInput {
                 id: shown
                 x: 10; width: parent.width - 20; anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true; selectByMouse: true
-                Text { visible: !shown.text; text: qsTr("Text to display"); font: shown.font; color: theme.textSecondary }
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true; selectByMouse: true
+                Text { visible: !shown.text; text: qsTr("Text to display"); font: shown.font; color: root.th.textSecondary }
             }
-            Rectangle { visible: shown.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; color: theme.brand }
+            Rectangle { visible: shown.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; color: root.th.brand }
         }
-        Text { x: 16.7; y: 120.7; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Address"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+        Text { x: 16.7; y: 120.7; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Address"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
         Rectangle {
             x: 16.7; y: 144.7; width: 270; height: 32; radius: 4
-            color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
+            color: root.th.pick("#F5F5F5", "#1F1F1F", "#000000")
             TextInput {
                 id: address
                 x: 10; width: parent.width - 20; anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true; selectByMouse: true
-                Text { visible: !address.text; text: qsTr("Link to an existing file or web page"); font: address.font; color: theme.textSecondary }
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true; selectByMouse: true
+                Text { visible: !address.text; text: qsTr("Link to an existing file or web page"); font: address.font; color: root.th.textSecondary }
                 Keys.onReturnPressed: link.insert()
             }
-            Rectangle { visible: address.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; color: theme.brand }
+            Rectangle { visible: address.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; color: root.th.brand }
         }
         // Teams accepts web addresses; one without a scheme gets https://.
         readonly property string href: {
@@ -527,8 +529,8 @@ Item {
             Rectangle {
                 id: hcFill4
                 width: 96; height: 31.3; radius: 4
-                color: lcHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke
-                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, theme.text) }
+                color: lcHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke
+                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill4, root.th.text) }
                 HoverHandler { id: lcHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: link.close() }
                 Accessible.role: Accessible.Button
@@ -538,8 +540,8 @@ Item {
                 id: hcFill5
                 readonly property bool can: link.href !== ""
                 width: 96; height: 31.3; radius: 4
-                color: !can ? theme.pick("#F0F0F0", "#141414", "#000000") : liHover.hovered ? theme.brandHover : theme.brandFill
-                Text { anchors.centerIn: parent; text: qsTr("Insert"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill5, parent.can ? "white" : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
+                color: !can ? root.th.pick("#F0F0F0", "#141414", "#000000") : liHover.hovered ? root.th.brandHover : root.th.brandFill
+                Text { anchors.centerIn: parent; text: qsTr("Insert"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill5, parent.can ? "white" : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
                 HoverHandler { id: liHover; cursorShape: parent.can ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { enabled: parent.can; onTapped: link.insert() }
                 Accessible.role: Accessible.Button

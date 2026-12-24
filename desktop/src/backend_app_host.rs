@@ -2204,7 +2204,9 @@ impl qobject::AppHostBackend {
                         let client = TeamsClient::new().await?;
                         let page_kind = api::loop_page::Kind::parse(&s("kind"));
                         let mut cfg = api::loop_page::host_config(&client, page_kind);
-                        if s("mode") == "create" && page_kind == api::loop_page::Kind::MeetingNotes {
+                        if s("mode") == "create"
+                            && matches!(page_kind, api::loop_page::Kind::MeetingNotes | api::loop_page::Kind::CalendarNotes)
+                        {
                             // A meeting's notes: Loop's meeting blueprint in
                             // your OneDrive's Meetings folder, no share link
                             // yet (Teams makes the organization link after).

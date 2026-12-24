@@ -10,6 +10,13 @@ import "html_text.mjs" as HtmlText
 // Design tokens, read from the Teams desktop client (its Fluent CSS
 // variables and computed colours, light and dark, at 1x).
 QtObject {
+    /// The app's theme setting, as Main.qml sets it on the window's Theme:
+    /// a test run's --theme=<mode> (`forced`), else Settings > Appearance's
+    /// ("system", "light", "dark", "classic" or "highContrast"). A call
+    /// window's own theme leaves them empty. (Declared here, not on Main's
+    /// instance, so a typed read, `root.th.mode`, finds them; TASK-0666.)
+    property string forced: ""
+    property string mode: ""
     /// Dark theme on: chosen in Settings > Appearance, or the system's.
     property bool dark: false
     /// Teams' Classic theme: Light with its purple title bar (measured).
@@ -312,6 +319,7 @@ QtObject {
 
     // Brand
     readonly property color brand: pick("#5B5FC7", "#7F85F5", "#1AEBFF")          // BrandForeground1 / indicators
+    readonly property color radioChosen: pick("#5B5FC7", "#7F85F5", "#FFFFFF")    // a chosen image tile's radio: brand, white in High contrast (Teams 26334's General tiles, testpc2 2026-12-22; TASK-0675)
     readonly property color brandFill: pick("#5B5FC7", "#4F52B2", "#FFFFFF")      // BrandBackground (buttons)
     readonly property color brandHover: pick("#4F52B2", "#5B5FC7", "#1AEBFF")
     /// A primary button held down: BrandBackgroundPressed, measured in Teams

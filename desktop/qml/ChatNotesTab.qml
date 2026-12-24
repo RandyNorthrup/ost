@@ -21,10 +21,12 @@ import QtQuick.Controls.Basic
 //   have been deleted." with Create new.
 Rectangle {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property string chat: ""
     /// Where the page is shared (Shared locations), e.g. the chat's name.
     property string location: ""
-    color: theme.surface
+    color: root.th.surface
     readonly property var notes: {
         const s = chatBackend.chatNotesJson ? JSON.parse(chatBackend.chatNotesJson) : null
         return s && s.chat === chat ? s : null
@@ -58,21 +60,21 @@ Rectangle {
             x: 28; y: 14; height: 20
             verticalAlignment: Text.AlignVCenter
             text: qsTr("Notes")
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: root.th.text
             Accessible.role: Accessible.Heading; Accessible.name: text
         }
         FluentIcon {
             id: lock
             anchors.right: parent.right; anchors.rightMargin: 16; y: 14
-            name: "lock-closed-20"; size: 20; color: theme.textStrong
+            name: "lock-closed-20"; size: 20; color: root.th.textStrong
             HoverHandler { id: lockHover }
             ToolTip.visible: lockHover.hovered; ToolTip.delay: 300
             ToolTip.text: qsTr("Only accessible to members of this chat")
             Accessible.role: Accessible.Graphic
             Accessible.name: qsTr("Only accessible to members of this chat")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.divider }
     }
 
     Item {
@@ -98,7 +100,7 @@ Rectangle {
         Image {
             anchors.horizontalCenter: parent.horizontalCenter
             width: 192; height: 192; sourceSize: Qt.size(384, 384)
-            source: "../assets/illustrations/" + (parent.error ? "warning" : "workspace") + (theme.dark || theme.highContrast ? "-d-" : "-l-") + "standard.svg"
+            source: "../assets/illustrations/" + (parent.error ? "warning" : "workspace") + (root.th.dark || root.th.highContrast ? "-d-" : "-l-") + "standard.svg"
         }
         Text {
             width: parent.width
@@ -107,7 +109,7 @@ Rectangle {
                 : root.state_ === "deleted" ? qsTr("Your notes have been deleted.")
                 : qsTr("Your notes are temporarily not available.")
             lineHeight: 22; lineHeightMode: Text.FixedHeight
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: root.th.text
             Accessible.role: Accessible.Heading; Accessible.name: text
         }
         Item { width: 1; height: 12; visible: action.visible }
@@ -116,7 +118,7 @@ Rectangle {
             visible: parent.error
             anchors.horizontalCenter: parent.horizontalCenter
             width: actionText.implicitWidth + 24; height: 32; radius: 4
-            color: !enabled ? theme.bgDisabled : actionHover.hovered ? theme.brandHover : theme.brandFill
+            color: !enabled ? root.th.bgDisabled : actionHover.hovered ? root.th.brandHover : root.th.brandFill
             enabled: !root.busy
             readonly property string label: root.state_ === "deleted" ? qsTr("Create new") : qsTr("Retry")
             Text {
@@ -124,8 +126,8 @@ Rectangle {
                 anchors.centerIn: parent
                 textFormat: Text.PlainText
                 text: action.label
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: action.enabled ? theme.textOnBrand : theme.disabled
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: action.enabled ? root.th.textOnBrand : root.th.disabled
             }
             HoverHandler { id: actionHover; cursorShape: Qt.PointingHandCursor }
             TapHandler {

@@ -23,6 +23,8 @@ import QtQuick.Controls.Basic
 // conversation) starts the app again.
 Rectangle {
     id: pane
+    /// The window's theme, typed: read it as pane.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property bool open: false
     property var request: null
     /// Hide the pane's own header (an expanded thread's pane has it below
@@ -74,7 +76,7 @@ Rectangle {
     }
     onAskChanged: Qt.callLater(sendAsk)
     readonly property string tag: "copilotpane-" + Math.floor(Math.random() * 1e9).toString(36)
-    color: theme.surface
+    color: pane.th.surface
     visible: open
 
     function load() {
@@ -84,7 +86,7 @@ Rectangle {
         launch = null
         appReady = false
         if (!key) return
-        const theme_ = theme.highContrast ? "contrast" : theme.dark ? "dark" : "default"
+        const theme_ = pane.th.highContrast ? "contrast" : pane.th.dark ? "dark" : "default"
         backend.eventsRequest("chatCopilot", tag, JSON.stringify(Object.assign({ theme: theme_ }, request)))
         console.info("COPILOTPANE launch", request.kind || "chat")
     }
@@ -101,31 +103,31 @@ Rectangle {
         }
     }
 
-    Rectangle { z: 3; width: 0.67; height: parent.height; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
+    Rectangle { z: 3; width: 0.67; height: parent.height; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
     Rectangle {
         id: header
         visible: pane.headerShown
-        x: 0.67; width: parent.width - 0.67; height: pane.headerShown ? theme.headerHeight : 0
-        color: theme.surface
-        FluentIcon { x: 24; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "copilot-color-48"; color: theme.text }
+        x: 0.67; width: parent.width - 0.67; height: pane.headerShown ? pane.th.headerHeight : 0
+        color: pane.th.surface
+        FluentIcon { x: 24; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "copilot-color-48"; color: pane.th.text }
         Text {
             x: 49; anchors.verticalCenter: parent.verticalCenter
             text: qsTr("Copilot")
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+            font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pane.th.text
             Accessible.role: Accessible.Heading
         }
         Rectangle {
             id: closeButton
-            x: parent.width - 56; y: 14.5; width: 32; height: 31.3; radius: theme.radius
-            color: closeHover.hovered ? theme.hover : "transparent"
+            x: parent.width - 56; y: 14.5; width: 32; height: 31.3; radius: pane.th.radius
+            color: closeHover.hovered ? pane.th.hover : "transparent"
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: pane.closed() }
-            FluentIcon { anchors.centerIn: parent; size: 20; name: closeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; color: theme.onFill(closeButton, theme.textStrong) }
+            FluentIcon { anchors.centerIn: parent; size: 20; name: closeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; color: pane.th.onFill(closeButton, pane.th.textStrong) }
             ToolTip.visible: closeHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Close Copilot")
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close Copilot")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
     }
     BusyIndicator { anchors.centerIn: parent; running: pane.open && !pane.launch; visible: running }
     Loader {
