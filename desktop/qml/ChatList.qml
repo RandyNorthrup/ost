@@ -3588,7 +3588,13 @@ Rectangle {
             color: root.th.listRowFill(lr.selected, lrHover.hovered, lrTap.pressed && !lrMoreHover.hovered)
             border.color: root.ringColor; border.width: lr.navId && root.ringOn(lr.navId) ? 2 : 0
         }
-        FluentIcon { x: 32; y: 6; name: lr.icon; size: 20; color: root.th.onFill(lrFill, lr.selected || lr.unread ? root.th.text : root.th.textSecondary) }
+        // (Teams 26334, testpc2 2026-12-22: Copilot's and a quick view's
+        // text goes from #616161 to #424242 hovered, NeutralForeground3's
+        // hover; TASK-0759.)
+        readonly property Item fillForTest: lrFill
+        /// The list's theme, typed.
+        readonly property Theme th: root.th
+        FluentIcon { x: 32; y: 6; name: lr.icon; size: 20; color: lr.th.onFill(lrFill, lr.selected || lr.unread ? lr.th.text : lrHover.hovered ? lr.th.textStrong : lr.th.textSecondary) }
         // Where the label (and its New badge) must end: before the count
         // badge, else 10 before the hovered ··· (as a chat row's name), else
         // 24 from the row's end.
@@ -3605,7 +3611,7 @@ Rectangle {
             text: lr.label
             font.family: root.th.font; font.pixelSize: root.th.base
             font.weight: lr.unread ? Font.Bold : Font.Normal
-            color: root.th.onFill(lrFill, lr.selected || lr.unread || lr.strong ? root.th.text : root.th.textSecondary)
+            color: lr.th.onFill(lrFill, lr.selected || lr.unread || lr.strong ? lr.th.text : lrHover.hovered ? lr.th.textStrong : lr.th.textSecondary)
             FilterMarks { query: lr.marks ? root.nameFilter : "" }
         }
         NewBadge { id: lrNew; visible: lr.isNew; x: lrLabel.x + lrLabel.width + 4; anchors.verticalCenter: parent.verticalCenter }
@@ -3692,14 +3698,26 @@ Rectangle {
         readonly property bool seeReadOpen: seeReadPopup.opened && !!root.seeReadSection && "sec:" + root.sectionKey(root.seeReadSection) === sh.navId
         readonly property bool showButtons: shHover.hovered || root.kbOn(sh.navId) || seeReadOpen
         width: list.width; height: 28
+        // (Teams 26334, testpc2 2026-12-22: a section header hovers as every
+        // tree row, its fui-TreeItemLayout white at 0.7 in Light over the
+        // pane, and its text goes from NeutralForeground3 to its hover,
+        // #616161 to #424242; TASK-0759.)
+        readonly property Item fillForTest: shFill
+        readonly property Item labelForTest: shLabel
+        readonly property bool rowHovered: shHover.hovered
+        /// The list's theme, typed.
+        readonly property Theme th: root.th
+        readonly property color inkColor: sh.th.onFill(shFill, sh.strong ? sh.th.text : sh.rowHovered ? sh.th.textStrong : sh.th.textSecondary)
         Rectangle {
-            x: 16; width: parent.width - 32; height: 28; radius: root.th.radius; color: "transparent"
+            id: shFill
+            x: 16; width: parent.width - 32; height: 28; radius: root.th.radius
+            color: sh.th.listRowFill(false, sh.rowHovered, shTap.pressed && !smHover.hovered && !srbHover.hovered)
             border.color: root.ringColor; border.width: sh.navId && root.ringOn(sh.navId) ? 2 : 0
         }
         FluentIcon {
             x: 18; y: 8
             name: sh.open ? "chevron-down-12" : "chevron-right-12"; size: 12
-            color: root.th.textSecondary
+            color: sh.inkColor
         }
         Emoticon {
             id: shEmoji
@@ -3720,7 +3738,7 @@ Rectangle {
             text: sh.label
             font.family: root.th.font; font.pixelSize: root.th.base
             font.weight: sh.strong ? Font.Bold : Font.Normal
-            color: sh.strong ? root.th.text : root.th.textSecondary
+            color: sh.inkColor
         }
         Rectangle {
             id: shBadge
@@ -3765,7 +3783,7 @@ Rectangle {
             Accessible.name: qsTr("More section options")
         }
         HoverHandler { id: shHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: if (!smHover.hovered && !srbHover.hovered) { root.keyboardNav = false; if (sh.navId) root.focusId = sh.navId; sh.toggled() } }
+        TapHandler { id: shTap; onTapped: if (!smHover.hovered && !srbHover.hovered) { root.keyboardNav = false; if (sh.navId) root.focusId = sh.navId; sh.toggled() } }
         TapHandler { acceptedButtons: Qt.RightButton; enabled: sh.hasMenu; onTapped: ev => sh.menuRequested(ev.position.x, ev.position.y) }
         Accessible.role: Accessible.TreeItem
         Accessible.name: sh.label + (sh.badge > 0 && !sh.open ? ", " + qsTr("%n unread", "", sh.badge) : "") + (sh.open ? qsTr(", expanded") : qsTr(", collapsed"))
