@@ -451,3 +451,120 @@ fn standout_and_reporter_without_a_mask_send_only_background() {
     assert_eq!(f, room(W, H, true));
     set_presenter_mask(false);
 }
+
+/// The drawn room with nobody in it and the marker where the person stood
+/// (the left third), as 4 x 4 squares on the grey: a cut-out keeps them,
+/// a blur over all of it doesn't.
+fn marker_where_you_sat() -> Vec<u8> {
+    let mut f = room(W, H, false);
+    let (cw, ch) = (W / 2, H / 2);
+    for y in 0..H {
+        for x in (0..W / 3).filter(|x| (x / 4 + y / 4) % 2 == 0) {
+            f[y * W + x] = MARKER[0];
+            if y % 2 == 0 && x % 2 == 0 {
+                f[W * H + (y / 2) * cw + x / 2] = MARKER[1];
+                f[W * H + cw * ch + (y / 2) * cw + x / 2] = MARKER[2];
+            }
+        }
+    }
+    f
+}
+
+/// Blur on with you on the left until the model's masks come in, and one
+/// more answer about you lying unread when this returns.
+fn masked_with_an_answer_waiting(p: &mut Processor) {
+    choose(Background::Blur(Blur::Standard));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !p.have_mask && Instant::now() < deadline {
+        let mut f = room(W, H, true);
+        p.process(W as u32, H as u32, &mut f);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(p.have_mask);
+    let mut f = room(W, H, true);
+    p.process(W as u32, H as u32, &mut f);
+    while p.newest.lock().unwrap().is_none() {
+        assert!(Instant::now() < deadline, "the model's answer didn't come");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn a_mask_from_before_none_doesnt_cut_out_where_you_used_to_sit() {
+    let _g = fresh();
+    let mut p = Processor::with_segmenter(answers);
+    masked_with_an_answer_waiting(&mut p);
+    // None for a moment (the answer still lying there) ...
+    choose(Background::None);
+    let until = Instant::now() + Duration::from_millis(100);
+    while Instant::now() < until {
+        let mut f = room(W, H, true);
+        p.process(W as u32, H as u32, &mut f);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // ... and blur again: you've gone, the marker is where you sat.
+    choose(Background::Blur(Blur::Standard));
+    let (shown, _) = run(
+        &mut p,
+        &marker_where_you_sat(),
+        W,
+        H,
+        Duration::from_millis(150),
+    );
+    assert_eq!(shown, 0);
+    choose(Background::None);
+}
+
+#[test]
+fn a_mask_from_before_picking_green_screens_colour_isnt_used_after() {
+    let _g = fresh();
+    let mut p = Processor::with_segmenter(answers);
+    masked_with_an_answer_waiting(&mut p);
+    set_picking(true);
+    let until = Instant::now() + Duration::from_millis(100);
+    while Instant::now() < until {
+        let mut f = room(W, H, true);
+        p.process(W as u32, H as u32, &mut f);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    set_picking(false);
+    let (shown, _) = run(
+        &mut p,
+        &marker_where_you_sat(),
+        W,
+        H,
+        Duration::from_millis(150),
+    );
+    assert_eq!(shown, 0);
+    choose(Background::None);
+}
+
+/// Answers only after MASK_STALE: each mask is of a picture too old.
+struct Slow;
+impl Segment for Slow {
+    fn segment(&self, _: &[u8]) -> anyhow::Result<Vec<f32>> {
+        std::thread::sleep(MASK_STALE + Duration::from_millis(200));
+        Ok(vec![1.0; MASK * MASK])
+    }
+}
+fn slow() -> anyhow::Result<Box<dyn Segment>> {
+    Ok(Box::new(Slow))
+}
+
+#[test]
+fn a_mask_of_a_picture_older_than_the_limit_is_never_trusted() {
+    let _g = fresh();
+    choose(Background::Blur(Blur::Standard));
+    // Its masks would call everything you, and let the marker through.
+    let mut p = Processor::with_segmenter(slow);
+    let (shown, _) = run(
+        &mut p,
+        &room(W, H, true),
+        W,
+        H,
+        MASK_STALE + Duration::from_millis(900),
+    );
+    assert_eq!(shown, 0);
+    assert!(!p.have_mask);
+    choose(Background::None);
+}

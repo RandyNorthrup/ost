@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx'
 created_date: '2026-12-24T07:26:00Z'
-updated_date: '2026-12-24T07:49:00Z'
+updated_date: '2026-12-24T07:52:00Z'
 labels:
   - privacy
   - calling
@@ -57,4 +57,7 @@ Soft focus or brightness alone stay as they are. Standout and Reporter without a
 - AC #6: the clip recorder keeps its own ClipMask, which starts at 0 (all background) and stays so without a model, so it is covered already; changing the camera makes a new VideoSender with a new Processor.
 - AC #2: no existing notice fits (Teams has only "Video effects are unavailable while using advanced present layout."), so for 0.6.5 it is the log line; model_failed() is there for a later notice.
 - Rebased onto try065-b (5494c2364); vfx and webrtc_video are the same as in 51c57fbf3.
+
+- Coordinator review 2: a mask counted as fresh when taken, not when its picture was taken, and survived None, picking and pauses. Masks now carry their picture's time (older than MASK_STALE: not taken), and None and picking forget the mask and start a new epoch.
+- Left as is (agreed): a filter app that mixes earlier pictures into its own output could still carry some of the room.
 <!-- SECTION:NOTES:END -->

@@ -591,14 +591,20 @@ pub fn model_failed() -> bool {
     MODEL_FAILED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// A model input and the camera epoch it was taken in.
-type Input = (u64, Vec<u8>);
+/// A model input: the camera epoch and the time its picture was taken in,
+/// and the picture.
+type Input = (u64, std::time::Instant, Vec<u8>);
+
+/// A mask: the epoch and time of the picture it was made from, and the
+/// mask.
+type Made = (u64, std::time::Instant, Vec<f32>);
 
 /// Applies the chosen effects to camera frames.
 pub struct Processor {
     to_worker: Option<mpsc::SyncSender<Input>>,
-    /// The newest mask and the epoch of the frame it was made from.
-    newest: Arc<Mutex<Option<(u64, Vec<f32>)>>>,
+    /// The newest mask, with the epoch and time of the frame it was made
+    /// from.
+    newest: Arc<Mutex<Option<Made>>>,
     /// The mask used, eased towards each new one.
     mask: Vec<f32>,
     have_mask: bool,
@@ -608,7 +614,7 @@ pub struct Processor {
     epoch: u64,
     /// The frame size the mask belongs to.
     size: (usize, usize),
-    /// When the last mask came in.
+    /// When the picture of the last mask taken was taken.
     mask_at: Option<std::time::Instant>,
     /// The model couldn't be loaded, or its worker stopped.
     model_dead: Arc<std::sync::atomic::AtomicBool>,
@@ -706,9 +712,9 @@ impl Processor {
                             return;
                         }
                     };
-                    while let Ok((epoch, rgb)) = rx.recv() {
+                    while let Ok((epoch, at, rgb)) = rx.recv() {
                         if let Ok(mask) = seg.segment(&rgb) {
-                            *newest.lock().unwrap() = Some((epoch, mask));
+                            *newest.lock().unwrap() = Some((epoch, at, mask));
                         }
                     }
                 });
@@ -822,7 +828,10 @@ impl Processor {
             self.denoiser.reset();
         }
         // While you pick Green Screen's colour you see your real backdrop.
+        // The mask isn't kept up meanwhile: forget it, and answers about
+        // pictures from before (TASK-1084).
         if PICKING.load(std::sync::atomic::Ordering::Relaxed) {
+            self.reset();
             return;
         }
         self.own_effects(width, height, data);
@@ -840,7 +849,10 @@ impl Processor {
         }
         let presenter = presenter_mask();
         if matches!(s.background, Background::None) && !s.soft_focus && !presenter {
-            self.have_mask = false;
+            // Nothing needs the mask: forget it, and whatever the model
+            // still answers about pictures from before, so a background
+            // chosen again doesn't cut you out where you used to be.
+            self.reset();
             return;
         }
         // Another frame size: another camera (or the same one set up
@@ -854,16 +866,20 @@ impl Processor {
         // A new picture for the model when it is free (the newest frame).
         let input = model_input(data, width, height);
         let epoch = self.epoch;
-        match self.worker().map(|tx| tx.try_send((epoch, input))) {
+        let taken = std::time::Instant::now();
+        match self.worker().map(|tx| tx.try_send((epoch, taken, input))) {
             None | Some(Err(mpsc::TrySendError::Disconnected(_))) => {
                 self.model_dead
                     .store(true, std::sync::atomic::Ordering::Relaxed);
             }
             Some(_) => {}
         }
+        // A mask is as old as the picture it was made from: one made from
+        // a picture older than MASK_STALE isn't taken (nor eased in).
         let newest = self.newest.lock().unwrap().take();
-        if let Some((from, m)) = newest
+        if let Some((from, at, m)) = newest
             && from == self.epoch
+            && at.elapsed() <= MASK_STALE
         {
             if self.have_mask {
                 for (a, b) in self.mask.iter_mut().zip(m.iter()) {
@@ -873,7 +889,7 @@ impl Processor {
                 self.mask = m;
                 self.have_mask = true;
             }
-            self.mask_at = Some(std::time::Instant::now());
+            self.mask_at = Some(at);
         }
         // A mask that stopped being renewed no longer shows where you are.
         if self.mask_at.is_some_and(|t| t.elapsed() > MASK_STALE) {
