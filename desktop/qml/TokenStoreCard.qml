@@ -38,12 +38,13 @@ Item {
         title: tokenStore.st.storage === "memory" ? qsTr("Your sign-in isn't saved")
              : tokenStore.st.storage === "keyringLocked" ? qsTr("Your latest sign-in isn't saved")
              : qsTr("Your sign-in is saved in a file")
-        // (Locked: the keyring keeps the earlier sign-in, which
-        // the next start uses; TASK-1027.)
+        // (Locked, or the keyring failed otherwise: it keeps the earlier
+        // sign-in, which the next start uses; OST can't tell which, so
+        // the text says both; TASK-1027.)
         subtitle: tokenStore.st.forced
             ? qsTr("OST_NO_KEYRING is set, so OST keeps your sign-in in a file readable only by you instead of the system keyring. A keyring protects it better.")
             : tokenStore.st.storage === "keyringLocked"
-              ? qsTr("Your keyring is locked, so OST couldn't save your latest sign-in. Unlock it, and OST saves it the next time it renews.")
+              ? qsTr("OST couldn't save your latest sign-in to your keyring. If it's locked, unlock it, and OST saves it the next time it renews.")
             : tokenStore.st.storage === "memory"
               ? qsTr("OST couldn't use a system keyring (Secret Service), so you'll sign in again the next time OST starts. To stay signed in, start and unlock a keyring such as GNOME Keyring or KWallet, then restart OST. Or turn this on to keep your sign-in in a file readable only by you, which is less secure than a keyring.")
               : qsTr("You chose to keep your sign-in in a file readable only by you because there's no system keyring. A keyring such as GNOME Keyring or KWallet protects it better; OST moves your sign-in there once one is available.")
