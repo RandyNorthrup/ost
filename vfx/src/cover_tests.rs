@@ -195,7 +195,12 @@ fn before_the_first_mask_the_whole_frame_is_covered() {
         let (shown, n) = run(&mut p, &room(W, H, true), W, H, Duration::from_millis(150));
         assert!(n > 5);
         assert_eq!(shown, 0, "no mask yet: covered");
+        // The effects cover it themselves, not only the seal before it
+        // leaves (the self-view and a video app get the frame first).
+        let mut f = room(W, H, true);
+        p.process(W as u32, H as u32, &mut f);
         assert!(p.room_hidden());
+        assert!(!shows_marker(&f, W, H));
     }
     // Soft focus alone still waits for its mask with the frame as it is.
     set(Settings {
