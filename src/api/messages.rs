@@ -6797,17 +6797,17 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
     match m.kind.as_str() {
         "emoji" => format!(
             "<span title=\"{t}\" type=\"({id})\" class=\"animated-emoticon-20-{id}\" itemscope=\"\"><img itemscope=\"\" itemtype=\"http://schema.skype.com/Emoji\" itemid=\"{id}\" src=\"https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/{id}/default/20_f.png\" title=\"{t}\" alt=\"{u}\" style=\"width:20px; height:20px\"></span>",
-            t = escape(&m.title),
-            id = escape(&m.id),
-            u = escape(&m.unicode),
+            t = attr_escaped(&m.title),
+            id = attr_escaped(&m.id),
+            u = attr_escaped(&m.unicode),
         ),
         "gif" => {
             // Teams fits a GIF into 444 x 250 (480 x 270 went out as 444 x 250).
             let (w, h) = fit(m.width, m.height, 444, 250);
             format!(
                 "</p><p>&nbsp;</p>\n<img src=\"{}\" width=\"{w}\" height=\"{h}\" alt=\"{} (GIF Image)\" style=\"height:auto; margin-top:4px; max-width:100%\">\n<p>&nbsp;</p><p>",
-                escape(&m.url),
-                escape(&m.title)
+                attr_escaped(&m.url),
+                attr_escaped(&m.title)
             )
         }
         // A picture uploaded to AMS (a captioned sticker): `url` is the
@@ -6817,9 +6817,9 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
             let (w, h) = fit(m.width, m.height, 240, 180);
             format!(
                 "</p><p>&nbsp;</p>\n<img src=\"{u}\" width=\"{w}\" height=\"{h}\" itemscope=\"image/png\" itemtype=\"http://schema.skype.com/AMSImage\" alt=\"{t}\" id=\"{id}\" itemid=\"{id}\">\n<p>&nbsp;</p><p>",
-                u = escape(&m.url),
-                t = escape(&m.title),
-                id = escape(&m.id),
+                u = attr_escaped(&m.url),
+                t = attr_escaped(&m.title),
+                id = attr_escaped(&m.id),
             )
         }
         // A picture pasted into the box (measured on winpc 2026-11-20, "OST
@@ -6828,8 +6828,8 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
         // Teams' inline-image attributes and the file's size.
         "pasted" => format!(
             "</p><p><img src=\"{u}\" itemtype=\"http://schema.skype.com/AMSImage\" itemscope=\"png\" data-loading-state=\"success\" data-inline-image=\"true\" data-file-size=\"{size}\" width=\"{w}\" height=\"{h}\" alt=\"image\" aria-description=\"has context menu\" id=\"{id}\" itemid=\"{id}\" href=\"{u}\" target-src=\"{u}\"></p><p>",
-            u = escape(&m.url),
-            id = escape(&m.id),
+            u = attr_escaped(&m.url),
+            id = attr_escaped(&m.id),
             size = m.file_size,
             w = m.width,
             h = m.height,
@@ -6838,14 +6838,14 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
         // `url` its imgt2_anim view, `title` its name.
         "custom" => format!(
             "<span contenteditable=\"false\"><img alt=\"{n}\" itemid=\"{id}\" itemtype=\"http://schema.skype.com/CustomEmoji\" src=\"{u}\" style=\"width:20px;height:20px;\"></span>",
-            n = escape(&m.title),
-            id = escape(&m.id),
-            u = escape(&m.url),
+            n = attr_escaped(&m.title),
+            id = attr_escaped(&m.id),
+            u = attr_escaped(&m.url),
         ),
         "sticker" => format!(
             "</p><p>&nbsp;</p>\n<img src=\"{}\" height=\"180\" alt=\"{}\" width=\"180\" itemtype=\"http://schema.skype.com/Sticker\">\n<p>&nbsp;</p><p>",
-            escape(&m.url),
-            escape(&m.title)
+            attr_escaped(&m.url),
+            attr_escaped(&m.title)
         ),
         _ => String::new(),
     }
@@ -7350,6 +7350,14 @@ mod compose_media_tests {
 fn named_media<'a>(src: &str, media: &'a [ComposeMedia]) -> Option<&'a ComposeMedia> {
     let plain = attr_unescaped(src);
     media.iter().find(|m| m.src == src || m.src == plain)
+}
+
+/// A value written into an attribute of Teams' HTML as a browser writes it
+/// (`&`, `<`, `>` and `"` escaped; Teams' own GIF addresses carry `&amp;`),
+/// decoded once first so a value already escaped (`&amp;`) isn't escaped
+/// twice. (0.6.4 and 0.6.5's first commits sent a bare `&`.)
+fn attr_escaped(v: &str) -> String {
+    escape(&attr_unescaped(v).replace('&', "&amp;"))
 }
 
 /// An attribute's value as it was before the export escaped it (`&amp;`,

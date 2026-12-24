@@ -225,6 +225,32 @@ fn a_picture_whose_address_has_an_ampersand_is_named_and_sent() {
     let html = "<p><img src=\"file:///tmp/a&amp;b.png\" width=\"64\" height=\"48\"></p>";
     assert_eq!(lost_pictures(html, std::slice::from_ref(&file)), 0);
     assert!(teams_html_with_media(html, &[file]).0.contains("<img "));
+    // Written as a browser writes the attribute: an address already
+    // escaped isn't escaped twice, and a `"` can't end it.
+    let escaped = ComposeMedia {
+        url: "https://media.giphy.com/media/abc/200.gif?cid=1&amp;ct=g".into(),
+        ..gif.clone()
+    };
+    let one = compose_media_html(&escaped);
+    assert!(
+        one.contains("src=\"https://media.giphy.com/media/abc/200.gif?cid=1&amp;ct=g\""),
+        "{one}"
+    );
+    assert!(!one.contains("&amp;amp;"), "{one}");
+    let quoted = ComposeMedia {
+        url: "https://media.giphy.com/a.gif?q=\"x\"&y=<1>".into(),
+        title: "Tom & \"Jerry\"".into(),
+        ..gif.clone()
+    };
+    let q = compose_media_html(&quoted);
+    assert!(
+        q.contains("src=\"https://media.giphy.com/a.gif?q=&quot;x&quot;&amp;y=&lt;1&gt;\""),
+        "{q}"
+    );
+    assert!(
+        q.contains("alt=\"Tom &amp; &quot;Jerry&quot; (GIF Image)\""),
+        "{q}"
+    );
     // (Decoded once: an escaped entity stays one.)
     assert_eq!(attr_unescaped("a&amp;lt;b&quot;&#39;&x"), "a&lt;b\"'&x");
 }

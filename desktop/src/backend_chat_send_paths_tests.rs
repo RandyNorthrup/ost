@@ -47,15 +47,17 @@ const BOX_HTML: &str =
 /// The body of `name` in backend_chat.rs (a method or a free function).
 fn body_of(name: &str) -> String {
     let src = include_str!("backend_chat.rs");
+    // (A generic one's name is followed by `<`: upload_compose_pictures_or.)
     let at = [
-        format!("    pub fn {name}("),
-        format!("    pub(super) fn {name}("),
-        format!("    fn {name}("),
-        format!("pub(super) fn {name}("),
+        "    pub fn ",
+        "    pub(super) fn ",
+        "    fn ",
+        "pub(super) fn ",
     ]
     .iter()
+    .flat_map(|p| ["(", "<"].map(|after| format!("{p}{name}{after}")))
     .find_map(|p| src.find(p.as_str()))
-    .unwrap();
+    .unwrap_or_else(|| panic!("no fn {name} in backend_chat.rs"));
     let b = &src[at..];
     let end = b
         .find("\n    }\n")
@@ -371,11 +373,14 @@ fn a_clip_message_uploads_its_pictures_first_and_comes_back_whole() {
     let b = &b[..b.find("\n    }\n").unwrap()];
     let up = b.find("upload_compose_pictures_or(").unwrap();
     assert!(up < b.find("clip_send_html(&clip").unwrap());
-    // (Pictures to upload are the whole condition, and the clip waits for
-    // them: no send of its own beside the upload's.)
+    // (Pictures to upload, or one the box shows that wouldn't go, are the
+    // whole condition, and the clip waits for them: no send of its own
+    // beside the upload's.)
     let gate = b
-        .find("        if pictures_to_upload(&media) {\n")
-        .expect("pasted pictures alone decide the upload");
+        .find(
+            "        if pictures_to_upload(&media) || api::messages::lost_pictures(&checked, &media) > 0 {\n",
+        )
+        .expect("pictures to upload or a lost one decide the upload step");
     assert!(gate < up);
     let ret = "return self.as_mut().";
     assert_eq!(b[..up].rfind(ret), Some(up - ret.len()), "{b}");

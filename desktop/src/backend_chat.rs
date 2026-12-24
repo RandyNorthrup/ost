@@ -2108,6 +2108,10 @@ pub(super) fn draft_still_at_send(at_send: Option<u64>, now: Option<u64>) -> boo
     at_send.is_some() && now == at_send
 }
 
+/// Pasted pictures' references (amsreferences) and their BlurHashes, each
+/// with its picture's id, as set for the next message.
+pub(super) type StagedRefs = (Vec<String>, Vec<(String, String)>);
+
 /// The pasted pictures' references and BlurHashes (`hashes`) to set for
 /// the message their upload was for, uploaded under the sign-in `sent`:
 /// None when there are none, or when the sign-in is another now (`now`):
@@ -2117,7 +2121,7 @@ pub(super) fn staged_picture_refs(
     hashes: Vec<(String, String)>,
     sent: u64,
     now: u64,
-) -> Option<(Vec<String>, Vec<(String, String)>)> {
+) -> Option<StagedRefs> {
     let pasted: Vec<String> = media
         .iter()
         .filter(|m| m.kind == "pasted")
