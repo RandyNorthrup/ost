@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@test-infra'
 created_date: '2026-12-24T02:31:00Z'
-updated_date: '2026-12-24T09:36:00Z'
+updated_date: '2026-12-24T09:49:00Z'
 labels:
   - testing
   - harness
@@ -26,9 +26,9 @@ Built so far: TASK-0778 added OST_HARNESS_SETTINGS (read by test-harness builds 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Every harness mode that writes a setting is listed with the settings it writes, read from the code
-- [ ] #2 Each of them refuses to run without OST_HARNESS_SETTINGS (or no longer writes settings), with a test of the refusal and a drill that goes red without it
-- [ ] #3 The harness runners and slot scripts that start those modes give them a settings file of their own, and the parity brief's harness section says so
+- [x] #1 Every harness mode that writes a setting is listed with the settings it writes, read from the code
+- [x] #2 Each of them refuses to run without OST_HARNESS_SETTINGS (or no longer writes settings), with a test of the refusal and a drill that goes red without it
+- [x] #3 The harness runners and slot scripts that start those modes give them a settings file of their own, and the parity brief's harness section says so
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -70,4 +70,12 @@ Modes that write a setting today (grep on origin/main ad9543e80; the writers are
 - better_together_test: the paired devices (betterTogetherUnpair)
 
 That is 29 modes. Solved for all of them at once rather than one mode at a time: see the commit. Still device-wide, and not in this task: the calendar and podcast QML Settings files (calendar.ini, podcast.ini) in Qt's AppConfigLocation, ~/.config/OST.
+
+Built (a37359fa3): every harness run starts in a config folder of its own (desktop/src/harness_config.rs, called once in main before any thread). The folder is a 0700 copy of the device's desktop.json and ddv.json in OST's runtime folder. OST_HARNESS_CONFIG and OST_HARNESS_SETTINGS point at it (a file already given in OST_HARNESS_SETTINGS is kept); settings_path, ddv.json and the autostart entry use it. No mode can run without it: without a runtime folder the run is refused (exit 2). At the run's end a file added, removed or changed under the device's ~/.config/ost or its autostart entry is named (HARNESS-CONFIG-CHANGED:) and the run exits 6.
+
+Tests and drill (GitHub, harness-tests filter harness_config):
+- base run 51556073041: "BASE OK: 4 ran, 0 failed"
+- drill run 51556076345 (the end check no longer fails a run): "RED: harness_config::tests::a_run_that_changed_the_devices_config_fails; also failed: harness_config::tests::the_same_length_but_other_bytes_is_a_change (4 of 8)"
+
+Runners and slot scripts need nothing (a seeded desktop.json is copied at the start, and OST_HARNESS_SETTINGS is kept); the parity brief's harness section says so (HARNESS CONFIG, A FOLDER PER RUN).
 <!-- SECTION:NOTES:END -->
