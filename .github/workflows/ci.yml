@@ -382,6 +382,9 @@ jobs:
         run: sh tools/ci/test_fuzz_run.sh
       - name: The release check finds processes left after the Flatpak's quit (tools/ci/flatpak-quit-check.sh)
         run: sh tools/ci/test_flatpak_quit_check.sh
+      - name: The no-account harness modes' runner fails on load errors, a missing pass line, a crash or a hang (tools/ci/no-account-modes.sh)
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/test_no_account_modes.sh
       # Box runs and agent builds read Build and test's steps out of this
       # file (tools/ci/app-steps.sh): a step it can't run there (an action,
       # a GitHub expression, a condition) fails here, with its tests.
@@ -549,6 +552,14 @@ jobs:
             QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 timeout 120 target/debug/ost-desktop --harness-modes-check 2>&1) || rc=$?
           echo "$out" | grep -E "HARNESS-MODES|HarnessMode_" || true
           echo "$out" | grep -q "HARNESS-MODES ok " && [ "$rc" = 0 ] || { echo "::error::a harness mode file didn't load (exit $rc; above)"; exit 1; }
+      # The harness modes that need no account (TASK-0942): each mode
+      # file with a "// harness-no-account:" line runs as it says, offscreen
+      # in a never-signed-in home of its own, against this build, and fails
+      # on an "is not a type" or "Cannot " line, a missing pass line, a
+      # crash or its time limit: what the app's own module can't resolve,
+      # which qmllint and the QML tests (desktop/qml read directly) can't see.
+      - name: The harness modes that need no account pass (offscreen)
+        run: sh tools/ci/no-account-modes.sh target/debug/ost-desktop
       # The sign-in page waits for the identity broker's look (TASK-0773):
       # with the real WebSso and the look pending, the page must still show
       # (qml/HarnessMode_sso_wait_test.qml). Its own profile. The whole
