@@ -633,6 +633,8 @@ fn personal_update_body(
                 p,
                 o.get("eventRecurrencePattern")
                     .unwrap_or(&serde_json::Value::Null),
+                o.get("eventRecurrenceRange")
+                    .unwrap_or(&serde_json::Value::Null),
                 form.recurrence_interval_set,
                 form.recurrence_start_set,
             )?;
@@ -5688,6 +5690,13 @@ fn ews_kept_recurrence(
             .filter(|i| !i.is_empty())
             .unwrap_or_else(|| "First".into())
     };
+    let date = |v: &serde_json::Value, k: &str| {
+        v.get(k)
+            .and_then(|d| d.as_str())
+            .and_then(|d| d.get(..10))
+            .filter(|d| !d.starts_with("0001"))
+            .map(str::to_string)
+    };
     let interval = kept.interval.or_else(|| n("interval")).unwrap_or(1).max(1);
     let kind = |t: &str| (format!("{t}:#Exchange"), t.to_string());
     let pattern = match s(p, "type").to_ascii_lowercase().as_str() {
@@ -5712,6 +5721,14 @@ fn ews_kept_recurrence(
             };
             serde_json::json!({ "__type": ty, "__typename": name, "DayOfMonth": day, "Interval": interval })
         }
+        // (A new start: the weekday and its place in the month are the new
+        // start's, as Teams' panel recomputes them: cal59's "every last
+        // Thursday" for December 31.)
+        "relativemonthly" if kept.start_set => {
+            let (ty, name) = kind("RelativeMonthlyRecurrence");
+            let (day, place, _) = relative_place(&date(form_range, "startDate")?)?;
+            serde_json::json!({ "__type": ty, "__typename": name, "DaysOfWeek": day, "DayOfWeekIndex": place, "Interval": interval })
+        }
         "relativemonthly" => {
             let (ty, name) = kind("RelativeMonthlyRecurrence");
             serde_json::json!({ "__type": ty, "__typename": name, "DaysOfWeek": relative_day()?, "DayOfWeekIndex": index(), "Interval": interval })
@@ -5729,18 +5746,16 @@ fn ews_kept_recurrence(
             };
             serde_json::json!({ "__type": ty, "__typename": name, "DayOfMonth": day, "Month": month })
         }
+        "relativeyearly" if kept.start_set => {
+            let (ty, name) = kind("RelativeYearlyRecurrence");
+            let (day, place, m) = relative_place(&date(form_range, "startDate")?)?;
+            serde_json::json!({ "__type": ty, "__typename": name, "DaysOfWeek": day, "DayOfWeekIndex": place, "Month": MONTHS[m as usize - 1] })
+        }
         "relativeyearly" => {
             let (ty, name) = kind("RelativeYearlyRecurrence");
             serde_json::json!({ "__type": ty, "__typename": name, "DaysOfWeek": relative_day()?, "DayOfWeekIndex": index(), "Month": month()? })
         }
         _ => return None,
-    };
-    let date = |v: &serde_json::Value, k: &str| {
-        v.get(k)
-            .and_then(|d| d.as_str())
-            .and_then(|d| d.get(..10))
-            .filter(|d| !d.starts_with("0001"))
-            .map(str::to_string)
     };
     let start = date(form_range, "startDate")?;
     // (Until set or removed: the form's end, or none, over the kind read.)
@@ -5949,6 +5964,45 @@ fn mt_by_date(p: &serde_json::Value) -> Option<bool> {
     (yearly || monthly).then_some(yearly)
 }
 
+/// Whether the middle tier's pattern is relative (a weekday's place in the
+/// month), and yearly: its `type`, `patternType` (4, 6) or part.
+fn mt_relative(p: &serde_json::Value) -> Option<bool> {
+    let ty = p
+        .get("type")
+        .and_then(|t| t.as_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let n = p.get("patternType").and_then(|t| t.as_u64());
+    let part = |k: &str| p.get(k).is_some_and(|v| v.is_object());
+    let yearly = ty == "relativeyearly" || n == Some(6) || part("relativeYearly");
+    let monthly = ty == "relativemonthly" || n == Some(4) || part("relativeMonthly");
+    (yearly || monthly).then_some(yearly)
+}
+
+/// A date's weekday and its place in its month as Outlook names them
+/// (`"Thursday"`, `"Fourth"`, or `"Last"` for the month's last such day),
+/// and its month (1-12): a relative series' rule from a new start (TASK-1065).
+fn relative_place(day: &str) -> Option<(&'static str, &'static str, i8)> {
+    const DAYS: [&str; 7] = [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+    ];
+    const PLACES: [&str; 4] = ["First", "Second", "Third", "Fourth"];
+    let d = crate::clock::parse_date(day, "%Y-%m-%d")?;
+    let weekday = DAYS[d.weekday().to_monday_zero_offset() as usize];
+    let place = if d.day() + 7 > d.days_in_month() {
+        "Last"
+    } else {
+        PLACES[((d.day() - 1) / 7) as usize]
+    };
+    Some((weekday, place, d.month()))
+}
+
 /// The middle tier's pattern as read, kept (TASK-1065): as it was, with the
 /// form's count when that was changed (`interval_set`), and for a series by
 /// date whose start was changed (`start_set`) the form's day of the month
@@ -5958,6 +6012,7 @@ fn mt_by_date(p: &serde_json::Value) -> Option<bool> {
 fn mt_kept_pattern(
     read: &serde_json::Value,
     form: &serde_json::Value,
+    form_range: &serde_json::Value,
     interval_set: bool,
     start_set: bool,
 ) -> Result<serde_json::Value> {
@@ -5976,6 +6031,30 @@ fn mt_kept_pattern(
         }
         if yearly && !mt_write_held(&mut p, "month", month.ok_or_else(refused)?.into()) {
             return Err(refused());
+        }
+    } else if start_set && let Some(yearly) = mt_relative(read) {
+        // (Relative, a new start: the new start's weekday and place, where
+        // the pattern holds them as Graph names them; any other shape is
+        // refused rather than guessed.)
+        let start = form_range
+            .get("startDate")
+            .and_then(|d| d.as_str())
+            .and_then(|d| d.get(..10))
+            .ok_or_else(refused)?;
+        let (day, place, month) = relative_place(start).ok_or_else(refused)?;
+        let Some(o) = p
+            .as_object_mut()
+            .filter(|o| o.contains_key("daysOfWeek") && o.contains_key("index"))
+        else {
+            return Err(refused());
+        };
+        o.insert("daysOfWeek".into(), serde_json::json!([day]));
+        o.insert("index".into(), place.into());
+        if yearly {
+            if !o.contains_key("month") {
+                return Err(refused());
+            }
+            o.insert("month".into(), month.into());
         }
     }
     Ok(p)
@@ -6403,6 +6482,7 @@ fn team_event_changes(
                 ev["eventRecurrencePattern"] = mt_kept_pattern(
                     &p,
                     &changes["eventRecurrencePattern"],
+                    &changes["eventRecurrenceRange"],
                     form.recurrence_interval_set,
                     form.recurrence_start_set,
                 )?;

@@ -548,7 +548,9 @@ fn a_series_by_date_takes_its_new_starts_day_and_keeps_its_count() {
         json!({"__type": "AbsoluteYearlyRecurrence:#Exchange", "__typename": "AbsoluteYearlyRecurrence",
                "DayOfMonth": 5, "Month": "January"})
     );
-    // A relative series keeps its own rule for a new start.
+    // A relative series takes the new start's weekday and place, as Teams'
+    // panel does (cal59: "every last Thursday" for December 31); its count
+    // as read. Monday January 11, 2027: the second Monday.
     let f = form(
         json!({"patternType": 3, "monthly": {"interval": 1, "dayOfMonth": 11}}),
         "2027-01-11T00:00:00-08:00",
@@ -565,10 +567,37 @@ fn a_series_by_date_takes_its_new_starts_day_and_keeps_its_count() {
         .unwrap(),
     );
     assert_eq!(
-        r["RecurrencePattern"]["__typename"],
-        "RelativeMonthlyRecurrence"
+        r["RecurrencePattern"],
+        json!({"__type": "RelativeMonthlyRecurrence:#Exchange", "__typename": "RelativeMonthlyRecurrence",
+               "DaysOfWeek": "Monday", "DayOfWeekIndex": "Second", "Interval": 1})
     );
-    assert_eq!(r["RecurrencePattern"]["DayOfWeekIndex"], "First");
+    assert_eq!(r["RecurrenceRange"]["NumberOfOccurrences"], 12);
+    // Thursday December 31, 2026 (cal59's move): the last Thursday; Friday
+    // December 18: the third Friday.
+    let fourth = json!({
+        "pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["thursday"], "index": "fourth",
+                    "firstDayOfWeek": "sunday", "month": 0, "dayOfMonth": 0},
+        "range": {"type": "numbered", "startDate": "2026-12-24", "endDate": "0001-01-01",
+                  "numberOfOccurrences": 12, "recurrenceTimeZone": "Pacific Standard Time"}
+    });
+    for (start, day, place) in [
+        ("2026-12-31", "Thursday", "Last"),
+        ("2026-12-18", "Friday", "Third"),
+    ] {
+        let f = form(
+            json!({"patternType": 3, "monthly": {"interval": 1, "dayOfMonth": 1}}),
+            &format!("{start}T00:00:00-08:00"),
+            (false, true),
+            "series",
+        );
+        let r = sent_recurrence(
+            &update_event_request("M/1=", &master(fourth.clone()), &f, "Pacific Standard Time")
+                .unwrap(),
+        );
+        assert_eq!(r["RecurrencePattern"]["DaysOfWeek"], day, "{start}");
+        assert_eq!(r["RecurrencePattern"]["DayOfWeekIndex"], place, "{start}");
+        assert_eq!(r["RecurrenceRange"]["NumberOfOccurrences"], 12, "{start}");
+    }
 }
 
 /// The same through the middle tier: the form's day (and month) where the
@@ -624,11 +653,21 @@ fn a_middle_tier_series_by_date_takes_its_new_starts_day() {
     let e = team_event_changes(&mut ev, &changes(to26.clone()), &form, "team@example.test")
         .unwrap_err();
     assert_eq!(e.to_string(), KEPT_REPEAT_REFUSED);
-    // Relative: as read.
+    // Relative: the new start's weekday and place (Saturday December 26,
+    // 2026: the last Saturday), where the pattern holds them as Graph names
+    // them; a shape that doesn't is refused.
     let relative = json!({"type": "RelativeMonthly", "interval": 1, "daysOfWeek": ["Monday"], "index": "First", "dayOfMonth": 0});
-    let mut ev = series(relative.clone());
-    team_event_changes(&mut ev, &changes(to26), &form, "team@example.test").unwrap();
-    assert_eq!(ev["eventRecurrencePattern"], relative);
+    let mut ev = series(relative);
+    team_event_changes(&mut ev, &changes(to26.clone()), &form, "team@example.test").unwrap();
+    assert_eq!(
+        ev["eventRecurrencePattern"],
+        json!({"type": "RelativeMonthly", "interval": 1, "daysOfWeek": ["Saturday"], "index": "Last", "dayOfMonth": 0})
+    );
+    let mut ev = series(
+        json!({"patternType": 4, "relativeMonthly": {"interval": 1, "daysOfTheWeek": [1], "weekOfMonth": 1}}),
+    );
+    let e = team_event_changes(&mut ev, &changes(to26), &form, "team@example.test").unwrap_err();
+    assert_eq!(e.to_string(), KEPT_REPEAT_REFUSED);
 }
 
 /// The form's words for a series' kept repeat (TASK-1065): Teams' sentence
