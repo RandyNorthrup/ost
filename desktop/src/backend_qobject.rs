@@ -10,6 +10,17 @@
 
 use super::*;
 
+/// What follows a silent renewal that didn't renew (the branches after it in
+/// sign_in_navigated): a personal account with its refresh token carries on
+/// with it; otherwise the sign-in page (TASK-0838's outcome line).
+fn renewal_then() -> super::renewal_log::Then {
+    if teams_cli::auth::personal_session() && teams_cli::auth::has_credentials() {
+        super::renewal_log::Then::KeepsRefreshToken
+    } else {
+        super::renewal_log::Then::SignInPage
+    }
+}
+
 /// Qt WebEngine's libraries were opened ahead of a web page (TASK-0492).
 static WEBENGINE_PRELOADED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
@@ -150,7 +161,9 @@ impl qobject::Backend {
                 .take();
             self.as_mut().rust_mut().renewed_after_refusal = true;
             self.as_mut().set_has_credentials(true);
+            self.as_mut().rust_mut().renew_refused = true;
             self.as_mut().renew_sign_in();
+            self.as_mut().rust_mut().renew_refused = false;
             if !self.rust().renewing {
                 self.as_mut().set_has_credentials(false);
                 self.as_mut().begin_sign_in();
@@ -441,9 +454,23 @@ impl qobject::Backend {
         let code = match pending.code_from(&url) {
             Ok(c) => c,
             Err(e) => {
-                tracing::warn!("browser sign-in: {}", short_error(&e));
+                // (A silent renewal's outcome is its one WARN line, its
+                // detail INFO: TASK-0838.)
+                if silent {
+                    tracing::info!("browser sign-in: {}", short_error(&e));
+                } else {
+                    tracing::warn!("browser sign-in: {}", short_error(&e));
+                }
                 if silent {
                     self.as_mut().rust_mut().renewing = false;
+                    tracing::warn!(
+                        "{}",
+                        super::renewal_log::not_renewed_line(
+                            &format!("{e:#}"),
+                            super::renewal_log::Stage::Answer,
+                            renewal_then(),
+                        )
+                    );
                 }
                 // A silent renewal that needs the user (no Microsoft session):
                 // back to the sign-in screen, as Teams on the web. A
@@ -488,6 +515,9 @@ impl qobject::Backend {
                             "browser sign-in {}",
                             if silent { "renewed" } else { "complete" }
                         );
+                        if silent {
+                            tracing::warn!("{}", super::renewal_log::RENEWED);
+                        }
                         if !silent && this.as_mut().refuse_second_personal() {
                             return;
                         }
@@ -508,7 +538,19 @@ impl qobject::Backend {
                         this.as_mut().refresh();
                     }
                     Err(e) => {
-                        tracing::warn!("browser sign-in failed: {}", short_error(&e));
+                        if silent {
+                            tracing::info!("browser sign-in failed: {}", short_error(&e));
+                            tracing::warn!(
+                                "{}",
+                                super::renewal_log::not_renewed_line(
+                                    &format!("{e:#}"),
+                                    super::renewal_log::Stage::Redeem,
+                                    renewal_then(),
+                                )
+                            );
+                        } else {
+                            tracing::warn!("browser sign-in failed: {}", short_error(&e));
+                        }
                         if silent
                             && teams_cli::auth::personal_session()
                             && teams_cli::auth::has_credentials()
@@ -677,6 +719,12 @@ impl qobject::Backend {
         let url = pending.url.clone();
         self.as_mut().rust_mut().renew_sign_in_pending = Some(pending);
         self.as_mut().rust_mut().renewing = true;
+        let why = if std::mem::take(&mut self.as_mut().rust_mut().renew_refused) {
+            super::renewal_log::Why::Refused
+        } else {
+            super::renewal_log::Why::EndsSoon
+        };
+        tracing::warn!("{}", super::renewal_log::start_line(why));
         self.as_mut().set_renew_page(QString::from(url.as_str()));
     }
 
@@ -1813,7 +1861,9 @@ impl qobject::Backend {
                             tracing::info!(
                                 "the refresh token was refused: renewing the sign-in silently"
                             );
+                            this.as_mut().rust_mut().renew_refused = true;
                             this.as_mut().renew_sign_in();
+                            this.as_mut().rust_mut().renew_refused = false;
                             if this.rust().renewing {
                                 return;
                             }
