@@ -1627,6 +1627,15 @@ async fn the_calendars_own_settings_live_in_outlooks_service() {
         200,
         json!({"value": [{"name": "calendar_minimonthcount", "value": 2}]}),
     );
+    // (Outlook writes it as text: "true" or "false".)
+    server.json(
+        "GET",
+        &format!(
+            "{OWS}v1/OutlookCloudSettings/settings/?settingname=onlinemeetings_enabledbydefault"
+        ),
+        200,
+        json!([{"name": "OnlineMeetings_EnabledByDefault", "value": "True"}]),
+    );
     server.json(
         "GET",
         &format!("{OWS}v1/SaveCalendarView"),
@@ -1670,6 +1679,7 @@ async fn the_calendars_own_settings_live_in_outlooks_service() {
     assert_eq!(p["numDays"], 1, "0 is the default");
     assert_eq!(p["filters"], json!([[1, ["Free"]]]));
     assert_eq!(p["miniMonths"], 2);
+    assert_eq!(p["onlineByDefault"], true);
     assert_eq!(p["savedViews"][0]["id"], "v1");
     assert_eq!(
         p["categories"],
@@ -1701,6 +1711,8 @@ async fn the_calendars_settings_have_defaults_when_nothing_answers() {
     assert_eq!(p["numDays"], 1);
     assert_eq!(p["filters"], Value::Null);
     assert_eq!(p["miniMonths"], 1);
+    // (Not read: unknown.)
+    assert_eq!(p["onlineByDefault"], Value::Null);
     assert_eq!(p["savedViews"], json!([]));
     assert_eq!(p["categories"], json!([]));
     assert_eq!(p["calendarId"], "");
@@ -3371,4 +3383,37 @@ async fn this_and_following_with_its_start_moved_sends_the_masters_own_rule() {
     assert_eq!(rec["RecurrencePattern"]["DayOfWeekIndex"], "First");
     assert_eq!(rec["RecurrenceRange"]["NumberOfOccurrences"], 12);
     assert_eq!(rec["RecurrenceRange"]["StartDate"], "2027-02-08");
+}
+
+#[test]
+fn outlooks_online_meeting_default_is_read_as_outlook_reads_it() {
+    let v = |value: serde_json::Value| json!([{"name": "onlinemeetings_enabledbydefault", "value": value}]);
+    assert_eq!(
+        cloud_setting_on(&v(json!("true")), "onlinemeetings_enabledbydefault"),
+        Some(true)
+    );
+    assert_eq!(
+        cloud_setting_on(&v(json!("TRUE")), "onlinemeetings_enabledbydefault"),
+        Some(true)
+    );
+    assert_eq!(
+        cloud_setting_on(&v(json!(true)), "onlinemeetings_enabledbydefault"),
+        Some(true)
+    );
+    assert_eq!(
+        cloud_setting_on(&v(json!("false")), "onlinemeetings_enabledbydefault"),
+        Some(false)
+    );
+    assert_eq!(
+        cloud_setting_on(&v(json!("yes")), "onlinemeetings_enabledbydefault"),
+        Some(false)
+    );
+    assert_eq!(
+        cloud_setting_on(&json!({"value": []}), "onlinemeetings_enabledbydefault"),
+        None
+    );
+    assert_eq!(
+        cloud_setting_on(&json!({}), "onlinemeetings_enabledbydefault"),
+        None
+    );
 }
