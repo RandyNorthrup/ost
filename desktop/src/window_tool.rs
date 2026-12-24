@@ -242,6 +242,7 @@ mod tests {
     unsafe extern "C" {
         fn ost_layer_keys_step(state: u32, event: i32) -> u32;
         fn ost_layer_keys_mode(state: u32) -> i32;
+        fn ost_layer_keys_press_event(source: i32) -> i32;
     }
     const ENTER: i32 = 0;
     const LEAVE: i32 = 1;
@@ -250,6 +251,7 @@ mod tests {
     const HIDDEN: i32 = 4;
     const TOUCH_OR_PEN: i32 = 5;
     const PRESS_OVER: i32 = 6;
+    const MOUSE_PRESS: i32 = 7;
     const ON_DEMAND: i32 = 2;
     const NONE: i32 = 0;
 
@@ -323,5 +325,27 @@ mod tests {
             modes(&[TOUCH_OR_PEN, ACTIVATED, DEACTIVATED]),
             [ON_DEMAND, ON_DEMAND, NONE]
         );
+    }
+
+    #[test]
+    fn a_mouse_press_after_letting_go_under_the_pointer_asks_again() {
+        // Let go with the pointer resting on it (a hidden window shown
+        // again, a banner's hold ended): no Enter comes; the person's own
+        // click there makes it on-demand again.
+        assert_eq!(
+            modes(&[ENTER, HIDDEN, MOUSE_PRESS, LEAVE]),
+            [ON_DEMAND, NONE, ON_DEMAND, NONE]
+        );
+    }
+
+    #[test]
+    fn only_a_real_mouse_press_counts() {
+        // Qt::MouseEventSource: 0 not synthesized; 1 by the system, 2 by
+        // Qt (a touch or pen press nobody took), 3 by the application.
+        // SAFETY: as in modes.
+        let events: Vec<i32> = (0..4)
+            .map(|s| unsafe { ost_layer_keys_press_event(s) })
+            .collect();
+        assert_eq!(events, [MOUSE_PRESS, -1, -1, -1]);
     }
 }
