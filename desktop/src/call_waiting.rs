@@ -1198,6 +1198,8 @@ fn hold_shown(
         super::presenting::set_control_granted(false);
         super::presenting::stop_injector();
         teams_cli::calling::meeting_media::clear_control_role();
+        // The second call's roster is told to its media in full.
+        let _ = qt.queue(|mut this| this.as_mut().rust_mut().presenting_known.clear());
     }
     // Invitations still on their way were for the first call.
     CALL_GENERATION.fetch_add(1, Ordering::SeqCst);
@@ -1552,6 +1554,7 @@ impl calling::qobject::CallBackend {
         teams_cli::calling::meeting_media::clear_control_role();
         calling::set_call_transfer("");
         self.as_mut().rust_mut().presenting_viewing = None;
+        self.as_mut().rust_mut().presenting_known.clear();
         self.as_mut().rust_mut().presenting.control = Default::default();
         self.as_mut().rust_mut().presenting.control.peer_source = ui.peer_source;
         self.as_mut().rust_mut().presenting.control.peer_roster = ui.peer_roster;

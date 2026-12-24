@@ -253,6 +253,9 @@ pub enum ControlCommand {
     Terminate,
     /// These data sources left the call.
     Left(Vec<u32>),
+    /// Every data source in the call's roster now: only they (and a 1:1
+    /// call's other side) can be viewers who may ask for control.
+    Roster(Vec<u32>),
     /// Our mouse or keyboard event, for the sharer we control.
     Input(Vec<u8>),
 }
@@ -553,10 +556,35 @@ fn control_role() -> &'static Mutex<(Option<bool>, Option<u32>)> {
     R.get_or_init(|| Mutex::new((None, None)))
 }
 
+/// The call's roster's data sources (`ControlCommand::Roster`), kept
+/// across media sessions.
+fn control_roster() -> &'static Mutex<std::collections::BTreeSet<u32>> {
+    static R: std::sync::OnceLock<Mutex<std::collections::BTreeSet<u32>>> =
+        std::sync::OnceLock::new();
+    R.get_or_init(Default::default)
+}
+
 /// Give / take control's role while no data channel runs yet (a 1:1
 /// call's comes with Teams' re-offer): taken up once one opens.
 pub fn remember_control_role(c: &ControlCommand) {
     apply_role(&mut lock(control_role()), c);
+    if let ControlCommand::Roster(sources) = c {
+        *lock(control_roster()) = sources.iter().copied().collect();
+    }
+}
+
+/// Who may be a viewer: the roster's data sources, and a 1:1 call's
+/// other side (`peer`: (ours, theirs)).
+fn known_sources(peer: Option<(u32, u32)>) -> std::collections::BTreeSet<u32> {
+    with_peer(lock(control_roster()).clone(), peer)
+}
+
+fn with_peer(
+    mut roster: std::collections::BTreeSet<u32>,
+    peer: Option<(u32, u32)>,
+) -> std::collections::BTreeSet<u32> {
+    roster.extend(peer.map(|(_, theirs)| theirs));
+    roster
 }
 
 /// What a command says of our role: (sharing, and whether we can be
@@ -573,6 +601,7 @@ fn apply_role(r: &mut (Option<bool>, Option<u32>), c: &ControlCommand) {
 /// The call ended: no role to take up in the next one.
 pub fn clear_control_role() {
     *lock(control_role()) = (None, None);
+    lock(control_roster()).clear();
 }
 
 /// Give / take control's wishes: sends on the channel, events for the
@@ -673,7 +702,7 @@ async fn run(
                             session.start_peer(UNKNOWN_SOURCE);
                             lock(&state).source_id = Some(UNKNOWN_SOURCE);
                             tracing::info!(ssrc = id, theirs, "1:1 data channel up");
-                            take_up_control_role(&mut control, &mut session, &sender);
+                            take_up_control_role(&mut control, &mut session, &sender, peer);
                         }
                         None => {
                             lock(&state).source_id = None;
@@ -700,7 +729,7 @@ async fn run(
                         match inc {
                             Incoming::Ack { id } => {
                                 tracing::info!(id, "MCP session up");
-                                take_up_control_role(&mut control, &mut session, &sender);
+                                take_up_control_role(&mut control, &mut session, &sender, peer);
                                 lock(&state).source_id = session.source_id();
                                 sent.clear();
                                 send_requests(&mut session, &mut sent);
@@ -875,6 +904,11 @@ async fn run(
                         ControlCommand::Give(to) => control.give(to, now),
                         ControlCommand::Terminate => control.terminate(now),
                         ControlCommand::Left(list) => control.left(&list),
+                        ControlCommand::Roster(list) => {
+                            // Kept for the call's next session too.
+                            *lock(control_roster()) = list.into_iter().collect();
+                            control.set_known(known_sources(peer))
+                        }
                         ControlCommand::Input(bytes) => {
                             if let Some(to) = control.controlled_sharer()
                                 && let Some(packet) = session.control_input(to, &bytes)
@@ -931,7 +965,12 @@ fn take_up_control_role(
     control: &mut super::screen_control::Session,
     session: &mut Session,
     sender: &DataSender,
+    peer: Option<(u32, u32)>,
 ) {
+    let known = control.set_known(known_sources(peer));
+    if !known.is_empty() {
+        control_out(session, sender, known);
+    }
     let role = *lock(control_role());
     let now = std::time::Instant::now();
     let outs = match role {
@@ -989,6 +1028,23 @@ mod tests {
         assert_eq!(peer_source(Some((7, 28922)), 28922), 28922);
         assert_eq!(peer_source(None, UNKNOWN_SOURCE), UNKNOWN_SOURCE);
         assert_eq!(peer_source(None, 5), 5);
+    }
+
+    /// Who may be a viewer: the roster's data sources and a 1:1 call's
+    /// other side.
+    #[test]
+    fn viewers_are_the_rosters_sources_and_the_peer() {
+        assert!(with_peer(Default::default(), None).is_empty());
+        assert_eq!(
+            with_peer(Default::default(), Some((7, 28922))),
+            [28922].into()
+        );
+        let roster: std::collections::BTreeSet<u32> = [11, 21, 22].into();
+        assert_eq!(with_peer(roster.clone(), None), roster);
+        assert_eq!(
+            with_peer(roster, Some((7, 28922))),
+            [11, 21, 22, 28922].into()
+        );
     }
 
     /// A 1:1 call's data channel comes with a re-offer, after we may
@@ -1368,12 +1424,22 @@ m=x-data 3478 RTP/SAVP 127 126\r\na=x-source-streamid:639\r\na=mid:12\r\n";
             (Some(SHARER), Some(VIEWER))
         );
 
-        // The handshake: the sharer lists the viewer, the viewer may ask.
+        // The handshake: sharing starts right after joining, before the
+        // first roster: the viewer's handshake waits, unanswered, and the
+        // sharer lists the viewer once the roster names them.
         sharer.screen_control(ControlCommand::Sharing {
             on: true,
             enabled: true,
         });
         viewer.screen_control(ControlCommand::Viewing(Some(SHARER)));
+        let before = seen.len();
+        settle(&links, &mut hub, &mut seen).await;
+        let listed = |e: &Event| {
+            control(e)
+                .is_some_and(|b| b["type"] == "controllable" && b["sources"] == json!([VIEWER]))
+        };
+        assert!(!seen[before..].iter().any(listed), "not before the roster");
+        sharer.screen_control(ControlCommand::Roster(vec![SHARER, VIEWER, STRANGER]));
         until(&links, &mut hub, &mut seen, "controllable", |e| {
             control(e)
                 .is_some_and(|b| b["type"] == "controllable" && b["sources"] == json!([VIEWER]))

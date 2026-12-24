@@ -2362,6 +2362,8 @@ pub struct CallRust {
     pub(super) content: content_share::ContentShare,
     /// The presenter we watch (their data source), for give / take control.
     pub(super) presenting_viewing: Option<u32>,
+    /// The roster's data sources last told to give / take control.
+    pub(super) presenting_known: Vec<u32>,
     /// The ended call's Call health values, for the call quality survey's
     /// report.
     pub(super) cqf_metrics: Vec<(String, String)>,
@@ -8878,6 +8880,7 @@ impl qobject::CallBackend {
         // waits a little for the way back, then is left.
         leave_kept_main_later();
         self.as_mut().rust_mut().presenting_viewing = None;
+        self.as_mut().rust_mut().presenting_known.clear();
         self.as_mut().rust_mut().presenting.control = Default::default();
         self.as_mut().content_reset();
         if calling::call_test() && calling::call_test_report().is_empty() {
@@ -9958,7 +9961,8 @@ impl qobject::CallBackend {
                 tracing::info!(presenter_data = ?w.data_sources, presenter_share_data = ?w.share_data_source, my_data = ?mine, "screen control: data sources");
             }
         }
-        self.as_mut().presenting_roster(&gone, watched.as_ref());
+        self.as_mut()
+            .presenting_roster(&roster, &gone, watched.as_ref());
         // Presenters in Standout or Reporter send their camera with its
         // background cut out (decoded with Teams' implicit mask).
         let masked: Vec<i64> = roster
@@ -10088,8 +10092,11 @@ impl qobject::CallBackend {
         let share = peer.share_source;
         let camera = peer.video_source;
         self.as_mut().rust_mut().presenting.control.peer_roster = vec![peer.clone()];
-        self.as_mut()
-            .presenting_roster(&[], share.is_some().then_some(&peer));
+        self.as_mut().presenting_roster(
+            std::slice::from_ref(&peer),
+            &[],
+            share.is_some().then_some(&peer),
+        );
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let slot = call_slot().lock().await;
