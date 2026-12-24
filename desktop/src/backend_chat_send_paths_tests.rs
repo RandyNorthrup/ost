@@ -405,6 +405,50 @@ fn a_clip_message_uploads_its_pictures_first_and_comes_back_whole() {
     assert_eq!(back.draft["quote"]["message_id"], "1797900000001");
     assert_eq!(back.draft["importance"], "high");
     assert_eq!(back.draft["scheduleAt"], 1_900_000_000_000_i64);
+    // (Without a Loop component: its text as it was, no link added.)
+    assert!(!back.loop_as_link);
+}
+
+/// A clip message with a Loop component that couldn't go (its pictures
+/// didn't upload, or it was refused once they had: both of send_clip's
+/// give-backs) comes back with the component's link after its text, as a
+/// rich message does, never without it (Codex on #939).
+#[test]
+fn a_clip_message_that_comes_back_keeps_its_loop_components_link() {
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("    fn send_clip(").unwrap();
+    let b = &src[at..];
+    let b = &b[..b.find("\n    }\n").unwrap()];
+    // Both give-backs are made by clip_back from the box's settings, the
+    // component with them.
+    assert_eq!(
+        b.matches("clip_back(&chat_id, &clip, &html, &media_json.to_string(), &compose)")
+            .count(),
+        1,
+        "{b}"
+    );
+    assert_eq!(
+        b.matches("clip_back(&chat, &clip, &html, &media_json, &compose)")
+            .count(),
+        1,
+        "{b}"
+    );
+    let url = "https://x.sharepoint.com/:fl:/g/loopclip";
+    let compose = super::Compose {
+        loop_component: Some(api::outbox::LoopEmbed {
+            component_url: url.into(),
+            card_client_id: "cardclip".into(),
+        }),
+        ..Default::default()
+    };
+    let media = serde_json::to_string(&[pasted(false)]).unwrap();
+    let back = super::clip_back(CHAT, &clip(), BOX_HTML, &media, &compose);
+    assert!(back.loop_as_link);
+    let html = back.draft["html"].as_str().unwrap();
+    assert!(html.starts_with(BOX_HTML), "{html}");
+    assert!(html.contains(url), "{html}");
+    assert_eq!(back.clip, clip());
+    assert_eq!(back.draft["media"][0]["kind"], "pasted");
 }
 
 const CHANNEL: &str = "19:0123456789abcdef0123456789abcdef@thread.tacv2";
@@ -798,4 +842,93 @@ fn a_clips_send_clears_only_the_draft_it_had_at_send() {
     );
     let rich = body_of("sent_draft_is_done");
     assert!(rich.contains("draft_still_at_send("), "{rich}");
+}
+
+/// A message with a card picked from an app (no link: the box can't make
+/// it again from its text) that comes back to its box says so: rich and
+/// window messages (rich_back), clip messages (clip_back) and channel
+/// replies (reply_back) mark their drafts, and both ways a message goes
+/// back (give_back_to, rich_failed) tell the writer. A link's card isn't
+/// marked: the box makes it again from the link.
+#[test]
+fn a_message_back_without_its_apps_card_says_so() {
+    let picked = || api::link_unfurl::AppCard {
+        app_id: "app-polls".into(),
+        ..Default::default()
+    };
+    let linked = || api::link_unfurl::AppCard {
+        url: "https://example.com/poll".into(),
+        app_id: "app-polls".into(),
+        ..Default::default()
+    };
+    // A rich message, and a chat window's.
+    let mut chat = ChatRust::showing_for_tests(CHAT);
+    chat.next_app_card = Some(picked());
+    let send = chat.rich_send(BOX_HTML.into(), Vec::new()).unwrap();
+    assert_eq!(chat.rich_back(send).unwrap().draft["appCardLost"], true);
+    chat.next_app_card = Some(picked());
+    let send = chat.window_send(OTHER.into(), BOX_HTML.into(), Vec::new(), None);
+    assert_eq!(chat.rich_back(send).unwrap().draft["appCardLost"], true);
+    chat.next_app_card = Some(linked());
+    let send = chat.rich_send(BOX_HTML.into(), Vec::new()).unwrap();
+    assert!(
+        chat.rich_back(send)
+            .unwrap()
+            .draft
+            .get("appCardLost")
+            .is_none()
+    );
+    let send = chat.rich_send(BOX_HTML.into(), Vec::new()).unwrap();
+    assert!(
+        chat.rich_back(send)
+            .unwrap()
+            .draft
+            .get("appCardLost")
+            .is_none()
+    );
+    // A clip message.
+    let media = serde_json::to_string(&[pasted(false)]).unwrap();
+    let compose = super::Compose {
+        app_card: Some(picked()),
+        ..Default::default()
+    };
+    let back = super::clip_back(CHAT, &clip(), BOX_HTML, &media, &compose);
+    assert_eq!(back.draft["appCardLost"], true);
+    let compose = super::Compose {
+        app_card: Some(linked()),
+        ..Default::default()
+    };
+    let back = super::clip_back(CHAT, &clip(), BOX_HTML, &media, &compose);
+    assert!(back.draft.get("appCardLost").is_none());
+    // A channel reply.
+    let mut r = reply(false);
+    r.app_card = Some(picked());
+    assert_eq!(super::reply_back(&r, &[]).draft["appCardLost"], true);
+    r.app_card = Some(linked());
+    assert!(
+        super::reply_back(&r, &[])
+            .draft
+            .get("appCardLost")
+            .is_none()
+    );
+    // Both ways back say it.
+    let src = include_str!("backend_chat.rs");
+    for f in [
+        "    pub(super) fn give_back_to(",
+        "    pub(super) fn rich_failed(",
+    ] {
+        let at = src.find(f).unwrap();
+        let b = &src[at..];
+        let b = &b[..b.find("\n    }\n").unwrap()];
+        assert!(b.contains("say_app_card_lost(&back.draft);"), "{f}");
+    }
+    // As a toast long enough to read (an error toast closes in 2 s): the
+    // status keeps why the message didn't go (the picture's upload, or a
+    // picture that would go empty).
+    let at = src.find("pub(super) fn say_app_card_lost(").unwrap();
+    let b = &src[at..];
+    let b = &b[..b.find("\n}\n").unwrap()];
+    assert!(b.contains("core_folder_toast("), "{b}");
+    assert!(b.contains("\"error\""), "{b}");
+    assert!(!b.contains("core_status"), "{b}");
 }

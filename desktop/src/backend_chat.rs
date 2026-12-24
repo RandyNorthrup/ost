@@ -1818,7 +1818,7 @@ impl ChatRust {
             Some(l) => with_link_after(&send.html, &l.component_url),
             None => send.html,
         };
-        Some(RichBack {
+        let mut back = RichBack {
             loop_as_link: c.loop_component.is_some(),
             // (RichText's export, as the box sent it: back through the
             // importer, its code blocks, quotes and inline code with it,
@@ -1838,7 +1838,9 @@ impl ChatRust {
             session: send.session,
             clip: serde_json::Value::Null,
             clip_files: Vec::new(),
-        })
+        };
+        mark_app_card_lost(&mut back.draft, c.app_card.as_ref());
+        Some(back)
     }
 
     /// A rich message whose pictures are uploaded (`media`), to the chat
@@ -2296,7 +2298,8 @@ pub(super) fn clip_ams_refs(id: String, media: &[api::messages::ComposeMedia]) -
 
 /// A clip message that couldn't go (its pictures didn't upload, or it was
 /// refused once they had), back to `chat`'s box or kept draft as its box
-/// had it: its text, pictures (`media_json`), clip and what its box set.
+/// had it: its text, pictures (`media_json`), clip and what its box set; a
+/// Loop component as its link after the text, as rich_back.
 pub(super) fn clip_back(
     chat: &str,
     clip: &serde_json::Value,
@@ -2304,22 +2307,28 @@ pub(super) fn clip_back(
     media_json: &str,
     compose: &Compose,
 ) -> RichBack {
-    RichBack {
+    let html = match &compose.loop_component {
+        Some(l) => with_link_after(html, &l.component_url),
+        None => html.to_string(),
+    };
+    let mut back = RichBack {
         chat: chat.to_string(),
         open: false,
         session: teams_cli::auth::session(),
         clip: clip.clone(),
         clip_files: clip_local_files(clip),
-        loop_as_link: false,
+        loop_as_link: compose.loop_component.is_some(),
         draft: back_draft(
-            html,
+            &html,
             serde_json::from_str(media_json).unwrap_or_else(|_| json!([])),
             json!(compose.quote),
             compose.schedule_ms.unwrap_or(0),
             &compose.importance,
             compose.post.as_ref().and_then(NextPost::to_json),
         ),
-    }
+    };
+    mark_app_card_lost(&mut back.draft, compose.app_card.as_ref());
+    back
 }
 
 /// A clip's message as it goes: the clip's card, then the box's text
@@ -2376,7 +2385,7 @@ pub(super) fn reply_back(reply: &ThreadReply, media: &[api::messages::ComposeMed
         None => reply.html.clone(),
     };
     let quote: Option<api::messages::Quote> = serde_json::from_str(&reply.quote).ok();
-    RichBack {
+    let mut back = RichBack {
         chat: format!("{};messageid={}", reply.channel, reply.root),
         open: false,
         session: reply.session,
@@ -2395,7 +2404,9 @@ pub(super) fn reply_back(reply: &ThreadReply, media: &[api::messages::ComposeMed
             &reply.importance,
             None,
         ),
-    }
+    };
+    mark_app_card_lost(&mut back.draft, reply.app_card.as_ref());
+    back
 }
 
 /// Whether a rich message that couldn't go is offered to the boxes before
@@ -3186,6 +3197,32 @@ pub(super) fn returned_options_kept(
             );
             true
         }
+    }
+}
+
+/// A message given back with a card picked from an app (one with no link:
+/// the box makes a link's card again from its text, never this one) has
+/// that said in its draft (`appCardLost`): give_back_to and rich_failed tell
+/// the writer to pick it again.
+pub(super) fn mark_app_card_lost(
+    draft: &mut serde_json::Value,
+    card: Option<&teams_cli::api::link_unfurl::AppCard>,
+) {
+    if card.is_some_and(|c| c.url.is_empty()) {
+        draft["appCardLost"] = json!(true);
+    }
+}
+
+/// A card picked from an app can't come back with its message
+/// (mark_app_card_lost): said, never dropped without a word.
+pub(super) fn say_app_card_lost(draft: &serde_json::Value) {
+    if draft["appCardLost"] == true {
+        // (A toast, long enough to read: the status keeps why the message
+        // didn't go.)
+        core_folder_toast(
+            &tr("The app's card didn't come back with your message. Add it from the app again."),
+            "error",
+        );
     }
 }
 
@@ -8477,6 +8514,7 @@ impl qobject::ChatBackend {
         if back.session != teams_cli::auth::session() {
             return Returned::Nowhere;
         }
+        say_app_card_lost(&back.draft);
         let mut handed = back.draft.clone();
         if !back.clip.is_null() {
             handed["clip"] = back.clip.clone();
@@ -13878,6 +13916,7 @@ impl qobject::ChatBackend {
                 "Couldn't send the picture. Your Loop component is in the message as a link.",
             )));
         }
+        say_app_card_lost(&back.draft);
         // (Offered to the boxes when its chat is shown in the main window,
         // or it came from a chat's own window: that window's box takes it
         // while the main window shows another chat.)

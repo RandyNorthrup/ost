@@ -58,8 +58,10 @@ you use a background or blur, or send pictures, clips or app cards.
 - **A picture pasted beside a recorded clip arrives.** A pasted picture or
   captioned sticker sent with a video clip went as an empty picture. It
   now uploads first; if it can't, the message comes back to its box with
-  its clip, and a draft you write in that chat while it uploads is kept
-  (TASK-1078).
+  its clip and a Loop component as its link, and a draft you write in
+  that chat while it uploads is kept (TASK-1078). A card picked from an
+  app can't come back with such a message; a notice now says to add it
+  again.
 - **A message with files keeps its pictures, emoji and quote.** Pictures,
   emoji, GIFs and stickers in a box with files were dropped from the
   message, and so was a quote with plain text. From a chat in its own
