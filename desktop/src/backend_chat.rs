@@ -2932,19 +2932,34 @@ pub(super) fn files_may_have_gone(e: &anyhow::Error, posted: bool) -> bool {
 /// it went (`to`), whether it was a post's reply (`reply`: its reply box
 /// doesn't take it back; its files, `names`, are to be attached again,
 /// and its text is in Drafts if `in_drafts`: its draft opens with its
-/// post), and whether it may have gone anyway.
+/// post), and whether it may have gone anyway. When it surely didn't, its
+/// first sentence says why (`e`), in the words every refused action uses
+/// (failed_actions::told with short_error: no server text, no names); none
+/// known, it says only that it didn't go.
 pub(super) fn files_not_sent_text(
     to: Returned,
     reply: bool,
     in_drafts: bool,
     names: &[String],
     maybe_sent: bool,
+    e: Option<&anyhow::Error>,
 ) -> String {
-    let mut out = vec![tr(if maybe_sent {
-        "Couldn't confirm that the message with files was sent."
-    } else {
-        "Couldn't send the message with files."
-    })];
+    let why = e
+        .filter(|_| !maybe_sent)
+        .filter(|e| !short_error(e).trim().is_empty());
+    let first = match why {
+        _ if maybe_sent => tr("Couldn't confirm that the message with files was sent."),
+        Some(e) => {
+            let told = crate::failed_actions::told(
+                "Couldn't send the message with files",
+                e,
+                &short_error,
+            );
+            format!("{}.", told.trim_end().trim_end_matches('.'))
+        }
+        None => tr("Couldn't send the message with files."),
+    };
+    let mut out = vec![first];
     match (to, reply) {
         (Returned::Box, _) => out.push(tr("It's back in its box.")),
         (Returned::Kept, false) => out.push(tr("It's back in its box when you open the chat.")),
@@ -14873,7 +14888,8 @@ impl qobject::ChatBackend {
                     return;
                 }
                 core_status(QString::from(
-                    files_not_sent_text(to, reply, in_drafts, &names, maybe_sent).as_str(),
+                    files_not_sent_text(to, reply, in_drafts, &names, maybe_sent, Some(&e))
+                        .as_str(),
                 ));
             });
         });

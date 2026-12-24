@@ -98,30 +98,30 @@ fn a_lost_answer_or_a_server_error_may_have_gone() {
 fn the_status_says_where_it_is_and_never_that_a_sent_one_wasnt() {
     let names = vec!["report.docx".to_string(), "plan.xlsx".to_string()];
     assert_eq!(
-        files_not_sent_text(Returned::Box, false, true, &names, true),
+        files_not_sent_text(Returned::Box, false, true, &names, true, None),
         "Couldn't confirm that the message with files was sent. It's back in its box. \
          Check the chat before you send it again."
     );
     assert_eq!(
-        files_not_sent_text(Returned::Box, false, true, &names, false),
+        files_not_sent_text(Returned::Box, false, true, &names, false, None),
         "Couldn't send the message with files. It's back in its box."
     );
     // No box showed the chat: its draft and files are there when it opens.
     assert_eq!(
-        files_not_sent_text(Returned::Kept, false, false, &names, false),
+        files_not_sent_text(Returned::Kept, false, false, &names, false, None),
         "Couldn't send the message with files. It's back in its box when you open the chat."
     );
     // A channel post's reply: its reply box doesn't take it back. Its text
     // is in Drafts (its post's reply box takes it); its files are named
     // to attach again.
     assert_eq!(
-        files_not_sent_text(Returned::Kept, true, true, &names, false),
+        files_not_sent_text(Returned::Kept, true, true, &names, false, None),
         "Couldn't send the message with files. Its text is in Drafts. \
          Attach report.docx, plan.xlsx again."
     );
     // (No text: nothing in Drafts.)
     assert_eq!(
-        files_not_sent_text(Returned::Kept, true, false, &names, false),
+        files_not_sent_text(Returned::Kept, true, false, &names, false, None),
         "Couldn't send the message with files. Attach report.docx, plan.xlsx again."
     );
     // Many files: the first three, and how many more.
@@ -129,14 +129,67 @@ fn the_status_says_where_it_is_and_never_that_a_sent_one_wasnt() {
         .map(String::from)
         .to_vec();
     assert_eq!(
-        files_not_sent_text(Returned::Kept, true, false, &many, false),
+        files_not_sent_text(Returned::Kept, true, false, &many, false, None),
         "Couldn't send the message with files. Attach a.pdf, b.pdf, c.pdf and 2 more again."
     );
     // Signed out since: nowhere, never "back in its box".
-    let gone = files_not_sent_text(Returned::Nowhere, false, true, &names, false);
+    let gone = files_not_sent_text(Returned::Nowhere, false, true, &names, false, None);
     assert!(
         !gone.contains("back in its box") && gone.contains("Attach"),
         "{gone}"
+    );
+}
+
+/// A message with files that surely didn't go says why, as every refused
+/// action does (TASK-1013's reason, kept through the 0.6.4 merge); one
+/// that may have gone doesn't guess, and no reason known keeps the plain
+/// sentence.
+#[test]
+fn the_status_says_why_a_message_with_files_didnt_go() {
+    let names = vec!["report.docx".to_string()];
+    let e = anyhow::anyhow!("The network is down");
+    assert_eq!(
+        files_not_sent_text(Returned::Box, false, true, &names, false, Some(&e)),
+        "Couldn't send the message with files: The network is down. It's back in its box."
+    );
+    // (Its own full stop isn't doubled.)
+    let dot = anyhow::anyhow!("The network is down.");
+    assert_eq!(
+        files_not_sent_text(Returned::Box, false, true, &names, false, Some(&dot)),
+        "Couldn't send the message with files: The network is down. It's back in its box."
+    );
+    // A server's words with a link: the link isn't shown (short_error).
+    let url = anyhow::anyhow!("error sending request for url (https://files.example/x?sig=1)");
+    let said = files_not_sent_text(Returned::Box, false, true, &names, false, Some(&url));
+    assert!(
+        said.starts_with("Couldn't send the message with files: "),
+        "{said}"
+    );
+    assert!(
+        !said.contains("https://") && !said.contains("sig="),
+        "{said}"
+    );
+    // Maybe sent: no reason, the same words as before.
+    assert_eq!(
+        files_not_sent_text(Returned::Box, false, true, &names, true, Some(&e)),
+        "Couldn't confirm that the message with files was sent. It's back in its box. \
+         Check the chat before you send it again."
+    );
+    // No reason known (none, or no words for it): the plain sentence.
+    assert_eq!(
+        files_not_sent_text(Returned::Box, false, true, &names, false, None),
+        "Couldn't send the message with files. It's back in its box."
+    );
+    let blank = anyhow::anyhow!("");
+    assert_eq!(
+        files_not_sent_text(Returned::Box, false, true, &names, false, Some(&blank)),
+        "Couldn't send the message with files. It's back in its box."
+    );
+    // The send's own failure is what it's given.
+    let src = include_str!("backend_chat.rs");
+    assert!(
+        src.contains("files_not_sent_text(to, reply, in_drafts, &names, maybe_sent, Some(&e))"),
+        "the failed send passes its error"
     );
 }
 
