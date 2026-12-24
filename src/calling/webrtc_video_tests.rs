@@ -598,3 +598,35 @@ fn the_camera_is_fixed_only_by_the_test_variable() {
     let asked = crate::dev_env_string("OST_TEST_VIDEO_SEND").and_then(|v| parse_forced_send(&v));
     assert_eq!(forced_send(), asked);
 }
+
+/// What the GPU decoder's answer counts as for the fall-back: pictures
+/// shown; none, after a picture (waiting its turn) or before one (no
+/// keyframe yet); a damaged stream; one the GPU path doesn't do; and the
+/// GPU's own failure.
+#[cfg(all(feature = "video", target_os = "linux"))]
+#[test]
+fn the_gpu_decoders_answers_count_as_their_outcomes() {
+    use super::super::vaapi_h264_dec::{Error, Picture};
+    let picture = Picture {
+        width: 2,
+        height: 2,
+        y: vec![0; 4],
+        u: vec![0; 1],
+        v: vec![0; 1],
+    };
+    assert_eq!(gpu_outcome(&Ok(vec![picture]), false), GpuOutcome::Shown);
+    assert_eq!(gpu_outcome(&Ok(Vec::new()), true), GpuOutcome::Quiet);
+    assert_eq!(gpu_outcome(&Ok(Vec::new()), false), GpuOutcome::Waiting);
+    assert_eq!(
+        gpu_outcome(&Err(Error::Broken("gap")), true),
+        GpuOutcome::Damaged
+    );
+    assert_eq!(
+        gpu_outcome(&Err(Error::Unsupported("4:4:4")), true),
+        GpuOutcome::Refused
+    );
+    assert_eq!(
+        gpu_outcome(&Err(Error::Gpu("vaEndPicture")), true),
+        GpuOutcome::Failed
+    );
+}
