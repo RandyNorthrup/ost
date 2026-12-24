@@ -9,6 +9,7 @@ import com.ost.desktop
 import "local_date.mjs" as LocalDate
 import "html_attr.mjs" as HtmlAttr
 import "command_bar.mjs" as CommandBar
+import "online_default.mjs" as OnlineDefault
 import "rsvp_day.mjs" as RsvpDay
 import "series_start.mjs" as SeriesStart
 import "body_colors.mjs" as BodyColors
@@ -216,6 +217,19 @@ Item {
     /// with a remove x.
     readonly property var outlookRooms: outlookPage ? places.filter(p => p.room) : []
     property bool online: true
+    /// Outlook's "Add online meeting to all meetings" (true, false, or
+    /// null when unknown): a new event's Teams meeting follows the people
+    /// invited while it's on (online_default.mjs, TASK-1016).
+    property var onlineByDefault: null
+    /// The Teams meeting switch was changed by hand: it no longer follows
+    /// the people invited.
+    property bool onlineExplicit: false
+    readonly property int invitedCount: required.length + optional.length
+    onInvitedCountChanged: followInvites()
+    function followInvites() {
+        if (loading || mode !== "new" || channel || backend.personalAccount || virtualAppointment) return
+        online = OnlineDefault.afterInvites({ byDefault: onlineByDefault, explicit: onlineExplicit, invited: invitedCount, joinUrl: event.join_url || "", online: online })
+    }
     property var channel: null         // {teamId, teamName, channelId, channelName}
     /// A new event's calendars (Outlook's form shows the picker with two or
     /// more calendars ticked: Teams, 2026-12-09): [{id, name, color}], the
@@ -721,7 +735,7 @@ Item {
     function reset() {
         loading = true
         editingId = ""; required = []; optional = []; showOptional = false; targetCalendar = ""
-        allDay = false; recurrence = null; location = ""; online = true
+        allDay = false; recurrence = null; location = ""; online = true; onlineExplicit = false
         channel = null; personalInvites = false; facilitator = false; personalMeeting = null; personalDraft++; personalOptionsPending = false
         // (New ▸ Channel meeting's own window mustn't carry into the next
         // form, a Virtual appointment's, Codex.)
@@ -744,6 +758,10 @@ Item {
         startAt = s; endAt = new Date(s.getTime() + 30 * 60000)
         required = (attendees || []).filter(a => a && a.address).map(a => ({ address: a.address, name: a.name || a.address }))
         channel = chan || null
+        // (A channel's meeting and a personal account's are always online;
+        // a new event otherwise has a Teams meeting once someone is
+        // invited, as Teams' New event form: TASK-1016.)
+        online = channel || backend.personalAccount ? true : OnlineDefault.atOpen({ byDefault: onlineByDefault, invited: invitedCount })
         loading = false
         if (required.length) availabilityWanted(allMails())
         titleInput.forceActiveFocus()
@@ -754,6 +772,7 @@ Item {
     function openVirtualAppointment(start) {
         openNew(start, [], null)
         virtualAppointment = true
+        online = true
         targetCalendar = ""; targetCalendars = []
         recordAuto = "Off"
     }
@@ -2724,7 +2743,7 @@ Item {
                         anchors.right: parent.right; anchors.rightMargin: 12; y: 25 - height / 2
                         spacing: 12
                         Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Online meeting"); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
-                        SwitchBox { anchors.verticalCenter: parent.verticalCenter; on: root.online; accessible: qsTr("Online meeting"); onToggled: { root.online = !root.online; root.markDirty() } }
+                        SwitchBox { anchors.verticalCenter: parent.verticalCenter; on: root.online; accessible: qsTr("Online meeting"); onToggled: { root.online = !root.online; root.onlineExplicit = true; root.markDirty() } }
                     }
                 }
             }
@@ -3373,7 +3392,7 @@ Item {
                         readonly property bool teams: !!root.event.join_url
                         readonly property bool live: root.outlookEdit && !teams
                         FluentIcon { x: 18; y: 10; name: "video-20"; size: 20; color: theme.textSecondary }
-                        OutlookSwitch { x: 64; y: 10; on: parent.teams || root.online && root.outlookEdit; enabledState: parent.live; onToggled: { root.online = !root.online; root.markDirty() } }
+                        OutlookSwitch { x: 64; y: 10; on: parent.teams || root.online && root.outlookEdit; enabledState: parent.live; onToggled: { root.online = !root.online; root.onlineExplicit = true; root.markDirty() } }
                         Text { id: teamsLabel; x: 116; height: 40; verticalAlignment: Text.AlignVCenter; text: qsTr("Microsoft Teams meeting"); font.family: theme.font; font.pixelSize: 14; color: parent.live ? theme.text : theme.disabled }
                         FluentIcon {
                             id: facIcon

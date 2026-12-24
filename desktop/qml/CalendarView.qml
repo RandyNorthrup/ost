@@ -152,6 +152,7 @@ Item {
         calendarId = r.calendarId || ""
         objectId = r.objectId || ""
         copilotEntries = !!r.copilot
+        onlineByDefault = r.onlineByDefault === true || r.onlineByDefault === false ? r.onlineByDefault : null
         tenantId = r.tenantId || ""
         const m = {}
         for (const e of r.filters || []) if (e && e.length === 2 && Array.isArray(e[1]) && e[1].length) m[e[0]] = e[1]
@@ -4487,6 +4488,9 @@ Item {
     /// Copilot's entry points show for a Copilot licence (Teams' calendar:
     /// the Copilot button, the card's room, prepare and prompt rows).
     property bool copilotEntries: false
+    /// Outlook's "Add online meeting to all meetings" (calendar_prefs
+    /// onlineByDefault: true, false or null), for New event's Teams meeting.
+    property var onlineByDefault: null
     function askCopilot(prompt) { details.close(); openCopilotWith(prompt, true) }
     // A suggestion or prompt goes to Copilot as Teams' calendar hands it
     // over: the pane's host sends updatePromptInputData {promptText,
@@ -5992,6 +5996,7 @@ Item {
                     charms: root.charms
                     charm: root.charmOf(event)
                     copilot: root.copilotEntries
+                    onlineByDefault: root.onlineByDefault
                     categories: root.categories
                     categoryTagOf: c => root.categoryTag(c)
                     onCommand: act => root.formAct(act)
