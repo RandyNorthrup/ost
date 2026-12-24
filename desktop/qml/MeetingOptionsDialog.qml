@@ -61,6 +61,9 @@ Popup {
     function valueName(option, v) { return fromReply(option + "_" + v, (labels[option] || {})[v] || ((options[option] || {}).valuesMap || {})[v] || String(v)) }
     /// What's been changed and not applied yet ({name: value}).
     property var changes: ({})
+    /// A new meeting's options still being set (TASK-1091): shown as
+    /// picked, and said under the heading.
+    property var beingSet: []
     signal apply(var changes)
     /// Teams for personal use's Upgrade (the banner and the premium marks).
     signal upgrade()
@@ -308,6 +311,17 @@ Popup {
         font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
         color: root.th.text
         Accessible.role: Accessible.Heading
+        Accessible.name: text
+    }
+    Text {
+        objectName: "optionsBeingSet"
+        x: 24; y: 54; width: root.width - 48; height: 20; verticalAlignment: Text.AlignVCenter
+        visible: root.beingSet.length > 0
+        elide: Text.ElideRight; textFormat: Text.PlainText
+        text: qsTr("Still being set: %1").arg(root.beingSet.map(n => root.fromReply(n, n)).join(", "))
+        font.family: root.th.font; font.pixelSize: 12
+        color: root.th.textSecondary
+        Accessible.role: Accessible.StaticText
         Accessible.name: text
     }
     Rectangle {

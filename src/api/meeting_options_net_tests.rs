@@ -350,12 +350,16 @@ async fn a_new_meetings_picked_options_are_set_and_confirmed() {
     );
     let picked = [("AutoAdmittedUsers", json!("OrganizerOnly"))];
     let got = set_for_new_meeting(&client, &join_link(), &picked).await;
+    assert_eq!(got.set, ["AutoAdmittedUsers"]);
+    assert!(got.failed.is_empty() && got.error.is_empty());
+    assert!(!got.gone && !got.changed);
+    // (What the meeting had before: a Try again compares it.)
     assert_eq!(
-        got,
-        NewMeetingOptions {
-            set: vec!["AutoAdmittedUsers".into()],
-            ..Default::default()
-        }
+        got.seen,
+        json!({"AutoAdmittedUsers": "Everyone"})
+            .as_object()
+            .unwrap()
+            .clone()
     );
     // One POST: every option, only the picked one changed.
     let sent = posts(&server);
@@ -435,4 +439,181 @@ async fn a_new_meetings_option_not_set_is_named() {
     let got = set_for_new_meeting(&client, "https://example.test/x", &[lobby]).await;
     assert_eq!(got.failed, ["AutoAdmittedUsers"]);
     assert_eq!(server.requests_to(&options_url()).len(), n);
+}
+
+// TASK-1091: the meeting deleted, or its Teams meeting removed, before its
+// options are set (or tried again): "gone", nothing can be set.
+#[tokio::test]
+async fn a_new_meeting_gone_is_said_as_gone() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let lobby = ("AutoAdmittedUsers", json!("OrganizerOnly"));
+    server.on("GET", &options_url(), |_| Reply::text(404, "no meeting"));
+    let got = set_for_new_meeting(&client, &join_link(), std::slice::from_ref(&lobby)).await;
+    assert!(got.gone);
+    assert_eq!(got.failed, ["AutoAdmittedUsers"]);
+    assert!(posts(&server).is_empty());
+    // Gone between the read and the save.
+    server.json("GET", &options_url(), 200, listed());
+    server.on("POST", &options_url(), |_| Reply::text(410, "gone"));
+    let got = set_for_new_meeting(&client, &join_link(), std::slice::from_ref(&lobby)).await;
+    assert!(got.gone);
+    // Any other refusal is not "gone": a Try again may still work.
+    server.on("POST", &options_url(), |_| Reply::text(500, "down"));
+    let got = set_for_new_meeting(&client, &join_link(), std::slice::from_ref(&lobby)).await;
+    assert!(!got.gone && got.failed == ["AutoAdmittedUsers"]);
+}
+
+// TASK-1091: a Try again whose meeting's options were changed since the
+// first try read them (someone set them in Teams): nothing sent, "changed".
+// Unchanged, or already the pick: sent as asked.
+#[tokio::test]
+async fn a_try_again_sends_nothing_over_a_change_made_since() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    server.json("GET", &options_url(), 200, listed());
+    server.json(
+        "POST",
+        &options_url(),
+        200,
+        json!({"success": true, "options": [{"name": "AutoAdmittedUsers", "currentValue": "OrganizerOnly", "success": true}]}),
+    );
+    let lobby = [("AutoAdmittedUsers", json!("OrganizerOnly"))];
+    let was = |v: &str| json!({"AutoAdmittedUsers": v}).as_object().unwrap().clone();
+    // Read first as EveryoneInCompany; it's Everyone now: changed since.
+    let got = set_for_new_meeting_since(
+        &client,
+        &join_link(),
+        &lobby,
+        Some(&was("EveryoneInCompany")),
+    )
+    .await;
+    assert!(got.changed);
+    assert_eq!(got.failed, ["AutoAdmittedUsers"]);
+    assert!(posts(&server).is_empty(), "nothing sent over the change");
+    // As it was read: sent.
+    let got =
+        set_for_new_meeting_since(&client, &join_link(), &lobby, Some(&was("Everyone"))).await;
+    assert!(!got.changed);
+    assert_eq!(got.set, ["AutoAdmittedUsers"]);
+    assert_eq!(posts(&server).len(), 1);
+}
+
+fn pending_file(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("ost-pending-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir.join("pending.json")
+}
+
+fn pending(join_url: &str, account: &str) -> PendingOptions {
+    PendingOptions {
+        join_url: join_url.into(),
+        subject: "Plan".into(),
+        picks: json!({"AutoAdmittedUsers": "OrganizerOnly"})
+            .as_object()
+            .unwrap()
+            .clone(),
+        account: account.into(),
+        seen: Default::default(),
+    }
+}
+
+// TASK-1091: picks kept until answered, one entry per meeting (its link
+// in either spelling), each account's own.
+#[test]
+fn pending_picks_are_kept_per_meeting_and_account() {
+    let file = pending_file("keep");
+    let a = pending(&join_link(), "8:orgid:me");
+    pending_add(&file, &a).unwrap();
+    // The same meeting's link spelled another way: still one entry.
+    let other_spelling = join_link().replace("%3a", "%3A");
+    pending_add(&file, &pending(&other_spelling, "8:orgid:me")).unwrap();
+    assert_eq!(pending_of(&file, "8:orgid:me").len(), 1);
+    pending_add(&file, &pending("https://teams.microsoft.com/l/meetup-join/19%3ameeting_TWO%40thread.v2/0?context=%7b%7d", "8:orgid:other")).unwrap();
+    assert_eq!(pending_of(&file, "8:orgid:me").len(), 1);
+    assert_eq!(pending_of(&file, "8:orgid:other").len(), 1);
+    assert!(pending_for(&file, &join_link()).is_some());
+    pending_remove(&file, &other_spelling).unwrap();
+    assert!(pending_for(&file, &join_link()).is_none());
+    assert!(pending_of(&file, "8:orgid:me").is_empty());
+    pending_remove(
+        &file,
+        "https://teams.microsoft.com/l/meetup-join/19%3ameeting_TWO%40thread.v2/0?context=%7b%7d",
+    )
+    .unwrap();
+    assert!(!file.exists(), "no file once nothing waits");
+    // A file that isn't ours to read: nothing waits.
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, b"not json").unwrap();
+    assert!(pending_of(&file, "8:orgid:me").is_empty());
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+// TASK-1091: the options read while a new meeting's picks are being set
+// show the picks, and name them.
+#[test]
+fn options_read_while_being_set_show_the_picks() {
+    let p = pending(&join_link(), "8:orgid:me");
+    let listed = listed()["options"].as_array().unwrap().clone();
+    let (shown, being) = with_picks(&listed, &p);
+    assert_eq!(being, ["AutoAdmittedUsers"]);
+    let lobby = shown
+        .iter()
+        .find(|o| o["name"] == "AutoAdmittedUsers")
+        .unwrap();
+    assert_eq!(lobby["currentValue"], "OrganizerOnly");
+    // Everything else as read.
+    assert_eq!(shown.len(), listed.len());
+    assert_eq!(
+        shown.iter().find(|o| o["name"] == "AllowMeetingChat"),
+        listed.iter().find(|o| o["name"] == "AllowMeetingChat")
+    );
+    // Already the pick: nothing to say.
+    let (_, being) = with_picks(&shown, &p);
+    assert!(being.is_empty());
+}
+
+// TASK-1091: OST closed between the meeting's create and its options' set:
+// the picks stay kept, and the next start's settle sets them and lets
+// them go. Nothing is lost silently.
+#[tokio::test]
+async fn picks_left_by_a_closed_run_are_set_at_the_next_start() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    server.json("GET", &options_url(), 200, listed());
+    server.json(
+        "POST",
+        &options_url(),
+        200,
+        json!({"success": true, "options": [{"name": "AutoAdmittedUsers", "currentValue": "OrganizerOnly", "success": true}]}),
+    );
+    let file = pending_file("resume");
+    // The meeting was made and its picks kept; then OST was closed before
+    // the set (no settle, nothing sent).
+    pending_add(&file, &pending(&join_link(), "8:orgid:me")).unwrap();
+    assert!(posts(&server).is_empty());
+    // The next start.
+    let left = pending_of(&file, "8:orgid:me");
+    assert_eq!(left.len(), 1);
+    let v = settle(&client, &left[0], Some(&file)).await;
+    assert_eq!(v["set"], json!(["AutoAdmittedUsers"]));
+    assert_eq!(v["joinUrl"], join_link());
+    assert_eq!(v["subject"], "Plan");
+    assert_eq!(posts(&server).len(), 1);
+    assert!(
+        pending_of(&file, "8:orgid:me").is_empty(),
+        "answered: not kept"
+    );
+
+    // A set that fails is answered too (the notice says it), not kept.
+    server.on("POST", &options_url(), |_| Reply::text(500, "down"));
+    pending_add(&file, &pending(&join_link(), "8:orgid:me")).unwrap();
+    let v = settle(&client, &left[0], Some(&file)).await;
+    assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]));
+    assert_eq!(v["picks"], json!({"AutoAdmittedUsers": "OrganizerOnly"}));
+    assert!(pending_of(&file, "8:orgid:me").is_empty());
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }

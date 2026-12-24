@@ -5620,6 +5620,8 @@ Item {
             // (The dialog takes the options by name.)
             const byName = {}
             for (const o of r.options || []) byName[o.name] = o
+            // (A new meeting's picks still being set: TASK-1091.)
+            if (op === "eventOptions") meetingOptions.beingSet = r.beingSet || []
             if (optionsWanted) { optionsWanted = false; meetingOptions.options = byName; meetingOptions.people = r; meetingOptions.open() }
             else if (op === "setEventOptions") { meetingOptions.options = byName; meetingOptions.people = r }
         }

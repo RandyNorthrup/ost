@@ -365,7 +365,9 @@ Window {
     }
     readonly property bool slackShortcuts: shortcutProfile === "chats_alt" || shortcutProfile === "chats_meetings_alt"
     readonly property bool zoomShortcuts: shortcutProfile === "meetings_alt" || shortcutProfile === "chats_meetings_alt"
-    Connections { target: backend; function onSignedInChanged() { if (backend.signedIn) { settingsBackend.loadSettings(); settingsBackend.loadUrlPreviewPolicy(); backend.loadWorkLocationPolicy(); backend.loadPremium(); backend.loadVoiceIsolation() } } }
+    Connections { target: backend; function onSignedInChanged() { if (backend.signedIn) { settingsBackend.loadSettings(); settingsBackend.loadUrlPreviewPolicy(); backend.loadWorkLocationPolicy(); backend.loadPremium(); backend.loadVoiceIsolation()
+        // (A new meeting's picks a closed run left unset: set now, TASK-1091.)
+        calendarBackend.calendarAction("resumeMeetingOptions", "{}") } } }
     // A voice profile made or removed (Recognition) changes Voice isolation.
     Connections { target: callBackend; function onRecognitionJsonChanged() { if (backend.signedIn) backend.loadVoiceIsolation() } }
     // Settings ▸ General ▸ Starting chats (Teams' synced
@@ -3591,7 +3593,10 @@ Window {
             if (to === "window") { cw.calendarActionDone(op, result, error); return }
             // (A closed Calendar window's new meeting whose options weren't
             // set: said in the main window's calendar, TASK-1091.)
-            if (to === "none") { if (CalPlace.outlivesWindow(op, result) && window.calendarView) window.calendarView.noteOptionsNotSet(JSON.parse(result)); return }
+            // (Also made for one when it isn't yet: picks a closed run left,
+            // set at this start, TASK-1091.)
+            if (CalPlace.outlivesWindow(op, result) && (to === "none" || !window.calendarView)) { const v = window.needCalendar(); if (v) v.noteMeetingOptions(JSON.parse(result), error); return }
+            if (to === "none") return
             // (Not made yet: nothing of it waits for an answer.)
             if (window.calendarView) window.calendarView.actionDone(op, result, error)
         }

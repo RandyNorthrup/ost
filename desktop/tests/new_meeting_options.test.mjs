@@ -25,10 +25,47 @@ test("record on and off, and the organization's default sends nothing", () => {
     assert.equal(O.lobbyValue(O.ORG_DEFAULT), "");
 });
 
-test("the options not set, by the pane's names", () => {
-    assert.equal(O.notSet({ meetingOptions: { failed: ["AutoAdmittedUsers", "AutoRecordAndTranscribeMode"] } }, tr),
-        "\u201cWho can bypass the lobby?\u201d, \u201cRecord and transcribe automatically\u201d");
-    assert.equal(O.notSet({ meetingOptions: { failed: [] } }, tr), "");
-    assert.equal(O.notSet({}, tr), "");
-    assert.equal(O.notSet(null, tr), "");
+const J = "https://teams.microsoft.com/l/meetup-join/A";
+const picks = { AutoAdmittedUsers: "OrganizerOnly", AutoRecordAndTranscribeMode: "AutoRecordingAndTranscription" };
+const seen = { AutoAdmittedUsers: "EveryoneInCompany", AutoRecordAndTranscribeMode: "Off" };
+const answer = (failed, extra) => Object.assign({ joinUrl: J, subject: "Plan", picks, failed, seen, error: failed.length ? "500" : "" }, extra || {});
+
+test("the options not set, by the pane's names, with only their picks", () => {
+    const lines = O.noticeAfter([], answer(["AutoAdmittedUsers", "AutoRecordAndTranscribeMode"]), "", tr);
+    assert.equal(lines.length, 1);
+    assert.equal(lines[0].options, "\u201cWho can bypass the lobby?\u201d, \u201cRecord and transcribe automatically\u201d");
+    const one = O.noticeAfter([], answer(["AutoAdmittedUsers"]), "", tr)[0];
+    assert.deepEqual(one, { joinUrl: J, subject: "Plan", state: "failed", options: "\u201cWho can bypass the lobby?\u201d", picks: { AutoAdmittedUsers: "OrganizerOnly" }, seen });
+    assert.deepEqual(O.retryArgs(one), { joinUrl: J, subject: "Plan", picks: { AutoAdmittedUsers: "OrganizerOnly" }, seen });
+    // All set: nothing said.
+    assert.deepEqual(O.noticeAfter([], answer([]), "", tr), []);
+    assert.deepEqual(O.noticeAfter([], null, "", tr), []);
+});
+
+test("one line per meeting, in place; set at last, it goes", () => {
+    const other = { joinUrl: "B", subject: "Other", state: "failed", options: "x", picks: { AutoAdmittedUsers: "Everyone" }, seen: {} };
+    let lines = O.noticeAfter([other], answer(["AutoAdmittedUsers"]), "", tr);
+    lines = O.noticeAfter(lines, answer(["AutoRecordAndTranscribeMode"]), "", tr);
+    assert.deepEqual(lines.map(l => [l.joinUrl, l.picks]), [["B", other.picks], [J, { AutoRecordAndTranscribeMode: "AutoRecordingAndTranscription" }]]);
+    lines = O.noticeAfter(lines, answer([]), "", tr);
+    assert.deepEqual(lines, [other]);
+});
+
+test("gone or changed: said, nothing to try again", () => {
+    const failed = O.noticeAfter([], answer(["AutoAdmittedUsers"]), "", tr);
+    const gone = O.noticeAfter(failed, answer(["AutoAdmittedUsers"], { gone: true }), "", tr);
+    assert.equal(gone.length, 1);
+    assert.equal(gone[0].state, "gone");
+    assert.equal(O.retryArgs(gone[0]), null);
+    const changed = O.noticeAfter(failed, answer(["AutoAdmittedUsers"], { changed: true }), "", tr);
+    assert.equal(changed[0].state, "changed");
+    assert.equal(O.retryArgs(changed[0]), null);
+});
+
+test("a Try again refused outright is ready again; one being tried isn't sent twice", () => {
+    const lines = O.noticeAfter([], answer(["AutoAdmittedUsers"]), "", tr).map(l => Object.assign({}, l, { state: "retrying" }));
+    assert.equal(O.retryArgs(lines[0]), null);
+    const back = O.noticeAfter(lines, {}, "No meeting options to set", tr);
+    assert.equal(back[0].state, "failed");
+    assert.deepEqual(O.noticeAfter(lines, {}, "", tr), lines);
 });

@@ -262,10 +262,7 @@ pub async fn set(
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {
-        bail!(
-            "Meeting options: {status} {}",
-            text.chars().take(300).collect::<String>()
-        );
+        return Err(Refused::new(status, &text).into());
     }
     let v: Value = serde_json::from_str(&text).context("Meeting options")?;
     if v["success"] != json!(true) {
@@ -353,10 +350,7 @@ pub async fn personal_set(
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {
-        bail!(
-            "Meeting options: {status} {}",
-            text.chars().take(300).collect::<String>()
-        );
+        return Err(Refused::new(status, &text).into());
     }
     let v: Value = serde_json::from_str(&text).context("Meeting options")?;
     if v["success"] != json!(true) {
@@ -377,17 +371,61 @@ pub struct NewMeetingOptions {
     pub set: Vec<String>,
     pub failed: Vec<String>,
     pub error: String,
+    /// The picked options' values as the meeting had them before anything
+    /// was sent: a Try again sends nothing if they changed since.
+    pub seen: serde_json::Map<String, Value>,
+    /// The meeting, or its Teams meeting, isn't there any more (its
+    /// options answer 404 or 410): nothing can be set, now or later.
+    pub gone: bool,
+    /// A Try again found the options changed since `seen` (someone set
+    /// them another way): nothing was sent.
+    pub changed: bool,
 }
 
 impl NewMeetingOptions {
     fn none_set(changes: &[(&str, Value)], why: impl std::fmt::Display) -> Self {
         NewMeetingOptions {
-            set: Vec::new(),
             failed: changes.iter().map(|(n, _)| n.to_string()).collect(),
             error: why.to_string(),
+            ..Default::default()
         }
     }
 }
+
+/// Whether a request failed because what it names is gone (404 or 410).
+fn is_gone(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| {
+        c.downcast_ref::<reqwest::Error>()
+            .and_then(|r| r.status())
+            .or_else(|| c.downcast_ref::<Refused>().map(|r| r.status))
+            .is_some_and(|s| s.as_u16() == 404 || s.as_u16() == 410)
+    })
+}
+
+/// An options save the service refused, with its HTTP status (a meeting
+/// gone since, 404/410, is told from other refusals by it).
+#[derive(Debug)]
+struct Refused {
+    status: reqwest::StatusCode,
+    text: String,
+}
+
+impl Refused {
+    fn new(status: reqwest::StatusCode, text: &str) -> Self {
+        Refused {
+            status,
+            text: text.chars().take(300).collect(),
+        }
+    }
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Meeting options: {} {}", self.status, self.text)
+    }
+}
+
+impl std::error::Error for Refused {}
 
 /// Which of `changes` `options` don't confirm: an option counts as set
 /// only when it's listed with the value asked for and not refused
@@ -417,6 +455,20 @@ pub async fn set_for_new_meeting(
     join_url: &str,
     changes: &[(&str, Value)],
 ) -> NewMeetingOptions {
+    set_for_new_meeting_since(client, join_url, changes, None).await
+}
+
+/// [`set_for_new_meeting`] for a Try again: `seen` the values the first
+/// try read (its answer's `seen`). If the meeting's values for the picked
+/// options are no longer those (and not the picks either), someone
+/// changed them since: nothing is sent and the answer says `changed`. A
+/// meeting that's gone says `gone`.
+pub async fn set_for_new_meeting_since(
+    client: &TeamsClient,
+    join_url: &str,
+    changes: &[(&str, Value)],
+    seen: Option<&serde_json::Map<String, Value>>,
+) -> NewMeetingOptions {
     if changes.is_empty() {
         return NewMeetingOptions::default();
     }
@@ -439,8 +491,37 @@ pub async fn set_for_new_meeting(
     };
     let before = match read().await {
         Ok(b) => b,
-        Err(e) => return NewMeetingOptions::none_set(changes, format!("{e:#}")),
+        Err(e) => {
+            let mut got = NewMeetingOptions::none_set(changes, format!("{e:#}"));
+            got.gone = is_gone(&e);
+            return got;
+        }
     };
+    let value_of = |name: &str| {
+        before
+            .options
+            .iter()
+            .find(|o| o["name"].as_str() == Some(name))
+            .map(|o| o["currentValue"].clone())
+            .unwrap_or(Value::Null)
+    };
+    let seen_now: serde_json::Map<String, Value> = changes
+        .iter()
+        .map(|(n, _)| (n.to_string(), value_of(n)))
+        .collect();
+    if let Some(seen) = seen {
+        let moved = changes.iter().any(|(n, want)| {
+            let now = value_of(n);
+            seen.get(*n).is_some_and(|was| *was != now) && now != *want
+        });
+        if moved {
+            let mut got =
+                NewMeetingOptions::none_set(changes, "The meeting's options were changed since");
+            got.changed = true;
+            got.seen = seen_now;
+            return got;
+        }
+    }
     type Changes<'a> = Vec<(&'a str, Value)>;
     let (sent, locked): (Changes, Changes) = changes.iter().cloned().partition(|(name, _)| {
         before
@@ -448,6 +529,7 @@ pub async fn set_for_new_meeting(
             .iter()
             .any(|o| o["name"].as_str() == Some(*name) && o["isDisabled"] != json!(true))
     });
+    let mut gone = false;
     let mut failed: Vec<String> = locked.iter().map(|(n, _)| n.to_string()).collect();
     let mut error = if failed.is_empty() {
         String::new()
@@ -472,6 +554,7 @@ pub async fn set_for_new_meeting(
         };
         match saved {
             Err(e) => {
+                gone = is_gone(&e);
                 failed.extend(sent.iter().map(|(n, _)| n.to_string()));
                 error = [error, format!("{e:#}")]
                     .iter()
@@ -517,7 +600,170 @@ pub async fn set_for_new_meeting(
     if failed.is_empty() {
         error.clear();
     }
-    NewMeetingOptions { set, failed, error }
+    NewMeetingOptions {
+        set,
+        failed,
+        error,
+        seen: seen_now,
+        gone,
+        changed: false,
+    }
+}
+
+/// A new meeting's picks waiting to be set (TASK-1091): kept in a file
+/// from the moment the meeting is made until an answer about them is
+/// given, so that OST closed in between sets them at its next start
+/// instead of leaving the meeting open to more people than picked.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PendingOptions {
+    #[serde(rename = "joinUrl")]
+    pub join_url: String,
+    pub subject: String,
+    pub picks: serde_json::Map<String, Value>,
+    /// The organizer's account (its MRI): another account's are left alone.
+    pub account: String,
+    /// A Try again's: the values the first try read.
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub seen: serde_json::Map<String, Value>,
+}
+
+impl PendingOptions {
+    fn changes(&self) -> Vec<(&str, Value)> {
+        self.picks
+            .iter()
+            .map(|(n, v)| (n.as_str(), v.clone()))
+            .collect()
+    }
+}
+
+/// What names one meeting in two of its links: a personal meeting's id,
+/// else the work meeting's thread and message (the same meeting's link can
+/// come encoded two ways).
+pub fn link_key(join_url: &str) -> String {
+    if let Some(id) = personal_meeting_id(join_url) {
+        return format!("p:{id}");
+    }
+    match crate::calling::outgoing::MeetingLink::parse(join_url) {
+        Some(l) if !l.thread_id.is_empty() => format!("w:{}/{}", l.thread_id, l.message_id),
+        _ => format!("u:{join_url}"),
+    }
+}
+
+/// (One change of the file at a time.)
+static PENDING_FILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn pending_read(file: &std::path::Path) -> Vec<PendingOptions> {
+    std::fs::read(file)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn pending_change(
+    file: &std::path::Path,
+    change: impl FnOnce(&mut Vec<PendingOptions>),
+) -> Result<()> {
+    let _one = PENDING_FILE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut all = pending_read(file);
+    change(&mut all);
+    if all.is_empty() {
+        match std::fs::remove_file(file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => return Ok(()),
+        }
+    }
+    let dir = file.parent().context("Pending options folder")?;
+    crate::private_fs::create_private_dir(dir)?;
+    crate::private_fs::write_private(file, &serde_json::to_vec(&all)?)?;
+    Ok(())
+}
+
+/// Keep `p` until [`pending_remove`] (one entry per meeting).
+pub fn pending_add(file: &std::path::Path, p: &PendingOptions) -> Result<()> {
+    let key = link_key(&p.join_url);
+    pending_change(file, |all| {
+        all.retain(|o| link_key(&o.join_url) != key);
+        all.push(p.clone());
+    })
+}
+
+/// The meeting's picks are answered for: not kept any more.
+pub fn pending_remove(file: &std::path::Path, join_url: &str) -> Result<()> {
+    let key = link_key(join_url);
+    pending_change(file, |all| all.retain(|o| link_key(&o.join_url) != key))
+}
+
+/// The picks still waiting for `account`'s meetings.
+pub fn pending_of(file: &std::path::Path, account: &str) -> Vec<PendingOptions> {
+    let _one = PENDING_FILE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    pending_read(file)
+        .into_iter()
+        .filter(|p| p.account == account)
+        .collect()
+}
+
+/// The picks still waiting for the meeting at `join_url`, if any.
+pub fn pending_for(file: &std::path::Path, join_url: &str) -> Option<PendingOptions> {
+    let key = link_key(join_url);
+    let _one = PENDING_FILE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    pending_read(file)
+        .into_iter()
+        .find(|p| link_key(&p.join_url) == key)
+}
+
+/// A meeting's options as read while its picks are still being set: each
+/// picked option shows its pick, not the value it's about to lose. The
+/// names shown that way come back too ("being set").
+pub fn with_picks(options: &[Value], p: &PendingOptions) -> (Vec<Value>, Vec<String>) {
+    let mut shown = Vec::new();
+    let out = options
+        .iter()
+        .map(|o| {
+            match o["name"]
+                .as_str()
+                .and_then(|n| p.picks.get(n).map(|v| (n, v)))
+            {
+                Some((n, v)) if o["currentValue"] != *v => {
+                    shown.push(n.to_string());
+                    let mut o = o.clone();
+                    o["currentValue"] = v.clone();
+                    o
+                }
+                _ => o.clone(),
+            }
+        })
+        .collect();
+    (out, shown)
+}
+
+/// Set `p`'s picks on its meeting and say what came of it, as the
+/// calendar's `newMeetingOptions` answer: `{joinUrl, subject, picks,
+/// set, failed, error, seen, gone, changed}`. Once answered they're no
+/// longer kept in `file` (the answer says what wasn't set; a Try again
+/// keeps them again). Never fails.
+pub async fn settle(
+    client: &TeamsClient,
+    p: &PendingOptions,
+    file: Option<&std::path::Path>,
+) -> Value {
+    let seen = (!p.seen.is_empty()).then_some(&p.seen);
+    let got = set_for_new_meeting_since(client, &p.join_url, &p.changes(), seen).await;
+    if let Some(file) = file
+        && let Err(e) = pending_remove(file, &p.join_url)
+    {
+        tracing::warn!("pending meeting options: {e:#}");
+    }
+    let mut v = serde_json::to_value(got).unwrap_or_else(|_| json!({}));
+    v["joinUrl"] = p.join_url.clone().into();
+    v["subject"] = p.subject.clone().into();
+    v["picks"] = Value::Object(p.picks.clone());
+    v
 }
 
 #[cfg(test)]

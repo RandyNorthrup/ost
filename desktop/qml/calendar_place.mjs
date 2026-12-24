@@ -46,11 +46,12 @@ export function route(from, openKey) {
 
 /// Whether an answer for a Calendar window closed since still has to be
 /// said in the main window's calendar: a new meeting's options that
-/// weren't set (TASK-1091), which no one would learn of otherwise.
+/// weren't set, or can't be (TASK-1091), which no one would learn of
+/// otherwise.
 export function outlivesWindow(op, resultJson) {
-    if (op !== "schedule") return false;
+    if (op !== "newMeetingOptions" && op !== "retryMeetingOptions") return false;
     let r;
     try { r = JSON.parse(resultJson || "{}"); } catch (e) { return false; }
-    const f = r && r.meetingOptions && r.meetingOptions.failed;
-    return Array.isArray(f) && f.length > 0;
+    if (!r) return false;
+    return !!(r.gone || r.changed || (Array.isArray(r.failed) && r.failed.length > 0));
 }
