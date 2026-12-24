@@ -4,9 +4,10 @@ title: >-
   Calendar toolbar as Teams 26334: button widths, the view's icon and the line
   under it
 status: In Progress
-assignee: []
+assignee:
+  - '@calendar-agent'
 created_date: '2026-12-12T07:12:00Z'
-updated_date: '2026-12-23T05:56:00Z'
+updated_date: '2026-12-24T04:07:00Z'
 labels:
   - calendar
   - toolbar
@@ -39,4 +40,6 @@ Audit (calendar agent, 2026-12-23, against main 2b0b7cbe9): on main are the view
 Left:
 - Live, OST only: the toolbar at Teams' two measured narrower sizes (a 1194 x 673 calendar viewport, and 1008 x 712 with the side pane collapsed), its buttons' places and widths and which of them go into ..., beside the numbers above. Also one High contrast picture of New's ▾.
 - Code: only if those places differ.
+
+cal56 (2026-12-23 19:38 UTC) ran OST's calendar at 1194 x 673 and 1008 x 712 (narrowStateForTest: at 1194 view and Filter in "…", Today [292,78], the range [434,183]; at 1008 labels on, only Filter in "…"). Those were Teams' window sizes, not its calendar frame's: Teams' frame was 68 x 48 smaller (1126 x 625 and 940 x 664, its labels off at 940). So cal56 doesn't answer AC #1; it stays open for a run at the frame sizes, beside Teams with the same week (the range's width follows its text).
 <!-- SECTION:NOTES:END -->
