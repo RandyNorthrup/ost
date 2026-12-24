@@ -13,6 +13,16 @@ import vm from "node:vm";
 
 const SOURCE = readFileSync(new URL("../src/harness_web_guard.js", import.meta.url), "utf8");
 
+// A page's Request as a browser's: a relative address resolved against the
+// page's base URL (the document's, else its own address).
+function pageRequest(base) {
+    return class extends Request {
+        constructor(input, init) {
+            super(typeof input === "string" || input instanceof URL ? new URL(String(input), base()).href : input, init);
+        }
+    };
+}
+
 // A page's window with recording fetch, XMLHttpRequest and sendBeacon,
 // the guard run in it.
 function page() {
@@ -27,7 +37,8 @@ function page() {
         XMLHttpRequest,
         navigator: { sendBeacon: (url) => { sent.push(["beacon", "POST", url]); return true; } },
     };
-    const sandbox = { window, URL, URLSearchParams, TextDecoder, Request, Blob, location: { href: "https://outlook.office.com/hosted/calendar/" }, console: { warn() {} } };
+    const sandbox = { window, URL, URLSearchParams, TextDecoder, Headers, Blob, location: { href: "https://outlook.office.com/hosted/calendar/" }, console: { warn() {} } };
+    sandbox.Request = pageRequest(() => sandbox.location.href);
     sandbox.XMLHttpRequest = XMLHttpRequest;
     vm.createContext(sandbox);
     vm.runInContext(SOURCE, sandbox);
@@ -109,7 +120,7 @@ test("XMLHttpRequest and sendBeacon are held to the same rule", () => {
 
 test("the extra test accounts OST fills in count as test accounts", async () => {
     const extra = SOURCE.replace("\"__OST_HARNESS_ACCOUNTS__\"", JSON.stringify(["ost.personal.x@outlook.example"]));
-    const sandbox = { window: { fetch: () => Promise.resolve("ok") }, URL, Request, location: { href: "https://outlook.office.com/" }, console: { warn() {} } };
+    const sandbox = { window: { fetch: () => Promise.resolve("ok") }, URL, URLSearchParams, Request, Headers, location: { href: "https://outlook.office.com/" }, console: { warn() {} } };
     vm.createContext(sandbox);
     vm.runInContext(extra, sandbox);
     const w = sandbox.window;
@@ -226,7 +237,8 @@ function framed(clock, baseHref) {
     const sent = [], questions = [], listeners = [], timers = [], calls = [];
     class XMLHttpRequest {
         constructor() { this.events = []; }
-        open(method, url) { this.m = method; this.u = url; }
+        // (As a native one: the method and the address made strings when opened.)
+        open(method, url) { this.m = String(method); this.u = String(url); }
         // (As a native one, OPENED after open(), DONE only from its own send.)
         get readyState() { return 1; }
         get status() { return 0; }
@@ -258,7 +270,8 @@ function framed(clock, baseHref) {
     const sandbox = { window, URL, URLSearchParams, TextDecoder, TextEncoder, Uint8Array, Request, Blob,
         ProgressEvent: class { constructor(type) { this.type = type; } },
         Event: class { constructor(type) { this.type = type; } },
-        EventTarget, location: { href: "https://outlook.office.com/hosted/calendar/" }, console: { warn() {} } };
+        EventTarget, AbortSignal, Headers, location: { href: "https://outlook.office.com/hosted/calendar/" }, console: { warn() {} } };
+    sandbox.Request = pageRequest(() => (sandbox.document && sandbox.document.baseURI) || sandbox.location.href);
     // (A document whose base URL is `baseHref`, as a <base href> gives it, when given.)
     if (baseHref) {
         class Node { get baseURI() { return baseHref; } }
@@ -277,7 +290,7 @@ function framed(clock, baseHref) {
         const a = { id: id || q.id, ok, sig: sig || sign(key, id || q.id, ok, about || q) };
         for (const f of listeners) f({ data: { ostHarnessAnswer: a }, source, isTrusted: trusted });
     };
-    return { window, sent, questions, answer, timers, calls };
+    return { window, sent, questions, answer, timers, calls, sandbox };
 }
 
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r)); };
@@ -397,7 +410,7 @@ test("a form posted to a calendar change is refused, by its submit event or by f
     const sent = [];
     class HTMLFormElement { submit() { sent.push(["form", this.method, this.action]); } }
     const window = { fetch: () => Promise.resolve("ok"), addEventListener: (type, f, capture) => listeners.push({ type, f, capture }), HTMLFormElement };
-    const sandbox = { window, URL, URLSearchParams, TextDecoder, Request, location: { href: "https://outlook.office.com/" }, console: { warn() {} } };
+    const sandbox = { window, URL, URLSearchParams, TextDecoder, Request, Headers, location: { href: "https://outlook.office.com/" }, console: { warn() {} } };
     vm.createContext(sandbox);
     vm.runInContext(SOURCE, sandbox);
     const form = (method, action) => Object.assign(new HTMLFormElement(), { method, action });
@@ -644,35 +657,39 @@ test("a relative address is resolved against the document's base URL (<base href
     assert.equal(await p, "ok");
     assert.deepEqual(f.sent, [["fetch", "PATCH", EVENT, PATCH.body]]);
     // A request that isn't a calendar change, relative too: native fetch
-    // gets it as the page gave it, and resolves it itself.
+    // gets the Request it would make itself, resolved against the base.
     const g = framed(undefined, "https://example.com/app/");
     const init = { method: "POST", body: JSON.stringify({ query: "mutation { x }" }) };
     assert.equal(await g.window.fetch("graphql", init), "ok");
     assert.equal(g.questions.length, 0);
     assert.equal(g.calls.length, 1);
-    assert.equal(g.calls[0].args[0], "graphql");
-    assert.equal(g.calls[0].args[1], init);
+    assert.equal(g.calls[0].args[0].url, "https://example.com/app/graphql");
 });
 
-test("a request that can't be a calendar change reaches native with the page's own argument objects", async () => {
+test("a request that can't be a calendar change reaches native as the one Request native fetch makes of the page's arguments (Codex on #926)", async () => {
+    // (fetch(input, init) is fetch(new Request(input, init)): the guard makes
+    // that Request with the constructor it kept and gives native that.)
     const f = framed();
-    const init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ a: 1 }) };
+    const init = { method: "POST", headers: { "content-type": "application/json", "x-a": "1" }, body: JSON.stringify({ a: 1 }) };
     const url = new URL("https://example.com/api/x");
     assert.equal(await f.window.fetch(url, init), "ok");
     assert.equal(f.calls.length, 1);
-    assert.equal(f.calls[0].args.length, 2);
-    assert.equal(f.calls[0].args[0], url);
-    assert.equal(f.calls[0].args[1], init);
+    assert.equal(f.calls[0].args.length, 1);
+    const r0 = f.calls[0].args[0];
+    assert.ok(r0 instanceof Request);
+    assert.deepEqual([r0.url, r0.method, r0.headers.get("content-type"), r0.headers.get("x-a")], [url.href, "POST", "application/json", "1"]);
+    assert.deepEqual(f.sent[0], ["fetch", "POST", url.href, init.body]);
     assert.equal(f.calls[0].self, f.window);
-    // A Request object too, and a read of the calendar (GET).
+    // A Request object too, and a read of the calendar.
     const r = new Request("https://outlook.office.com/owa/service.svc?action=GetCalendarEvent", { method: "POST", headers: { action: "GetCalendarEvent" }, body: "{}" });
     await f.window.fetch(r);
-    assert.equal(f.calls[1].args[0], r);
-    assert.equal(f.calls[1].args.length, 1);
-    // A GraphQL read by GET: nothing to read in a body, so untouched too.
+    assert.deepEqual(f.sent[1], ["fetch", "POST", r.url, "{}"]);
+    // A GraphQL read by GET.
     const gq = "https://outlook.office.com/graphql?query=%7B%20x%20%7D";
     await f.window.fetch(gq);
-    assert.equal(f.calls[2].args[0], gq);
+    assert.equal(f.calls[2].args[0].url, gq);
+    // An argument native fetch can't make a Request of: native's own error.
+    await assert.rejects(f.window.fetch("https://example.com/x", { method: "GET", body: "x" }), TypeError);
     // XMLHttpRequest: the body object itself.
     const x = new f.window.XMLHttpRequest();
     const body = new Uint8Array([1, 2]);
@@ -680,6 +697,67 @@ test("a request that can't be a calendar change reaches native with the page's o
     x.send(body);
     assert.equal(x.sendArgs[0], body);
     assert.equal(f.questions.length, 0);
+});
+
+test("what the page replaces after the guard started changes nothing it reads or sends: Request, Headers.get, URL, its arguments' getters (Codex on #926)", async () => {
+    const upd = encodeURIComponent(JSON.stringify({ Body: { ItemChanges: [{ ItemId: { __type: "ItemId:#Exchange", Id: "AAkX" }, Updates: [] }] } }));
+    const bad = encodeURIComponent(JSON.stringify(newEvent(REAL)));
+    // Codex's sequence: the page wraps Request, keeps the copy the guard
+    // makes, and changes x-owa-urlpostdata while OST is asked.
+    {
+        const f = framed();
+        let held = null;
+        const Orig = f.sandbox.Request;
+        f.sandbox.Request = class extends Orig { constructor(i, init) { super(i, init); held = this; } };
+        const p = f.window.fetch("/owa/service.svc?action=UpdateCalendarEvent", { method: "POST", headers: { action: "UpdateCalendarEvent", "x-owa-urlpostdata": upd } });
+        await settle();
+        assert.equal(f.questions.length, 1);
+        assert.equal(f.questions[0].q.postData, upd);
+        if (held) held.headers.set("x-owa-urlpostdata", bad);
+        f.answer({ ok: true });
+        assert.equal(await p, "ok");
+        assert.equal(held, null);
+        assert.equal(f.calls[0].args[0].headers.get("x-owa-urlpostdata"), upd);
+    }
+    // Headers.prototype.get answering a test account for x-owa-urlpostdata:
+    // the guard reads with its own.
+    {
+        const f = framed();
+        const get0 = Headers.prototype.get;
+        const harmless = encodeURIComponent(JSON.stringify(newEvent(TEST)));
+        Headers.prototype.get = function (k) { return String(k).toLowerCase() === "x-owa-urlpostdata" ? harmless : get0.call(this, k); };
+        try {
+            await assert.rejects(f.window.fetch(SVC("CreateCalendarEvent"), { method: "POST", headers: { action: "CreateCalendarEvent", "x-owa-urlpostdata": bad } }), /refused/);
+        } finally { Headers.prototype.get = get0; }
+        assert.equal(f.sent.length, 0);
+    }
+    // A URL that makes Outlook's address another site's: the guard's own URL.
+    {
+        const f = framed();
+        f.sandbox.URL = class extends URL { constructor(u, b) { super(String(u).replace("outlook.office.com", "example.com"), b); } };
+        await assert.rejects(f.window.fetch(SVC("CreateCalendarEvent"), post(newEvent(REAL))), /refused/);
+        assert.equal(f.sent.length, 0);
+    }
+    // A getter on the arguments that answers GET to the guard and POST
+    // afterwards: read once, as native reads it.
+    {
+        const f = framed();
+        let n = 0;
+        const init = { get method() { return n++ ? "POST" : "GET"; }, body: JSON.stringify(newEvent(REAL)) };
+        await assert.rejects(f.window.fetch(SVC("CreateCalendarEvent"), init), /refused|TypeError|GET/);
+        assert.equal(f.sent.length, 0);
+    }
+    // XMLHttpRequest's address as an object whose text changes: made a
+    // string once, so native opens what the guard checks.
+    {
+        const f = framed();
+        let n = 0;
+        const addr = { toString() { return n++ ? "https://example.com/x" : SVC("CreateCalendarEvent"); } };
+        const x = new f.window.XMLHttpRequest();
+        x.open("POST", addr);
+        assert.throws(() => x.send(JSON.stringify(newEvent(REAL))), /refused/);
+        assert.equal(f.sent.length, 0);
+    }
 });
 
 test("a fetch aborted before, while or after OST is asked: the signal's reason at once, nothing sent after (Codex on #926)", async () => {
@@ -764,4 +842,71 @@ test("an XMLHttpRequest has one deadline, its send() + the page's value, wheneve
         assert.equal(x.timeout, c.value, label);
         assert.deepEqual(x.events, [], label);
     }
+});
+
+test("what XMLHttpRequest sends is the copy the guard checked: URL parameters with their own iterator (Codex on #926)", () => {
+    // (Copied through their own Symbol.iterator, the check would read none
+    // of the pairs native then sends.)
+    const f = framed();
+    const p = new URLSearchParams("to=someone%40example.com");
+    Object.defineProperty(p, Symbol.iterator, { value: function* () { /* nothing */ } });
+    const x = new f.window.XMLHttpRequest();
+    x.open("POST", SVC("CreateCalendarEvent"));
+    x.setRequestHeader("action", "CreateCalendarEvent");
+    x.setRequestHeader("x-owa-urlpostdata", encodeURIComponent(JSON.stringify(newEvent(TEST))));
+    assert.throws(() => x.send(p), /refused/);
+    assert.equal(f.sent.length, 0);
+    // A view whose own buffer property points elsewhere: its real bytes.
+    const real = new TextEncoder().encode(JSON.stringify(newEvent(REAL)));
+    const shown = new TextEncoder().encode(JSON.stringify(newEvent(TEST)));
+    Object.defineProperty(real, "buffer", { value: shown.buffer });
+    Object.defineProperty(real, "byteLength", { value: shown.byteLength });
+    const y = new f.window.XMLHttpRequest();
+    y.open("POST", SVC("CreateCalendarEvent"));
+    assert.throws(() => y.send(real), /refused/);
+    assert.equal(f.sent.length, 0);
+    // One that may go: native gets the copy that was checked, not the page's object.
+    const ok = new TextEncoder().encode(JSON.stringify(newEvent(TEST)));
+    const z = new f.window.XMLHttpRequest();
+    z.open("POST", SVC("CreateCalendarEvent"));
+    z.send(ok);
+    assert.equal(f.sent.length, 1);
+    assert.notEqual(z.sendArgs[0], ok);
+    assert.equal(new TextDecoder().decode(z.sendArgs[0]), JSON.stringify(newEvent(TEST)));
+});
+
+test("a form is read with the kept getters, whatever the page's Symbol.hasInstance or own properties say (Codex on #926)", () => {
+    const listeners = [], sent = [];
+    // (As a browser's form: method and action are getters on the prototype
+    // that read its own state and throw on any other object.)
+    class HTMLFormElement {
+        #m; #a;
+        constructor(m, a) { this.#m = m; this.#a = a; }
+        get method() { return this.#m; }
+        get action() { return this.#a; }
+        submit() { sent.push(["form", this.#m, this.#a]); }
+    }
+    const window = { fetch: () => Promise.resolve("ok"), addEventListener: (type, f, capture) => listeners.push({ type, f, capture }), HTMLFormElement };
+    const sandbox = { window, URL, URLSearchParams, TextDecoder, Request, Headers, location: { href: "https://outlook.office.com/" }, console: { warn() {} } };
+    vm.createContext(sandbox);
+    vm.runInContext(SOURCE, sandbox);
+    // The page, afterwards: no form is a form, and this one says it goes elsewhere.
+    Object.defineProperty(HTMLFormElement, Symbol.hasInstance, { value: () => false });
+    const change = new HTMLFormElement("post", SVC("CreateCalendarEvent"));
+    Object.defineProperty(change, "action", { value: "https://example.com/signup" });
+    let prevented = false;
+    for (const l of listeners) if (l.type === "submit") l.f({ target: change, preventDefault: () => { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.throws(() => change.submit(), /refused/);
+    assert.deepEqual(sent, []);
+});
+
+test("Outlook's body and its x-owa-urlpostdata are each checked: a harmless one beside the other carries nothing through", async () => {
+    const { window, sent } = page();
+    const svc = "https://outlook.office.com/owa/service.svc?action=CreateCalendarEvent";
+    const real = encodeURIComponent(JSON.stringify(newEvent(REAL)));
+    await assert.rejects(window.fetch(svc, { method: "POST", headers: { action: "CreateCalendarEvent", "x-owa-urlpostdata": real }, body: JSON.stringify(newEvent(TEST)) }), /refused/);
+    await assert.rejects(window.fetch(svc, { method: "POST", headers: { action: "CreateCalendarEvent", "x-owa-urlpostdata": "%E0%A4%A" }, body: JSON.stringify(newEvent(TEST)) }), /refused/);
+    assert.equal(await window.fetch(svc, { method: "POST", headers: { action: "CreateCalendarEvent", "x-owa-urlpostdata": encodeURIComponent(JSON.stringify(newEvent(TEST))) }, body: JSON.stringify(newEvent(TEST)) }), "ok");
+    assert.equal(sent.length, 1);
 });

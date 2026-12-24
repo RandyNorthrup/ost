@@ -1019,6 +1019,47 @@ async fn a_pages_change_is_held_to_the_rule_in_a_harness_run_only() {
     harness_run_in_tests(false);
 }
 
+/// A page's change named in two places, x-owa-urlpostdata and a body, is a
+/// no before anything is read: OST reads the header's JSON only, so a body
+/// naming another event would go unread (the coordinator's review of #926).
+/// One or the other alone is held to the rule as before.
+#[tokio::test]
+async fn a_pages_change_named_in_both_postdata_and_body_is_refused_before_anything_is_read() {
+    let svc = "https://outlook.office.com/owa/service.svc?action=UpdateItem";
+    let item = |id: &str| {
+        json!({ "Body": { "ItemChanges": [{ "ItemId": { "__type": "ItemId:#Exchange", "Id": id } }] } })
+            .to_string()
+    };
+    let encoded = |s: &str| s.bytes().map(|b| format!("%{b:02X}")).collect::<String>();
+    let page = |post_data: String, body: String| PageRequest {
+        method: "POST".into(),
+        url: svc.into(),
+        action: "UpdateItem".into(),
+        post_data,
+        body,
+    };
+    harness_run_in_tests(true);
+    let e = check_page(&page(encoded(&item("AAkA")), item("AAkB")))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("names its change in two places"), "{e}");
+    // One place alone: the event is placed and its people read; here they
+    // can't be (no sign-in), so no, but for that reason.
+    for (post_data, body) in [
+        (encoded(&item("AAkA")), String::new()),
+        (encoded(&item("AAkA")), " \n".into()),
+        (String::new(), item("AAkB")),
+    ] {
+        let e = check_page(&page(post_data, body))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("couldn't be read"), "{e}");
+    }
+    harness_run_in_tests(false);
+}
+
 /// A page's question gets a yes only for an event the classifier places:
 /// an id form or host it doesn't know (outlook.live.com), or a change
 /// naming no event, is a no before anything is read (TASK-0844, Codex P1

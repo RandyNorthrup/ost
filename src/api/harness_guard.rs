@@ -1009,10 +1009,18 @@ pub(crate) fn page_request(r: &PageRequest) -> Option<(Method, reqwest::Url, Hea
 /// to the same rule as OST's own requests (everyone the body names, and
 /// everyone already on the event, is a test account). Refused outside a
 /// harness run (the guard isn't there to ask), for a request that isn't one
-/// a change uses, and for an event that can't be placed or read.
+/// a change uses, for an event that can't be placed or read, and for one
+/// naming its change in two places: x-owa-urlpostdata and a body both
+/// filled (only one of them would be read, and the other could name
+/// another event; Outlook's own changes use one or the other).
 pub async fn check_page(r: &PageRequest) -> Result<()> {
     if !harness_run() {
         bail!("Refused: not a test run");
+    }
+    if !r.post_data.trim().is_empty() && !r.body.trim().is_empty() {
+        bail!(
+            "Refused in a test run: a page's request that names its change in two places (x-owa-urlpostdata and a body)"
+        );
     }
     let Some((method, url, headers)) = page_request(r) else {
         bail!("Refused in a test run: a page's request that isn't a change");
