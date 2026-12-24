@@ -27,6 +27,10 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   from a private chat in a call window, went as an empty picture: it was
   never uploaded. It now uploads first, as in the main window, and a
   message that can't go comes back to its window's box (TASK-1076).
+- **A picture pasted beside a recorded clip arrives.** A pasted picture or
+  captioned sticker sent with a video clip went as an empty picture. It
+  now uploads first; if it can't, the message comes back to its box with
+  its clip (TASK-1078).
 - **A message with files keeps its pictures, emoji and quote.** Pictures,
   emoji, GIFs and stickers in a box with files were dropped from the
   message, and so was a quote with plain text. From a chat in its own

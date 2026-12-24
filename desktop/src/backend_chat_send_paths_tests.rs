@@ -321,3 +321,65 @@ fn an_apps_card_with_no_text_goes() {
     let send = chat.rich_send("  ".into(), Vec::new()).unwrap();
     assert!(chat.finish_rich(send, &[]).is_none());
 }
+
+/// A recorded clip as the box has it once stored.
+fn clip() -> serde_json::Value {
+    serde_json::json!({
+        "id": "0-wus-d10-c11pc11pc11pc11pc11pc11pc11pc11p",
+        "url": "https://us-api.asm.skype.com/v1/objects/0-wus-d10-c11pc11pc11pc11pc11pc11pc11pc11p/views/video",
+        "duration": 12345, "width": 1280, "height": 720,
+        "path": "/home/u/.cache/ost/recordings/clip-1.mp4"
+    })
+}
+
+/// The bug a clip message had (F8): its HTML made straight from the box,
+/// a pasted picture beside the clip goes as an empty picture.
+#[test]
+fn a_clips_pasted_picture_not_uploaded_goes_empty() {
+    let (html, _, _) = super::clip_send_html(&clip(), BOX_HTML, &[pasted(false)]).unwrap();
+    assert!(html.contains("<img src=\"\""), "{html}");
+    let (html, _, id) = super::clip_send_html(&clip(), BOX_HTML, &[pasted(true)]).unwrap();
+    assert!(!html.contains("src=\"\""), "{html}");
+    assert!(html.contains(&format!("itemid=\"{PIC}\"")), "{html}");
+    // Its references: the recording, then the picture.
+    assert_eq!(
+        super::clip_ams_refs(id.clone(), &[pasted(true)]),
+        vec![id.clone(), PIC.to_string()]
+    );
+    assert_eq!(super::clip_ams_refs(id.clone(), &[]), vec![id]);
+    assert!(super::pictures_to_upload(&[pasted(false)]));
+    assert!(!super::pictures_to_upload(&[pasted(true)]));
+}
+
+/// A clip message uploads its pictures before it's made (send_clip), and
+/// one that can't go is back in its chat's box with its clip.
+#[test]
+fn a_clip_message_uploads_its_pictures_first_and_comes_back_whole() {
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("    fn send_clip(").unwrap();
+    let b = &src[at..];
+    let b = &b[..b.find("\n    }\n").unwrap()];
+    let up = b.find("upload_compose_pictures_or(").unwrap();
+    assert!(up < b.find("clip_send_html(&clip").unwrap());
+    assert_eq!(b.matches("give_back_to(back)").count(), 2, "{b}");
+    assert!(b.contains("compose.ams_refs = clip_ams_refs(id, &media);"));
+    let compose = super::Compose {
+        quote: Some(quote()),
+        importance: "high".into(),
+        schedule_ms: Some(1_900_000_000_000),
+        ..Default::default()
+    };
+    let media = serde_json::to_string(&[pasted(false)]).unwrap();
+    let back = super::clip_back(CHAT, &clip(), BOX_HTML, &media, &compose);
+    assert_eq!(back.chat, CHAT);
+    assert_eq!(back.clip, clip());
+    assert_eq!(
+        back.clip_files,
+        vec!["/home/u/.cache/ost/recordings/clip-1.mp4".to_string()]
+    );
+    assert_eq!(back.draft["html"], BOX_HTML);
+    assert_eq!(back.draft["media"][0]["kind"], "pasted");
+    assert_eq!(back.draft["quote"]["message_id"], "1797900000001");
+    assert_eq!(back.draft["importance"], "high");
+    assert_eq!(back.draft["scheduleAt"], 1_900_000_000_000_i64);
+}

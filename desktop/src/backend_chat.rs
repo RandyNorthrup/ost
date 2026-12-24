@@ -2191,6 +2191,55 @@ fn keep_unsent_clip(files: &[String]) {
     }
 }
 
+/// Whether a box's pictures include any to upload first (pasted pictures
+/// and captioned stickers with no media-store id yet).
+pub(super) fn pictures_to_upload(media: &[api::messages::ComposeMedia]) -> bool {
+    media
+        .iter()
+        .any(|m| (m.kind == "image" || m.kind == "pasted") && m.id.is_empty())
+}
+
+/// A clip message's media-store references: its recording (`id`), then
+/// its uploaded pasted pictures.
+pub(super) fn clip_ams_refs(id: String, media: &[api::messages::ComposeMedia]) -> Vec<String> {
+    std::iter::once(id)
+        .chain(
+            media
+                .iter()
+                .filter(|m| m.kind == "pasted" && !m.id.is_empty())
+                .map(|m| m.id.clone()),
+        )
+        .collect()
+}
+
+/// A clip message that couldn't go (its pictures didn't upload, or it was
+/// refused once they had), back to `chat`'s box or kept draft as its box
+/// had it: its text, pictures (`media_json`), clip and what its box set.
+pub(super) fn clip_back(
+    chat: &str,
+    clip: &serde_json::Value,
+    html: &str,
+    media_json: &str,
+    compose: &Compose,
+) -> RichBack {
+    RichBack {
+        chat: chat.to_string(),
+        open: false,
+        session: teams_cli::auth::session(),
+        clip: clip.clone(),
+        clip_files: clip_local_files(clip),
+        loop_as_link: false,
+        draft: back_draft(
+            html,
+            serde_json::from_str(media_json).unwrap_or_else(|_| json!([])),
+            json!(compose.quote),
+            compose.schedule_ms.unwrap_or(0),
+            &compose.importance,
+            compose.post.as_ref().and_then(NextPost::to_json),
+        ),
+    }
+}
+
 /// A clip's message as it goes: the clip's card, then the box's text
 /// (`editor_html`, RichText's export as without a clip, TASK-1020) with
 /// its pictures (`media`) in their places; its mentions, and the clip's
@@ -5004,7 +5053,7 @@ impl qobject::ChatBackend {
     /// A clip message into `chat` with what its box set (`compose`);
     /// `clears_draft` when the chat's draft is done once it goes.
     fn send_clip(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         chat_id: String,
         clip_json: &QString,
         editor_html: &QString,
@@ -5016,6 +5065,65 @@ impl qobject::ChatBackend {
             serde_json::from_str(&clip_json.to_string()).unwrap_or_default();
         let media: Vec<api::messages::ComposeMedia> =
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        // Its pasted pictures and captioned stickers go to the media store
+        // first, as a rich message's (0.6.4 sent them as empty pictures):
+        // then the clip message goes with them; if they can't, or it's
+        // refused once they're up, it's back in its chat's box with its
+        // clip.
+        if pictures_to_upload(&media) {
+            if chat_id.is_empty() || clip_message_html(&clip).is_none() {
+                return false;
+            }
+            let html = editor_html.to_string();
+            let back = clip_back(&chat_id, &clip, &html, &media_json.to_string(), &compose);
+            let waiting = (
+                chat_id.clone(),
+                clip_json.to_string(),
+                html,
+                compose,
+                clears_draft,
+                teams_cli::auth::session(),
+            );
+            return self.as_mut().upload_compose_pictures_or(
+                chat_id,
+                media,
+                move |mut this, media| {
+                    let (chat, clip_json, html, mut compose, clears, session) = waiting;
+                    // (Signed in again meanwhile: nothing of it goes, or back
+                    // into a box, under the other account; on purpose, its
+                    // recording isn't moved to Downloads either. The sign-out
+                    // removed the profile's account folders, its recordings
+                    // with them (account_files::remove_at_sign_out); one left
+                    // all the same is named by no box, and the start's sweep
+                    // of those takes it.)
+                    if session_changed(session, &media) {
+                        return;
+                    }
+                    // (Teams' BlurHash for the pasted pictures; their
+                    // references are the message's own: send_clip.)
+                    compose.blur_hash =
+                        std::mem::take(&mut this.as_mut().rust_mut().next_blur_hash);
+                    this.as_mut().rust_mut().next_ams_refs.clear();
+                    let media_json = serde_json::to_string(&media).unwrap_or_default();
+                    let clip: serde_json::Value =
+                        serde_json::from_str(&clip_json).unwrap_or_default();
+                    let back = clip_back(&chat, &clip, &html, &media_json, &compose);
+                    if !this.as_mut().send_clip(
+                        chat,
+                        &QString::from(clip_json.as_str()),
+                        &QString::from(html.as_str()),
+                        &QString::from(media_json.as_str()),
+                        compose,
+                        clears,
+                    ) {
+                        let _ = this.give_back_to(back);
+                    }
+                },
+                move |this| {
+                    let _ = this.give_back_to(back);
+                },
+            );
+        }
         let Some((html, mentions, id)) = clip_send_html(&clip, &editor_html.to_string(), &media)
         else {
             return false;
@@ -5028,10 +5136,13 @@ impl qobject::ChatBackend {
         } else {
             serde_json::to_string(&mentions).unwrap_or_default()
         };
-        // (The clip's recording.)
-        compose.ams_refs = vec![id];
-        // (Its file here, deleted once the message has gone: TASK-0995.)
+        // (The clip's recording, and its pasted pictures, as Teams lists a
+        // message's pictures.)
+        compose.ams_refs = clip_ams_refs(id, &media);
+        // (Its file here, deleted once the message has gone: TASK-0995; its
+        // uploaded pictures' files too: TASK-0996.)
         compose.local_files = clip_local_files(&clip);
+        compose.local_files.extend(uploaded_picture_files(&media));
         let box_state = (
             editor_html.to_string(),
             serde_json::from_str(&media_json.to_string()).unwrap_or_else(|_| json!([])),
@@ -13440,7 +13551,7 @@ impl qobject::ChatBackend {
         let pending = |m: &api::messages::ComposeMedia| {
             (m.kind == "image" || m.kind == "pasted") && m.id.is_empty()
         };
-        if !media.iter().any(pending) {
+        if !pictures_to_upload(&media) {
             return false;
         }
         let qt = self.qt_thread();
