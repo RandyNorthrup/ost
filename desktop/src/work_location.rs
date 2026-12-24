@@ -97,45 +97,106 @@ impl Network {
     }
 }
 
-/// NetworkManager's primary connection, through `nm` (its cached
-/// properties) and its connection for the rest.
-async fn current_network(nm: &NetworkManagerProxy<'_>) -> Network {
-    let conn = nm.inner().connection();
-    let Ok(primary) = nm.primary_connection().await else {
+/// NetworkManager's properties that say what the network is, each read
+/// fresh (a test stands in for them). Each is None when it can't be read.
+trait NmReads: Sync {
+    /// The primary connection ("/" when there is none).
+    fn primary(&self) -> impl Future<Output = zbus::Result<zbus::OwnedObjectPath>> + Send;
+    /// An active connection's type ("802-11-wireless" for Wi-Fi).
+    fn kind(&self, active: &zbus::OwnedObjectPath) -> impl Future<Output = Option<String>> + Send;
+    /// An active connection's first device.
+    fn first_device(
+        &self,
+        active: &zbus::OwnedObjectPath,
+    ) -> impl Future<Output = Option<zbus::OwnedObjectPath>> + Send;
+    /// A wireless device's access point ("/" while it has none).
+    fn access_point(
+        &self,
+        device: &zbus::OwnedObjectPath,
+    ) -> impl Future<Output = Option<zbus::OwnedObjectPath>> + Send;
+    /// An access point's SSID and hardware address.
+    fn ssid(&self, ap: &zbus::OwnedObjectPath) -> impl Future<Output = Option<Vec<u8>>> + Send;
+    fn bssid(&self, ap: &zbus::OwnedObjectPath) -> impl Future<Output = Option<String>> + Send;
+}
+
+/// NetworkManager on the system bus: the primary connection through its
+/// cached properties, the rest through proxies made for each read.
+struct Bus<'a>(&'a NetworkManagerProxy<'static>);
+
+impl NmReads for Bus<'_> {
+    async fn primary(&self) -> zbus::Result<zbus::OwnedObjectPath> {
+        self.0.primary_connection().await
+    }
+
+    async fn kind(&self, active: &zbus::OwnedObjectPath) -> Option<String> {
+        let active = ActiveConnectionProxy::builder(self.0.inner().connection())
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .path(active.clone())
+            .build()
+            .await
+            .ok()?;
+        active.kind().await.ok()
+    }
+
+    async fn first_device(&self, active: &zbus::OwnedObjectPath) -> Option<zbus::OwnedObjectPath> {
+        let active = ActiveConnectionProxy::builder(self.0.inner().connection())
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .path(active.clone())
+            .build()
+            .await
+            .ok()?;
+        active.devices().await.ok()?.into_iter().next()
+    }
+
+    async fn access_point(&self, device: &zbus::OwnedObjectPath) -> Option<zbus::OwnedObjectPath> {
+        let wireless = WirelessProxy::builder(self.0.inner().connection())
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .path(device.clone())
+            .build()
+            .await
+            .ok()?;
+        wireless.active_access_point().await.ok()
+    }
+
+    async fn ssid(&self, ap: &zbus::OwnedObjectPath) -> Option<Vec<u8>> {
+        self.ap(ap).await?.ssid().await.ok()
+    }
+
+    async fn bssid(&self, ap: &zbus::OwnedObjectPath) -> Option<String> {
+        self.ap(ap).await?.hw_address().await.ok()
+    }
+}
+
+impl Bus<'_> {
+    async fn ap(&self, ap: &zbus::OwnedObjectPath) -> Option<AccessPointProxy<'static>> {
+        AccessPointProxy::builder(self.0.inner().connection())
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .path(ap.clone())
+            .build()
+            .await
+            .ok()
+    }
+}
+
+/// NetworkManager's primary connection, as `nm` reads it.
+async fn current_network(nm: &impl NmReads) -> Network {
+    let Ok(primary) = nm.primary().await else {
         return Network::Offline;
     };
     if primary.as_str() == "/" {
         return Network::Offline;
     }
     let wifi = async {
-        let active = ActiveConnectionProxy::builder(conn)
-            .cache_properties(zbus::proxy::CacheProperties::No)
-            .path(primary)
-            .build()
-            .await
-            .ok()?;
-        if active.kind().await.ok()? != "802-11-wireless" {
+        if nm.kind(&primary).await? != "802-11-wireless" {
             return Some(None);
         }
-        let device = active.devices().await.ok()?.into_iter().next()?;
-        let wireless = WirelessProxy::builder(conn)
-            .cache_properties(zbus::proxy::CacheProperties::No)
-            .path(device)
-            .build()
-            .await
-            .ok()?;
-        let ap_path = wireless.active_access_point().await.ok()?;
+        let device = nm.first_device(&primary).await?;
+        let ap_path = nm.access_point(&device).await?;
         if ap_path.as_str() == "/" {
             return None;
         }
-        let ap = AccessPointProxy::builder(conn)
-            .cache_properties(zbus::proxy::CacheProperties::No)
-            .path(ap_path)
-            .build()
-            .await
-            .ok()?;
-        let ssid = String::from_utf8_lossy(&ap.ssid().await.ok()?).to_string();
-        let bssid = ap.hw_address().await.ok()?.to_lowercase();
+        let ssid = String::from_utf8_lossy(&nm.ssid(&ap_path).await?).to_string();
+        let bssid = nm.bssid(&ap_path).await?.to_lowercase();
         Some(Some((ssid, bssid)))
     }
     .await;
@@ -202,6 +263,96 @@ async fn network_manager() -> Option<NetworkManagerProxy<'static>> {
     NetworkManagerProxy::new(&conn).await.ok()
 }
 
+/// What `watch` follows and does: the mode, the machine's lock,
+/// NetworkManager on the system bus and the network's handling (a test
+/// stands in for all of it).
+trait Watcher: Send {
+    fn mode(&self) -> Mode;
+    fn locked(&self) -> bool;
+    /// Whether NetworkManager is followed now.
+    fn connected(&self) -> bool;
+    /// Follow NetworkManager (its primary connection's changes); nothing
+    /// when it isn't there.
+    fn connect(&mut self) -> impl Future<Output = ()> + Send;
+    /// The network now, while connected.
+    fn network(&mut self) -> impl Future<Output = Network> + Send;
+    /// The next change; None when NetworkManager went away.
+    fn changed(&mut self) -> impl Future<Output = Option<()>> + Send;
+    /// Stop following it (it went away): connect again later.
+    fn disconnect(&mut self);
+    /// Handle a network change ([`process`]).
+    fn handle(
+        &mut self,
+        m: Mode,
+        network: &Network,
+        allow: &mut Option<(Instant, Vec<String>)>,
+    ) -> impl Future<Output = anyhow::Result<String>> + Send;
+}
+
+/// The app's: [`MODE`], presence's lock state, NetworkManager on the
+/// system bus and [`process`].
+#[derive(Default)]
+struct System {
+    nm: Option<NetworkManagerProxy<'static>>,
+    changes: Option<futures::stream::BoxStream<'static, ()>>,
+}
+
+impl Watcher for System {
+    fn mode(&self) -> Mode {
+        mode()
+    }
+
+    fn locked(&self) -> bool {
+        api::presence::changes().borrow().locked
+    }
+
+    fn connected(&self) -> bool {
+        self.nm.is_some()
+    }
+
+    async fn connect(&mut self) {
+        use futures::StreamExt;
+        self.nm = network_manager().await;
+        if let Some(p) = self.nm.as_ref() {
+            self.changes = Some(
+                p.receive_primary_connection_changed()
+                    .await
+                    .map(|_| ())
+                    .boxed(),
+            );
+        }
+    }
+
+    async fn network(&mut self) -> Network {
+        match self.nm.as_ref() {
+            Some(nm) => current_network(&Bus(nm)).await,
+            None => Network::Offline,
+        }
+    }
+
+    async fn changed(&mut self) -> Option<()> {
+        use futures::StreamExt;
+        match self.changes.as_mut() {
+            Some(c) => c.next().await,
+            None => std::future::pending().await,
+        }
+    }
+
+    fn disconnect(&mut self) {
+        self.nm = None;
+        self.changes = None;
+    }
+
+    async fn handle(
+        &mut self,
+        m: Mode,
+        network: &Network,
+        allow: &mut Option<(Instant, Vec<String>)>,
+    ) -> anyhow::Result<String> {
+        process(m, network, allow, &ThisDevice).await
+    }
+}
+
 /// Teams reacts to network change events; OST follows NetworkManager's
 /// primary connection (its PropertiesChanged signal) and also looks every
 /// few seconds (a roam to another access point, a changed mode, an
@@ -210,27 +361,23 @@ async fn network_manager() -> Option<NetworkManagerProxy<'static>> {
 /// unlocked. A changed mode handles the current network again, as Teams
 /// reprocesses it when you opt in (ADL_MANUAL_TRIGGER).
 async fn watch() {
-    use futures::StreamExt;
+    watch_with(&mut System::default()).await
+}
+
+/// [`watch`] through `w`.
+async fn watch_with(w: &mut impl Watcher) {
     let mut seen = Seen::default();
     let mut allow: Option<(Instant, Vec<String>)> = None;
-    let mut nm: Option<NetworkManagerProxy<'static>> = None;
-    let mut changes = None;
     loop {
-        let m = mode();
-        if m != Mode::Off && nm.is_none() {
-            nm = network_manager().await;
-            if let Some(p) = nm.as_ref() {
-                changes = Some(p.receive_primary_connection_changed().await);
-            }
+        let m = w.mode();
+        if m != Mode::Off && !w.connected() {
+            w.connect().await;
         }
-        if m != Mode::Off
-            && !api::presence::changes().borrow().locked
-            && let Some(nm) = nm.as_ref()
-        {
-            let now = current_network(nm).await;
+        if m != Mode::Off && !w.locked() && w.connected() {
+            let now = w.network().await;
             let state = (m, now.clone());
             if seen.due(&state, Instant::now()) {
-                let result = process(m, &now, &mut allow).await;
+                let result = w.handle(m, &now, &mut allow).await;
                 seen.record(state, result.is_ok(), Instant::now());
                 match result {
                     Ok(r) => tracing::info!("WORKLOC network change: {r}"),
@@ -241,20 +388,18 @@ async fn watch() {
             seen = Seen::default();
         }
         let tick = tokio::time::sleep(Duration::from_secs(5));
-        match changes.as_mut() {
-            Some(c) => {
-                tokio::select! {
-                    _ = tick => {}
-                    change = c.next() => {
-                        if change.is_none() {
-                            // NetworkManager went away: connect again.
-                            nm = None;
-                            changes = None;
-                        }
+        if w.connected() {
+            tokio::select! {
+                _ = tick => {}
+                change = w.changed() => {
+                    if change.is_none() {
+                        // NetworkManager went away: connect again.
+                        w.disconnect();
                     }
                 }
             }
-            None => tick.await,
+        } else {
+            tick.await;
         }
     }
 }
@@ -324,10 +469,36 @@ fn places_flag(key: &str, default: bool) -> bool {
         .unwrap_or(default)
 }
 
+/// The tenant's Places flights and this device's stationary building
+/// (a test stands in for them).
+trait Office: Sync {
+    fn flag(&self, key: &str, default: bool) -> bool;
+    /// Privacy ▸ Stationary device location's building ("" for none).
+    fn home_building(&self) -> String;
+}
+
+/// This device: ECS's flights and the app's settings.
+struct ThisDevice;
+
+impl Office for ThisDevice {
+    fn flag(&self, key: &str, default: bool) -> bool {
+        places_flag(key, default)
+    }
+
+    fn home_building(&self) -> String {
+        crate::backend::load_settings()
+            .get("deviceHomeBuildingId")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string()
+    }
+}
+
 async fn process(
     m: Mode,
     network: &Network,
     allow: &mut Option<(Instant, Vec<String>)>,
+    office: &impl Office,
 ) -> anyhow::Result<String> {
     if *network == Network::Offline {
         return Ok("offline".into());
@@ -350,7 +521,7 @@ async fn process(
         ));
     }
     let list = allow.as_ref().map(|(_, l)| l.clone()).unwrap_or_default();
-    let with_ssid = places_flag("useSSIDForIC3LSNetworkApiRequest", true);
+    let with_ssid = office.flag("useSSIDForIC3LSNetworkApiRequest", true);
     match action_for(network, &list) {
         // (The network's kind only: a Wi-Fi's name and access point say
         // where you are, and the log is kept.)
@@ -395,7 +566,7 @@ async fn process(
         // Check-outs need your consent (Teams' validateUserConsentForCheckout).
         Action::CheckOut(reason) if m != Mode::On => Ok(format!("{reason}: not opted in")),
         Action::CheckOut(reason) => {
-            if !places_flag("adlCheckout", true) {
+            if !office.flag("adlCheckout", true) {
                 return Ok(format!("{reason}: check-out flight off"));
             }
             let Some((source, building_id)) = my_work_location(&client).await else {
@@ -405,11 +576,7 @@ async fn process(
                 return Ok(format!("{reason}: work location not from a check-in"));
             }
             // A stationary device stays checked in at its building.
-            let home = crate::backend::load_settings()
-                .get("deviceHomeBuildingId")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_string();
+            let home = office.home_building();
             if reason == "WIRED_CONNECTION" && !home.is_empty() && home == building_id {
                 return Ok(format!("{reason}: at this device's stationary building"));
             }

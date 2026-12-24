@@ -54,7 +54,7 @@ async fn offline_does_nothing() {
     let server = located(&["Office"]);
     let mut allow = None;
     assert_eq!(
-        process(Mode::On, &Network::Offline, &mut allow)
+        process(Mode::On, &Network::Offline, &mut allow, &ThisDevice)
             .await
             .unwrap(),
         "offline"
@@ -69,7 +69,7 @@ async fn offline_does_nothing() {
 async fn an_office_wifi_checks_you_in() {
     let server = located(&["Office"]);
     let mut allow = None;
-    let r = process(Mode::On, &wifi("Office"), &mut allow)
+    let r = process(Mode::On, &wifi("Office"), &mut allow, &ThisDevice)
         .await
         .unwrap();
     assert!(r.contains("Building 1"), "{r}");
@@ -86,7 +86,7 @@ async fn an_office_wifi_checks_you_in() {
     assert_eq!(body["shouldUpdate"], true);
     assert_eq!(put[0].header("x-ms-client-os"), Some("linux"));
 
-    process(Mode::On, &wifi("Office"), &mut allow)
+    process(Mode::On, &wifi("Office"), &mut allow, &ThisDevice)
         .await
         .unwrap();
     assert_eq!(
@@ -112,7 +112,7 @@ async fn before_you_choose_the_network_is_only_looked_up() {
         *SINK.lock().unwrap() = Some(Box::new(move |kind, data| {
             seen.lock().unwrap().push((kind.to_string(), data));
         }));
-        let r = process(Mode::Ask, &wifi("Office"), &mut allow).await;
+        let r = process(Mode::Ask, &wifi("Office"), &mut allow, &ThisDevice).await;
         *SINK.lock().unwrap() = None;
         r.unwrap()
     };
@@ -149,17 +149,21 @@ async fn check_outs_need_consent_and_a_check_in() {
     );
     let mut allow = None;
     assert_eq!(
-        process(Mode::Ask, &Network::Wired, &mut allow)
+        process(Mode::Ask, &Network::Wired, &mut allow, &ThisDevice)
             .await
             .unwrap(),
         "WIRED_CONNECTION: not opted in"
     );
     assert_eq!(
-        process(Mode::On, &wifi("Cafe"), &mut allow).await.unwrap(),
+        process(Mode::On, &wifi("Cafe"), &mut allow, &ThisDevice)
+            .await
+            .unwrap(),
         "SSID_MISMATCH: no work location"
     );
     // A hidden network is never on the list.
-    let r = process(Mode::On, &wifi(""), &mut allow).await.unwrap();
+    let r = process(Mode::On, &wifi(""), &mut allow, &ThisDevice)
+        .await
+        .unwrap();
     assert_eq!(r, "nothing to do (Wi-Fi, 1 office networks)");
     assert!(
         server
@@ -180,7 +184,9 @@ async fn check_outs_need_consent_and_a_check_in() {
     );
     let mut allow = None;
     assert_eq!(
-        process(Mode::On, &wifi("Cafe"), &mut allow).await.unwrap(),
+        process(Mode::On, &wifi("Cafe"), &mut allow, &ThisDevice)
+            .await
+            .unwrap(),
         "SSID_MISMATCH: work location not from a check-in"
     );
     assert!(
@@ -198,7 +204,7 @@ async fn no_office_networks_or_no_list() {
     let _server = located(&[]);
     let mut allow = None;
     assert_eq!(
-        process(Mode::On, &Network::Wired, &mut allow)
+        process(Mode::On, &Network::Wired, &mut allow, &ThisDevice)
             .await
             .unwrap(),
         "nothing to do (wired, 0 office networks)"
@@ -215,7 +221,7 @@ async fn no_office_networks_or_no_list() {
         Reply::text(503, "busy")
     });
     let mut allow = None;
-    let e = process(Mode::On, &wifi("Office"), &mut allow)
+    let e = process(Mode::On, &wifi("Office"), &mut allow, &ThisDevice)
         .await
         .unwrap_err();
     assert!(e.to_string().contains("HTTP 503"), "{e:#}");
