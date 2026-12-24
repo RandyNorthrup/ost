@@ -3,10 +3,10 @@ id: TASK-1084
 title: >-
   With a background or blur chosen, the camera sends the real room until the
   effect is ready (0.6.5)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-24T07:26:00Z'
-updated_date: '2026-12-24T15:46:00Z'
+updated_date: '2026-12-24T15:48:00Z'
 labels:
   - privacy
   - calling
