@@ -5831,7 +5831,6 @@ pub fn picks_for_new(
             account: account.to_string(),
             seen: Default::default(),
             expires,
-            claimed: 0,
         }),
         None => {
             let got = super::meeting_options::NewMeetingOptions {
