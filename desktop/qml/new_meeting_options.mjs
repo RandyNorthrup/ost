@@ -55,7 +55,9 @@ export function optionLabel(name, tr) {
 /// (only those) and the values the meeting had then. The meeting gone, or
 /// its options changed since: a "gone" or "changed" line, no Try again.
 /// An answer that names no meeting (a Try again refused outright): the
-/// lines being tried again are back to "failed".
+/// lines being tried again are back to "failed". One with picks not set
+/// and no meeting link (the event was made without a Teams meeting): a
+/// "noTeams" line, final, no Try again (there's no meeting to set).
 export function noticeAfter(lines, answer, error, tr) {
     const a = answer || {};
     const key = a.joinUrl || "";
@@ -64,6 +66,7 @@ export function noticeAfter(lines, answer, error, tr) {
         if (!error) return lines;
         return lines.map(l => l.state === "retrying" ? Object.assign({}, l, { state: "failed" }) : l);
     }
+    if (!key) return lines.concat([{ state: "noTeams", joinUrl: "", subject: a.subject || "", options: "", picks: {}, seen: {} }]);
     let line = null;
     if (a.gone) line = { state: "gone" };
     else if (a.changed) line = { state: "changed" };

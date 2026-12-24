@@ -139,6 +139,15 @@ Item {
                 if (actions.signalArguments[i][0] === "retryMeetingOptions") sent.push(JSON.parse(actions.signalArguments[i][1]))
             return sent
         }
+        function findIn(item, pred) {
+            if (!item) return null
+            if (pred(item)) return item
+            for (let i = 0; i < (item.children || []).length; i++) {
+                const f = findIn(item.children[i], pred)
+                if (f) return f
+            }
+            return null
+        }
         function tryAgainButton() {
             const b = findChild(view, "optionsTryAgain")
             verify(b, "Try again")
@@ -234,6 +243,25 @@ Item {
             compare(view.optionsNotSet[0].state, "failed")
             // Set at last: the line goes.
             view.actionDone("retryMeetingOptions", answer("Board", [], { retry: true }), "")
+            compare(view.optionsNotSet, [])
+        }
+
+        // The event made without a Teams meeting (Codex on #954): the
+        // picks can't be set anywhere. Said why, with no Try again (it
+        // would send nothing), and the line goes by itself.
+        function test_an_event_without_a_teams_meeting_says_why_with_no_try_again() {
+            view.optionsNotSet = []
+            view.actionDone("newMeetingOptions", answer("Lunch", ["AutoAdmittedUsers"], { joinUrl: "", error: "The new event has no Teams meeting" }), "")
+            compare(view.optionsNotSet.map(l => l.state), ["noTeams"])
+            const notice = findChild(view, "optionsNotSetNotice")
+            tryCompare(notice, "visible", true)
+            verify(!tryAgainButton().visible, "no Try again")
+            const said = findIn(notice, i => i.text !== undefined && String(i.text).indexOf("Lunch") >= 0)
+            verify(said, "the line")
+            compare(said.text, "\u201cLunch\u201d was created without a Teams meeting, so its options weren't set.")
+            const expiry = findChild(view, "optionsNoticeExpiry")
+            verify(expiry && expiry.running, "going")
+            expiry.triggered()
             compare(view.optionsNotSet, [])
         }
 

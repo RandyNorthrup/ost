@@ -748,10 +748,73 @@ pub enum Claimed {
 
 /// The meeting lock's path for `join_url` (its `.m-<hash>.lock`).
 fn meeting_lock(file: &std::path::Path, join_url: &str) -> std::path::PathBuf {
+    meeting_lock_for(file, &link_key(join_url))
+}
+
+/// [`meeting_lock`] by the meeting's [`link_key`].
+fn meeting_lock_for(file: &std::path::Path, key: &str) -> std::path::PathBuf {
     use sha2::{Digest, Sha256};
-    let hash = Sha256::digest(link_key(join_url).as_bytes());
+    let hash = Sha256::digest(key.as_bytes());
     let hex: String = hash[..16].iter().map(|b| format!("{b:02x}")).collect();
     file.with_file_name(format!("m-{hex}"))
+}
+
+/// A work meeting's [`link_key`] from its parsed link (the call's own).
+pub fn meeting_key(link: &crate::calling::outgoing::MeetingLink) -> String {
+    format!("w:{}/{}", link.thread_id, link.message_id)
+}
+
+/// How long a save of a meeting's options waits for another one of the
+/// same meeting to end (the background save of a new meeting's picks,
+/// another Apply) before it gives up, posting nothing.
+pub const SAVE_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The meeting (`key`, its [`link_key`]) held for one save, once whoever
+/// holds it lets go: blocks, polling, up to `limit`; None when that ran
+/// out. Held without a lock where the file system can't lock.
+fn hold_within(
+    file: &std::path::Path,
+    key: &str,
+    limit: std::time::Duration,
+) -> Option<MeetingClaim> {
+    use crate::private_fs::{FileLock, TryLock};
+    let path = meeting_lock_for(file, key);
+    let until = std::time::Instant::now() + limit;
+    loop {
+        match FileLock::try_exclusive(&path) {
+            TryLock::Locked(l) => return Some(MeetingClaim { _lock: Some(l) }),
+            TryLock::Unavailable => return Some(MeetingClaim { _lock: None }),
+            TryLock::Busy if std::time::Instant::now() >= until => return None,
+            TryLock::Busy => std::thread::sleep(std::time::Duration::from_millis(50)),
+        }
+    }
+}
+
+/// One save of a meeting's options: `save`, its read and its post (Apply
+/// in the event's dialog and in the call, the Facilitator switch), run
+/// holding the meeting as the background save of a new meeting's picks
+/// holds it from before its read until after its post (TASK-1091). So a
+/// save never posts over values another one set meanwhile: it waits for
+/// it, then reads what it set. When the wait runs out (`limit`) nothing is
+/// posted and the answer is an error. `file`: the kept picks' file, the
+/// locks beside it (None: none kept anywhere, nothing to wait for).
+pub async fn saving<T>(
+    file: Option<&std::path::Path>,
+    key: &str,
+    limit: std::time::Duration,
+    save: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
+    let _hold = match file {
+        Some(f) => {
+            let (f, key) = (f.to_path_buf(), key.to_string());
+            tokio::task::spawn_blocking(move || hold_within(&f, &key, limit))
+                .await
+                .context("Meeting options")?
+                .context("These meeting options are still being saved elsewhere: nothing was changed. Try again in a moment.")?
+        }
+        None => MeetingClaim::none(),
+    };
+    save.await
 }
 
 /// Hold the meeting at `join_url`'s picks, unless a live run does.
