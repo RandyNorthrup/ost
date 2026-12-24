@@ -408,6 +408,7 @@ extern "C" bool ost_quit_on_signals() noexcept
 #include <QtCore/QMargins>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
+#include <QtGui/QMouseEvent>
 #include <QtGui/QScreen>
 #include <QtGui/QSurfaceFormat>
 #include <QtGui/qguiapplication_platform.h>
@@ -926,6 +927,7 @@ enum LayerKeysEvent : std::uint8_t {
     LayerKeysHidden = 4, // hidden or prepared again: shows next time without the keyboard
     LayerKeysTouchOrPen = 5,
     LayerKeysPressOver = 6,
+    LayerKeysMousePress = 7, // a press of the person's own mouse in it
 };
 extern "C" unsigned ost_layer_keys_step(unsigned state, int event) noexcept
 {
@@ -949,9 +951,22 @@ extern "C" unsigned ost_layer_keys_step(unsigned state, int event) noexcept
         return state & LayerKeysActive ? state : state | LayerKeysPressed;
     case LayerKeysPressOver:
         return state & ~unsigned(LayerKeysPressed);
+    case LayerKeysMousePress:
+        // The pointer is over it, also when no Enter has said so since it
+        // let go of the keyboard under a resting pointer (a hold ended, or
+        // hidden and shown again there): a click in a banner's reply field
+        // isn't left at none until the pointer leaves and comes back.
+        return state | LayerKeysOver;
     default:
         return state;
     }
+}
+// The event for a mouse press from Qt::MouseEventSource: only a real one.
+// A press Qt makes from a touch or pen press nobody took has no Leave to
+// follow it (the touch or pen rule's 1 s applies there); -1: none.
+extern "C" int ost_layer_keys_press_event(int source) noexcept
+{
+    return source == Qt::MouseEventNotSynthesized ? int(LayerKeysMousePress) : -1;
 }
 // Its keyboard interactivity: 2 on-demand, 0 none.
 extern "C" int ost_layer_keys_mode(unsigned state) noexcept
@@ -1018,6 +1033,10 @@ struct LayerKeysWatch : QObject
             ++press;
             hold = 0;
             step(LayerKeysHidden);
+            break;
+        case QEvent::MouseButtonPress:
+            if (const int ev = ost_layer_keys_press_event(static_cast<QMouseEvent *>(e)->source()); ev >= 0)
+                step(ev);
             break;
         case QEvent::TouchBegin:
         case QEvent::TabletPress:
