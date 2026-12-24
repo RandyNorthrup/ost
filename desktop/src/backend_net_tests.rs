@@ -1361,18 +1361,46 @@ async fn an_old_seen_doesnt_outlive_read_receipts_switched_off() {
 }
 
 /// TASK-0916: a pushed AddMember (or DeleteMember) doesn't hold its push's
-/// messages back for the chat's roster: they are made ready with no roster
-/// read, which comes after (here it would hang for 3 s).
+/// messages back for the chat's roster: while the roster read hangs (until
+/// the test lets it answer) the batch is ready, with no roster read of its
+/// own; once the roster answers (a fourth member, with no read horizon
+/// yet) the Seen rule follows it. (The 30 s bound only ends a deadlock, as
+/// the roster read first would make; it measures nothing.)
 #[tokio::test]
 async fn a_pushed_roster_change_doesnt_hold_its_messages_back() {
+    use teams_cli::api::messages::SeenRule;
     let server = MockServer::start();
     server.mint_tokens();
     let _client = server.sign_in();
     let chat = "19:push-roster-net0916@thread.v2";
     let thread = format!("{CHAT_SVC}/v1/threads/19%3Apush-roster-net0916%40thread.v2");
-    server.on("GET", &format!("{thread}?"), |_| {
-        std::thread::sleep(std::time::Duration::from_secs(3));
-        Reply::json(200, json!({ "members": [], "properties": {} }))
+    let me = format!("8:orgid:{ME_OID}");
+    let three = vec![me.clone(), "8:orgid:a".to_string(), "8:orgid:b".to_string()];
+    api::messages::keep_horizons_for_tests(
+        chat,
+        json!({ "consumptionhorizons": [
+            { "id": "8:orgid:a", "consumptionhorizon": "300;1;x", "messageVisibilityTime": 10 },
+            { "id": "8:orgid:b", "consumptionhorizon": "200;1;x", "messageVisibilityTime": 20 },
+        ]}),
+        &me,
+        three.clone(),
+    );
+    let rule = SeenRule {
+        read_to: 200,
+        visible_from: 20,
+    };
+    assert_eq!(api::messages::kept_seen_rule(chat), Some(Some(rule)));
+    // The roster read hangs until `release` says; `entered` says it's asked.
+    let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let entered_tx = std::sync::Mutex::new(entered_tx);
+    let released = std::sync::Mutex::new(released);
+    let mut four: Vec<_> = three.iter().map(|m| json!({ "id": m })).collect();
+    four.push(json!({ "id": "8:orgid:c" }));
+    server.on("GET", &format!("{thread}?"), move |_| {
+        let _ = entered_tx.lock().unwrap().send(());
+        let _ = released.lock().unwrap().recv();
+        Reply::json(200, json!({ "members": four.clone(), "properties": {} }))
     });
     let at = "2026-12-24T04:34:17.720Z";
     let added = json!({ "id": "1797309257720", "messagetype": "ThreadActivity/AddMember",
@@ -1382,17 +1410,31 @@ async fn a_pushed_roster_change_doesnt_hold_its_messages_back() {
         "content": "<p>hello</p>", "imdisplayname": "Pat",
         "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:pat",
         "originalarrivaltime": at, "composetime": at });
-    let started = std::time::Instant::now();
-    let batch = chat::prepare_push(chat, vec![added, hello], &[]).await;
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(2),
-        "{:?}",
-        started.elapsed()
+    let bound = std::time::Duration::from_secs(30);
+    let batch = async {
+        // (The roster read is on its way and hangs.)
+        while entered.try_recv().is_err() {
+            tokio::task::yield_now().await;
+        }
+        let batch = tokio::time::timeout(bound, chat::prepare_push(chat, vec![added, hello], &[]))
+            .await
+            .expect("the push's messages wait for nothing");
+        // Ready while the roster still hangs; it asked for no roster itself.
+        assert_eq!(server.requests_to(&format!("{thread}?")).len(), 1);
+        assert_eq!(api::messages::kept_seen_rule(chat), Some(Some(rule)));
+        release.send(()).unwrap();
+        batch
+    };
+    let (batch, ruled) = tokio::join!(
+        batch,
+        tokio::time::timeout(bound, chat::roster_after_push(chat))
     );
     let views = batch.views.expect("the push's messages, ready");
     assert!(views.iter().any(|v| v.id == "1797309257721"), "{views:?}");
     assert!(batch.roster_changed && batch.new_messages);
-    assert!(server.requests_to(&format!("{thread}?")).is_empty());
+    // The roster answered: a fourth member with no horizon, no Seen.
+    assert!(ruled.unwrap());
+    assert_eq!(api::messages::kept_seen_rule(chat), Some(None));
 }
 
 /// A chat's open reads its thread once (TASK-0881, TASK-0849 AC #3): the
