@@ -4003,6 +4003,12 @@ mod boot_tests {
         let (g, at) = on(&b);
         assert!(g.allows());
         assert_eq!(at, "Features");
+        // Features neither a map nor a list: no flight is on.
+        assert!(!feature_on(
+            &serde_json::json!("CAL-MF-calendarWeatherDetails"),
+            WEATHER_FLIGHT
+        ));
+        assert!(!feature_on(&serde_json::Value::Null, WEATHER_FLIGHT));
         // Deeper than two levels down isn't looked for.
         let b = serde_json::json!({"a": {"b": {"c": {"Features": {WEATHER_FLIGHT: true}}}}});
         assert_eq!(on(&b).0.flight, None);
