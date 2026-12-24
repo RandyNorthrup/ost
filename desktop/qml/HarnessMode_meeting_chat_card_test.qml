@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 // harness-flags: --meeting-chat-card-test
+// harness-no-account: --meeting-chat-card-test=layouts => MCC-DONE 0
 //
 // A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
 // test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes

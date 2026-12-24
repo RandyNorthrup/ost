@@ -510,7 +510,15 @@ and does the same). `sh tools/lint/lint.sh qml` (CI's Lint) fails on a
 mode's block in HarnessTimers.qml, a mode file whose `harness-flags` line
 doesn't name the flag its blocks run for, or an out-of-date
 `HarnessModes.qml`; CI's Build and test loads every mode file
-(`--harness-modes-check`). A test helper shared by several modes goes in
+(`--harness-modes-check`). A mode that needs no account says so in a
+line of its own after `harness-flags`, with its flags and the line that
+means it passed
+(`// harness-no-account: --meeting-chat-card-test=layouts => MCC-DONE 0`):
+Build and test then runs it offscreen in a never-signed-in home
+(`tools/ci/no-account-modes.sh`) and fails on an "is not a type" or
+"Cannot " line, a missing pass line, a crash or a hang, which catches a
+type or file the app's own module can't resolve (qmllint and the QML
+tests read desktop/qml directly; TASK-0942). A test helper shared by several modes goes in
 HarnessTimers.qml, never in Main.qml:
 `desktop/tests/main_qml_harness.test.mjs` fails when Main.qml reads a
 launch flag outside its short list of inline ones or declares a
