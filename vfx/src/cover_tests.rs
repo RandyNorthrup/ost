@@ -342,3 +342,30 @@ fn a_camera_still_sending_while_the_avatar_takes_over_shows_no_room() {
     assert_eq!(f, room(W, H, true));
     choose(Background::None);
 }
+
+#[test]
+fn standout_and_reporter_without_a_mask_send_only_background() {
+    let _g = fresh();
+    choose(Background::None);
+    set_presenter_mask(true);
+    type Load = fn() -> anyhow::Result<Box<dyn Segment>>;
+    let stand_ins: [Load; 2] = [silent, never_loads];
+    for seg in stand_ins {
+        let mut p = Processor::with_segmenter(seg);
+        for _ in 0..5 {
+            let mut f = room(W, H, true);
+            p.process(W as u32, H as u32, &mut f);
+            p.seal(W as u32, H as u32, &mut f);
+            p.presenter_effect(W as u32, H as u32, &mut f);
+            assert!(!shows_marker(&f, W, H));
+            assert!(f[..W * H].iter().all(|&y| y == 0), "all background");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    // The avatar's frames are its own.
+    let mut a = Processor::with_segmenter(silent).avatar_frames(true);
+    let mut f = room(W, H, true);
+    a.presenter_effect(W as u32, H as u32, &mut f);
+    assert_eq!(f, room(W, H, true));
+    set_presenter_mask(false);
+}
