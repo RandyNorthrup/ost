@@ -99,7 +99,7 @@ pub fn announce_endpoint_for_test(endpoint: (String, String)) {
 pub fn current_endpoint() -> Option<(String, String)> {
     #[cfg(any(test, feature = "test-support"))]
     if let Some(e) = test_endpoint::get() {
-        return Some(e);
+        return e;
     }
     CURRENT_ENDPOINT
         .lock()
@@ -161,18 +161,29 @@ pub mod test_endpoint {
     use std::time::Duration;
 
     thread_local! {
-        static ENDPOINT: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+        /// `None`: the real endpoint (a connected socket's, process-wide);
+        /// `Some(e)`: `e` for this thread, `Some(None)` meaning none at all.
+        static ENDPOINT: RefCell<Option<Option<(String, String)>>> = const { RefCell::new(None) };
         static WAIT: Cell<Option<Duration>> = const { Cell::new(None) };
     }
 
-    /// Sets (or with `None` clears) this thread's endpoint. A call waiting
-    /// for one on this thread (a task of the test's runtime) goes on.
+    /// Sets this thread's endpoint; `None` is none at all, whatever another
+    /// test (on another thread) published as the real one meanwhile. A call
+    /// waiting for one on this thread (a task of the test's runtime) goes
+    /// on.
     pub fn set(endpoint: Option<(String, String)>) {
-        ENDPOINT.with(|e| *e.borrow_mut() = endpoint);
+        ENDPOINT.with(|e| *e.borrow_mut() = Some(endpoint));
         super::ENDPOINT_PUBLISHED.notify_waiters();
     }
 
-    pub(super) fn get() -> Option<(String, String)> {
+    /// Back to the real endpoint on this thread (what a test sees before
+    /// any [`set`]).
+    pub fn use_real() {
+        ENDPOINT.with(|e| *e.borrow_mut() = None);
+    }
+
+    /// This thread's endpoint, if a test set one (`Some(None)`: none).
+    pub(super) fn get() -> Option<Option<(String, String)>> {
         ENDPOINT.with(|e| e.borrow().clone())
     }
 
@@ -2292,6 +2303,8 @@ mod data_frame_tests {
     #[test]
     fn endpoints_are_withdrawn_with_their_session() {
         let _endpoints = super::net_tests::ENDPOINTS.blocking_lock();
+        // (The real endpoint, even where a test before on this thread set none.)
+        crate::trouter::test_endpoint::use_real();
         let ep = |n: &str| Some((format!("https://t.example/v4/f/{n}/"), format!("epid-{n}")));
         let current = || super::current_endpoint();
         let bt = || {
@@ -2442,6 +2455,8 @@ mod endpoint_wait_tests {
     #[tokio::test(start_paused = true)]
     async fn the_wait_ends_when_the_socket_publishes_its_endpoint() {
         let _endpoints = super::net_tests::ENDPOINTS.lock().await;
+        // (The real endpoint, even where a test before on this thread set none.)
+        crate::trouter::test_endpoint::use_real();
         assert_eq!(current_endpoint(), None);
         let started = Instant::now();
         let socket = tokio::spawn(async {
@@ -2463,6 +2478,8 @@ mod endpoint_wait_tests {
     #[tokio::test(start_paused = true)]
     async fn without_a_push_channel_the_wait_ends_in_an_error_after_its_time() {
         let _endpoints = super::net_tests::ENDPOINTS.lock().await;
+        // (The real endpoint, even where a test before on this thread set none.)
+        crate::trouter::test_endpoint::use_real();
         let started = Instant::now();
         let e = endpoint_for_call().await.unwrap_err();
         assert_eq!(e.to_string(), "Push channel didn't connect in time");
@@ -2484,6 +2501,8 @@ mod endpoint_wait_tests {
     #[tokio::test(start_paused = true)]
     async fn a_threads_test_endpoint_ends_the_wait_and_tests_may_wait_less() {
         let _endpoints = super::net_tests::ENDPOINTS.lock().await;
+        // (The real endpoint, even where a test before on this thread set none.)
+        crate::trouter::test_endpoint::use_real();
         let started = Instant::now();
         let set = tokio::spawn(async {
             sleep(Duration::from_millis(300)).await;
