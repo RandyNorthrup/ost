@@ -1096,8 +1096,9 @@ impl qobject::AppHostBackend {
                     let q = s("id");
                     use teams_cli::api::harness_guard as guard;
                     let r: guard::PageRequest = serde_json::from_value(p.clone()).unwrap_or_default();
-                    let ok = !q.is_empty() && q.len() <= 64 && guard::check_page(&r).await.is_ok();
-                    let sig = guard::page_answer_sig(guard::page_key(), &q, ok);
+                    // (An id asked before is a no: one answer per question.)
+                    let ok = !q.is_empty() && q.len() <= 64 && guard::page_question_first(&q) && guard::check_page(&r).await.is_ok();
+                    let sig = guard::page_answer_sig(guard::page_key(), &q, ok, &r);
                     json!({ "id": q, "ok": ok, "sig": sig }).to_string()
                 }
                 // The token Teams posts with a server-rendered app's first

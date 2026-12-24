@@ -919,14 +919,27 @@ pub fn page_key() -> &'static str {
     })
 }
 
-/// The signature on the answer to the page guard's question `id`:
-/// HMAC-SHA-256 under `key` of "ost-harness-check|<id>|<ok|no>", in
+/// The text OST signs for its answer to the page guard's question `id`:
+/// the id, the verdict and the request asked about (method, address,
+/// action, x-owa-urlpostdata, body, each as its length in UTF-16 units, as
+/// JavaScript counts, and its text), so a yes is good for that request
+/// only (Codex on #926). The guard's signedText makes the same.
+pub fn page_answer_text(id: &str, ok: bool, r: &PageRequest) -> String {
+    let mut t = format!("ost-harness-check|{id}|{}", if ok { "ok" } else { "no" });
+    for f in [&r.method, &r.url, &r.action, &r.post_data, &r.body] {
+        t.push_str(&format!("|{}:{f}", f.encode_utf16().count()));
+    }
+    t
+}
+
+/// The signature on the answer to the page guard's question `id` about
+/// request `r`: HMAC-SHA-256 under `key` of [`page_answer_text`], in
 /// lowercase hex (the guard checks it with the browser's crypto.subtle).
-pub fn page_answer_sig(key: &str, id: &str, ok: bool) -> String {
+pub fn page_answer_sig(key: &str, id: &str, ok: bool, r: &PageRequest) -> String {
     use hmac::{Hmac, KeyInit, Mac};
     let mut mac = <Hmac<sha2::Sha256> as KeyInit>::new_from_slice(key.as_bytes())
         .expect("HMAC takes a key of any length");
-    mac.update(format!("ost-harness-check|{id}|{}", if ok { "ok" } else { "no" }).as_bytes());
+    mac.update(page_answer_text(id, ok, r).as_bytes());
     mac.finalize()
         .into_bytes()
         .iter()
@@ -934,8 +947,19 @@ pub fn page_answer_sig(key: &str, id: &str, ok: bool) -> String {
         .collect()
 }
 
+/// Whether question `id` is asked for the first time this run: a second
+/// question under an id already asked is answered no (Codex on #926).
+pub fn page_question_first(id: &str) -> bool {
+    static SEEN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+        std::sync::OnceLock::new();
+    SEEN.get_or_init(Default::default)
+        .lock()
+        .map(|mut seen| seen.insert(id.to_string()))
+        .unwrap_or(false)
+}
+
 /// The page guard's question: the request as the page would send it.
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, Default, Clone, serde::Deserialize)]
 #[serde(default)]
 pub struct PageRequest {
     pub method: String,

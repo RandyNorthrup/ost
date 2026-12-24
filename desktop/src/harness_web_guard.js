@@ -29,6 +29,36 @@
 // telemetry, its gateway's GraphQL mutations and other calendar writes,
 // Graph's calendar and Teams meeting writes, Teams' middle tier's calendar
 // writes. Anything else goes through untouched.
+//
+// What a page can still do between the question and OST's answer, and what
+// holds (TASK-0844, Codex on #926):
+//  - fetch: the request is copied (a Request made from its arguments:
+//    address, method, headers, body bytes) before it is checked, and that
+//    copy is what is sent; a Request object, a Headers object or a body
+//    the page changes afterwards changes nothing. A body stream or
+//    FormData can't be read and is refused.
+//  - XMLHttpRequest: open() again or abort() drops the request;
+//    setRequestHeader() and withCredentials throw and drop it; the body's
+//    bytes were copied at send(). responseType, timeout, overrideMimeType
+//    and upload listeners shape only the answer the page gets back.
+//  - sendBeacon and synchronous XMLHttpRequest can't wait: a change that
+//    would need asking is refused at once.
+//  - a form posted to a calendar change (its submit event, form.submit()):
+//    form fields can't be checked, refused.
+//  - the answer: only a real message (isTrusted) from the top page, for a
+//    question asked and not yet answered; signed over the question's id,
+//    the verdict and the request itself, so a yes OST gave another
+//    request, even under the same id, doesn't verify. OST answers an id
+//    asked before with a no. The crypto functions are bound when the guard
+//    starts, before the page's scripts.
+//  - frames: OST adds the guard to every frame of a page.
+// Out of reach of a script in the page's own world, and not seen from
+// Outlook's or Teams' pages: requests a Worker or service worker sends
+// itself, a frame the page makes without the guard (about:blank written
+// by script), and a page replacing the JavaScript built-ins (Promise,
+// Function.prototype, typed arrays) on purpose before or around the
+// guard's calls. The guard holds a page's own requests to the rule; it is
+// not a sandbox against a page written to get round it.
 (function () {
     "use strict";
     const READ_ACTIONS = /^(Get|Find|Subscribe|Unsubscribe|Log|Ping|KeepAlive)/;
@@ -229,56 +259,79 @@
     const ASK_MAX_BODY = 1024 * 1024;
     const top = window.top;
     const subtle = window.crypto && window.crypto.subtle;
+    // (Bound now: a page replacing SubtleCrypto's methods later changes
+    // nothing here.)
+    const importKey = subtle && typeof subtle.importKey === "function" ? subtle.importKey.bind(subtle) : null;
+    const hmac = subtle && typeof subtle.sign === "function" ? subtle.sign.bind(subtle) : null;
     const random = window.crypto && typeof window.crypto.getRandomValues === "function" ? window.crypto.getRandomValues.bind(window.crypto) : null;
     const listen = typeof window.addEventListener === "function" ? window.addEventListener.bind(window) : null;
     const setTimer = typeof window.setTimeout === "function" ? window.setTimeout.bind(window) : null;
     const Encoder = typeof TextEncoder === "function" ? TextEncoder : null;
-    const asked = new Map();
+    const Bytes = Uint8Array;
+    // The questions waiting for an answer, by id (an object with no
+    // prototype: nothing a page can hook).
+    const asked = Object.create(null);
     let keyed = null;
+    const HEX = "0123456789abcdef";
 
-    function hex(bytes) {
+    // `n` bytes as lowercase hex (indexing only, no method a page could
+    // replace).
+    function hex(bytes, n) {
+        const u = new Bytes(bytes);
         let s = "";
-        for (const b of new Uint8Array(bytes)) s += (b < 16 ? "0" : "") + b.toString(16);
+        for (let i = 0; i < n; i++) s += HEX[u[i] >> 4] + HEX[u[i] & 15];
         return s;
     }
 
-    // Whether `sig` is OST's signature on answer `ok` to question `id`
-    // (HMAC-SHA-256 of "ost-harness-check|<id>|<ok|no>" under KEY).
-    function signed(id, ok, sig) {
-        if (typeof KEY !== "string" || !KEY || typeof sig !== "string") return Promise.resolve(false);
+    // What OST signs for an answer: the question's id, the verdict and the
+    // request itself (method, address, action, x-owa-urlpostdata, body,
+    // each as its length and text), so a yes is good for that request only
+    // (Codex on #926). Rust's page_answer_sig makes the same text.
+    function signedText(id, ok, q) {
+        let t = "ost-harness-check|" + id + "|" + (ok ? "ok" : "no");
+        for (const f of [q.method, q.url, q.action, q.postData, q.body]) t += "|" + f.length + ":" + f;
+        return t;
+    }
+
+    // Whether `sig` is OST's signature (HMAC-SHA-256 under KEY, lowercase
+    // hex) on answer `ok` to question `q`.
+    function signed(q, ok, sig) {
+        if (typeof KEY !== "string" || !KEY || typeof sig !== "string" || sig.length !== 64) return Promise.resolve(false);
         const enc = new Encoder();
-        keyed = keyed || subtle.importKey("raw", enc.encode(KEY), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+        keyed = keyed || importKey("raw", enc.encode(KEY), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
         return keyed
-            .then(k => subtle.sign("HMAC", k, enc.encode("ost-harness-check|" + id + "|" + (ok ? "ok" : "no"))))
-            .then(m => hex(m) === sig.toLowerCase(), () => false);
+            .then(k => hmac("HMAC", k, enc.encode(signedText(q.id, ok, q))))
+            .then(m => hex(m, 32) === sig, () => false);
     }
 
     if (listen) listen("message", e => {
         const a = e && e.data && e.data.ostHarnessAnswer;
-        // (Only the top page's host answers, and only a question asked.)
-        if (!a || typeof a !== "object" || e.source !== top) return;
-        const q = asked.get(a.id);
-        if (!q) return;
-        asked.delete(a.id);
+        // (Only the top page's host answers, in a real message, not one a
+        // page dispatched; and only a question asked.)
+        if (!e.isTrusted || !a || typeof a !== "object" || e.source !== top || typeof a.id !== "string") return;
+        const w = asked[a.id];
+        if (!w) return;
+        delete asked[a.id];
         const ok = a.ok === true;
-        signed(String(a.id), ok, a.sig).then(good => q(ok && good));
+        signed(w.q, ok, a.sig).then(good => w.resolve(ok && good));
     });
 
     // OST's answer to whether this change may go: true or false, never
     // an error.
     function ask(method, url, action, body, postData) {
-        if (!top || typeof top.postMessage !== "function" || !subtle || !random || !listen || !setTimer || !Encoder) return Promise.resolve(false);
+        if (!top || typeof top.postMessage !== "function" || !importKey || !hmac || !random || !listen || !setTimer || !Encoder) return Promise.resolve(false);
         if (typeof body !== "string" || body.length > ASK_MAX_BODY) return Promise.resolve(false);
         let href;
         try { href = new URL(String(url), location.href).href; } catch (e) { return Promise.resolve(false); }
-        const id = hex(random(new Uint8Array(16)));
+        const id = hex(random(new Bytes(16)), 16);
+        const q = { id: id, method: String(method).toUpperCase(), url: href, action: String(action || ""), postData: String(postData || ""), body: body };
         return new Promise(resolve => {
-            asked.set(id, resolve);
-            setTimer(() => { if (asked.delete(id)) resolve(false); }, ASK_MS);
+            asked[id] = { q: q, resolve: resolve };
+            setTimer(() => { if (asked[id]) { delete asked[id]; resolve(false); } }, ASK_MS);
             try {
-                top.postMessage({ ostHarnessCheck: { id: id, method: String(method).toUpperCase(), url: href, action: String(action || ""), postData: String(postData || ""), body: body } }, "*");
+                top.postMessage({ ostHarnessCheck: q }, "*");
             } catch (e) {
-                asked.delete(id);
+                delete asked[id];
                 resolve(false);
             }
         });
@@ -347,6 +400,24 @@
             if (this.__ostHarness && n === "x-owa-urlpostdata") this.__ostHarness.postData = String(value);
             return header0.apply(this, arguments);
         };
+        // withCredentials (which cookies go) changed while OST is asked:
+        // refused the same way. (What else a page may still set then,
+        // responseType, timeout, overrideMimeType, upload listeners, only
+        // shapes the answer it gets back, not the request.)
+        const creds = Object.getOwnPropertyDescriptor(XHR.prototype, "withCredentials");
+        if (creds && typeof creds.set === "function" && creds.configurable) {
+            Object.defineProperty(XHR.prototype, "withCredentials", {
+                configurable: true, enumerable: creds.enumerable, get: creds.get,
+                set: function (v) {
+                    if (this.__ostHarness && this.__ostHarness.asked) {
+                        this.__ostHarness.dropped = true;
+                        refused(this.__ostHarness.method, this.__ostHarness.url);
+                        throw new TypeError("OST harness: withCredentials changed after send() is refused");
+                    }
+                    creds.set.call(this, v);
+                },
+            });
+        }
         // An abort while OST is asked drops the request: nothing is sent
         // when the answer comes.
         if (typeof abort0 === "function") {
@@ -392,6 +463,33 @@
                 }
             });
             return undefined;
+        };
+    }
+
+    // A form posted to a calendar change: its body (form fields) can't be
+    // checked, so it is refused, whether sent by its submit event
+    // (requestSubmit, a submit button) or by form.submit(), which fires
+    // none.
+    function formChange(form) {
+        if (!form || typeof form !== "object") return false;
+        const method = String(form.method || "get").toUpperCase();
+        return method === "POST" && verdict(method, form.action, "", UNREADABLE, "") !== "pass";
+    }
+    if (listen) listen("submit", e => {
+        const form = e && e.target;
+        if (!formChange(form)) return;
+        e.preventDefault();
+        refused("POST", form.action);
+    }, true);
+    const Form = window.HTMLFormElement;
+    if (typeof Form === "function" && typeof Form.prototype.submit === "function") {
+        const submit0 = Form.prototype.submit;
+        Form.prototype.submit = function () {
+            if (formChange(this)) {
+                refused("POST", this.action);
+                throw new TypeError("OST harness: a calendar change from a page is refused");
+            }
+            return submit0.apply(this, arguments);
         };
     }
 

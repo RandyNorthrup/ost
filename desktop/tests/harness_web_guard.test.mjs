@@ -178,13 +178,16 @@ const KEY = randomBytes(32).toString("hex");
 // alone: the same calculation the Rust test checks page_answer_sig
 // against (harness_guard_tests.rs, rfc2104_hmac_sha256), so the guard's
 // crypto.subtle check and OST's signing are tied to one sum.
-function sign(key, id, ok) {
+// The text signed: the id, the verdict and the request asked about, each
+// field as its length (UTF-16 units) and text, as page_answer_text in Rust.
+const signedText = (id, ok, q) => `ost-harness-check|${id}|${ok ? "ok" : "no"}` + [q.method, q.url, q.action, q.postData, q.body].map(f => `|${f.length}:${f}`).join("");
+function sign(key, id, ok, q) {
     const sha = (...parts) => { const h = createHash("sha256"); for (const p of parts) h.update(p); return h.digest(); };
     let k = Buffer.from(key, "utf8");
     if (k.length > 64) k = sha(k);
     k = Buffer.concat([k, Buffer.alloc(64 - k.length)]);
     const pad = b => Buffer.from(k.map(x => x ^ b));
-    return sha(pad(0x5c), sha(pad(0x36), Buffer.from(`ost-harness-check|${id}|${ok ? "ok" : "no"}`, "utf8"))).toString("hex");
+    return sha(pad(0x5c), sha(pad(0x36), Buffer.from(signedText(id, ok, q), "utf8"))).toString("hex");
 }
 
 // A frame's window with the guard (its key filled in), the top page that
@@ -194,6 +197,8 @@ function framed() {
     class XMLHttpRequest {
         constructor() { this.events = []; }
         open(method, url) { this.m = method; this.u = url; }
+        get withCredentials() { return !!this.wc; }
+        set withCredentials(v) { this.wc = !!v; }
         setRequestHeader() {}
         send(b) { sent.push(["xhr", this.m, this.u, b instanceof Uint8Array ? new TextDecoder().decode(b) : b]); }
         abort() { this.events.push("abort"); }
@@ -218,10 +223,12 @@ function framed() {
     vm.createContext(sandbox);
     vm.runInContext(SOURCE.replace("\"__OST_HARNESS_KEY__\"", JSON.stringify(KEY)), sandbox);
     // OST's answer to the last question, as the host posts it.
-    const answer = ({ ok = true, key = KEY, id, source = top, sig } = {}) => {
+    // (`about`: the request the signature is for, by default the one asked;
+    // `trusted`: false for an event the page dispatched itself.)
+    const answer = ({ ok = true, key = KEY, id, source = top, sig, about, trusted = true } = {}) => {
         const q = questions[questions.length - 1].q;
-        const a = { id: id || q.id, ok, sig: sig || sign(key, id || q.id, ok) };
-        for (const f of listeners) f({ data: { ostHarnessAnswer: a }, source });
+        const a = { id: id || q.id, ok, sig: sig || sign(key, id || q.id, ok, about || q) };
+        for (const f of listeners) f({ data: { ostHarnessAnswer: a }, source, isTrusted: trusted });
     };
     return { window, sent, questions, answer, timers };
 }
@@ -271,7 +278,7 @@ test("OST's no, a wrong signature, another window's answer and no answer all ref
     p = f.window.fetch(EVENT, PATCH);
     await settle();
     const id = f.questions[f.questions.length - 1].q.id;
-    f.answer({ ok: true, sig: sign(KEY, id, false) });
+    f.answer({ ok: true, sig: sign(KEY, id, false, f.questions[f.questions.length - 1].q) });
     await assert.rejects(p, /refused/);
     // A yes posted by the page itself (not the top page) is ignored; the
     // question then runs out.
@@ -288,6 +295,81 @@ test("OST's no, a wrong signature, another window's answer and no answer all ref
     await assert.rejects(p, /refused/);
     f.answer({ ok: true, id: first });
     assert.deepEqual(f.sent, []);
+});
+
+test("the signed text is the one OST's Rust test pins (page_answer_text)", () => {
+    const q = { method: "PATCH", url: "https://graph.microsoft.com/v1.0/me/events/AAMk1", action: "", postData: "", body: "{\"subject\":\"x \u{1F600}\"}" };
+    assert.equal(signedText("0123456789abcdef0123456789abcdef", true, q),
+        "ost-harness-check|0123456789abcdef0123456789abcdef|ok|5:PATCH|48:https://graph.microsoft.com/v1.0/me/events/AAMk1|0:|0:|18:" + q.body);
+});
+
+test("a yes is good only for the request asked about: one for another request under the same id, or a dispatched one, refuses", async () => {
+    const f = framed();
+    // (Codex on #926: a page that learns the id asks about a test event
+    // under it; OST's signed yes for that must not send the real request.)
+    let p = f.window.fetch(EVENT, PATCH);
+    await settle();
+    const q = f.questions[f.questions.length - 1].q;
+    f.answer({ ok: true, about: Object.assign({}, q, { url: "https://graph.microsoft.com/v1.0/me/events/AAMkTest" }) });
+    await assert.rejects(p, /refused/);
+    p = f.window.fetch(EVENT, Object.assign({}, PATCH, { body: PATCH.body + " " }));
+    await settle();
+    f.answer({ ok: true, about: Object.assign({}, f.questions[f.questions.length - 1].q, { body: PATCH.body }) });
+    await assert.rejects(p, /refused/);
+    // A message the page dispatched itself, though it names the top page
+    // as its source and carries a good signature: ignored, the question
+    // runs out.
+    p = f.window.fetch(EVENT, PATCH);
+    await settle();
+    f.answer({ ok: true, trusted: false });
+    for (const t of f.timers.splice(0)) t();
+    await assert.rejects(p, /refused/);
+    assert.deepEqual(f.sent, []);
+    // The same answer, really posted: goes.
+    p = f.window.fetch(EVENT, PATCH);
+    await settle();
+    f.answer({ ok: true });
+    assert.equal(await p, "ok");
+});
+
+test("an XMLHttpRequest's withCredentials changed while OST is asked is refused, and nothing is sent", async () => {
+    const f = framed();
+    const x = new f.window.XMLHttpRequest();
+    x.open("PATCH", EVENT);
+    x.withCredentials = false;
+    x.send(PATCH.body);
+    await settle();
+    assert.throws(() => { x.withCredentials = true; }, /refused/);
+    f.answer({ ok: true });
+    await until(() => f.sent.length > 0);
+    assert.deepEqual(f.sent, []);
+});
+
+test("a form posted to a calendar change is refused, by its submit event or by form.submit()", () => {
+    const listeners = [];
+    const sent = [];
+    class HTMLFormElement { submit() { sent.push(["form", this.method, this.action]); } }
+    const window = { fetch: () => Promise.resolve("ok"), addEventListener: (type, f, capture) => listeners.push({ type, f, capture }), HTMLFormElement };
+    const sandbox = { window, URL, URLSearchParams, TextDecoder, Request, location: { href: "https://outlook.office.com/" }, console: { warn() {} } };
+    vm.createContext(sandbox);
+    vm.runInContext(SOURCE, sandbox);
+    const form = (method, action) => Object.assign(new HTMLFormElement(), { method, action });
+    const submitted = target => {
+        let prevented = false;
+        for (const l of listeners) if (l.type === "submit") l.f({ target, preventDefault: () => { prevented = true; } });
+        return !prevented;
+    };
+    assert.ok(listeners.some(l => l.type === "submit" && l.capture === true));
+    const change = form("post", SVC("CreateCalendarEvent"));
+    assert.equal(submitted(change), false);
+    assert.throws(() => change.submit(), /refused/);
+    // (A read, a GET form and another site's form go.)
+    assert.equal(submitted(form("post", SVC("GetCalendarView"))), true);
+    assert.equal(submitted(form("get", SVC("CreateCalendarEvent"))), true);
+    const other = form("post", "https://example.com/signup");
+    assert.equal(submitted(other), true);
+    other.submit();
+    assert.deepEqual(sent, [["form", "post", "https://example.com/signup"]]);
 });
 
 test("an existing event's people outside the test accounts are still refused without asking", async () => {

@@ -832,30 +832,60 @@ fn rfc2104_hmac_sha256(key: &[u8], msg: &[u8]) -> String {
 }
 
 #[test]
-fn the_page_guards_answers_are_signed_for_their_question_and_verdict() {
+fn the_page_guards_answers_are_signed_for_their_question_verdict_and_request() {
     // This run's key (no key is written down here): long, and the same
     // each time it's asked for.
     let key = page_key();
     assert!(key.len() >= 64);
     assert_eq!(page_key(), key);
     let id = "0123456789abcdef0123456789abcdef";
+    // (A body with a character JavaScript counts as two units.)
+    let r = PageRequest {
+        method: "PATCH".into(),
+        url: "https://graph.microsoft.com/v1.0/me/events/AAMk1".into(),
+        action: String::new(),
+        post_data: String::new(),
+        body: "{\"subject\":\"x \u{1F600}\"}".into(),
+    };
     for (ok, word) in [(true, "ok"), (false, "no")] {
+        let text = format!(
+            "ost-harness-check|{id}|{word}|5:PATCH|48:https://graph.microsoft.com/v1.0/me/events/AAMk1|0:|0:|18:{}",
+            r.body
+        );
+        assert_eq!(page_answer_text(id, ok, &r), text);
         assert_eq!(
-            page_answer_sig(key, id, ok),
-            rfc2104_hmac_sha256(
-                key.as_bytes(),
-                format!("ost-harness-check|{id}|{word}").as_bytes()
-            )
+            page_answer_sig(key, id, ok, &r),
+            rfc2104_hmac_sha256(key.as_bytes(), text.as_bytes())
         );
     }
     assert_ne!(
-        page_answer_sig(key, id, true),
-        page_answer_sig(key, id, false)
+        page_answer_sig(key, id, true, &r),
+        page_answer_sig(key, id, false, &r)
     );
     assert_ne!(
-        page_answer_sig(key, "ffffffffffffffffffffffffffffffff", true),
-        page_answer_sig(key, id, true)
+        page_answer_sig(key, "ffffffffffffffffffffffffffffffff", true, &r),
+        page_answer_sig(key, id, true, &r)
     );
+    // Another request under the same id and verdict: another signature.
+    let other = PageRequest {
+        url: "https://graph.microsoft.com/v1.0/me/events/AAMk2".into(),
+        ..r.clone()
+    };
+    assert_ne!(
+        page_answer_sig(key, id, true, &other),
+        page_answer_sig(key, id, true, &r)
+    );
+}
+
+#[test]
+fn a_question_id_is_answered_once() {
+    let id = format!("{}", uuid::Uuid::new_v4().simple());
+    assert!(page_question_first(&id));
+    assert!(!page_question_first(&id));
+    assert!(page_question_first(&format!(
+        "{}",
+        uuid::Uuid::new_v4().simple()
+    )));
 }
 
 #[test]
