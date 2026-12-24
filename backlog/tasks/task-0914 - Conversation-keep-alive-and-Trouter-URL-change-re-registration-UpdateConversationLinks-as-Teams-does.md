@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-19T12:04:00Z'
-updated_date: '2026-12-23T23:51:00Z'
+updated_date: '2026-12-24T02:48:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -31,7 +31,7 @@ Teams' calling stack (calling-pluginless, read in Teams 26304's desktop bundle f
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-The coordinator's order (2026-12-23): the Trouter-URL-change part first (0.6.5 on release/0.6.4, then main), the 45-minute keep-alive later (TASK-1043).
+The coordinator's order (2026-12-23): the Trouter-URL-change part first (0.6.5 on release/0.6.4, then main), the 45-minute keep-alive later (its own task, filed 2026-12-23).
 1. Each newly registered call session is published (trouter::endpoint_changes).
 2. The call shown and a meeting held under a breakout room send UpdateConversationLinks with their callbacks rebuilt at the new address: once per address, one at a time, one retry 3 s after a failure (not if the address changed again). A call that lands behind the live session (joined, admitted or moved as a session registered) is moved when the call slot is let go.
 3. The roster push notice clears only on a push at the new address.
