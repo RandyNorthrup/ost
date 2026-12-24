@@ -574,7 +574,7 @@ mod tests {
                 .unwrap()
         };
         let card = qml("AdaptiveCard.qml");
-        assert!(card.contains("backend.linkHref(String(url))"));
+        assert!(card.contains("Backends.core.linkHref(String(url))"));
         assert!(card.contains("card.href(r.selectAction.url)"));
         assert!(card.contains("card.href(url)"));
         assert!(!card.contains("r.selectAction.url + "));
@@ -582,7 +582,7 @@ mod tests {
         let connector = qml("ConnectorCard.qml");
         // (A connector's HTML goes through the engine's sanitizer, whose
         // links are the gate's: see html_sanitizer_links_are_the_gates.)
-        assert!(connector.contains("htmlBlocks(backend.safeCardHtml(String(t)))"));
+        assert!(connector.contains("htmlBlocks(Backends.core.safeCardHtml(String(t)))"));
         assert!(!connector.contains("cleanHtml"));
         assert!(qml("AppDetailsDialog.qml").contains("backend.linkHref(String(u))"));
     }
