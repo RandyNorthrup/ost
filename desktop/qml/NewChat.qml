@@ -118,7 +118,7 @@ Rectangle {
     /// Retry: what you've written since goes too (after them), so none of
     /// it is left behind in a form that closes.
     function retryRefused() {
-        if (!refused) return
+        if (!refused || root.clipKept()) return
         const m = root.message()
         askAgain(m)
         if (m) { compose.clear(); compose.importance = ""; compose.videoClip = null; root.clearAttachments() }
@@ -202,7 +202,7 @@ Rectangle {
         return empty ? "" : JSON.stringify(m)
     }
     function submit() {
-        if (picked.length === 0) return
+        if (picked.length === 0 || root.clipKept()) return
         const m = root.message()
         // (The refused messages go first, so none is lost.)
         if (refused) root.askAgain(m)
@@ -241,6 +241,7 @@ Rectangle {
     function attachForTest(paths) { root.pendingFiles = paths }
     function cloudForTest() { return cloudAttach }
     function plusForTest() { compose.plusForTest() }
+    function composeForTest() { return compose }
     function pickFirstForTest() { if (suggestions.length > 0) pick(suggestions[0]) }
     function setFieldForTest(t) { field.text = t; root.suggestOpen = true; field.forceActiveFocus(); root.search(t) }
 
@@ -611,7 +612,21 @@ Rectangle {
     // (For a personal account, Teams free people are its own kind, and a
     // chat it starts with a work user can carry files.)
     readonly property bool externalPicked: !backend.personalAccount && picked.some(p => p.external === true || Mri.isConsumer(p.id))
-    onExternalPickedChanged: if (externalPicked) clearAttachments()
+    onExternalPickedChanged: if (externalPicked) { clearAttachments(); root.clipKept() }
+    /// A clip recorded before someone external or on Teams free was
+    /// picked: Teams turns clips off in a chat with them, so it can't go.
+    /// Said in the box (Teams' own sentence for such a chat) before
+    /// anything goes, and the clip stays there to remove; true then.
+    /// (Before, the message went without it, or nothing went when it had
+    /// no text, and the clip was dropped without a word.)
+    function clipKept() {
+        if (!root.externalPicked || !compose.videoClip) return false
+        const ext = root.picked.filter(p => p.external === true || Mri.isConsumer(p.id))
+        compose.showBanner(root.picked.length > 1
+            ? qsTr("Some people in this group are outside your org. Some Teams features aren't available in this chat.", "messaging:k1ovrh47z")
+            : qsTr("%1 is outside your org. Some Teams features aren't available in this chat.", "messaging:kdeds7kgh").arg(ext.length ? ext[0].name : ""), true, 8000)
+        return true
+    }
     ComposeBox {
         id: compose
         visible: !root.history
