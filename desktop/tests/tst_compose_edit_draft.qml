@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtTest
+import com.ost.desktop
 import "../qml" as Ost
 
 // An edit that wasn't saved is kept as that message's edit draft
@@ -14,6 +15,9 @@ import "../qml" as Ost
 Item {
     id: root
     width: 800; height: 600
+    // The box reads its backends through the Backends registry (TASK-0846):
+    // its members are these stand-ins.
+    Component.onCompleted: { Backends.chat = chatBackend; Backends.appHost = appHostBackend }
 
     Ost.Theme { id: theme }
     QtObject {

@@ -122,7 +122,7 @@ test("ChannelPosts' and PostThread's reply boxes take it; ComposeBox clears it o
     const forget = reset.indexOf('compose.keptDraftKey = ""');
     assert.ok(forget > 0 && forget < reset.indexOf("compose.clear()"));
     const box = readFileSync(new URL("../qml/ComposeBox.qml", import.meta.url), "utf8");
-    assert.ok(box.indexOf("onEmptyChanged: DraftKeys.boxEmptied(chatBackend, root)") > 0);
+    assert.ok(box.indexOf("onEmptyChanged: DraftKeys.boxEmptied(Backends.chat, root)") > 0);
 });
 
 // A function's body from QML source, by its declaration line.
