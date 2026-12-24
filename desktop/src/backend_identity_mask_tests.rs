@@ -6363,3 +6363,151 @@ fn a_channel_calls_masking_written_before_its_post_moves_under_it() {
     assert!(!unkeep(CHANNEL, Some(POST_B)));
     forget();
 }
+
+/// The channel call's roster without Ann (she has left), post not named.
+fn channel_call_without_ann() -> Mask {
+    mask_of(
+        true,
+        &[
+            json!({ "id": ME, "name": "Me Self", "role": "attendee" }),
+            json!({ "id": PRESENTER, "name": "Pat Presenter", "role": "presenter" }),
+        ],
+        ME,
+        CHANNEL,
+        "Attendee",
+        "Attendee (%1)",
+    )
+}
+
+/// The channel meeting with post A, pre-joined (Ann hidden; kept under
+/// the post), then joined after Ann left, its roster before its post:
+/// once the post is named, what the pre-join learned stays (Ann's name
+/// stays out of the chat and the call), whether it was learned this
+/// session or read back from disk (Codex, TASK-0901).
+fn the_post_keeps_what_was_kept_under_it(from_disk: bool) {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let prejoin = channel_mask(POST_A);
+    if from_disk {
+        let dir = std::env::temp_dir().join(format!("ost-mask-post-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("meeting-masks.json");
+        save_kept(
+            &path,
+            "a",
+            &HashMap::from([(meeting_key(CHANNEL, POST_A), prejoin)]),
+        );
+        let read = load_kept(&path, "a");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(read.len(), 1);
+        state().kept.extend(read);
+    } else {
+        assert!(keep_prejoin(prejoin));
+    }
+    assert!(set(channel_call_without_ann()));
+    assert_eq!(
+        channel_shows("Hi Ann Lee"),
+        "Hi Attendee",
+        "before the post"
+    );
+    let _ = take_tightened();
+    note_call_post(Some((CHANNEL, POST_A)));
+    assert_eq!(channel_shows("Hi Ann Lee"), "Hi Attendee", "after the post");
+    assert_eq!(current().post, POST_A);
+    assert_eq!(current().hide(ANN), Some(hidden()), "in the call too");
+    assert!(take_tightened(), "the call's views hide more than they did");
+    {
+        let s = state();
+        let kept = s.kept.get(&meeting_key(CHANNEL, POST_A)).unwrap();
+        assert_eq!(kept.hide(ANN), Some(hidden()));
+        assert!(kept.hidden_names.contains(&"Ann Lee".to_string()));
+    }
+    // A later roster (still without Ann) learns from the call: she stays.
+    set(channel_call_without_ann_at(POST_A));
+    assert_eq!(channel_shows("Hi Ann Lee"), "Hi Attendee", "a later roster");
+    forget();
+}
+
+fn channel_call_without_ann_at(post: &str) -> Mask {
+    let mut m = channel_call_without_ann();
+    m.post = post.into();
+    m
+}
+
+#[test]
+fn a_channel_calls_post_keeps_what_its_prejoin_learned() {
+    the_post_keeps_what_was_kept_under_it(false);
+}
+
+#[test]
+fn a_channel_calls_post_keeps_what_was_kept_on_disk() {
+    the_post_keeps_what_was_kept_under_it(true);
+}
+
+/// A channel call's roster comes before its post, with the channel's
+/// 32 meetings kept by their post; a pre-join of another meeting there
+/// makes the 33rd, and the oldest (Gail hidden) is folded into the
+/// channel's own entry, the call's masking standing in for it. Gail stays
+/// masked meanwhile and after the post is named (Codex, TASK-0901).
+#[test]
+fn a_fold_while_a_channel_calls_post_is_unknown_is_kept() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let first: u64 = 1_700_000_000_000;
+    let week: u64 = 7 * 24 * 3600 * 1000;
+    let post = |i: u64| (first + i * week).to_string();
+    let mut gail = mask_of(
+        true,
+        &[
+            json!({ "id": ME, "name": "Me Self", "role": "attendee" }),
+            json!({ "id": GONE, "name": "Gail Gone", "role": "attendee", "identity_masked": true }),
+        ],
+        ME,
+        CHANNEL,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    gail.post = post(0);
+    assert!(keep_prejoin(gail));
+    for i in 1..KEPT_POSTS_PER_THREAD as u64 {
+        assert!(keep_prejoin(channel_mask(&post(i))));
+    }
+    assert!(!state().kept.contains_key(CHANNEL));
+    assert!(set(channel_mask("")));
+    assert_eq!(channel_shows("Hi Gail Gone"), "Hi Attendee");
+    // The 33rd: Gail's meeting is folded.
+    assert!(keep_prejoin(channel_mask(&post(
+        KEPT_POSTS_PER_THREAD as u64
+    ))));
+    assert!(!state().kept.contains_key(&meeting_key(CHANNEL, &post(0))));
+    assert_eq!(channel_shows("Hi Gail Gone"), "Hi Attendee", "meanwhile");
+    note_call_post(Some((CHANNEL, &post(KEPT_POSTS_PER_THREAD as u64 + 1))));
+    assert_eq!(
+        channel_shows("Hi Gail Gone"),
+        "Hi Attendee",
+        "after the post"
+    );
+    assert!(
+        state().kept.contains_key(CHANNEL),
+        "the fold kept for the channel"
+    );
+    // The call over, its own word lets its masking go: Gail's stays.
+    assert!(set(mask_of(
+        false,
+        &[],
+        ME,
+        "",
+        "Attendee",
+        "Attendee (%1)"
+    )));
+    assert!(unkeep(
+        CHANNEL,
+        Some(&post(KEPT_POSTS_PER_THREAD as u64 + 1))
+    ));
+    assert_eq!(
+        channel_shows("Hi Gail Gone"),
+        "Hi Attendee",
+        "after the call"
+    );
+    forget();
+}

@@ -1391,10 +1391,22 @@ fn union(mut a: Mask, b: Mask) -> Mask {
     a
 }
 
+/// `old` folded into `whole` (a thread's own entry, or none yet).
+fn fold_into(whole: Option<Mask>, old: Mask) -> Mask {
+    match whole {
+        Some(whole) => union(whole, old),
+        None => Mask {
+            post: String::new(),
+            ..old
+        },
+    }
+}
+
 /// At most [`KEPT_POSTS_PER_THREAD`] meetings kept by their post in
 /// `thread`: the oldest beyond that are folded into the thread's own entry
-/// (never dropped: their people stay masked).
-fn bound_thread(kept: &mut HashMap<String, Mask>, thread: &str) {
+/// (never dropped: their people stay masked). The folded masks, oldest
+/// first.
+fn bound_thread(kept: &mut HashMap<String, Mask>, thread: &str) -> Vec<Mask> {
     let t = thread.to_ascii_lowercase();
     let mut posts: Vec<String> = kept
         .keys()
@@ -1402,22 +1414,19 @@ fn bound_thread(kept: &mut HashMap<String, Mask>, thread: &str) {
         .cloned()
         .collect();
     if posts.len() <= KEPT_POSTS_PER_THREAD {
-        return;
+        return Vec::new();
     }
     posts.sort_by_key(|k| (key_post_order(k), k.clone()));
     let extra = posts.len() - KEPT_POSTS_PER_THREAD;
+    let mut out = Vec::new();
     for key in posts.into_iter().take(extra) {
         if let Some(old) = kept.remove(&key) {
-            let folded = match kept.remove(&t) {
-                Some(whole) => union(whole, old),
-                None => Mask {
-                    post: String::new(),
-                    ..old
-                },
-            };
+            let folded = fold_into(kept.remove(&t), old.clone());
             kept.insert(t.clone(), folded);
+            out.push(old);
         }
     }
+    out
 }
 
 /// The call shown: its chat thread and its post there ("0" for a meeting
@@ -1450,14 +1459,28 @@ pub(crate) fn note_call_post(call: Option<(&str, &str)>) {
         Some(b) => s.kept.insert(key, b),
         None => s.kept.remove(&key),
     };
-    let Some(call) = s.call.as_mut() else {
+    let Some(mut call) = s.call.clone() else {
         return;
     };
     call.post = post;
-    let call = call.clone();
-    s.kept
-        .insert(meeting_key(&call.thread, &call.post), call.clone());
-    bound_thread(&mut s.kept, &call.thread);
+    // What was kept under the post already (this meeting's pre-join, an
+    // earlier join, from disk) stays learned, as set learns it: people who
+    // have left stay masked (Codex).
+    let post_key = meeting_key(&call.thread, &call.post);
+    let merged = match s.kept.get(&post_key).cloned() {
+        Some(kept) if call.from_roster => learned(kept, call.clone()),
+        Some(kept) => Mask {
+            post: call.post.clone(),
+            ..union(call.clone(), kept)
+        },
+        None => call.clone(),
+    };
+    if tightens(Some(&call), &merged) {
+        TIGHTENED.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    s.call = Some(merged.clone());
+    s.kept.insert(post_key, merged.clone());
+    s.bound(&merged.thread);
     if !s.owner.is_empty()
         && let Some(path) = kept_path()
     {
@@ -1491,6 +1514,24 @@ struct State {
     /// post wasn't known yet: the channel's key and what was kept there
     /// before, put back once the post is known ([`note_call_post`]).
     bare_before: Option<(String, Option<Mask>)>,
+}
+
+impl State {
+    /// `thread`'s kept masks bounded ([`bound_thread`]); while a channel
+    /// call's masking stands in for the channel's own entry
+    /// (`bare_before`), what is folded goes into the entry put back too,
+    /// so [`note_call_post`] doesn't lose it.
+    fn bound(&mut self, thread: &str) {
+        let folded = bound_thread(&mut self.kept, thread);
+        let t = thread.to_ascii_lowercase();
+        if let Some((key, before)) = self.bare_before.as_mut()
+            && *key == t
+        {
+            for old in folded {
+                *before = Some(fold_into(before.take(), old));
+            }
+        }
+    }
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
@@ -1583,6 +1624,14 @@ pub(crate) fn for_chat(chat_id: &str) -> Option<Mask> {
         .collect();
     kept.sort_by_key(|(k, _)| (key_post_order(k), (*k).clone()));
     let mut out = call.cloned();
+    // A channel call's masking standing in for the channel's own entry
+    // until its post is known: that entry as it will be put back (what
+    // was folded into it meanwhile included) masks too.
+    if let Some((key, Some(before))) = s.bare_before.as_ref()
+        && call_key.as_ref() == Some(key)
+    {
+        out = out.map(|a| union(a, before.clone()));
+    }
     for (_, m) in kept {
         out = Some(match out {
             None => m.clone(),
@@ -2129,7 +2178,7 @@ pub(crate) fn set(mut mask: Mask) -> bool {
             s.bare_before = None;
         }
         s.kept.insert(key, mask.clone());
-        bound_thread(&mut s.kept, &mask.thread);
+        s.bound(&mask.thread);
         if !s.owner.is_empty()
             && let Some(path) = kept_path()
         {
@@ -2173,7 +2222,7 @@ pub(crate) fn keep_prejoin(mask: Mask) -> bool {
     }
     let thread = mask.thread.clone();
     s.kept.insert(key, mask);
-    bound_thread(&mut s.kept, &thread);
+    s.bound(&thread);
     if !s.owner.is_empty()
         && let Some(path) = kept_path()
     {
