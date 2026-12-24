@@ -2107,7 +2107,8 @@ pub(crate) fn take_tightened() -> bool {
 /// Whether `now` hides something `before` (the same meeting's masking
 /// before it, if any) showed: masking that begins, a viewer demoted to
 /// attendee, a person newly hidden (or newly shown only as "Attendee
-/// (name)"), or a name the roster no longer shows as it is.
+/// (name)"), a name newly taken out of the text, or a name the roster no
+/// longer shows as it is.
 fn tightens(before: Option<&Mask>, now: &Mask) -> bool {
     if !now.active || !now.viewer_attendee {
         return false;
@@ -2123,6 +2124,10 @@ fn tightens(before: Option<&Mask>, now: &Mask) -> bool {
             .people
             .keys()
             .any(|id| now.hide(id).is_some() && before.hide(id).is_none())
+        || now
+            .hidden_names
+            .iter()
+            .any(|n| !before.hidden_names.contains(n))
         || before.named.iter().any(|n| !now.named.contains(n))
 }
 
