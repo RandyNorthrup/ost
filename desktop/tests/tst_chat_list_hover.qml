@@ -34,6 +34,12 @@ Item {
     SettingsBackend { id: settingsBackend }
     ChatBackend { id: chatBackend }
     Item { id: window }
+    // ChatList reads the backends through the Backends registry.
+    Component.onCompleted: {
+        Backends.core = backend
+        Backends.chat = chatBackend
+        Backends.settings = settingsBackend
+    }
 
     Ost.ChatList { id: chatList; width: 420; height: 800 }
 
