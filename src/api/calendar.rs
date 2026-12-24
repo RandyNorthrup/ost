@@ -3434,106 +3434,92 @@ impl OutlookBoot {
 
 /// What Teams' hosted calendar needs from Outlook's start-up before it
 /// shows the weather (its weather settings' `isSupported`, owa.94462
-/// module 862632 and the privacy modules under it, read 2026-12-14 and
-/// 2026-12-23), for a work account:
-/// - `flight`: the flight `cal-mf-calendarWeatherDetails`, in the
-///   answer's `Features`;
-/// - `roaming`: the flight `settings-privacySettingsRoaming`. With it on,
-///   Teams reads the privacy settings from elsewhere (local storage or
-///   Outlook's roaming service) and also checks an organization policy, so
-///   OST counts them as unknown;
-/// - `connected`: "optional connected experiences", PrimeSettings ▸
-///   `PrivacyConfiguration` ▸ `enableOptionalConnectedExperiences`. With
-///   roaming off, the organization-policy check (module 202333) passes in
-///   Teams.
+/// module 862632 and the privacy modules under it, read 2026-12-14,
+/// 2026-12-23 and 2026-12-24), for a work account:
+/// - `flight`: `cal-mf-calendarWeatherDetails` in the start-up's
+///   `applicationSettings` ▸ `settings` ▸ `Features` (name to boolean; cal59
+///   found it there for test2). None when there are no `Features` there:
+///   the flights are unknown;
+/// - `privacy`: the privacy settings feature, the flight
+///   `settings-privacySettings` or `applicationSettings` ▸ `settings` ▸
+///   `PrivacySettings` ▸ `enabled` (off when missing, the page's default).
+///   With it off, neither privacy check applies (modules 392665 and 62254
+///   return false at once);
+/// - `roaming`: with the feature on, the flight
+///   `settings-privacySettingsRoaming` or `PrivacySettings` ▸
+///   `roamingEnabled`. Then Teams reads the settings from local storage or
+///   Outlook's roaming service and checks two organization policies OST
+///   can't see, so it counts as hiding the weather;
+/// - `connected`: with the feature on and not roaming, "optional connected
+///   experiences": PrimeSettings ▸ `PrivacyConfiguration` ▸ `settings` ▸
+///   `enableOptionalConnectedExperiences` when it's a boolean, otherwise on
+///   unless the flight `settings-privacyRepromptV2` is on (module 395644).
+///   Its organization policy passes when not roaming (module 998966).
 ///
-/// "Experiences that download online content" matters only for a personal
-/// (consumer) account in Teams, so it isn't read. Only these three answers
-/// are kept, nothing else of the start-up's answer.
+/// "Experiences that download online content" is checked only for a
+/// personal account, or with roaming on, so it isn't read. Only these
+/// values are kept, nothing else of the start-up's answer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WeatherGate {
     pub flight: Option<bool>,
-    pub roaming: Option<bool>,
-    pub connected: Option<bool>,
+    pub privacy: bool,
+    pub roaming: bool,
+    pub connected: bool,
 }
 
 const WEATHER_FLIGHT: &str = "cal-mf-calendarWeatherDetails";
+const PRIVACY_FLIGHT: &str = "settings-privacySettings";
 const PRIVACY_ROAMING_FLIGHT: &str = "settings-privacySettingsRoaming";
+const PRIVACY_REPROMPT_FLIGHT: &str = "settings-privacyRepromptV2";
 
 impl WeatherGate {
-    /// The gate from StartupData's answer, and where its `Features` were
-    /// (key names only, for the log; empty when none were found).
-    pub(crate) fn from_startup(body: &serde_json::Value) -> (Self, String) {
-        let mut at = Vec::new();
-        let features = find_features(body, 2, &mut at);
-        let flag = |name: &str| features.map(|f| feature_on(f, name));
-        let connected = ["/owaUserConfig/PrimeSettings/Items", "/PrimeSettings/Items"]
-            .iter()
-            .find_map(|p| body.pointer(p).and_then(|v| v.as_array()))
+    /// The gate from StartupData's answer, and whether its `Features` were
+    /// found (for the log).
+    pub(crate) fn from_startup(body: &serde_json::Value) -> (Self, bool) {
+        let settings = &body["applicationSettings"]["settings"];
+        let features = settings.get("Features").filter(|f| f.is_object());
+        let flag = |name: &str| features.is_some_and(|f| feature_on(f, name));
+        let section = &settings["PrivacySettings"];
+        let privacy = flag(PRIVACY_FLIGHT) || section["enabled"].as_bool() == Some(true);
+        let roaming = privacy
+            && (flag(PRIVACY_ROAMING_FLIGHT) || section["roamingEnabled"].as_bool() == Some(true));
+        let reprompt = privacy && flag(PRIVACY_REPROMPT_FLIGHT);
+        let connected = body
+            .pointer("/owaUserConfig/PrimeSettings/Items")
+            .and_then(|v| v.as_array())
             .and_then(|items| {
                 items
                     .iter()
                     .find(|i| i["Id"].as_str() == Some("PrivacyConfiguration"))
             })
-            .and_then(|i| i["Value"]["settings"]["enableOptionalConnectedExperiences"].as_bool());
+            .and_then(|i| i["Value"]["settings"]["enableOptionalConnectedExperiences"].as_bool())
+            .unwrap_or(!reprompt);
         (
             Self {
-                flight: flag(WEATHER_FLIGHT),
-                roaming: flag(PRIVACY_ROAMING_FLIGHT),
+                flight: features.map(|f| feature_on(f, WEATHER_FLIGHT)),
+                privacy,
+                roaming,
                 connected,
             },
-            at.join("/"),
+            features.is_some(),
         )
     }
 
-    /// Whether Teams would offer the weather: the flight on, privacy
-    /// settings not roaming, optional connected experiences on. Anything
-    /// unknown hides it.
+    /// Whether Teams would offer the weather: the flight on, and with the
+    /// privacy feature on, settings not roaming and optional connected
+    /// experiences on. Unknown flights hide it.
     pub(crate) fn allows(&self) -> bool {
-        self.flight == Some(true) && self.roaming == Some(false) && self.connected == Some(true)
+        self.flight == Some(true) && (!self.privacy || (!self.roaming && self.connected))
     }
-}
-
-/// The first `Features` (any case) within `depth` levels: an object of
-/// flight names to booleans, or a list of names. `at` gets its path.
-fn find_features<'a>(
-    v: &'a serde_json::Value,
-    depth: u8,
-    at: &mut Vec<String>,
-) -> Option<&'a serde_json::Value> {
-    let obj = v.as_object()?;
-    if let Some((k, f)) = obj
-        .iter()
-        .find(|(k, f)| k.eq_ignore_ascii_case("features") && (f.is_object() || f.is_array()))
-    {
-        at.push(k.clone());
-        return Some(f);
-    }
-    if depth == 0 {
-        return None;
-    }
-    for (k, x) in obj.iter().filter(|(_, x)| x.is_object()) {
-        at.push(k.clone());
-        if let Some(f) = find_features(x, depth - 1, at) {
-            return Some(f);
-        }
-        at.pop();
-    }
-    None
 }
 
 /// Whether a flight is on in `Features` (names in any case, as the hosted
 /// calendar lowercases them).
 fn feature_on(features: &serde_json::Value, name: &str) -> bool {
-    match features {
-        serde_json::Value::Object(m) => m
-            .iter()
-            .any(|(k, v)| k.eq_ignore_ascii_case(name) && v.as_bool() == Some(true)),
-        serde_json::Value::Array(a) => a
-            .iter()
-            .any(|v| v.as_str().is_some_and(|s| s.eq_ignore_ascii_case(name))),
-        _ => false,
-    }
+    features.as_object().is_some_and(|m| {
+        m.iter()
+            .any(|(k, v)| k.eq_ignore_ascii_case(name) && v.as_bool() == Some(true))
+    })
 }
 
 /// Test builds: the start-up answer's names that sound like privacy or
@@ -3648,8 +3634,8 @@ async fn outlook_boot() -> Result<()> {
             StartupAnswer::Ready => {
                 // (Only the weather's gate is kept from the answer.)
                 let v: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
-                let (gate, features_at) = WeatherGate::from_startup(&v);
-                tracing::info!(flight = ?gate.flight, roaming = ?gate.roaming, connected = ?gate.connected, features_at = %features_at, "Outlook start-up: the weather's gate");
+                let (gate, features) = WeatherGate::from_startup(&v);
+                tracing::info!(flight = ?gate.flight, privacy = gate.privacy, roaming = gate.roaming, connected = gate.connected, features, "Outlook start-up: the weather's gate");
                 #[cfg(feature = "dev-hooks")]
                 {
                     let mut names = Vec::new();
@@ -3928,31 +3914,40 @@ mod boot_tests {
         assert!(odd.is_empty());
     }
 
-    /// A start-up answer with the weather's flight, the privacy roaming
-    /// flight and optional connected experiences as given (None: left out).
+    /// A start-up answer as Outlook gives Teams' hosted calendar (its shape
+    /// from cal59, test2, 2026-12-24: a top-level `features` list of other
+    /// things, the flights in `applicationSettings` ▸ `settings` ▸
+    /// `Features`), with the given flights (name, on) and optional connected
+    /// experiences (None: left out) and `PrivacySettings` section.
     fn startup_with(
-        flight: Option<bool>,
-        roaming: Option<bool>,
+        flights: &[(&str, bool)],
         connected: Option<serde_json::Value>,
+        privacy_section: Option<serde_json::Value>,
     ) -> serde_json::Value {
         let mut features = serde_json::Map::new();
-        features.insert("cal-other".into(), true.into());
-        if let Some(f) = flight {
-            features.insert(WEATHER_FLIGHT.into(), f.into());
+        features.insert("mini-copilot-features-enabled".into(), true.into());
+        features.insert("acct-connected-settings".into(), false.into());
+        for (name, on) in flights {
+            features.insert((*name).into(), (*on).into());
         }
-        if let Some(r) = roaming {
-            features.insert(PRIVACY_ROAMING_FLIGHT.into(), r.into());
-        }
-        let mut settings = serde_json::json!({"enableContentDownloadingExperiences": true});
+        let mut settings = serde_json::json!({"enableContentDownloadingExperiences": null});
         if let Some(c) = connected {
             settings["enableOptionalConnectedExperiences"] = c;
         }
+        let mut app =
+            serde_json::json!({"Features": features, "ToDo": {"isToDoFeaturesEnabled": true}});
+        if let Some(p) = privacy_section {
+            app["PrivacySettings"] = p;
+        }
         serde_json::json!({
-            "owaUserConfig": {"PrimeSettings": {"Items": [
-                {"Id": "AppBarTiles", "Value": []},
-                {"Id": "PrivacyConfiguration", "Value": {"settings": settings}},
-            ]}},
-            "applicationSettings": {"Features": features},
+            "owaUserConfig": {"UserOptions": {"WeatherEnabled": 2},
+                "PrimeSettings": {"Items": [
+                    {"Id": "AppBarTiles", "Value": []},
+                    {"Id": "PrivacyConfiguration", "Value": {"settings": settings,
+                        "policy": {"allowOptionalConnectedExperiences": null}}},
+                ]}},
+            "features": [{"name": "a"}, {"name": "b"}],
+            "applicationSettings": {"settings": app},
         })
     }
 
@@ -3960,68 +3955,116 @@ mod boot_tests {
     #[test]
     fn the_weathers_gate_is_read_from_the_start_up_as_teams_reads_it() {
         let on = |b: &serde_json::Value| WeatherGate::from_startup(b);
-        let (g, at) = on(&startup_with(Some(true), None, Some(true.into())));
+        let w = (WEATHER_FLIGHT, true);
+        // test2's own answer (cal59): the flight on, no privacy feature,
+        // connected experiences null. The privacy checks don't apply.
+        let (g, found) = on(&startup_with(&[w], Some(serde_json::Value::Null), None));
+        assert!(found);
         assert_eq!(
             g,
             WeatherGate {
                 flight: Some(true),
-                roaming: Some(false),
-                connected: Some(true)
+                privacy: false,
+                roaming: false,
+                connected: true
             }
         );
-        assert_eq!(at, "applicationSettings/Features");
         assert!(g.allows());
-        // Each condition off, or unknown, hides it.
-        for (body, why) in [
-            (startup_with(None, None, Some(true.into())), "no flight"),
+        let privacy = (PRIVACY_FLIGHT, true);
+        let section = |enabled: bool, roaming: bool| {
+            Some(serde_json::json!({"enabled": enabled, "roamingEnabled": roaming}))
+        };
+        for (body, allows, why) in [
             (
-                startup_with(Some(false), None, Some(true.into())),
+                startup_with(&[], Some(true.into()), None),
+                false,
+                "no flight",
+            ),
+            (
+                startup_with(&[(WEATHER_FLIGHT, false)], Some(true.into()), None),
+                false,
                 "flight off",
             ),
+            // Without the privacy feature, connected experiences off doesn't matter.
             (
-                startup_with(Some(true), Some(true), Some(true.into())),
-                "privacy roams",
+                startup_with(&[w], Some(false.into()), None),
+                true,
+                "privacy feature off",
             ),
             (
-                startup_with(Some(true), None, Some(false.into())),
-                "connected experiences off",
+                startup_with(&[w], Some(false.into()), section(false, true)),
+                true,
+                "roaming without the feature",
             ),
             (
-                startup_with(Some(true), None, None),
-                "connected experiences unknown",
+                startup_with(&[w, privacy], Some(true.into()), None),
+                true,
+                "connected on",
             ),
             (
-                startup_with(Some(true), None, Some("yes".into())),
-                "not a boolean",
+                startup_with(&[w, privacy], Some(false.into()), None),
+                false,
+                "connected off",
             ),
             (
-                serde_json::json!({"owaUserConfig": {}}),
-                "an empty start-up",
+                startup_with(&[w], Some(false.into()), section(true, false)),
+                false,
+                "the feature from its settings section",
             ),
-            (serde_json::Value::Null, "no start-up"),
+            // Unset: on, unless the reprompt flight is on.
+            (
+                startup_with(&[w, privacy], None, None),
+                true,
+                "connected unset",
+            ),
+            (
+                startup_with(&[w, privacy], Some("yes".into()), None),
+                true,
+                "connected not a boolean",
+            ),
+            (
+                startup_with(&[w, privacy, (PRIVACY_REPROMPT_FLIGHT, true)], None, None),
+                false,
+                "unset, reprompt on",
+            ),
+            (
+                startup_with(
+                    &[w, privacy, (PRIVACY_ROAMING_FLIGHT, true)],
+                    Some(true.into()),
+                    None,
+                ),
+                false,
+                "settings roam",
+            ),
+            (
+                startup_with(&[w], Some(true.into()), section(true, true)),
+                false,
+                "roaming from the settings section",
+            ),
         ] {
-            assert!(!on(&body).0.allows(), "{why}");
+            assert_eq!(on(&body).0.allows(), allows, "{why}");
         }
-        // No Features at all: the flights are unknown, not off.
-        let (g, at) = on(&serde_json::json!({"owaUserConfig": {}}));
-        assert_eq!((g.flight, g.roaming, at.as_str()), (None, None, ""));
-        // Features at the top, as a list of names, in any case; and the
-        // privacy item at the top (GetOwaUserConfiguration's shape).
-        let b = serde_json::json!({"Features": ["CAL-MF-calendarWeatherDetails"],
-            "PrimeSettings": {"Items": [{"Id": "PrivacyConfiguration",
-                "Value": {"settings": {"enableOptionalConnectedExperiences": true}}}]}});
-        let (g, at) = on(&b);
-        assert!(g.allows());
-        assert_eq!(at, "Features");
+        // No Features where Teams reads them: the flights are unknown. The
+        // top-level `features` list, or Features one level up, aren't them.
+        for body in [
+            serde_json::json!({"owaUserConfig": {}, "features": [{"name": WEATHER_FLIGHT}]}),
+            serde_json::json!({"applicationSettings": {"Features": {WEATHER_FLIGHT: true}}}),
+            serde_json::json!({"applicationSettings": {"settings": {"Features": [WEATHER_FLIGHT]}}}),
+            serde_json::Value::Null,
+        ] {
+            let (g, found) = on(&body);
+            assert_eq!((g.flight, found), (None, false), "{body}");
+            assert!(!g.allows());
+        }
+        // Flight names in any case, as the hosted calendar lowercases them.
+        let b = startup_with(&[("CAL-MF-calendarweatherdetails", true)], None, None);
+        assert!(on(&b).0.allows());
         // Features neither a map nor a list: no flight is on.
         assert!(!feature_on(
             &serde_json::json!("CAL-MF-calendarWeatherDetails"),
             WEATHER_FLIGHT
         ));
         assert!(!feature_on(&serde_json::Value::Null, WEATHER_FLIGHT));
-        // Deeper than two levels down isn't looked for.
-        let b = serde_json::json!({"a": {"b": {"c": {"Features": {WEATHER_FLIGHT: true}}}}});
-        assert_eq!(on(&b).0.flight, None);
     }
 
     #[test]
@@ -4045,11 +4088,12 @@ mod boot_tests {
     fn the_week_offers_the_weather_only_through_the_gate() {
         let open = WeatherGate {
             flight: Some(true),
-            roaming: Some(false),
-            connected: Some(true),
+            privacy: true,
+            roaming: false,
+            connected: true,
         };
         let shut = WeatherGate {
-            connected: Some(false),
+            connected: false,
             ..open
         };
         let config = |w: serde_json::Value| {
