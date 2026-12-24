@@ -104,14 +104,16 @@ Rectangle {
     // Search context goes on ChatReady, the query once it has started.
     property bool copilotReady: false
     function sendCopilotContext() {
-        if (!copilotLaunch || !copilotHost.item) return
-        (copilotHost.item as WebApp).sendFrameMessage("contextualChatChanged", [copilotLaunch.contextualChat])
-        (copilotHost.item as WebApp).sendFrameMessage("updateCapabilities", [copilotLaunch.capabilities])
+        const app = copilotHost.item as WebApp
+        if (!copilotLaunch || !app) return
+        app.sendFrameMessage("contextualChatChanged", [copilotLaunch.contextualChat])
+        app.sendFrameMessage("updateCapabilities", [copilotLaunch.capabilities])
     }
     function sendCopilotPrompt() {
-        if (!copilotLaunch || !copilotHost.item || copilotSent) return
+        const app = copilotHost.item as WebApp
+        if (!copilotLaunch || !app || copilotSent) return
         copilotSent = true
-        (copilotHost.item as WebApp).sendFrameMessage("updatePromptInputData", [Object.assign({ promptTimestamp: Date.now().toString() }, copilotLaunch.prompt)])
+        app.sendFrameMessage("updatePromptInputData", [Object.assign({ promptTimestamp: Date.now().toString() }, copilotLaunch.prompt)])
         console.info("SEARCH copilot prompt sent")
     }
     Connections {
