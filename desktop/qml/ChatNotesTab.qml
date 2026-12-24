@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -35,9 +37,10 @@ Rectangle {
     property string stateForTest: ""
     // The file's state, then the page's: ready once Loop's page is drawn.
     readonly property string fileState: notes ? notes.state : "preparing"
+    readonly property LoopPage page: loop.item as LoopPage
     readonly property string state_: stateForTest || (fileState !== "ready" ? fileState
-                                     : !loop.item || loop.item.state_ === "loading" ? "preparing"
-                                     : loop.item.state_ === "error" ? "failed" : "ready")
+                                     : !page || page.state_ === "loading" ? "preparing"
+                                     : page.state_ === "error" ? "failed" : "ready")
     readonly property bool busy: !notes || !!notes.busy
     function load(create, recreate) { if (chat) chatBackend.chatNotesLoad(chat, create, recreate) }
     // Opening the tab makes the notes when the chat has none (Teams).
@@ -133,7 +136,7 @@ Rectangle {
             TapHandler {
                 onTapped: {
                     // Retry: the page again when the file is there, else the file.
-                    if (root.fileState === "ready" && loop.item) loop.item.reload()
+                    if (root.fileState === "ready" && root.page) root.page.reload()
                     else root.load(true, root.state_ === "deleted")
                 }
             }
