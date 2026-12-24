@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-19T05:54:00Z'
-updated_date: '2026-12-24T04:21:00Z'
+updated_date: '2026-12-24T04:27:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -50,4 +50,12 @@ Codex's two open findings on #803 (2026-12-21), fixed 2026-12-24:
   The same hole was in the joined call's path on main, since ca3218826 (TASK-0642, #425): the capability shown for a joined meeting that doesn't hide names removed the channel thread's kept mask. 0.6.x (v0.6.3, release/0.6.4) has none of this code.
 - The pre-join decided the masking once, from the join answer. A capability or role that only a later update brought left the chat unmasked until the join. The preheat's watcher now re-evaluates on each update that names the masking or changes the roster (PrejoinMasking).
 Tests: a_channel_meeting_that_shows_names_leaves_another_meetings_masking_alone, a_mask_kept_before_posts_keeps_masking_its_channel, a_channels_kept_masks_stay_bounded_and_go_at_sign_out, two_meetings_masks_for_one_chat_hide_what_either_hides, a_preheat_whose_capability_comes_in_the_second_update_masks_its_chat.
+
+Channel meetings, the other direction (2026-12-24, coordinator's question). OST masks a hidden-name meeting's chat, and in a channel that chat is the whole channel thread, so every post there is masked until sign-out. That is the safe side, but it over-masks; it is also what main has done since TASK-0642. Microsoft's pages don't say whether Hide attendee names applies to channel meetings at all:
+- the support article "Hide attendee names in Microsoft Teams meetings and webinars" (updated 2026-11-23) never mentions channels; it scopes the masking to the stage, roster and chat, with breakout rooms, meeting details and apps excepted;
+- "Meeting options in Microsoft Teams" (updated 2026-09-24) has a channel limitation only for recording and transcript access;
+- Set-CsTeamsMeetingPolicy (updated 2026-12-11) says nothing about channels;
+- Teams 26334's options code lists MaskIdentitiesForRole for webinars and the general meeting options, with no channel rule found.
+Filed as its own medium task: check it in a tenant, then mask only what Teams does (probably the meeting post and its replies, by the post OST now keeps). #803 doesn't wait for it.
+A joined channel meeting's first masking can be written before the call slot names its post: the roster is seeded on the Qt thread first, which can happen at any join. That masking now moves under the post once the slot names it (note_call_post), and the channel's own entry is put back as it was. Test: a_channel_calls_masking_written_before_its_post_moves_under_it.
 <!-- SECTION:NOTES:END -->
