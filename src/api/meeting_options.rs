@@ -441,13 +441,13 @@ pub async fn set_for_new_meeting(
         Ok(b) => b,
         Err(e) => return NewMeetingOptions::none_set(changes, format!("{e:#}")),
     };
-    let (sent, locked): (Vec<(&str, Value)>, Vec<(&str, Value)>) =
-        changes.iter().cloned().partition(|(name, _)| {
-            before
-                .options
-                .iter()
-                .any(|o| o["name"].as_str() == Some(*name) && o["isDisabled"] != json!(true))
-        });
+    type Changes<'a> = Vec<(&'a str, Value)>;
+    let (sent, locked): (Changes, Changes) = changes.iter().cloned().partition(|(name, _)| {
+        before
+            .options
+            .iter()
+            .any(|o| o["name"].as_str() == Some(*name) && o["isDisabled"] != json!(true))
+    });
     let mut failed: Vec<String> = locked.iter().map(|(n, _)| n.to_string()).collect();
     let mut error = if failed.is_empty() {
         String::new()
