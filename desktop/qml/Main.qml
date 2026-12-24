@@ -9,6 +9,7 @@ import com.ost.desktop
 import "calendar_place.mjs" as CalPlace
 import "collab_pane.mjs" as CollabPane
 import "title_nav.mjs" as TitleNav
+import "section_cycle.mjs" as SectionCycle
 import "activity_menu.mjs" as ActivityMenu
 import "activity_meeting.mjs" as ActivityMeeting
 import "lifecycle.mjs" as Lifecycle
@@ -295,6 +296,12 @@ Window {
     // on testpc2 2026-12-09); Alt+/ opens Keyboard shortcuts.
     Shortcut { sequences: ["Ctrl+F6", "F6"]; onActivated: window.cycleSection(1) }
     Shortcut { sequences: ["Ctrl+Shift+F6", "Shift+F6"]; onActivated: window.cycleSection(-1) }
+    // The calendar's Ctrl+Shift+Tab (a calendar key): the section before.
+    Connections {
+        target: calendarHolder.item
+        ignoreUnknownSignals: true
+        function onSectionStep(by) { window.cycleSection(by) }
+    }
     Shortcut { sequence: "Alt+/"; onActivated: window.needShortcutsDialog().open() }
     Shortcut { sequences: ["Ctrl+Alt+Return", "Ctrl+Alt+Enter"]; onActivated: if (rail.current === "chat") chatList.focusDivider() }
     Shortcut { sequences: ["Ctrl+Shift+Return", "Ctrl+Shift+Enter"]; onActivated: if (rail.current === "chat") chatList.resetWidth() }
@@ -1012,24 +1019,14 @@ Window {
             return list.concat([[chatList, () => chatList.focusHeader()], [conversation.headerItem, () => conversation.focusHeader()],
                                 [conversation.composeBox, () => conversation.focusCompose()]])
         const v = window.appView(rail.current)
+        // (An app with sections of its own offers them: the calendar's
+        // pane, toolbar and grid, or its open form; TASK-1111.)
+        if (v && typeof v.sections === "function") return list.concat(v.sections())
         return v ? list.concat([[v, () => v.forceActiveFocus(Qt.TabFocusReason)]]) : list
     }
     function sectionRoots() { return window.sections().map(x => x[0]) }
-    function cycleSection(step) {
-        const list = window.sections().filter(x => x[0] && x[0].visible)
-        const n = list.length
-        if (!n) return null
-        const f = window.activeFocusItem
-        let at = -1
-        for (let i = n - 1; i >= 0; i--) if (f && window.within(f, list[i][0])) { at = i; break }
-        if (at < 0 && step < 0) at = 0
-        for (let k = 1; k <= n; k++) {
-            const s = list[((at + step * k) % n + n) % n]
-            s[1]()
-            if (window.activeFocusItem && window.within(window.activeFocusItem, s[0])) return window.activeFocusItem
-        }
-        return null
-    }
+    // (section_cycle.mjs: a popup with the keyboard keeps it.)
+    function cycleSection(step) { return SectionCycle.cycle(window.sections(), () => window.activeFocusItem, step) }
     function navRecord() {
         if (navApplying) return
         const h = TitleNav.visit(navStack, navIndex, navCurrent())

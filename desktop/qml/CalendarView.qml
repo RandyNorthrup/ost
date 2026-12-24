@@ -944,7 +944,7 @@ Item {
             else togglePane()
             return true
         }
-        if (a.act === "region") { focusRegion(a.arg); return true }
+        if (a.act === "region") { sectionStep(a.arg); return true }
         if (a.act === "print") { openOutlookCommand(["Print"]); return true }
         if (a.act === "forward") {
             // The focused event, when it's a meeting.
@@ -963,14 +963,27 @@ Item {
         }
         return false
     }
-    /// F6 / Shift+F6 / Ctrl+Shift+Tab: the side pane, the toolbar and the
-    /// grid in turn.
-    function focusRegion(by) {
-        const regions = [paneInline || paneOverlayOpen ? paneFlick : null, todayBtn, gridKeys].filter(x => !!x && x.visible)
-        let i = regions.findIndex(r => r.activeFocus || (r === gridKeys && root.tileFocused()))
-        i = ((i < 0 ? (by > 0 ? -1 : 0) : i) + by + regions.length) % regions.length
-        regions[i].forceActiveFocus()
+    /// Ctrl+Shift+Tab (a calendar key): the window's section before
+    /// (Main.qml cycleSection; F6 and Shift+F6 are the window's own).
+    signal sectionStep(int by)
+    /// The calendar's F6 sections, in Main.qml's sections() (TASK-1111):
+    /// each [its root, focus it]. The side pane (when shown), the toolbar
+    /// and the grid (its day heads, tiles and keyboard) or the month; an
+    /// event's form open over them, the form alone.
+    function sections() {
+        if (formLayer.visible) return [[formLayer, root.enterForm]]
+        const out = []
+        if (paneInline || paneOverlayOpen) out.push([paneFlick, root.enterPane])
+        out.push([bar, root.enterToolbar])
+        if (monthView) out.push([monthArea, root.enterMonth])
+        else out.push([gridArea, root.enterGrid])
+        return out
     }
+    function enterForm() { const f = needForm(); if (f) f.forceActiveFocus(Qt.TabFocusReason) }
+    function enterPane() { paneFlick.forceActiveFocus(Qt.TabFocusReason) }
+    function enterToolbar() { todayBtn.forceActiveFocus(Qt.TabFocusReason) }
+    function enterMonth() { const n = monthArea.nextItemInFocusChain(true); if (n) n.forceActiveFocus(Qt.TabFocusReason) }
+    function enterGrid() { gridKeys.forceActiveFocus(Qt.TabFocusReason) }
     /// Test hooks (--cal-drag, --cal-keys): drag `subject`'s tile `cols`
     /// columns and `dy` px (or its `edge` handle); a calendar key.
     function dragForTest(subject, cols, dy, edge) {
@@ -982,7 +995,6 @@ Item {
     }
     function keyForTest(name, alt, ctrl, shift) { return runKey(CalLayout.keyAction(name, alt, ctrl, shift)) }
     function focusForTest() { const f = Window.activeFocusItem; return f === gridKeys ? "grid " + gridKeys.Accessible.name : f && f.ev ? "tile " + f.ev.subject : f ? String(f) : "none" }
-    function tileFocused() { for (let i = 0; i < eventRepeater.count; i++) { const t = eventRepeater.itemAt(i); if (t && t.activeFocus) return true } return false }
     /// A key event's name for keyAction.
     function keyName(k) {
         if (k >= Qt.Key_0 && k <= Qt.Key_9) return String(k - Qt.Key_0)
@@ -1299,7 +1311,7 @@ Item {
     // grid and its tiles take them first): keyAction's.
     Repeater {
         model: ["Alt+Shift+1", "Alt+Shift+2", "Alt+Shift+3", "Alt+Shift+4", "Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7",
-                "Ctrl+Alt+Left", "Ctrl+Alt+Right", "Alt+Up", "Alt+Down", "Alt+PgUp", "Alt+PgDown", "Alt+Shift+Y", "Alt+F1", "F6", "Shift+F6", "Ctrl+Shift+Tab", "Ctrl+P"]
+                "Ctrl+Alt+Left", "Ctrl+Alt+Right", "Alt+Up", "Alt+Down", "Alt+PgUp", "Alt+PgDown", "Alt+Shift+Y", "Alt+F1", "Ctrl+Shift+Tab", "Ctrl+P"]
         Item {
             id: keyItem
             required property string modelData

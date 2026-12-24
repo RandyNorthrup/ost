@@ -131,9 +131,11 @@ function resizeTimes(start, end, edge, dyMinutes, slot) {
 /// Ctrl+Alt+Left/Right the previous / next period, Alt+Up/Down the
 /// previous / next week, Alt+PageUp/PageDown the previous / next month
 /// ("shift": {unit, by}); Home and Alt+Shift+Y today; Alt+F1 the side pane;
-/// F6, Shift+F6 and Ctrl+Shift+Tab the calendar's regions ("region").
+/// Ctrl+Shift+Tab the section before ("region": -1; F6 and Shift+F6 are
+/// the window's own, Main.qml, so the calendar never takes them: two
+/// shortcuts on one key are ambiguous and neither runs, TASK-1111).
 /// `key` is "1"…"9", "Up", "Down", "Left", "Right", "PageUp", "PageDown",
-/// "Home", "Y", "F1", "F6" or "Tab".
+/// "Home", "Y", "F1" or "Tab".
 function keyAction(key, alt, ctrl, shift) {
     var views = { "1": "day", "2": "workweek", "3": "week", "4": "month" };
     if (alt && shift && !ctrl && views[key]) return { act: "view", arg: views[key] };
@@ -143,7 +145,6 @@ function keyAction(key, alt, ctrl, shift) {
     if (alt && !ctrl && !shift && (key === "PageUp" || key === "PageDown")) return { act: "shift", arg: { unit: "month", by: key === "PageUp" ? -1 : 1 } };
     if ((key === "Home" && !alt && !ctrl && !shift) || (key === "Y" && alt && shift && !ctrl)) return { act: "today" };
     if (key === "F1" && alt && !ctrl && !shift) return { act: "pane" };
-    if (key === "F6" && !alt && !ctrl) return { act: "region", arg: shift ? -1 : 1 };
     if (key === "Tab" && ctrl && shift && !alt) return { act: "region", arg: -1 };
     // Ctrl+P prints; Ctrl+Alt+F forwards the focused meeting (Teams on the
     // web, 2026-12-09: the event's page with its Forward box; nothing on
