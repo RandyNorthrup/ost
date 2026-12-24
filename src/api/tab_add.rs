@@ -1253,6 +1253,20 @@ pub async fn chat_member_upns(client: &TeamsClient, thread_id: &str) -> Result<V
 /// keep them, the page turning them on or off by the tab's place
 /// ([`meeting_tab_moves`]).
 pub async fn chat_tabs(client: &TeamsClient, chat_id: &str) -> Result<Vec<Tab>> {
+    chat_tabs_then(client, chat_id, |_| {}).await
+}
+
+/// [`chat_tabs`], with `first` given the thread's own tabs before the
+/// middle tier is read, where it is (TASK-1092): that read took 219–950 ms
+/// (median about 350) on 2026-12-24, so the strip shows the thread's tabs
+/// without waiting and the answer then has all of them, in Teams' order.
+/// Not called where there's no middle tier read (the answer comes as
+/// soon).
+pub async fn chat_tabs_then(
+    client: &TeamsClient,
+    chat_id: &str,
+    first: impl FnOnce(Vec<Tab>) + Send,
+) -> Result<Vec<Tab>> {
     let started = std::time::Instant::now();
     let props = thread_properties(client, chat_id).await?;
     let thread_ms = started.elapsed().as_millis();
@@ -1261,64 +1275,89 @@ pub async fn chat_tabs(client: &TeamsClient, chat_id: &str) -> Result<Vec<Tab>> 
         upn: client.user_principal_name().unwrap_or_default(),
         ..Default::default()
     };
-    // The middle tier's tabs too, where Teams reads them (TASK-1092): a
-    // failed read leaves the thread's own.
-    let stored = if reads_mt_tabs(&props, chat_id) {
-        let asked = std::time::Instant::now();
-        let read = mt_chat_tabs(client, chat_id).await;
-        // (How long the middle tier adds to a meeting chat's tab strip.)
-        tracing::info!(
-            "chat tabs: the thread's in {thread_ms} ms, the middle tier's in {} ms",
-            asked.elapsed().as_millis()
-        );
-        match read {
-            Ok(v) => v,
-            Err(e) => {
-                tracing::info!("chat tabs from the middle tier: {e:#}");
-                Vec::new()
-            }
-        }
-    } else {
-        Vec::new()
-    };
     let own = property_tabs(&props);
+    let mut built = Vec::new();
+    for t in merge_chat_tabs(own.clone(), &[]) {
+        built.push(chat_tab(client, chat_id, &t, &ctx, false).await);
+    }
+    if !reads_mt_tabs(&props, chat_id) {
+        return Ok(built);
+    }
+    first(built.clone());
+    // The middle tier's tabs too, where Teams reads them: a failed read
+    // leaves the thread's own.
+    let asked = std::time::Instant::now();
+    let read = mt_chat_tabs(client, chat_id).await;
+    // (How long the middle tier adds to a meeting chat's tab strip.)
+    tracing::info!(
+        "chat tabs: the thread's in {thread_ms} ms (shown then), the middle tier's in {} ms more",
+        asked.elapsed().as_millis()
+    );
+    let stored = match read {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::info!("chat tabs from the middle tier: {e:#}");
+            return Ok(built);
+        }
+    };
+    // In Teams' order (the thread's and the middle tier's sorted together):
+    // the middle tier's usually come last, having the higher orders. The
+    // thread's, already built, are reused.
     let own_ids: HashSet<String> = own.iter().map(|t| str_at(t, "/id")).collect();
     let mut out = Vec::new();
     for t in merge_chat_tabs(own, &stored) {
-        let mut tab = tab_from_property(&t, &ctx);
-        // (How Teams renames the middle tier's tabs isn't known: not
-        // offered for them.)
-        let from_mt = !own_ids.contains(&tab.id);
-        let (perms, icon, config) = tabs::app_facts(client, &tab.app_id).await;
-        let (menu, context) = tabs::menus(tab.kind, true, perms, false, false);
-        // (A channel meeting's tab has no Copy link to tab either: its
-        // chevron showed Rename, About this tab and Remove on winpc.)
-        let meeting = meeting_post(chat_id).is_some();
-        let here = |m: &Vec<tabs::MenuItem>| -> Vec<tabs::MenuItem> {
-            m.iter()
-                .filter(|i| meeting || (i.key != "moveLeft" && i.key != "moveRight"))
-                .filter(|i| !meeting || i.key != "copyLink")
-                .cloned()
-                .collect()
-        };
-        let here = |m: &Vec<tabs::MenuItem>| -> Vec<tabs::MenuItem> {
-            here(m)
-                .into_iter()
-                .filter(|i| !from_mt || i.key != "renameTab")
-                .collect()
-        };
-        tab.menu = here(&menu);
-        tab.context_menu = here(&context);
-        tab.icon = icon;
-        // (In this conversation's scope: a channel meeting's post is the
-        // team's, a chat a group chat.)
-        tab.meeting_side_panel = perms.side_panel_in(meeting);
-        if tab.menu.iter().any(|m| m.key == "updateTab") {
-            tab.config_url = config;
+        let id = str_at(&t, "/id");
+        if own_ids.contains(&id)
+            && let Some(i) = built.iter().position(|b| b.id == id)
+        {
+            out.push(built.swap_remove(i));
+            continue;
         }
-        out.push(tab);
+        out.push(chat_tab(client, chat_id, &t, &ctx, !own_ids.contains(&id)).await);
     }
     Ok(out)
+}
+
+/// One of a chat's tabs, from its thread property or the middle tier's
+/// (`from_mt`), with its menus, icon and side panel.
+async fn chat_tab(
+    client: &TeamsClient,
+    chat_id: &str,
+    t: &serde_json::Value,
+    ctx: &tabs::TabContext,
+    from_mt: bool,
+) -> Tab {
+    let mut tab = tab_from_property(t, ctx);
+    // (How Teams renames the middle tier's tabs isn't known: not offered
+    // for them.)
+    let (perms, icon, config) = tabs::app_facts(client, &tab.app_id).await;
+    let (menu, context) = tabs::menus(tab.kind, true, perms, false, false);
+    // (A channel meeting's tab has no Copy link to tab either: its
+    // chevron showed Rename, About this tab and Remove on winpc.)
+    let meeting = meeting_post(chat_id).is_some();
+    let here = |m: &Vec<tabs::MenuItem>| -> Vec<tabs::MenuItem> {
+        m.iter()
+            .filter(|i| meeting || (i.key != "moveLeft" && i.key != "moveRight"))
+            .filter(|i| !meeting || i.key != "copyLink")
+            .cloned()
+            .collect()
+    };
+    let here = |m: &Vec<tabs::MenuItem>| -> Vec<tabs::MenuItem> {
+        here(m)
+            .into_iter()
+            .filter(|i| !from_mt || i.key != "renameTab")
+            .collect()
+    };
+    tab.menu = here(&menu);
+    tab.context_menu = here(&context);
+    tab.icon = icon;
+    // (In this conversation's scope: a channel meeting's post is the
+    // team's, a chat a group chat.)
+    tab.meeting_side_panel = perms.side_panel_in(meeting);
+    if tab.menu.iter().any(|m| m.key == "updateTab") {
+        tab.config_url = config;
+    }
+    tab
 }
 
 /// Whether Teams reads a chat's tabs from the middle tier as well as from

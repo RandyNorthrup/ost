@@ -19783,5 +19783,9 @@ pub(crate) fn incoming_toast_json(call: &IncomingCall) -> String {
 mod small_helpers_tests;
 
 #[cfg(test)]
+#[path = "backend_tab_answers_tests.rs"]
+mod tab_answers_tests;
+
+#[cfg(test)]
 #[path = "backend_interpreter_net_tests.rs"]
 mod interpreter_net_tests;
