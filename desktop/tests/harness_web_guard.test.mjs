@@ -222,7 +222,7 @@ test("an XMLHttpRequest's state is the guard's own: OST is asked about the heade
     assert.equal(f.questions[1].q.postData, upd(TEST));
 });
 
-function framed() {
+function framed(clock) {
     const sent = [], questions = [], listeners = [], timers = [];
     class XMLHttpRequest {
         constructor() { this.events = []; }
@@ -231,6 +231,8 @@ function framed() {
         get readyState() { return 1; }
         get status() { return 0; }
         get withCredentials() { return !!this.wc; }
+        get timeout() { return this.t || 0; }
+        set timeout(v) { this.t = v; }
         set withCredentials(v) { this.wc = !!v; }
         setRequestHeader() {}
         send(b) { this.sentNative = true; sent.push(["xhr", this.m, this.u, b instanceof Uint8Array ? new TextDecoder().decode(b) : b]); }
@@ -255,6 +257,8 @@ function framed() {
         ProgressEvent: class { constructor(type) { this.type = type; } },
         Event: class { constructor(type) { this.type = type; } },
         location: { href: "https://outlook.office.com/hosted/calendar/" }, console: { warn() {} } };
+    // (A clock the test moves by hand, when given.)
+    if (clock) sandbox.Date = { now: () => clock.t };
     vm.createContext(sandbox);
     vm.runInContext(SOURCE.replace("\"__OST_HARNESS_KEY__\"", JSON.stringify(KEY)), sandbox);
     // OST's answer to the last question, as the host posts it.
@@ -531,4 +535,65 @@ test("an XMLHttpRequest reopened or aborted while OST is asked sends nothing on 
     await until(() => b.events.length > 3);
     assert.deepEqual(b.events, ["readystatechange", "abort", "loadend"]);
     assert.equal(f.questions.length, 3);
+});
+
+test("an XMLHttpRequest's timeout counts from send(), the wait for OST included (Codex on #926)", async () => {
+    const clock = { t: 0 };
+    const f = framed(clock);
+    // Timed out while OST is asked: it ends as a timeout, and a yes after
+    // that sends nothing.
+    const a = new f.window.XMLHttpRequest();
+    a.open("PATCH", EVENT);
+    a.timeout = 1000;
+    a.send(PATCH.body);
+    await settle();
+    clock.t = 999;
+    f.timers[0]();
+    assert.deepEqual(a.events, []);
+    clock.t = 1000;
+    f.timers[f.timers.length - 1]();
+    assert.deepEqual(a.events, ["readystatechange", "timeout", "loadend"]);
+    assert.equal(a.readyState, 4);
+    f.answer({ ok: true });
+    await until(() => f.sent.length > 0);
+    assert.deepEqual(f.sent, []);
+    // Answered yes in time: sent with what is left of the timeout; the
+    // page still reads the value it set.
+    const b = new f.window.XMLHttpRequest();
+    b.open("PATCH", EVENT);
+    b.timeout = 1000;
+    clock.t = 5000;
+    b.send(PATCH.body);
+    await settle();
+    clock.t = 5400;
+    f.answer({ ok: true });
+    await until(() => f.sent.length > 0);
+    assert.equal(f.sent.length, 1);
+    assert.equal(b.t, 600);
+    assert.equal(b.timeout, 1000);
+    assert.deepEqual(b.events, []);
+    // A timeout set while OST is asked counts from send() too.
+    const c = new f.window.XMLHttpRequest();
+    c.open("PATCH", EVENT);
+    clock.t = 9000;
+    c.send(PATCH.body);
+    await settle();
+    clock.t = 9300;
+    c.timeout = 200;
+    assert.deepEqual(c.events, ["readystatechange", "timeout", "loadend"]);
+    assert.equal(c.timeout, 200);
+    f.answer({ ok: true });
+    await settle();
+    assert.equal(f.sent.length, 1);
+    // No timeout: the wait doesn't end it.
+    const d = new f.window.XMLHttpRequest();
+    d.open("PATCH", EVENT);
+    clock.t = 100000;
+    d.send(PATCH.body);
+    await settle();
+    clock.t = 110000;
+    f.answer({ ok: true });
+    await until(() => f.sent.length > 1);
+    assert.equal(f.sent.length, 2);
+    assert.deepEqual(d.events, []);
 });

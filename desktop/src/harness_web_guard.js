@@ -41,8 +41,9 @@
 //    ends it for the page as one after send() does); the guard keeps
 //    each request's state where the page can't reach it;
 //    setRequestHeader() and withCredentials throw and drop it; the body's
-//    bytes were copied at send(). responseType, timeout, overrideMimeType
-//    and upload listeners shape only the answer the page gets back.
+//    bytes were copied at send(). responseType, overrideMimeType and
+//    upload listeners shape only the answer the page gets back; a timeout
+//    counts from send(), the wait for OST included.
 //  - sendBeacon and synchronous XMLHttpRequest can't wait: a change that
 //    would need asking is refused at once.
 //  - a form posted to a calendar change (its submit event, form.submit()):
@@ -434,8 +435,8 @@
         };
         // withCredentials (which cookies go) changed while OST is asked:
         // refused the same way. (What else a page may still set then,
-        // responseType, timeout, overrideMimeType, upload listeners, only
-        // shapes the answer it gets back, not the request.)
+        // responseType, overrideMimeType, upload listeners, only shapes
+        // the answer it gets back, not the request; a timeout, below.)
         const creds = Object.getOwnPropertyDescriptor(XHR.prototype, "withCredentials");
         if (creds && typeof creds.set === "function" && creds.configurable) {
             Object.defineProperty(XHR.prototype, "withCredentials", {
@@ -448,6 +449,41 @@
                         throw new TypeError("OST harness: withCredentials changed after send() is refused");
                     }
                     creds.set.call(this, v);
+                },
+            });
+        }
+        // The page's timeout counts from its send(), the wait for OST
+        // included (Codex on #926): a request whose timeout runs out while
+        // OST is asked ends as a timeout does (DONE, readystatechange,
+        // timeout, loadend) and isn't sent on a later yes; one answered yes
+        // in time goes with what is left of it. A timeout the page sets
+        // while OST is asked is read when it is set; the page reads back
+        // the value it set.
+        const tmo = Object.getOwnPropertyDescriptor(XHR.prototype, "timeout");
+        const now = typeof Date.now === "function" ? Date.now.bind(Date) : () => new Date().getTime();
+        function timeoutOf(xhr, h) {
+            let t = h.pageTimeout;
+            if (t === undefined) { try { t = Number(xhr.timeout); } catch (e) { t = 0; } }
+            return t > 0 ? t : 0;
+        }
+        function expiry(xhr, h) {
+            if (state(xhr) !== h || h.dropped || h.sent || h.failed || !setTimer) return;
+            const t = timeoutOf(xhr, h);
+            if (!t) return;
+            const left = h.since + t - now();
+            if (left > 0) { setTimer(() => expiry(xhr, h), left); return; }
+            h.dropped = true;
+            ended(xhr, h, "timeout");
+        }
+        if (tmo && typeof tmo.set === "function" && tmo.configurable) {
+            Object.defineProperty(XHR.prototype, "timeout", {
+                configurable: true, enumerable: tmo.enumerable,
+                get: function () { const h = state(this); return h && h.pageTimeout !== undefined ? h.pageTimeout : tmo.get.call(this); },
+                set: function (v) {
+                    const h = state(this);
+                    if (h && h.asked && !h.sent) { h.pageTimeout = Number(v) > 0 ? Number(v) : 0; expiry(this, h); return; }
+                    if (h) h.pageTimeout = undefined;
+                    tmo.set.call(this, v);
                 },
             });
         }
@@ -491,12 +527,24 @@
             // error does (error, then loadend).
             const xhr = this;
             h.asked = true;
+            h.since = now();
+            expiry(xhr, h);
             ask(h.method, h.url, h.action, text, h.postData).then(ok => {
                 // Only the request OST was asked about: not one the page
-                // has opened since, nor one it aborted; and its body as
-                // checked.
+                // has opened since, nor one it aborted or that timed out;
+                // and its body as checked.
                 if (state(xhr) !== h || h.dropped) return undefined;
-                if (ok) { h.sent = true; return send0.call(xhr, sent); }
+                if (ok) {
+                    const t = timeoutOf(xhr, h);
+                    if (t) {
+                        const left = h.since + t - now();
+                        if (left <= 0) { h.dropped = true; ended(xhr, h, "timeout"); return undefined; }
+                        h.pageTimeout = t;
+                        try { if (tmo && typeof tmo.set === "function") tmo.set.call(xhr, left); } catch (e) { /* as it was */ }
+                    }
+                    h.sent = true;
+                    return send0.call(xhr, sent);
+                }
                 refused(h.method, h.url);
                 ended(xhr, h, "error");
             });
