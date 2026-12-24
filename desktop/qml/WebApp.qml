@@ -81,7 +81,8 @@ Item {
         target: appHostBackend
         enabled: root.appId.length > 0 && root.tileUrl.length === 0
         function onAppAboutJsonChanged() {
-            const r = appHostBackend.appAboutJson ? JSON.parse(appHostBackend.appAboutJson) : null
+            const about = appHostBackend.appAboutJson
+            const r = about ? JSON.parse(about) : null
             if (r && r.app === root.appId && r.about && r.about.icon) root.tileUrl = r.about.icon
         }
     }
