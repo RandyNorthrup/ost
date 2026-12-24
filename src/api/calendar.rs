@@ -5980,8 +5980,12 @@ fn mt_relative(p: &serde_json::Value) -> Option<bool> {
 }
 
 /// A date's weekday and its place in its month as Outlook names them
-/// (`"Thursday"`, `"Fourth"`, or `"Last"` for the month's last such day),
-/// and its month (1-12): a relative series' rule from a new start (TASK-1065).
+/// (`"Thursday"`, `"Fourth"`), and its month (1-12): a relative series' rule
+/// from a new start (TASK-1065). Days 1-28 are the First to Fourth such day
+/// and only 29-31 (a fifth week) the `"Last"`, as Teams sends it: measured
+/// 2026-12-24 (Teams desktop, a fourth Thursday series), a new start on Thu
+/// Jan 28 2027, the month's fourth and last Thursday, went as Fourth, and
+/// Thu Dec 31 2026 as Last.
 fn relative_place(day: &str) -> Option<(&'static str, &'static str, i8)> {
     const DAYS: [&str; 7] = [
         "Monday",
@@ -5995,11 +5999,10 @@ fn relative_place(day: &str) -> Option<(&'static str, &'static str, i8)> {
     const PLACES: [&str; 4] = ["First", "Second", "Third", "Fourth"];
     let d = crate::clock::parse_date(day, "%Y-%m-%d")?;
     let weekday = DAYS[d.weekday().to_monday_zero_offset() as usize];
-    let place = if d.day() + 7 > d.days_in_month() {
-        "Last"
-    } else {
-        PLACES[((d.day() - 1) / 7) as usize]
-    };
+    let place = PLACES
+        .get(((d.day() - 1) / 7) as usize)
+        .copied()
+        .unwrap_or("Last");
     Some((weekday, place, d.month()))
 }
 

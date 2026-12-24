@@ -572,8 +572,12 @@ fn a_series_by_date_takes_its_new_starts_day_and_keeps_its_count() {
                "DaysOfWeek": "Monday", "DayOfWeekIndex": "Second", "Interval": 1})
     );
     assert_eq!(r["RecurrenceRange"]["NumberOfOccurrences"], 12);
-    // Thursday December 31, 2026 (cal59's move): the last Thursday; Friday
-    // December 18: the third Friday.
+    // Teams' own moves of a fourth Thursday series, measured 2026-12-24
+    // (calrel2, Teams desktop): Friday December 18 the third Friday,
+    // Thursday December 31 (a fifth week) the last Thursday, Thursday
+    // January 28, 2027, the fourth and last, the Fourth; the panel's text
+    // for January 14 the second Thursday. February 28, 2027 (a 28-day
+    // February): the fourth Sunday, the last too.
     let fourth = json!({
         "pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["thursday"], "index": "fourth",
                     "firstDayOfWeek": "sunday", "month": 0, "dayOfMonth": 0},
@@ -581,8 +585,11 @@ fn a_series_by_date_takes_its_new_starts_day_and_keeps_its_count() {
                   "numberOfOccurrences": 12, "recurrenceTimeZone": "Pacific Standard Time"}
     });
     for (start, day, place) in [
-        ("2026-12-31", "Thursday", "Last"),
         ("2026-12-18", "Friday", "Third"),
+        ("2026-12-31", "Thursday", "Last"),
+        ("2027-01-14", "Thursday", "Second"),
+        ("2027-01-28", "Thursday", "Fourth"),
+        ("2027-02-28", "Sunday", "Fourth"),
     ] {
         let f = form(
             json!({"patternType": 3, "monthly": {"interval": 1, "dayOfMonth": 1}}),
@@ -654,14 +661,15 @@ fn a_middle_tier_series_by_date_takes_its_new_starts_day() {
         .unwrap_err();
     assert_eq!(e.to_string(), KEPT_REPEAT_REFUSED);
     // Relative: the new start's weekday and place (Saturday December 26,
-    // 2026: the last Saturday), where the pattern holds them as Graph names
-    // them; a shape that doesn't is refused.
+    // 2026: the fourth Saturday, the last too, which Teams sends as the
+    // Fourth), where the pattern holds them as Graph names them; a shape
+    // that doesn't is refused.
     let relative = json!({"type": "RelativeMonthly", "interval": 1, "daysOfWeek": ["Monday"], "index": "First", "dayOfMonth": 0});
     let mut ev = series(relative);
     team_event_changes(&mut ev, &changes(to26.clone()), &form, "team@example.test").unwrap();
     assert_eq!(
         ev["eventRecurrencePattern"],
-        json!({"type": "RelativeMonthly", "interval": 1, "daysOfWeek": ["Saturday"], "index": "Last", "dayOfMonth": 0})
+        json!({"type": "RelativeMonthly", "interval": 1, "daysOfWeek": ["Saturday"], "index": "Fourth", "dayOfMonth": 0})
     );
     // Read in lower case, written in lower case.
     let mut ev = series(
@@ -670,7 +678,7 @@ fn a_middle_tier_series_by_date_takes_its_new_starts_day() {
     team_event_changes(&mut ev, &changes(to26.clone()), &form, "team@example.test").unwrap();
     assert_eq!(
         ev["eventRecurrencePattern"],
-        json!({"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["saturday"], "index": "last", "dayOfMonth": 0})
+        json!({"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["saturday"], "index": "fourth", "dayOfMonth": 0})
     );
     let mut ev = series(
         json!({"patternType": 4, "relativeMonthly": {"interval": 1, "daysOfTheWeek": [1], "weekOfMonth": 1}}),
@@ -728,6 +736,31 @@ fn the_form_says_the_rule_its_save_sends() {
             numbered.clone()
         )
     );
+    // A fourth Thursday series moved where Teams moved it (2026-12-24): the
+    // form says what the save sends, the Fourth for a fourth and last day.
+    let fourth_thursday = json!({
+        "pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["thursday"], "index": "fourth",
+                    "firstDayOfWeek": "sunday", "month": 0, "dayOfMonth": 0},
+        "range": {"type": "numbered", "startDate": "2026-12-24", "endDate": "0001-01-01", "numberOfOccurrences": 12}
+    });
+    for (from, day, place) in [
+        ("2026-12-18T00:00:00-08:00", "friday", "third"),
+        ("2026-12-31T00:00:00-08:00", "thursday", "last"),
+        ("2027-01-14T00:00:00-08:00", "thursday", "second"),
+        ("2027-01-28T00:00:00-08:00", "thursday", "fourth"),
+        ("2027-02-28T00:00:00-08:00", "sunday", "fourth"),
+    ] {
+        let mut moved = form_repeat(1, None);
+        moved["range"]["startDate"] = json!(from);
+        assert_eq!(
+            words(&fourth_thursday, moved, [false, false, true]),
+            said(
+                json!({"type": "relativeMonthly", "interval": 1, "daysOfWeek": [day], "index": place}),
+                numbered.clone()
+            ),
+            "{from}"
+        );
+    }
     // By date (day 24, 12 times): a new count, Until, a new start (the 26th).
     let day24 = json!({
         "pattern": {"type": "absoluteMonthly", "interval": 1, "dayOfMonth": 24, "firstDayOfWeek": "sunday",
@@ -784,5 +817,62 @@ fn the_form_says_the_rule_its_save_sends() {
             json!({"type": "absoluteYearly", "interval": 1, "dayOfMonth": 24, "month": 12}),
             json!({"type": "noEnd"})
         )
+    );
+}
+
+/// A "last Thursday" series whose start isn't changed stays the last
+/// Thursday, whatever its start's day (December 24, 2026, also the fourth):
+/// only a new start takes the start's place (TASK-1065).
+#[test]
+fn a_last_weekday_series_stays_last_while_its_start_stays() {
+    let last = json!({
+        "pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["thursday"], "index": "last",
+                    "firstDayOfWeek": "sunday", "month": 0, "dayOfMonth": 0},
+        "range": {"type": "numbered", "startDate": "2026-12-24", "endDate": "0001-01-01",
+                  "numberOfOccurrences": 12, "recurrenceTimeZone": "Pacific Standard Time"}
+    });
+    let form = MeetingForm {
+        subject: "Plan".into(),
+        start: "2026-12-24T10:00:00-08:00".into(),
+        end: "2026-12-24T10:30:00-08:00".into(),
+        show_as: "Busy".into(),
+        recurrence: Some(json!({
+            "pattern": {"patternType": 3, "monthly": {"interval": 2, "dayOfMonth": 24}},
+            "range": {"startDate": "2026-12-24T00:00:00-08:00"}
+        })),
+        recurrence_changed: true,
+        recurrence_kept: true,
+        recurrence_interval_set: true,
+        scope: "series".into(),
+        ..Default::default()
+    };
+    let r = sent_recurrence(
+        &update_event_request(
+            "M/1=",
+            &master(last.clone()),
+            &form,
+            "Pacific Standard Time",
+        )
+        .unwrap(),
+    );
+    assert_eq!(r["RecurrencePattern"]["DaysOfWeek"], "Thursday");
+    assert_eq!(r["RecurrencePattern"]["DayOfWeekIndex"], "Last");
+    assert_eq!(r["RecurrencePattern"]["Interval"], 2);
+    let pst = jiff::tz::TimeZone::fixed(jiff::tz::offset(-8));
+    let start: jiff::Timestamp = "2026-12-24T18:00:00Z".parse().unwrap();
+    let said =
+        |r: &serde_json::Value| crate::calling::meeting_info::recurrence_text(r, start, &pst);
+    assert_eq!(
+        kept_repeat_text(
+            &last,
+            form.recurrence.as_ref().unwrap(),
+            [true, false, false],
+            start,
+            &pst
+        ),
+        said(&json!({
+            "pattern": {"type": "relativeMonthly", "interval": 2, "daysOfWeek": ["thursday"], "index": "last"},
+            "range": {"type": "numbered"}
+        }))
     );
 }
