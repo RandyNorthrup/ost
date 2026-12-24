@@ -3078,7 +3078,7 @@ Item {
                     font.family: theme.font; font.pixelSize: 12; color: root.paneText
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: grid.contentY = Math.max(0, Math.min(grid.contentHeight - grid.height, moreChip.modelData.near / 60 * root.hourHeight - 8)) }
+                TapHandler { onTapped: grid.contentY = CalLayout.chipScrollY(moreChip.modelData.near, root.hourHeight, grid.contentHeight, grid.height) }
                 Accessible.role: Accessible.Button
                 Accessible.name: moreChip.modelData.n === 1 ? qsTr("+1 more event") : qsTr("+%1 more events").arg(moreChip.modelData.n)
             }
