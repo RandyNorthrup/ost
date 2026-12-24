@@ -4463,43 +4463,19 @@ struct SendCtx {
     bwe: Option<super::send_bwe::Shared>,
 }
 
-/// Every report block's (SSRC, LSR, DLSR) in a compound RTCP packet.
-fn report_timings(rtcp: &[u8]) -> Vec<(u32, u32, u32)> {
+/// Every report block (24 bytes) of the sender and receiver reports in a
+/// compound RTCP packet. A report's blocks are read only within the report
+/// itself (as its length says, and as far as the packet goes), so the
+/// blocks never overlap: a packet of `n` bytes has at most `n / 24`.
+fn report_blocks(rtcp: &[u8]) -> Vec<&[u8]> {
     let mut out = Vec::new();
     let mut at = 0;
     while at + 8 <= rtcp.len() {
         let rc = usize::from(rtcp[at] & 0x1f);
         let pt = rtcp[at + 1];
         let len = (usize::from(u16::from_be_bytes([rtcp[at + 2], rtcp[at + 3]])) + 1) * 4;
-        let blocks = match pt {
-            200 => at + 28,
-            201 => at + 8,
-            _ => {
-                at += len.max(4);
-                continue;
-            }
-        };
-        for i in 0..rc {
-            let Some(b) = rtcp.get(blocks + i * 24..blocks + i * 24 + 24) else {
-                break;
-            };
-            let word = |o: usize| u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
-            out.push((word(0), word(16), word(20)));
-        }
-        at += len.max(4);
-    }
-    out
-}
-
-/// The report block on `ssrc` in a compound RTCP packet (SR or RR):
-/// (fraction lost, cumulative lost, extended highest sequence, jitter).
-fn report_block(rtcp: &[u8], ssrc: u32) -> Option<(u8, u32, u32, u32)> {
-    let mut at = 0;
-    while at + 8 <= rtcp.len() {
-        let rc = usize::from(rtcp[at] & 0x1f);
-        let pt = rtcp[at + 1];
-        let len = (usize::from(u16::from_be_bytes([rtcp[at + 2], rtcp[at + 3]])) + 1) * 4;
-        let blocks = match pt {
+        let end = (at + len).min(rtcp.len());
+        let first = match pt {
             200 => at + 28,
             201 => at + 8,
             _ => {
@@ -4508,20 +4484,40 @@ fn report_block(rtcp: &[u8], ssrc: u32) -> Option<(u8, u32, u32, u32)> {
             }
         };
         for i in 0..rc {
-            let b = rtcp.get(blocks + i * 24..blocks + i * 24 + 24)?;
-            if u32::from_be_bytes([b[0], b[1], b[2], b[3]]) == ssrc {
-                let lost = u32::from_be_bytes([0, b[5], b[6], b[7]]);
-                return Some((
-                    b[4],
-                    lost,
-                    u32::from_be_bytes([b[8], b[9], b[10], b[11]]),
-                    u32::from_be_bytes([b[12], b[13], b[14], b[15]]),
-                ));
+            let Some(b) = rtcp.get(first + i * 24..(first + i * 24 + 24).min(end)) else {
+                break;
+            };
+            if b.len() < 24 {
+                break;
             }
+            out.push(b);
         }
-        at += len.max(4);
+        at += len;
     }
-    None
+    out
+}
+
+/// Every report block's (SSRC, LSR, DLSR) in a compound RTCP packet.
+fn report_timings(rtcp: &[u8]) -> Vec<(u32, u32, u32)> {
+    let word = |b: &[u8], o: usize| u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+    report_blocks(rtcp)
+        .into_iter()
+        .map(|b| (word(b, 0), word(b, 16), word(b, 20)))
+        .collect()
+}
+
+/// The report block on `ssrc` in a compound RTCP packet (SR or RR):
+/// (fraction lost, cumulative lost, extended highest sequence, jitter).
+fn report_block(rtcp: &[u8], ssrc: u32) -> Option<(u8, u32, u32, u32)> {
+    let b = report_blocks(rtcp)
+        .into_iter()
+        .find(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) == ssrc)?;
+    Some((
+        b[4],
+        u32::from_be_bytes([0, b[5], b[6], b[7]]),
+        u32::from_be_bytes([b[8], b[9], b[10], b[11]]),
+        u32::from_be_bytes([b[12], b[13], b[14], b[15]]),
+    ))
 }
 
 /// A dial-pad tone being sent: its event, start timestamp and packets sent.

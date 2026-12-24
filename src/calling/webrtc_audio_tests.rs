@@ -1135,6 +1135,27 @@ fn report_blocks_are_found_in_compound_rtcp() {
 }
 
 #[test]
+fn a_report_reads_its_blocks_only_within_itself() {
+    // 60 receiver reports of 8 bytes, each claiming 31 blocks: the blocks
+    // it claims are the reports after it, not its own.
+    let one = [0x9f, 201, 0, 1, 0, 0, 0, 1];
+    let packet: Vec<u8> = one.repeat(60);
+    assert_eq!(report_timings(&packet), vec![]);
+    assert_eq!(report_block(&packet, 0x9fc9_0001), None);
+    // A real report after them is read, once.
+    let mut real = receiver_report(1, 50, 10, 2, 99);
+    let compound: Vec<u8> = [packet.clone(), real.clone()].concat();
+    assert_eq!(report_timings(&compound).len(), 1);
+    assert_eq!(report_block(&compound, 50), Some((10, 2, 1234, 99)));
+    // However many blocks the reports claim, no more are read than the
+    // packet has room for, each once.
+    real[0] = 0x9f;
+    let claimed: Vec<u8> = [real.clone(), one.repeat(40), real].concat();
+    assert!(report_timings(&claimed).len() <= claimed.len() / 24);
+    assert_eq!(report_timings(&claimed).len(), 2);
+}
+
+#[test]
 fn tones_end_with_three_end_packets() {
     let t = |sent| Tone {
         event: 3,
