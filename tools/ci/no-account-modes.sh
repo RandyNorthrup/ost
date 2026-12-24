@@ -17,7 +17,8 @@
 # Each such line is a run: BINARY <flags> --shots=<its folder>, with a home
 # of its own that was never signed in (HOME and the XDG folders), no keyring
 # (OST_NO_KEYRING=1), Qt's offscreen platform and software renderer, and a
-# time limit (OST_MODE_TIMEOUT seconds, default 120). A run fails when a line
+# time limit (OST_MODE_TIMEOUT seconds, default 120; TERM, then KILL 10 s later for an
+# app whose GUI thread hangs and never handles TERM). A run fails when a line
 # of its output says "is not a type" or "Cannot ", or when no line ends with
 # its pass line (a hang, a failed check), or when it exits other than 0 (a
 # crash).
@@ -61,7 +62,7 @@ while IFS= read -r line; do
   HOME="$home" XDG_CONFIG_HOME="$home/c" XDG_CACHE_HOME="$home/k" XDG_DATA_HOME="$home/d" \
     XDG_STATE_HOME="$home/s" XDG_RUNTIME_DIR="$home/run" OST_NO_KEYRING=1 \
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 \
-    timeout "$limit" "$bin" $flags --shots="$home/shots" >"$home/out" 2>&1 </dev/null || rc=$?
+    timeout -k 10 "$limit" "$bin" $flags --shots="$home/shots" >"$home/out" 2>&1 </dev/null || rc=$?
   secs=$(($(date +%s) - start))
   bad=$(grep -a -n -e 'is not a type' -e 'Cannot ' "$home/out" || true)
   passed=$(awk -v p="$pass" 'length($0) >= length(p) && substr($0, length($0) - length(p) + 1) == p { f = 1 } END { print f ? 1 : 0 }' "$home/out")

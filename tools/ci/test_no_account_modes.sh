@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: MIT
 # Tests for tools/ci/no-account-modes.sh, with a stand-in for the app: the
 # modes are found from their marker lines, run in a home of their own, and a
-# load error, a missing pass line, a crash or a hang fails the step.
+# load error, a missing pass line, a crash, a hang or a mode that ignores TERM
+# fails the step.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d)
@@ -37,6 +38,7 @@ case "$1" in
   --fail-test) echo "qml: FAIL-DONE 2" ;;
   --crash-test) echo "qml: CRASH-DONE 0"; exit 139 ;;
   --hang-test) sleep 30 ;;
+  --stuck-test) trap '' TERM; exec sleep 60 ;;
 esac
 APP
 chmod 755 "$t/app"
@@ -51,7 +53,7 @@ mode good two "--two-flags --also => TWO-DONE 0"
 mode good signed_in_test ""
 expect 0 "two marked modes pass, an unmarked one isn't run" "$t/good"
 grep -q "2 run(s), all passed" "$t/out" || { echo "FAIL: not 2 runs"; cat "$t/out"; fails=1; }
-for m in type cannot fail crash hang; do
+for m in type cannot fail crash hang stuck; do
   mode "$m" "${m}_test" "--$m-test => $(echo "$m" | tr '[:lower:]' '[:upper:]')-DONE 0"
   mode "$m" good_test "--good-test=layouts => GOOD-DONE 0"
 done
@@ -62,6 +64,15 @@ expect 1 "a mode whose checks failed (no pass line)" "$t/fail"
 expect 1 "a crash after the pass line" "$t/crash"
 expect 1 "a hang (the time limit)" "$t/hang"
 grep -q "exit 124" "$t/out" || { echo "FAIL: the hang isn't timed out"; cat "$t/out"; fails=1; }
+# A mode that ignores TERM (a hung GUI thread never runs its handler) is
+# killed 10 s after the limit (exit 137). The outer limit keeps this test from
+# hanging if it isn't.
+start=$(date +%s)
+if OST_MODE_TIMEOUT=3 timeout 25 sh "$here/no-account-modes.sh" "$t/app" "$t/stuck" >"$t/out" 2>&1; then got=0; else got=$?; fi
+took=$(($(date +%s) - start))
+if [ "$got" != 1 ] || ! grep -q "exit 137" "$t/out" || [ "$took" -gt 20 ]; then
+  echo "FAIL: a mode that ignores TERM gave $got after ${took}s, expected 1 with exit 137 within 20s"; cat "$t/out"; fails=1
+else echo "ok: a mode that ignores TERM is killed -> 1 (exit 137, ${took}s)"; fi
 mode bad bad_test "--bad-test GOOD-DONE 0"
 expect 1 "a marker without '=>'" "$t/bad"
 mode none signed_in_test ""

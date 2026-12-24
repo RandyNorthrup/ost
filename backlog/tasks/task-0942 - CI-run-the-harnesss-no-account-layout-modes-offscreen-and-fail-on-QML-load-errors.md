@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@test-infra'
 created_date: '2026-12-21T11:25:00Z'
-updated_date: '2026-12-24T10:40:00Z'
+updated_date: '2026-12-24T16:35:00Z'
 labels:
   - ci
   - tests
@@ -46,4 +46,6 @@ Measured on GitHub (app-steps, only this step after the set-up and the build), r
 Red drills (the same step; drill-verdict reads cargo tests, so these are the step's own lines):
 - (a) MeetingChatCard.qml dropped from build.rs' list and from desktop/qml (only dropping it from the list now stops the build, TASK-0938), run 51564287565: "load: ...SettingsView.qml:2118:17: MeetingChatCard is not a type", "no-account-modes: 1 run(s), FAILED", step rc 1.
 - (b) an unknown type in MeetingChatCard.qml, run 51564291069: "load: ...MeetingChatCard.qml:18:5: NoSuchMeetingChatPart is not a type", "no-account-modes: 1 run(s), FAILED", step rc 1.
+
+Review (Codex, #941, no-account-modes.sh:64): `timeout` sent only TERM, so an app whose GUI thread hangs would never handle it and the job would hang until GitHub's own limit. Now `timeout -k 10` (KILL 10 s after the limit). New test: a stand-in that ignores TERM (`trap '' TERM; exec sleep 60`) ends as FAIL with exit 137 within 20 s, under an outer `timeout 25`. Drill (laptop, the -k removed): "FAIL: a mode that ignores TERM gave 124 after 25s, expected 1 with exit 137 within 20s".
 <!-- SECTION:NOTES:END -->
