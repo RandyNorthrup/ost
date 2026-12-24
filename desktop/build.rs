@@ -389,6 +389,7 @@ fn main() {
         "qml/CallHealthPane.qml",
         "qml/RoomRemotePane.qml",
         "qml/TimerSpin.qml",
+        "qml/ToastTimer.qml",
         "qml/NotificationBanners.qml",
         "qml/EnrollmentDone.qml",
         "qml/FaceCaptureDialog.qml",

@@ -2501,7 +2501,12 @@ Window {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Dismiss")
         }
-        Timer { id: toastTimer; onTriggered: toast.toastData = null }
+        // (Its time runs only while the window is shown: TASK-1022.)
+        ToastTimer {
+            id: toastTimer
+            shown: window.visible && window.visibility !== Window.Minimized && window.visibility !== Window.Hidden
+            onTriggered: toast.toastData = null
+        }
         Accessible.role: Accessible.AlertMessage
         Accessible.name: toastData ? toastData.text : ""
         Connections {
@@ -2548,8 +2553,7 @@ Window {
     }
     function showToast(d) {
         toast.toastData = d
-        toastTimer.interval = d.duration || (d.intent === "error" ? 2000 : 5000)
-        toastTimer.restart()
+        toastTimer.begin(d.duration || (d.intent === "error" ? 2000 : 5000))
     }
 
     // Your status message as the presence service reports it.
