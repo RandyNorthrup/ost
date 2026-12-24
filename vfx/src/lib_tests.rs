@@ -844,13 +844,15 @@ fn masks_are_eased_and_kept_until_a_new_one() {
         ..Settings::default()
     });
     let (w, h) = (16u32, 16u32);
-    // No mask yet: the frame waits for one, unchanged.
+    // No mask yet: the frame waits for one, covered whole (TASK-1084).
     let (mut p, rx) = with_mask(all(0.0));
     p.newest.lock().unwrap().take();
     let mut f = ramp(16, 16);
     p.process(w, h, &mut f);
-    assert_eq!(f, ramp(16, 16));
+    assert_ne!(f, ramp(16, 16));
+    assert!(p.room_hidden());
     assert!(!p.have_mask);
+    let mut f = ramp(16, 16);
     // The first mask is taken as it is, the next blended 60 %.
     *p.newest.lock().unwrap() = Some(fresh(all(1.0)));
     p.process(w, h, &mut f);
@@ -884,7 +886,8 @@ fn pictures_go_behind_you_fitted_once() {
     assert_eq!(f, fit_cover(&pic, w, h));
     let fitted = p.fitted.as_ref().map(|f| (f.0, f.1, f.2)).unwrap();
     assert_eq!(fitted, (w, h, pic.id()));
-    // An animated background with no frame yet: nothing behind you.
+    // An animated background with no frame yet: the frame covered whole
+    // (TASK-1084).
     let anim = Animated::new();
     set(Settings {
         background: Background::Animated(anim.clone()),
@@ -892,7 +895,8 @@ fn pictures_go_behind_you_fitted_once() {
     });
     let mut f = ramp(w, h);
     p.process(w as u32, h as u32, &mut f);
-    assert_eq!(f, ramp(w, h));
+    assert_ne!(f, ramp(w, h));
+    assert!(p.room_hidden());
     assert!(anim.in_use());
     // Its frame once the player has one.
     anim.set_frame(Picture::from_i420(2, 2, vec![60, 60, 60, 60, 90, 200]));

@@ -3211,6 +3211,12 @@ fn send_loop(
         if let Some(key) = cfg.preview {
             publish_preview(key, &f.data, f.width, f.height);
         }
+        // With a background or blur chosen, nothing of the room leaves: a
+        // frame the effects left as it is (picking Green Screen's colour,
+        // which your self-view shows) is covered now (TASK-1084).
+        if let Some(fx) = effects.as_mut() {
+            fx.seal(f.width, f.height, &mut f.data);
+        }
         // Presenter modes Standout and Reporter: the background cut out
         // into the picture (Teams' Weatherperson effect); you still see
         // yourself as usual.
