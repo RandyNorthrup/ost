@@ -438,8 +438,9 @@ impl Seen {
 
 /// What Teams does for a network (its getActionStrategyV2).
 #[derive(Debug, PartialEq, Eq)]
-pub enum Action {
-    Report,
+pub enum Action<'a> {
+    /// A listed Wi-Fi network: its SSID and BSSID.
+    Report(&'a str, &'a str),
     CheckOut(&'static str),
     Skip,
 }
@@ -447,12 +448,14 @@ pub enum Action {
 /// Teams' decision: an empty allow list stops everything; a listed Wi-Fi
 /// network is reported; another Wi-Fi network (SSID_MISMATCH) or a wired
 /// connection (WIRED_CONNECTION) checks out; no network does nothing.
-pub fn action_for(network: &Network, allow_list: &[String]) -> Action {
+pub fn action_for<'a>(network: &'a Network, allow_list: &[String]) -> Action<'a> {
     if allow_list.is_empty() {
         return Action::Skip;
     }
     match network {
-        Network::Wifi(ssid, _) if allow_list.iter().any(|s| s == ssid) => Action::Report,
+        Network::Wifi(ssid, bssid) if allow_list.iter().any(|s| s == ssid) => {
+            Action::Report(ssid, bssid)
+        }
         Network::Wifi(ssid, _) if !ssid.is_empty() => Action::CheckOut("SSID_MISMATCH"),
         // No SSID (hidden network): never on the list (SSID_NOT_ALLOWED).
         Network::Wifi(..) => Action::Skip,
@@ -534,13 +537,9 @@ async fn process(
         // first-run banner not seen): look the network up without checking
         // in, and on any place (404 reads as "In the office", SSID match)
         // raise the first-run banner.
-        Action::Report if m == Mode::Ask => {
-            let Network::Wifi(ssid, bssid) = network else {
-                return Ok("not on Wi-Fi".into());
-            };
+        Action::Report(ssid, bssid) if m == Mode::Ask => {
             let r =
-                places::resolve_network(&client, &epid, bssid, with_ssid.then_some(ssid.as_str()))
-                    .await?;
+                places::resolve_network(&client, &epid, bssid, with_ssid.then_some(ssid)).await?;
             let (building, place) = match &r {
                 places::Detected::Building { id, name } => (name.clone(), id.clone()),
                 _ => (String::new(), String::new()),
@@ -551,15 +550,9 @@ async fn process(
             );
             Ok(format!("first run: {r:?}"))
         }
-        Action::Report => {
-            let Network::Wifi(ssid, bssid) = network else {
-                return Ok("not on Wi-Fi".into());
-            };
-            let body = places::network_body(
-                bssid,
-                with_ssid.then_some(ssid.as_str()),
-                jiff::Timestamp::now(),
-            );
+        Action::Report(ssid, bssid) => {
+            let body =
+                places::network_body(bssid, with_ssid.then_some(ssid), jiff::Timestamp::now());
             let r = places::report_network(&client, &epid, &body).await?;
             Ok(format!("{r:?}"))
         }
@@ -619,7 +612,10 @@ mod tests {
     fn teams_action_strategy() {
         let list = vec!["Office".to_string()];
         let wifi = |s: &str| Network::Wifi(s.into(), "00:00:5e:00:53:01".into());
-        assert_eq!(action_for(&wifi("Office"), &list), Action::Report);
+        assert_eq!(
+            action_for(&wifi("Office"), &list),
+            Action::Report("Office", "00:00:5e:00:53:01")
+        );
         assert_eq!(
             action_for(&wifi("Cafe"), &list),
             Action::CheckOut("SSID_MISMATCH")
