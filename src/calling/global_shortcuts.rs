@@ -276,14 +276,31 @@ async fn listen(
                 Some(a) => activated(a.shortcut_id().to_string()),
                 None => break,
             },
-            _ = owner_changes.next() => {
-                tracing::info!("the desktop portal went away: the global call keys are application shortcuts until it's back");
-                break;
-            }
+            c = owner_changes.next() => match c {
+                Some(c) if c.args().ok().is_some_and(|a| {
+                    went_away(a.old_owner().is_some(), a.new_owner().is_some())
+                }) => {
+                    tracing::info!("the desktop portal went away: the global call keys are application shortcuts until it's back");
+                    break;
+                }
+                // The portal taking the name (a desktop that starts it when
+                // first asked, and it came after the subscription): nothing
+                // went away, the session bound stays.
+                Some(_) => {}
+                // The connection itself is gone.
+                None => break,
+            },
         }
     }
     drop(session);
     Ok(connection)
+}
+
+/// Whether a change of the portal's name owner means the portal went away:
+/// only when it had an owner (gone, or replaced by another process, whose
+/// sessions are new); a portal taking the free name hasn't gone anywhere.
+fn went_away(had_owner: bool, _has_owner: bool) -> bool {
+    had_owner
 }
 
 /// Wait (at most `back`) for the portal's name to have an owner again.
@@ -316,6 +333,16 @@ mod fixture_tests;
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// Only an owner that leaves (or is replaced) is the portal going away;
+    /// the portal taking the name after OST subscribed is not.
+    #[test]
+    fn the_portal_went_away_only_when_it_had_the_name() {
+        assert!(went_away(true, false), "gone");
+        assert!(went_away(true, true), "replaced by another process");
+        assert!(!went_away(false, true), "started after OST subscribed");
+        assert!(!went_away(false, false));
+    }
 
     /// Teams' keys, with unique ids and triggers in the XDG notation
     /// (upper-case modifiers joined by "+", then the key's keysym name).
