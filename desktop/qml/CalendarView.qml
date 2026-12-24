@@ -460,6 +460,9 @@ Item {
     signal updateEvent(string id, string subject, string startUtc, string endUtc)
     /// calendarBackend.calendarAction(op, argsJson).
     signal calendarAction(string op, string argsJson)
+    /// calendarBackend.keptRepeatText(argsJson): the form's words for a
+    /// series' kept repeat (TASK-1065).
+    property var keptRepeatWords: null
     /// A channel meeting's "+" (Add a tab): its tabs' home
     /// ("<channel>;messageid=<post>") and its team.
     signal addMeetingTab(string home, string teamId)
@@ -1118,6 +1121,16 @@ Item {
     }
     function sameDay(a, b) { return a.toDateString() === b.toDateString() }
     function midnight(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()) }
+    /// The form's repeat ({patternType, daily|weekly|monthly|yearly, range})
+    /// as the calendar backend takes it: {pattern, range} with local
+    /// midnights, from `start` without a range start.
+    function sentRecurrence(r, start) {
+        const pattern = { patternType: r.patternType }
+        for (const k of ["daily", "weekly", "monthly", "yearly"]) if (r[k]) pattern[k] = r[k]
+        const range = { startDate: root.isoLocal(root.midnight(r.range && r.range.startDate ? r.range.startDate : start)) }
+        if (r.range && r.range.endDate) range.endDate = root.isoLocal(root.midnight(r.range.endDate))
+        return { pattern: pattern, range: range }
+    }
     /// The first of the month the view is on (Month's own month, not the
     /// week before it its grid starts on).
     function viewMonth() { return CalLayout.pickerMonth(view, focusMonth, start) }
@@ -5486,6 +5499,10 @@ Item {
                     copilot: root.copilotEntries
                     categories: root.categories
                     categoryTagOf: c => root.categoryTag(c)
+                    // (The words for a kept repeat come from the very rule a save
+                    // sends; TASK-1065.)
+                    keptRepeatText: (kept, r, start) => root.keptRepeatWords ? root.keptRepeatWords(JSON.stringify({
+                        read: kept.read, marks: kept.marks, recurrence: root.sentRecurrence(r, start), start: start.toISOString() })) : ""
                     onCommand: act => root.formAct(act)
                     onCalendarCall: (op, args) => root.calendarAction(op, JSON.stringify(Object.assign({ id: form.event.id || "" }, args || {})))
                     onCopilotPrompt: label => { if (label) root.openCopilotWith(label, true); else root.copilotOpen = !root.copilotOpen }
@@ -5518,13 +5535,7 @@ Item {
                         // (A channel meeting's page sends its place chips and the
                         // rooms it keeps.)
                         if (f.locations) { out.locations = f.locations; if (f.rooms) out.rooms = f.rooms }
-                        if (f.recurrence) {
-                            const r = f.recurrence, pattern = { patternType: r.patternType }
-                            for (const k of ["daily", "weekly", "monthly", "yearly"]) if (r[k]) pattern[k] = r[k]
-                            const range = { startDate: root.isoLocal(root.midnight(r.range && r.range.startDate ? r.range.startDate : f.start)) }
-                            if (r.range && r.range.endDate) range.endDate = root.isoLocal(root.midnight(r.range.endDate))
-                            out.recurrence = { pattern: pattern, range: range }
-                        }
+                        if (f.recurrence) out.recurrence = root.sentRecurrence(f.recurrence, f.start)
                         // (A channel meeting's update goes to its team's calendar by
                         // its iCalUId and start, as Teams' form sends a team event's.)
                         if (out.editingId) root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, joinUrl: form.event.join_url || "", eventType: form.event.event_type || "",

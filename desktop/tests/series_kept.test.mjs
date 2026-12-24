@@ -79,3 +79,22 @@ test("nothing is kept for a repeat OST made, or one not changed", () => {
     assert.deepEqual(K.flags(firstMonday12(), false), { recurrenceKept: false, recurrenceRangeSet: false, recurrenceIntervalSet: false, recurrenceStartSet: false });
     assert.deepEqual(K.flags(null, true), { recurrenceKept: false, recurrenceRangeSet: false, recurrenceIntervalSet: false, recurrenceStartSet: false });
 });
+
+test("a kept repeat asks for the words of the rule as read, with what its save sends", () => {
+    const graph = { pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: ["monday"], index: "first" },
+                    range: { type: "numbered", numberOfOccurrences: 12 } };
+    const was = Object.assign(firstMonday12(), { graph: graph });
+    // Read: the series' own recurrence, nothing changed yet.
+    assert.deepEqual(K.keptArgs(was), { read: graph, marks: [false, false, false] });
+    // A new count, then an end: still the read rule (carried along), marked.
+    const twice = K.marked(was, makeRecurrence("month", 2, [1], at(2027, 1, 4), null));
+    assert.deepEqual(K.keptArgs(twice), { read: graph, marks: [true, false, false] });
+    const ending = K.marked(twice, makeRecurrence("month", 2, [1], at(2027, 1, 4), at(2027, 6, 7)));
+    assert.deepEqual(K.keptArgs(ending), { read: graph, marks: [true, true, false] });
+    // A new unit is the form's rule, with the form's words.
+    assert.equal(K.keptArgs(K.marked(was, makeRecurrence("week", 1, [1], at(2027, 1, 4), null))), null);
+    // A repeat the form made, or a reading without Graph's recurrence: the form's words.
+    assert.equal(K.keptArgs(makeRecurrence("month", 1, [1], at(2027, 1, 4), null)), null);
+    assert.equal(K.keptArgs(firstMonday12()), null);
+    assert.equal(K.keptArgs(null), null);
+});

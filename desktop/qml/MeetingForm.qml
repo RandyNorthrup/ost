@@ -129,6 +129,10 @@ Item {
     property date endAt: new Date()
     property bool allDay: false
     property var recurrence: null      // {unit, interval, days, start, end, patternType, …}
+    /// The words for a series' kept repeat, as its save would send it
+    /// (CalendarView: the calendar backend's keptRepeatText; TASK-1065):
+    /// (kept, recurrence as the form sends it, start) => text, "" for none.
+    property var keptRepeatText: null
     property string location: ""
     /// Teams' location chips (a channel meeting's page lists each place,
     /// its own "Microsoft Teams Meeting" too): [{name, address, room}],
@@ -765,6 +769,7 @@ Item {
         // month and "12 times" as no end; while its unit and weekdays stay,
         // an update sends the series' own rule, TASK-1065.)
         read.read = true
+        read.graph = r
         return read
     }
     /// The repeat changed to these values (the Set recurrence dialog, the
@@ -773,6 +778,10 @@ Item {
     /// weekday is a new rule, the form's.
     function repeatTo(unit, interval, days, start, end) {
         return SeriesKept.marked(recurrence, makeRecurrence(unit, interval, days, start, end))
+    }
+    /// A repeat as the form sends it.
+    function sentRecurrence(r) {
+        return r ? { patternType: r.patternType, daily: r.daily, weekly: r.weekly, monthly: r.monthly, yearly: r.yearly, range: { startDate: r.start, endDate: r.end } } : null
     }
     function makeRecurrence(unit, interval, days, start, end) {
         const r = { unit: unit, interval: Math.max(1, interval), days: days.slice().sort(), start: start, end: end }
@@ -796,6 +805,11 @@ Item {
     // one names no start.
     function summary(r) {
         if (!r) return qsTr("Does not repeat")
+        // (A series' rule as read: Teams' words for the rule a save sends,
+        // not the form's lossy reading of it; TASK-1065.)
+        const kept = keptRepeatText ? SeriesKept.keptArgs(r) : null
+        const said = kept ? keptRepeatText(kept, sentRecurrence(r), startAt) : ""
+        if (said) return said
         const n = r.interval, s = fmtDate(r.start), e = r.end ? fmtDate(r.end) : ""
         const d = r.days.slice().sort()
         if (r.unit === "day" || r.unit === "week" && n === 1 && d.length === 7)
@@ -867,7 +881,7 @@ Item {
             scope: seriesScoped ? scope : "",
             online: channel || backend.personalAccount ? true : online,
             channel: channel,
-            recurrence: recurrence ? { patternType: recurrence.patternType, daily: recurrence.daily, weekly: recurrence.weekly, monthly: recurrence.monthly, yearly: recurrence.yearly, range: { startDate: recurrence.start, endDate: recurrence.end } } : null,
+            recurrence: sentRecurrence(recurrence),
             showAs: showAs,
             send: send,
             editingId: editingId,
@@ -3946,7 +3960,7 @@ Item {
                 }
                 LinkButton { visible: !!recDialog.end; anchors.verticalCenter: parent.verticalCenter; label: qsTr("Remove"); bold: true; onClicked: recDialog.end = null }
             }
-            Text { x: 112; textFormat: Text.PlainText; text: root.summary(recDialog.draft); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+            Text { x: 112; textFormat: Text.PlainText; text: root.summary(recDialog.kept()); font.family: theme.font; font.pixelSize: 12; color: theme.text }
             Row {
                 anchors.right: parent.right
                 spacing: 8

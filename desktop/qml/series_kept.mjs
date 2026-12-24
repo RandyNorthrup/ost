@@ -20,6 +20,7 @@
 export function keepRead(from, to, start = true) {
     if (!from || !from.read) return to;
     to.read = true;
+    to.graph = from.graph;
     if (from.rangeSet) to.rangeSet = true;
     if (from.intervalSet) to.intervalSet = true;
     if (start && from.startSet) to.startSet = true;
@@ -51,4 +52,12 @@ export function flags(r, edited) {
         recurrenceIntervalSet: kept && !!r.intervalSet,
         recurrenceStartSet: kept && !!r.startSet,
     };
+}
+
+/// What the calendar backend's keptRepeatText takes of a repeat for its
+/// words (the series' recurrence as read and the marks a save sends), or
+/// null when it isn't the rule as read.
+export function keptArgs(r) {
+    if (!r || !r.read || !r.graph) return null;
+    return { read: r.graph, marks: [!!r.intervalSet, !!r.rangeSet, !!r.startSet] };
 }

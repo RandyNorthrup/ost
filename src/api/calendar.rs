@@ -5330,17 +5330,15 @@ fn update_event_request(
     // new repeat starts on the occurrence's date.
     let following = form.scope == "following";
     let kept = || {
-        let r = form.recurrence.as_ref()?;
-        let kept = Kept {
-            interval: r
-                .get("pattern")
-                .and_then(form_pattern_interval)
-                .filter(|_| form.recurrence_interval_set),
-            range_set: form.recurrence_range_set,
-            start_set: form.recurrence_start_set,
-            date: r.get("pattern").and_then(form_pattern_date),
-        };
-        ews_kept_recurrence(cur.get("recurrence")?, r.get("range")?, kept)
+        kept_ews(
+            cur.get("recurrence")?,
+            form.recurrence.as_ref()?,
+            [
+                form.recurrence_interval_set,
+                form.recurrence_range_set,
+                form.recurrence_start_set,
+            ],
+        )
     };
     // (Kept but not something Outlook's form can send as read: nothing is
     // sent rather than the form's lossy reading of it; TASK-1065.)
@@ -5607,6 +5605,22 @@ fn ews_recurrence(r: &serde_json::Value) -> Option<serde_json::Value> {
     )
 }
 
+/// Outlook's month names (its yearly recurrences' `Month`).
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
 /// A series whose own rule stays while its count, dates or end change, but
 /// which can't be sent as it was read (TASK-1065): nothing is sent, and the
 /// form stays open with this.
@@ -5664,20 +5678,6 @@ fn ews_kept_recurrence(
             _ => None,
         }
     };
-    const MONTHS: [&str; 12] = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ];
     let month = || {
         n("month")
             .filter(|m| (1..=12).contains(m))
@@ -5775,6 +5775,100 @@ fn ews_kept_recurrence(
     Some(
         serde_json::json!({ "__type": "RecurrenceType:#Exchange", "RecurrencePattern": pattern, "RecurrenceRange": range }),
     )
+}
+
+/// A kept repeat as Outlook's update sends it (TASK-1065): the series'
+/// recurrence as Graph read it, the form's (`{pattern, range}`, as the
+/// form sends it) and its marks [interval set, range set, start set]. None
+/// where the update refuses.
+fn kept_ews(
+    read: &serde_json::Value,
+    form: &serde_json::Value,
+    [interval_set, range_set, start_set]: [bool; 3],
+) -> Option<serde_json::Value> {
+    let p = form.get("pattern");
+    let kept = Kept {
+        interval: p.and_then(form_pattern_interval).filter(|_| interval_set),
+        range_set,
+        start_set,
+        date: p.and_then(form_pattern_date),
+    };
+    ews_kept_recurrence(read, form.get("range")?, kept)
+}
+
+/// The form's words for a kept repeat (TASK-1065): Teams' sentence
+/// (meeting_info's recurrence_text) for the very rule a save sends, from
+/// the same inputs as `kept_ews`; the rule as read where the save refuses.
+pub fn kept_repeat_text(
+    read: &serde_json::Value,
+    form: &serde_json::Value,
+    marks: [bool; 3],
+    start: jiff::Timestamp,
+    tz: &jiff::tz::TimeZone,
+) -> Option<String> {
+    let sent = kept_ews(read, form, marks).and_then(|r| ews_as_graph(&r));
+    crate::calling::meeting_info::recurrence_text(sent.as_ref().unwrap_or(read), start, tz)
+}
+
+/// Outlook's `RecurrenceType` (as `ews_kept_recurrence` makes it) back in
+/// Graph's words (`{pattern, range}`), for meeting_info's sentences.
+fn ews_as_graph(r: &serde_json::Value) -> Option<serde_json::Value> {
+    let p = r.get("RecurrencePattern")?;
+    let g = |k: &str| p.get(k).cloned().unwrap_or_default();
+    let days: Vec<String> = match p.get("DaysOfWeek").and_then(|d| d.as_str()) {
+        Some("Day") => vec![
+            "sunday",
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect(),
+        Some("Weekday") => vec!["monday", "tuesday", "wednesday", "thursday", "friday"]
+            .into_iter()
+            .map(String::from)
+            .collect(),
+        Some("WeekendDay") => vec!["saturday".into(), "sunday".into()],
+        Some(d) => d.split_whitespace().map(str::to_ascii_lowercase).collect(),
+        None => vec![],
+    };
+    let month = p
+        .get("Month")
+        .and_then(|m| m.as_str())
+        .and_then(|m| MONTHS.iter().position(|x| *x == m))
+        .map(|i| i + 1);
+    let ty = match p.get("__typename")?.as_str()? {
+        "DailyRecurrence" => "daily",
+        "WeeklyRecurrence" => "weekly",
+        "AbsoluteMonthlyRecurrence" => "absoluteMonthly",
+        "RelativeMonthlyRecurrence" => "relativeMonthly",
+        "AbsoluteYearlyRecurrence" => "absoluteYearly",
+        "RelativeYearlyRecurrence" => "relativeYearly",
+        _ => return None,
+    };
+    let index = p
+        .get("DayOfWeekIndex")
+        .and_then(|i| i.as_str())
+        .map(str::to_ascii_lowercase);
+    let rg = r.get("RecurrenceRange")?;
+    let range = match rg.get("__typename")?.as_str()? {
+        "EndDateRecurrence" => {
+            serde_json::json!({ "type": "endDate", "startDate": rg["StartDate"], "endDate": rg["EndDate"] })
+        }
+        "NumberedRecurrence" => {
+            serde_json::json!({ "type": "numbered", "startDate": rg["StartDate"], "numberOfOccurrences": rg["NumberOfOccurrences"] })
+        }
+        _ => serde_json::json!({ "type": "noEnd", "startDate": rg["StartDate"] }),
+    };
+    Some(serde_json::json!({
+        "pattern": { "type": ty, "interval": p.get("Interval").cloned().unwrap_or(1.into()), "daysOfWeek": days,
+                     "index": index, "dayOfMonth": g("DayOfMonth"), "month": month },
+        "range": range,
+    }))
 }
 
 /// What of the form's repeat goes into a kept one (TASK-1065): its count

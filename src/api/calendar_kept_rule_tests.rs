@@ -630,3 +630,106 @@ fn a_middle_tier_series_by_date_takes_its_new_starts_day() {
     team_event_changes(&mut ev, &changes(to26), &form, "team@example.test").unwrap();
     assert_eq!(ev["eventRecurrencePattern"], relative);
 }
+
+/// The form's words for a series' kept repeat (TASK-1065): Teams' sentence
+/// (meeting_info's recurrence_text) for the rule the save sends, from the
+/// same inputs, never the form's lossy reading ("on day 4"); where the save
+/// refuses, the rule as read.
+#[test]
+fn the_form_says_the_rule_its_save_sends() {
+    let pst = jiff::tz::TimeZone::fixed(jiff::tz::offset(-8));
+    let start: jiff::Timestamp = "2027-01-04T18:00:00Z".parse().unwrap();
+    let words = |read: &serde_json::Value, form: serde_json::Value, marks: [bool; 3]| {
+        kept_repeat_text(read, &form, marks, start, &pst).unwrap()
+    };
+    let said = |pattern: serde_json::Value, range: serde_json::Value| {
+        crate::calling::meeting_info::recurrence_text(
+            &json!({"pattern": pattern, "range": range}),
+            start,
+            &pst,
+        )
+        .unwrap()
+    };
+    let numbered = json!({"type": "numbered"});
+    // Relative (the first Monday, 12 times): a new count, Until, a new start.
+    let rel = first_monday_12_times();
+    let first_monday = |n: u64| json!({"type": "relativeMonthly", "interval": n, "daysOfWeek": ["monday"], "index": "first"});
+    let t = words(&rel, form_repeat(2, None), [true, false, false]);
+    assert_eq!(t, said(first_monday(2), numbered.clone()));
+    assert!(!t.contains("day 4"), "{t}");
+    assert_eq!(
+        words(
+            &rel,
+            form_repeat(1, Some("2027-06-07T00:00:00-07:00")),
+            [false, true, false]
+        ),
+        said(
+            first_monday(1),
+            json!({"type": "endDate", "endDate": "2027-06-07"})
+        )
+    );
+    let mut later = form_repeat(1, None);
+    later["range"]["startDate"] = json!("2027-01-11T00:00:00-08:00");
+    later["pattern"]["monthly"]["dayOfMonth"] = json!(11);
+    assert_eq!(
+        words(&rel, later, [false, false, true]),
+        said(first_monday(1), numbered.clone())
+    );
+    // By date (day 24, 12 times): a new count, Until, a new start (the 26th).
+    let day24 = json!({
+        "pattern": {"type": "absoluteMonthly", "interval": 1, "dayOfMonth": 24, "firstDayOfWeek": "sunday",
+                    "index": "first", "month": 0, "daysOfWeek": []},
+        "range": {"type": "numbered", "startDate": "2026-12-24", "endDate": "0001-01-01", "numberOfOccurrences": 12}
+    });
+    let by_date = |n: u64, day: u64, from: &str, end: Option<&str>| {
+        json!({"pattern": {"patternType": 3, "monthly": {"interval": n, "dayOfMonth": day}},
+               "range": {"startDate": from, "endDate": end}})
+    };
+    let on =
+        |n: u64, day: u64| json!({"type": "absoluteMonthly", "interval": n, "dayOfMonth": day});
+    assert_eq!(
+        words(
+            &day24,
+            by_date(2, 24, "2026-12-24T00:00:00-08:00", None),
+            [true, false, false]
+        ),
+        said(on(2, 24), numbered.clone())
+    );
+    assert_eq!(
+        words(
+            &day24,
+            by_date(
+                1,
+                24,
+                "2026-12-24T00:00:00-08:00",
+                Some("2027-03-24T00:00:00-07:00")
+            ),
+            [false, true, false]
+        ),
+        said(
+            on(1, 24),
+            json!({"type": "endDate", "endDate": "2027-03-24"})
+        )
+    );
+    assert_eq!(
+        words(
+            &day24,
+            by_date(1, 26, "2026-12-26T00:00:00-08:00", None),
+            [false, false, true]
+        ),
+        said(on(1, 26), numbered.clone())
+    );
+    // Refused (yearly every 2 years can't be sent as read): the rule as read,
+    // not the form's.
+    let yearly = json!({"pattern": {"type": "absoluteYearly", "interval": 1, "dayOfMonth": 24, "month": 12},
+                        "range": {"type": "noEnd", "startDate": "2026-12-24"}});
+    let every_2_years = json!({"pattern": {"patternType": 5, "yearly": {"interval": 2, "month": 12, "dayOfMonth": 24}},
+                               "range": {"startDate": "2026-12-24T00:00:00-08:00", "endDate": null}});
+    assert_eq!(
+        words(&yearly, every_2_years, [true, false, false]),
+        said(
+            json!({"type": "absoluteYearly", "interval": 1, "dayOfMonth": 24, "month": 12}),
+            json!({"type": "noEnd"})
+        )
+    );
+}
