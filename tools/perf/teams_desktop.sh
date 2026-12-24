@@ -45,26 +45,47 @@ load_note() {
   if [ "${FORCE:-0}" != 1 ] && awk -v c="$cpu" 'BEGIN{exit !(c>=15)}'; then echo "$H busy: $l" >&2; return 1; fi
   echo "$H $l${FORCE:+ forced}"
 }
-tunnel_up() { ss -ltn "sport = :$LPORT" | grep -q LISTEN || ssh -f -N -o ExitOnForwardFailure=yes -L "$LPORT:127.0.0.1:$RPORT" "$H" 2>/dev/null; }
+# Whether ssh's command line ($1) forwards LPORT to RPORT on this run's PC: a tunnel another run
+# left on LPORT for another PC (or port) is never taken for this one's.
+tunnel_args_ok() { [[ " $1 " == *" -L $LPORT:127.0.0.1:$RPORT "* && " $1 " == *" $H "* ]]; }
+# The listener on LPORT is this PC's tunnel, or there is none; else it stops (exit 3).
+tunnel_check() {
+  local p a
+  for p in $(ss -ltnpH "sport = :$LPORT" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do
+    a=$(ps -o args= -p "$p" 2>/dev/null || true)
+    tunnel_args_ok "$a" || { echo "LPORT $LPORT is taken by another tunnel or program (pid $p: $a), not $H:$RPORT; close it or set LPORT" >&2; exit 3; }
+  done
+}
+tunnel_up() { tunnel_check; ss -ltn "sport = :$LPORT" | grep -q LISTEN || ssh -f -N -o ExitOnForwardFailure=yes -L "$LPORT:127.0.0.1:$RPORT" "$H" 2>/dev/null; }
 tunnel_down() { for p in $(ss -ltnpH "sport = :$LPORT" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do [ "$(ps -o comm= -p "$p")" = ssh ] && kill "$p"; done; }
 # What Teams on the PC runs with, each part behind a fixed marker: ENV=[the user's
 # WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS] PROCDBG=[ms-teams/msedgewebview2 processes whose command line
 # has remote-debugging-port] PROCS=[all of them]. As -EncodedCommand: no quoting lost on the way (a
 # runner's own query once lost its quotes, failed, and was read as "off": 2026-12-24).
+# Any error stops it before DONE=[1] (a standalone PowerShell would go on after a non-terminating
+# one and print markers that look like a good read) and prints ERROR=[...] instead.
 PS_DBG=$(cat <<'PS1'
-$v = [Environment]::GetEnvironmentVariable('WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS', 'User')
-"ENV=[$v]"
-$all = @(Get-CimInstance Win32_Process -Filter "Name='ms-teams.exe' or Name='msedgewebview2.exe'")
-$d = @($all | Where-Object { $_.CommandLine -match 'remote-debugging-port' })
-"PROCDBG=[$($d.Count)] PROCS=[$($all.Count)]"
+$ErrorActionPreference = 'Stop'
+try {
+  $v = [Environment]::GetEnvironmentVariable('WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS', 'User')
+  "ENV=[$v]"
+  $all = @(Get-CimInstance Win32_Process -Filter "Name='ms-teams.exe' or Name='msedgewebview2.exe'")
+  $d = @($all | Where-Object { $_.CommandLine -match 'remote-debugging-port' })
+  "PROCDBG=[$($d.Count)] PROCS=[$($all.Count)]"
+  "DONE=[1]"
+} catch { "ERROR=[$($_.Exception.Message)]" }
 PS1
 )
 dbg_raw() { timeout 60 ssh -o BatchMode=yes "$H" "powershell -NoProfile -EncodedCommand $(printf '%s' "$PS_DBG" | iconv -t UTF-16LE | base64 -w0)" </dev/null 2>&1 | tr -d '\r'; }
-# off / on / NOT READ BACK (all three markers or it can't say: a missing marker is never "off").
+# off / on / NOT READ BACK: all four markers and no error, or it can't say (a missing marker, or
+# PowerShell's error text next to them, is never "off").
 dbg_verdict() {
   local o e p n; o=$(cat)
   e=$(grep -o 'ENV=\[[^]]*\]' <<<"$o" | head -1 || true); p=$(grep -o 'PROCDBG=\[[0-9]*\]' <<<"$o" | head -1 || true); n=$(grep -o 'PROCS=\[[0-9]*\]' <<<"$o" | head -1 || true)
-  [ -n "$e" ] && [ -n "$p" ] && [ -n "$n" ] || { echo "NOT READ BACK ($(head -c 120 <<<"$o" | tr '\n' ' '))"; return; }
+  if [ -z "$e" ] || [ -z "$p" ] || [ -z "$n" ] || ! grep -q 'DONE=\[1\]' <<<"$o" \
+     || grep -qE 'ERROR=\[|FullyQualifiedErrorId|CategoryInfo|Exception' <<<"$o"; then
+    echo "NOT READ BACK ($(head -c 120 <<<"$o" | tr '\n' ' '))"; return
+  fi
   if [[ "$e" == *remote-debugging* ]] || [ "$p" != "PROCDBG=[0]" ]; then echo "on ($e $p $n)"; else echo "off ($e $p $n)"; fi
 }
 # The record's UTC time to the millisecond: %N in full, less its last six digits
@@ -93,6 +114,8 @@ case "$cmd" in
     case "$v" in off*) ;; on*) exit 1 ;; *) exit 2 ;; esac ;;
   dbg-verdict)   # (the read-back's verdict on a sample on stdin: the script's own test)
     dbg_verdict ;;
+  tunnel-args-ok)   # (whether an ssh command line is this PC's tunnel: the script's own test)
+    tunnel_args_ok "$1" ;;
   startup)
     kind=$1; n=${2:-5}; tunnel_up
     for i in $(seq $(( ${RUN0:-0} + 1 )) $(( ${RUN0:-0} + n ))); do  # RUN0: run-number offset when resuming
