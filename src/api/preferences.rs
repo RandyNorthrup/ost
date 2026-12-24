@@ -14,17 +14,16 @@ const PROPERTY: &str = "userPersonalSettings";
 
 /// Your settings, `{}` when none are saved.
 pub async fn personal_settings(client: &TeamsClient) -> Result<serde_json::Value> {
-    let url = format!("{}/v1/users/ME/properties", client.chat_service_url());
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("User properties reply")?;
-    Ok(v.get(PROPERTY)
+    let v = super::user_props::user_properties(client).await?;
+    Ok(personal_settings_from(&v))
+}
+
+/// The settings in a user properties object.
+fn personal_settings_from(v: &serde_json::Value) -> serde_json::Value {
+    v.get(PROPERTY)
         .and_then(|s| s.as_str())
         .and_then(|s| serde_json::from_str(s).ok())
-        .unwrap_or_else(|| serde_json::json!({})))
+        .unwrap_or_else(|| serde_json::json!({}))
 }
 
 /// `patch` merged into `base`, objects key by key (Teams' updateUserPreferences
@@ -48,7 +47,9 @@ pub async fn update_personal_settings(
     client: &TeamsClient,
     patch: &serde_json::Value,
 ) -> Result<()> {
-    let all = merged(personal_settings(client).await?, patch);
+    // (Read afresh: the whole object is written back, TASK-0883.)
+    let now = super::user_props::user_properties_fresh(client).await?;
+    let all = merged(personal_settings_from(&now), patch);
     let url = format!(
         "{}/v1/users/ME/properties?name={PROPERTY}",
         client.chat_service_url()
@@ -102,9 +103,19 @@ pub fn call_accessibility_defaults() -> serde_json::Value {
 
 /// Your calling accessibility settings (Teams' defaults where unsaved).
 pub async fn call_accessibility_settings(client: &TeamsClient) -> Result<serde_json::Value> {
-    let url = format!("{}/v1/users/ME/properties", client.chat_service_url());
-    let v: serde_json::Value = match client.chat_get(&url).await {
-        Ok(r) => r.json().await.context("User properties reply")?,
+    call_accessibility_read(client, false).await
+}
+
+/// [`call_accessibility_settings`], `fresh` for a write ([`super::user_props::
+/// user_properties_fresh`]).
+async fn call_accessibility_read(client: &TeamsClient, fresh: bool) -> Result<serde_json::Value> {
+    let read = if fresh {
+        super::user_props::user_properties_fresh(client).await
+    } else {
+        super::user_props::user_properties(client).await
+    };
+    let v: serde_json::Value = match read {
+        Ok(v) => (*v).clone(),
         // An account that never saved a property has none yet: Teams'
         // defaults (as all_properties).
         Err(e) if format!("{e:#}").contains("UserProperties not found") => serde_json::json!({}),
@@ -129,7 +140,8 @@ pub async fn update_call_accessibility_settings(
     client: &TeamsClient,
     patch: &serde_json::Value,
 ) -> Result<serde_json::Value> {
-    let mut all = merged(call_accessibility_settings(client).await?, patch);
+    // (Read afresh: the whole object is written back, TASK-0883.)
+    let mut all = merged(call_accessibility_read(client, true).await?, patch);
     if let Some(o) = all.as_object_mut() {
         o.insert("__typename".into(), "CallAccessibilitySettings".into());
     }
@@ -192,9 +204,19 @@ pub const PLAIN_PROPERTIES: [&str; 11] = [
 /// All your user properties, the JSON-string ones parsed (Settings reads
 /// these; unsaved settings are absent and take Teams' defaults).
 pub async fn all_properties(client: &TeamsClient) -> Result<serde_json::Value> {
-    let url = format!("{}/v1/users/ME/properties", client.chat_service_url());
-    let resp = match client.chat_get(&url).await {
-        Ok(r) => r,
+    all_properties_read(client, false).await
+}
+
+/// [`all_properties`], `fresh` for a write ([`super::user_props::
+/// user_properties_fresh`]).
+async fn all_properties_read(client: &TeamsClient, fresh: bool) -> Result<serde_json::Value> {
+    let read = if fresh {
+        super::user_props::user_properties_fresh(client).await
+    } else {
+        super::user_props::user_properties(client).await
+    };
+    let v = match read {
+        Ok(v) => v,
         // An account that never saved a property has none yet (404,
         // "UserProperties not found"): every setting is at its default.
         Err(e) if format!("{e:#}").contains("UserProperties not found") => {
@@ -202,7 +224,6 @@ pub async fn all_properties(client: &TeamsClient) -> Result<serde_json::Value> {
         }
         Err(e) => return Err(e),
     };
-    let v: serde_json::Value = resp.json().await.context("User properties reply")?;
     Ok(parsed_properties(&v))
 }
 
@@ -232,7 +253,8 @@ pub async fn set_property(
         if name == CALL_ACCESSIBILITY {
             return update_call_accessibility_settings(client, value).await;
         }
-        let all = all_properties(client).await?;
+        // (Read afresh: the whole object is written back, TASK-0883.)
+        let all = all_properties_read(client, true).await?;
         let base = all
             .get(name)
             .cloned()

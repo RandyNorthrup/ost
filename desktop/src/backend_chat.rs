@@ -8011,6 +8011,9 @@ impl qobject::ChatBackend {
     }
 
     pub fn retry_chats(self: Pin<&mut Self>) {
+        // A person's Retry reads the user properties (favorites, teams
+        // order) afresh too, not the minute's kept answer (TASK-0883).
+        api::user_props::forget_all();
         self.reload_chats();
     }
 

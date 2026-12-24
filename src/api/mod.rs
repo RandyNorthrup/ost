@@ -113,6 +113,7 @@ pub mod tfl_people;
 pub mod translation;
 pub mod updates;
 pub mod url_preview;
+pub mod user_props;
 pub mod versions;
 pub mod video_clips;
 pub mod voicemail;
