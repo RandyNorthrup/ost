@@ -188,6 +188,42 @@ fn outside_an_isolated_run_another_accounts_window_is_left_alone() {
 #[test]
 fn nothing_is_isolated_outside_a_harness_run() {
     assert!(isolate(false).unwrap().is_none());
+    let (base, runtime) = device("none");
+    let mut marked = false;
+    assert!(
+        isolate_in(false, Some(base), Some(runtime), || marked = true)
+            .unwrap()
+            .is_none()
+    );
+    assert!(!marked, "not marked isolated outside a harness run");
+}
+
+#[test]
+fn a_window_that_restarted_itself_is_marked_isolated_too() {
+    // Another account's window that a run started, after Save and restart:
+    // it came with the run's folder (reuse) and has no harness flags, so
+    // only the mark sends its ddv.json there (Codex, harness_config.rs:185).
+    let (base, runtime) = device("reuse");
+    let first = prepare(&base, &runtime, "reuse").unwrap();
+    let dir = first.dir.clone();
+    let mut marked = false;
+    let again = isolate_in(true, Some(base.clone()), Some(dir.clone()), || {
+        marked = true
+    })
+    .unwrap()
+    .expect("a folder");
+    assert_eq!(again.dir, dir, "the folder it came with");
+    assert!(marked, "marked isolated on the restart path too");
+    // Its end check is the normal one: nothing changed, nothing found.
+    assert!(!again.finish(false));
+    let _ = std::fs::remove_dir_all(base.parent().unwrap());
+}
+
+#[test]
+fn without_a_config_folder_the_run_is_refused_and_not_marked() {
+    let mut marked = false;
+    assert!(isolate_in(true, None, None, || marked = true).is_err());
+    assert!(!marked);
 }
 
 #[test]

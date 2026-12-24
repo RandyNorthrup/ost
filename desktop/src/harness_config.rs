@@ -173,44 +173,66 @@ pub fn wanted(harness: bool, mark: Option<std::ffi::OsString>) -> bool {
 /// Without a runtime folder the run is refused: it would write the
 /// device's settings.
 pub fn isolate(harness: bool) -> Result<Option<Isolation>, String> {
+    isolate_in(
+        harness,
+        device_config_base(),
+        own_path("").filter(|d| d.is_dir()),
+        || teams_cli::api::harness_guard::set_config_isolated(true),
+    )
+}
+
+/// [`isolate`] with its inputs given: the device's config base, the folder
+/// a run that restarted itself came with (`reuse`), and `mark`, which tells
+/// the library this process is isolated. `mark` runs on every path that
+/// returns a folder: a window a run started that restarts itself (Save and
+/// restart, a sign-out) takes the `reuse` path and is no harness run, so
+/// without it ddv.json would go to the device's file (TASK-1047).
+fn isolate_in(
+    harness: bool,
+    base: Option<PathBuf>,
+    reuse: Option<PathBuf>,
+    mark: impl FnOnce(),
+) -> Result<Option<Isolation>, String> {
     if !harness {
         return Ok(None);
     }
-    let base = device_config_base().ok_or("no config folder (neither XDG_CONFIG_HOME nor HOME)")?;
+    let base = base.ok_or("no config folder (neither XDG_CONFIG_HOME nor HOME)")?;
     // A run that restarted itself (Save and restart) keeps its folder: it
     // came with the environment, and the settings it saved are there.
-    if let Some(dir) = own_path("").filter(|d| d.is_dir()) {
+    let iso = if let Some(dir) = reuse {
         let watched = watched(&base);
         let before = snapshot(&watched);
-        return Ok(Some(Isolation {
+        Isolation {
             dir,
             watched,
             before,
-        }));
-    }
-    let runtime = teams_cli::private_files::runtime_dir()
-        .map_err(|e| format!("no runtime folder for the run's config: {e}"))?;
-    let tag = format!(
-        "{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    );
-    let iso =
-        prepare(&base, &runtime, &tag).map_err(|e| format!("the run's config folder: {e}"))?;
-    // SAFETY: called first thing in `main`, before any other thread exists
-    // to read the environment.
-    unsafe {
-        std::env::set_var("OST_HARNESS_CONFIG", &iso.dir);
-        if std::env::var_os("OST_HARNESS_SETTINGS").is_none_or(|p| p.is_empty()) {
-            std::env::set_var("OST_HARNESS_SETTINGS", iso.dir.join("desktop.json"));
         }
-    }
+    } else {
+        let runtime = teams_cli::private_files::runtime_dir()
+            .map_err(|e| format!("no runtime folder for the run's config: {e}"))?;
+        let tag = format!(
+            "{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let iso =
+            prepare(&base, &runtime, &tag).map_err(|e| format!("the run's config folder: {e}"))?;
+        // SAFETY: called first thing in `main`, before any other thread exists
+        // to read the environment.
+        unsafe {
+            std::env::set_var("OST_HARNESS_CONFIG", &iso.dir);
+            if std::env::var_os("OST_HARNESS_SETTINGS").is_none_or(|p| p.is_empty()) {
+                std::env::set_var("OST_HARNESS_SETTINGS", iso.dir.join("desktop.json"));
+            }
+        }
+        iso
+    };
     // (The library's files that follow the folder, ddv.json, ask this: a
     // window a run started is no harness run but keeps its config here too.)
-    teams_cli::api::harness_guard::set_config_isolated(true);
+    mark();
     Ok(Some(iso))
 }
 
