@@ -584,7 +584,7 @@ mod tests {
         // links are the gate's: see html_sanitizer_links_are_the_gates.)
         assert!(connector.contains("htmlBlocks(Backends.core.safeCardHtml(String(t)))"));
         assert!(!connector.contains("cleanHtml"));
-        assert!(qml("AppDetailsDialog.qml").contains("backend.linkHref(String(u))"));
+        assert!(qml("AppDetailsDialog.qml").contains("Backends.core.linkHref(String(u))"));
     }
 
     /// The engine's HTML sanitizer keeps a link exactly when the gate
