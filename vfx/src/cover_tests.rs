@@ -176,6 +176,7 @@ fn before_the_first_mask_the_whole_frame_is_covered() {
         Background::Blur(Blur::Standard),
         Background::Blur(Blur::Portrait),
         Background::Picture(blue()),
+        Background::Loading,
     ] {
         choose(bg);
         let mut p = Processor::with_segmenter(silent);
@@ -249,6 +250,21 @@ fn a_worker_that_stops_leaves_the_frame_covered() {
         f[10 * W + 5] > 40,
         "the whole frame is the picture: you too"
     );
+    choose(Background::None);
+}
+
+#[test]
+fn a_background_still_loading_is_covered_with_a_mask_too() {
+    let _g = fresh();
+    choose(Background::Loading);
+    let mut p = Processor::with_segmenter(answers);
+    let (shown, _) = run(&mut p, &room(W, H, true), W, H, Duration::from_millis(300));
+    assert!(p.have_mask, "the stand-in's masks came");
+    assert_eq!(shown, 0);
+    let mut f = room(W, H, true);
+    p.process(W as u32, H as u32, &mut f);
+    assert!(p.room_hidden());
+    assert!(!shows_marker(&f, W, H));
     choose(Background::None);
 }
 
