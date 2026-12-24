@@ -245,7 +245,7 @@ fn watch_calendar_pushes(qt: cxx_qt::CxxQtThread<qobject::CalendarBackend>) {
 /// Where a new meeting's picks wait to be set (TASK-1091): a file in this
 /// profile's own folder, kept from the meeting's create until an answer
 /// about them is given.
-fn pending_options_file() -> Option<std::path::PathBuf> {
+pub(crate) fn pending_options_file() -> Option<std::path::PathBuf> {
     teams_cli::private_fs::account_dir(crate::account_files::MEETING_OPTIONS)
         .ok()
         .map(|d| d.join("pending.json"))
@@ -777,7 +777,9 @@ impl qobject::CalendarBackend {
                         let o = if op == "setPersonalMeetingOptions" {
                             let changes: Vec<(String, serde_json::Value)> = args["changes"].as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
                             let c: Vec<(&str, serde_json::Value)> = changes.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
-                            api::meeting_options::personal_set(&client, &id, &c).await?
+                            // (Held as every save of a meeting's options is: TASK-1091.)
+                            let key = api::meeting_options::link_key(link);
+                            api::meeting_options::saving(pending_options_file().as_deref(), &key, api::meeting_options::SAVE_WAIT, api::meeting_options::personal_set(&client, &id, &c)).await?
                         } else {
                             api::meeting_options::personal_get(&client, &id).await?
                         };
@@ -792,14 +794,19 @@ impl qobject::CalendarBackend {
                             .filter(|l| l.tenant_id.is_some() && l.organizer_id.is_some())
                             .ok_or_else(|| anyhow::anyhow!("Not a Teams meeting"))?;
                         let (tenant, organizer) = (link.tenant_id.clone().unwrap_or_default(), link.organizer_id.clone().unwrap_or_default());
+                        // (Every save of the meeting's options holds the meeting
+                        // while it reads and posts, as the background save of a
+                        // new meeting's picks does: none posts over another's
+                        // values, TASK-1091.)
+                        let (held_in, key) = (pending_options_file(), api::meeting_options::meeting_key(&link));
                         if op == "eventFacilitator" {
-                            let on = api::meeting_options::set_facilitator(&client, &tenant, &organizer, &link.thread_id, &link.message_id, args["on"].as_bool().unwrap_or(true)).await?;
+                            let on = api::meeting_options::saving(held_in.as_deref(), &key, api::meeting_options::SAVE_WAIT, api::meeting_options::set_facilitator(&client, &tenant, &organizer, &link.thread_id, &link.message_id, args["on"].as_bool().unwrap_or(true))).await?;
                             return Ok(json!({ "facilitator": on, "joinUrl": s("joinUrl") }));
                         }
                         let mut o = if op == "setEventOptions" {
                             let changes: Vec<(String, serde_json::Value)> = args["changes"].as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
                             let c: Vec<(&str, serde_json::Value)> = changes.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
-                            api::meeting_options::set(&client, &tenant, &organizer, &link.thread_id, &link.message_id, &c).await?
+                            api::meeting_options::saving(held_in.as_deref(), &key, api::meeting_options::SAVE_WAIT, api::meeting_options::set(&client, &tenant, &organizer, &link.thread_id, &link.message_id, &c)).await?
                         } else {
                             api::meeting_options::get(&client, &tenant, &organizer, &link.thread_id, &link.message_id).await?
                         };
@@ -1161,7 +1168,7 @@ impl qobject::CalendarBackend {
                         let file = pending_options_file();
                         let _claim = match file.as_deref().map(|f| api::meeting_options::pending_add(f, &p)) {
                             Some(Ok(api::meeting_options::Claimed::Busy)) => {
-                                anyhow::bail!("These options are being set in another OST window")
+                                anyhow::bail!("These options are being saved elsewhere (another OST window, or an Apply): nothing was sent. Try again in a moment.")
                             }
                             Some(Ok(api::meeting_options::Claimed::Mine(c))) => Some(c),
                             Some(Err(e)) => {

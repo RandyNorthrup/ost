@@ -1034,3 +1034,147 @@ async fn picks_left_by_a_closed_run_are_set_at_the_next_start() {
     assert!(pending_for(&file, &join_link(), NOW).is_none());
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }
+
+/// A meeting's options as the service keeps them: a read gives what's
+/// there (the first `slow` reads answered 600 ms late, as a read the
+/// background save made and posts after), a post sets what it carries.
+fn kept_options(server: &MockServer, slow: usize) -> std::sync::Arc<std::sync::Mutex<Value>> {
+    let state = std::sync::Arc::new(std::sync::Mutex::new(json!({
+        "AutoAdmittedUsers": "Everyone",
+        "AllowMeetingChat": "Enabled",
+    })));
+    let reads = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let s = state.clone();
+    server.on("GET", &options_url(), move |_| {
+        let now = s.lock().unwrap().clone();
+        if reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < slow {
+            std::thread::sleep(std::time::Duration::from_millis(600));
+        }
+        Reply::json(
+            200,
+            json!({"options": [
+                {"name": "AutoAdmittedUsers", "type": "List", "currentValue": now["AutoAdmittedUsers"]},
+                {"name": "AllowMeetingChat", "type": "List", "currentValue": now["AllowMeetingChat"]},
+            ]}),
+        )
+    });
+    let s = state.clone();
+    server.on("POST", &options_url(), move |r| {
+        let body = r.json();
+        let mut now = s.lock().unwrap();
+        for o in body["options"].as_array().into_iter().flatten() {
+            now[o["name"].as_str().unwrap_or_default()] = o["currentValue"].clone();
+        }
+        // (The reply lists the options as saved, as the service's does.)
+        Reply::json(200, json!({"success": true, "options": body["options"]}))
+    });
+    state
+}
+
+async fn apply(
+    client: &TeamsClient,
+    file: &std::path::Path,
+    name: &'static str,
+    value: &'static str,
+) -> Result<MeetingOptions> {
+    let key = link_key(&join_link());
+    saving(Some(file), &key, SAVE_WAIT, async {
+        set(client, TENANT, ME_OID, THREAD, "0", &[(name, json!(value))]).await
+    })
+    .await
+}
+
+// TASK-1091 (review of #954): Apply next to the background save of a new
+// meeting's picks. The save reads, then posts every option; an Apply of
+// another option in between, unheld, read the old lobby and wrote it back
+// over the pick, both saying they saved. Held, the Apply waits for the
+// save, then reads what it set: the lobby as picked AND the other option.
+#[tokio::test]
+async fn an_apply_waits_for_the_background_save_of_its_meeting() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let state = kept_options(&server, 1);
+    let file = pending_file("apply-waits");
+    let p = pending(&join_link(), "8:orgid:me");
+    let claim = held(pending_add(&file, &p).unwrap());
+    let save = async {
+        let v = settle(&client, &p, Some(&file)).await;
+        drop(claim);
+        v
+    };
+    let chat = async {
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        apply(&client, &file, "AllowMeetingChat", "Disabled").await
+    };
+    let (v, a) = tokio::join!(save, chat);
+    assert_eq!(v["set"], json!(["AutoAdmittedUsers"]), "{v}");
+    assert!(a.is_ok(), "{a:?}");
+    let now = state.lock().unwrap().clone();
+    assert_eq!(now["AutoAdmittedUsers"], "OrganizerOnly", "the pick stays");
+    assert_eq!(
+        now["AllowMeetingChat"], "Disabled",
+        "and the Apply's option is set"
+    );
+    // (The call's own link names the same meeting, so its Apply holds it too.)
+    let l = crate::calling::outgoing::MeetingLink::parse(&join_link()).unwrap();
+    assert_eq!(meeting_key(&l), link_key(&join_link()));
+}
+
+// Two Applies of one meeting at once (the event's dialog and the call's):
+// neither writes the other's option back.
+#[tokio::test]
+async fn two_applies_of_one_meeting_keep_both() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let state = kept_options(&server, 1);
+    let file = pending_file("two-applies");
+    let lobby = apply(&client, &file, "AutoAdmittedUsers", "OrganizerOnly");
+    let chat = async {
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        apply(&client, &file, "AllowMeetingChat", "Disabled").await
+    };
+    let (a, b) = tokio::join!(lobby, chat);
+    assert!(a.is_ok() && b.is_ok(), "{a:?} {b:?}");
+    let now = state.lock().unwrap().clone();
+    assert_eq!(now["AutoAdmittedUsers"], "OrganizerOnly");
+    assert_eq!(now["AllowMeetingChat"], "Disabled");
+}
+
+// A save that waits longer than its limit posts nothing and says so.
+#[tokio::test]
+async fn a_save_that_waits_too_long_posts_nothing() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let state = kept_options(&server, 0);
+    let file = pending_file("waits-too-long");
+    let p = pending(&join_link(), "8:orgid:me");
+    let _claim = held(pending_add(&file, &p).unwrap());
+    let key = link_key(&join_link());
+    let e = saving(
+        Some(&file),
+        &key,
+        std::time::Duration::from_millis(300),
+        async {
+            set(
+                &client,
+                TENANT,
+                ME_OID,
+                THREAD,
+                "0",
+                &[("AllowMeetingChat", json!("Disabled"))],
+            )
+            .await
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(format!("{e:#}").contains("still being saved"), "{e:#}");
+    assert!(
+        server.requests_to(&options_url()).is_empty(),
+        "nothing read or posted"
+    );
+    assert_eq!(state.lock().unwrap()["AllowMeetingChat"], "Enabled");
+}

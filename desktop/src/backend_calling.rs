@@ -6718,13 +6718,19 @@ impl qobject::CallBackend {
                 let on = action == "facilitatorOn";
                 let r = async {
                     let client = TeamsClient::new().await?;
-                    api::meeting_options::set_facilitator(
-                        &client,
-                        l.tenant_id.as_deref().unwrap_or_default(),
-                        l.organizer_id.as_deref().unwrap_or_default(),
-                        &l.thread_id,
-                        &l.message_id,
-                        on,
+                    // (Held as every save of the meeting's options is: TASK-1091.)
+                    api::meeting_options::saving(
+                        super::calendar::pending_options_file().as_deref(),
+                        &api::meeting_options::meeting_key(l),
+                        api::meeting_options::SAVE_WAIT,
+                        api::meeting_options::set_facilitator(
+                            &client,
+                            l.tenant_id.as_deref().unwrap_or_default(),
+                            l.organizer_id.as_deref().unwrap_or_default(),
+                            &l.thread_id,
+                            &l.message_id,
+                            on,
+                        ),
                     )
                     .await
                 }

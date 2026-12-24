@@ -79,3 +79,13 @@ test("the picks an answer says weren't set (the notice's and an open dialog's)",
     assert.deepEqual(O.notSetNames({ picks, changed: true }, ""), ["AutoAdmittedUsers", "AutoRecordingEnabled"]);
     assert.deepEqual(O.notSetNames(null, ""), []);
 });
+
+test("an event made without a Teams meeting: said once, final, nothing to try again", () => {
+    const lines = O.noticeAfter([], answer(["AutoAdmittedUsers"], { joinUrl: "", error: "The new event has no Teams meeting" }), "", tr);
+    assert.equal(lines.length, 1);
+    assert.equal(lines[0].state, "noTeams");
+    assert.equal(lines[0].subject, "Plan");
+    assert.equal(O.retryArgs(lines[0]), null);
+    // (A Try again refused outright still only puts the tried lines back.)
+    assert.deepEqual(O.noticeAfter(lines, {}, "busy", tr), lines);
+});

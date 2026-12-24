@@ -6004,7 +6004,7 @@ Item {
     /// calendar_place.mjs).
     function noteMeetingOptions(r, error) {
         optionsNotSet = PaneOptions.noticeAfter(optionsNotSet, r, error || "", { lobby: qsTr("Who can bypass the lobby?"), record: qsTr("Record and transcribe automatically") })
-        if (optionsNotSet.some(l => l.state === "gone" || l.state === "changed")) optionsNoticeExpiry.restart()
+        if (optionsNotSet.some(l => l.state === "gone" || l.state === "changed" || l.state === "noTeams")) optionsNoticeExpiry.restart()
     }
     /// A line's Try again: its picks sent once more to its meeting.
     function retryMeetingOptions(line) {
@@ -6018,7 +6018,7 @@ Item {
         id: optionsNoticeExpiry
         objectName: "optionsNoticeExpiry"
         interval: 12000
-        onTriggered: root.optionsNotSet = root.optionsNotSet.filter(l => l.state !== "gone" && l.state !== "changed")
+        onTriggered: root.optionsNotSet = root.optionsNotSet.filter(l => l.state !== "gone" && l.state !== "changed" && l.state !== "noTeams")
     }
     Rectangle {
         id: optionsNotice
@@ -6048,7 +6048,9 @@ Item {
                         width: parent.width - (optionsLine.canRetry ? tryAgain.width + 12 : 0)
                         anchors.verticalCenter: parent.verticalCenter
                         wrapMode: Text.Wrap; textFormat: Text.PlainText
-                        text: optionsLine.modelData.state === "gone"
+                        text: optionsLine.modelData.state === "noTeams"
+                              ? qsTr("\u201c%1\u201d was created without a Teams meeting, so its options weren't set.").arg(optionsLine.subject)
+                              : optionsLine.modelData.state === "gone"
                               ? qsTr("\u201c%1\u201d no longer exists or no longer has a Teams meeting, so its options can't be set.").arg(optionsLine.subject)
                               : optionsLine.modelData.state === "changed"
                               ? qsTr("The options of \u201c%1\u201d were changed since, so nothing was set. Check them in the meeting's Meeting options.").arg(optionsLine.subject)
