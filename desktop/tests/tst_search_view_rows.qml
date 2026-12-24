@@ -115,7 +115,7 @@ Item {
             const b = find(c, i => i.chat !== undefined && i.Accessible.name !== undefined && i.Accessible.role === Accessible.Button)
             verify(b, "the Chat button")
             compare(b.chat, true)
-            compare(b.Accessible.name, "Chat with participantsPlan review")
+            compare(b.Accessible.name, "Chat with participants, Plan review")
         }
     }
 }
