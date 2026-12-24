@@ -456,6 +456,7 @@ Rectangle {
         }
         TextInput {
             id: field
+            objectName: "searchField"
             // The input starts at 51 px with 8.5 px of padding, as in Teams.
             x: root.slashCmd ? gotoChip.width + 36 : root.gotoOn ? gotoChip.width + 10 : 60
             width: root.slashCmd === "chat" ? 104 : parent.width - x - (clearButton.visible ? 42 : 10)

@@ -187,6 +187,7 @@ QtObject {
         ["HarnessMode_hangup_after.qml", ["--hangup-after"]],
         ["HarnessMode_header_test.qml", ["--header-test"]],
         ["HarnessMode_help_test.qml", ["--help-test"]],
+        ["HarnessMode_hide_bots_test.qml", ["--hide-bots-test"]],
         ["HarnessMode_hide_chats.qml", ["--hide-chats"]],
         ["HarnessMode_hold_test.qml", ["--hold-test"]],
         ["HarnessMode_hovercard_test.qml", ["--hovercard-test"]],
