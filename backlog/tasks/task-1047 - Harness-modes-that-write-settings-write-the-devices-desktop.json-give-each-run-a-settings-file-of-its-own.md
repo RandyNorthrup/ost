@@ -3,9 +3,11 @@ id: TASK-1047
 title: >-
   Harness modes that write settings write the device's desktop.json: give each
   run a settings file of its own
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@test-infra'
 created_date: '2026-12-24T02:31:00Z'
+updated_date: '2026-12-24T09:36:00Z'
 labels:
   - testing
   - harness
@@ -28,3 +30,44 @@ Built so far: TASK-0778 added OST_HARNESS_SETTINGS (read by test-harness builds 
 - [ ] #2 Each of them refuses to run without OST_HARNESS_SETTINGS (or no longer writes settings), with a test of the refusal and a drill that goes red without it
 - [ ] #3 The harness runners and slot scripts that start those modes give them a settings file of their own, and the parity brief's harness section says so
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. List the modes that write a setting (grep of the writers, then of the modes that call them).
+2. Solve it in one place, where a harness run starts: the run gets its own config folder (a copy of the device's settings) and desktop.json, ddv.json and the autostart entry go there.
+3. At the run's end, fail (exit 6, HARNESS-CONFIG-CHANGED) when a file under the device's config changed.
+4. Unit tests, and a red drill judged by bin/drill-verdict.
+5. The parity brief's harness section.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Modes that write a setting today (grep on origin/main ad9543e80; the writers are update_settings, set_setting, setDdvEnabled, set_autostart, saveRegionalAndRestart and check_for_updates; then the HarnessMode_*.qml files that call them):
+- about_test: checkForUpdates
+- appearance_test, settings_test: theme
+- attach_media_test: photosUxSetting
+- call_bar_test, group_call_nmc, join_test, meeting_window_test, meetnow_parity_test: newMeetingControls (join_test also cameraDevice)
+- call_toast_test: notificationSize
+- camera_controls_test: autoCameraControls
+- chatlist_menu_test: listWidthVw
+- cqf_setting_test: callQualitySurvey
+- ddv_test: ddv.json (setDdvEnabled)
+- denoise_test: videoDenoising, cameraDevice
+- editor_test: editorCritiques
+- embedded_apps_test, open_file_test: fileOpenIn
+- files_links_test: askDownloadLocation, linkBrowser
+- leave_confirm_test: leaveConfirmation
+- notif_banner_test: notificationCorner, notificationSize
+- regional_test: regionalTest and the regional settings (saveRegionalAndRestart)
+- reorder_test: singlePointReordering
+- spatial_audio_test: spatialAudio
+- stationary_test: deviceHomeBuildingId
+- tab_perms_test: appDevicePermissions
+- translation_test: translationKnown, translationMode
+- voice_isolation_test: noiseSuppressionMode
+- better_together_test: the paired devices (betterTogetherUnpair)
+
+That is 29 modes. Solved for all of them at once rather than one mode at a time: see the commit. Still device-wide, and not in this task: the calendar and podcast QML Settings files (calendar.ini, podcast.ini) in Qt's AppConfigLocation, ~/.config/OST.
+<!-- SECTION:NOTES:END -->
