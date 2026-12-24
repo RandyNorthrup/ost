@@ -335,6 +335,7 @@ QtObject {
         ["HarnessMode_room_audio_test.qml", ["--room-audio-test"]],
         ["HarnessMode_room_remote_test.qml", ["--room-remote-test"]],
         ["HarnessMode_room_shot.qml", ["--room-shot"]],
+        ["HarnessMode_row_fills_at.qml", ["--row-fills-at"]],
         ["HarnessMode_row_menu_test.qml", ["--row-menu-test"]],
         ["HarnessMode_search_communities_test.qml", ["--search-communities-test"]],
         ["HarnessMode_search_grid_test.qml", ["--search-grid-test"]],
