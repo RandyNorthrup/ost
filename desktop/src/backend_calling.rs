@@ -1355,6 +1355,10 @@ pub mod qobject {
         /// side pane and private chats were the other call's).
         #[qsignal]
         fn call_switched(self: Pin<&mut CallBackend>);
+        /// Your camera went off to keep a 1:1 call from Teams' limit on
+        /// renegotiations (TASK-1007): the call window says so.
+        #[qsignal]
+        fn camera_off_for_call_limit(self: Pin<&mut CallBackend>);
         /// Going back to the main meeting: its lobby holds us, so we stay
         /// in the room (Teams) until let in (`breakout_returned`).
         #[qsignal]

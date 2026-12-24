@@ -10,6 +10,72 @@ until a release assembles them here
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-24
+
+A bug-fix release. A message or channel post that can't be sent now comes
+back to its box whole, with its text, files and a post's subject,
+headline, banner and reply setting, instead of being lost. A message with
+a picture or a clip keeps its code blocks, quotes and inline code, and a
+scheduled announcement keeps its banner picture. A channel post with both
+files and a subject, headline, banner or reply setting can't be sent yet;
+OST now says so and keeps it, instead of sending it without them. A
+scheduled message with files, or from a chat in its own window, no longer
+goes out at once: OST says it can't schedule it yet and keeps it in the
+box. A first sign-in no longer waits minutes when Teams asks for a short pause, and a
+chat opened during such a pause loads by itself once it ends. If Teams on
+the desktop keeps asking to change your video in a one-to-one call, OST
+turns your camera off once before Teams would end the call, and says so. A
+reply in Activity or Followed threads no longer takes over the previous
+post's time or Important mark.
+
+- **A message with files that can't be sent comes back to its box.** Its
+  text, quote, Important or Urgent and files return to the box you wrote it
+  in, or to that chat's draft; files already uploaded aren't uploaded again
+  unless you changed them. When OST can't tell whether it went, it says to
+  check the chat before you send it again (TASK-1014).
+- **A message with a picture or a clip keeps its code blocks, quotes and
+  inline code.** They went as plain lines and a white highlight
+  (TASK-1020).
+- **A channel post that comes back keeps its subject, headline, banner and
+  reply setting**, and so does a post you leave unsent when you go to
+  another chat, even before you've written its text. A post whose banner
+  picture can't be uploaded comes back whole instead of being lost
+  (TASK-1024).
+- **A scheduled announcement keeps its banner picture.** It arrived with a
+  plain colour banner (TASK-1025).
+- **A channel post with files and a subject, headline, banner or reply
+  setting isn't sent.** OST can't send those with files yet. Send says so,
+  and the box keeps everything: remove the files or clear those fields
+  (TASK-1024).
+- **A scheduled message with files, or from a chat in its own window, no
+  longer goes out at once.** OST can't schedule those yet, and it sent them
+  straight away without a word, a reply in a thread with files too. Send
+  now says so, and the box keeps everything: remove the files or the
+  schedule, or send it from the main window. A chat in its own window no
+  longer offers Schedule message, and its messages keep their Important or
+  Urgent mark.
+- **A chat opened while Teams asks OST to slow down now loads by itself**
+  once Teams allows it again, often in the first minute after signing in.
+  It stayed empty until you opened another chat (TASK-1029).
+- **A first sign-in no longer makes OST wait minutes because Teams asked
+  for a short pause.** While naming your group chats, OST counted each of
+  several requests Teams turned away at once as a separate refusal, and
+  then held every chat request for over two minutes. It now waits as long
+  as Teams asks, stops naming chats during the pause, and names the rest a
+  few seconds after it (TASK-1031).
+- **A reply in Activity or Followed threads no longer takes over the
+  previous post's time or Important mark.** Opening another post there
+  kept the reply box's scheduled time and Important or Urgent, so the next
+  reply could go at that time or flagged; in a channel's post view, a
+  recorded clip stayed too. The box now starts empty for each post
+  (TASK-1014).
+- **If Teams on the desktop still keeps asking to change your video in a
+  one-to-one call, OST turns your camera off before Teams would end the
+  call, and says so.** Teams ends a call after 99 such changes. Near that
+  point OST turns your camera off once, with a notice in the call window,
+  and the call goes on. You can turn the camera on again; OST won't turn it
+  off a second time in that call (TASK-1007).
+
 ## [0.6.3] - 2026-12-23
 
 A bug-fix release. One-to-one video calls with Teams on the desktop no

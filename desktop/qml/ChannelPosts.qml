@@ -8,6 +8,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import "hover_bar.js" as HoverPlace
 import "keyed_rows.js" as KeyedRows
+import "draft_keys.mjs" as DraftKeys
 
 // Teams desktop (1x): white post cards on #FAFAFA, with author, time, body,
 // reactions, replies below a divider and an inline "Reply in thread" box.
@@ -93,6 +94,8 @@ Item {
                 teamId: root.host ? root.host.teamId : "", teamTitle: root.host ? root.host.teamName : root.teamName, visible: false })
             root.replyBoxes[id] = box
             const o = Object.assign({}, root.replyOpen); o[id] = true; root.replyOpen = o
+            // Its post's kept draft (a reply that couldn't go), TASK-1014.
+            DraftKeys.takeKept(root.chatApi, box, root.channelId + ";messageid=" + id)
         }
         root.replying = id
         root.replyFocus = id
@@ -614,7 +617,7 @@ Item {
         root.joinMeeting(p.post.meeting_join_url, p.post.meeting_title || qsTr("Meeting in \"%1\"").arg(root.channelName))
         return true
     }
-    readonly property var peopleNames: root.appApi.peopleNamesJson ? JSON.parse(root.appApi.peopleNamesJson) : ({})
+    readonly property var peopleNames: { const j = root.appApi.peopleNamesJson; return j ? JSON.parse(j) : ({}) }
     function senderOf(m) {
         if (!m) return ""
         if (m.sender) return m.sender

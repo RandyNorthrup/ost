@@ -205,6 +205,11 @@ lint_changelog() {
   python3 tools/ci/changelog.py check
 }
 
+lint_apt() {
+  echo "== apt installs"
+  sh tools/lint/apt_installs.sh
+}
+
 lint_tasks() {
   echo "== Task files name no later task"
   # The checker's own tests first (tools/lint/test_task_refs.py).

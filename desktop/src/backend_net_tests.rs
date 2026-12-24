@@ -1507,7 +1507,9 @@ async fn a_rich_message_that_cant_upload_goes_back_to_its_own_chat() {
          <p>and <b>another</b> thing</p><img src=\"file:///tmp/newer-net061.png\" />\
          </body></html>"
     );
-    assert!(draft.qt_html);
+    // (RichText's export, as the box sends it: back through the importer,
+    // TASK-1020.)
+    assert!(!draft.qt_html);
     assert_eq!(draft.quote, Some(quote.clone()));
     assert_eq!(draft.schedule_ms, later);
     assert_eq!(draft.importance, "high");
@@ -1779,6 +1781,240 @@ fn a_kept_messages_options_go_into_a_plain_draft() {
     assert!(d.importance.is_empty() && d.schedule_ms == 1_900_000_000_000);
 }
 
+/// 0.6.4: a chat opened while the chat service holds calls (a 429 seconds
+/// into a first sign-in) is asked for again when the hold ends, and loads:
+/// 0.6.3 left it empty until another chat was opened. Asked before then,
+/// it isn't sent.
+#[tokio::test]
+async fn a_chat_opened_while_throttled_loads_when_the_hold_ends() {
+    use super::super::chat::messages_retry_wait;
+    use std::time::Duration;
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let chat = "19:retry-064@thread.v2";
+    let url = format!(
+        "{CHAT_SVC}/v1/users/ME/conversations/{}/messages",
+        api::path_segment(chat)
+    );
+    server.sequence(
+        "GET",
+        &url,
+        vec![
+            Reply::json(429, json!({})).header("retry-after", "4"),
+            Reply::json(200, json!({ "messages": [] })),
+        ],
+    );
+    let e = api::messages::read_timeline_page(&client, chat, 20, None)
+        .await
+        .unwrap_err();
+    let wait = messages_retry_wait(&e, 1).expect("throttled: asked again");
+    assert!(
+        wait > Duration::from_secs(4) && wait <= Duration::from_secs(6),
+        "{wait:?}"
+    );
+    // Asked again during the hold (more than the 2 s the gate waits out):
+    // refused here, before it goes, its own wait the hold's end too.
+    let e = api::messages::read_timeline_page(&client, chat, 20, None)
+        .await
+        .unwrap_err();
+    assert!(format!("{e:#}").contains("throttled"), "{e:#}");
+    assert!(
+        messages_retry_wait(&e, 2)
+            .is_some_and(|w| w > Duration::from_secs(3) && w <= Duration::from_secs(6))
+    );
+    assert_eq!(server.requests_to(&url).len(), 1);
+    tokio::time::sleep(wait).await;
+    assert!(
+        api::messages::read_timeline_page(&client, chat, 20, None)
+            .await
+            .is_ok()
+    );
+    assert_eq!(server.requests_to(&url).len(), 2);
+}
+
+/// How long before the open chat is asked for again (issue #671, with
+/// 0.6.4's): a throttle's own wait (at most its 144 s hold) and a little
+/// more; an error that may pass 5, 15, 30, then every 60 s; never for one
+/// waiting won't change (forbidden, not found, a bad request: a chat left
+/// was asked for every 60 s for ever).
+#[test]
+fn a_chats_failed_load_is_asked_again_only_when_it_may_pass() {
+    use super::super::chat::messages_retry_wait;
+    use std::time::Duration;
+    let http = |status: u16, retry_after: Option<u64>| -> anyhow::Error {
+        teams_cli::api::client::HttpError {
+            status,
+            url: format!("{CHAT_SVC}/v1/users/ME/conversations/c/messages"),
+            body: String::new(),
+            retry_after: retry_after.map(Duration::from_secs),
+        }
+        .into()
+    };
+    let within = |w: Option<Duration>, lo: u64, hi: u64| {
+        w.is_some_and(|w| w >= Duration::from_secs(lo) && w <= Duration::from_secs(hi))
+    };
+    assert!(within(messages_retry_wait(&http(429, Some(20)), 1), 21, 22));
+    assert!(within(messages_retry_wait(&http(429, None), 1), 11, 12));
+    assert!(within(
+        messages_retry_wait(&http(429, Some(900)), 1),
+        145,
+        146
+    ));
+    for status in [400, 401, 403, 404, 410] {
+        assert_eq!(
+            messages_retry_wait(&http(status, None), 1),
+            None,
+            "{status}"
+        );
+    }
+    for (failures, secs) in [(1, 5), (2, 15), (3, 30), (4, 60)] {
+        assert_eq!(
+            messages_retry_wait(&http(503, None), failures),
+            Some(Duration::from_secs(secs))
+        );
+    }
+    assert_eq!(
+        messages_retry_wait(&http(408, None), 1),
+        Some(Duration::from_secs(5))
+    );
+    assert_eq!(
+        messages_retry_wait(&anyhow::anyhow!("operation timed out"), 2),
+        Some(Duration::from_secs(15))
+    );
+    // (No limit on the rest: the pane says why and offers Retry, and asks
+    // again every 60 s, issue #671.)
+    assert_eq!(
+        messages_retry_wait(&http(503, None), 9),
+        Some(Duration::from_secs(60))
+    );
+    assert!(within(messages_retry_wait(&http(429, Some(3)), 9), 4, 5));
+}
+
+/// 0.6.4: a retry goes only for the chat still open, the newest one asked
+/// for, under the sign-in it was asked under: not after another chat was
+/// opened, a sign-out or another account's sign-in.
+#[test]
+fn a_chats_retry_goes_only_while_it_is_open_under_the_same_sign_in() {
+    use super::super::chat::{ChatRust, messages_retry_due};
+    let chat = "19:retry-due-064@thread.v2";
+    let mut c = ChatRust::showing_for_tests(chat);
+    c.messages_retry_seq = 3;
+    assert!(messages_retry_due(&c, chat, 3, 7, 7));
+    // A newer retry (or another chat's) replaced it.
+    assert!(!messages_retry_due(&c, chat, 2, 7, 7));
+    // Signed out, or signed in again (as anyone), while it waited.
+    assert!(!messages_retry_due(&c, chat, 3, 7, 8));
+    // The chat left while it waited.
+    c.select_for_tests("19:retry-other-064@thread.v2");
+    assert!(!messages_retry_due(&c, chat, 3, 7, 7));
+    c.select_for_tests("");
+    assert!(!messages_retry_due(&c, "", 3, 7, 7));
+}
+
+/// TASK-1024: a channel post with only its subject (or headline, banner,
+/// reply setting or other channels) and no text yet is kept when you leave
+/// the channel, as a draft of its own: an empty box keeps no draft, and
+/// 0.6.4's first build lost it there. An untouched post composer makes
+/// none; one whose fields are cleared, or closed, leaves none behind. Such
+/// a draft is its channel's box's alone: not in Drafts, not roamed.
+#[test]
+fn a_posts_fields_alone_are_kept_when_you_leave_its_channel() {
+    use super::super::chat::{
+        box_options_into_drafts, options_into_drafts, post_fields_only, post_set, saved_draft,
+    };
+    use std::collections::HashMap;
+    let chan = "19:post-fields-1024@thread.tacv2";
+    let fields = |subject: &str| {
+        json!({ "subject": subject, "title": "", "theme": "", "image": "", "imageWidth": 0,
+                "imageHeight": 0, "replyPermission": "", "crossPost": [] })
+    };
+    let leaving = |post: serde_json::Value| json!({ "quote": null, "importance": "", "scheduleAt": 0, "post": post });
+    let mut drafts: HashMap<String, Draft> = HashMap::new();
+    // The composer opened and left untouched: no draft.
+    assert_eq!(
+        options_into_drafts(&mut drafts, chan, &leaving(fields("")), 5),
+        (false, false)
+    );
+    assert_eq!(
+        options_into_drafts(&mut drafts, chan, &leaving(fields("  ")), 5),
+        (false, false)
+    );
+    assert!(drafts.is_empty());
+    // Each field alone counts.
+    for (k, v) in [
+        ("subject", json!("Plans")),
+        ("title", json!("Headline")),
+        ("theme", json!("0")),
+        ("image", json!("/tmp/banner.png")),
+        ("replyPermission", json!("AuthorAndOwners")),
+        ("crossPost", json!([{ "id": "19:other@thread.tacv2" }])),
+    ] {
+        let mut p = fields("");
+        p[k] = v;
+        assert!(post_set(Some(&p)), "{k}");
+    }
+    assert!(!post_set(Some(&fields(""))) && !post_set(None));
+    // A subject alone, the body empty: kept, and brought back whole.
+    assert_eq!(
+        options_into_drafts(&mut drafts, chan, &leaving(fields("Plans")), 5),
+        (true, true)
+    );
+    let d = &drafts[chan];
+    assert_eq!(d.post.as_ref().unwrap()["subject"], "Plans");
+    assert!(d.text.is_empty() && d.time == 5);
+    assert!(post_fields_only(d), "not in Drafts, not roamed");
+    assert_eq!(
+        options_into_drafts(&mut drafts, chan, &leaving(fields("Plans")), 6),
+        (true, false)
+    );
+    // A body typed: a draft as any other (listed, roamed), its fields kept.
+    let typed = saved_draft(
+        drafts.remove(chan).unwrap(),
+        "the plan".into(),
+        String::new(),
+        Vec::new(),
+        7,
+    );
+    assert!(!post_fields_only(&typed));
+    assert_eq!(typed.post.as_ref().unwrap()["subject"], "Plans");
+    // ...then cleared: the save removes the draft (store_draft), and the
+    // box's options keep the fields again.
+    drafts.clear();
+    assert_eq!(
+        options_into_drafts(&mut drafts, chan, &leaving(fields("Plans")), 8),
+        (true, true)
+    );
+    assert!(post_fields_only(&drafts[chan]));
+    // Its subject cleared: nothing left, the draft goes.
+    assert_eq!(
+        options_into_drafts(&mut drafts, chan, &leaving(fields("")), 9),
+        (true, true)
+    );
+    assert!(drafts.is_empty());
+    // The composer closed (no post): the box's save leaves none either.
+    options_into_drafts(&mut drafts, chan, &leaving(fields("Plans")), 10);
+    assert!(box_options_into_drafts(
+        &mut drafts,
+        chan,
+        &leaving(serde_json::Value::Null)
+    ));
+    assert!(drafts.is_empty());
+    // A draft with text keeps its text whatever the composer holds.
+    drafts.insert(
+        chan.into(),
+        Draft {
+            text: "words".into(),
+            ..Default::default()
+        },
+    );
+    options_into_drafts(&mut drafts, chan, &leaving(fields("")), 11);
+    assert_eq!(drafts[chan].text, "words");
+    assert!(
+        box_options_into_drafts(&mut drafts, chan, &leaving(serde_json::Value::Null))
+            && drafts[chan].text == "words"
+    );
+}
+
 /// 0.6.1: a rich message's finished send clears only the draft its chat had
 /// at Send, as it was then. A newer message typed there while its pictures
 /// uploaded, saved when you left the chat, stays (Codex on #851: the
@@ -1868,6 +2104,344 @@ fn a_returned_messages_loop_component_comes_back_as_its_link() {
 /// comes back as typed, into its chat's or thread's kept draft when no box
 /// shows it: its text, pictures, quote, delivery option and time, ahead
 /// of a draft typed there since. Its box and draft were cleared at Send:
+/// TASK-1024: an announcement whose banner picture can't upload. Nothing of
+/// it is posted (the upload comes first, and its failure stops there), so
+/// it can't go twice; it goes back to its own channel's box or draft whole,
+/// with its subject, headline, banner, reply setting, text, pictures and
+/// time. In 0.6.3 it was lost, with only the error in the status bar.
+#[tokio::test]
+async fn a_post_whose_banner_cant_upload_posts_nothing_and_comes_back() {
+    use super::super::chat::{apply_post, needs_banner_upload, new_outgoing, upload_banner};
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json(
+        "POST",
+        "https://us-api.asm.skype.com/v1/objects",
+        500,
+        json!({}),
+    );
+    let channel = "19:banner-back-1024@thread.tacv2";
+    let dir = std::env::temp_dir().join(format!("ost-banner-1024-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let banner = dir.join("banner.png");
+    std::fs::write(&banner, b"\x89PNG\r\n\x1a\nnot really").unwrap();
+    let fields = json!({ "subject": "Quarterly plan", "title": "All hands", "theme": "3",
+        "image": banner.to_string_lossy(), "imageWidth": 1200, "imageHeight": 300,
+        "replyPermission": "AuthorAndOwners", "crossPost": [] });
+    let mut o = new_outgoing(
+        &cxx_qt_lib::QString::default(),
+        channel,
+        channel.into(),
+        "<p>see the plan</p>".into(),
+        String::new(),
+        None,
+        String::new(),
+    );
+    apply_post(
+        &mut o,
+        NextPost::from_json(&fields.to_string()).unwrap(),
+        &cxx_qt_lib::QString::default(),
+    );
+    assert!(needs_banner_upload(&o));
+    let failed = upload_banner(&client, &mut o).await;
+    assert!(failed.is_err(), "the upload failed");
+    assert!(
+        o.banner_image.as_ref().is_some_and(|i| i.id.is_empty()),
+        "not marked uploaded"
+    );
+    assert!(
+        !server
+            .requests_to("https://us-api.asm.skype.com")
+            .is_empty()
+    );
+    assert!(
+        server.requests_to(CHAT_SVC).is_empty(),
+        "nothing posted before or after the banner's upload"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    // Its box's copy goes along to submit_outgoing_back, which hands it
+    // back on that failure (both send paths: plain and with pictures).
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("pub(super) fn submit_outgoing_back(").unwrap();
+    let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
+    let upload = body.find("upload_banner(&client, &mut o)").unwrap();
+    let submit = body.rfind("outbox().submit(o);").unwrap();
+    assert!(upload < submit, "posted only after the upload");
+    // (Posted at once only when it has no banner picture to upload.)
+    assert!(body.contains(
+        "if !needs_banner_upload(&o) {\n            let _rt = runtime().enter();\n            outbox().submit(o);\n            return;\n        }"
+    ));
+    let err = body.find("Err(e) => {").unwrap();
+    assert!(body[err..].contains("back.is_some_and(|b| this.as_mut().give_back(b))"));
+    assert!(src.contains("let back = (schedule.is_some() || banner).then(|| {"));
+    assert!(src.contains("None => self.submit_outgoing_back(o, back),"));
+    assert_eq!(
+        src.matches("None => self.submit_outgoing_back(o, back),")
+            .count(),
+        2
+    );
+    assert!(src.contains(".then(|| self.rust().rich_back(refused_back))"));
+    assert!(src.contains("let back = (schedule.is_some() || needs_banner_upload(&o))"));
+}
+
+/// TASK-1025: a scheduled announcement's banner picture is uploaded before
+/// it is scheduled, and the scheduled draft references it (before, it was
+/// never uploaded: the post arrived with a colour banner and nobody was
+/// told). When the upload fails, nothing is scheduled.
+#[tokio::test]
+async fn a_scheduled_announcement_uploads_its_banner_first() {
+    use super::super::chat::{apply_post, needs_banner_upload, new_outgoing, schedule_with_banner};
+    const AMS: &str = "https://us-api.asm.skype.com";
+    let channel = "19:banner-sched-1025@thread.tacv2";
+    let dir = std::env::temp_dir().join(format!("ost-banner-1025-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let banner = dir.join("banner.png");
+    std::fs::write(&banner, b"\x89PNG banner").unwrap();
+    let fields = json!({ "subject": "Quarterly plan", "title": "All hands", "theme": "3",
+        "image": banner.to_string_lossy(), "imageWidth": 1200, "imageHeight": 300,
+        "replyPermission": "", "crossPost": [] });
+    let post = || {
+        let mut o = new_outgoing(
+            &cxx_qt_lib::QString::default(),
+            channel,
+            channel.into(),
+            "<p>see the plan</p>".into(),
+            String::new(),
+            None,
+            String::new(),
+        );
+        apply_post(
+            &mut o,
+            NextPost::from_json(&fields.to_string()).unwrap(),
+            &cxx_qt_lib::QString::default(),
+        );
+        o
+    };
+    let at = teams_cli::clock::now_ms() + 3_600_000;
+
+    // Uploaded, then scheduled with it.
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json("POST", AMS, 201, json!({ "id": "0-wus-d1-ban" }));
+    server.on("PUT", AMS, |_| Reply::status(201));
+    server.json(
+        "POST",
+        &format!("{CHAT_SVC}/v1/users/ME/drafts"),
+        201,
+        json!({ "id": "1797900001025" }),
+    );
+    let mut o = post();
+    assert!(needs_banner_upload(&o));
+    schedule_with_banner(&client, &mut o, at).await.unwrap();
+    assert!(!needs_banner_upload(&o));
+    let all = server.requests();
+    let put = all.iter().position(|r| r.method == "PUT").unwrap();
+    assert_eq!(all[put].body, b"\x89PNG banner");
+    let draft = all
+        .iter()
+        .position(|r| r.url.starts_with(&format!("{CHAT_SVC}/v1/users/ME/drafts")))
+        .unwrap();
+    assert!(
+        put < draft,
+        "the picture is up before the post is scheduled"
+    );
+    let body = all[draft].json();
+    assert_eq!(body["message"]["amsreferences"], json!(["0-wus-d1-ban"]));
+    assert!(
+        body["message"]["properties"]["cards"]
+            .as_str()
+            .is_some_and(|c| c.contains("0-wus-d1-ban") && c.contains("croppedImage")),
+        "{}",
+        body["message"]["properties"]["cards"]
+    );
+
+    // The upload refused: nothing scheduled, and the post still has its
+    // picture to upload (it goes back to its box whole, TASK-1024).
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json("POST", AMS, 403, json!({}));
+    let mut o = post();
+    assert!(schedule_with_banner(&client, &mut o, at).await.is_err());
+    assert!(needs_banner_upload(&o));
+    assert!(server.requests_to(CHAT_SVC).is_empty(), "nothing scheduled");
+    std::fs::remove_dir_all(&dir).unwrap();
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("pub(super) fn schedule_outgoing(").unwrap();
+    let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
+    assert!(body.contains("schedule_with_banner(&client, &mut o, at_ms).await"));
+    assert!(body.contains("back.is_some_and(|b| this.as_mut().give_back(b))"));
+}
+
+/// TASK-1024: a channel post that comes back to its box (Teams refused it
+/// scheduled, or its pictures couldn't upload) or is left as a draft keeps
+/// the post composer's fields: its subject, an announcement's headline,
+/// banner colour and picture, who can reply and the other channels. In
+/// 0.6.3 only its text, pictures, quote, Urgent and time came back.
+#[tokio::test]
+async fn a_channel_post_that_comes_back_keeps_its_post_fields() {
+    use super::super::chat::{
+        back_draft, draft_options_from_box, keep_options_in_draft, returned_draft,
+        returned_options_kept, saved_draft,
+    };
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let channel = "19:post-back-1024@thread.tacv2";
+    let other = "19:post-other-1024@thread.tacv2";
+    let banner = "/tmp/ost-1024-banner.png";
+    let fields = json!({ "subject": "Quarterly plan", "title": "All hands on Friday",
+        "theme": "3", "image": banner, "imageWidth": 1200, "imageHeight": 300,
+        "replyPermission": "AuthorAndOwners", "crossPost": [other] });
+    let later = teams_cli::clock::now_ms() + 3_600_000;
+    // The box's postFields, as setNextPost takes them, come back the same.
+    let post = NextPost::from_json(&fields.to_string()).unwrap();
+    assert_eq!(post.to_json(), Some(fields.clone()));
+    // A Threads-layout channel's message has no post composer: none.
+    let threads = NextPost::from_json(r#"{"threads":true,"subject":"x"}"#).unwrap();
+    assert_eq!(threads.to_json(), None);
+
+    // The picture path (rich_back): a refused scheduled post or one whose
+    // pictures couldn't upload.
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(channel);
+    chat.next_post = Some(post);
+    chat.next_schedule_ms = Some(later);
+    let html = "<html><body><p>see the plan</p></body></html>";
+    let send = chat.rich_send(html.into(), Vec::new()).unwrap();
+    let back = chat.rich_back(send).unwrap();
+    assert_eq!(back.draft["post"], fields, "rich_back's draft");
+    let draft = returned_draft(back.draft, Draft::default());
+    assert_eq!(draft.post, Some(fields.clone()));
+    assert_eq!(draft.schedule_ms, later);
+
+    // The plain-text scheduled path (send_composed's back_draft).
+    let plain = back_draft(
+        &teams_cli::api::outbox::plain_html("see the plan"),
+        json!([]),
+        json!(null),
+        later,
+        "",
+        Some(fields.clone()),
+    );
+    assert_eq!(plain["post"], fields);
+    let src = include_str!("backend_chat.rs");
+    let at = src
+        .find("let back = (schedule.is_some() || banner).then(|| {")
+        .unwrap();
+    let end = at + src[at..].find("let o = compose_outgoing(").unwrap();
+    assert!(
+        src[at..end].contains("compose.post.as_ref().and_then(NextPost::to_json)"),
+        "send_composed's scheduled back carries the post fields"
+    );
+    // A post kept with its draft only (no quote, flag or time) is kept.
+    let mut drafts = std::collections::HashMap::new();
+    assert!(returned_options_kept(&mut drafts, channel, &plain));
+    assert_eq!(drafts[channel].post, Some(fields.clone()));
+
+    // Through the box's saves, a restart (drafts.json) and draft_json.
+    let saved = saved_draft(
+        draft.clone(),
+        "see the plan".into(),
+        String::new(),
+        Vec::new(),
+        9,
+    );
+    assert_eq!(saved.post, Some(fields.clone()));
+    let stored: Draft = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+    assert_eq!(stored.post, Some(fields.clone()));
+    let mut kept = Draft {
+        text: "see the plan".into(),
+        ..Default::default()
+    };
+    // The box's own post fields kept with its draft (keepOptions, saveDraft),
+    // whatever else it set; cleared there, they go.
+    assert!(keep_options_in_draft(&mut kept, &json!({ "post": fields })));
+    assert_eq!(kept.post, Some(fields.clone()));
+    assert!(draft_options_from_box(&mut kept, &json!({ "post": null })));
+    assert_eq!(kept.post, None);
+    // A plain draft with none takes none from the box.
+    assert!(!draft_options_from_box(
+        &mut kept,
+        &json!({ "post": fields })
+    ));
+    assert_eq!(kept.post, None);
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("pub fn draft_json(").unwrap();
+    let given = src[at..].find(r#"j["post"] = json!(d.post);"#);
+    assert!(given.is_some_and(|i| i < 3000), "draft_json gives it");
+    // The box: its composer opens again with them, kept with its channel's
+    // draft as you leave it (then emptied and closed for the next chat).
+    let conv = include_str!("../qml/Conversation.qml");
+    assert!(conv.contains(
+        "if (d.post && compose.post && !(keep && root.posting)) { compose.restorePost(d.post); root.posting = true }"
+    ));
+    let leave = conv
+        .find("if (draftChat) composeSend.keepOptions(draftChat, root.composeState())")
+        .unwrap();
+    let reset = conv[leave..].find("compose.resetPost(); root.posting = false");
+    assert!(reset.is_some_and(|i| i < 600), "{reset:?}");
+    assert!(conv.contains("scheduleAt: compose.scheduleAt, post: post }))"));
+    assert!(conv.contains("postKept: root.postKept(),"));
+}
+
+/// TASK-1024: each of a new post's fields (every property the box's
+/// postFields reads) restarts the draft's save, as the text, quote,
+/// delivery option and schedule do, and so does opening or closing the post
+/// composer: changed alone before a quit, they were lost (Codex on #901).
+#[test]
+fn a_posts_fields_changed_alone_are_saved_before_a_quit() {
+    let box_src = include_str!("../qml/ComposeBox.qml");
+    let at = box_src.find("    function postFields() {").unwrap();
+    let body = &box_src[at..at + box_src[at..].find("\n    }").unwrap()];
+    let conv = include_str!("../qml/Conversation.qml");
+    let fields = [
+        "subject",
+        "headline",
+        "announcement",
+        "bannerTheme",
+        "bannerImage",
+        "replyPermission",
+        "crossPost",
+        "crossChannels",
+    ];
+    for f in fields {
+        assert!(body.contains(f), "postFields no longer reads {f}");
+        let mut on = String::from("on");
+        on.push_str(&f[..1].to_uppercase());
+        on.push_str(&f[1..]);
+        on.push_str("Changed: draftSave.restart()");
+        assert!(conv.contains(&on), "{on}");
+    }
+    // (postFields reads nothing else of the box's that a change could miss:
+    // its sizes go with its picture.)
+    for word in body
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty() && w.chars().next().is_some_and(char::is_lowercase))
+    {
+        assert!(
+            fields.contains(&word)
+                || [
+                    "function",
+                    "postFields",
+                    "return",
+                    "stringify",
+                    "subject",
+                    "title",
+                    "theme",
+                    "image",
+                    "imageWidth",
+                    "imageHeight",
+                    "replace",
+                    "file",
+                    "bannerImageW",
+                    "bannerImageH",
+                ]
+                .contains(&word),
+            "postFields reads {word}: does a change of it restart the save?"
+        );
+    }
+    assert!(conv.contains("onPostingChanged: {\n        draftSave.restart()"));
+}
+
 /// before, it was lost.
 #[test]
 fn a_message_that_couldnt_be_scheduled_comes_back_whole() {
@@ -1880,18 +2454,29 @@ fn a_message_that_couldnt_be_scheduled_comes_back_whole() {
     };
     let picture = json!({ "src": "file:///tmp/pasted-sched.png", "kind": "pasted", "path": "/tmp/pasted-sched.png" });
     let at = 1_798_561_020_000_i64;
-    // The box's own HTML (a chat's message or a thread's reply).
+    // The box's RichText export (a chat's message or a thread's reply),
+    // back through the importer with its code block (TASK-1020).
     let d = back_draft(
-        "<html><body><p>see this</p><img src=\"file:///tmp/pasted-sched.png\" /></body></html>",
-        true,
+        "<p>see this</p><p><img src=\"file:///tmp/pasted-sched.png\" width=\"64\" height=\"48\"></p><pre class=\"language-rust\"><code>let x = 1;</code></pre>",
         json!([picture]),
         json!(quote),
         at,
         "urgent",
+        None,
     );
     let draft = returned_draft(d, Draft::default());
-    assert_eq!(draft.text, "see this");
-    assert!(draft.qt_html && draft.html.contains("pasted-sched.png"));
+    // (Its text with the code block's.)
+    assert!(
+        draft.text.starts_with("see this") && draft.text.contains("let x = 1;"),
+        "{}",
+        draft.text
+    );
+    assert!(!draft.qt_html && draft.html.contains("pasted-sched.png"));
+    assert!(
+        draft
+            .html
+            .contains("<pre class=\"language-rust\"><code>let x = 1;</code></pre>")
+    );
     assert_eq!(draft.media, vec![picture.clone()]);
     assert_eq!(draft.quote, Some(quote.clone()));
     assert_eq!(draft.schedule_ms, at);
@@ -1903,11 +2488,11 @@ fn a_message_that_couldnt_be_scheduled_comes_back_whole() {
     };
     let plain = back_draft(
         &teams_cli::api::outbox::plain_html("hello <there>"),
-        false,
         json!([]),
         json!(null),
         at,
         "",
+        None,
     );
     let draft = returned_draft(plain, kept);
     assert!(

@@ -2154,6 +2154,12 @@ impl MediaCall<'_> {
         either!(self, c => c.reoffer_hold(event))
     }
 
+    /// The net, when the camera should go off now, once a call
+    /// (TASK-1007): spent on this call's own leg.
+    fn reoffer_net_due(&self) -> Option<teams_cli::calling::reoffer_pace::NetDue> {
+        either!(self, c => c.reoffer_net_due())
+    }
+
     /// A meeting's (or group call's) camera and screen go on and off by
     /// media descriptions, as Teams does, not re-offers.
     fn describes_media(&self) -> bool {
@@ -11108,6 +11114,25 @@ struct NextPost {
 }
 
 impl NextPost {
+    /// The post composer's fields as the box gives them (postFields), for
+    /// a post that comes back to its box; None for a Threads-layout
+    /// channel's message, which has no post composer (TASK-1024).
+    pub(crate) fn to_json(&self) -> Option<serde_json::Value> {
+        if self.threads {
+            return None;
+        }
+        Some(serde_json::json!({
+            "subject": self.subject,
+            "title": self.title,
+            "theme": self.theme,
+            "image": self.image,
+            "imageWidth": self.image_w,
+            "imageHeight": self.image_h,
+            "replyPermission": self.reply_permission,
+            "crossPost": self.cross_post,
+        }))
+    }
+
     fn from_json(s: &str) -> Option<NextPost> {
         let v: serde_json::Value = serde_json::from_str(s).ok()?;
         let f = |k: &str| {
@@ -12025,7 +12050,11 @@ async fn answer_reoffer_event(
     // Its outcome is shown only while the call it was for is shown (a
     // waiting call may be taken while the re-answer is out).
     let generation = call_generation();
+    // The call this re-offer is for: the net is looked up on it, not on
+    // whatever call the slot shows later (TASK-1007).
+    let mut origin = None;
     let result = media_op_now(|slot, queue| {
+        origin = Some(queue.clone());
         Some(match media_by_queue(slot, queue)? {
             MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
                 Ok(auth) => call.answer_renegotiation_op(auth, event),
@@ -12048,6 +12077,15 @@ async fn answer_reoffer_event(
     match result {
         Ok(held) => {
             tracing::info!(held, moved, "re-offer answered");
+            // Near Teams' limit on the leg's renegotiations: our camera
+            // goes off, once, with a notice (TASK-1007).
+            let net = match &origin {
+                // Only while it's the call shown: the camera the net turns
+                // off is the shown call's.
+                Some(queue) => shown_media(&mut *call_slot().lock().await, queue)
+                    .and_then(|c| c.reoffer_net_due()),
+                None => None,
+            };
             let _ = qt.queue(move |mut this| {
                 if call_generation() != generation {
                     return;
@@ -12055,6 +12093,18 @@ async fn answer_reoffer_event(
                 calling::set_call_held_by_peer(held);
                 if moved && calling::call_meeting() {
                     this.as_mut().apply_roster(Vec::new());
+                }
+                // Only a camera that's on goes off (one still starting is
+                // left, and the next re-offer asks again); once per call:
+                // spent on this call's own leg as it goes off, so a later
+                // re-offer's turn, queued meanwhile, leaves it alone.
+                if let Some(net) = net
+                    && calling::call_camera_on()
+                    && net.spend()
+                {
+                    tracing::warn!("re-offer: near Teams' renegotiation limit; camera off");
+                    this.as_mut().toggle_camera();
+                    this.as_mut().camera_off_for_call_limit();
                 }
             });
         }
@@ -15544,6 +15594,12 @@ struct Draft {
     schedule_ms: i64,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     importance: String,
+    /// A channel post's composer fields (the box's postFields form:
+    /// subject, headline, banner colour and picture, reply setting, other
+    /// channels), kept with a post that came back or was left unsent, so
+    /// the post composer opens again with them (TASK-1024).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    post: Option<serde_json::Value>,
 }
 
 fn is_zero_i64(v: &i64) -> bool {

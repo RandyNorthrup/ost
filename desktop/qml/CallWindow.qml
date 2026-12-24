@@ -5945,6 +5945,15 @@ Window {
     // Teams' breakout rooms alerts ("Breakout rooms have been created.",
     // "We'll move you to your assigned room in 10 seconds." …).
     property var breakoutAlert: null
+    // The camera turned off near Teams' limit on video changes (TASK-1007):
+    // the notice stays until dismissed, the camera is on again, or the call
+    // ends, and a screen reader reads it out.
+    property bool cameraNetNotice: false
+    readonly property string cameraNetText: qsTr("Your camera was turned off to keep this call going. Teams ends a call after too many video changes. If you turn your camera on again, the call may end.")
+    function showCameraNetNotice() {
+        cameraNetNotice = true
+        contentItem.Accessible.announce(cameraNetText)
+    }
     function showBreakoutAlert(text, icon) { breakoutAlert = { text: text, icon: icon || "" }; breakoutAlertTimer.restart() }
     // Teams' MaskIdentitiesForRole alert (raiseAnonymizedAttendeesAlert),
     // once a call: an attendee hears their name is hidden; organizers and
@@ -6231,8 +6240,18 @@ Window {
         onDismissed: win.complianceAlert = null
     }
     CallAlert {
+        id: cameraNetAlert
+        visible: win.cameraNetNotice
+        x: stage.x + (stage.width - width) / 2
+        y: win.belowBar + 10.7
+        z: 7
+        text: win.cameraNetText
+        icon: "video-off-20"
+        onDismissed: win.cameraNetNotice = false
+    }
+    CallAlert {
         id: breakoutCallAlert
-        visible: !!win.breakoutAlert
+        visible: !!win.breakoutAlert && !win.cameraNetNotice
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
         z: 6
