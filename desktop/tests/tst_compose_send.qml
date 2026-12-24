@@ -130,6 +130,35 @@ Item {
             compare(sender.sendFrom(box), "")
             verify(chats.calls.some(c => c[0] === "setNextPost" && c[1].indexOf("Plans") >= 0), JSON.stringify(chats.calls))
         }
+        // TASK-1079 (F7): a Threads channel's new message with a subject
+        // and files. The files message can't carry the subject (it takes
+        // no post fields), so it went without it, unannounced: Send says
+        // so before anything goes and the box keeps it all. A clip's
+        // message carries the subject; a blank subject, or no files, goes.
+        function test_files_with_a_threads_subject_are_refused_and_kept() {
+            const threads = subj => JSON.stringify({ threads: true, subject: subj })
+            const st = boxState({ chatId: "19:t@thread.tacv2", hasFiles: true, fileLines: "/tmp/a.txt", post: threads("Plans") })
+            box.st = st
+            compare(sender.sendFrom(box), sender.filesWithSubject)
+            compare(chats.calls, [])
+            compare(box.emptied, 0)
+            compare(box.st, st)
+            // A blank subject: the files go.
+            box.st = boxState({ chatId: "19:t@thread.tacv2", hasFiles: true, fileLines: "/tmp/a.txt", post: threads("  ") })
+            compare(sender.sendFrom(box), "")
+            verify(names().indexOf("sendFiles") >= 0, JSON.stringify(names()))
+            // A clip with files: its message takes the subject.
+            init()
+            box.st = Object.assign({}, st, { clip: { id: "c1", url: "https://x/c1", duration: 3000, width: 640, height: 360 } })
+            compare(sender.sendFrom(box), "")
+            verify(chats.calls.some(c => c[0] === "setNextPost" && c[1].indexOf("Plans") >= 0), JSON.stringify(chats.calls))
+            verify(names().indexOf("sendWithClip") >= 0, JSON.stringify(names()))
+            // No files: the subject goes with the message.
+            init()
+            box.st = boxState({ chatId: "19:t@thread.tacv2", post: threads("Plans") })
+            compare(sender.sendFrom(box), "")
+            verify(chats.calls.some(c => c[0] === "setNextPost" && c[1].indexOf("Plans") >= 0), JSON.stringify(chats.calls))
+        }
         function test_plain_text_is_checked_as_a_message_and_kept_when_refused() {
             refusedKeepsAll(boxState({ text: "too much", formatted: "<p>too much</p>", quoting: root.quote }), "message", root.tooLarge)
             // (The message path measures the text, not its quote.)
@@ -538,7 +567,10 @@ Item {
             }
             for (const k in paths) {
                 init()
-                box.st = boxState(Object.assign({ preview: "fetch", appCard: "{\"url\":\"https://x\"}", quoting: root.quote, importance: "high", post: "{\"threads\":true,\"subject\":\"S\"}" }, paths[k]))
+                // (With files a Threads subject is refused at Send, TASK-1079:
+                // those paths take a blank one.)
+                const post = paths[k].hasFiles ? "{\"threads\":true,\"subject\":\"\"}" : "{\"threads\":true,\"subject\":\"S\"}"
+                box.st = boxState(Object.assign({ preview: "fetch", appCard: "{\"url\":\"https://x\"}", quoting: root.quote, importance: "high", post: post }, paths[k]))
                 compare(sender.sendFrom(box), "", k)
                 for (const set of ["setNextUrlPreview", "setNextAppCard", "setNextLoop", "setReplyQuote", "setNextImportance", "setNextSchedule", "setNextPost"]) {
                     const last = chats.calls.filter(c => c[0] === set).pop()

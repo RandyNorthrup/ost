@@ -87,6 +87,12 @@ QtObject {
     /// An app's own card (a poll) can't go with files yet: the files
     /// message can't carry it (0.6.4 showed it and dropped it).
     readonly property string filesWithAppCard: qsTr("An app's card can't go with files yet. Remove the files or the card, then send.")
+    /// A Threads channel's new message with a subject (`post`: the box's
+    /// {threads, subject}) and files: the files message can't carry the
+    /// subject (TASK-1079; a clip's message does), so Send says so before
+    /// anything goes and the box keeps it all.
+    readonly property string filesWithSubject: qsTr("Files can't go with a subject yet. Remove the files or the subject, then send.")
+    function threadsSubject(post) { try { const o = JSON.parse(post || "{}"); return !!o.threads && String(o.subject || "").trim().length > 0 } catch (e) { return false } }
     readonly property string windowSchedule: qsTr("A chat in its own window can't schedule messages yet. Send it from the main window, or clear the schedule.")
     /// A post for other channels too can't be scheduled, as in Teams 26334
     /// (no schedule once other channels are picked; a scheduled post would
@@ -136,6 +142,7 @@ QtObject {
         if (box.popout && box.scheduleAt > 0) return root.windowSchedule
         if (box.hasFiles && !box.clip && box.scheduleAt > 0) return root.filesWithSchedule
         if (box.hasFiles && !box.clip && box.appCardFromApp && box.appCard) return root.filesWithAppCard
+        if (box.hasFiles && !box.clip && root.threadsSubject(box.post)) return root.filesWithSubject
         if (box.scheduleAt > 0 && root.otherChannels(box.postKept)) return root.channelsSchedule
         const p = root.plan(box)
         const why = root.refusal(p)
