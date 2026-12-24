@@ -19,6 +19,9 @@ Rectangle {
     id: pane
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
+    /// The window's video effects (Main's VideoEffectsState), typed (one
+    /// context lookup for the whole file).
+    readonly property VideoEffectsState effects: videoEffects
     color: pane.th.pane
     implicitHeight: 714
     Accessible.role: Accessible.Pane
@@ -122,7 +125,7 @@ Rectangle {
         accessibleName: qsTr("Camera")
         onPicked: i => { const c = pane.cameras[i]; if (c) { pane.camera = c.path; Backends.call.setCameraDevice(c.path) } }
     }
-    SwitchLine { y: 487.3; label: qsTr("Mirror my video"); on: videoEffects.mirror; onToggled: v => videoEffects.setMirror(v) }
-    SwitchLine { y: 539.3; label: qsTr("Adjust brightness"); on: videoEffects.brightness; onToggled: v => videoEffects.setBrightness(v) }
-    SwitchLine { y: 590.3; label: qsTr("Soft focus"); on: videoEffects.softFocus; onToggled: v => videoEffects.setSoftFocus(v) }
+    SwitchLine { y: 487.3; label: qsTr("Mirror my video"); on: pane.effects.mirror; onToggled: v => pane.effects.setMirror(v) }
+    SwitchLine { y: 539.3; label: qsTr("Adjust brightness"); on: pane.effects.brightness; onToggled: v => pane.effects.setBrightness(v) }
+    SwitchLine { y: 590.3; label: qsTr("Soft focus"); on: pane.effects.softFocus; onToggled: v => pane.effects.setSoftFocus(v) }
 }
