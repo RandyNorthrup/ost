@@ -25,6 +25,12 @@ fn contexts() -> (Arc<Mutex<srtp::SrtpContext>>, Arc<Mutex<srtp::SrtpContext>>) 
     )
 }
 
+/// A password for our side's checks, made up at run time (tests keep no
+/// fixed keys).
+fn pwd() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
 async fn socket() -> Arc<UdpSocket> {
     Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap())
 }
@@ -68,7 +74,13 @@ async fn silence_goes_out_every_20_ms_and_plays_as_silence() {
         None,
         Arc::new(AtomicBool::new(false)),
     ));
-    let recv = tokio::spawn(recv_loop(b, rx_ctx, got.clone(), Some(spk_tx)));
+    let recv = tokio::spawn(recv_loop_with_stun(
+        b,
+        rx_ctx,
+        got.clone(),
+        pwd(),
+        Some(spk_tx),
+    ));
     wait_for(&got, |s| s.packets_received >= 3).await;
     send.abort();
     recv.abort();
@@ -103,7 +115,13 @@ async fn microphone_frames_are_sent_as_pcmu_padded_and_muting_sends_silence() {
         Some(mic_rx),
         muted.clone(),
     ));
-    let recv = tokio::spawn(recv_loop(b, rx_ctx, got.clone(), Some(spk_tx)));
+    let recv = tokio::spawn(recv_loop_with_stun(
+        b,
+        rx_ctx,
+        got.clone(),
+        pwd(),
+        Some(spk_tx),
+    ));
     // The first tick drops what built up before the call; then a short
     // frame (80 samples) goes out padded with silence.
     wait_for(&sent, |s| s.packets_sent >= 1).await;
@@ -148,7 +166,7 @@ async fn the_receiver_counts_only_srtp_it_can_decrypt() {
     let to = b.local_addr().unwrap();
     let got = Arc::new(Mutex::new(MediaStats::default()));
     // No speaker: packets are counted, nothing is played.
-    let recv = tokio::spawn(recv_loop(b, rx_ctx, got.clone(), None));
+    let recv = tokio::spawn(recv_loop_with_stun(b, rx_ctx, got.clone(), pwd(), None));
     // STUN, junk and a packet under another key go nowhere.
     let stun = ice::build_stun_binding_request(&[1; 12]);
     a.send_to(&stun, to).await.unwrap();
@@ -252,16 +270,15 @@ async fn video_sessions_send_black_keyframes_the_other_side_reassembles() {
     let mat_b = srtp::SdesKeys::Cm(material(77));
     // B first, sending to a socket nobody reads; then A, sending to B.
     let sink = socket().await;
-    let mut b = VideoMediaSession::start(0, sink.local_addr().unwrap(), &mat_b, &mat_a)
+    let b_socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let b_addr = b_socket.local_addr().unwrap();
+    let mut b = VideoMediaSession::start_on(b_socket, sink.local_addr().unwrap(), &mat_b, &mat_a)
         .await
         .unwrap();
-    let b_addr: SocketAddr = format!("127.0.0.1:{}", b.local_port().unwrap())
-        .parse()
-        .unwrap();
-    let mut a = VideoMediaSession::start(0, b_addr, &mat_a, &mat_b)
+    let a_socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let mut a = VideoMediaSession::start_on(a_socket, b_addr, &mat_a, &mat_b)
         .await
         .unwrap();
-    assert!(a.local_port().unwrap() > 0);
     wait_for(&b.stats, |s| s.frames_received >= 2).await;
     a.stop().await;
     b.stop().await;
