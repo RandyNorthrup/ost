@@ -762,14 +762,22 @@ async fn read_horizons_are_read_only_where_teams_reads_them() {
         200,
         json!({ "members": [{ "id": me() }, { "id": "28:bot-0916" }] }),
     );
+    // Rosters not yet known: each is read with the horizons, together (an
+    // open's round no longer for it), and what Teams wouldn't use is dropped.
+    for conv in [&alone, &twenty, &large, &bot.to_string()] {
+        assert_eq!(peer_read_horizon(&client, conv).await.unwrap(), None);
+        assert_eq!(server.requests_to(&horizons(conv)).len(), 1, "{conv}");
+    }
+    assert_eq!(roster_size(&large), Some(21));
+    // Known (as Teams' store knows them): decided at once, and only the chat
+    // of twenty is asked again.
     for conv in [&alone, &twenty, &large, &bot.to_string()] {
         assert_eq!(peer_read_horizon(&client, conv).await.unwrap(), None);
     }
-    assert_eq!(server.requests_to(&horizons(&twenty)).len(), 1);
+    assert_eq!(server.requests_to(&horizons(&twenty)).len(), 2);
     for conv in [&alone, &large, &bot.to_string()] {
-        assert!(server.requests_to(&horizons(conv)).is_empty(), "{conv}");
+        assert_eq!(server.requests_to(&horizons(conv)).len(), 1, "{conv}");
     }
-    assert_eq!(roster_size(&large), Some(21));
 
     // Read receipts turned off: none is read, the chat of twenty neither.
     crate::api::user_props::keep_in_this_test();
@@ -781,7 +789,7 @@ async fn read_horizons_are_read_only_where_teams_reads_them() {
     );
     assert!(!read_receipts_enabled(&client).await.unwrap());
     assert_eq!(peer_read_horizon(&client, &twenty).await.unwrap(), None);
-    assert_eq!(server.requests_to(&horizons(&twenty)).len(), 1);
+    assert_eq!(server.requests_to(&horizons(&twenty)).len(), 2);
     // (And no request to learn it: the preference as last read.)
     let props = format!("{CHAT}/v1/users/ME/properties");
     assert_eq!(server.requests_to(&props).len(), 1);
@@ -789,7 +797,7 @@ async fn read_horizons_are_read_only_where_teams_reads_them() {
     server.json("PUT", &props, 200, json!({}));
     set_read_receipts_enabled(&client, true).await.unwrap();
     peer_read_horizon(&client, &twenty).await.unwrap();
-    assert_eq!(server.requests_to(&horizons(&twenty)).len(), 2);
+    assert_eq!(server.requests_to(&horizons(&twenty)).len(), 3);
     assert_eq!(
         server
             .requests_to(&props)
@@ -797,6 +805,52 @@ async fn read_horizons_are_read_only_where_teams_reads_them() {
             .filter(|r| r.method == "GET")
             .count(),
         1
+    );
+}
+
+/// TASK-0916: a chat's members changing while it is open moves its Seen as
+/// Teams' (299105 `w`, over the current members): a newcomer with no read
+/// horizon yet, or a 21st member, makes it go; the roster as it was brings
+/// it back; a chat whose horizons weren't read is left as it is.
+#[tokio::test]
+async fn seen_follows_the_roster_while_a_chat_is_open() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let conv = "19:roster-0916@thread.v2";
+    let thread = format!("{CHAT}/v1/threads/19%3Aroster-0916%40thread.v2");
+    let three = vec![me(), "8:orgid:a".to_string(), "8:orgid:b".to_string()];
+    server.json(
+        "GET",
+        &format!("{thread}?view"),
+        200,
+        json!({ "members": three.iter().map(|m| json!({ "id": m })).collect::<Vec<_>>() }),
+    );
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        200,
+        json!({ "consumptionhorizons": [
+            { "id": "8:orgid:a", "consumptionhorizon": "300;1;x", "messageVisibilityTime": 10 },
+            { "id": "8:orgid:b", "consumptionhorizon": "200;1;x", "messageVisibilityTime": 20 },
+        ]}),
+    );
+    let rule = SeenRule {
+        read_to: 200,
+        visible_from: 20,
+    };
+    assert_eq!(peer_read_horizon(&client, conv).await.unwrap(), Some(rule));
+    let mut four = three.clone();
+    four.push("8:orgid:c".to_string());
+    assert_eq!(seen_after_roster(conv, four), Some(None));
+    assert_eq!(kept_seen_rule(conv), Some(None));
+    assert_eq!(roster_size(conv), Some(4));
+    assert_eq!(seen_after_roster(conv, three.clone()), Some(Some(rule)));
+    let mut twenty_one = three.clone();
+    twenty_one.extend((3..21).map(|i| format!("8:orgid:m{i}")));
+    assert_eq!(seen_after_roster(conv, twenty_one), Some(None));
+    assert_eq!(
+        seen_after_roster("19:never-read-0916@thread.v2", three),
+        None
     );
 }
 

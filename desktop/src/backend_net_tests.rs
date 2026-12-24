@@ -1190,6 +1190,66 @@ async fn an_open_asks_nothing_answered_as_missing_and_reads_the_conversation_onc
     assert_eq!(count(&format!("{thread}/consumptionhorizons")), 2);
 }
 
+/// TASK-0916: a group chat opened before its roster is known asks for its
+/// read horizons together with the roster, not after it: the open's round
+/// (and its messages) waits for neither longer than before. Each answers
+/// after 300 ms; the round takes about that, not twice. Once the roster is
+/// known, a chat over Teams' 20 isn't asked for its read horizons.
+#[tokio::test]
+async fn a_chat_open_doesnt_wait_for_the_roster_to_ask_for_read_horizons() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let chat = "19:open-roster-net0916@thread.v2";
+    let seg = "19%3Aopen-roster-net0916%40thread.v2";
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    let slow = std::time::Duration::from_millis(300);
+    server.json(
+        "GET",
+        &format!("{conv}/messages"),
+        200,
+        json!({ "messages": [], "_metadata": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}?"),
+        200,
+        json!({ "id": chat, "properties": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}/rcmetadata"),
+        200,
+        json!({ "rcMetadataList": [] }),
+    );
+    let mut members = vec![json!({ "id": format!("8:orgid:{ME_OID}") })];
+    members.extend((1..21).map(|i| json!({ "id": format!("8:orgid:m{i}") })));
+    server.on("GET", &format!("{thread}?"), move |_| {
+        std::thread::sleep(slow);
+        Reply::json(200, json!({ "members": members.clone(), "properties": {} }))
+    });
+    server.on("GET", &format!("{thread}/consumptionhorizons"), move |_| {
+        std::thread::sleep(slow);
+        Reply::json(200, json!({ "consumptionhorizons": [] }))
+    });
+    let started = std::time::Instant::now();
+    let (page, state, horizons, rc, pins) = open_reads(&client, chat).await;
+    let took = started.elapsed();
+    assert!(page.is_ok() && state.is_ok() && rc.is_ok() && pins.is_ok());
+    // (21 members: no Seen, as Teams.)
+    assert!(horizons.unwrap().is_none());
+    assert!(
+        took < slow * 2 - std::time::Duration::from_millis(50),
+        "{took:?}"
+    );
+    let asked = |p: &str| server.requests_to(p).len();
+    assert_eq!(asked(&format!("{thread}/consumptionhorizons")), 1);
+    // The next open knows the roster: its read horizons aren't asked for.
+    let (page, ..) = open_reads(&client, chat).await;
+    assert!(page.is_ok());
+    assert_eq!(asked(&format!("{thread}/consumptionhorizons")), 1);
+}
+
 /// A chat's open reads its thread once (TASK-0881, TASK-0849 AC #3): the
 /// open round (its pins, and a group chat's members for its read
 /// receipts), the members pane, the layout, the meeting and the chat's tabs
