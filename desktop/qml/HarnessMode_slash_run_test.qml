@@ -74,9 +74,10 @@ QtObject {
                 return
             }
             k -= statuses.length * 3
-            // /chat: the person as typed, then the message.
+            // /chat: the person as typed (typeSearch: as typing does, it starts
+            // the people search; setting the text alone doesn't), then the message.
             if (t.at === 0 && k === 0) { titleBar.runSlash(cmd("chat")); return }
-            if (t.at === 0 && k === 1) { var f1 = t.find(titleBar, "searchField"); log("chat cmd", titleBar.slashCmd, "field", !!f1); if (f1) f1.text = t.to; return }
+            if (t.at === 0 && k === 1) { var f1 = t.find(titleBar, "searchField"); log("chat cmd", titleBar.slashCmd, "field", !!f1); titleBar.typeSearch(t.to); return }
             if (t.at === 0 && k >= 2) {
                 var p = titleBar.slashPeople.find(function (x) { return (x.plain_name || x.name) === t.to })
                 if (!p && t.waited++ < 8) return
@@ -106,7 +107,7 @@ QtObject {
             }
             // /call: the same person, rung, then hung up.
             if (t.at === 3) { titleBar.runSlash(cmd("call")); t.at = 4; return }
-            if (t.at === 4) { var f3 = t.find(titleBar, "searchField"); if (f3) f3.text = t.to; t.at = 5; return }
+            if (t.at === 4) { titleBar.typeSearch(t.to); t.at = 5; return }
             if (t.at === 5) {
                 var q = titleBar.slashPeople.find(function (x) { return (x.plain_name || x.name) === t.to })
                 if (!q && t.waited++ < 8) return
