@@ -15079,6 +15079,7 @@ pub(super) fn start_links_update(qt: cxx_qt::CxxQtThread<calling::qobject::CallB
     runtime().spawn(links_update::follow(
         teams_cli::trouter::endpoint_changes(),
         links_update::nudge(),
+        teams_cli::trouter::current_endpoint,
         move |surl, epid| move_call_links(qt.clone(), surl, epid),
     ));
 }

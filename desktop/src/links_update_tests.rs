@@ -23,17 +23,22 @@ async fn each_new_address_is_handled_once_and_never_two_at_once() {
     let (h, b, m) = (handled.clone(), busy.clone(), most.clone());
     let local = tokio::task::LocalSet::new();
     let nudge: &'static tokio::sync::Notify = Box::leak(Box::default());
-    local.spawn_local(follow(rx, nudge, move |surl, _epid| {
-        let (h, b, m) = (h.clone(), b.clone(), m.clone());
-        async move {
-            b.set(b.get() + 1);
-            m.set(m.get().max(b.get()));
-            // Each takes 5 s (a slow answer).
-            tokio::time::sleep(Duration::from_secs(5)).await;
-            h.borrow_mut().push(surl);
-            b.set(b.get() - 1);
-        }
-    }));
+    local.spawn_local(follow(
+        rx,
+        nudge,
+        || None,
+        move |surl, _epid| {
+            let (h, b, m) = (h.clone(), b.clone(), m.clone());
+            async move {
+                b.set(b.get() + 1);
+                m.set(m.get().max(b.get()));
+                // Each takes 5 s (a slow answer).
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                h.borrow_mut().push(surl);
+                b.set(b.get() - 1);
+            }
+        },
+    ));
     local
         .run_until(async {
             tokio::task::yield_now().await;
@@ -153,10 +158,15 @@ async fn a_nudge_hands_the_live_address_over_again() {
     let handled = Rc::new(RefCell::new(Vec::new()));
     let h = handled.clone();
     let local = tokio::task::LocalSet::new();
-    local.spawn_local(follow(rx, nudge, move |surl, _epid| {
-        let h = h.clone();
-        async move { h.borrow_mut().push(surl) }
-    }));
+    local.spawn_local(follow(
+        rx,
+        nudge,
+        || addr(1),
+        move |surl, _epid| {
+            let h = h.clone();
+            async move { h.borrow_mut().push(surl) }
+        },
+    ));
     local
         .run_until(async {
             tokio::task::yield_now().await;
@@ -167,4 +177,59 @@ async fn a_nudge_hands_the_live_address_over_again() {
         })
         .await;
     assert_eq!(*handled.borrow(), ["https://t/1/", "https://t/1/"]);
+}
+
+/// A nudge hands over the live address (the one the call's callbacks are
+/// checked against), not the watch's value, which can trail it for a
+/// moment as a session publishes: otherwise the call stays behind and the
+/// slot nudges again, without end. With no live address, a nudge does
+/// nothing.
+#[tokio::test(start_paused = true)]
+async fn a_nudge_hands_over_the_live_address_even_while_the_watch_trails_it() {
+    let (tx, rx) = tokio::sync::watch::channel(None);
+    let nudge: &'static tokio::sync::Notify = Box::leak(Box::default());
+    let live = Rc::new(RefCell::new(addr(2)));
+    // The call's callbacks: where it was last told to move them.
+    let callbacks = Rc::new(RefCell::new(None));
+    let handled = Rc::new(RefCell::new(Vec::new()));
+    let (h, c, l) = (handled.clone(), callbacks.clone(), live.clone());
+    let local = tokio::task::LocalSet::new();
+    let l2 = live.clone();
+    local.spawn_local(follow(
+        rx,
+        nudge,
+        move || l2.borrow().clone(),
+        move |surl, epid| {
+            let (h, c, l) = (h.clone(), c.clone(), l.clone());
+            async move {
+                h.borrow_mut().push(surl.clone());
+                *c.borrow_mut() = Some((surl, epid));
+                // As the call slot does when it's let go: a call behind the
+                // live session nudges (here at most a few times, so a loop
+                // shows as a failure, not a hang).
+                let behind = l
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|live| c.borrow().as_ref() != Some(live));
+                if behind && h.borrow().len() < 5 {
+                    nudge.notify_one();
+                }
+            }
+        },
+    ));
+    local
+        .run_until(async {
+            tokio::task::yield_now().await;
+            // The watch has address 1 while the live endpoint is 2.
+            tx.send_replace(addr(1));
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            *live.borrow_mut() = None;
+            nudge.notify_one();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        })
+        .await;
+    // Moved to 2 after the one nudge, then quiet; the nudge with no live
+    // address handed nothing over.
+    assert_eq!(*handled.borrow(), ["https://t/1/", "https://t/2/"]);
+    assert_eq!(*callbacks.borrow(), addr(2));
 }
