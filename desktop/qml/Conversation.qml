@@ -7502,12 +7502,14 @@ Rectangle {
         root.dropInflightLinks(); compose.clear()
         root.quoting = null
         compose.formatting = false
+        // Its delivery option was this message's, in a chat's own window too
+        // (it sends it since 0.6.4): the next goes as usual.
+        compose.importance = ""
         if (root.popout) return
         // Teams' tracked action: a message sent in a threads channel's main
         // view (it ends the threads-layout banner).
         if (root.threadsLayout && !root.pane) backend.recordEngagementAction("ThreadedChannelInteraction")
         compose.scheduleAt = 0
-        compose.importance = ""
         compose.resetPost()
         root.posting = false
         root.composeSent()

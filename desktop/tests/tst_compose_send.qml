@@ -224,6 +224,35 @@ Item {
             compare(chats.calls.find(c => c[0] === "setNextImportance"), ["setNextImportance", "high"])
             verify(names().indexOf("setNextImportance") < names().indexOf("sendChatWindowFiles"), JSON.stringify(names()))
         }
+        // After an Urgent message from a chat's own window its box is back
+        // to normal (Conversation.composeWent clears it, the pop-out's too:
+        // compose_went.test.mjs), so the next message goes with no delivery
+        // option; a send Send refuses keeps Urgent in the box, files and all.
+        function test_a_chat_windows_next_message_goes_without_the_last_ones_option() {
+            for (const files of [false, true]) {
+                chats.calls = []; box.emptied = 0
+                const extra = files ? { hasFiles: true, fileLines: "/tmp/a.txt" } : {}
+                box.st = boxState(Object.assign({ popout: true, importance: "urgent" }, extra))
+                compare(sender.sendFrom(box), "")
+                // (Set for this send; cleared after it.)
+                compare(chats.calls.filter(c => c[0] === "setNextImportance")[0], ["setNextImportance", "urgent"])
+                compare(box.emptied, 1)
+                // The next, from the box as composeWent leaves it.
+                chats.calls = []
+                box.st = boxState(Object.assign({ popout: true, importance: "" }, extra))
+                compare(sender.sendFrom(box), "")
+                verify(chats.calls.filter(c => c[0] === "setNextImportance").every(c => c[1] === ""), JSON.stringify(chats.calls))
+                // Refused (a schedule a chat's window can't send): nothing
+                // goes, the box isn't emptied and keeps Urgent.
+                chats.calls = []; box.emptied = 0
+                const refused = boxState(Object.assign({ popout: true, importance: "urgent", scheduleAt: 1900000000000 }, extra))
+                box.st = refused
+                compare(sender.sendFrom(box), sender.windowSchedule)
+                compare(chats.calls, [])
+                compare(box.emptied, 0)
+                compare(box.st.importance, "urgent")
+            }
+        }
         function test_files_are_checked_and_kept_when_refused() {
             const st = boxState({ hasFiles: true, fileLines: "/tmp/a.txt" })
             refusedKeepsAll(st, "html", root.tooLarge)
