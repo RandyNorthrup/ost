@@ -3700,6 +3700,20 @@ pub(super) async fn prepare_push(
     }
 }
 
+/// The chat's roster read again after a pushed AddMember or DeleteMember,
+/// and its kept horizons' members set to it: true when there is a Seen
+/// rule to apply ([`api::messages::kept_seen_rule`]), false when the
+/// horizons aren't kept or the roster couldn't be read (TASK-0916).
+pub(super) async fn roster_after_push(chat_id: &str) -> bool {
+    let Ok(client) = TeamsClient::new().await else {
+        return false;
+    };
+    let Ok(members) = retry_throttled(|| api::thread_member_ids(&client, chat_id)).await else {
+        return false;
+    };
+    api::messages::seen_after_roster(chat_id, members).is_some()
+}
+
 /// After an AddMember or a DeleteMember pushed into the open chat: its
 /// roster read again, then the Seen rule taken from the kept horizons and
 /// that roster (TASK-0916). Applied after the push's messages, which don't
@@ -3707,13 +3721,7 @@ pub(super) async fn prepare_push(
 /// the kept horizons as they stand when it's applied, so a receipt pushed
 /// meanwhile isn't undone; nothing when an open since didn't read them.
 async fn seen_from_new_roster(qt: cxx_qt::CxxQtThread<qobject::ChatBackend>, chat_id: String) {
-    let Ok(client) = TeamsClient::new().await else {
-        return;
-    };
-    let Ok(members) = retry_throttled(|| api::thread_member_ids(&client, &chat_id)).await else {
-        return;
-    };
-    if api::messages::seen_after_roster(&chat_id, members).is_none() {
+    if !roster_after_push(&chat_id).await {
         return;
     }
     let _ = qt.queue(move |mut this| {
