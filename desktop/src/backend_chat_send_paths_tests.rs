@@ -758,3 +758,39 @@ fn pictures_uploaded_under_another_sign_in_never_go_with_the_next_message() {
     assert_eq!(setters, 2, "only the upload sets them");
     assert!(callers >= 5, "{callers}");
 }
+
+/// A message whose pictures upload first (a rich one, a clip's) clears
+/// its chat's draft once it goes only when that draft is still the one at
+/// Send (Codex on #939 for the clip's): the draft unchanged since Send goes.
+#[test]
+fn the_draft_unchanged_since_send_goes_once_sent() {
+    assert!(super::draft_still_at_send(Some(5), Some(5)));
+}
+
+/// A newer draft (another message written while the pictures uploaded,
+/// kept when you left the chat) stays.
+#[test]
+fn a_draft_written_since_send_stays() {
+    assert!(!super::draft_still_at_send(Some(5), Some(9)));
+    // (None at Send, one written since.)
+    assert!(!super::draft_still_at_send(None, Some(9)));
+}
+
+/// The clip's send takes the draft at Send before its pictures upload and
+/// asks the same check when they're up (send_with_clip_to's own never
+/// clears: false).
+#[test]
+fn a_clips_send_clears_only_the_draft_it_had_at_send() {
+    let clip = body_of("send_clip");
+    let at = clip.find("let draft_at_send = self").unwrap();
+    assert!(
+        at < clip.find("upload_compose_pictures_or(").unwrap(),
+        "{clip}"
+    );
+    assert!(
+        clip.contains("let clears = clears && draft_still_at_send(draft_at_send, now);"),
+        "{clip}"
+    );
+    let rich = body_of("sent_draft_is_done");
+    assert!(rich.contains("draft_still_at_send("), "{rich}");
+}

@@ -1791,13 +1791,13 @@ impl ChatRust {
     /// typed there while the pictures uploaded, saved when you left the
     /// chat) stays (0.6.1: the finished send cleared it).
     pub(super) fn sent_draft_is_done(&self, send: &RichSend) -> bool {
-        send.draft_at_send.is_some()
-            && self
-                .drafts
+        draft_still_at_send(
+            send.draft_at_send,
+            self.drafts
                 .as_ref()
                 .and_then(|all| all.get(&send.chat))
-                .map(|d| d.time)
-                == send.draft_at_send
+                .map(|d| d.time),
+        )
     }
 
     /// A rich message whose pictures couldn't upload, back to the chat it
@@ -2098,6 +2098,14 @@ pub(super) fn compose_loss(
         ));
     }
     None
+}
+
+/// Whether a chat's draft is done once a message sent from it goes after
+/// its pictures uploaded: only the draft it had at Send (`at_send`, its
+/// time), never one written since (`now`) (0.6.1; a clip's message too,
+/// Codex on #939).
+pub(super) fn draft_still_at_send(at_send: Option<u64>, now: Option<u64>) -> bool {
+    at_send.is_some() && now == at_send
 }
 
 /// The pasted pictures' references and BlurHashes (`hashes`) to set for
@@ -5194,6 +5202,10 @@ impl qobject::ChatBackend {
             }
             let html = editor_html.to_string();
             let back = clip_back(&chat_id, &clip, &html, &media_json.to_string(), &compose);
+            // (Its chat's draft as at Send: only that one goes once it's
+            // sent, never one written while the pictures upload; Codex on
+            // #939, as the rich path's draft_at_send.)
+            let draft_at_send = self.as_mut().drafts_mut().get(&chat_id).map(|d| d.time);
             let waiting = (
                 chat_id.clone(),
                 clip_json.to_string(),
@@ -5201,13 +5213,17 @@ impl qobject::ChatBackend {
                 compose,
                 clears_draft,
                 teams_cli::auth::session(),
+                draft_at_send,
             );
             return self.as_mut().upload_compose_pictures_or(
                 chat_id,
                 media,
                 &checked,
                 move |mut this, media| {
-                    let (chat, clip_json, html, mut compose, clears, session) = waiting;
+                    let (chat, clip_json, html, mut compose, clears, session, draft_at_send) =
+                        waiting;
+                    let now = this.as_mut().drafts_mut().get(&chat).map(|d| d.time);
+                    let clears = clears && draft_still_at_send(draft_at_send, now);
                     // (Signed in again meanwhile: nothing of it goes, or back
                     // into a box, under the other account; on purpose, its
                     // recording isn't moved to Downloads either. The sign-out
