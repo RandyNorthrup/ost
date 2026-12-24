@@ -483,3 +483,118 @@ fn meeting_camera_follows_the_estimate_from_the_start() {
     assert_eq!(cap.apply(SEND_KBPS, 608_000), 462);
     assert_eq!(cap.apply(SEND_KBPS, 0), SEND_KBPS);
 }
+
+/// MS-H264PF's frame rate table (7.5, 12.5, 15, 25, 30, 50, 60): each
+/// rate goes to the index of the nearest entry.
+#[test]
+fn frame_rates_take_their_ms_h264pf_table_index() {
+    for (fps, index) in [
+        (0, 0),
+        (7, 0),
+        (9, 0),
+        (10, 1),
+        (13, 1),
+        (14, 2),
+        (15, 2),
+        (20, 2),
+        (21, 3),
+        (25, 3),
+        (27, 3),
+        (28, 4),
+        (30, 4),
+        (40, 4),
+        (41, 5),
+        (50, 5),
+        (55, 5),
+        (56, 6),
+        (60, 6),
+        (120, 6),
+    ] {
+        assert_eq!(fps_index(fps), index, "{fps} fps");
+    }
+}
+
+/// Every H.264 level's limits are Table A-1's (macroblocks a second and a
+/// frame, MaxBR in kbit/s), level 1b's too; the frame no larger than we
+/// send, and a peer's max-fps (15 here) holding the rate.
+#[test]
+fn each_level_gives_table_a1s_limits() {
+    let largest = (SEND_W / 16) * (SEND_H / 16);
+    for (profile, mbps, fs, br) in [
+        ("42e00a", 1485, 99, 64),
+        ("42f00b", 1485, 99, 128),
+        ("42e00b", 3000, 396, 192),
+        ("42e00c", 6000, 396, 384),
+        ("42e00d", 11880, 396, 768),
+        ("42e014", 11880, 396, 2000),
+        ("42e015", 19800, 792, 4000),
+        ("42e016", 20250, 1620, 4000),
+        ("42e01e", 40500, 1620, 10000),
+        ("42e01f", 108000, 3600, 14000),
+        ("42e020", 216000, 5120, 20000),
+        ("42e028", 245760, 8192, 20000),
+        ("42e029", 245760, 8192, 50000),
+        ("42e02a", 522240, 8704, 50000),
+        ("42e032", 589824, 22080, 135000),
+        ("42e033", 983040, 36864, 240000),
+        ("42e034", 2073600, 36864, 240000),
+    ] {
+        let l = negotiated_limits(profile, "max-fps=1500").expect(profile);
+        assert_eq!(l.max_mbps, mbps, "{profile}");
+        assert_eq!(l.max_fs, fs.min(largest), "{profile}");
+        assert_eq!(l.max_kbps, br, "{profile}");
+        assert_eq!(l.fps_cap, 15, "{profile}");
+        assert_eq!(
+            l.max_fps,
+            (mbps / fs.min(largest)).clamp(1, 15),
+            "{profile}"
+        );
+    }
+}
+
+/// A received stream's line goes to the log at most every 5 s, with the
+/// pictures a second since the last one.
+#[test]
+fn a_received_streams_stats_are_logged_every_five_seconds() {
+    let mut s = ReceiveStats {
+        pictures: 60,
+        ..ReceiveStats::default()
+    };
+    let r = ReorderCounts::default();
+    // The first call starts the clock.
+    s.maybe_log("video", &r);
+    assert_eq!(s.pictures_logged, 0);
+    let back = Instant::now()
+        .checked_sub(ReceiveStats::EVERY + Duration::from_millis(10))
+        .unwrap();
+    s.last = Some(back);
+    s.maybe_log("video", &r);
+    assert_eq!(s.pictures_logged, 60);
+    assert!(s.last.is_some_and(|t| t > back));
+}
+
+/// The camera loop's steps read the clock themselves: one light frame, or
+/// one rate a step takes, changes no step at once.
+#[test]
+fn a_single_note_at_the_clock_changes_no_step() {
+    let mut o = Overuse::new();
+    assert_eq!(
+        o.note(
+            Duration::from_millis(1),
+            Duration::from_millis(33),
+            (1280, 720)
+        ),
+        None
+    );
+    let mut s = BitrateScaler::new();
+    assert_eq!(s.note(5000, 30), None);
+    assert_eq!(s.level(), 0);
+}
+
+/// The camera goes at a fixed size and rate only where the test variable
+/// (OST_TEST_VIDEO_SEND) asks for one a test build reads.
+#[test]
+fn the_camera_is_fixed_only_by_the_test_variable() {
+    let asked = crate::dev_env_string("OST_TEST_VIDEO_SEND").and_then(|v| parse_forced_send(&v));
+    assert_eq!(forced_send(), asked);
+}
