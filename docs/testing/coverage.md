@@ -353,6 +353,22 @@ summary, and the branch job does the same for branches. Quote both.
 
 Line counts are llvm-cov's (lines with code) when the file was left out.
 
+**Measured, but run only with a GPU.** The VA-API decoders and encoder
+stay measured (they aren't left out): what they decide from a stream,
+a camera frame or the encoder's state runs in unit tests without a GPU
+(slice headers, parameter sets, the picture buffer, the parameters each
+driver call is given, JPEG headers, NV12 and other surface layouts). What
+is left is the GPU session itself, which needs a VA-API device: CI's
+runners have none, so these lines count as missed. Their tests (bit-exact
+against OpenH264 and the CPU JPEG decoder) run where a device is and skip
+without one.
+
+| File | What needs the GPU |
+|------|--------------------|
+| `src/calling/vaapi_h264_dec.rs` | `Decoder`'s methods: opening it on a render node, `decode` and `decode_nals` (the NAL units handed to a decoder that holds a VA display), `slice`, `start_at_i_picture`, `start_picture` and `activate` (a session of surfaces and a context), `finish_picture` and `render` (the buffers given to the driver), `read` (a surface mapped back), `emit`, `end_session` and `Drop`. |
+| `src/calling/vaapi_h264.rs` | `Encoder::new` (its config, surfaces, context and coded buffer), `encode`, `upload` (the frame copied into a mapped surface), `parameters`' driver calls (what they are given is `frame_parameters`, tested), `set_bitrate` and `Drop`. |
+| `src/calling/vaapi_jpeg.rs` | `Decoder`'s session, `decode` (the driver calls; what they are given is `parameters`, tested), `read` and `Drop`, and `decode`'s per-thread decoder. |
+
 ## The figures
 
 | Date | Nothing left out (app code only from the bold row) | With the files above left out | Floor |
