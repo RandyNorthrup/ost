@@ -4489,18 +4489,19 @@ fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<ser
 /// middle tier reads them as wall-clock times in the form's `eventTimeZone`
 /// (your mailbox's, from its free/busy answer) and drops the offset: with
 /// the system on New York and the mailbox on Pacific, a 1:30 PM meeting was
-/// booked for 1:30 PM Pacific, three hours late (tz4, 2026-12-24). So:
-/// - the system's zone is the form's (by Teams' key): the form as it is;
-/// - an all-day event: its days at midnight in the form's zone, as they are
-///   (the middle tier reads its days there);
-/// - the system's zone has another Teams key: that key, so the times, the
-///   repeat's weekdays and its dates all stay the system's, as the form
-///   shows them;
-/// - a system zone without one (America/Vancouver, America/Edmonton since
-///   2026's changes): a single meeting's moments in the form's zone; a
-///   repeating one only while the two zones keep the same offsets over its
-///   range (24 months without an end), else refused before anything is
-///   sent.
+/// booked for 1:30 PM Pacific, three hours late (tz4, 2026-12-24). So the
+/// event goes in a zone that keeps the system's time, with its start and end
+/// written as their moments there:
+/// - the system's Teams key (the form as it is when that's the mailbox's);
+/// - for a system zone without one (America/Vancouver and America/Edmonton
+///   since 2026's changes), a key whose zone keeps its offsets over the
+///   event's range ([`super::events_tz::key_keeping`]);
+/// - with none, a single meeting at its moments in the mailbox's zone, and a
+///   repeating one refused before anything is sent.
+///
+/// A repeat's weekdays and dates stay the form's, the system's days. An
+/// all-day event keeps its days, at midnight in the mailbox's zone, where the
+/// middle tier reads them (as it is when OST doesn't know that zone).
 fn in_event_zone<'a>(
     form: &'a MeetingForm,
     system: &jiff::tz::TimeZone,
@@ -4509,25 +4510,29 @@ fn in_event_zone<'a>(
     if form.time_zone.is_empty() {
         return Ok(Cow::Borrowed(form));
     }
-    let system_key = system.iana_name().and_then(super::events_tz::teams_key);
-    if system_key == Some(form.time_zone.as_str()) {
-        return Ok(Cow::Borrowed(form));
-    }
-    let Some(zone) = super::events_tz::zone_named(&form.time_zone) else {
-        bail!("Outlook has no time zone for {:?}", form.time_zone);
-    };
-    let instant =
-        |t: &str| crate::clock::parse_instant(t).with_context(|| format!("Not a time: {t}"));
-    let in_zone = |t: &str, tz: &jiff::tz::TimeZone| -> Result<String> {
-        Ok(crate::clock::format(
-            &instant(t)?.to_zoned_datetime(tz.clone()),
+    let parse =
+        |t: &str| crate::clock::parse_rfc3339(t).with_context(|| format!("Not a time: {t}"));
+    let (start, end) = (parse(&form.start)?, parse(&form.end)?);
+    let written = |t: &jiff::ZonedDateTime, tz: &jiff::tz::TimeZone| {
+        crate::clock::format(
+            &t.timestamp().to_zoned_datetime(tz.clone()),
             "%Y-%m-%dT%H:%M:%S%:z",
-        ))
+        )
     };
-    let mut f = form.clone();
+    let with = |zone: &str, s: String, e: String| {
+        if zone == form.time_zone && s == form.start && e == form.end {
+            return Cow::Borrowed(form);
+        }
+        let mut f = form.clone();
+        zone.clone_into(&mut f.time_zone);
+        f.start = s;
+        f.end = e;
+        Cow::Owned(f)
+    };
     if form.all_day {
-        // (Its days as the form has them, each at midnight in the event's
-        // zone.)
+        let Some(zone) = super::events_tz::zone_named(&form.time_zone) else {
+            return Ok(Cow::Borrowed(form));
+        };
         let midnight = |t: &str| -> Result<String> {
             let day = t
                 .get(..10)
@@ -4537,17 +4542,16 @@ fn in_event_zone<'a>(
                 .with_context(|| format!("Not a time: {t}"))?;
             Ok(crate::clock::format(&at, "%Y-%m-%dT%H:%M:%S%:z"))
         };
-        f.start = midnight(&form.start)?;
-        f.end = midnight(&form.end)?;
-        return Ok(Cow::Owned(f));
+        return Ok(with(
+            &form.time_zone,
+            midnight(&form.start)?,
+            midnight(&form.end)?,
+        ));
     }
-    if let Some(key) = system_key {
-        f.time_zone = key.to_string();
-        return Ok(Cow::Owned(f));
-    }
-    if let Some(r) = &form.recurrence {
-        let from = instant(&form.start)?;
-        let until = r
+    let from = start.timestamp();
+    let until = match &form.recurrence {
+        None => end.timestamp(),
+        Some(r) => r
             .pointer("/range/endDate")
             .and_then(|d| d.as_str())
             .and_then(|d| d.get(..10))
@@ -4556,21 +4560,42 @@ fn in_event_zone<'a>(
             .map_or_else(
                 || from + crate::clock::days(731),
                 |t| t + crate::clock::days(1),
+            ),
+    };
+    let key = system
+        .iana_name()
+        .and_then(super::events_tz::teams_key)
+        .or_else(|| super::events_tz::key_keeping(system, from, until, &form.time_zone));
+    let Some(key) = key else {
+        if form.recurrence.is_some() {
+            bail!(
+                "Outlook has no time zone that keeps {}'s time for this repeat. Make the meeting without a repeat, or in Outlook. Nothing was sent.",
+                system.iana_name().unwrap_or("your computer's zone")
             );
-        let mut t = from;
-        while t <= until {
-            if system.to_offset(t) != zone.to_offset(t) {
-                bail!(
-                    "Outlook has no time zone that keeps {}'s time for this repeat. Make the meeting without a repeat, or in Outlook. Nothing was sent.",
-                    system.iana_name().unwrap_or("your system's zone")
-                );
-            }
-            t += crate::clock::days(1);
         }
+        let zone = super::events_tz::zone_named(&form.time_zone)
+            .with_context(|| format!("Outlook has no time zone for {:?}", form.time_zone))?;
+        return Ok(with(
+            &form.time_zone,
+            written(&start, &zone),
+            written(&end, &zone),
+        ));
+    };
+    // (A repeat's weekdays are the form's zone's: the system's, unless it
+    // changed since the form read its offset.)
+    if form.recurrence.is_some() && start.offset() != system.to_offset(from) {
+        bail!("Your computer's time zone changed. Open the form again. Nothing was sent.");
     }
-    f.start = in_zone(&form.start, &zone)?;
-    f.end = in_zone(&form.end, &zone)?;
-    Ok(Cow::Owned(f))
+    let zone = super::events_tz::zone_for_key(key)
+        .with_context(|| format!("Outlook has no time zone for {key:?}"))?;
+    // (A system on UTC: "UTC", as the middle tier's event always named it,
+    // unless that's the mailbox's own "Utc".)
+    let name = if key == form.time_zone || key != "Utc" {
+        key
+    } else {
+        "UTC"
+    };
+    Ok(with(name, written(&start, &zone), written(&end, &zone)))
 }
 
 /// [`mt_event`] with the system's zone `system`.
@@ -9144,44 +9169,166 @@ mod older_tests {
         assert_eq!(f.end, "2026-12-27T00:00:00-08:00");
     }
 
-    /// A system zone Teams' list has no key for (a fixed UTC-7 here, as
-    /// British Columbia keeps since 2026): a single meeting at its moment in
-    /// the mailbox's zone; a repeating one only where the two zones keep the
-    /// same offsets over its range, else refused before anything is sent.
+    /// A system zone with no Teams key of its own: a key whose zone keeps
+    /// its offsets over the event's range (the mailbox's, else the same
+    /// country's, else the first); with none, a single meeting at its
+    /// moments in the mailbox's zone and a repeating one refused.
     #[test]
-    fn a_system_zone_without_a_key_is_never_read_as_the_mailboxs() {
+    fn a_system_zone_without_a_key_gets_one_that_keeps_its_time() {
         let me = super::Me {
             name: "Me".into(),
             mail: "me@x.com".into(),
             mri: "8:orgid:1".into(),
         };
-        let system = jiff::tz::TimeZone::fixed(jiff::tz::offset(-7));
-        let pacific = crate::api::events_tz::teams_key("America/Los_Angeles").unwrap();
-        let arizona = crate::api::events_tz::teams_key("America/Phoenix").unwrap();
-        let mut f = super::MeetingForm {
+        let key = |n: &str| crate::api::events_tz::teams_key(n).unwrap();
+        let weekly = serde_json::json!({
+            "pattern": { "patternType": 1, "interval": 1, "daysOfWeek": ["Friday"] },
+            "range": { "startDate": "2026-12-25" }
+        });
+        let form = |start: &str, end: &str, zone: &str| super::MeetingForm {
             subject: "tz".into(),
-            start: "2026-12-25T13:30:00-07:00".into(),
-            end: "2026-12-25T14:00:00-07:00".into(),
-            time_zone: pacific.into(),
+            start: start.into(),
+            end: end.into(),
+            time_zone: zone.into(),
             ..Default::default()
         };
-        let one = super::in_event_zone(&f, &system).unwrap();
-        assert_eq!(one.time_zone, pacific);
-        assert_eq!(one.start, "2026-12-25T12:30:00-08:00");
-        assert_eq!(one.end, "2026-12-25T13:00:00-08:00");
-        let ev = super::mt_event_in(&one, &me, None, &system).unwrap();
-        assert_eq!(ev["startTime"], "2026-12-25T12:30:00-08:00");
+        let at = |y, m, d| {
+            jiff::civil::date(y, m, d)
+                .at(12, 0, 0, 0)
+                .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                .unwrap()
+                .timestamp()
+        };
+        // A fixed UTC-7 (no IANA name, so no country): the first key that
+        // keeps it, for one meeting and a weekly one without an end.
+        let fixed = jiff::tz::TimeZone::fixed(jiff::tz::offset(-7));
+        let mut f = form(
+            "2026-12-25T13:30:00-07:00",
+            "2026-12-25T14:00:00-07:00",
+            key("America/Los_Angeles"),
+        );
+        let one = super::in_event_zone(&f, &fixed).unwrap();
+        assert_eq!(one.time_zone, "YukonSt");
+        assert_eq!(one.start, "2026-12-25T13:30:00-07:00");
+        f.recurrence = Some(weekly.clone());
+        let ev = super::mt_event_in(
+            &super::in_event_zone(&f, &fixed).unwrap(),
+            &me,
+            None,
+            &fixed,
+        )
+        .unwrap();
+        assert_eq!(ev["eventTimeZone"], "YukonSt");
+        assert_eq!(ev["startTime"], "2026-12-25T13:30:00-07:00");
+        // (The mailbox's own key first when it keeps the time: Arizona.)
+        f.time_zone = key("America/Phoenix").into();
+        assert_eq!(
+            super::in_event_zone(&f, &fixed).unwrap().time_zone,
+            key("America/Phoenix")
+        );
+        // A zone no key keeps (UTC-07:17): one meeting at its moment in the
+        // mailbox's zone; a repeating one refused.
+        let odd = jiff::tz::TimeZone::fixed(
+            jiff::tz::Offset::from_seconds(-(7 * 3600 + 17 * 60)).unwrap(),
+        );
+        let mut o = form(
+            "2026-12-25T13:30:00-07:17",
+            "2026-12-25T14:00:00-07:17",
+            key("America/Los_Angeles"),
+        );
+        let one = super::in_event_zone(&o, &odd).unwrap();
+        assert_eq!(one.time_zone, key("America/Los_Angeles"));
+        assert_eq!(one.start, "2026-12-25T12:47:00-08:00");
+        o.recurrence = Some(weekly.clone());
+        let refused = super::in_event_zone(&o, &odd).unwrap_err().to_string();
+        assert!(refused.contains("Nothing was sent"), "{refused}");
+        // British Columbia and Alberta, by tzdata as this system has it:
+        // since 2026's changes (tzdata 2026b) a Canadian key that keeps
+        // UTC-7 / UTC-6 all year (Yukon, Saskatchewan's); before them,
+        // Pacific's and Mountain's own keys.
+        for (name, mailbox, start, new_key) in [
+            (
+                "America/Vancouver",
+                "America/Los_Angeles",
+                "2026-12-25T13:30:00-07:00",
+                "YukonSt",
+            ),
+            (
+                "America/Edmonton",
+                "America/Denver",
+                "2026-12-25T13:30:00-06:00",
+                "CanadaCentralSt",
+            ),
+        ] {
+            let system = jiff::tz::TimeZone::get(name).unwrap();
+            let changed = system.to_offset(at(2027, 1, 15)) == system.to_offset(at(2027, 7, 15));
+            let off = system.to_offset(at(2027, 1, 15));
+            let start = if changed {
+                start.to_string()
+            } else {
+                crate::clock::format(
+                    &crate::clock::parse_instant(start)
+                        .unwrap()
+                        .to_zoned_datetime(system.clone()),
+                    "%Y-%m-%dT%H:%M:%S%:z",
+                )
+            };
+            let mut w = form(&start, &start, key(mailbox));
+            w.recurrence = Some(weekly.clone());
+            let sent = super::in_event_zone(&w, &system).unwrap();
+            if !changed {
+                assert_eq!(sent.time_zone, key(mailbox), "{name}: tzdata before 2026b");
+                continue;
+            }
+            assert_eq!(sent.time_zone, new_key, "{name}");
+            let zone = crate::api::events_tz::zone_for_key(new_key).unwrap();
+            for (y, m) in [(2027, 1), (2027, 4), (2027, 7)] {
+                assert_eq!(zone.to_offset(at(y, m, 15)), off, "{name} {y}-{m}");
+            }
+            assert_eq!(sent.start, start);
+        }
+    }
+
+    /// The form's offset is Qt's when it was filled in; the system's zone
+    /// can change while OST runs (a laptop that sets it by itself): the
+    /// meeting keeps its moment, and a repeat, whose weekdays were the old
+    /// zone's, is refused.
+    #[test]
+    fn a_new_meeting_keeps_its_moment_when_the_systems_zone_changed() {
+        let pacific = jiff::tz::TimeZone::get("America/Los_Angeles").unwrap();
+        let key = crate::api::events_tz::teams_key("America/Los_Angeles").unwrap();
+        let mut f = super::MeetingForm {
+            subject: "tz".into(),
+            start: "2026-12-25T13:30:00-05:00".into(),
+            end: "2026-12-25T14:00:00-05:00".into(),
+            time_zone: key.into(),
+            ..Default::default()
+        };
+        let sent = super::in_event_zone(&f, &pacific).unwrap();
+        assert_eq!(sent.time_zone, key);
+        assert_eq!(sent.start, "2026-12-25T10:30:00-08:00");
+        assert_eq!(sent.end, "2026-12-25T11:00:00-08:00");
         f.recurrence = Some(serde_json::json!({
             "pattern": { "patternType": 1, "interval": 1, "daysOfWeek": ["Friday"] },
             "range": { "startDate": "2026-12-25" }
         }));
-        let refused = super::in_event_zone(&f, &system).unwrap_err().to_string();
-        assert!(refused.contains("Nothing was sent"), "{refused}");
-        // (Arizona keeps UTC-7 all year: the same time, so it's sent there.)
-        f.time_zone = arizona.into();
-        let kept = super::in_event_zone(&f, &system).unwrap();
-        assert_eq!(kept.time_zone, arizona);
-        assert_eq!(kept.start, "2026-12-25T13:30:00-07:00");
+        let refused = super::in_event_zone(&f, &pacific).unwrap_err().to_string();
+        assert!(refused.contains("time zone changed"), "{refused}");
+        // A system on UTC: "UTC", as the middle tier's event always named it;
+        // the mailbox's own "Utc" as it is.
+        let mut u = super::MeetingForm {
+            start: "2026-12-25T13:30:00+00:00".into(),
+            end: "2026-12-25T14:00:00+00:00".into(),
+            time_zone: key.into(),
+            ..Default::default()
+        };
+        let utc = jiff::tz::TimeZone::get("Etc/UTC").unwrap();
+        assert_eq!(super::in_event_zone(&u, &utc).unwrap().time_zone, "UTC");
+        u.time_zone = "Utc".into();
+        assert!(matches!(
+            super::in_event_zone(&u, &utc).unwrap(),
+            std::borrow::Cow::Borrowed(_)
+        ));
     }
 
     /// A personal account's all-day events are their own dates (floating

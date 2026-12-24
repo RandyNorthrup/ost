@@ -1316,6 +1316,74 @@ pub fn teams_key(name: &str) -> Option<&'static str> {
         .map(|_| key)
 }
 
+/// The Teams key whose zone keeps `tz`'s offsets on every day from `from` to
+/// `until`, for a zone without a key of its own (America/Vancouver and
+/// America/Edmonton since 2026's changes, which no longer keep Pacific's or
+/// Mountain's time): `prefer` (the mailbox's key) when it does, else one
+/// of the same country (tzdata's zone.tab), else the first in Teams' list.
+/// None when no key keeps it (tz4, TASK-1011).
+pub fn key_keeping(
+    tz: &jiff::tz::TimeZone,
+    from: jiff::Timestamp,
+    until: jiff::Timestamp,
+    prefer: &str,
+) -> Option<&'static str> {
+    let keeps = |z: &jiff::tz::TimeZone| {
+        let mut t = from;
+        loop {
+            if z.to_offset(t) != tz.to_offset(t) {
+                return false;
+            }
+            if t >= until {
+                return true;
+            }
+            match t.checked_add(jiff::SignedDuration::from_hours(24)) {
+                Ok(next) => t = next.min(until),
+                Err(_) => return true,
+            }
+        }
+    };
+    let keeping: Vec<&'static str> = listed()
+        .iter()
+        .filter(|(_, z)| keeps(z))
+        .map(|(k, _)| *k)
+        .collect();
+    if let Some(k) = keeping.iter().find(|k| **k == prefer) {
+        return Some(k);
+    }
+    let country = tz.iana_name().and_then(country_of);
+    let country_of_key = |key: &str| {
+        WINDOWS_IDS
+            .iter()
+            .filter(|w| key_for_windows(w.0) == Some(key))
+            .find_map(|w| w.1.and_then(country_of))
+    };
+    country
+        .and_then(|c| keeping.iter().find(|k| country_of_key(k) == Some(c)))
+        .or_else(|| keeping.first())
+        .copied()
+}
+
+/// The country tzdata's zone.tab files an IANA zone under ("CA" for
+/// America/Vancouver); none without that file.
+fn country_of(iana: &str) -> Option<&'static str> {
+    static TAB: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+    let tab = TAB.get_or_init(|| {
+        let dir = std::env::var("TZDIR").unwrap_or_else(|_| "/usr/share/zoneinfo".into());
+        let text = std::fs::read_to_string(format!("{dir}/zone.tab")).unwrap_or_default();
+        text.lines()
+            .filter(|l| !l.starts_with('#'))
+            .filter_map(|l| {
+                let mut f = l.split('\t');
+                let cc = f.next()?;
+                let zone = f.nth(1)?;
+                Some((cc.to_string(), zone.trim().to_string()))
+            })
+            .collect()
+    });
+    tab.iter().find(|(_, z)| z == iana).map(|(c, _)| c.as_str())
+}
+
 /// The zones of [`ZONES`] that jiff can read, in order.
 fn listed() -> &'static [(&'static str, jiff::tz::TimeZone)] {
     static LISTED: std::sync::OnceLock<Vec<(&'static str, jiff::tz::TimeZone)>> =
