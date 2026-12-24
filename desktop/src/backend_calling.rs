@@ -436,6 +436,11 @@ pub mod qobject {
         /// follows.
         #[qinvokable]
         fn video_background_policy(self: &CallBackend) -> QString;
+        /// Person segmentation stopped (its model didn't load, or its worker
+        /// stopped) and no camera's worker has delivered a mask since: a
+        /// chosen background covers the whole video (TASK-1084).
+        #[qinvokable]
+        fn video_effects_stopped(self: &CallBackend) -> bool;
         /// Teams' Add new: keep the picture at `url` (a decoded file URL or
         /// a path) as one of your backgrounds, on a worker (decoding and
         /// scaling a large picture takes a while); `eventsReply(tag, …)`
@@ -2767,6 +2772,10 @@ impl qobject::CallBackend {
             .collect();
         let v = serde_json::json!({ "loaded": crate::video_effects::tenant_loaded(), "images": images });
         QString::from(v.to_string().as_str())
+    }
+
+    pub fn video_effects_stopped(&self) -> bool {
+        ost_vfx::model_failed()
     }
 
     pub fn video_background_policy(&self) -> QString {

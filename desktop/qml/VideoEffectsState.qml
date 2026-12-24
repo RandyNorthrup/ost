@@ -71,9 +71,21 @@ QtObject {
     /// The pane's policy banner (Teams' managed-background message).
     readonly property string bannerText: {
         var k = VideoBackgrounds.banner({ bannerOn: policy.bannerOn, mandatoryBlur: policy.mandatoryBlur, required: tenantOffer.required,
-            mandatoryTenant: policy.mandatoryTenant, tenantOn: policy.tenantOn, policy: policy.policy, tenantCount: tenant.length })
-        return k === "blur" ? qsTr("Your org sets background to Blur unless something else is selected.", "calling:kcpqb3565")
+            mandatoryTenant: policy.mandatoryTenant, tenantOn: policy.tenantOn, policy: policy.policy, tenantCount: tenant.length,
+            segmentationStopped: segmentationStopped, applied: applied })
+        return k === "stopped" ? qsTr("Background effects stopped working, so your background covers your whole video, you included. Turn your camera off and on to try again.")
+             : k === "blur" ? qsTr("Your org sets background to Blur unless something else is selected.", "calling:kcpqb3565")
              : k === "custom" ? qsTr("Some settings are managed by your organization.", "calling:karp1m647") : ""
+    }
+    /// Person segmentation stopped (its model didn't load, or its worker
+    /// stopped) and hasn't delivered a mask since: a background then covers
+    /// the whole video, which the banner says (TASK-1084). Read every 2 s
+    /// while one applies: a camera started again may bring it back.
+    property bool segmentationStopped: false
+    property Timer stoppedWatch: Timer {
+        interval: 2000; repeat: true
+        running: fx.applied !== "none"
+        onTriggered: fx.segmentationStopped = fx.calls.videoEffectsStopped()
     }
     /// Your own backgrounds (Add new), oldest first: [{id, thumb}].
     property var uploads: []
