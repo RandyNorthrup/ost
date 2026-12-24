@@ -37,7 +37,8 @@
 //    copy is what is sent; a Request object, a Headers object or a body
 //    the page changes afterwards changes nothing. A body stream or
 //    FormData can't be read and is refused.
-//  - XMLHttpRequest: open() again or abort() drops the request;
+//  - XMLHttpRequest: open() again or abort() drops the request (an abort
+//    ends it for the page as one after send() does);
 //    setRequestHeader() and withCredentials throw and drop it; the body's
 //    bytes were copied at send(). responseType, timeout, overrideMimeType
 //    and upload listeners shape only the answer the page gets back.
@@ -392,18 +393,21 @@
         };
         // A refused request ends as a network error does: DONE (readyState
         // 4, status 0), then readystatechange, error and loadend, so a page
-        // waiting for readyState 4 hears of it (Codex on #926). Native
-        // send() never ran, so the state is the guard's own.
-        function failed(xhr, h) {
+        // waiting for readyState 4 hears of it (Codex on #926). One aborted
+        // while OST is asked ends as an abort after send() does: DONE,
+        // readystatechange, abort, loadend, then UNSENT. Native send()
+        // never ran, so the state is the guard's own.
+        function ended(xhr, h, how) {
             h.failed = true;
             const done = { readyState: 4, status: 0, statusText: "", response: "", responseText: "", responseURL: "" };
             for (const k of FAILED_STATE) {
                 try { Object.defineProperty(xhr, k, { configurable: true, enumerable: false, get: () => done[k] }); } catch (e) { /* kept as it was */ }
             }
-            const events = [() => new Event("readystatechange"), () => new ProgressEvent("error"), () => new ProgressEvent("loadend")];
+            const events = [() => new Event("readystatechange"), () => new ProgressEvent(how), () => new ProgressEvent("loadend")];
             for (const make of events) {
                 try { xhr.dispatchEvent(make()); } catch (e) { /* no events here */ }
             }
+            if (how === "abort") done.readyState = 0;
         }
         XHR.prototype.setRequestHeader = function (name, value) {
             // A header added while OST is asked would go unchecked: as a
@@ -441,8 +445,15 @@
         // when the answer comes.
         if (typeof abort0 === "function") {
             XHR.prototype.abort = function () {
-                if (this.__ostHarness) this.__ostHarness.dropped = true;
-                return abort0.apply(this, arguments);
+                const h = this.__ostHarness;
+                // (Waiting for OST: native send() never ran, so native
+                // abort() would end it silently; the page hears of it as
+                // after a send.)
+                const waiting = h && h.asked && !h.sent && !h.dropped && !h.failed;
+                if (h) h.dropped = true;
+                const r = abort0.apply(this, arguments);
+                if (waiting) ended(this, h, "abort");
+                return r;
             };
         }
         // A copy of a body XMLHttpRequest can send, as it is now: what is
@@ -475,9 +486,9 @@
                 // has opened since, nor one it aborted; and its body as
                 // checked.
                 if (xhr.__ostHarness !== h || h.dropped) return undefined;
-                if (ok) return send0.call(xhr, sent);
+                if (ok) { h.sent = true; return send0.call(xhr, sent); }
                 refused(h.method, h.url);
-                failed(xhr, h);
+                ended(xhr, h, "error");
             });
             return undefined;
         };

@@ -203,8 +203,9 @@ function framed() {
         get withCredentials() { return !!this.wc; }
         set withCredentials(v) { this.wc = !!v; }
         setRequestHeader() {}
-        send(b) { sent.push(["xhr", this.m, this.u, b instanceof Uint8Array ? new TextDecoder().decode(b) : b]); }
-        abort() { this.events.push("abort"); }
+        send(b) { this.sentNative = true; sent.push(["xhr", this.m, this.u, b instanceof Uint8Array ? new TextDecoder().decode(b) : b]); }
+        // (As a native one: abort() makes events only after its own send().)
+        abort() { if (this.sentNative) this.events.push("abort"); }
         dispatchEvent(e) { this.events.push(e.type); }
     }
     const top = { postMessage: (data, target) => questions.push({ q: JSON.parse(JSON.stringify(data)).ostHarnessCheck, target }) };
@@ -474,24 +475,30 @@ test("an XMLHttpRequest reopened or aborted while OST is asked sends nothing on 
     f.answer({ ok: true });
     await until(() => f.sent.length > 0);
     assert.deepEqual(f.sent, []);
-    // Aborted: nothing is sent, and no error is made up after the abort.
+    // Aborted: nothing is sent; the page hears of the abort as after a
+    // send (readystatechange at DONE, abort, loadend, then UNSENT), and no
+    // error is made up when OST answers.
     const a = new f.window.XMLHttpRequest();
     a.open("PATCH", EVENT);
     a.send(PATCH.body);
     await settle();
     a.abort();
+    assert.deepEqual(a.events, ["readystatechange", "abort", "loadend"]);
+    assert.equal(a.readyState, 0);
     f.answer({ ok: true });
     await until(() => f.sent.length > 0);
     assert.deepEqual(f.sent, []);
-    assert.deepEqual(a.events, ["abort"]);
-    // (The same, answered no: still only the abort.)
+    assert.deepEqual(a.events, ["readystatechange", "abort", "loadend"]);
+    a.abort();
+    assert.equal(a.events.length, 3);
+    // (The same, answered no: still only the abort's events, no error.)
     const b = new f.window.XMLHttpRequest();
     b.open("PATCH", EVENT);
     b.send(PATCH.body);
     await settle();
     b.abort();
     f.answer({ ok: false });
-    await until(() => b.events.length > 1);
-    assert.deepEqual(b.events, ["abort"]);
+    await until(() => b.events.length > 3);
+    assert.deepEqual(b.events, ["readystatechange", "abort", "loadend"]);
     assert.equal(f.questions.length, 3);
 });
