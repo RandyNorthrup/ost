@@ -464,3 +464,169 @@ fn an_end_removed_from_a_numbered_middle_tier_series_ends_never() {
             .is_none()
     );
 }
+
+/// A series by date whose start moves in Set recurrence takes the new
+/// start's day, as the form shows it ("on day 26"), with its range's kind
+/// and count as read; for this and all following events (the start is the
+/// event's day, not a new rule's) "day 31" stays day 31.
+#[test]
+fn a_series_by_date_takes_its_new_starts_day_and_keeps_its_count() {
+    let monthly = |day: u64| {
+        json!({
+            "pattern": {"type": "absoluteMonthly", "interval": 1, "month": 0, "dayOfMonth": day,
+                        "firstDayOfWeek": "sunday", "index": "first"},
+            "range": {"type": "numbered", "startDate": "2026-12-24", "endDate": "0001-01-01",
+                      "recurrenceTimeZone": "Pacific Standard Time", "numberOfOccurrences": 12}
+        })
+    };
+    let form =
+        |pattern: serde_json::Value, start: &str, m: (bool, bool), scope: &str| MeetingForm {
+            subject: "Plan".into(),
+            start: "2027-01-04T10:00:00-08:00".into(),
+            end: "2027-01-04T10:30:00-08:00".into(),
+            show_as: "Busy".into(),
+            recurrence: Some(json!({"pattern": pattern, "range": {"startDate": start}})),
+            recurrence_changed: true,
+            recurrence_kept: true,
+            recurrence_interval_set: m.0,
+            recurrence_start_set: m.1,
+            scope: scope.into(),
+            ..Default::default()
+        };
+    // Every month on day 24, 12 times; Start 12/24 -> 12/26.
+    let f = form(
+        json!({"patternType": 3, "monthly": {"interval": 1, "dayOfMonth": 26}}),
+        "2026-12-26T00:00:00-08:00",
+        (false, true),
+        "series",
+    );
+    let r = sent_recurrence(
+        &update_event_request("M/1=", &master(monthly(24)), &f, "Pacific Standard Time").unwrap(),
+    );
+    assert_eq!(
+        r["RecurrencePattern"]["__typename"],
+        "AbsoluteMonthlyRecurrence"
+    );
+    assert_eq!(r["RecurrencePattern"]["DayOfMonth"], 26);
+    assert_eq!(r["RecurrencePattern"]["Interval"], 1);
+    assert_eq!(
+        r["RecurrenceRange"],
+        json!({"__type": "NumberedRecurrence:#Exchange", "__typename": "NumberedRecurrence",
+               "NumberOfOccurrences": 12, "StartDate": "2026-12-26"})
+    );
+    // Day 31, this and following from an occurrence on the 30th, every 2
+    // months: day 31 (the form's pattern says 30, from the event's day).
+    let f = form(
+        json!({"patternType": 3, "monthly": {"interval": 2, "dayOfMonth": 30}}),
+        "2027-04-30T00:00:00-07:00",
+        (true, false),
+        "following",
+    );
+    let r = sent_recurrence(
+        &update_event_request("M/1=", &master(monthly(31)), &f, "Pacific Standard Time").unwrap(),
+    );
+    assert_eq!(r["RecurrencePattern"]["DayOfMonth"], 31);
+    assert_eq!(r["RecurrencePattern"]["Interval"], 2);
+    // Every year on December 24; Start -> January 5: January 5.
+    let yearly = json!({
+        "pattern": {"type": "absoluteYearly", "interval": 1, "month": 12, "dayOfMonth": 24,
+                    "firstDayOfWeek": "sunday", "index": "first"},
+        "range": {"type": "noEnd", "startDate": "2026-12-24", "endDate": "0001-01-01",
+                  "recurrenceTimeZone": "Pacific Standard Time", "numberOfOccurrences": 0}
+    });
+    let f = form(
+        json!({"patternType": 5, "yearly": {"interval": 1, "month": 1, "dayOfMonth": 5}}),
+        "2027-01-05T00:00:00-08:00",
+        (false, true),
+        "series",
+    );
+    let r = sent_recurrence(
+        &update_event_request("M/1=", &master(yearly), &f, "Pacific Standard Time").unwrap(),
+    );
+    assert_eq!(
+        r["RecurrencePattern"],
+        json!({"__type": "AbsoluteYearlyRecurrence:#Exchange", "__typename": "AbsoluteYearlyRecurrence",
+               "DayOfMonth": 5, "Month": "January"})
+    );
+    // A relative series keeps its own rule for a new start.
+    let f = form(
+        json!({"patternType": 3, "monthly": {"interval": 1, "dayOfMonth": 11}}),
+        "2027-01-11T00:00:00-08:00",
+        (false, true),
+        "series",
+    );
+    let r = sent_recurrence(
+        &update_event_request(
+            "M/1=",
+            &master(first_monday_12_times()),
+            &f,
+            "Pacific Standard Time",
+        )
+        .unwrap(),
+    );
+    assert_eq!(
+        r["RecurrencePattern"]["__typename"],
+        "RelativeMonthlyRecurrence"
+    );
+    assert_eq!(r["RecurrencePattern"]["DayOfWeekIndex"], "First");
+}
+
+/// The same through the middle tier: the form's day (and month) where the
+/// pattern holds its own, the count as read; a by-date pattern that holds
+/// no day is refused; a relative one is left as read.
+#[test]
+fn a_middle_tier_series_by_date_takes_its_new_starts_day() {
+    let numbered = json!({"type": "Numbered", "startDate": "2026-12-24T00:00:00-08:00", "numberOfOccurrences": 12});
+    let form = MeetingForm {
+        online: true,
+        recurrence_changed: true,
+        recurrence_kept: true,
+        recurrence_start_set: true,
+        ..Default::default()
+    };
+    let changes = |pattern: serde_json::Value| {
+        json!({
+            "subject": "Plan", "startTime": "2026-12-26T10:00:00-08:00", "endTime": "2026-12-26T10:30:00-08:00",
+            "eventRecurrencePattern": pattern,
+            "eventRecurrenceRange": {"startDate": "2026-12-26T00:00:00-08:00"}, "attendees": [],
+        })
+    };
+    let series = |pattern: serde_json::Value| {
+        json!({"subject": "Plan", "location": "Microsoft Teams Meeting", "attendees": [],
+               "eventType": "RecurringMaster", "eventRecurrencePattern": pattern,
+               "eventRecurrenceRange": numbered})
+    };
+    let to26 = json!({"patternType": 3, "monthly": {"interval": 1, "dayOfMonth": 26}});
+    // Nested.
+    let mut ev =
+        series(json!({"patternType": 3, "absoluteMonthly": {"interval": 1, "dayOfMonth": 24}}));
+    team_event_changes(&mut ev, &changes(to26.clone()), &form, "team@example.test").unwrap();
+    assert_eq!(
+        ev["eventRecurrencePattern"],
+        json!({"patternType": 3, "absoluteMonthly": {"interval": 1, "dayOfMonth": 26}})
+    );
+    assert_eq!(ev["eventRecurrenceRange"]["numberOfOccurrences"], 12);
+    assert_eq!(
+        ev["eventRecurrenceRange"]["startDate"],
+        "2026-12-26T00:00:00-08:00"
+    );
+    // At the top, yearly: December 24 -> January 5.
+    let mut ev =
+        series(json!({"type": "AbsoluteYearly", "interval": 1, "month": 12, "dayOfMonth": 24}));
+    let to_jan5 = json!({"patternType": 5, "yearly": {"interval": 1, "month": 1, "dayOfMonth": 5}});
+    team_event_changes(&mut ev, &changes(to_jan5), &form, "team@example.test").unwrap();
+    assert_eq!(
+        ev["eventRecurrencePattern"],
+        json!({"type": "AbsoluteYearly", "interval": 1, "month": 1, "dayOfMonth": 5})
+    );
+    // By date, no day held: refused.
+    let mut ev = series(json!({"type": "AbsoluteMonthly", "interval": 1}));
+    let e = team_event_changes(&mut ev, &changes(to26.clone()), &form, "team@example.test")
+        .unwrap_err();
+    assert_eq!(e.to_string(), KEPT_REPEAT_REFUSED);
+    // Relative: as read.
+    let relative = json!({"type": "RelativeMonthly", "interval": 1, "daysOfWeek": ["Monday"], "index": "First", "dayOfMonth": 0});
+    let mut ev = series(relative.clone());
+    team_event_changes(&mut ev, &changes(to26), &form, "team@example.test").unwrap();
+    assert_eq!(ev["eventRecurrencePattern"], relative);
+}

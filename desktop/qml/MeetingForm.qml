@@ -397,7 +397,7 @@ Item {
         // (This and following: the series' own rule from this event's day,
         // still the one read; TASK-1065.)
         const f = makeRecurrence(r.unit, r.interval, r.days, dayStart(startAt), r.end)
-        keepRead(r, f)
+        SeriesKept.keepRead(r, f, false)
         return f
     }
     /// It was sent as a meeting (attendees or a Teams meeting), not saved as
@@ -767,11 +767,6 @@ Item {
         read.read = true
         return read
     }
-    /// A series' rule as read (`read`) stays so in `to`, a repeat made from
-    /// `from`; with what was already changed of it: `rangeSet` (an end set
-    /// or removed: the range is the form's) and `intervalSet` (Repeat every
-    /// changed: the pattern takes the form's count).
-    function keepRead(from, to) { SeriesKept.keepRead(from, to) }
     /// The repeat changed to these values (the Set recurrence dialog, the
     /// time panel's pickers): a series' rule as read stays while its unit and
     /// weekdays do, marked with what changed (TASK-1065); a new unit or
@@ -867,6 +862,7 @@ Item {
             recurrenceKept: SeriesKept.flags(recurrence, recurrenceEdited).recurrenceKept,
             recurrenceRangeSet: SeriesKept.flags(recurrence, recurrenceEdited).recurrenceRangeSet,
             recurrenceIntervalSet: SeriesKept.flags(recurrence, recurrenceEdited).recurrenceIntervalSet,
+            recurrenceStartSet: SeriesKept.flags(recurrence, recurrenceEdited).recurrenceStartSet,
             targetAudience: audience || 0,
             scope: seriesScoped ? scope : "",
             online: channel || backend.personalAccount ? true : online,

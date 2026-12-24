@@ -6,18 +6,23 @@
 // month, "12 times" as no end); `read` marks a repeat as that reading, and
 // while its unit and weekdays stay, Rust sends the series' own pattern and
 // range kind (recurrenceKept) with what was changed of it: the count
-// (`intervalSet`, Repeat every) and the end (`rangeSet`, an end date set or
-// removed). A start date changed in Set recurrence moves the range's start
-// under the same rule. A new unit or weekday is a new rule, the form's.
+// (`intervalSet`, Repeat every), the end (`rangeSet`, an end date set or
+// removed) and the start (`startSet`, a new start in Set recurrence: the
+// range starts there, and a monthly or yearly series by date takes the new
+// start's day, as the form shows it). A new unit or weekday is a new rule,
+// the form's.
 // Node's tests: desktop/tests/series_kept.test.mjs.
 
 /// `to`, a repeat made from `from`, keeps `from`'s reading and what was
-/// already changed of it.
-export function keepRead(from, to) {
+/// already changed of it; a new start only with `start` (not for this and
+/// all following events, whose start is the event's day, not a new rule's:
+/// "day 31" from the 30th stays day 31).
+export function keepRead(from, to, start = true) {
     if (!from || !from.read) return to;
     to.read = true;
     if (from.rangeSet) to.rangeSet = true;
     if (from.intervalSet) to.intervalSet = true;
+    if (start && from.startSet) to.startSet = true;
     return to;
 }
 
@@ -31,6 +36,7 @@ export function marked(was, made) {
         keepRead(was, made);
         if (time(made.end) !== time(was.end)) made.rangeSet = true;
         if (made.interval !== was.interval) made.intervalSet = true;
+        if (time(made.start) !== time(was.start)) made.startSet = true;
     }
     return made;
 }
@@ -43,5 +49,6 @@ export function flags(r, edited) {
         recurrenceKept: kept,
         recurrenceRangeSet: kept && !!r.rangeSet,
         recurrenceIntervalSet: kept && !!r.intervalSet,
+        recurrenceStartSet: kept && !!r.startSet,
     };
 }

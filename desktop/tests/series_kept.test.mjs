@@ -36,18 +36,18 @@ test("a new count keeps the first Monday x12 and the weekly x10 (Repeat every, o
     assert.equal(r.read, true);
     assert.equal(r.intervalSet, true);
     assert.equal(r.rangeSet, undefined);
-    assert.deepEqual(K.flags(r, true), { recurrenceKept: true, recurrenceRangeSet: false, recurrenceIntervalSet: true });
+    assert.deepEqual(K.flags(r, true), { recurrenceKept: true, recurrenceRangeSet: false, recurrenceIntervalSet: true, recurrenceStartSet: false });
     const w = weekly10();
     const v = to(w, "week", 2, [4], w.start, w.end);
-    assert.deepEqual(K.flags(v, true), { recurrenceKept: true, recurrenceRangeSet: false, recurrenceIntervalSet: true });
+    assert.deepEqual(K.flags(v, true), { recurrenceKept: true, recurrenceRangeSet: false, recurrenceIntervalSet: true, recurrenceStartSet: false });
 });
 
 test("a new start keeps the rule and its count; an end set or removed is the form's", () => {
     const m = firstMonday12();
     const s = to(m, "month", 1, m.days, at(2027, 2, 1), null);
-    assert.deepEqual(K.flags(s, true), { recurrenceKept: true, recurrenceRangeSet: false, recurrenceIntervalSet: false });
+    assert.deepEqual(K.flags(s, true), { recurrenceKept: true, recurrenceRangeSet: false, recurrenceIntervalSet: false, recurrenceStartSet: true });
     const u = to(m, "month", 1, m.days, m.start, at(2027, 6, 30));
-    assert.deepEqual(K.flags(u, true), { recurrenceKept: true, recurrenceRangeSet: true, recurrenceIntervalSet: false });
+    assert.deepEqual(K.flags(u, true), { recurrenceKept: true, recurrenceRangeSet: true, recurrenceIntervalSet: false, recurrenceStartSet: false });
     const ended = read("week", [4], at(2026, 12, 24), at(2027, 3, 31));
     const removed = to(ended, "week", 1, [4], ended.start, null);
     assert.equal(removed.rangeSet, true);
@@ -57,22 +57,25 @@ test("what was changed stays through the next change", () => {
     const m = firstMonday12();
     const r = to(m, "month", 2, m.days, m.start, null);
     const then = to(r, "month", 2, m.days, at(2027, 2, 1), null);
-    assert.deepEqual(K.flags(then, true), { recurrenceKept: true, recurrenceRangeSet: false, recurrenceIntervalSet: true });
-    // (This and following, MeetingForm's scopedRecurrence.)
-    const f = K.keepRead(r, makeRecurrence("month", 2, m.days, at(2027, 3, 1), null));
-    assert.deepEqual(K.flags(f, true), { recurrenceKept: true, recurrenceRangeSet: false, recurrenceIntervalSet: true });
+    assert.deepEqual(K.flags(then, true), { recurrenceKept: true, recurrenceRangeSet: false, recurrenceIntervalSet: true, recurrenceStartSet: true });
+    const after = to(then, "month", 3, m.days, then.start, null);
+    assert.equal(after.startSet, true);
+    // This and following (MeetingForm's scopedRecurrence): the event's day
+    // is no new start, so "day 31" from the 30th stays day 31.
+    const f = K.keepRead(then, makeRecurrence("month", 2, m.days, at(2027, 3, 1), null), false);
+    assert.deepEqual(K.flags(f, true), { recurrenceKept: true, recurrenceRangeSet: false, recurrenceIntervalSet: true, recurrenceStartSet: false });
 });
 
 test("a new unit or weekday is a new rule, the form's", () => {
     const m = firstMonday12();
-    assert.deepEqual(K.flags(to(m, "week", 1, [1], m.start, null), true), { recurrenceKept: false, recurrenceRangeSet: false, recurrenceIntervalSet: false });
+    assert.deepEqual(K.flags(to(m, "week", 1, [1], m.start, null), true), { recurrenceKept: false, recurrenceRangeSet: false, recurrenceIntervalSet: false, recurrenceStartSet: false });
     const w = weekly10();
-    assert.deepEqual(K.flags(to(w, "week", 2, [4, 5], w.start, null), true), { recurrenceKept: false, recurrenceRangeSet: false, recurrenceIntervalSet: false });
+    assert.deepEqual(K.flags(to(w, "week", 2, [4, 5], w.start, null), true), { recurrenceKept: false, recurrenceRangeSet: false, recurrenceIntervalSet: false, recurrenceStartSet: false });
 });
 
 test("nothing is kept for a repeat OST made, or one not changed", () => {
     const n = makeRecurrence("week", 1, [4], at(2026, 12, 24), null);
-    assert.deepEqual(K.flags(to(n, "week", 2, [4], n.start, null), true), { recurrenceKept: false, recurrenceRangeSet: false, recurrenceIntervalSet: false });
-    assert.deepEqual(K.flags(firstMonday12(), false), { recurrenceKept: false, recurrenceRangeSet: false, recurrenceIntervalSet: false });
-    assert.deepEqual(K.flags(null, true), { recurrenceKept: false, recurrenceRangeSet: false, recurrenceIntervalSet: false });
+    assert.deepEqual(K.flags(to(n, "week", 2, [4], n.start, null), true), { recurrenceKept: false, recurrenceRangeSet: false, recurrenceIntervalSet: false, recurrenceStartSet: false });
+    assert.deepEqual(K.flags(firstMonday12(), false), { recurrenceKept: false, recurrenceRangeSet: false, recurrenceIntervalSet: false, recurrenceStartSet: false });
+    assert.deepEqual(K.flags(null, true), { recurrenceKept: false, recurrenceRangeSet: false, recurrenceIntervalSet: false, recurrenceStartSet: false });
 });
