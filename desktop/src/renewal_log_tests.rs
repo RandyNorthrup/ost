@@ -139,3 +139,88 @@ fn the_glue_logs_them_at_warn() {
         assert_eq!(src.matches(stage).count(), 1, "{stage}");
     }
 }
+
+/// TASK-1123: a renewal whose page never loads ends, and the next check
+/// starts one again. (Before, nothing ended it: every later start was
+/// refused until OST restarted.)
+#[test]
+fn a_page_that_doesnt_load_ends_the_renewal_and_the_next_check_starts_again() {
+    let mut r = Renewal::default();
+    assert_eq!(r.start(Why::EndsSoon), Some(1));
+    // (Under way: a second start waits.)
+    assert_eq!(r.start(Why::EndsSoon), None);
+    assert!(r.under_way());
+    // The page's main frame didn't load.
+    assert_eq!(r.unanswered(None), Some(Why::EndsSoon));
+    assert!(!r.under_way());
+    assert_eq!(r.start(Why::EndsSoon), Some(2));
+}
+
+/// The time limit ends only its own attempt, only while its page waits: a
+/// page that answered is being redeemed (that ends by itself), and an
+/// earlier attempt's limit doesn't end a later one. An answer after the
+/// end is ignored.
+#[test]
+fn the_time_limit_ends_only_its_own_unanswered_page() {
+    let mut r = Renewal::default();
+    let first = r.start(Why::Refused).unwrap();
+    assert_eq!(r.unanswered(Some(first)), Some(Why::Refused));
+    assert!(!r.answered(), "a late answer is ignored");
+    let second = r.start(Why::EndsSoon).unwrap();
+    assert_eq!(r.unanswered(Some(first)), None, "the first's limit");
+    assert!(r.answered());
+    assert_eq!(r.unanswered(Some(second)), None, "being redeemed");
+    assert_eq!(r.unanswered(None), None, "a failed load after the answer");
+    assert!(r.under_way());
+    r.ended();
+    assert!(!r.under_way());
+    assert_eq!(r.start(Why::EndsSoon), Some(3));
+}
+
+/// The unanswered outcome line: why, and that the sign-in stays.
+#[test]
+fn an_unanswered_renewal_says_why_and_keeps_the_sign_in() {
+    assert_eq!(
+        unanswered_line(Some(-105)),
+        "silent sign-in renewal: not renewed (the sign-in page didn't load: error -105); the sign-in kept, tried again at the next check"
+    );
+    assert_eq!(
+        unanswered_line(None),
+        "silent sign-in renewal: not renewed (no answer in 60 s); the sign-in kept, tried again at the next check"
+    );
+    for l in [unanswered_line(Some(-106)), unanswered_line(None)] {
+        assert_eq!(teams_cli::redact::mask_personal(&l), l);
+    }
+}
+
+/// The glue: the renewal page reports a failed main-frame load (not a
+/// replaced navigation's ERR_ABORTED), each start arms its time limit, and
+/// an unanswered ending keeps the credentials (no sign-out in it).
+#[test]
+fn the_glue_ends_an_unanswered_renewal_without_signing_out() {
+    let page: String = include_str!("../qml/RenewWeb.qml")
+        .split_whitespace()
+        .collect();
+    assert!(page.contains("info.status===WebEngineView.LoadFailedStatus&&info.errorCode!==-3"));
+    assert!(page.contains("view.backend.renewPageFailed(info.errorCode)"));
+    let src = include_str!("backend_qobject.rs");
+    let body = |name: &str| {
+        let from = src.find(&format!("fn {name}(")).unwrap();
+        let rest = &src[from..];
+        rest[..rest.find("\n    }\n").unwrap()].to_string()
+    };
+    let start = body("renew_sign_in");
+    assert!(start.contains("renewal.start(why)"));
+    assert!(start.contains("renewal_unanswered(Some(attempt), None)"));
+    let end = body("renewal_unanswered");
+    assert!(end.contains("renew_sign_in_pending = None"));
+    assert!(end.contains("set_renew_page(QString::default())"));
+    for gone in [
+        "set_has_credentials",
+        "set_signed_in",
+        "sign_out",
+        "begin_sign_in",
+    ] {
+        assert!(!end.contains(gone), "{gone} in renewal_unanswered");
+    }
+}
