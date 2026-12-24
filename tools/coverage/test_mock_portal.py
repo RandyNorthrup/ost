@@ -11,7 +11,9 @@ connection that hasn't registered OST's ID, while a registered connection
 gets the camera; and that GlobalShortcuts makes a session at the caller's
 path, binds what it's asked (or nothing, when the control interface says
 the bind is refused), keeps one connection out of another's session, and
-sends an activation to each session that bound the key. Needs dbus-daemon, python3-dbus and python3-gi.
+sends an activation to each session that bound the key. And that the
+test bus itself starts nothing of the machine's own: a name nobody owns is
+ServiceUnknown there (private-bus.conf). Needs dbus-daemon, python3-dbus and python3-gi.
 
     python3 -I tools/coverage/test_mock_portal.py
 """
@@ -50,6 +52,14 @@ def refused_with(call, name):
             sys.exit(f"test_mock_portal: refused with {e.get_dbus_name()}, wanted {name}: {e}")
         return
     sys.exit(f"test_mock_portal: not refused, wanted {name}")
+
+
+def private_bus_checks(address):
+    """The test bus starts nothing of the machine's own (private-bus.conf):
+    a name nobody owns, the portal's included, is ServiceUnknown."""
+    bus = dbus.bus.BusConnection(address)
+    for name in ("org.freedesktop.portal.Desktop", "org.freedesktop.Notifications"):
+        refused_with(lambda name=name: bus.start_service_by_name(name), "org.freedesktop.DBus.Error.ServiceUnknown")
 
 
 def checks(address):
@@ -166,9 +176,18 @@ def main():
         procs = []
         try:
             procs.append(
-                subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--nopidfile", f"--address={address}"])
+                subprocess.Popen(
+                    [
+                        "dbus-daemon",
+                        f"--config-file={os.path.join(HERE, 'private-bus.conf')}",
+                        "--nofork",
+                        "--nopidfile",
+                        f"--address={address}",
+                    ]
+                )
             )
             wait_for("the bus", lambda: os.path.exists(f"{run}/bus"))
+            private_bus_checks(address)
             procs.append(subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "mock_portal.py")], env=env))
             watcher = dbus.bus.BusConnection(address)
             wait_for("the mock portal", lambda: watcher.name_has_owner(NAME))
