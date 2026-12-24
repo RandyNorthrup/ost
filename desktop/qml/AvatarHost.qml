@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
@@ -65,7 +66,7 @@ Item {
     function reaction(type) { send("meeting.meetingReactionReceived", [{ meetingReactionType: type }]) }
     /// Teams' events to video apps (video.inPreview, video.videoOn,
     /// video.isMuted, video.teamsCallId, meeting reactions…).
-    function send(func, args) { if (loader.item) loader.item.sendFrameMessage(func, args) }
+    function send(func, args) { (loader.item as WebApp)?.sendFrameMessage(func, args) }
 
     Loader {
         id: loader
