@@ -1178,10 +1178,13 @@ impl qobject::CalendarBackend {
                     // now and answered as "newMeetingOptions" (resumed).
                     "resumeMeetingOptions" => {
                         let (mut n, mut held) = (0, 0);
-                        if api::meeting_options::first_ask(&OPTIONS_RESUMED, &me.mri)
+                        // (Asked as the sign-in is said, before the
+                        // backend has the account: the client's own.)
+                        if let Some(account) = calendar_logic::options_account(client.self_mri(), &me.mri)
+                            && api::meeting_options::first_ask(&OPTIONS_RESUMED, &account)
                             && let Some(file) = pending_options_file()
                         {
-                            let left = api::meeting_options::pending_claim(&file, &me.mri, teams_cli::clock::now_ms());
+                            let left = api::meeting_options::pending_claim(&file, &account, teams_cli::clock::now_ms());
                             // (Their run is gone: set now.)
                             for (p, claim) in left.to_set {
                                 n += 1;

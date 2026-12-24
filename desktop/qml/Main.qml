@@ -366,7 +366,9 @@ Window {
     readonly property bool slackShortcuts: shortcutProfile === "chats_alt" || shortcutProfile === "chats_meetings_alt"
     readonly property bool zoomShortcuts: shortcutProfile === "meetings_alt" || shortcutProfile === "chats_meetings_alt"
     Connections { target: backend; function onSignedInChanged() { if (backend.signedIn) { settingsBackend.loadSettings(); settingsBackend.loadUrlPreviewPolicy(); backend.loadWorkLocationPolicy(); backend.loadPremium(); backend.loadVoiceIsolation()
-        // (A new meeting's picks a closed run left unset: set now, TASK-1091.)
+        // (A new meeting's picks a closed run left unset: set now, TASK-1091.
+        // Under the signed-in client's account: the backend's userMri comes
+        // after this, and stays the same over a sign-out and in again.)
         calendarBackend.calendarAction("resumeMeetingOptions", "{}") } } }
     // A voice profile made or removed (Recognition) changes Voice isolation.
     Connections { target: callBackend; function onRecognitionJsonChanged() { if (backend.signedIn) backend.loadVoiceIsolation() } }

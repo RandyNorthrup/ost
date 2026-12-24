@@ -242,6 +242,21 @@ pub async fn set(
     changes: &[(&str, Value)],
 ) -> Result<MeetingOptions> {
     let before = get(client, tenant, organizer, thread, message).await?;
+    set_on(client, tenant, organizer, thread, message, before, changes).await
+}
+
+/// [`set`] over options already read (`before`): the post carries their
+/// values with `changes` made, nothing read again in between (TASK-1091: a
+/// Try again posts over exactly the values it checked for changes).
+pub async fn set_on(
+    client: &TeamsClient,
+    tenant: &str,
+    organizer: &str,
+    thread: &str,
+    message: &str,
+    before: MeetingOptions,
+    changes: &[(&str, Value)],
+) -> Result<MeetingOptions> {
     let options = before.options;
     for (name, _) in changes {
         if !options.iter().any(|o| o["name"].as_str() == Some(*name)) {
@@ -329,6 +344,16 @@ pub async fn personal_set(
     changes: &[(&str, Value)],
 ) -> Result<MeetingOptions> {
     let before = personal_get(client, meeting_id).await?;
+    personal_set_on(client, meeting_id, before, changes).await
+}
+
+/// [`personal_set`] over options already read (`before`), as [`set_on`].
+pub async fn personal_set_on(
+    client: &TeamsClient,
+    meeting_id: &str,
+    before: MeetingOptions,
+    changes: &[(&str, Value)],
+) -> Result<MeetingOptions> {
     for (name, _) in changes {
         let o = before
             .options
@@ -572,15 +597,18 @@ pub async fn set_for_new_meeting_since(
         "Your organization doesn't let this option be changed for this meeting".to_string()
     };
     if !sent.is_empty() {
+        // (Posted over the values just checked, never a later read's: a
+        // change made after it isn't overwritten unseen.)
         let saved = match (&personal, &work) {
-            (Some(id), _) => personal_set(client, id, &sent).await,
+            (Some(id), _) => personal_set_on(client, id, before.clone(), &sent).await,
             (None, Some(l)) => {
-                set(
+                set_on(
                     client,
                     l.tenant_id.as_deref().unwrap_or_default(),
                     l.organizer_id.as_deref().unwrap_or_default(),
                     &l.thread_id,
                     &l.message_id,
+                    before.clone(),
                     &sent,
                 )
                 .await
@@ -864,10 +892,11 @@ pub fn first_ask(
     asked: &std::sync::Mutex<std::collections::HashSet<String>>,
     account: &str,
 ) -> bool {
-    asked
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(account.to_string())
+    !account.is_empty()
+        && asked
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(account.to_string())
 }
 
 /// A meeting's options as read while its picks are still being set: each
