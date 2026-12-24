@@ -2280,6 +2280,42 @@ pub(super) fn back_draft(
     })
 }
 
+/// A channel reply that couldn't go (its pictures didn't upload, it was
+/// refused once they had, or its schedule wasn't taken), as it goes back to
+/// its thread's box or its post's draft (`chat`: the thread's key): its
+/// HTML (the box's RichText export, TASK-1020), pictures (`media`), quote,
+/// delivery option, time and clip with its files, a Loop component as its
+/// link after the text (as rich_back), under the sign-in it was sent in.
+/// (A reply is no post: no post fields. Its app card doesn't go back: the
+/// box makes it again from its link, as a rich message's.)
+pub(super) fn reply_back(reply: &ThreadReply, media: &[api::messages::ComposeMedia]) -> RichBack {
+    let html = match &reply.loop_component {
+        Some(l) => with_link_after(&reply.html, &l.component_url),
+        None => reply.html.clone(),
+    };
+    let quote: Option<api::messages::Quote> = serde_json::from_str(&reply.quote).ok();
+    RichBack {
+        chat: format!("{};messageid={}", reply.channel, reply.root),
+        open: false,
+        session: reply.session,
+        clip: reply.clip_json.clone(),
+        clip_files: if reply.clip_json.is_null() {
+            Vec::new()
+        } else {
+            reply.clip_files.clone()
+        },
+        loop_as_link: reply.loop_component.is_some(),
+        draft: back_draft(
+            &html,
+            json!(media),
+            json!(quote),
+            reply.schedule_ms.unwrap_or(0),
+            &reply.importance,
+            None,
+        ),
+    }
+}
+
 /// Whether a rich message that couldn't go is offered to the boxes before
 /// its chat's kept draft: when its chat is the one the main window shows
 /// (`open`), or it was sent from a chat's own window (`window`), whose box
@@ -8956,6 +8992,8 @@ impl qobject::ChatBackend {
             schedule_ms: None,
             clip: None,
             clip_files: Vec::new(),
+            clip_json: serde_json::Value::Null,
+            session: teams_cli::auth::session(),
         };
         self.send_thread_reply_with(reply, media);
     }
@@ -9011,10 +9049,16 @@ impl qobject::ChatBackend {
             schedule_ms: None,
             clip: Some((html, id)),
             clip_files: clip_local_files(&clip),
+            clip_json: clip.clone(),
+            session: teams_cli::auth::session(),
         };
         self.send_thread_reply_with(reply, media);
     }
 
+    /// A channel reply as it goes: under the sign-in it was sent in, its
+    /// pasted pictures uploaded first; one that can't upload, is refused or
+    /// isn't scheduled after all is back in its thread's box or its post's
+    /// draft whole (reply_back), never lost.
     pub(super) fn send_thread_reply_as(
         mut self: Pin<&mut Self>,
         reply: ThreadReply,
@@ -9027,12 +9071,23 @@ impl qobject::ChatBackend {
         {
             return;
         }
-        // Pasted pictures and captioned stickers go to the media store first.
+        // (Signed in again since Send: nothing of it goes under the other
+        // account.)
+        if session_changed(reply.session, &media) {
+            return;
+        }
+        // Pasted pictures and captioned stickers go to the media store
+        // first; if they can't, the reply is back in its box (or its post's
+        // draft), nothing of it sent (0.6.4 lost it).
         let waiting = reply.clone();
-        if self.as_mut().upload_compose_pictures(
+        let failed = reply_back(&reply, &media);
+        if self.as_mut().upload_compose_pictures_or(
             channel.clone(),
             media.clone(),
             move |this, media| this.send_thread_reply_as(waiting, media),
+            move |this| {
+                let _ = this.give_back_to(failed);
+            },
         ) {
             return;
         }
@@ -9047,9 +9102,10 @@ impl qobject::ChatBackend {
             return;
         }
         if let Some(why) = refusal(html.len(), reply.schedule_ms, teams_cli::clock::now_ms()) {
-            // (Not sent: its uploaded pictures' files are done with.)
-            Self::remove_uploaded_pictures(&media);
+            // Refused (its time passed while its pictures uploaded, or too
+            // large): back in its box with them, with why (0.6.4: gone).
             core_status(QString::from(why.as_str()));
+            let _ = self.give_back_to(reply_back(&reply, &media));
             return;
         }
         let mentions = if mentions.is_empty() {
@@ -9061,27 +9117,7 @@ impl qobject::ChatBackend {
         let thread = format!("{channel};messageid={root}");
         // (Not scheduled after all: back in its thread's box or draft, as
         // typed, with its pictures, quote, flag and time.)
-        let back = reply.schedule_ms.map(|ms| RichBack {
-            chat: thread.clone(),
-            open: false,
-            session: teams_cli::auth::session(),
-            // (A thread's clip reply isn't scheduled: Teams' reply box has
-            // no Schedule with a clip.)
-            clip: serde_json::Value::Null,
-            clip_files: Vec::new(),
-            loop_as_link: false,
-            // (The reply box's RichText export: back through the importer,
-            // TASK-1020.)
-            draft: back_draft(
-                &reply.html,
-                json!(media),
-                json!(quote),
-                ms,
-                &reply.importance,
-                // (A reply is no post: no post fields.)
-                None,
-            ),
-        });
+        let back = reply.schedule_ms.map(|_| reply_back(&reply, &media));
         let mut o = new_outgoing(
             &thread,
             thread.clone(),
@@ -13520,23 +13556,10 @@ impl qobject::ChatBackend {
     /// message. When the box holds any, they are uploaded and `then` runs
     /// with them resolved (Teams' amsreferences and BlurHash set for the
     /// next message), and this answers true; else false and the caller
-    /// sends at once.
-    pub(super) fn upload_compose_pictures<F>(
-        self: Pin<&mut Self>,
-        chat_id: String,
-        media: Vec<api::messages::ComposeMedia>,
-        then: F,
-    ) -> bool
-    where
-        F: FnOnce(Pin<&mut Self>, Vec<api::messages::ComposeMedia>) + Send + 'static,
-    {
-        self.upload_compose_pictures_or(chat_id, media, then, |_| {})
-    }
-
-    /// [`Self::upload_compose_pictures`], with `failed` run (after the
-    /// status line says why) when they couldn't upload; the pasted pictures
-    /// stay on disk until all are up, for the message to go back to its
-    /// box.
+    /// sends at once. When they couldn't upload, `failed` runs (after the
+    /// status line says why): every caller gives its message back then (a
+    /// way with none lost the message, 0.6.4); the pasted pictures stay on
+    /// disk until all are up, for the message to go back to its box.
     pub(super) fn upload_compose_pictures_or<F, G>(
         self: Pin<&mut Self>,
         chat_id: String,

@@ -15162,6 +15162,12 @@ struct ThreadReply {
     clip: Option<(String, String)>,
     /// The clip's files on this device, deleted once the reply has gone.
     clip_files: Vec<String>,
+    /// The clip as the box had it (`{id, url, duration, width, height,
+    /// path, thumb}`; null for none), for the reply to go back with it.
+    clip_json: serde_json::Value,
+    /// The sign-in session at Send: nothing of it goes out, or back into a
+    /// box, under another account.
+    session: u64,
 }
 
 /// A stored clip's card for a message (its HTML and media store id), from

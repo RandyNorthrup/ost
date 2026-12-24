@@ -49,6 +49,12 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   files yet" at Send instead of being dropped, a reply's recorded clip
   takes an app's card with it, and whatever a message didn't take is
   cleared after it (TASK-1073).
+- **A channel reply that can't go comes back to its box.** A reply with a
+  pasted picture whose upload failed was lost, text, quote and clip with
+  it, and one refused after its pictures uploaded (too large, its time
+  passed) was gone with only a status line. It now comes back to its
+  thread's box whole. A reply sent just before signing in to another
+  account no longer goes out under that account (TASK-1080).
 
 ## [0.6.4] - 2026-12-24
 

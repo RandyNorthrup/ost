@@ -383,3 +383,128 @@ fn a_clip_message_uploads_its_pictures_first_and_comes_back_whole() {
     assert_eq!(back.draft["importance"], "high");
     assert_eq!(back.draft["scheduleAt"], 1_900_000_000_000_i64);
 }
+
+const CHANNEL: &str = "19:0123456789abcdef0123456789abcdef@thread.tacv2";
+
+/// A channel reply as its box sends it: text with a pasted picture, a
+/// quote, Important, a time, a Loop component and, if `clip`, a clip.
+fn reply(clip: bool) -> super::ThreadReply {
+    let clip_json = if clip {
+        serde_json::json!({"id": "0-wus-d1-clip", "url": "https://x/clip", "duration": 4000,
+            "path": "/home/u/.local/share/ost/clips/c1.mp4"})
+    } else {
+        serde_json::Value::Null
+    };
+    super::ThreadReply {
+        channel: CHANNEL.into(),
+        root: "1797900000009".into(),
+        html: "<p>see <img src=\"file:///home/u/.cache/ost/paste/p1.png\"></p>".into(),
+        quote: serde_json::to_string(&quote()).unwrap(),
+        also_channel: false,
+        url_preview: None,
+        url_preview_on_send: false,
+        app_card: None,
+        importance: "high".into(),
+        loop_component: Some(api::outbox::LoopEmbed {
+            component_url: "https://x.sharepoint.com/:fl:/g/loop1".into(),
+            card_client_id: "card1".into(),
+        }),
+        schedule_ms: Some(1_797_999_000_000),
+        clip: clip.then(|| ("<p>clip</p>".to_string(), "0-wus-d1-clip".to_string())),
+        clip_files: if clip {
+            vec!["/home/u/.local/share/ost/clips/c1.mp4".into()]
+        } else {
+            Vec::new()
+        },
+        clip_json,
+        session: 41,
+    }
+}
+
+/// A channel reply that couldn't go is given back whole: to its thread's
+/// box (the thread's key), under the sign-in it was sent in, with its HTML
+/// (a Loop component as its link after it), pictures, quote, delivery
+/// option, time and clip with its recording's files, and no post fields.
+#[test]
+fn a_channel_reply_that_couldnt_go_is_given_back_whole() {
+    for clip in [false, true] {
+        let r = reply(clip);
+        let media = vec![pasted(true)];
+        let back = super::reply_back(&r, &media);
+        assert_eq!(back.chat, format!("{CHANNEL};messageid=1797900000009"));
+        assert_eq!(back.session, 41);
+        assert!(!back.open);
+        assert!(back.loop_as_link);
+        let d = &back.draft;
+        assert_eq!(
+            d["html"].as_str().unwrap(),
+            super::with_link_after(&r.html, "https://x.sharepoint.com/:fl:/g/loop1")
+        );
+        assert!(d["html"].as_str().unwrap().contains("loop1"));
+        assert_eq!(d["media"], serde_json::json!(media));
+        assert_eq!(
+            d["quote"]["message_id"],
+            serde_json::json!(quote().message_id)
+        );
+        assert_eq!(d["scheduleAt"], 1_797_999_000_000_i64);
+        assert_eq!(d["importance"], "high");
+        assert!(d["post"].is_null());
+        if clip {
+            assert_eq!(back.clip["id"], "0-wus-d1-clip");
+            assert_eq!(
+                back.clip_files,
+                vec!["/home/u/.local/share/ost/clips/c1.mp4".to_string()]
+            );
+        } else {
+            assert!(back.clip.is_null());
+            assert!(back.clip_files.is_empty());
+        }
+    }
+    // Without a Loop component or a time: its HTML as it was, no time.
+    let mut r = reply(false);
+    r.loop_component = None;
+    r.schedule_ms = None;
+    let back = super::reply_back(&r, &[]);
+    assert!(!back.loop_as_link);
+    assert_eq!(back.draft["html"].as_str().unwrap(), r.html);
+    assert_eq!(back.draft["scheduleAt"], 0);
+}
+
+/// A channel reply checks its sign-in first, gives itself back when its
+/// pictures can't upload and when refused once they're up (its pictures
+/// kept for the box), and there's no upload left without a failure path.
+#[test]
+fn a_channel_reply_goes_back_rather_than_nowhere() {
+    let b = body_of("send_thread_reply_as");
+    let at = |s: &str| {
+        b.find(s)
+            .unwrap_or_else(|| panic!("{s} not in send_thread_reply_as"))
+    };
+    assert!(at("session_changed(reply.session") < at("upload_compose_pictures_or("));
+    let failed = &b[at("move |this| {")..];
+    assert!(failed.contains("give_back_to(failed)"), "{failed}");
+    assert!(b.contains("let failed = reply_back(&reply, &media);"));
+    let refused = &b[at("if let Some(why) = refusal(")..at("let mentions")];
+    assert!(
+        refused.contains("give_back_to(reply_back(&reply, &media))"),
+        "{refused}"
+    );
+    assert!(!refused.contains("remove_uploaded_pictures"), "{refused}");
+    assert!(b.contains("reply.schedule_ms.map(|_| reply_back(&reply, &media))"));
+    // Its session is the one at Send: set where the reply is made.
+    let src = include_str!("backend_chat.rs");
+    let made = src.matches("let reply = ThreadReply {").count();
+    assert_eq!(made, 2);
+    for (i, _) in src.match_indices("let reply = ThreadReply {") {
+        let ctor = &src[i..i + src[i..].find("        };").unwrap()];
+        assert!(
+            ctor.contains("session: teams_cli::auth::session(),"),
+            "{ctor}"
+        );
+    }
+    let no_failure = ["upload_compose_pictures", "("].concat();
+    assert!(
+        !src.contains(&no_failure),
+        "an upload with no failure path is back"
+    );
+}
