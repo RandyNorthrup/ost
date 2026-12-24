@@ -615,7 +615,7 @@ Item {
         // #242424 lightened, a white paper with black text made dark with
         // light text), in High contrast white on black with yellow links; a
         // body you edit keeps its own (TASK-0829).
-        if (readOnly && (theme.dark || theme.highContrast)) html = BodyColors.adaptBody(html, theme.highContrast ? "contrast" : "dark", theme.text.toString())
+        if (readOnly && (root.th.dark || root.th.highContrast)) html = BodyColors.adaptBody(html, root.th.highContrast ? "contrast" : "dark", root.th.text.toString())
         // (Qt imports only what lies between fragment markers, which would
         // leave the style sheet out; a browser ignores them.)
         editor.text = html ? "<style>a { color: " + bodyLinkSet + "; }</style>" + html.replace(/<!--(Start|End)Fragment-->/g, "") : ""
