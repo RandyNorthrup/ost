@@ -594,6 +594,12 @@ pub mod qobject {
         #[qinvokable]
         fn renew_sign_in(self: Pin<&mut Backend>);
 
+        /// The renewal page's main frame didn't load (`error_code`,
+        /// Chromium's): the renewal ends without signing anybody out, and
+        /// the next check tries again (TASK-1123).
+        #[qinvokable]
+        fn renew_page_failed(self: Pin<&mut Backend>, error_code: i32);
+
         /// `renew_sign_in` when the browser sign-in's refresh token is about
         /// to end (TASK-0492: until then the HTTPS refresh renews it).
         #[qinvokable]
@@ -1710,9 +1716,10 @@ pub struct BackendRust {
     device_sign_in: Option<tokio::task::AbortHandle>,
     /// The silent renewal waiting for its return address.
     renew_sign_in_pending: Option<teams_cli::auth::spa::BrowserSignIn>,
-    /// A silent renewal of the browser sign-in is under way (from
-    /// renew_sign_in until its tokens are stored or it failed).
-    renewing: bool,
+    /// The silent renewal of the browser sign-in: under way from
+    /// renew_sign_in until its tokens are stored, it failed, or its page
+    /// never answered (TASK-1123).
+    renewal: renewal_log::Renewal,
     /// The renewal finished while the start's load was still reading: if
     /// that load fails (it read the tokens from before), it's done again.
     reload_after_renewal: bool,

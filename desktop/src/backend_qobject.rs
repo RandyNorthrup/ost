@@ -164,7 +164,7 @@ impl qobject::Backend {
             self.as_mut().rust_mut().renew_refused = true;
             self.as_mut().renew_sign_in();
             self.as_mut().rust_mut().renew_refused = false;
-            if !self.rust().renewing {
+            if !self.rust().renewal.under_way() {
                 self.as_mut().set_has_credentials(false);
                 self.as_mut().begin_sign_in();
             }
@@ -433,7 +433,13 @@ impl qobject::Backend {
             return false;
         }
         let pending = if silent {
-            self.as_mut().rust_mut().renew_sign_in_pending.take()
+            // (None once the renewal ended unanswered: a late answer is
+            // ignored, TASK-1123.)
+            let p = self.as_mut().rust_mut().renew_sign_in_pending.take();
+            if p.is_some() {
+                self.as_mut().rust_mut().renewal.answered();
+            }
+            p
         } else {
             self.as_mut().rust_mut().browser_sign_in.take()
         };
@@ -462,7 +468,7 @@ impl qobject::Backend {
                     tracing::warn!("browser sign-in: {}", short_error(&e));
                 }
                 if silent {
-                    self.as_mut().rust_mut().renewing = false;
+                    self.as_mut().rust_mut().renewal.ended();
                     tracing::warn!(
                         "{}",
                         super::renewal_log::not_renewed_line(
@@ -504,7 +510,7 @@ impl qobject::Backend {
                     this.as_mut().set_busy(false);
                 }
                 if silent {
-                    this.as_mut().rust_mut().renewing = false;
+                    this.as_mut().rust_mut().renewal.ended();
                 }
                 match result {
                     Ok(missing) => {
@@ -705,9 +711,15 @@ impl qobject::Backend {
         let Some(personal) = teams_cli::auth::browser_session() else {
             return;
         };
-        if !self.rust().renew_page.is_empty() {
+        // (One at a time: the page open, or its answer being redeemed.)
+        let why = if std::mem::take(&mut self.as_mut().rust_mut().renew_refused) {
+            super::renewal_log::Why::Refused
+        } else {
+            super::renewal_log::Why::EndsSoon
+        };
+        let Some(attempt) = self.as_mut().rust_mut().renewal.start(why) else {
             return;
-        }
+        };
         let hint = teams_cli::config::Config::load()
             .ok()
             .and_then(|c| c.user_principal_name());
@@ -718,14 +730,46 @@ impl qobject::Backend {
         };
         let url = pending.url.clone();
         self.as_mut().rust_mut().renew_sign_in_pending = Some(pending);
-        self.as_mut().rust_mut().renewing = true;
-        let why = if std::mem::take(&mut self.as_mut().rust_mut().renew_refused) {
-            super::renewal_log::Why::Refused
-        } else {
-            super::renewal_log::Why::EndsSoon
-        };
         tracing::warn!("{}", super::renewal_log::start_line(why));
         self.as_mut().set_renew_page(QString::from(url.as_str()));
+        // A page that loads and never answers (a Wi-Fi's own sign-in page,
+        // say) ends after the time limit (TASK-1123).
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(
+                super::renewal_log::NO_ANSWER_SECS,
+            ))
+            .await;
+            let _ = qt.queue(move |this| this.renewal_unanswered(Some(attempt), None));
+        });
+    }
+
+    pub fn renew_page_failed(self: Pin<&mut Self>, error_code: i32) {
+        // (Not from inside the view's own signal: its url changes.)
+        let qt = self.qt_thread();
+        let _ = qt.queue(move |this| this.renewal_unanswered(None, Some(error_code)));
+    }
+
+    /// The renewal's page never answered: its load failed (`load_error`),
+    /// or `attempt`'s time limit ran out. The renewal ends, its page and
+    /// pending sign-in go, the credentials stay (being offline never signs
+    /// anybody out), and the next ten-minute check tries again. A refused
+    /// refresh token's renewal says so on the status line, and the next
+    /// refusal may try again too. (Before, nothing ended it: every later
+    /// renewal returned early until OST restarted, TASK-1123.)
+    fn renewal_unanswered(mut self: Pin<&mut Self>, attempt: Option<u64>, load_error: Option<i32>) {
+        let Some(why) = self.as_mut().rust_mut().renewal.unanswered(attempt) else {
+            return;
+        };
+        self.as_mut().rust_mut().renew_sign_in_pending = None;
+        self.as_mut().set_renew_page(QString::default());
+        tracing::warn!("{}", super::renewal_log::unanswered_line(load_error));
+        if why == super::renewal_log::Why::Refused {
+            self.as_mut().rust_mut().renewed_after_refusal = false;
+            self.as_mut().set_status_text(QString::from(tr(
+                "Couldn't reach Microsoft to renew your sign-in. Trying again in a few minutes.",
+            )));
+        }
     }
 
     pub fn other_accounts_json(self: Pin<&mut Self>) -> QString {
@@ -2044,7 +2088,7 @@ impl qobject::Backend {
                         // The browser sign-in's renewal is under way (its
                         // tokens may be what this lacked): it loads again
                         // once it's in; or it came in while this read.
-                        if this.rust().renewing {
+                        if this.rust().renewal.under_way() {
                             tracing::info!("overview waits for the sign-in renewal");
                             return;
                         }
@@ -2071,7 +2115,7 @@ impl qobject::Backend {
                             this.as_mut().rust_mut().renew_refused = true;
                             this.as_mut().renew_sign_in();
                             this.as_mut().rust_mut().renew_refused = false;
-                            if this.rust().renewing {
+                            if this.rust().renewal.under_way() {
                                 return;
                             }
                         }
