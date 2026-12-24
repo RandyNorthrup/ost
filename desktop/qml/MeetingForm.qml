@@ -9,6 +9,7 @@ import "local_date.mjs" as LocalDate
 import "html_attr.mjs" as HtmlAttr
 import "command_bar.mjs" as CommandBar
 import "series_kept.mjs" as SeriesKept
+import "new_meeting_options.mjs" as PaneOptions
 
 // Teams' own scheduling form ("calv2": New meeting, a channel meeting, the
 // organizer's meeting details) and the attendee's event page, measured in
@@ -157,6 +158,21 @@ Item {
     property string showAs: "Busy"
     property string lobbyBypass: "People in my org and guests"
     property string recordAuto: "Off"
+    /// The Options pane's picks, by the meeting option's name (TASK-1091):
+    /// each one picked is set on the new meeting once it's made, even when
+    /// it is the value shown (the shown one may not be the organization's).
+    property var optionPicks: ({})
+    /// The options a new meeting can have set: a Teams meeting's (a
+    /// channel's and a personal account's always are).
+    readonly property bool meetingOptionsOffered: !!channel || backend.personalAccount || online
+    /// A virtual appointment's Who can present and Meeting chat: not set
+    /// on the meeting yet, so not offered (TASK-1091).
+    readonly property bool vaOptionsSettable: false
+    function pickOption(name, value) {
+        const p = Object.assign({}, optionPicks)
+        p[name] = value
+        optionPicks = p
+    }
     property bool dirty: false
     /// Calendar ▸ New ▸ Virtual appointment (Teams' template, measured
     /// 2026-11-19): "Virtual appointment" heads the form, a notice bar,
@@ -593,6 +609,7 @@ Item {
         allDay = false; recurrence = null; location = ""; online = true
         channel = null; personalInvites = false; facilitator = false; personalMeeting = null; personalDraft++; personalOptionsPending = false
         showAs = "Busy"; tab = "Details"; dirty = false
+        lobbyBypass = "People in my org and guests"; recordAuto = "Off"; optionPicks = ({})
         reminder = 15; sensitivity = "normal"; eventCategories = []
         virtualAppointment = false; guests = [{ name: "", email: "" }]; noticeClosed = false
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
@@ -892,8 +909,8 @@ Item {
             categories: mode === "new" && !channel ? eventCategories : [],
             reminder: mode === "new" && !channel ? reminder : 15,
             isPrivate: mode === "new" && !channel && sensitivity === "private",
-            lobbyBypass: lobbyBypass,
-            recordAutomatically: recordAuto === "On",
+            // (The Options pane's picks, a new meeting's only.)
+            meetingOptions: mode === "new" && meetingOptionsOffered ? optionPicks : ({}),
             templateId: virtualAppointment ? "firstparty_e514e598-fba6-4e1f-b8b3-138dd3bca748" : "",
             outlook: outlookPage ? outlookDiff : ({}),
             guests: virtualAppointment ? guests.map(g => ({ displayName: g.name.trim(), emailAddress: g.email.trim() })) : [],
@@ -3351,17 +3368,17 @@ Item {
             spacing: 4
             // A virtual appointment's options (its template's): Who can
             // present, Record and transcribe automatically, Meeting chat.
-            Text { visible: root.virtualAppointment; text: qsTr("Who can present"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+            Text { visible: root.virtualAppointment && root.vaOptionsSettable; text: qsTr("Who can present"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             PaneDropdown {
-                visible: root.virtualAppointment
+                visible: root.virtualAppointment && root.vaOptionsSettable
                 value: root.vaPresenters
                 options: [["Only organizers and co-organizers", qsTr("Only organizers and co-organizers")], ["Specific people", qsTr("Specific people")], ["People in my org and guests", qsTr("People in my org and guests")], ["Everyone", qsTr("Everyone")]]
                 accessible: qsTr("Who can present")
                 onChosen: v => root.vaPresenters = v
             }
-            Item { visible: root.virtualAppointment; width: 1; height: 12 }
+            Item { visible: root.virtualAppointment && root.vaOptionsSettable; width: 1; height: 12 }
             Row {
-                visible: !root.virtualAppointment
+                visible: !root.virtualAppointment && root.meetingOptionsOffered
                 spacing: 2
                 Text { text: qsTr("Who can bypass the lobby?"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                 FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "info-16"; size: 16; color: theme.textSecondary
@@ -3370,32 +3387,36 @@ Item {
             }
             PaneDropdown {
                 id: lobbyDrop
-                visible: !root.virtualAppointment
+                objectName: "lobbyBypassDropdown"
+                visible: !root.virtualAppointment && root.meetingOptionsOffered
                 value: root.lobbyBypass
                 options: [["Only organizers and co-organizers", qsTr("Only organizers and co-organizers")], ["People who were invited", qsTr("People who were invited")], ["People in my org", qsTr("People in my org")],
                     ["People in my org and guests", qsTr("People in my org and guests")], ["Everyone", qsTr("Everyone")]]
                 accessible: qsTr("Who can bypass the lobby?")
-                onChosen: v => root.lobbyBypass = v
+                onChosen: v => { root.lobbyBypass = v; root.pickOption("AutoAdmittedUsers", PaneOptions.lobbyValue(v)) }
             }
-            Item { visible: !root.virtualAppointment; width: 1; height: 12 }
-            Text { text: qsTr("Record and transcribe automatically"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+            Item { visible: !root.virtualAppointment && root.meetingOptionsOffered; width: 1; height: 12 }
+            Text { visible: root.meetingOptionsOffered; text: qsTr("Record and transcribe automatically"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             PaneDropdown {
+                id: recordDrop
+                objectName: "recordAutoDropdown"
+                visible: root.meetingOptionsOffered
                 value: root.recordAuto
                 options: [["Off", qsTr("Off")], ["On", qsTr("On", "calling:kar4y63pl")]]
                 accessible: qsTr("Record and transcribe automatically")
-                onChosen: v => root.recordAuto = v
+                onChosen: v => { root.recordAuto = v; root.pickOption("AutoRecordAndTranscribeMode", PaneOptions.recordValue(v)) }
             }
-            Item { visible: root.virtualAppointment; width: 1; height: 12 }
-            Text { visible: root.virtualAppointment; text: qsTr("Meeting chat"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+            Item { visible: root.virtualAppointment && root.vaOptionsSettable; width: 1; height: 12 }
+            Text { visible: root.virtualAppointment && root.vaOptionsSettable; text: qsTr("Meeting chat"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             PaneDropdown {
-                visible: root.virtualAppointment
+                visible: root.virtualAppointment && root.vaOptionsSettable
                 value: root.vaChat
                 options: [["On", qsTr("On", "calling:kar4y63pl")], ["In-meeting only", qsTr("In meeting only")], ["Off", qsTr("Off")]]
                 accessible: qsTr("Meeting chat")
                 onChosen: v => root.vaChat = v
             }
-            Item { width: 1; height: 21 }
-            LinkButton { label: qsTr("More options"); bold: true }
+            // (Teams' More options link isn't here: it would open the new
+            // meeting's options, which don't exist before it's made.)
         }
         // Outlook's Tracking (winpc, 2026-11-24): "Organizer" (14/600
         // #707070, 30.67 tall, 12 in) 52 down; the organizer (32 px

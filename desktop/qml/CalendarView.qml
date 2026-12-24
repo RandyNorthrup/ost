@@ -9,6 +9,7 @@ import "calendar_layout.js" as CalLayout
 import "meet_now.js" as MeetNow
 import "local_date.mjs" as LocalDate
 import "html_text.mjs" as HtmlText
+import "new_meeting_options.mjs" as PaneOptions
 
 // The Calendar app, laid out as Teams' calendar (its Outlook-hosted
 // calendar, measured in Teams on the web as ost-test1, 2026-11-17, at 1x;
@@ -774,7 +775,12 @@ Item {
         else if (op === "propose" && !error) details.close()
         else if (op === "meetingTabs" && !error) { if (form && r.home === form.tabHome) form.addedTabs = r.tabs || [] }
         else if (op === "availability" && !error) { if (form) form.freeBusy = r.freeBusy || {}; if (r.timeZone) mtTimeZone = r.timeZone }
-        else if ((op === "schedule" || op === "update" || op === "cancel" || op === "addToMyCalendar") && !error) { formLayer.visible = false; loadExtraEvents() }
+        else if ((op === "schedule" || op === "update" || op === "cancel" || op === "addToMyCalendar") && !error) {
+            formLayer.visible = false; loadExtraEvents()
+            // (A new meeting whose picked options weren't all set: said
+            // until it's closed.)
+            if (op === "schedule") optionsNotSet = PaneOptions.notSet(r, { lobby: qsTr("Who can bypass the lobby?"), record: qsTr("Record and transcribe automatically") })
+        }
         // A change made elsewhere (Teams' push): the other calendars shown
         // are read again with yours.
         else if (op === "pushed") loadExtraEvents()
@@ -5479,6 +5485,32 @@ Item {
         }
     }
 
+    // A new meeting's options that weren't set (TASK-1091): the meeting
+    // exists; the notice names each option and stays until it's closed.
+    property string scheduledSubject: ""
+    property string optionsNotSet: ""
+    Rectangle {
+        id: optionsNotice
+        objectName: "optionsNotSetNotice"
+        visible: root.optionsNotSet !== ""
+        // (Under an open form, over the calendar once it's closed.)
+        z: 9
+        anchors { top: parent.top; left: parent.left; right: parent.right; topMargin: 8; leftMargin: 8; rightMargin: root.copilotWidth + 8 }
+        height: visible ? Math.max(40, optionsNoticeText.implicitHeight + 16) : 0
+        radius: 4; color: theme.surface; border.width: 1; border.color: "#C50F1F"
+        FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "warning-20"; size: 20; color: "#C50F1F" }
+        Text {
+            id: optionsNoticeText
+            x: 40; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 40 - 48
+            wrapMode: Text.Wrap; textFormat: Text.PlainText
+            text: qsTr("\"%1\" was created, but these options weren't set: %2. They're still as your organization sets them; change them in the meeting's Meeting options.")
+                .arg(root.scheduledSubject || qsTr("(No title)")).arg(root.optionsNotSet)
+            font.family: theme.font; font.pixelSize: 14; color: theme.text
+            Accessible.role: Accessible.AlertMessage; Accessible.name: text
+        }
+        NavButton { anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter; icon: "dismiss-20"; tip: qsTr("Close"); onClicked: root.optionsNotSet = "" }
+    }
+
     // ── the scheduling form and event page (Teams' own, MeetingForm) ────
     Rectangle {
         id: formLayer
@@ -5547,7 +5579,11 @@ Item {
                         // its iCalUId and start, as Teams' form sends a team event's.)
                         if (out.editingId) root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, joinUrl: form.event.join_url || "", eventType: form.event.event_type || "",
                                                                                           icalUid: out.channel ? form.event.ical_uid || "" : "", startUtc: form.event.start_utc || "", seriesMasterId: form.event.series_master_id || "", calendar: form.event.calendar_id || "" }))
-                        else root.calendarAction("schedule", JSON.stringify({ form: out }))
+                        else {
+                            // (The Options pane's picks, set once it's made: TASK-1091.)
+                            root.scheduledSubject = out.subject
+                            root.calendarAction("schedule", JSON.stringify({ form: out, options: f.meetingOptions || {} }))
+                        }
                     }
                     onCancelMeeting: (note, scope) => {
                         const e = root.withTeam(form.event)
