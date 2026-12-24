@@ -809,26 +809,50 @@ fn a_person_known_only_by_an_id_that_resolves_to_a_test_account_is_allowed() {
 
 // ── A hosted page's question (TASK-0844) ──────────────────────────────────
 
+/// HMAC-SHA-256 as RFC 2104 writes it, from SHA-256 alone: a check on
+/// [`page_answer_sig`] that doesn't share its code.
+fn rfc2104_hmac_sha256(key: &[u8], msg: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut k = [0u8; 64];
+    if key.len() > 64 {
+        k[..32].copy_from_slice(&Sha256::digest(key));
+    } else {
+        k[..key.len()].copy_from_slice(key);
+    }
+    let pad = |b: u8| k.iter().map(|x| x ^ b).collect::<Vec<u8>>();
+    let inner = Sha256::new()
+        .chain_update(pad(0x36))
+        .chain_update(msg)
+        .finalize();
+    let outer = Sha256::new()
+        .chain_update(pad(0x5c))
+        .chain_update(inner)
+        .finalize();
+    outer.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 #[test]
 fn the_page_guards_answers_are_signed_for_their_question_and_verdict() {
-    // (The same HMAC the guard checks with crypto.subtle; Python's hmac
-    // gives these.)
+    // This run's key (no key is written down here): long, and the same
+    // each time it's asked for.
+    let key = page_key();
+    assert!(key.len() >= 64);
+    assert_eq!(page_key(), key);
     let id = "0123456789abcdef0123456789abcdef";
-    assert_eq!(
-        page_answer_sig("k-test-0844", id, true),
-        "86114afd9f950a0e6a5317c1c2f837051bc5667943e1d7eecc6fb8c2dd327275"
-    );
-    assert_eq!(
-        page_answer_sig("k-test-0844", id, false),
-        "25e51ef9d4f7351cd63c1c11f8b26e4cd2d00816152320c7c4ce2cc77de622e9"
-    );
+    for (ok, word) in [(true, "ok"), (false, "no")] {
+        assert_eq!(
+            page_answer_sig(key, id, ok),
+            rfc2104_hmac_sha256(
+                key.as_bytes(),
+                format!("ost-harness-check|{id}|{word}").as_bytes()
+            )
+        );
+    }
+    assert_ne!(page_answer_sig(key, id, true), page_answer_sig(key, id, false));
     assert_ne!(
-        page_answer_sig("k-test-0844", "ffffffffffffffffffffffffffffffff", true),
-        page_answer_sig("k-test-0844", id, true)
+        page_answer_sig(key, "ffffffffffffffffffffffffffffffff", true),
+        page_answer_sig(key, id, true)
     );
-    // This run's key: long, and the same each time it's asked for.
-    assert!(page_key().len() >= 64);
-    assert_eq!(page_key(), page_key());
 }
 
 #[test]
@@ -984,6 +1008,16 @@ fn a_pages_change_must_name_an_event_ost_can_read() {
         Some(Target::Event("AAkX".into()))
     );
     assert_eq!(placed(&Method::POST, svc, &owa, &empty), None);
+    // A batch reaching two events: no (only one would be read); the same
+    // event twice is still that event.
+    let change = |id: &str| json!({ "ItemId": { "__type": "ItemId:#Exchange", "Id": id } });
+    let two = json!({ "Body": { "ItemChanges": [change("AAkX"), change("AAkY")] } });
+    let twice = json!({ "Body": { "ItemChanges": [change("AAkX"), change("AAkX")] } });
+    assert_eq!(placed(&Method::POST, svc, &owa, &two), None);
+    assert_eq!(
+        placed(&Method::POST, svc, &owa, &twice),
+        Some(Target::Event("AAkX".into()))
+    );
     // Graph's id: placed with one, no for the collection (a new event).
     assert_eq!(
         placed(

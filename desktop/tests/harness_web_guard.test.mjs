@@ -109,7 +109,7 @@ test("XMLHttpRequest and sendBeacon are held to the same rule", () => {
 
 test("the extra test accounts OST fills in count as test accounts", async () => {
     const extra = SOURCE.replace("\"__OST_HARNESS_ACCOUNTS__\"", JSON.stringify(["ost.personal.x@outlook.example"]));
-    const sandbox = { window: { fetch: () => Promise.resolve("ok") }, URL, location: { href: "https://outlook.office.com/" }, console: { warn() {} } };
+    const sandbox = { window: { fetch: () => Promise.resolve("ok") }, URL, Request, location: { href: "https://outlook.office.com/" }, console: { warn() {} } };
     vm.createContext(sandbox);
     vm.runInContext(extra, sandbox);
     const w = sandbox.window;
@@ -126,6 +126,10 @@ test("a body the guard can read later or not at all: Request and Blob bodies are
     await assert.rejects(window.fetch(SVC("CreateCalendarEvent"), { method: "POST", body: new Blob([real]) }), /refused/);
     assert.equal(await window.fetch(SVC("CreateCalendarEvent"), { method: "POST", body: new Blob([tests]) }), "ok");
     assert.equal(await window.fetch(SVC("CreateCalendarEvent"), { method: "POST", body: new TextEncoder().encode(tests) }), "ok");
+    // (A FormData isn't read: refused, though it would go as text.)
+    const form = new FormData();
+    form.append("event", tests);
+    await assert.rejects(window.fetch(SVC("CreateCalendarEvent"), { method: "POST", body: form }), /refused/);
     // XMLHttpRequest and sendBeacon can't wait for a Blob: refused.
     const x = new window.XMLHttpRequest();
     x.open("POST", SVC("CreateCalendarEvent"));
@@ -179,13 +183,17 @@ function framed() {
         constructor() { this.events = []; }
         open(method, url) { this.m = method; this.u = url; }
         setRequestHeader() {}
-        send() { sent.push(["xhr", this.m, this.u]); }
+        send(b) { sent.push(["xhr", this.m, this.u, b instanceof Uint8Array ? new TextDecoder().decode(b) : b]); }
         abort() { this.events.push("abort"); }
         dispatchEvent(e) { this.events.push(e.type); }
     }
     const top = { postMessage: (data, target) => questions.push({ q: JSON.parse(JSON.stringify(data)).ostHarnessCheck, target }) };
     const window = {
-        fetch: (input, init) => { sent.push(["fetch", (init && init.method) || "GET", String(input)]); return Promise.resolve("ok"); },
+        fetch: async (input, init) => {
+            const r = typeof input === "object" ? input : null;
+            sent.push(["fetch", (init && init.method) || (r && r.method) || "GET", String(r ? r.url : input), r ? await r.text() : ""]);
+            return "ok";
+        },
         XMLHttpRequest,
         navigator: { sendBeacon: url => { sent.push(["beacon", "POST", url]); return true; } },
         top, crypto: webcrypto,
@@ -225,7 +233,7 @@ test("a change to an existing event asks OST, with the request as the page sends
     assert.equal(f.sent.length, 0);
     f.answer({ ok: true });
     assert.equal(await p, "ok");
-    assert.deepEqual(f.sent, [["fetch", "PATCH", EVENT]]);
+    assert.deepEqual(f.sent, [["fetch", "PATCH", EVENT, PATCH.body]]);
     // Outlook's own: its action header and x-owa-urlpostdata, the address made whole.
     const upd = encodeURIComponent(JSON.stringify({ Body: { ItemChanges: [{ ItemId: { __type: "ItemId:#Exchange", Id: "AAkX" }, Updates: [] }] } }));
     const o = f.window.fetch("/owa/service.svc?action=UpdateCalendarEvent", { method: "POST", headers: { action: "UpdateCalendarEvent", "x-owa-urlpostdata": upd } });
@@ -285,7 +293,7 @@ test("XMLHttpRequest waits for OST's answer; a synchronous one and a beacon can'
     assert.deepEqual(f.sent, []);
     f.answer({ ok: true });
     await until(() => f.sent.length > 0);
-    assert.deepEqual(f.sent, [["xhr", "PATCH", EVENT]]);
+    assert.deepEqual(f.sent, [["xhr", "PATCH", EVENT, PATCH.body]]);
     // A no: it fails as a network error does.
     const n = new f.window.XMLHttpRequest();
     n.open("PATCH", EVENT, true);
@@ -300,6 +308,34 @@ test("XMLHttpRequest waits for OST's answer; a synchronous one and a beacon can'
     assert.throws(() => s.send(PATCH.body), /refused/);
     assert.equal(f.window.navigator.sendBeacon(EVENT, PATCH.body), false);
     assert.equal(f.questions.length, 2);
+});
+
+test("what is sent is the request OST was asked about, though the page changes its body meanwhile", async () => {
+    const f = framed();
+    const REAL_PATCH = JSON.stringify({ subject: "x", attendees: [{ emailAddress: { address: "someone@example.com" } }] });
+    // fetch: the init's body replaced, and its bytes changed in place.
+    const init = { method: "PATCH", body: PATCH.body };
+    const p = f.window.fetch(EVENT, init);
+    await settle();
+    init.body = REAL_PATCH;
+    f.answer({ ok: true });
+    assert.equal(await p, "ok");
+    const bytes = new TextEncoder().encode(PATCH.body.padEnd(REAL_PATCH.length));
+    const q = f.window.fetch(EVENT, { method: "PATCH", body: bytes });
+    await settle();
+    bytes.set(new TextEncoder().encode(REAL_PATCH));
+    f.answer({ ok: true });
+    assert.equal(await q, "ok");
+    // XMLHttpRequest: the bytes it was given changed in place.
+    const xb = new TextEncoder().encode(PATCH.body.padEnd(REAL_PATCH.length));
+    const x = new f.window.XMLHttpRequest();
+    x.open("PATCH", EVENT);
+    x.send(xb);
+    await settle();
+    xb.set(new TextEncoder().encode(REAL_PATCH));
+    f.answer({ ok: true });
+    await until(() => f.sent.length > 2);
+    assert.deepEqual(f.sent.map(s => s[3]), [PATCH.body, PATCH.body.padEnd(REAL_PATCH.length), PATCH.body.padEnd(REAL_PATCH.length)]);
 });
 
 test("an XMLHttpRequest reopened or aborted while OST is asked sends nothing on the answer", async () => {

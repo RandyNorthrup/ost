@@ -456,30 +456,40 @@ const EVENT_ID_KEYS: &[&str] = &[
     "AssociatedCalendarItemId",
 ];
 
-/// The event an Outlook action's body names: the first ItemId:#Exchange
-/// under one of [`EVENT_ID_KEYS`] (EventId, an ItemChange's ItemId…).
-fn owa_event(body: &Value) -> Option<String> {
-    fn id_of(v: &Value) -> Option<String> {
-        (v.get("__type").and_then(Value::as_str) == Some("ItemId:#Exchange"))
-            .then(|| v.get("Id").and_then(Value::as_str))
-            .flatten()
-            .filter(|i| !i.is_empty())
-            .map(rest_id)
-    }
-    fn walk(v: &Value) -> Option<String> {
+/// An ItemId:#Exchange's id, as a REST id.
+fn owa_item_id(v: &Value) -> Option<String> {
+    (v.get("__type").and_then(Value::as_str) == Some("ItemId:#Exchange"))
+        .then(|| v.get("Id").and_then(Value::as_str))
+        .flatten()
+        .filter(|i| !i.is_empty())
+        .map(rest_id)
+}
+
+/// The events an Outlook action's body names: each ItemId:#Exchange under
+/// one of [`EVENT_ID_KEYS`] (EventId, an ItemChange's ItemId…), in order.
+fn owa_events(body: &Value) -> Vec<String> {
+    fn walk(v: &Value, out: &mut Vec<String>) {
         match v {
-            Value::Object(m) => m.iter().find_map(|(k, x)| {
-                if EVENT_ID_KEYS.contains(&k.as_str()) {
-                    id_of(x).or_else(|| walk(x))
-                } else {
-                    walk(x)
+            Value::Object(m) => {
+                for (k, x) in m {
+                    match owa_item_id(x).filter(|_| EVENT_ID_KEYS.contains(&k.as_str())) {
+                        Some(id) => out.push(id),
+                        None => walk(x, out),
+                    }
                 }
-            }),
-            Value::Array(a) => a.iter().find_map(walk),
-            _ => None,
+            }
+            Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+            _ => {}
         }
     }
-    walk(body)
+    let mut out = Vec::new();
+    walk(body, &mut out);
+    out
+}
+
+/// The event an Outlook action's body names: the first of [`owa_events`].
+fn owa_event(body: &Value) -> Option<String> {
+    owa_events(body).into_iter().next()
 }
 
 /// Whether an Outlook gateway GraphQL body only reads (every operation a
@@ -800,8 +810,20 @@ pub(crate) fn page_target(
             url.host_str().unwrap_or_default(),
             url.path()
         ),
+        // (An Outlook batch, UpdateItem's ItemChanges, can reach several
+        // events; only the one placed would be read: no. Codex on #926.)
+        Kind::Change(_) if distinct(&owa_events(json)) > 1 => bail!(
+            "Refused in a test run: {method} {}{} names more than one event",
+            url.host_str().unwrap_or_default(),
+            url.path()
+        ),
         Kind::Change(t) => Ok(t),
     }
+}
+
+/// How many different ids `ids` holds.
+fn distinct(ids: &[String]) -> usize {
+    ids.iter().collect::<std::collections::HashSet<_>>().len()
 }
 
 /// Whether the people read for an event name anyone (an event has its

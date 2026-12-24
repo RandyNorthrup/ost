@@ -198,16 +198,13 @@
         return UNREADABLE;
     }
 
-    // A fetch's body as text, read as the request will send it: its init's
-    // body, else the Request's own (a clone's), Blobs included.
-    function fetchBodyText(init, req) {
+    // Whether a fetch's own body is one the guard reads: none, text, bytes
+    // or a Blob (else, a FormData or a stream, it is refused as unreadable).
+    function readableBody(init) {
         const body = init && "body" in init ? init.body : undefined;
-        if (body !== undefined && body !== null) {
-            if (typeof body.text === "function" && typeof body.arrayBuffer === "function") return body.text();
-            return Promise.resolve(bodyText(body));
-        }
-        if (req && typeof req.clone === "function") return req.clone().text().catch(() => UNREADABLE);
-        return Promise.resolve("");
+        if (body === undefined || body === null) return true;
+        if (typeof body.text === "function" && typeof body.arrayBuffer === "function") return true;
+        return bodyText(body) !== UNREADABLE;
     }
 
     // What becomes of a page's request (see the top): "pass", "refuse",
@@ -298,19 +295,32 @@
             const method = (init && init.method) || (req && req.method) || "GET";
             const url = req ? req.url : input;
             const action = header(init && init.headers, "action") || header(req && req.headers, "action");
-            const postData = header(init && init.headers, "x-owa-urlpostdata") || header(req && req.headers, "x-owa-urlpostdata");
             // (Only what could be a calendar change waits for its body.)
             if (!calendarChange(method, url, action, "") && String(url).indexOf("graphql") < 0) return fetch0.apply(this, arguments);
-            const self = this, args = arguments;
-            return fetchBodyText(init, req).then(text => {
-                const v = verdict(method, url, action, text, postData);
-                return v === "ask" ? ask(method, url, action, text, postData).then(ok => ok ? "pass" : "refuse") : v;
+            // The request as it is now, copied (its body's bytes and its
+            // headers): what is checked and, if it may go, what is sent.
+            // A body the page changes afterwards changes nothing (Codex on
+            // #926).
+            let snap;
+            try {
+                snap = new Request(req || new URL(String(url), location.href).href, init);
+            } catch (e) {
+                refused(method, url);
+                return Promise.reject(new TypeError("OST harness: a calendar change from a page is refused"));
+            }
+            const self = this;
+            const m = snap.method, u = snap.url;
+            const a = snap.headers.get("action") || "", pd = snap.headers.get("x-owa-urlpostdata") || "";
+            const read = readableBody(init) ? snap.clone().text().catch(() => UNREADABLE) : Promise.resolve(UNREADABLE);
+            return read.then(text => {
+                const v = verdict(m, u, a, text, pd);
+                return v === "ask" ? ask(m, u, a, text, pd).then(ok => ok ? "pass" : "refuse") : v;
             }).then(v => {
                 if (v !== "pass") {
-                    refused(method, url);
+                    refused(m, u);
                     throw new TypeError("OST harness: a calendar change from a page is refused");
                 }
-                return fetch0.apply(self, args);
+                return fetch0.call(self, snap);
             });
         };
     }
@@ -337,9 +347,20 @@
                 return abort0.apply(this, arguments);
             };
         }
+        // A copy of a body XMLHttpRequest can send, as it is now: what is
+        // checked and, once OST says yes, what is sent (Codex on #926).
+        function copyBody(b) {
+            if (typeof URLSearchParams === "function" && b instanceof URLSearchParams) return new URLSearchParams(b);
+            try {
+                if (typeof ArrayBuffer === "function" && b instanceof ArrayBuffer) return b.slice(0);
+                if (typeof ArrayBuffer === "function" && ArrayBuffer.isView(b)) return new Uint8Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+            } catch (e) { /* not bytes */ }
+            return b;
+        }
         XHR.prototype.send = function (body) {
             const h = this.__ostHarness;
-            const text = bodyText(body);
+            const sent = copyBody(body);
+            const text = bodyText(sent);
             const v = h ? verdict(h.method, h.url, h.action, text, h.postData) : "pass";
             // (A synchronous request can't wait for OST's answer.)
             if (v === "refuse" || (v === "ask" && h.sync)) {
@@ -349,12 +370,13 @@
             if (v === "pass") return send0.apply(this, arguments);
             // Sent once OST says it may go; else it fails as a network
             // error does (error, then loadend).
-            const xhr = this, args = arguments;
+            const xhr = this;
             ask(h.method, h.url, h.action, text, h.postData).then(ok => {
                 // Only the request OST was asked about: not one the page
-                // has opened since, nor one it aborted.
+                // has opened since, nor one it aborted; and its body as
+                // checked.
                 if (xhr.__ostHarness !== h || h.dropped) return undefined;
-                if (ok) return send0.apply(xhr, args);
+                if (ok) return send0.call(xhr, sent);
                 refused(h.method, h.url);
                 for (const type of ["error", "loadend"]) {
                     try { xhr.dispatchEvent(new ProgressEvent(type)); } catch (e) { /* no events here */ }
