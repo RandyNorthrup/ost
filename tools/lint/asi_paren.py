@@ -32,7 +32,8 @@ import sys
 # decided by its "{": see brace_kinds.)
 CONTINUES = re.compile(r"(?:[;{(\[,:?=&|+\-*/<>!%^~]|=>|\breturn|\belse)$")
 # Before a "{" that opens a value (an object literal), not a block.
-VALUE_BEFORE = re.compile(r"(?:[=(\[,?&|!+\-*/%<>~^]|\breturn|\bcase|\byield|\bawait|\bnew|\bin|\bof|\btypeof|\bvoid|\bdelete)$")
+VALUE_BEFORE = re.compile(r"(?:[=(\[,?&|!+\-*/%<>~^]|\breturn|\bcase|\byield|\bawait|\bnew"
+                          r"|\bin|\bof|\btypeof|\bvoid|\bdelete)$")
 # A QML binding or a JavaScript label: "name: {" opens a block.
 BINDING = re.compile(r"(?:^|[;{}])\s*[A-Za-z_$][\w.$]*\s*:$")
 # A control statement's head: the next line is its body.

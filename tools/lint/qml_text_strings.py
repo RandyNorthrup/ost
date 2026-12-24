@@ -192,8 +192,10 @@ def default_base():
 
 # A test that asserts a string is ABSENT (Codex on #943): a rename that
 # removed the old spelling makes it pass, so the string isn't "lost".
-NEGATED_CALL = re.compile(r"(?<![\w])!\s*\(?[^!;{}&|,?]*?\.\s*(?:contains|includes|starts_with|ends_with|startsWith|endsWith|is_match|test)\s*\(\s*&?$")
-ABSENCE_ASSERT = re.compile(r"\b(?:doesNotMatch|notMatch|doesNotInclude|notInclude|not\.toMatch|not\.toContain)\s*\([^;]*$")
+NEGATED_CALL = re.compile(r"(?<![\w])!\s*\(?[^!;{}&|,?]*?\.\s*"
+                          r"(?:contains|includes|starts_with|ends_with|startsWith|endsWith|is_match|test)\s*\(\s*&?$")
+ABSENCE_ASSERT = re.compile(r"\b(?:doesNotMatch|notMatch|doesNotInclude|notInclude|not\.toMatch|not\.toContain)"
+                            r"\s*\([^;]*$")
 ABSENT_AFTER = re.compile(r"\s*\)\s*(?:<\s*0|={2,3}\s*-1|\.is_none\(\)|,\s*false\b|,\s*-1\b)")
 
 
