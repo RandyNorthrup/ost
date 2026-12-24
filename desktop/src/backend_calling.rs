@@ -35,7 +35,8 @@ pub mod qobject {
         /// The current call can carry our video, and whether the camera is on.
         #[qproperty(bool, call_can_video)]
         #[qproperty(bool, call_camera_on)]
-        /// The global call keys the desktop bound: a JSON list of ids.
+        /// The global call keys the desktop bound: a JSON list of ids ("[]"
+        /// once the portal went away or refused them; "" before binding).
         #[qproperty(QString, global_shortcuts_bound)]
         /// The camera is being turned on (Teams' "Turning on camera…").
         #[qproperty(bool, call_camera_pending)]
@@ -582,7 +583,8 @@ pub mod qobject {
         /// Teams' OS-wide call keys (TASK-0620): bind them with the
         /// desktop's GlobalShortcuts portal; each press arrives as
         /// global_shortcut(id), and the keys the desktop bound go to
-        /// global_shortcuts_bound. Once per run.
+        /// global_shortcuts_bound. Once per run; a portal that goes away
+        /// and comes back gets them bound again (none bound meanwhile).
         #[qinvokable]
         fn start_global_shortcuts(self: Pin<&mut CallBackend>);
         /// Settings ▸ Recognition: your profiles and consent, into
@@ -3407,7 +3409,9 @@ impl qobject::CallBackend {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let bound_qt = qt.clone();
-            let result = teams_cli::calling::global_shortcuts::listen(
+            let lost_qt = qt.clone();
+            let lost_qt_end = qt.clone();
+            let result = teams_cli::calling::global_shortcuts::serve(
                 move |ids| {
                     tracing::info!(?ids, "global call keys bound");
                     let text = serde_json::to_string(&ids).unwrap_or_default();
@@ -3422,11 +3426,23 @@ impl qobject::CallBackend {
                         this.as_mut().global_shortcut(QString::from(id.as_str()));
                     });
                 },
+                // The portal went away: none bound until it's back.
+                move || {
+                    let _ = lost_qt.queue(move |mut this| {
+                        this.as_mut()
+                            .set_global_shortcuts_bound(QString::from("[]"));
+                    });
+                },
             )
             .await;
             if let Err(e) = result {
-                // No portal: the keys stay application shortcuts.
+                // No portal (or none came back), or the binding refused:
+                // the keys stay application shortcuts.
                 tracing::info!("global call keys: {e:#}");
+                let _ = lost_qt_end.queue(move |mut this| {
+                    this.as_mut()
+                        .set_global_shortcuts_bound(QString::from("[]"));
+                });
             }
         });
     }
