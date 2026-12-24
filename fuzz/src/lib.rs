@@ -137,9 +137,12 @@ fn srtp_keys() -> &'static (
 ///   they come (bit 1: as SRTCP);
 /// - bit 0 set: the rest is plain packets we protect, then unprotect on
 ///   the other side; what unprotects must be what was sent, and a copy
-///   with one byte changed must fail authentication.
+///   with one byte changed must fail authentication. Each SSRC has its
+///   own sender (as a media processor forwards many senders' streams), and
+///   what the receiver keeps per SSRC, dropped as `take_evicted` says, must
+///   never be for more SSRCs than `MAX_STREAMS`.
 pub fn srtp(data: &[u8]) {
-    use calling::srtp::{SrtpStreams, create_context, unprotect, unprotect_rtcp};
+    use calling::srtp::{MAX_STREAMS, SrtpStreams, create_context, unprotect, unprotect_rtcp};
     let Some((&mode, rest)) = data.split_first() else {
         return;
     };
@@ -159,7 +162,9 @@ pub fn srtp(data: &[u8]) {
         }
         return;
     }
-    let mut tx = SrtpStreams::new(&a, &b).expect("keys");
+    let mut senders: std::collections::HashMap<u32, SrtpStreams> = Default::default();
+    // The receiver's per-SSRC state, as the receive loop keeps it.
+    let mut kept: std::collections::HashSet<u32> = Default::default();
     // Per SSRC, the newest RTP sequence number sent: a packet ahead of it
     // (by less than half the number space) is fresh and must open. One
     // behind it, or a repeat, may rightly be refused as a replay. A packet
@@ -169,6 +174,13 @@ pub fn srtp(data: &[u8]) {
     let mut newest: std::collections::HashMap<u32, u16> = Default::default();
     let mut ambiguous: std::collections::HashSet<u32> = Default::default();
     for (i, p) in packets(rest).into_iter().enumerate() {
+        let at = if rtcp { 4 } else { 8 };
+        let Some(s) = p.get(at..at + 4) else {
+            continue;
+        };
+        let tx = senders
+            .entry(u32::from_be_bytes([s[0], s[1], s[2], s[3]]))
+            .or_insert_with(|| SrtpStreams::new(&a, &b).expect("keys"));
         let sealed = if rtcp {
             tx.protect_rtcp(p)
         } else {
@@ -210,10 +222,27 @@ pub fn srtp(data: &[u8]) {
             }
             ahead && !ambiguous.contains(&ssrc)
         };
+        for gone in rx.take_evicted() {
+            kept.remove(&gone);
+        }
         match opened {
-            Ok(plain) => assert_eq!(plain, p, "SRTP round trip"),
+            Ok(plain) => {
+                assert_eq!(plain, p, "SRTP round trip");
+                if !rtcp {
+                    kept.insert(u32::from_be_bytes([p[8], p[9], p[10], p[11]]));
+                }
+            }
             Err(e) => assert!(!fresh, "a fresh protected packet didn't open: {e:#}"),
         }
+        assert!(
+            rx.inbound_len() <= MAX_STREAMS,
+            "SRTP streams past the limit"
+        );
+        assert!(
+            kept.len() <= MAX_STREAMS,
+            "state kept for {} SSRCs, past the SRTP streams' limit",
+            kept.len()
+        );
     }
 }
 

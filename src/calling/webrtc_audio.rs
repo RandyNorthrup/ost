@@ -3945,6 +3945,53 @@ struct RecvCtx {
 #[cfg(feature = "video")]
 type KeyframeSlot = Arc<std::sync::Mutex<Option<Arc<AtomicBool>>>>;
 
+/// What the receive loop keeps per inbound SSRC. Each entry lives only as
+/// long as its SSRC's SRTP stream: [`srtp::SrtpStreams`] keeps at most
+/// `MAX_STREAMS` and evicts the least recently used, and each eviction
+/// drops the SSRC here too ([`RecvStreams::forget`]), so this holds no more
+/// SSRCs than that, and a stream that comes back starts clean.
+#[derive(Default)]
+struct RecvStreams {
+    /// Video streams seen, and streams nothing took, noted once each
+    /// (diagnostics).
+    noted: std::collections::HashSet<(u32, u8)>,
+    /// Each audio stream's next sequence number: a gap is concealed, a
+    /// packet behind it (late, already concealed) isn't played.
+    next_seq: std::collections::HashMap<u32, u16>,
+    /// OST_VIDEO_META: each video stream's last header shape.
+    #[cfg(feature = "video")]
+    video_meta: std::collections::HashMap<u32, (u32, String)>,
+}
+
+impl RecvStreams {
+    fn forget(&mut self, ssrc: u32) {
+        self.noted.retain(|(s, _)| *s != ssrc);
+        self.next_seq.remove(&ssrc);
+        #[cfg(feature = "video")]
+        self.video_meta.remove(&ssrc);
+    }
+
+    /// The SSRCs whose SRTP streams were evicted (`take_evicted`) go,
+    /// here and in the call's health counts.
+    fn follow(&mut self, gone: Vec<u32>, health: &super::call_health::Media) {
+        for ssrc in gone {
+            self.forget(ssrc);
+            health.forget_recv(ssrc);
+        }
+    }
+
+    /// The SSRCs anything is kept for.
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    fn ssrcs(&self) -> std::collections::HashSet<u32> {
+        let mut all: std::collections::HashSet<u32> = self.noted.iter().map(|(s, _)| *s).collect();
+        all.extend(self.next_seq.keys());
+        #[cfg(feature = "video")]
+        all.extend(self.video_meta.keys());
+        all
+    }
+}
+
 async fn recv_loop(ctx: RecvCtx) {
     let mut buf = vec![0u8; RECV_BUF];
     // This call's own health counts (never another call's).
@@ -3961,11 +4008,8 @@ async fn recv_loop(ctx: RecvCtx) {
     let mut off_path_dtls = 0u8;
     let mut dtls_seen = false;
     let mut unsigned_logged = 0u8;
-    // Video streams seen, and streams nothing took, noted once each
-    // (diagnostics).
-    let mut noted = std::collections::HashSet::<(u32, u8)>::new();
-    #[cfg(feature = "video")]
-    let mut video_meta = std::collections::HashMap::<u32, (u32, String)>::new();
+    // What is kept per inbound SSRC, for as long as its SRTP stream lives.
+    let mut per_ssrc = RecvStreams::default();
     #[cfg(feature = "video")]
     let mut video_meta_lines = 0u32;
     // Read once per call, not per video packet.
@@ -3973,9 +4017,6 @@ async fn recv_loop(ctx: RecvCtx) {
     let video_meta_on = std::env::var_os("OST_VIDEO_META").is_some();
     let mut spatializer = super::spatial::Spatializer::new(super::audio_codec::CALL_RATE);
     let mut much = super::much::MuchMixer::new(super::audio_codec::CALL_RATE);
-    // Each audio stream's next sequence number: a gap is concealed, a
-    // packet behind it (late, already concealed) isn't played.
-    let mut next_seq = std::collections::HashMap::<u32, u16>::new();
     // Lost packets concealed, lost beyond concealment, and late ones, for
     // a line in the log every 10 s while there are any (diagnostics).
     let mut losses = (0u64, 0u64, 0u64);
@@ -4143,13 +4184,14 @@ async fn recv_loop(ctx: RecvCtx) {
                     continue;
                 }
                 let arrived = std::time::Instant::now();
-                let plain = {
+                let (plain, gone) = {
                     let mut guard = ctx.srtp.lock().await;
                     match guard.as_mut() {
-                        Some(c) => c.unprotect(data).ok(),
-                        None => None,
+                        Some(c) => (c.unprotect(data).ok(), c.take_evicted()),
+                        None => (None, Vec::new()),
                     }
                 };
+                per_ssrc.follow(gone, &health);
                 let Some(plain) = plain else {
                     ctx.stats.lock().await.packets_undecryptable += 1;
                     continue;
@@ -4224,7 +4266,7 @@ async fn recv_loop(ctx: RecvCtx) {
                             .find(|v| v.pt.load(Ordering::Relaxed) == pt && v.range.is_none())
                     })
                 {
-                    if noted.insert((ssrc, pt)) {
+                    if per_ssrc.noted.insert((ssrc, pt)) {
                         tracing::debug!(ssrc, pt, to = stream.rx.key(), "video stream routed");
                     }
                     // OST_VIDEO_META=1: each video stream's header extensions
@@ -4237,7 +4279,7 @@ async fn recv_loop(ctx: RecvCtx) {
                             .map(|w| w.split(':').next().unwrap_or(w))
                             .collect::<Vec<_>>()
                             .join(" ");
-                        let seen = video_meta.entry(ssrc).or_default();
+                        let seen = per_ssrc.video_meta.entry(ssrc).or_default();
                         seen.0 += 1;
                         if seen.0 <= 20 || seen.1 != shape || meta.contains('[') {
                             video_meta_lines += 1;
@@ -4276,7 +4318,7 @@ async fn recv_loop(ctx: RecvCtx) {
                 let is_audio = decoder.handles(pt) || much_packet;
                 if !is_audio
                     && let Ok(pkt) = rtp::decode(&plain)
-                    && noted.insert((pkt.ssrc, pt))
+                    && per_ssrc.noted.insert((pkt.ssrc, pt))
                 {
                     tracing::debug!(ssrc = pkt.ssrc, pt, len, "RTP stream nothing receives");
                 }
@@ -4314,7 +4356,8 @@ async fn recv_loop(ctx: RecvCtx) {
                 {
                     // Packets lost just before this one (none for the
                     // first; a packet behind the line has been concealed).
-                    let gap = next_seq
+                    let gap = per_ssrc
+                        .next_seq
                         .get(&pkt.ssrc)
                         .map(|&want| pkt.sequence_number.wrapping_sub(want) as i16);
                     if losses != (0, 0, 0) && losses_logged.elapsed() >= Duration::from_secs(10) {
@@ -4336,7 +4379,9 @@ async fn recv_loop(ctx: RecvCtx) {
                             .on_packet(pkt.sequence_number);
                         continue;
                     }
-                    next_seq.insert(pkt.ssrc, pkt.sequence_number.wrapping_add(1));
+                    per_ssrc
+                        .next_seq
+                        .insert(pkt.ssrc, pkt.sequence_number.wrapping_add(1));
                     let missing = gap.map_or(0, |g| usize::try_from(g).unwrap_or(0));
                     let lost = if missing <= super::audio_codec::MAX_CONCEALED {
                         missing
@@ -4378,7 +4423,7 @@ async fn recv_loop(ctx: RecvCtx) {
                         st.audio_loss.on_packet(pkt.sequence_number);
                         st.audio_samples_received += stereo.len() as u64;
                     }
-                    if noted.insert((pkt.ssrc, pkt.payload_type)) {
+                    if per_ssrc.noted.insert((pkt.ssrc, pkt.payload_type)) {
                         tracing::debug!(
                             ssrc = pkt.ssrc,
                             pt = pkt.payload_type,
@@ -6118,6 +6163,67 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
         );
         // Every line carries the DTLS fingerprint the data channel uses.
         assert_eq!(o.matches("a=fingerprint:").count(), n + 4);
+    }
+
+    /// What the receive loop keeps per SSRC goes with the SSRC's SRTP
+    /// stream: however many streams the peer starts, it never holds more
+    /// SSRCs than the SRTP streams do, and an evicted stream that comes
+    /// back starts clean (counted, no clock).
+    #[test]
+    fn per_ssrc_state_goes_with_its_srtp_stream() {
+        use srtp::{MAX_STREAMS, SrtpKeyingMaterial, SrtpStreams};
+        let key = |b: u8| SrtpKeyingMaterial {
+            master_key: [b; 16],
+            master_salt: [b ^ 0x5a; 14],
+            tag: 1,
+        };
+        let (ours, theirs) = (key(1), key(2));
+        let mut rx = SrtpStreams::new(&ours, &theirs).unwrap();
+        // One sender per SSRC, as a media processor forwards many.
+        let mut senders = std::collections::HashMap::<u32, SrtpStreams>::new();
+        let mut send = |ssrc: u32, seq: u16| {
+            senders
+                .entry(ssrc)
+                .or_insert_with(|| SrtpStreams::new(&theirs, &ours).unwrap())
+                .protect(&rtp::encode(111, seq, 0, ssrc, &[0; 20]))
+                .unwrap()
+        };
+        let health = super::super::call_health::Media::default();
+        health.stream(super::super::call_health::Kind::AudioSend, 7);
+        let mut per_ssrc = RecvStreams::default();
+        // As the receive loop does with each packet that opens.
+        let receive = |rx: &mut SrtpStreams, per_ssrc: &mut RecvStreams, sealed: &[u8]| {
+            let plain = rx.unprotect(sealed).unwrap();
+            per_ssrc.follow(rx.take_evicted(), &health);
+            let pkt = rtp::decode(&plain).unwrap();
+            per_ssrc.noted.insert((pkt.ssrc, pkt.payload_type));
+            per_ssrc.noted.insert((pkt.ssrc, 96));
+            let seen_before = per_ssrc.next_seq.contains_key(&pkt.ssrc);
+            per_ssrc
+                .next_seq
+                .insert(pkt.ssrc, pkt.sequence_number.wrapping_add(1));
+            health.stream(super::super::call_health::Kind::AudioRecv, pkt.ssrc);
+            health.stream(super::super::call_health::Kind::VideoRecv, pkt.ssrc);
+            seen_before
+        };
+        let n = 20 * MAX_STREAMS as u32;
+        for ssrc in 1..=n {
+            receive(&mut rx, &mut per_ssrc, &send(ssrc, 1));
+            assert!(per_ssrc.ssrcs().len() <= MAX_STREAMS);
+            assert!(per_ssrc.noted.len() <= 2 * MAX_STREAMS);
+            // Two receiving kinds per live SSRC, and our own stream.
+            assert!(health.stream_count() <= 2 * MAX_STREAMS + 1);
+        }
+        let live: std::collections::HashSet<u32> = (n - MAX_STREAMS as u32 + 1..=n).collect();
+        assert_eq!(per_ssrc.ssrcs(), live);
+        assert_eq!(health.stream_count(), 2 * MAX_STREAMS + 1);
+        assert!(health.sending(7).is_some());
+        // SSRC 1 was evicted long ago: back, it has no sequence number to
+        // judge a gap or a late packet by.
+        assert!(!receive(&mut rx, &mut per_ssrc, &send(1, 2)));
+        assert!(per_ssrc.ssrcs().len() <= MAX_STREAMS);
+        // A live one keeps its state.
+        assert!(receive(&mut rx, &mut per_ssrc, &send(n, 2)));
     }
 }
 

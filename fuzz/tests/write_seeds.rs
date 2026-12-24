@@ -233,6 +233,16 @@ fn write_builder_seeds() {
             &framed([plain.as_slice(), twcc_rtp.as_slice(), ext.as_slice()]),
         ),
     );
+    // More SSRCs than the receiver keeps SRTP streams for: the oldest are
+    // evicted, and what is kept per SSRC goes with them.
+    let many: Vec<Vec<u8>> = (1..=3 * srtp::MAX_STREAMS as u32)
+        .map(|ssrc| rtp::encode(111, 1, 0, ssrc, &[0; 4]))
+        .collect();
+    write(
+        "srtp",
+        "rtp-many-ssrcs",
+        &with_mode(1, &framed(many.iter().map(Vec::as_slice))),
+    );
     write(
         "srtp",
         "rtcp-round-trip",
