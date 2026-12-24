@@ -1,7 +1,9 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // A bot message's suggested actions and its like / dislike, as Teams draws
@@ -43,7 +45,7 @@ Column {
     /// The service's strings for a command ({KEY: text}).
     function str(c, key, dflt) { return (c && c.strings && c.strings[key]) || dflt }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onSuggestedInvokeDone(messageId, error) { if (messageId === row.message.id) row.busy = "" }
     }
     /// Lines of items: {type: "action" | "odsl", a, st, si, ai} and the
@@ -58,7 +60,7 @@ Column {
                 if (!c || ["genericBotMention", "createMeeting", "agendaTimer"].indexOf(c.kind) < 0) return
                 // The agenda timer only in its own call (Teams renders null
                 // otherwise).
-                if (c.kind === "agendaTimer" && (callBackend.callState === "" || !c.call_id)) return
+                if (c.kind === "agendaTimer" && (Backends.call.callState === "" || !c.call_id)) return
                 out[out.length - 1].push({ type: "odsl", c: c, st: st, si: si, ai: ai })
                 if (c.kind === "genericBotMention" && c.line_break) out.push([])
             })
@@ -73,6 +75,9 @@ Column {
         row.busy = item.ai + ":" + item.si
         if (row.host) row.host.suggestedAction(row.message, { kind: "odsl", statement: item.st.raw, statementIndex: item.si, suggestedActionIndex: item.ai, result: result })
     }
+
+    /// The Loader that draws one entry; its item reads the entry typed.
+    component EntryLoader: Loader { property var entry }
 
     Repeater {
         id: lineRep
@@ -94,12 +99,12 @@ Column {
                     readonly property real lineH: line.modelData.some(x => x.type === "thumbs" || (x.type === "odsl" && x.c.kind === "createMeeting")) ? 31.3 : 0
                     height: Math.max(lineH, ld.item ? ld.item.height : 0)
                     width: ld.item ? ld.item.width : 0
-                    Loader {
+                    EntryLoader {
                         id: ld
                         y: (slot.height - (item ? item.height : 0)) / 2
                         sourceComponent: slot.modelData.type === "thumbs" ? thumbsComp : slot.modelData.type === "action" ? actionComp
                             : slot.modelData.c.kind === "createMeeting" ? meetingComp : slot.modelData.c.kind === "agendaTimer" ? timerComp : mentionComp
-                        property var entry: slot.modelData
+                        entry: slot.modelData
                     }
                 }
             }
@@ -148,7 +153,7 @@ Column {
     Component {
         id: actionComp
         SmallButton {
-            readonly property var e: parent ? parent.entry : null
+            readonly property var e: (parent as EntryLoader)?.entry ?? null
             readonly property var a: e ? e.a : ({})
             label: a.title || ""
             wraps: a.kind === "imBack"
@@ -163,7 +168,7 @@ Column {
     Component {
         id: mentionComp
         SmallButton {
-            readonly property var e: parent ? parent.entry : null
+            readonly property var e: (parent as EntryLoader)?.entry ?? null
             label: e ? e.c.title : ""
             onClicked: if (row.host) row.host.suggestedAction(row.message, { kind: "botMention", text: e.c.content })
         }
@@ -173,7 +178,7 @@ Column {
         // Teams' agenda timer button: "Start timer" / "Stop timer" (a
         // stopped timer offers start).
         SmallButton {
-            readonly property var e: parent ? parent.entry : null
+            readonly property var e: (parent as EntryLoader)?.entry ?? null
             readonly property bool start: !!e && e.c.action !== "stop"
             label: start ? qsTr("Start agenda tracker", "meetingCollaboration:k64xb8s7s") : qsTr("Cancel agenda tracker", "meetingCollaboration:k4w2r3t6u")
             enabled_: !!e && row.busy !== e.ai + ":" + e.si && e.c.status !== "submitted"
@@ -184,7 +189,7 @@ Column {
         id: meetingComp
         Row {
             id: meet
-            readonly property var e: parent ? parent.entry : null
+            readonly property var e: (parent as EntryLoader)?.entry ?? null
             readonly property var c: e ? e.c : ({})
             readonly property bool done: c.status === "SCHEDULED" || c.status === "DISCARDED" || (!!e && row.busy === e.ai + ":" + e.si)
             spacing: 8
@@ -250,7 +255,7 @@ Column {
                         onTapped: {
                             if (!row.host) return
                             const f = Object.assign({}, row.host.botFeedback); f[row.message.id] = thumb.modelData.k; row.host.botFeedback = f
-                            backend.requestFeedback(thumb.modelData.k, row.message.sender || "Bot", "Bot message " + row.message.id)
+                            Backends.core.requestFeedback(thumb.modelData.k, row.message.sender || "Bot", "Bot message " + row.message.id)
                         }
                     }
                     ToolTip.visible: thumbHover.hovered; ToolTip.text: thumb.modelData.tip; ToolTip.delay: 500
