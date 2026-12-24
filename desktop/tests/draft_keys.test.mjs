@@ -153,6 +153,7 @@ test("another post in a view that keeps its reply box gets it empty of all a rep
         loop: [clear, "loop = null"],
         loopForSend: [clear, "loop = null"],
         previewForSend: [clear, "urlPreview = null"],
+        appCard: [clear, "appCard = null"],
         appCardForSend: [clear, "appCard = null"],
     };
     const calls = ["clear", "sendRefusal", "showBanner", "loopSent", "formatting"];
