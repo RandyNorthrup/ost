@@ -9561,6 +9561,10 @@ fn launch_profile_with(profile: &str, link: Option<&str>) {
     }
     // (the test harness's command file is this window's, not the other's)
     cmd.env_remove("OST_ACCOUNTS_CMD");
+    // An isolated harness run's folder is this window's too: the other
+    // window gets one of its own (TASK-1047).
+    #[cfg(feature = "test-harness")]
+    crate::harness_config::child_env(&mut cmd, crate::harness_config::own_path("").is_some());
     if profile.is_empty() {
         cmd.env_remove("OST_PROFILE");
     } else {

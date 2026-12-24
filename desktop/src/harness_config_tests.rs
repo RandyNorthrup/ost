@@ -116,6 +116,76 @@ fn the_same_length_but_other_bytes_is_a_change() {
 }
 
 #[test]
+#[cfg(unix)]
+fn a_config_folder_that_is_a_link_is_followed() {
+    // ~/.config/ost linked to a folder elsewhere (a dotfiles setup): a change in
+    // the folder it names is a change to the device's config.
+    let (base, runtime) = device("link");
+    let real = base.parent().unwrap().join("real-ost");
+    std::fs::rename(base.join("ost"), &real).unwrap();
+    std::os::unix::fs::symlink(&real, base.join("ost")).unwrap();
+    let iso = prepare(&base, &runtime, "link").unwrap();
+    std::fs::write(real.join("desktop.json"), br#"{"theme":"light"}"#).unwrap();
+    let found = changes(&iso.before, &snapshot(&iso.watched));
+    assert!(
+        found.iter().any(|c| c.ends_with("desktop.json (changed)")),
+        "{found:?}"
+    );
+    assert!(iso.finish(false));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_link_inside_the_config_folder_is_not_followed() {
+    // Only the watched paths themselves are followed: a link further down (here
+    // one back to the folder, a cycle) is not walked.
+    let (base, runtime) = device("cycle");
+    std::os::unix::fs::symlink(base.join("ost"), base.join("ost").join("loop")).unwrap();
+    let snap = snapshot(&watched(&base));
+    assert!(
+        !snap.keys().any(|p| p.to_string_lossy().contains("loop/")),
+        "{snap:?}"
+    );
+    let _ = runtime;
+}
+
+#[test]
+fn another_accounts_window_from_a_run_gets_the_mark_not_the_runs_folder() {
+    let mut cmd = std::process::Command::new("ost-desktop");
+    cmd.env("OST_HARNESS_CONFIG", "/run/user/1/harness-config-1")
+        .env(
+            "OST_HARNESS_SETTINGS",
+            "/run/user/1/harness-config-1/desktop.json",
+        );
+    child_env(&mut cmd, true);
+    let envs: Vec<_> = cmd.get_envs().collect();
+    let get = |k: &str| envs.iter().find(|(n, _)| *n == k).map(|(_, v)| *v);
+    assert_eq!(
+        get("OST_HARNESS_CONFIG"),
+        Some(None),
+        "the run's folder is removed"
+    );
+    assert_eq!(
+        get("OST_HARNESS_SETTINGS"),
+        Some(None),
+        "the run's settings file is removed"
+    );
+    assert_eq!(get(CHILD_MARK), Some(Some(std::ffi::OsStr::new("1"))));
+    // That window, with the mark and no harness flags, is isolated itself.
+    assert!(wanted(false, Some("1".into())));
+}
+
+#[test]
+fn outside_an_isolated_run_another_accounts_window_is_left_alone() {
+    let mut cmd = std::process::Command::new("ost-desktop");
+    child_env(&mut cmd, false);
+    assert_eq!(cmd.get_envs().count(), 0);
+    assert!(!wanted(false, None));
+    assert!(!wanted(false, Some("0".into())));
+    assert!(wanted(true, None));
+}
+
+#[test]
 fn nothing_is_isolated_outside_a_harness_run() {
     assert!(isolate(false).unwrap().is_none());
 }
