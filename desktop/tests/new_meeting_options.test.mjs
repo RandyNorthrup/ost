@@ -18,9 +18,11 @@ test("each lobby pick is the option's value", () => {
     assert.equal(O.lobbyValue("nope"), "");
 });
 
-test("record on and off", () => {
+test("record on and off, and the organization's default sends nothing", () => {
     assert.equal(O.recordValue("On"), "AutoRecordingAndTranscription");
     assert.equal(O.recordValue("Off"), "Off");
+    assert.equal(O.recordValue(O.ORG_DEFAULT), "");
+    assert.equal(O.lobbyValue(O.ORG_DEFAULT), "");
 });
 
 test("the options not set, by the pane's names", () => {

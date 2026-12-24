@@ -156,11 +156,13 @@ Item {
     property bool personalInvites: false
     property bool facilitator: false
     property string showAs: "Busy"
-    property string lobbyBypass: "People in my org and guests"
-    property string recordAuto: "Off"
+    /// The Options pane's two lists start at "Organization default", which
+    /// names no value and sends nothing (TASK-1091).
+    property string lobbyBypass: PaneOptions.ORG_DEFAULT
+    property string recordAuto: PaneOptions.ORG_DEFAULT
     /// The Options pane's picks, by the meeting option's name (TASK-1091):
-    /// each one picked is set on the new meeting once it's made, even when
-    /// it is the value shown (the shown one may not be the organization's).
+    /// each value picked is set on the new meeting once it's made; going
+    /// back to "Organization default" takes the pick away.
     property var optionPicks: ({})
     /// The options a new meeting can have set: a Teams meeting's (a
     /// channel's and a personal account's always are).
@@ -170,7 +172,8 @@ Item {
     readonly property bool vaOptionsSettable: false
     function pickOption(name, value) {
         const p = Object.assign({}, optionPicks)
-        p[name] = value
+        if (value) p[name] = value
+        else delete p[name]
         optionPicks = p
     }
     property bool dirty: false
@@ -609,7 +612,7 @@ Item {
         allDay = false; recurrence = null; location = ""; online = true
         channel = null; personalInvites = false; facilitator = false; personalMeeting = null; personalDraft++; personalOptionsPending = false
         showAs = "Busy"; tab = "Details"; dirty = false
-        lobbyBypass = "People in my org and guests"; recordAuto = "Off"; optionPicks = ({})
+        lobbyBypass = PaneOptions.ORG_DEFAULT; recordAuto = PaneOptions.ORG_DEFAULT; optionPicks = ({})
         reminder = 15; sensitivity = "normal"; eventCategories = []
         virtualAppointment = false; guests = [{ name: "", email: "" }]; noticeClosed = false
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
@@ -631,12 +634,13 @@ Item {
     }
     /// New ▸ Virtual appointment: Teams' template's options (Who can
     /// present: only organizers and co-organizers; no automatic recording;
-    /// in-meeting chat).
+    /// in-meeting chat). Its recording starts at the organization's default
+    /// like any new meeting's: "Off" would claim a value that isn't sent
+    /// (TASK-1091).
     function openVirtualAppointment(start) {
         openNew(start, [], null)
         virtualAppointment = true
         targetCalendar = ""; targetCalendars = []
-        recordAuto = "Off"
     }
     function openEvent(ev, asOrganizer, withScope) {
         reset()
@@ -3390,7 +3394,7 @@ Item {
                 objectName: "lobbyBypassDropdown"
                 visible: !root.virtualAppointment && root.meetingOptionsOffered
                 value: root.lobbyBypass
-                options: [["Only organizers and co-organizers", qsTr("Only organizers and co-organizers")], ["People who were invited", qsTr("People who were invited")], ["People in my org", qsTr("People in my org")],
+                options: [[PaneOptions.ORG_DEFAULT, qsTr("Organization default")], ["Only organizers and co-organizers", qsTr("Only organizers and co-organizers")], ["People who were invited", qsTr("People who were invited")], ["People in my org", qsTr("People in my org")],
                     ["People in my org and guests", qsTr("People in my org and guests")], ["Everyone", qsTr("Everyone")]]
                 accessible: qsTr("Who can bypass the lobby?")
                 onChosen: v => { root.lobbyBypass = v; root.pickOption("AutoAdmittedUsers", PaneOptions.lobbyValue(v)) }
@@ -3402,7 +3406,7 @@ Item {
                 objectName: "recordAutoDropdown"
                 visible: root.meetingOptionsOffered
                 value: root.recordAuto
-                options: [["Off", qsTr("Off")], ["On", qsTr("On", "calling:kar4y63pl")]]
+                options: [[PaneOptions.ORG_DEFAULT, qsTr("Organization default")], ["Off", qsTr("Off")], ["On", qsTr("On", "calling:kar4y63pl")]]
                 accessible: qsTr("Record and transcribe automatically")
                 onChosen: v => { root.recordAuto = v; root.pickOption("AutoRecordAndTranscribeMode", PaneOptions.recordValue(v)) }
             }

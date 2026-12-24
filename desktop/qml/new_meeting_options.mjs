@@ -7,6 +7,13 @@
 // says when the new meeting's answer names options that weren't set.
 // Node's tests: desktop/tests/new_meeting_options.test.mjs.
 
+/// The first entry of both lists, picked until the person picks a value:
+/// it names no value, and while it is picked nothing is sent, so the
+/// meeting keeps whatever the organization's policy gives it. Teams'
+/// own form reads the made meeting's options and shows those; this pane
+/// has no meeting yet to read, so it claims no value (TASK-1091).
+export const ORG_DEFAULT = "Organization default";
+
 const LOBBY = {
     "Only organizers and co-organizers": "OrganizerOnly",
     "People who were invited": "InvitedUsers",
@@ -15,15 +22,21 @@ const LOBBY = {
     "Everyone": "Everyone",
 };
 
-/// "Who can bypass the lobby?"'s pick as AutoAdmittedUsers' value.
+/// "Who can bypass the lobby?"'s pick as AutoAdmittedUsers' value; ""
+/// (nothing to send) for the organization's default.
 export function lobbyValue(label) {
     return LOBBY[label] || "";
 }
 
 /// "Record and transcribe automatically"'s pick as
-/// AutoRecordAndTranscribeMode's value.
+/// AutoRecordAndTranscribeMode's value (Teams' own Apply sends
+/// AutoRecordingAndTranscription for Record and transcribe, measured
+/// 2026-12-24); "" (nothing to send) for the organization's default. "Off"
+/// is a pick like any other and is sent.
 export function recordValue(label) {
-    return label === "On" ? "AutoRecordingAndTranscription" : "Off";
+    if (label === "On") return "AutoRecordingAndTranscription";
+    if (label === "Off") return "Off";
+    return "";
 }
 
 /// The options' names as the pane shows them, `tr` the translator

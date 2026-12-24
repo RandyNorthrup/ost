@@ -9,8 +9,9 @@ import "../qml" as Ost
 // A new meeting's Options pane through CalendarView's onSubmit (TASK-1091):
 // what the user picked in "Who can bypass the lobby?" and "Record and
 // transcribe automatically" reaches calendarAction("schedule") as the
-// meeting options to set, only what was picked and every pick (one equal to
-// what the pane showed too); a meeting without Teams offers none; the
+// meeting options to set, only what was picked; both lists open at
+// "Organization default", which sends nothing, and every real value picked
+// ("Off" too) is sent; a meeting without Teams offers none; the
 // schedule answer's options that weren't set are said until the notice is
 // closed. Offscreen (tools/ci/qml-tests.sh).
 Item {
@@ -74,19 +75,39 @@ Item {
             compare(a.form.subject, "Plan")
         }
 
-        function test_only_what_was_picked_is_sent_even_the_value_shown() {
+        // Both lists open at "Organization default", which claims no value
+        // and sends nothing; every real value is a pick and is sent, "Off"
+        // too; going back to the default takes the pick away.
+        function test_the_organizations_default_sends_nothing_and_off_is_sent() {
             let form = newForm()
-            compare(scheduled(form).options, {}, "nothing picked")
+            const rec = drop("recordAutoDropdown")
+            const lobby = drop("lobbyBypassDropdown")
+            compare(rec.value, "Organization default")
+            compare(lobby.value, "Organization default")
+            compare(scheduled(form).options, {}, "untouched: nothing sent")
             form = newForm()
-            // (The value the pane opened with, picked: still sent.)
-            const d = drop("recordAutoDropdown")
-            compare(d.value, "Off")
-            d.chosen("Off")
-            compare(scheduled(form).options, { AutoRecordAndTranscribeMode: "Off" })
+            drop("recordAutoDropdown").chosen("Off")
+            drop("lobbyBypassDropdown").chosen("People in my org and guests")
+            compare(scheduled(form).options, { AutoRecordAndTranscribeMode: "Off", AutoAdmittedUsers: "EveryoneInCompany" }, "Off chosen: sent")
+            form = newForm()
+            drop("recordAutoDropdown").chosen("On")
+            drop("recordAutoDropdown").chosen("Organization default")
+            compare(drop("recordAutoDropdown").value, "Organization default")
+            compare(scheduled(form).options, {}, "back to the default: nothing sent")
             // A new form forgets the last one's picks.
             form = newForm()
-            compare(drop("recordAutoDropdown").value, "Off")
+            drop("lobbyBypassDropdown").chosen("Everyone")
+            form = newForm()
+            compare(drop("lobbyBypassDropdown").value, "Organization default")
             compare(scheduled(form).options, {})
+        }
+
+        // A virtual appointment's recording starts at the default too.
+        function test_a_virtual_appointment_claims_no_recording_value() {
+            view.openVirtualAppointment()
+            verify(view.form.virtualAppointment, "a virtual appointment")
+            compare(drop("recordAutoDropdown").value, "Organization default")
+            compare(view.form.optionPicks, {})
         }
 
         function test_an_event_without_teams_offers_no_options() {
