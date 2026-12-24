@@ -1420,10 +1420,15 @@ mod tests {
     /// people on their own devices can be known to have left from it.
     #[test]
     fn a_participant_list_takes_out_only_those_it_names_for_certain() {
+        // (Each kind from one active person, its id set: a roster update
+        // may leave some kinds out of its delta.)
+        let ev = serde_json::json!({"callAgentPath": "conversation/rosterUpdate/", "body": {"participants": {
+            "8:orgid:base": { "state": "active", "details": {"displayName": "Base"} } }}});
+        let base = roster_delta(&ev.to_string()).unwrap().remove(0);
         let person = |id: &str| {
-            let ev = serde_json::json!({"callAgentPath": "conversation/rosterUpdate/", "body": {"participants": {
-                id: { "state": "active", "details": {"displayName": id} } }}});
-            roster_delta(&ev.to_string()).unwrap().remove(0)
+            let mut p = base.clone();
+            p.id = id.to_string();
+            p
         };
         let me = "8:orgid:me";
         let mut guest = person("8:teamsvisitor:g1");
