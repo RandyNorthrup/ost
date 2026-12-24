@@ -5340,10 +5340,12 @@ fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<ser
 /// booked for 1:30 PM Pacific, three hours late (tz4, 2026-12-24). So the
 /// event goes in a zone that keeps the system's time, with its start and end
 /// written as their moments there:
-/// - the system's Teams key (the form as it is when that's the mailbox's);
-/// - for a system zone without one (America/Vancouver and America/Edmonton
-///   since 2026's changes), a key whose zone keeps its offsets over the
-///   event's range ([`super::events_tz::key_keeping`]);
+/// - the Teams key TASK-1011 chooses for the system's zone as of the event's
+///   start ([`super::events_tz::teams_key_of`], for America/Vancouver and
+///   America/Edmonton since 2026's changes one that keeps their time), kept
+///   only when its zone has the system's offsets over the event's own span
+///   ([`super::events_tz::same_offsets_over`]); the form as it is when
+///   that's the mailbox's;
 /// - with none, a single meeting at its moments in the mailbox's zone, and a
 ///   repeating one refused before anything is sent.
 ///
@@ -5428,10 +5430,18 @@ fn in_event_zone<'a>(
             bail!("Your computer's time zone changed. Open the form again. Nothing was sent.");
         }
     }
+    // (The key TASK-1011 chooses for the system's zone as of the event's
+    // start, kept only when its zone has the system's offsets over the
+    // event's own span: a repeat to its end, or two years.)
+    let keeps = |k: &&'static str| {
+        super::events_tz::zone_for_key(k)
+            .is_some_and(|z| super::events_tz::same_offsets_over(system, &z, from, until))
+    };
     let key = system
         .iana_name()
-        .and_then(super::events_tz::teams_key)
-        .or_else(|| super::events_tz::key_keeping(system, from, until, &form.time_zone));
+        .and_then(|n| super::events_tz::teams_key_of(n, system.clone(), from))
+        .or_else(|| super::events_tz::keeps_same_time_from(system, from))
+        .filter(keeps);
     let Some(key) = key else {
         if form.recurrence.is_some() {
             bail!(
@@ -10216,11 +10226,12 @@ mod older_tests {
         .unwrap();
         assert_eq!(ev["eventTimeZone"], "YukonSt");
         assert_eq!(ev["startTime"], "2026-12-25T13:30:00-07:00");
-        // (The mailbox's own key first when it keeps the time: Arizona.)
+        // (TASK-1011's chooser alone, the mailbox's key not first: with an
+        // Arizona mailbox, still Yukon's.)
         f.time_zone = key("America/Phoenix").into();
         assert_eq!(
             super::in_event_zone(&f, &fixed).unwrap().time_zone,
-            key("America/Phoenix")
+            "YukonSt"
         );
         // A zone no key keeps (UTC-07:17): one meeting at its moment in the
         // mailbox's zone; a repeating one refused.
@@ -10239,9 +10250,9 @@ mod older_tests {
         let refused = super::in_event_zone(&o, &odd).unwrap_err().to_string();
         assert!(refused.contains("Nothing was sent"), "{refused}");
         // British Columbia and Alberta, by tzdata as this system has it:
-        // since 2026's changes (tzdata 2026b) a Canadian key that keeps
-        // UTC-7 / UTC-6 all year (Yukon, Saskatchewan's); before them,
-        // Pacific's and Mountain's own keys.
+        // since 2026's changes (tzdata 2026b) the key TASK-1011 chooses, one
+        // that keeps UTC-7 / UTC-6 all year (Yukon's; Central America's, an
+        // Etc zone); before them, Pacific's and Mountain's own keys.
         for (name, mailbox, start, new_key) in [
             (
                 "America/Vancouver",
@@ -10253,7 +10264,7 @@ mod older_tests {
                 "America/Edmonton",
                 "America/Denver",
                 "2026-12-25T13:30:00-06:00",
-                "CanadaCentralSt",
+                "CentralAmericaSt",
             ),
         ] {
             let system = jiff::tz::TimeZone::get(name).unwrap();
