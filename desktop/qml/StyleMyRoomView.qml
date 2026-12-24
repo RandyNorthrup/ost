@@ -10,15 +10,23 @@
 // backgrounds". That button takes one still of your camera and sends it
 // (src/style_my_room.rs); nothing is taken, built or sent before it.
 // Results: "Select to preview" with Clear, the pictures, "Generate more"
-// and "Apply and save background".
+// and "Apply and save background". Apply and save (measured 2026-12-24):
+// nothing is sent; the selected picture becomes one of your backgrounds
+// on this device (src/style_my_room.rs save), the others are forgotten,
+// and Teams goes back to the backgrounds with it chosen, so it shows in
+// your preview at once (the pane's saved(id)). In a meeting your video
+// stays off after Apply (Start turned it off): OST never turns your camera
+// on by itself; the pane's "Apply and turn on video" does it when you
+// choose (what Teams does there isn't measured yet).
 //
 // OST's own, where Teams has nothing (deliberate differences): the line
 // saying a still picture is sent to Microsoft, always shown directly above
 // "Generate backgrounds" and next to "Generate more", read before either;
 // and a clear error when the calls fail, answer no picture or time out
-// (Teams 26334 went back to the chooser silently). Saving a background
-// isn't built yet: "Apply and save background" is shown, disabled. Strings
-// are Teams' en-us calling ones (keys in the qsTr comments).
+// (Teams 26334 went back to the chooser silently); and when saving fails,
+// why (a full disk, or a folder OST can't write), with the pictures kept
+// so you can try again. Strings are Teams' en-us calling ones (keys in the
+// qsTr comments).
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
@@ -40,6 +48,9 @@ Column {
     /// doesn't turn it back on: OST never switches your camera on by
     /// itself, and whether Teams does there isn't measured yet.
     signal videoOff()
+    /// Apply and save: the picture is your background `id` now (the pane
+    /// lists and chooses it).
+    signal saved(string id)
     width: 341.3
     spacing: 0
 
@@ -61,6 +72,10 @@ Column {
     /// This view's requests not answered yet, kept after the view closes so
     /// a late answer's pictures are forgotten (with styleMyRoomCancel).
     property var sent: []
+    /// Apply and save's request waiting ("" none): its tag.
+    property string saving: ""
+    /// The backgrounds folder a failed save names.
+    property string saveFolder: ""
     readonly property int contentX: 3
     readonly property real contentW: width - 6.3
     readonly property bool atLimit: (info.generatedToday || 0) + (info.parallel || 2) > (info.generationLimit || 100)
@@ -95,8 +110,21 @@ Column {
         selected = ""
         phase = "choose"
     }
+    /// Apply and save background: the selected picture, with the theme it
+    /// was made with. Nothing is sent.
+    function save() {
+        if (saving !== "" || selected === "") return
+        const r = results.find(x => x.key === selected)
+        if (!r) return
+        error = ""
+        saving = Backends.call.styleMyRoomSave(selected, r.mood)
+    }
     function errorText(e) {
-        return e === "limit" ? qsTr("Max of %1 backgrounds per day has been reached.", "calling:k2z6gnqh0").arg(info.generationLimit || 100)
+        return e === "save-limit" ? qsTr("Max of %1 images has been saved.", "calling:k72i7yl13").arg(info.storageLimit || 200)
+            : e === "save-disk" ? qsTr("Failed to save background: the disk is full. Free up some space, then try again.")
+            : e === "save-folder" ? qsTr("Failed to save background: OST can't write to %1.").arg(saveFolder)
+            : e.indexOf("save-") === 0 ? qsTr("Failed to save background. Please try again.", "calling:k7q9ek4e8")
+            : e === "limit" ? qsTr("Max of %1 backgrounds per day has been reached.", "calling:k2z6gnqh0").arg(info.generationLimit || 100)
             : e === "camera" ? qsTr("There was a problem generating options. Let's try again.", "calling:kcjdyduva")
             : qsTr("There was a problem generating options. Try again in a few minutes.", "calling:kaqwe2s2w")
     }
@@ -105,6 +133,21 @@ Column {
     Connections {
         target: Backends.core
         function onEventsReply(id, json) {
+            if (id === view.saving) {
+                view.saving = ""
+                let s = {}
+                try { s = JSON.parse(json) } catch (e) { s = { error: "failed" } }
+                if (s.id) {
+                    // Chosen and shown; the other pictures are forgotten.
+                    view.saved(s.id)
+                    if (view.visible) { view.clearAll(); view.back() }
+                } else {
+                    // The pictures stay: try again, or another one.
+                    view.saveFolder = s.folder || ""
+                    view.error = "save-" + (s.error || "failed")
+                }
+                return
+            }
             if (view.sent.indexOf(id) < 0) return
             view.sent = view.sent.filter(t => t !== id)
             let r = {}
@@ -462,9 +505,9 @@ Column {
                 Layout.preferredWidth: applyLabel.advanceWidth + 24
                 primary: true
                 TextMetrics { id: applyLabel; font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; text: qsTr("Apply and save background", "calling:k9todnuuq") }
-                // Saving a background isn't built yet.
-                enabledButton: false
+                enabledButton: view.selected !== "" && view.saving === ""
                 label: qsTr("Apply and save background", "calling:k9todnuuq")
+                onClicked: view.save()
             }
         }
     }

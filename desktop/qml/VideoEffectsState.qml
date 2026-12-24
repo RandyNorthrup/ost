@@ -91,8 +91,32 @@ QtObject {
         running: fx.applied !== "none"
         onTriggered: fx.segmentationStopped = fx.calls.videoEffectsStopped()
     }
-    /// Your own backgrounds (Add new), oldest first: [{id, thumb}].
+    /// Your own backgrounds (Add new, and Style my room's Apply and save),
+    /// oldest first: [{id, thumb, mood}] (mood: the theme of one Style my
+    /// room made, else null).
     property var uploads: []
+    /// The ones you added with Add new.
+    readonly property var added: uploads.filter(u => !u.mood)
+    /// The ones Style my room made, newest first: the one you just saved
+    /// is the first of your own tiles, as in Teams (TASK-0778).
+    readonly property var generated: uploads.filter(u => !!u.mood).reverse()
+    /// A generated background's name as Teams gives it: its theme and the
+    /// first 8 hex digits of its id ("Fancy-1b7136b3").
+    function generatedName(u) {
+        const k = u.mood
+        const t = k === "clean_up" ? qsTr("Clean up", "calling:kag92f7r9")
+            : k === "fancy" ? qsTr("Fancy", "calling:k5e8w7fi1")
+            : k === "greenhouse" ? qsTr("Greenhouse", "calling:k85md2b9h")
+            : k === "celebration" ? qsTr("Celebration", "calling:kma6akw6")
+            : qsTr("Surprise me", "calling:kbyqsqqox")
+        return t + "-" + String(u.id).slice(0, 8)
+    }
+    /// Style my room saved the background `id`: list it and choose it (it
+    /// shows in your preview at once).
+    function takeGenerated(id) {
+        uploads = JSON.parse(Backends.call.videoUploads())
+        setBackground(id)
+    }
     /// The chosen filter (Teams' Custom Filters app), "" for none.
     property string filter: Backends.settings.setting("videoFilter") || ""
     /// The app's page and filters: {url, filters: [{id, name, category,

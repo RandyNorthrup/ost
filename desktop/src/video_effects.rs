@@ -160,11 +160,24 @@ pub fn uploads_dir() -> PathBuf {
 }
 
 /// One of your own backgrounds: its id (Teams names it by its uuid) and
-/// thumbnail.
+/// thumbnail; for one Style my room made, its theme (a chip key, from
+/// `<id>.json` beside it; style_my_room::save).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Upload {
     pub id: String,
     pub thumb: PathBuf,
+    pub mood: Option<String>,
+}
+
+/// The theme kept beside a background Style my room made, if it is one
+/// of the chips'.
+fn mood_in(dir: &Path, id: &str) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join(format!("{id}.json"))).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    v.get("mood")
+        .and_then(|m| m.as_str())
+        .filter(|m| crate::style_my_room::is_mood(m))
+        .map(str::to_string)
 }
 
 /// Your backgrounds, oldest first.
@@ -192,6 +205,7 @@ fn uploads_in(dir: &Path) -> Vec<Upload> {
                 Upload {
                     id: id.to_string(),
                     thumb: dir.join(format!("{id}_thumb.jpeg")),
+                    mood: mood_in(dir, id),
                 },
             ))
         })
@@ -276,14 +290,19 @@ fn add_upload_in(src: &Path, dir: &Path) -> Result<String, AddError> {
     }
 }
 
-/// Remove one of your backgrounds.
+/// Remove one of your backgrounds (and, for one Style my room made, its
+/// theme): no question asked, as in Teams.
 pub fn remove_upload(id: &str) -> bool {
+    remove_upload_in(id, &uploads_dir())
+}
+
+fn remove_upload_in(id: &str, dir: &Path) -> bool {
     if !is_upload_id(id) {
         return false;
     }
-    let dir = uploads_dir();
     let gone = std::fs::remove_file(dir.join(format!("{id}.jpeg"))).is_ok();
     let _ = std::fs::remove_file(dir.join(format!("{id}_thumb.jpeg")));
+    let _ = std::fs::remove_file(dir.join(format!("{id}.json")));
     gone
 }
 
@@ -1533,12 +1552,45 @@ mod tests {
             [a, b]
         );
         assert_eq!(list[0].thumb, dir.join(format!("{a}_thumb.jpeg")));
+        assert_eq!(list[0].mood, None);
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(!is_upload_id("../x"));
         assert_eq!(
             add_upload(Path::new("/tmp/a.gif")),
             Err(AddError::InvalidType)
         );
+    }
+
+    /// A background Style my room made is listed with its theme (only a
+    /// chip's), and removing it removes its three files.
+    #[test]
+    fn a_generated_background_has_its_theme_and_goes_whole() {
+        let dir = std::env::temp_dir().join(format!("ost-uploads-smr-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (
+            "1b7136b3-71e1-4b1c-bf86-70fc7a066e42",
+            "53df6282-6b2d-451b-a148-a2f33f482c53",
+        );
+        for id in [a, b] {
+            std::fs::write(dir.join(format!("{id}.jpeg")), b"x").unwrap();
+            std::fs::write(dir.join(format!("{id}_thumb.jpeg")), b"x").unwrap();
+        }
+        std::fs::write(dir.join(format!("{a}.json")), r#"{"mood":"fancy"}"#).unwrap();
+        std::fs::write(dir.join(format!("{b}.json")), r#"{"mood":"<b>x</b>"}"#).unwrap();
+        let list = uploads_in(&dir);
+        let mood = |id: &str| list.iter().find(|u| u.id == id).unwrap().mood.clone();
+        assert_eq!(mood(a).as_deref(), Some("fancy"));
+        assert_eq!(mood(b), None);
+        assert!(remove_upload_in(a, &dir));
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.starts_with(a))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+        assert!(!remove_upload_in(a, &dir));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Your own background and its thumbnail are owner-only, in folders

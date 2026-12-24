@@ -203,6 +203,10 @@ Rectangle {
             // A meeting's Start: your meeting video off first (CallWindow
             // turns the camera off); it stays off when the view closes.
             onVideoOff: root.turnOffVideo()
+            // Apply and save: the background is listed and chosen; the view
+            // goes back to the backgrounds, where it is the first of yours.
+            // Your video stays as it is (off in a meeting after Start).
+            onSaved: id => root.fx.takeGenerated(id)
         }
         // Video effects.
         Column {
@@ -348,9 +352,30 @@ Rectangle {
                         }
                     }
                 }
+                // The backgrounds Style my room made, newest first (in the
+                // grid and in Show all: Teams shows the one you saved first
+                // among yours), named by their theme; Remove as for uploads.
+                Repeater {
+                    model: root.fx.showUploads ? root.fx.generated : []
+                    Cell {
+                        id: genCell
+                        required property var modelData
+                        EffectTile {
+                            objectName: "generatedTile_" + genCell.modelData.id
+                            x: 4; y: 4
+                            thumb: genCell.modelData.thumb
+                            label: root.fx.generatedName(genCell.modelData)
+                            accessibleName: qsTr("%1 background effect").arg(root.fx.generatedName(genCell.modelData))
+                            removable: true
+                            selected: root.fx.applied === genCell.modelData.id
+                            onPicked: root.fx.setBackground(genCell.modelData.id)
+                            onRemoveRequested: root.notice = root.fx.removeUpload(genCell.modelData.id)
+                        }
+                    }
+                }
                 // Your uploads (Show all only), as Teams names them.
                 Repeater {
-                    model: root.showAll && root.fx.showUploads ? root.fx.uploads : []
+                    model: root.showAll && root.fx.showUploads ? root.fx.added : []
                     Cell {
                         id: uploadCell
                         required property var modelData

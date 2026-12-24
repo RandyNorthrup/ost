@@ -16,7 +16,9 @@ import QtQuick.Shapes
 // 16 px chevron that opens the blur menu. The chosen tile has a 2 px brand
 // ring outside it (hovering shows the same ring) and Teams' Checkmark12 at
 // its top right. Add new shows the ArrowUpload glyph; your own uploads get
-// a ··· menu with Remove. Decorate (Teams 26334.1708, testpc2, 2026-12-22)
+// a ··· menu with Remove, which a right click on the tile (Teams 26334's
+// menu for a background Style my room made, 2026-12-24) or the keyboard's
+// menu key or Shift+F10 opens too. Decorate (Teams 26334.1708, testpc2, 2026-12-22)
 // lies under a 135° gradient #E7F2DA, #F3D6D8, #C5CBFA (at half strength
 // over the dark tile; none in high contrast). In high contrast every tile
 // but a picture has a 1 px white ring.
@@ -35,7 +37,7 @@ Item {
     /// The name read out (Teams' aria-label).
     property string accessibleName: label
     /// One of your own backgrounds: hovering shows Teams' ··· button with
-    /// Remove.
+    /// Remove (also a right click, the menu key or Shift+F10).
     property bool removable: false
     signal removeRequested()
     /// The blur tile's kind: "standard" or "portrait".
@@ -159,23 +161,60 @@ Item {
 
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     TapHandler { onTapped: if (!chevHover.hovered && !moreHover.hovered) tile.picked() }
+    // Your own background's menu at the pointer.
+    TapHandler {
+        enabled: tile.removable
+        acceptedButtons: Qt.RightButton
+        onTapped: (ev, button) => tile.openMenu(tile.mapToItem(Overlay.overlay, ev.position.x, ev.position.y))
+    }
+    /// Open the Remove menu: at `at` (the overlay's point), else under the
+    /// ··· button.
+    function openMenu(at) {
+        if (!tile.removable) return
+        removeMenu.at = at || null
+        removeMenu.open()
+    }
+    activeFocusOnTab: true
+    Keys.onReturnPressed: tile.picked()
+    Keys.onEnterPressed: tile.picked()
+    Keys.onSpacePressed: tile.picked()
+    Keys.onPressed: ev => {
+        if (tile.removable && (ev.key === Qt.Key_Menu || (ev.key === Qt.Key_F10 && (ev.modifiers & Qt.ShiftModifier)))) {
+            tile.openMenu(null)
+            ev.accepted = true
+        }
+    }
+    Rectangle {
+        visible: tile.activeFocus
+        x: -3; y: -3; width: tile.width + 6; height: tile.height + 6; radius: 5
+        color: "transparent"
+        border.color: tile.th.text; border.width: 2
+    }
 
     // The upload's menu (measured: 128.7 x 32 plus Fluent's 4 px padding,
     // 4.9 right of the ··· and 4.5 below it): Remove, a 20 px delete glyph
     // 6 in and 14 px text 30 in.
     Popup {
         id: removeMenu
+        objectName: "effectTileMenu"
+        /// Where a right click opened it (else under the ···).
+        property var at: null
         parent: Overlay.overlay
         width: 136.67; height: 40; padding: 4
+        focus: true
         background: FluentSurface { depth: 16; radius: 4; color: tile.th.menu }
         onAboutToShow: {
+            if (at) { x = at.x; y = at.y; return }
             const p = more.mapToItem(Overlay.overlay, 0, 0)
             x = p.x + 4.9 - 4; y = p.y + more.height + 4.5 - 4
         }
+        // (Closing gives the focus back to the tile: Popup's own.)
+        onOpened: hcFill1.forceActiveFocus()
         Rectangle {
             id: hcFill1
+            objectName: "effectTileRemove"
             width: 128.67; height: 32; radius: 4
-            color: rmHover.hovered ? tile.th.menuHover : "transparent"
+            color: rmHover.hovered || hcFill1.activeFocus ? tile.th.menuHover : "transparent"
             FluentIcon { x: 6; y: 6; name: "delete-20"; size: 20; color: tile.th.onFill(hcFill1, tile.th.textStrong) }
             Text {
                 x: 30; anchors.verticalCenter: parent.verticalCenter
@@ -185,8 +224,12 @@ Item {
             }
             HoverHandler { id: rmHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { removeMenu.close(); tile.removeRequested() } }
+            Keys.onReturnPressed: { removeMenu.close(); tile.removeRequested() }
+            Keys.onEnterPressed: { removeMenu.close(); tile.removeRequested() }
+            Keys.onSpacePressed: { removeMenu.close(); tile.removeRequested() }
             Accessible.role: Accessible.MenuItem
             Accessible.name: qsTr("Remove")
+            Accessible.onPressAction: { removeMenu.close(); tile.removeRequested() }
         }
     }
 
