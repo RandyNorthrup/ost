@@ -11,7 +11,7 @@ import com.ost.desktop
 MouseArea {
     id: area
     /// The VideoFrame with the shared screen.
-    property Item frame
+    property VideoFrame frame
     property bool active: false
     enabled: active
     visible: active

@@ -25,7 +25,7 @@ Window {
     flags: Qt.Window | Qt.WindowDoesNotAcceptFocus
     Component.onCompleted: {
         // This device's screen is the call window's; any other is the room's.
-        const screens = Qt.application.screens
+        const screens = Application.screens
         const mine = call && call.screen ? call.screen : screens[0]
         let other = null
         for (let i = 0; i < screens.length; i++) if (screens[i].name !== mine.name) { other = screens[i]; break }
