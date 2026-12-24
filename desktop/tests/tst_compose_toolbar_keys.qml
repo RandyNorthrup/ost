@@ -30,6 +30,11 @@ Item {
     CallBackend { id: callBackend }
     AppHostBackend { id: appHostBackend }
     SettingsBackend { id: settingsBackend }
+    // The compose box reads its backends through Backends (round 3c).
+    Component.onCompleted: {
+        Backends.core = backend; Backends.chat = chatBackend; Backends.call = callBackend
+        Backends.appHost = appHostBackend; Backends.settings = settingsBackend
+    }
 
     // A new box for each test (its toolbars remember the tool left).
     Component {
