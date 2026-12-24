@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@test-infra'
 created_date: '2026-12-24T02:31:00Z'
-updated_date: '2026-12-24T11:30:00Z'
+updated_date: '2026-12-24T17:05:00Z'
 labels:
   - testing
   - harness
@@ -91,4 +91,9 @@ Checks on 14d3a7021 (GitHub):
 - end to end, offscreen, no account: --notif-banner-test writes notificationCorner and notificationSize, on a seeded desktop.json.
   - Run 51567733181: "E2E rc=0 sha-before=0f4f87db4567232a sha-after=0f4f87db4567232a same=yes banners=5 run-folders-left=0".
   - Drill, settings_path without its OST_HARNESS_SETTINGS branch, run 51567735095: "E2E rc=6 ... same=no", with HARNESS-CONFIG-CHANGED for .../ost/desktop.json (changed) and .../ost/.desktop.json.lock (added).
+
+Review round 2 (Codex, harness_config.rs:70 and :177), 2026-12-24:
+- The config folder itself may be a link (it is followed: std::fs::metadata for the roots); links inside it are still copied as links, never followed (symlink_metadata for children).
+- Another account's window started from a harness run gets OST_HARNESS_CHILD=1 and none of the run's OST_HARNESS_CONFIG / OST_HARNESS_SETTINGS, so it isolates itself into a folder of its own instead of sharing the run's; outside an isolated run its environment is left alone.
+- Checks (GitHub, harness-tests harness_config): base run 51626741136, 9 ran, 0 failed. Drill: roots read with symlink_metadata, run 51626813274: RED in exactly a_config_folder_that_is_a_link_is_followed (8 passed, 1 failed). Drill: the mark never set (if isolated && false), run 51626913667: RED in exactly another_accounts_window_from_a_run_gets_the_mark_not_the_runs_folder (8 passed, 1 failed). The drills were not committed; the tree was restored from a copy.
 <!-- SECTION:NOTES:END -->
