@@ -1246,6 +1246,11 @@ Item {
     // (Switching to the calendar puts the keyboard in its grid, on the slot
     // after now.)
     onVisibleChanged: if (visible) { nowCatchUp.restart(); Qt.callLater(() => { scrollToWorkingHours(); if (selCol < 0) defaultSelection(); if (!monthView && !formLayer.visible) gridKeys.forceActiveFocus() }) }
+    /// A +N chip's click: the grid scrolled to its nearest hidden event,
+    /// Teams' margin above it (TASK-1057).
+    function tapMoreChip(c) { grid.contentY = CalLayout.chipScrollY(c.near, hourHeight, grid.contentHeight, grid.height) }
+    /// Test hook: the top (or foot) chip clicked; the grid's scroll after.
+    function moreChipTapForTest(top) { const c = moreChips.find(x => x.top === top); if (!c) return "no chip"; tapMoreChip(c); return gridScrollForTest() }
     function gridScrollForTest() { return { contentY: grid.contentY, hourHeight: hourHeight, minutes: scrollMinutes(), height: grid.height } }
     // Leaving Month: the week of today when it's in the month shown, else
     // of the month's first day.
@@ -3078,7 +3083,7 @@ Item {
                     font.family: theme.font; font.pixelSize: 12; color: root.paneText
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: grid.contentY = CalLayout.chipScrollY(moreChip.modelData.near, root.hourHeight, grid.contentHeight, grid.height) }
+                TapHandler { onTapped: root.tapMoreChip(moreChip.modelData) }
                 Accessible.role: Accessible.Button
                 Accessible.name: moreChip.modelData.n === 1 ? qsTr("+1 more event") : qsTr("+%1 more events").arg(moreChip.modelData.n)
             }
