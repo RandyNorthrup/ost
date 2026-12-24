@@ -3,11 +3,11 @@ id: TASK-1027
 title: >-
   A locked keyring at a token save no longer signs the account out at the next
   start
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-23T13:04:00Z'
-updated_date: '2026-12-23T13:48:00Z'
+updated_date: '2026-12-24T00:54:00Z'
 labels:
   - auth
   - reliability
@@ -25,13 +25,13 @@ The file keeps naming the keyring when the save is for the same account (tenant 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A token save the locked keyring refuses keeps the file naming the keyring when the identity on disk is the same account (tenant and object id); the next start signs in with the keyring's copy
-- [ ] #2 Another account, or an unknown identity, signing in while the keyring is locked: the next start does not read the earlier account's copy
-- [ ] #3 In the same run, a load after such a save uses the newer tokens held in memory without asking the keyring; the next save after the keyring is unlocked puts them in the keyring
-- [ ] #4 A sign-out while the keyring is locked (the user's, a refused sign-in's, a policy refusal's) stays signed out at the next start
-- [ ] #5 Another run of the profile signing out: this run doesn't carry on with its memory copy at the next load
-- [ ] #6 Settings says the keyring is locked and the latest sign-in is saved at the next renewal, rather than that the next start asks to sign in
-- [ ] #7 Tested against the device fixtures' Secret Service stand-in and the FakeStore unit tests, each change red-drilled
+- [x] #1 A token save the locked keyring refuses keeps the file naming the keyring when the identity on disk is the same account (tenant and object id); the next start signs in with the keyring's copy
+- [x] #2 Another account, or an unknown identity, signing in while the keyring is locked: the next start does not read the earlier account's copy
+- [x] #3 In the same run, a load after such a save uses the newer tokens held in memory without asking the keyring; the next save after the keyring is unlocked puts them in the keyring
+- [x] #4 A sign-out while the keyring is locked (the user's, a refused sign-in's, a policy refusal's) stays signed out at the next start
+- [x] #5 Another run of the profile signing out: this run doesn't carry on with its memory copy at the next load
+- [x] #6 Settings says OST couldn't save the latest sign-in to the keyring and, if it's locked, to unlock it (saved at the next renewal), rather than that the next start asks to sign in; the keyring refusing for another reason is worded the same, as OST can't tell them apart
+- [x] #7 Tested against the device fixtures' Secret Service stand-in, the FakeStore unit tests and the card's QML test, each change red-drilled
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -39,4 +39,6 @@ The file keeps naming the keyring when the save is for the same account (tenant 
 <!-- SECTION:NOTES:BEGIN -->
 - Known behaviour, outside this task: a run with no keyring at all keeps its sign-in in memory only, and if another run of the profile signs out meanwhile, this run carries on with its memory copy at its next load (the file names no keyring either way, so the two cases look alike). Only copies held for a keyring the file named (keyring_of) are let go when the file stops naming it.
 - Goes to main (push-order item 9), not 0.6.4.
+
+Coordinator review (2026-12-24): the card's text no longer says the keyring is locked, since KeyringLocked also covers a keyring failing otherwise; the card moved to TokenStoreCard.qml (a pure move) and got tst_token_store_card.qml (shown with title and text and no switch when the save was refused, hidden with the keyring, the switch in memory; three drills red). A refusal of held tokens after another run signed out and in again as the same account would clear that run's keyring sign-in (filed as its own task).
 <!-- SECTION:NOTES:END -->
