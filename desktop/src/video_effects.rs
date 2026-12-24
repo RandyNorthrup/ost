@@ -864,6 +864,17 @@ pub fn decode_frame(b: &[u8]) -> Option<ost_vfx::filter::Frame> {
         })
 }
 
+/// The page's answer when the frame `sent` was the last one sent to it:
+/// made from that frame or an earlier one (one answered late), never a
+/// later one, whatever number it carries, so a result made before a
+/// background covered the room isn't taken for one made after (TASK-1084).
+fn answer_to(sent: u64, b: &[u8]) -> Option<ost_vfx::filter::Frame> {
+    decode_frame(b).map(|mut f| {
+        f.seq = f.seq.min(sent);
+        f
+    })
+}
+
 async fn serve_filter_page(stream: tokio::net::TcpStream, path: &str) -> anyhow::Result<()> {
     use futures::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;
@@ -888,7 +899,7 @@ async fn serve_filter_page(stream: tokio::net::TcpStream, path: &str) -> anyhow:
         // The app's result (or give up on this frame after a second).
         match tokio::time::timeout(Duration::from_secs(1), ws.next()).await {
             Ok(Some(Ok(Message::Binary(b)))) => {
-                if let Some(f) = decode_frame(&b) {
+                if let Some(f) = answer_to(frame.seq, &b) {
                     ost_vfx::filter::put_processed(f);
                 }
             }
@@ -997,11 +1008,12 @@ pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
         Choice::Catalog(id) => {
             // The current background stays until the new one is ready; a
             // required organization image has Blur meanwhile (never the
-            // camera as it is), and Blur stays if it can't load.
+            // camera as it is), and Blur stays if it can't load. With
+            // nothing covering yet (None: at the start, after a restart,
+            // a first choice), the camera is covered while it loads, and
+            // stays covered if it can't be loaded (TASK-1084).
             let required = Enforcement::current().required.as_deref() == Some(id.as_str());
-            if required {
-                s.background = Background::Blur(Blur::Standard);
-            }
+            s.background = while_loading(s.background, required);
             ost_vfx::set(s.clone());
             crate::backend::runtime().spawn(async move {
                 if let Err(e) = load_background(&id, generation).await {
@@ -1022,6 +1034,20 @@ pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
         }
     }
     ost_vfx::set(s);
+}
+
+/// What covers the camera while a chosen picture loads (and if it can't
+/// be loaded): a required organization image has Blur; otherwise what was
+/// in use stays if it covers, and nothing covering (None) becomes
+/// Loading, never the camera as it is (TASK-1084).
+fn while_loading(current: Background, required: bool) -> Background {
+    if required {
+        Background::Blur(Blur::Standard)
+    } else if current.covers() {
+        current
+    } else {
+        Background::Loading
+    }
 }
 
 async fn load_background(id: &str, generation: u64) -> anyhow::Result<()> {
@@ -1275,6 +1301,11 @@ mod tests {
             (4, 2, 7, vec![1; 12])
         );
         assert!(decode_frame(&[0; 16]).is_none());
+        // An answer is the frame sent last's, or an earlier one's: never
+        // a later one's.
+        assert_eq!(answer_to(9, &encode_frame(&f)).unwrap().seq, 7);
+        assert_eq!(answer_to(5, &encode_frame(&f)).unwrap().seq, 5);
+        assert!(answer_to(9, &[0; 16]).is_none());
         // Sizes past 8K or empty ones aren't taken from the page.
         for (width, height) in [(65536u32, 65536u32), (2, 8193), (0, 2)] {
             let f = ost_vfx::filter::Frame {
@@ -1389,6 +1420,26 @@ mod tests {
         assert_eq!(parse_hex("#aééb"), None);
         assert_eq!(parse_hex("#ééé"), None);
         assert_eq!(hex([0, 0xB2, 0x94]), "#00B294");
+    }
+
+    /// A chosen picture that is still loading, or can't be loaded, covers
+    /// the camera: None never stands in for it (TASK-1084).
+    #[test]
+    fn a_picture_loading_covers_the_camera() {
+        assert!(matches!(
+            while_loading(Background::None, false),
+            Background::Loading
+        ));
+        assert!(matches!(
+            while_loading(Background::Blur(Blur::Portrait), false),
+            Background::Blur(Blur::Portrait)
+        ));
+        assert!(matches!(
+            while_loading(Background::None, true),
+            Background::Blur(Blur::Standard)
+        ));
+        assert!(Background::Loading.covers());
+        assert!(!Background::None.covers());
     }
 
     #[test]

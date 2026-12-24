@@ -35,6 +35,7 @@ const TEST_CFG: SendConfig = SendConfig {
     health: super::super::call_health::Kind::VideoSend,
     effects: false,
     fill: false,
+    avatar: false,
 };
 
 /// The sender's loop on its own thread, as the camera's sender runs it.

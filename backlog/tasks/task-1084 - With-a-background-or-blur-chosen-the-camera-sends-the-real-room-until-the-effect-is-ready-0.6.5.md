@@ -3,9 +3,11 @@ id: TASK-1084
 title: >-
   With a background or blur chosen, the camera sends the real room until the
   effect is ready (0.6.5)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@meetx'
 created_date: '2026-12-24T07:26:00Z'
+updated_date: '2026-12-24T07:49:00Z'
 labels:
   - privacy
   - calling
@@ -32,4 +34,26 @@ Soft focus or brightness alone, and presenter modes without a background, stay a
 - [ ] #6 Every path a camera frame leaves by (call, meeting, pre-join into the call, recorded clip) is covered; Green Screen with a set colour keeps its own path
 - [ ] #7 Unit tests for each case with a drawn frame whose marker colour never appears in an output frame, each with a red drill
 - [ ] #8 Measured with the drawn camera on linuxlt: how many frames, and for how long, showed the marker before the fix, and 0 after
+- [ ] #9 A camera still sending while the avatar takes over is covered like any camera's frames: whether frames are the avatar's is decided by the device they come from, not by the avatar being on
+- [ ] #10 A video app's (Frames, Styles) result made from a frame before a background began to cover is never put over a covered frame, whether it came before the choice or late after it
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. ost_vfx: a Background::Loading state that covers; Processor covers the whole frame (the picture alone, or the blur over all) whenever there is no trusted mask: none yet, the model never loaded or its worker stopped (one log line, model_failed()), a mask older than MASK_STALE, an animation with no frame. Masks carry the camera epoch; a new frame size (another camera) or reset() starts a new one. Green Screen with a set colour keys at once (no mask needed).
+2. Processor::seal() before a frame leaves the call sender (after the self-view copy): with a background chosen, a frame still showing the room (picking Green Screen colour) is covered; a frame kept from before a background was chosen is not sent again.
+3. desktop video_effects: a chosen picture that is loading or cannot load covers (Loading), not None.
+4. Unit tests with a drawn frame and a marker colour (stand-in models: answers, silent, never loads, dies, goes stale), a red drill each.
+5. examples/vfx_cover_measure on linuxlt with the drawn camera (pwcam, marker picture): frames and ms showing the marker, before (51c57fbf3) and after.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Holes found besides the listed ones: Green Screen colour picking sent the raw frame to the call (seal() after the self-view copy); the fill path could resend a frame from before the choice; a mask that stops being renewed (MASK_STALE 2 s); an in-flight mask from another camera/size (epochs).
+- Coordinator review (2026-12-24): avatar switch (the camera sender runs on until set_camera(false) has the call lock) and video app results from before the choice added as #9 and #10.
+- AC #6: the clip recorder keeps its own ClipMask, which starts at 0 (all background) and stays so without a model, so it is covered already; changing the camera makes a new VideoSender with a new Processor.
+- AC #2: no existing notice fits (Teams has only "Video effects are unavailable while using advanced present layout."), so for 0.6.5 it is the log line; model_failed() is there for a later notice.
+- Rebased onto try065-b (5494c2364); vfx and webrtc_video are the same as in 51c57fbf3.
+<!-- SECTION:NOTES:END -->

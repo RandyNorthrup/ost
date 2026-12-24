@@ -59,6 +59,18 @@ pub enum Background {
     Picture(Arc<Picture>),
     /// A moving picture: its newest frame, kept up to date by its player.
     Animated(Arc<Animated>),
+    /// A background chosen but not ready: still loading, or it can't be
+    /// loaded. Not None: the camera's picture is covered (the Standard
+    /// blur over the whole frame) until it is ready (TASK-1084).
+    Loading,
+}
+
+impl Background {
+    /// Whether it hides what is behind you: from the moment one is chosen,
+    /// no frame showing the room may leave (TASK-1084).
+    pub fn covers(&self) -> bool {
+        !matches!(self, Background::None)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -566,13 +578,53 @@ pub fn model_input(data: &[u8], w: u32, h: u32) -> Vec<u8> {
     rgb
 }
 
+/// How long a mask may go without a newer one before it is no longer
+/// trusted to show where you are (the model stopped answering).
+pub const MASK_STALE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The segmentation model couldn't be loaded or its worker stopped, in
+/// some camera's processor: backgrounds cover the whole frame there.
+static MODEL_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the person segmentation has failed (the app can say so).
+pub fn model_failed() -> bool {
+    MODEL_FAILED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A model input and the camera epoch it was taken in.
+type Input = (u64, Vec<u8>);
+
 /// Applies the chosen effects to camera frames.
 pub struct Processor {
-    to_worker: Option<mpsc::SyncSender<Vec<u8>>>,
-    newest: Arc<Mutex<Option<Vec<f32>>>>,
+    to_worker: Option<mpsc::SyncSender<Input>>,
+    /// The newest mask and the epoch of the frame it was made from.
+    newest: Arc<Mutex<Option<(u64, Vec<f32>)>>>,
     /// The mask used, eased towards each new one.
     mask: Vec<f32>,
     have_mask: bool,
+    /// The camera picture's epoch: a new frame size (a camera changed) or
+    /// [`Processor::reset`] starts a new one, and masks from before don't
+    /// count.
+    epoch: u64,
+    /// The frame size the mask belongs to.
+    size: (usize, usize),
+    /// When the last mask came in.
+    mask_at: Option<std::time::Instant>,
+    /// The model couldn't be loaded, or its worker stopped.
+    model_dead: Arc<std::sync::atomic::AtomicBool>,
+    /// Whether that was logged.
+    told_dead: bool,
+    /// The model to load (the real one; a test's stand-in).
+    segmenter: fn() -> anyhow::Result<Box<dyn Segment>>,
+    /// Whether the last frame processed has the room hidden (covered, or
+    /// you cut out over the background): [`Processor::seal`] covers it
+    /// otherwise when a background is chosen.
+    hidden: bool,
+    /// These frames are the avatar's (the avatar camera's own sender), drawn
+    /// with its own background: Teams' video effects are the camera's. A
+    /// camera's frames get them whatever [`avatar::active`] says, so a
+    /// camera still sending while the avatar takes over shows no room.
+    avatar_frames: bool,
     /// The background picture fitted to the frame size (cached): frame
     /// width and height, the picture's id, the fitted I420.
     fitted: Option<(usize, usize, u64, Vec<u8>)>,
@@ -588,13 +640,41 @@ impl Default for Processor {
     }
 }
 
+/// What makes a mask of a model input (the real model, or a test's).
+pub trait Segment {
+    fn segment(&self, rgb: &[u8]) -> anyhow::Result<Vec<f32>>;
+}
+
+impl Segment for Segmenter {
+    fn segment(&self, rgb: &[u8]) -> anyhow::Result<Vec<f32>> {
+        Segmenter::segment(self, rgb)
+    }
+}
+
+fn real_segmenter() -> anyhow::Result<Box<dyn Segment>> {
+    Ok(Box::new(Segmenter::new()?))
+}
+
 impl Processor {
     pub fn new() -> Self {
+        Self::with_segmenter(real_segmenter)
+    }
+
+    /// A processor whose masks come from `segmenter` (tests).
+    pub fn with_segmenter(segmenter: fn() -> anyhow::Result<Box<dyn Segment>>) -> Self {
         Self {
             to_worker: None,
             newest: Arc::new(Mutex::new(None)),
             mask: vec![0.0; MASK * MASK],
             have_mask: false,
+            epoch: 0,
+            size: (0, 0),
+            mask_at: None,
+            model_dead: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            told_dead: false,
+            segmenter,
+            hidden: false,
+            avatar_frames: false,
             fitted: None,
             blur: Vec::new(),
             soften_sum: Vec::new(),
@@ -602,31 +682,99 @@ impl Processor {
         }
     }
 
-    fn worker(&mut self) -> Option<&mpsc::SyncSender<Vec<u8>>> {
-        if self.to_worker.is_none() {
-            let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(1);
+    /// A processor for the avatar camera's frames (`on`), which keep their
+    /// own picture; otherwise a camera's.
+    pub fn avatar_frames(mut self, on: bool) -> Self {
+        self.avatar_frames = on;
+        self
+    }
+
+    fn worker(&mut self) -> Option<&mpsc::SyncSender<Input>> {
+        if self.to_worker.is_none() && !self.model_dead.load(std::sync::atomic::Ordering::Relaxed) {
+            let (tx, rx) = mpsc::sync_channel::<Input>(1);
             let newest = self.newest.clone();
+            let dead = self.model_dead.clone();
+            let load = self.segmenter;
             let spawned = std::thread::Builder::new()
                 .name("ost-vfx-segment".into())
                 .spawn(move || {
-                    let seg = match Segmenter::new() {
+                    let seg = match load() {
                         Ok(s) => s,
                         Err(e) => {
                             eprintln!("ost-vfx: the segmentation model didn't load: {e}");
+                            dead.store(true, std::sync::atomic::Ordering::Relaxed);
                             return;
                         }
                     };
-                    while let Ok(rgb) = rx.recv() {
+                    while let Ok((epoch, rgb)) = rx.recv() {
                         if let Ok(mask) = seg.segment(&rgb) {
-                            *newest.lock().unwrap() = Some(mask);
+                            *newest.lock().unwrap() = Some((epoch, mask));
                         }
                     }
                 });
-            if spawned.is_ok() {
-                self.to_worker = Some(tx);
+            match spawned {
+                Ok(_) => self.to_worker = Some(tx),
+                Err(_) => self
+                    .model_dead
+                    .store(true, std::sync::atomic::Ordering::Relaxed),
             }
         }
         self.to_worker.as_ref()
+    }
+
+    /// Forget the mask: the camera's picture is another one now (another
+    /// camera, or the same after a pause). Until a new mask comes, a
+    /// background covers the whole frame.
+    pub fn reset(&mut self) {
+        self.epoch += 1;
+        self.have_mask = false;
+        self.mask_at = None;
+    }
+
+    /// Whether the last frame [`Self::process`] gave has the room hidden.
+    pub fn room_hidden(&self) -> bool {
+        self.hidden
+    }
+
+    /// Before a processed frame leaves (the call's sender, after the
+    /// self-view took its copy): with a background chosen, a frame that
+    /// still shows the room (while you pick Green Screen's colour, which
+    /// only your self-view shows) is covered. An avatar's own picture is
+    /// left alone.
+    pub fn seal(&mut self, width: u32, height: u32, data: &mut [u8]) {
+        if self.avatar_frames || self.hidden {
+            return;
+        }
+        let s = current();
+        let (w, h) = (width as usize, height as usize);
+        if s.background.covers() && data.len() >= w * h * 3 / 2 && w >= 2 && h >= 2 {
+            self.cover(&s, w, h, data);
+        }
+    }
+
+    /// No mask to trust: cover the whole frame for `background` (the
+    /// picture alone, or a blur of it all), so nothing of the room shows.
+    fn cover(&mut self, s: &Settings, w: usize, h: usize, data: &mut [u8]) {
+        let picture = match &s.background {
+            Background::Picture(p) => Some(p.clone()),
+            Background::Animated(a) => a.frame(),
+            _ => None,
+        };
+        if let Some(p) = picture {
+            self.fit_background(&p, w, h);
+            let fitted = &self.fitted.as_ref().unwrap().3;
+            data[..fitted.len()].copy_from_slice(fitted);
+            self.hidden = true;
+            return;
+        }
+        let f = if matches!(s.background, Background::Blur(Blur::Portrait)) {
+            4
+        } else {
+            8
+        };
+        blur_i420(data, w, h, f, &mut self.blur);
+        data[..self.blur.len()].copy_from_slice(&self.blur);
+        self.hidden = true;
     }
 
     /// Apply the chosen effects to an I420 frame in place: brightness,
@@ -649,9 +797,12 @@ impl Processor {
     }
 
     pub fn process(&mut self, width: u32, height: u32, data: &mut [u8]) {
+        self.hidden = false;
         // An avatar is drawn with its own background; Teams' video effects
-        // are the camera's.
-        if avatar::active() {
+        // are the camera's. Decided by where the frames come from, not by
+        // the avatar being on: a camera still sending while the avatar
+        // takes over gets its effects (TASK-1084).
+        if self.avatar_frames {
             return;
         }
         // Denoising is the camera's own filter: first, and also while you
@@ -666,7 +817,7 @@ impl Processor {
             return;
         }
         self.own_effects(width, height, data);
-        filter::apply(width, height, data);
+        filter::apply(width, height, data, self.hidden);
     }
 
     fn own_effects(&mut self, width: u32, height: u32, data: &mut [u8]) {
@@ -683,12 +834,28 @@ impl Processor {
             self.have_mask = false;
             return;
         }
+        // Another frame size: another camera (or the same one set up
+        // again); the mask was made of a picture that isn't this one.
+        if self.size != (w, h) {
+            if self.size != (0, 0) {
+                self.reset();
+            }
+            self.size = (w, h);
+        }
         // A new picture for the model when it is free (the newest frame).
         let input = model_input(data, width, height);
-        if let Some(tx) = self.worker() {
-            let _ = tx.try_send(input);
+        let epoch = self.epoch;
+        match self.worker().map(|tx| tx.try_send((epoch, input))) {
+            None | Some(Err(mpsc::TrySendError::Disconnected(_))) => {
+                self.model_dead
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            Some(_) => {}
         }
-        if let Some(m) = self.newest.lock().unwrap().take() {
+        let newest = self.newest.lock().unwrap().take();
+        if let Some((from, m)) = newest
+            && from == self.epoch
+        {
             if self.have_mask {
                 for (a, b) in self.mask.iter_mut().zip(m.iter()) {
                     *a = *a * 0.4 + *b * 0.6;
@@ -697,11 +864,36 @@ impl Processor {
                 self.mask = m;
                 self.have_mask = true;
             }
+            self.mask_at = Some(std::time::Instant::now());
         }
-        if !self.have_mask {
+        // A mask that stopped being renewed no longer shows where you are.
+        if self.mask_at.is_some_and(|t| t.elapsed() > MASK_STALE) {
+            self.have_mask = false;
+        }
+        if self.model_dead.load(std::sync::atomic::Ordering::Relaxed) {
+            self.have_mask = false;
+            if !self.told_dead {
+                self.told_dead = true;
+                MODEL_FAILED.store(true, std::sync::atomic::Ordering::Relaxed);
+                eprintln!(
+                    "ost-vfx: person segmentation stopped: with a background or blur chosen, the camera's whole picture is covered"
+                );
+            }
+        }
+        // Green Screen with your backdrop's colour set keys it out by
+        // colour alone: it needs no mask.
+        let keyed = matches!(s.green_screen, Some(GreenScreen { color: Some(_) }))
+            && !matches!(s.background, Background::Loading);
+        if !self.have_mask && !keyed {
+            // Nothing to cut you out with yet: with a background chosen,
+            // nothing of the room shows (soft focus, brightness and the
+            // presenter modes alone wait for the mask, as before).
+            if s.background.covers() {
+                self.cover(&s, w, h, data);
+            }
             return;
         }
-        if s.soft_focus {
+        if s.soft_focus && self.have_mask {
             soften(
                 &mut data[..w * h],
                 &self.mask,
@@ -735,7 +927,13 @@ impl Processor {
                 self.fit_background(&p, w, h);
                 &self.fitted.as_ref().unwrap().3
             }
-            _ => return,
+            (Background::None, _) => return,
+            // An animation with no frame yet, or a background not ready:
+            // the whole frame covered.
+            _ => {
+                self.cover(&s, w, h, data);
+                return;
+            }
         };
         match s.green_screen {
             Some(GreenScreen { color: Some(c) }) => {
@@ -752,6 +950,7 @@ impl Processor {
             }
             None => composite(data, back, &self.mask, w, h),
         }
+        self.hidden = true;
     }
 }
 
@@ -833,6 +1032,11 @@ pub mod filter {
         inbound: Option<Frame>,
         /// The app's newest result, and when it came.
         outbound: Option<(Frame, Instant)>,
+        /// Whether the last frame handed to the app had the room hidden.
+        last_hidden: bool,
+        /// Only results made from this frame on are used: the first with
+        /// the room hidden after one showing it (TASK-1084).
+        accept_from: u64,
     }
 
     fn state() -> &'static (Mutex<State>, Condvar) {
@@ -848,6 +1052,8 @@ pub mod filter {
         if !on {
             s.inbound = None;
             s.outbound = None;
+            // On again, the first frame with the room hidden starts anew.
+            s.last_hidden = false;
         }
         cv.notify_all();
     }
@@ -861,8 +1067,13 @@ pub mod filter {
     const FRESH: Duration = Duration::from_millis(400);
 
     /// The camera side: hand this frame to the app and replace it with the
-    /// app's newest result.
-    pub fn apply(width: u32, height: u32, i420: &mut [u8]) {
+    /// app's newest result. `room_hidden`: the frame shows nothing of the
+    /// room (a background is chosen and covers it). From the first such
+    /// frame after one that showed the room, the app's results made from
+    /// earlier frames (it may still be working on one, or send one late)
+    /// are no longer used, so they can't put the room back over the
+    /// background (TASK-1084).
+    pub fn apply(width: u32, height: u32, i420: &mut [u8], room_hidden: bool) {
         let (m, cv) = state();
         let mut s = m.lock().unwrap();
         if !s.active {
@@ -870,6 +1081,11 @@ pub mod filter {
         }
         s.next_seq += 1;
         let seq = s.next_seq;
+        if room_hidden && !s.last_hidden {
+            s.accept_from = seq;
+            s.outbound = None;
+        }
+        s.last_hidden = room_hidden;
         s.inbound = Some(Frame {
             width,
             height,
@@ -880,6 +1096,7 @@ pub mod filter {
         if let Some((f, at)) = &s.outbound
             && f.width == width
             && f.height == height
+            && f.seq >= s.accept_from
             && at.elapsed() < FRESH
         {
             nv12_to_i420(&f.data, width as usize, height as usize, i420);
@@ -906,11 +1123,15 @@ pub mod filter {
         }
     }
 
-    /// The app side: a processed frame (NV12).
+    /// The app side: a processed frame (NV12); its `seq` is the camera
+    /// frame it was made from.
     pub fn put_processed(f: Frame) {
         let (m, _) = state();
         let mut s = m.lock().unwrap();
-        if s.active && crate::yuv420_len(f.width, f.height).is_some_and(|n| f.data.len() >= n) {
+        if s.active
+            && f.seq >= s.accept_from
+            && crate::yuv420_len(f.width, f.height).is_some_and(|n| f.data.len() >= n)
+        {
             s.outbound = Some((f, Instant::now()));
         }
     }
@@ -1424,7 +1645,7 @@ mod tests {
 
         filter::set_active(true);
         let mut frame = i420.clone();
-        filter::apply(w as u32, h as u32, &mut frame);
+        filter::apply(w as u32, h as u32, &mut frame, false);
         assert_eq!(frame, i420, "no result yet: the frame is unchanged");
         let f = filter::next_frame(0, std::time::Duration::from_millis(10))
             .expect("a frame for the app");
@@ -1432,7 +1653,7 @@ mod tests {
             data: vec![200; f.data.len()],
             ..f
         });
-        filter::apply(w as u32, h as u32, &mut frame);
+        filter::apply(w as u32, h as u32, &mut frame, false);
         assert!(frame.iter().all(|&v| v == 200));
         filter::set_active(false);
         assert!(filter::next_frame(0, std::time::Duration::from_millis(5)).is_none());
@@ -1677,3 +1898,7 @@ mod tests {
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "cover_tests.rs"]
+mod cover_tests;

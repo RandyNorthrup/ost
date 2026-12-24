@@ -883,6 +883,7 @@ impl CameraPreview {
     ) -> anyhow::Result<Self> {
         let (camera, frames) =
             super::camera::CameraCapture::start_cancellable(device, w, h, fps, cancel)?;
+        let avatar = device == Some(super::camera::AVATAR_DEVICE);
         if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
             // (Dropping it closes the camera.)
             drop(camera);
@@ -895,7 +896,8 @@ impl CameraPreview {
             .spawn(move || {
                 let _camera = camera;
                 // The preview shows the video effects as they'll be sent.
-                let mut effects = with_effects.then(ost_vfx::Processor::new);
+                let mut effects =
+                    with_effects.then(|| ost_vfx::Processor::new().avatar_frames(avatar));
                 while !stop2.load(Ordering::Relaxed) {
                     match frames.recv_timeout(std::time::Duration::from_millis(50)) {
                         Ok(mut f) => {
@@ -998,6 +1000,11 @@ struct SendConfig {
     /// again, as it was sent, for up to [`FILL_FOR`] after the camera's last
     /// one ([`fill_due`]). A 1:1 call's camera (TASK-1007).
     fill: bool,
+    /// The frames are the avatar's (drawn with its own background), not a
+    /// camera's: the video effects leave them as they are. Decided by the
+    /// device, not by the avatar being on, so a camera still sending while
+    /// the avatar takes over gets its effects (TASK-1084).
+    avatar: bool,
 }
 
 /// Your avatar as the camera: Teams has the Avatars app draw at 1280 x 720
@@ -1014,6 +1021,7 @@ const AVATAR: SendConfig = SendConfig {
     health: super::call_health::Kind::VideoSend,
     effects: true,
     fill: false,
+    avatar: true,
 };
 
 /// The capture size and rate for a camera device (the avatar's own).
@@ -1033,6 +1041,7 @@ const CAMERA: SendConfig = SendConfig {
     health: super::call_health::Kind::VideoSend,
     effects: true,
     fill: false,
+    avatar: false,
 };
 
 /// A 1:1 call's camera: the same 640x360, at 30 fps (TASK-1007). At 15 fps
@@ -1104,6 +1113,7 @@ const SCREEN: SendConfig = SendConfig {
     health: super::call_health::Kind::ShareSend,
     effects: false,
     fill: false,
+    avatar: false,
 };
 
 /// What a meeting's media processor asks our camera for (Teams' `vdclc`):
@@ -1379,7 +1389,9 @@ fn send_loop(
     let health = media.stream(cfg.health, ssrc);
     let mut sent = 0u64;
     let mut last_frame: Option<std::time::Instant> = None;
-    let mut effects = cfg.effects.then(ost_vfx::Processor::new);
+    let mut effects = cfg
+        .effects
+        .then(|| ost_vfx::Processor::new().avatar_frames(cfg.avatar));
     // TASK-0342 research: the camera in X-H264UC once negotiated.
     let mut pacsi = NativePacsi::new(ssrc);
     let mut was_native = false;
@@ -1431,6 +1443,17 @@ fn send_loop(
                 if fill_at.is_some_and(|at| std::time::Instant::now() >= at) =>
             {
                 match last.take() {
+                    // A picture from before a background was chosen isn't
+                    // sent again once one is (TASK-1084); the avatar's own
+                    // pictures are never covered.
+                    Some(_)
+                        if !cfg.avatar
+                            && effects.as_ref().is_some_and(|fx| {
+                                ost_vfx::current().background.covers() && !fx.room_hidden()
+                            }) =>
+                    {
+                        continue;
+                    }
                     Some(l) => {
                         again = true;
                         l
@@ -1469,6 +1492,12 @@ fn send_loop(
         }
         if !again && let Some(key) = cfg.preview {
             publish_preview(key, &f.data, f.width, f.height);
+        }
+        // With a background or blur chosen, nothing of the room leaves:
+        // a frame the effects left as it is (picking Green Screen's
+        // colour, which your self-view shows) is covered now (TASK-1084).
+        if !again && let Some(fx) = effects.as_mut() {
+            fx.seal(f.width, f.height, &mut f.data);
         }
         // Presenter modes Standout and Reporter: the background cut out
         // into the picture (Teams' Weatherperson effect); you still see

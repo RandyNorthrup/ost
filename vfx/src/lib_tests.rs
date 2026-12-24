@@ -171,11 +171,11 @@ impl Drop for Reset {
 
 /// A processor whose segmentation "worker" is a channel the test holds
 /// (no model thread), with `mask` as the newest mask.
-fn with_mask(mask: Vec<f32>) -> (Processor, mpsc::Receiver<Vec<u8>>) {
+fn with_mask(mask: Vec<f32>) -> (Processor, mpsc::Receiver<Input>) {
     let mut p = Processor::new();
     let (tx, rx) = mpsc::sync_channel(1);
     p.to_worker = Some(tx);
-    *p.newest.lock().unwrap() = Some(mask);
+    *p.newest.lock().unwrap() = Some((0, mask));
     (p, rx)
 }
 
@@ -538,13 +538,12 @@ fn effects_wait_for_the_avatar_small_frames_and_picking() {
         brightness: true,
         ..Settings::default()
     });
-    let mut p = Processor::new();
     // An avatar is the camera: its own picture.
-    avatar::set_active(true);
+    let mut a = Processor::new().avatar_frames(true);
     let mut f = flat(8, 8, 40, 128, 128);
-    p.process(8, 8, &mut f);
-    avatar::set_active(false);
+    a.process(8, 8, &mut f);
     assert_eq!(f, flat(8, 8, 40, 128, 128));
+    let mut p = Processor::new();
     // A frame too short, or too small, for its size.
     let mut short = vec![40u8; 50];
     p.process(8, 8, &mut short);
@@ -613,7 +612,7 @@ fn blur_backgrounds_go_behind_you() {
         // The model was handed the frame.
         assert_eq!(
             rx.try_recv().unwrap(),
-            model_input(&frame, w as u32, h as u32)
+            (0, model_input(&frame, w as u32, h as u32))
         );
         // Everyone: the camera as it is.
         let (mut p, _rx) = with_mask(all(1.0));
@@ -632,18 +631,21 @@ fn masks_are_eased_and_kept_until_a_new_one() {
         ..Settings::default()
     });
     let (w, h) = (16u32, 16u32);
-    // No mask yet: the frame waits for one, unchanged.
+    // No mask yet: the whole frame is covered (blurred) until one comes
+    // (TASK-1084).
     let (mut p, rx) = with_mask(all(0.0));
     p.newest.lock().unwrap().take();
     let mut f = ramp(16, 16);
     p.process(w, h, &mut f);
-    assert_eq!(f, ramp(16, 16));
+    let mut covered = Vec::new();
+    blur_i420(&ramp(16, 16), 16, 16, 8, &mut covered);
+    assert_eq!(f, covered);
     assert!(!p.have_mask);
     // The first mask is taken as it is, the next blended 60 %.
-    *p.newest.lock().unwrap() = Some(all(1.0));
+    *p.newest.lock().unwrap() = Some((0, all(1.0)));
     p.process(w, h, &mut f);
     assert!(p.have_mask && p.mask[0] == 1.0);
-    *p.newest.lock().unwrap() = Some(all(0.0));
+    *p.newest.lock().unwrap() = Some((0, all(0.0)));
     p.process(w, h, &mut f);
     assert!((p.mask[0] - 0.4).abs() < 1e-6);
     // The model is busy (its queue full): frames go on without waiting.
@@ -672,7 +674,8 @@ fn pictures_go_behind_you_fitted_once() {
     assert_eq!(f, fit_cover(&pic, w, h));
     let fitted = p.fitted.as_ref().map(|f| (f.0, f.1, f.2)).unwrap();
     assert_eq!(fitted, (w, h, pic.id()));
-    // An animated background with no frame yet: nothing behind you.
+    // An animated background with no frame yet: the whole frame blurred,
+    // never the room as it is (TASK-1084).
     let anim = Animated::new();
     set(Settings {
         background: Background::Animated(anim.clone()),
@@ -680,7 +683,9 @@ fn pictures_go_behind_you_fitted_once() {
     });
     let mut f = ramp(w, h);
     p.process(w as u32, h as u32, &mut f);
-    assert_eq!(f, ramp(w, h));
+    let mut blurred = Vec::new();
+    blur_i420(&ramp(w, h), w, h, 8, &mut blurred);
+    assert_eq!(f, blurred);
     assert!(anim.in_use());
     // Its frame once the player has one.
     anim.set_frame(Picture::from_i420(2, 2, vec![60, 60, 60, 60, 90, 200]));
@@ -810,7 +815,7 @@ fn a_video_apps_result_is_used_only_while_fresh_and_the_same_size() {
     let frame = ramp(w, h);
     // Off: the frame goes nowhere, results aren't taken.
     let mut f = frame.clone();
-    filter::apply(w as u32, h as u32, &mut f);
+    filter::apply(w as u32, h as u32, &mut f, false);
     assert_eq!(f, frame);
     assert!(!filter::active());
     filter::put_processed(filter::Frame {
@@ -821,7 +826,7 @@ fn a_video_apps_result_is_used_only_while_fresh_and_the_same_size() {
     });
     filter::set_active(true);
     assert!(filter::active());
-    filter::apply(w as u32, h as u32, &mut f);
+    filter::apply(w as u32, h as u32, &mut f, false);
     assert_eq!(f, frame, "nothing was kept while off");
     // The app waits for a frame newer than the one it has.
     let got = filter::next_frame(0, Duration::from_millis(10)).unwrap();
@@ -830,7 +835,7 @@ fn a_video_apps_result_is_used_only_while_fresh_and_the_same_size() {
     let waiter = std::thread::spawn(move || filter::next_frame(got.seq, Duration::from_secs(10)));
     std::thread::sleep(Duration::from_millis(30));
     let mut f2 = frame.clone();
-    filter::apply(w as u32, h as u32, &mut f2);
+    filter::apply(w as u32, h as u32, &mut f2, false);
     let newer = waiter.join().unwrap().expect("woken by the new frame");
     assert!(newer.seq > got.seq);
     // A result too short for its size, or of a bad size, is dropped.
@@ -850,7 +855,7 @@ fn a_video_apps_result_is_used_only_while_fresh_and_the_same_size() {
     ] {
         filter::put_processed(bad);
         let mut f = frame.clone();
-        filter::apply(w as u32, h as u32, &mut f);
+        filter::apply(w as u32, h as u32, &mut f, false);
         assert_eq!(f, frame);
     }
     // Another size's result isn't used.
@@ -861,7 +866,7 @@ fn a_video_apps_result_is_used_only_while_fresh_and_the_same_size() {
         data: vec![200; 6],
     });
     let mut f = frame.clone();
-    filter::apply(w as u32, h as u32, &mut f);
+    filter::apply(w as u32, h as u32, &mut f, false);
     assert_eq!(f, frame);
     // A good one is, until it is stale.
     filter::put_processed(filter::Frame {
@@ -871,11 +876,11 @@ fn a_video_apps_result_is_used_only_while_fresh_and_the_same_size() {
         data: vec![200; 12],
     });
     let mut f = frame.clone();
-    filter::apply(w as u32, h as u32, &mut f);
+    filter::apply(w as u32, h as u32, &mut f, false);
     assert_eq!(f, vec![200; 12]);
     std::thread::sleep(Duration::from_millis(450));
     let mut f = frame.clone();
-    filter::apply(w as u32, h as u32, &mut f);
+    filter::apply(w as u32, h as u32, &mut f, false);
     assert_eq!(f, frame, "a stalled app's last frame is dropped");
     // Turned off: a waiting app is let go at once.
     filter::set_active(false);
