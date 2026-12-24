@@ -667,6 +667,11 @@ pub fn model_input(data: &[u8], w: u32, h: u32) -> Vec<u8> {
     rgb
 }
 
+/// How old the picture behind a mask may be for the mask to be trusted to
+/// show where you are: an older one (the model stopped answering, or
+/// answers that late) isn't (TASK-1084).
+pub const MASK_STALE: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// How long a frame waits for its own mask: a little under a frame at
 /// 30 fps, less what the effects take.
 pub const MASK_WAIT: std::time::Duration = std::time::Duration::from_millis(15);
@@ -982,6 +987,9 @@ impl Processor {
         self.stats.denoise = t.elapsed();
         // While you pick Green Screen's colour you see your real backdrop.
         if PICKING.load(std::sync::atomic::Ordering::Relaxed) {
+            // The mask isn't kept up meanwhile: forget it, and answers
+            // about pictures from before (TASK-1084).
+            self.reset();
             return;
         }
         self.own_effects(width, height, data);
@@ -1003,8 +1011,19 @@ impl Processor {
         }
         let presenter = presenter_mask();
         if matches!(s.background, Background::None) && !s.soft_focus && !presenter {
-            self.have_mask = false;
+            // Nothing needs the mask: forget it, and whatever the model
+            // still answers about pictures from before, so a background
+            // chosen again doesn't cut you out where you used to be.
+            self.reset();
             return;
+        }
+        // Another frame size: another camera (or the same one set up
+        // again); the mask was made of a picture that isn't this one.
+        if self.size != (w, h) {
+            if self.size != (0, 0) {
+                self.reset();
+            }
+            self.size = (w, h);
         }
         // This frame for the model; its mask is waited for a moment (the
         // model takes a few ms), so that it fits this frame. A busy model
@@ -1051,6 +1070,10 @@ impl Processor {
         let got = newest.take();
         drop(newest);
         self.stats.wait = waited.elapsed();
+        // A mask that stopped being renewed no longer shows where you are.
+        if self.mask_from.is_some_and(|t| t.elapsed() > MASK_STALE) {
+            self.have_mask = false;
+        }
         if self.model_dead.load(std::sync::atomic::Ordering::Relaxed) {
             self.have_mask = false;
             if !self.told_dead {
@@ -1061,6 +1084,12 @@ impl Processor {
                 );
             }
         }
+        // A mask is as old as the picture it was made from: one made from
+        // a picture taken before a reset, or older than MASK_STALE, isn't
+        // taken (nor eased in).
+        let got = got.filter(|(from, ..)| {
+            self.reset_at.is_none_or(|r| *from >= r) && from.elapsed() <= MASK_STALE
+        });
         if let Some((from, took, m)) = got {
             self.mask_from = Some(from);
             self.stats.segment = took;
@@ -1148,6 +1177,16 @@ impl Processor {
             None => composite(data, back, &self.mask, w, h),
         }
         self.hidden = true;
+    }
+
+    /// Forget the mask: the camera's picture is another one now (another
+    /// camera, or the same after a pause). Until a new mask comes, a
+    /// background covers the whole frame.
+    pub fn reset(&mut self) {
+        self.have_mask = false;
+        self.mask_from = None;
+        self.reset_at = Some(std::time::Instant::now());
+        *self.newest.lock().unwrap() = None;
     }
 
     /// Whether the last frame [`Self::process`] gave has the room hidden.
