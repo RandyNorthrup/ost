@@ -3,11 +3,11 @@ id: TASK-1026
 title: >-
   Who reacted: a page that fails keeps who was loaded and says the list isn't
   complete
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-23T12:53:00Z'
-updated_date: '2026-12-23T14:19:00Z'
+updated_date: '2026-12-24T00:48:00Z'
 labels:
   - messaging
   - reliability
