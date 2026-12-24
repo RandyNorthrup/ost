@@ -38,7 +38,6 @@ type Stamp = (u64, u64);
 pub struct Isolation {
     /// The run's folder (removed at the end).
     pub dir: PathBuf,
-    made: bool,
     watched: Vec<PathBuf>,
     before: BTreeMap<PathBuf, Stamp>,
 }
@@ -116,7 +115,6 @@ pub fn prepare(base: &Path, runtime: &Path, tag: &str) -> std::io::Result<Isolat
     }
     Ok(Isolation {
         dir,
-        made: true,
         watched,
         before,
     })
@@ -155,7 +153,6 @@ pub fn isolate(harness: bool) -> Result<Option<Isolation>, String> {
         let before = snapshot(&watched);
         return Ok(Some(Isolation {
             dir,
-            made: true,
             watched,
             before,
         }));
@@ -184,22 +181,44 @@ pub fn isolate(harness: bool) -> Result<Option<Isolation>, String> {
 }
 
 impl Isolation {
-    /// At the run's end: the device config files it changed (each said on
-    /// stderr as `HARNESS-CONFIG-CHANGED: <file> (...)`), and its folder
-    /// removed. True when something changed: the run fails.
-    pub fn finish(self) -> bool {
-        let changed = changes(&self.before, &snapshot(&self.watched));
-        for c in &changed {
-            eprintln!(
-                "HARNESS-CONFIG-CHANGED: {c}: a harness run must not touch the device's config (TASK-1047)"
-            );
+    /// At the process's end: the device config files changed since the
+    /// run started, each said on stderr as `HARNESS-CONFIG-CHANGED: <file>
+    /// (...)`. True when something changed: the run fails.
+    ///
+    /// `restarting`: the run goes on in a new process (Save and restart)
+    /// that takes its own snapshot, so what changed so far is kept in the
+    /// run's folder ([`CARRIED`]) for the last process to fail on, and the
+    /// folder stays. Otherwise the folder is removed.
+    pub fn finish(self, restarting: bool) -> bool {
+        let carried = self.dir.join(CARRIED);
+        let mut changed: Vec<String> = std::fs::read_to_string(&carried)
+            .map(|t| t.lines().map(str::to_string).collect())
+            .unwrap_or_default();
+        for c in changes(&self.before, &snapshot(&self.watched)) {
+            if !changed.contains(&c) {
+                changed.push(c);
+            }
         }
-        if self.made {
+        for c in &changed {
+            eprintln!("HARNESS-CONFIG-CHANGED: {c}: {WHY}");
+        }
+        if restarting {
+            if !changed.is_empty() {
+                let _ = write_private(&carried, changed.join("\n").as_bytes());
+            }
+        } else {
             let _ = std::fs::remove_dir_all(&self.dir);
         }
         !changed.is_empty()
     }
 }
+
+/// What a finding says: the comparison can't tell who wrote the file.
+pub const WHY: &str = "the device's config changed during this harness run (by it, or by another OST on this PC); \
+a harness run must leave it alone (TASK-1047)";
+
+/// The file in the run's folder that carries findings across a restart.
+const CARRIED: &str = "config-changed.txt";
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]

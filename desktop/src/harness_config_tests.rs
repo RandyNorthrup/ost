@@ -55,7 +55,7 @@ fn a_run_starts_with_a_copy_of_the_devices_settings_in_a_folder_of_its_own() {
     // Writing the run's copy leaves the device's alone, and the run passes.
     std::fs::write(iso.dir.join("desktop.json"), br#"{"theme":"light"}"#).unwrap();
     let dir = iso.dir.clone();
-    assert!(!iso.finish());
+    assert!(!iso.finish(false));
     assert_eq!(
         std::fs::read(base.join("ost").join("desktop.json")).unwrap(),
         br#"{"theme":"dark"}"#
@@ -99,7 +99,7 @@ fn a_run_that_changed_the_devices_config_fails() {
             )),
             "{what}: {found:?}"
         );
-        assert!(iso.finish(), "{what}: the run fails");
+        assert!(iso.finish(false), "{what}: the run fails");
     }
 }
 
@@ -112,10 +112,46 @@ fn the_same_length_but_other_bytes_is_a_change() {
         br#"{"theme":"daRk"}"#,
     )
     .unwrap();
-    assert!(iso.finish());
+    assert!(iso.finish(false));
 }
 
 #[test]
 fn nothing_is_isolated_outside_a_harness_run() {
     assert!(isolate(false).unwrap().is_none());
+}
+
+#[test]
+fn a_change_before_a_restart_still_fails_the_run_at_its_end() {
+    // The first process changes the device's file and restarts: its folder
+    // stays, with what it found; the next process (a new snapshot, nothing
+    // changed in it) still fails, and then removes the folder.
+    let (base, runtime) = device("restart");
+    let first = prepare(&base, &runtime, "restart").unwrap();
+    let dir = first.dir.clone();
+    std::fs::write(
+        base.join("ost").join("desktop.json"),
+        br#"{"theme":"light"}"#,
+    )
+    .unwrap();
+    assert!(first.finish(true));
+    assert!(dir.join(CARRIED).exists(), "the finding is carried");
+    let next = Isolation {
+        dir: dir.clone(),
+        watched: watched(&base),
+        before: snapshot(&watched(&base)),
+    };
+    assert!(next.finish(false), "the restarted run fails too");
+    assert!(!dir.exists());
+    // A restart with nothing changed carries nothing, and the run passes.
+    let (base, runtime) = device("restart-clean");
+    let first = prepare(&base, &runtime, "restart-clean").unwrap();
+    let dir = first.dir.clone();
+    assert!(!first.finish(true));
+    assert!(dir.exists() && !dir.join(CARRIED).exists());
+    let next = Isolation {
+        dir: dir.clone(),
+        watched: watched(&base),
+        before: snapshot(&watched(&base)),
+    };
+    assert!(!next.finish(false));
 }
