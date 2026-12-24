@@ -6365,41 +6365,48 @@ fn receipts_on_as_known(client: &TeamsClient) -> bool {
 /// without one means "not shared": `None`, as Teams has it. A chat Teams
 /// doesn't read them for ([`reads_horizons`]) is `None` with no request.
 pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Option<SeenRule>> {
-    use super::missing::{What, asked, found_missing, known_missing};
+    use super::missing::{What, known_missing};
     // (Refused once, "You don't have access to this", and not asked again
     // until a push names it; TASK-0916.)
     if known_missing(client, What::ReadHorizons(chat_id)) {
         return Ok(None);
     }
-    let members = chat_member_ids(client, chat_id).await?;
-    rosters()
-        .lock()
-        .unwrap()
-        .insert(chat_id.to_string(), members.len());
-    if !reads_horizons(chat_id, &members, receipts_on_as_known(client)) {
-        tracing::debug!(
-            chat = chat_id,
-            members = members.len(),
-            "read horizons not read, as Teams"
-        );
-        return Ok(None);
-    }
-    let at = asked(What::ReadHorizons(chat_id));
-    let url = format!(
-        "{}/v1/threads/{}/consumptionhorizons",
-        client.chat_service_url(),
-        super::path_segment(chat_id)
-    );
-    let resp = match client.chat_get(&url).await {
-        Ok(r) => r,
-        Err(e) if format!("{e:#}").contains("HTTP 403") => {
-            tracing::debug!(chat = chat_id, "read horizons refused: none in this chat");
-            found_missing(client, What::ReadHorizons(chat_id), at);
-            return Ok(None);
+    let receipts_on = receipts_on_as_known(client);
+    // Members known (a 1:1's id, or kept): decided at once. Not yet known:
+    // the roster and the horizons are asked together, as before, so an
+    // open's round takes no longer for it; the answer is used only where
+    // Teams would have asked.
+    let (members, horizons) = match known_member_ids_now(client, chat_id) {
+        Some(members) => {
+            if !reads_horizons(chat_id, &members, receipts_on) {
+                note_roster(chat_id, members.len());
+                tracing::debug!(
+                    chat = chat_id,
+                    members = members.len(),
+                    "read horizons not read, as Teams"
+                );
+                return Ok(None);
+            }
+            let horizons = read_horizons(client, chat_id).await?;
+            (members, horizons)
         }
-        Err(e) => return Err(e),
+        None => {
+            let (members, horizons) = tokio::join!(
+                chat_member_ids(client, chat_id),
+                read_horizons(client, chat_id)
+            );
+            let members = members?;
+            if !reads_horizons(chat_id, &members, receipts_on) {
+                note_roster(chat_id, members.len());
+                return Ok(None);
+            }
+            (members, horizons?)
+        }
     };
-    let text = resp.text().await.context("Consumption horizons reply")?;
+    note_roster(chat_id, members.len());
+    let Some(text) = horizons else {
+        return Ok(None);
+    };
     let me = client.self_mri().unwrap_or_default();
     let rule = peer_horizon(&text, &me, &members);
     if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
@@ -6409,6 +6416,44 @@ pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Op
             .insert(chat_id.to_string(), (v, me, members));
     }
     Ok(rule)
+}
+
+/// A chat's members if known with no request: a work account's 1:1 (its
+/// id; a personal account's 1:1 ids don't spell MRIs), or as last read.
+fn known_member_ids_now(client: &TeamsClient, chat_id: &str) -> Option<Vec<String>> {
+    if !client.is_personal()
+        && let Some(pair) = one_on_one_members(chat_id)
+    {
+        return Some(pair);
+    }
+    super::chat::known_member_ids(chat_id).filter(|m| !m.is_empty())
+}
+
+fn note_roster(chat_id: &str, n: usize) {
+    rosters().lock().unwrap().insert(chat_id.to_string(), n);
+}
+
+/// A chat's read horizons reply (None: refused, kept as missing).
+async fn read_horizons(client: &TeamsClient, chat_id: &str) -> Result<Option<String>> {
+    use super::missing::{What, asked, found_missing};
+    let at = asked(What::ReadHorizons(chat_id));
+    let url = format!(
+        "{}/v1/threads/{}/consumptionhorizons",
+        client.chat_service_url(),
+        super::path_segment(chat_id)
+    );
+    let resp = match client.chat_get(&url).await {
+        Ok(r) => r,
+        Err(e) if format!("{e:#}").contains("HTTP 403") => {
+            tracing::debug!(chat = chat_id, "read horizons refused");
+            found_missing(client, What::ReadHorizons(chat_id), at);
+            return Ok(None);
+        }
+        Err(e) => return Err(e),
+    };
+    Ok(Some(
+        resp.text().await.context("Consumption horizons reply")?,
+    ))
 }
 
 /// Each chat's members' read horizons as last read (the reply, you, its
@@ -6441,6 +6486,20 @@ pub fn kept_seen_rule(chat_id: &str) -> Option<Option<SeenRule>> {
     let kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
     let (v, me, members) = kept.get(chat_id)?;
     Some(peer_horizon(&v.to_string(), me, members))
+}
+
+/// The Seen rule after the chat's members changed (an AddMember or a
+/// DeleteMember while it is open), from its read horizons as last read and
+/// the new roster, as Teams recomputes its read receipts from the chat's
+/// current members (299105 `w`): one more member makes Seen go (over 20, or
+/// with no horizon yet); one fewer can bring it back. None when the
+/// horizons weren't read (Teams asks again only at the next open).
+pub fn seen_after_roster(chat_id: &str, members: Vec<String>) -> Option<Option<SeenRule>> {
+    note_roster(chat_id, members.len());
+    let mut kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
+    let (v, me, kept_members) = kept.get_mut(chat_id)?;
+    *kept_members = members;
+    Some(peer_horizon(&v.to_string(), me, kept_members))
 }
 
 /// The chat's Seen rule after a member's pushed read receipt (`user`'s
@@ -6500,15 +6559,9 @@ pub fn seen_after_receipt(
 /// A chat's members' MRIs: a 1:1 chat's two from its id, else the ones read
 /// last, else from the chat service.
 pub async fn chat_member_ids(client: &TeamsClient, chat_id: &str) -> Result<Vec<String>> {
-    // (A work account's: a personal account's 1:1 ids don't spell MRIs.)
-    if !client.is_personal()
-        && let Some(pair) = one_on_one_members(chat_id)
-    {
-        return Ok(pair);
-    }
-    match super::chat::known_member_ids(chat_id) {
-        Some(m) if !m.is_empty() => Ok(m),
-        _ => super::chat::thread_member_ids(client, chat_id).await,
+    match known_member_ids_now(client, chat_id) {
+        Some(m) => Ok(m),
+        None => super::chat::thread_member_ids(client, chat_id).await,
     }
 }
 

@@ -8302,6 +8302,14 @@ impl qobject::ChatBackend {
         runtime().spawn(async move {
             let versions: Vec<Option<u64>> = messages.iter().map(message_version).collect();
             let new_messages = !messages.is_empty();
+            // (Someone added or removed: the Seen rule is taken again from
+            // the new roster, as Teams does; TASK-0916.)
+            let roster_changed = messages.iter().any(|m| {
+                matches!(
+                    m.get("messagetype").and_then(|t| t.as_str()),
+                    Some("ThreadActivity/AddMember" | "ThreadActivity/DeleteMember")
+                )
+            });
             let views = if messages.is_empty() {
                 Some(Vec::new())
             } else {
@@ -8329,10 +8337,18 @@ impl qobject::ChatBackend {
                         .ok();
                 }
             }
-            if let Some(Some(rule)) = seen
+            if roster_changed
+                && let Ok(client) = TeamsClient::new().await
+                && let Ok(members) =
+                    retry_throttled(|| api::thread_member_ids(&client, &chat_id)).await
+                && let Some(rule) = api::messages::seen_after_roster(&chat_id, members)
+            {
+                seen = Some(rule);
+            }
+            if let Some(rule) = seen
                 && let Some(x) = open_extras().lock().unwrap().get_mut(&chat_id)
             {
-                x.seen = Some(rule);
+                x.seen = rule;
             }
             let _ = qt.queue(move |mut this| {
                 if this.rust().current_chat_id.to_string() != chat_id {
@@ -8540,7 +8556,9 @@ impl qobject::ChatBackend {
         if let Some(e) = events.into_iter().find(|e| e.conversation_id == current) {
             if e.full {
                 // (A pin, a thread update, history removed: what the full
-                // read's other parts bring; Codex on #726.)
+                // read's other parts bring; Codex on #726. Its roster is
+                // read again with it, for its Seen; TASK-0916.)
+                teams_cli::api::forget_members(&current);
                 open_full = true;
             } else if e.unapplied.is_empty() {
                 open_applied = true;
