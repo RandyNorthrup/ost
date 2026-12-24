@@ -57,7 +57,7 @@ Popup {
     property string blocked: ""
     property bool previewing: false
     onOpened: {
-        const d = JSON.parse(callBackend.videoDevices())
+        const d = JSON.parse(Backends.call.videoDevices())
         // Teams opens on Avatars when your avatar is your video, or when
         // there's no camera to show.
         tab = avatarsOffered && ((videoEffects.avatarCamera && cameraOn) || (d.devices || []).length === 0) ? "avatars" : "effects"
@@ -66,10 +66,10 @@ Popup {
         root.blocked = root.cameras.length ? "" : d.blocked || ""
         videoEffects.load()
         // Teams previews the camera in the flyout while video is off.
-        previewing = !cameraOn && (cameras.length > 0 || videoEffects.avatarCamera) && callBackend.setCameraPreview(true)
+        previewing = !cameraOn && (cameras.length > 0 || videoEffects.avatarCamera) && Backends.call.setCameraPreview(true)
         if (tab === "avatars") enterAvatars()
     }
-    onClosed: if (previewing) { previewing = false; callBackend.setCameraPreview(false) }
+    onClosed: if (previewing) { previewing = false; Backends.call.setCameraPreview(false) }
     readonly property bool avatarsShown: opened && tab === "avatars" && avatarsOffered
     onAvatarsShownChanged: videoEffects.avatarViews += avatarsShown ? 1 : -1
     // Teams: the Avatars tab with your video off makes the avatar the
@@ -77,15 +77,15 @@ Popup {
     // video off brings your camera back.
     function enterAvatars() {
         if (cameraOn || videoEffects.avatarCamera) return
-        if (previewing) callBackend.setCameraPreview(false)
+        if (previewing) Backends.call.setCameraPreview(false)
         videoEffects.setAvatarCamera(true)
-        previewing = callBackend.setCameraPreview(true)
+        previewing = Backends.call.setCameraPreview(true)
     }
     function enterEffects() {
         if (cameraOn || !videoEffects.avatarCamera) return
-        if (previewing) callBackend.setCameraPreview(false)
+        if (previewing) Backends.call.setCameraPreview(false)
         videoEffects.setAvatarCamera(false)
-        previewing = cameras.length > 0 && callBackend.setCameraPreview(true)
+        previewing = cameras.length > 0 && Backends.call.setCameraPreview(true)
     }
     onTabChanged: if (opened) { if (tab === "avatars") enterAvatars(); else enterEffects() }
 
@@ -235,7 +235,7 @@ Popup {
                 // with it, and the flyout closes.
                 TapHandler {
                     onTapped: {
-                        if (root.previewing) { root.previewing = false; callBackend.setCameraPreview(false) }
+                        if (root.previewing) { root.previewing = false; Backends.call.setCameraPreview(false) }
                         videoEffects.setAvatarCamera(true)
                         videoEffects.saveAvatar()
                         if (!root.cameraOn && videoEffects.avatarId) root.turnOnVideo()
@@ -278,9 +278,9 @@ Popup {
                     onTapped: {
                         if (row.chosen) return
                         root.current = row.modelData.path
-                        callBackend.setCameraDevice(row.modelData.path)
+                        Backends.call.setCameraDevice(row.modelData.path)
                         // The flyout's preview follows the new camera.
-                        if (root.previewing) { callBackend.setCameraPreview(false); callBackend.setCameraPreview(true) }
+                        if (root.previewing) { Backends.call.setCameraPreview(false); Backends.call.setCameraPreview(true) }
                     }
                 }
                 Accessible.role: Accessible.RadioButton
