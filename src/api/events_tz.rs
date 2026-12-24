@@ -1067,6 +1067,12 @@ pub fn zone_named(name: &str) -> Option<jiff::tz::TimeZone> {
     if let Some(k) = key_for_windows(name) {
         return zone_for_key(k);
     }
+    // (A Windows id Teams' list lacks, "British Columbia Standard Time" and
+    // "Alberta Standard Time" among them: the zone Windows means by it.
+    // TASK-1121: such an event's zone read as none.)
+    if let Some(tz) = windows_zone(name.strip_prefix("tzone://Microsoft/").unwrap_or(name)) {
+        return Some(tz);
+    }
     iana_zone(name)
 }
 
@@ -1618,6 +1624,43 @@ mod tests {
             (" Etc/UTC ", "UTC"),
         ] {
             assert_eq!(windows_id(name), Some(id), "{name}");
+        }
+    }
+
+    /// TASK-1121: whatever Windows id windows_zone knows, zone_named knows
+    /// too, as the same zone, so the two lists can't drift apart; British
+    /// Columbia's and Alberta's new ids among them.
+    #[test]
+    fn every_windows_id_is_a_zone_ost_reads() {
+        let at = |month| {
+            jiff::civil::date(2027, month, 15)
+                .at(12, 0, 0, 0)
+                .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                .unwrap()
+                .timestamp()
+        };
+        for (id, _) in WINDOWS_IDS.iter().filter(|w| w.1.is_some()) {
+            let Some(theirs) = windows_zone(id) else {
+                continue;
+            };
+            let ours = zone_named(id).unwrap_or_else(|| panic!("{id}: zone_named doesn't know it"));
+            for month in [1, 7] {
+                assert_eq!(
+                    ours.to_offset(at(month)),
+                    theirs.to_offset(at(month)),
+                    "{id}"
+                );
+            }
+        }
+        for (id, iana) in [
+            ("British Columbia Standard Time", "America/Vancouver"),
+            ("Alberta Standard Time", "America/Edmonton"),
+        ] {
+            let ours = zone_named(id).unwrap_or_else(|| panic!("{id}: unknown"));
+            let want = jiff::tz::TimeZone::get(iana).unwrap();
+            for month in [1, 7] {
+                assert_eq!(ours.to_offset(at(month)), want.to_offset(at(month)), "{id}");
+            }
         }
     }
 
