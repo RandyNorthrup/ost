@@ -9262,6 +9262,25 @@ mod older_tests {
         ] {
             let system = jiff::tz::TimeZone::get(name).unwrap();
             let changed = system.to_offset(at(2027, 1, 15)) == system.to_offset(at(2027, 7, 15));
+            // (Which way this run took, and the tzdata it had: since 2026b
+            // the zone must have changed.)
+            let version = std::fs::read_to_string(format!(
+                "{}/tzdata.zi",
+                std::env::var("TZDIR").unwrap_or_else(|_| "/usr/share/zoneinfo".into())
+            ))
+            .ok()
+            .and_then(|t| {
+                t.lines()
+                    .next()
+                    .and_then(|l| l.strip_prefix("# version "))
+                    .map(str::to_string)
+            })
+            .unwrap_or_default();
+            eprintln!("tz-branch: {name} changed={changed} tzdata={version:?}");
+            assert!(
+                changed || version.is_empty() || version.as_str() < "2026b",
+                "{name}: tzdata {version} has 2026's change, the zone doesn't"
+            );
             let off = system.to_offset(at(2027, 1, 15));
             let start = if changed {
                 start.to_string()
