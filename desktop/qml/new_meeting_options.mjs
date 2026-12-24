@@ -68,7 +68,7 @@ export function noticeAfter(lines, answer, error, tr) {
     if (a.gone) line = { state: "gone" };
     else if (a.changed) line = { state: "changed" };
     else if (failed.length || error) {
-        const names = failed.length ? failed : Object.keys(a.picks || {});
+        const names = notSetNames(a, error);
         const picks = {};
         for (const n of names) if (a.picks && n in a.picks) picks[n] = a.picks[n];
         line = { state: "failed", options: names.map(n => "\u201c" + optionLabel(n, tr) + "\u201d").join(", "), picks: picks, seen: a.seen || {} };
@@ -79,6 +79,17 @@ export function noticeAfter(lines, answer, error, tr) {
     const out = lines.slice();
     if (line) out[at] = line; else out.splice(at, 1);
     return out;
+}
+
+/// The picks an answer says weren't set (none when all were): the
+/// failed ones, or all of them when the meeting is gone, was changed
+/// meanwhile, or the answer is an error. (The notice's line and an open
+/// options dialog name the same ones.)
+export function notSetNames(answer, error) {
+    const a = answer || {};
+    const failed = Array.isArray(a.failed) ? a.failed : [];
+    if (failed.length) return failed;
+    return (a.gone || a.changed || error) ? Object.keys(a.picks || {}) : [];
 }
 
 /// A line's Try again (its meeting's picks once more): the args of the

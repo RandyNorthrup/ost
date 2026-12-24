@@ -69,3 +69,13 @@ test("a Try again refused outright is ready again; one being tried isn't sent tw
     assert.equal(back[0].state, "failed");
     assert.deepEqual(O.noticeAfter(lines, {}, "", tr), lines);
 });
+
+test("the picks an answer says weren't set (the notice's and an open dialog's)", () => {
+    const picks = { AutoAdmittedUsers: "OrganizerOnly", AutoRecordingEnabled: true };
+    assert.deepEqual(O.notSetNames({ picks, failed: [] }, ""), []);
+    assert.deepEqual(O.notSetNames({ picks, failed: ["AutoRecordingEnabled"] }, ""), ["AutoRecordingEnabled"]);
+    assert.deepEqual(O.notSetNames({ picks }, "Meeting options: 503"), ["AutoAdmittedUsers", "AutoRecordingEnabled"]);
+    assert.deepEqual(O.notSetNames({ picks, gone: true }, ""), ["AutoAdmittedUsers", "AutoRecordingEnabled"]);
+    assert.deepEqual(O.notSetNames({ picks, changed: true }, ""), ["AutoAdmittedUsers", "AutoRecordingEnabled"]);
+    assert.deepEqual(O.notSetNames(null, ""), []);
+});
