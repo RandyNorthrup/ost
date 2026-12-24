@@ -79,6 +79,34 @@ class Lost(unittest.TestCase):
         self.assertEqual(len(hits), 1)
         self.assertIn("DraftKeys.takeKept(chatBackend, compose, openedKey)", hits[0])
 
+    def test_an_absence_check_is_not_lost(self):
+        # Codex on #943: a test that the old spelling is gone passes once the
+        # rename removed it; it isn't a lost string.
+        now, then = files({"AdaptiveCard.qml": CARD_NOW}), files({"AdaptiveCard.qml": CARD_THEN})
+        rust = ('let card = include_str!("../qml/AdaptiveCard.qml");\n'
+                'assert!(card.contains("Backends.core.linkHref(String(url))"));\n'
+                'assert!(!card.contains("backend.linkHref(String(url))"));\n'
+                'assert!(!card\n    .contains(r#"backend.linkHref(String(url))"#));\n'
+                'assert!(card.find("backend.linkHref(String(url))").is_none());\n'
+                'assert_eq!(card.contains("backend.linkHref(String(url))"), false);\n')
+        self.assertEqual(q.lost("link_gate.rs", rust, now, then), ([], []))
+        js = ('const card = readFileSync(new URL("../qml/AdaptiveCard.qml", import.meta.url), "utf8");\n'
+              'assert.ok(!card.includes("backend.linkHref(String(url))"));\n'
+              'assert.doesNotMatch(card, /backend\\.linkHref\\(String\\(url\\)\\)/);\n'
+              'assert.ok(card.indexOf("backend.linkHref(String(url))") < 0);\n'
+              'assert.equal(card.indexOf(\'backend.linkHref(String(url))\'), -1);\n')
+        hits, notices = q.lost("x.test.mjs", js, now, then)
+        self.assertEqual((hits, notices), ([], []))
+
+    def test_a_check_with_another_bang_is_a_notice(self):
+        now, then = files({"AdaptiveCard.qml": CARD_NOW}), files({"AdaptiveCard.qml": CARD_THEN})
+        src = ('let card = include_str!("../qml/AdaptiveCard.qml");\n'
+               'assert!(!ok || card.contains("backend.linkHref(String(url))"));\n')
+        hits, notices = q.lost("y.rs", src, now, then)
+        self.assertEqual(hits, [])
+        self.assertEqual(len(notices), 1)
+        self.assertIn("an absence check? look", notices[0])
+
     def test_the_new_spelling_is_clean(self):
         fixed = LINK_GATE.replace("backend.linkHref", "Backends.core.linkHref")
         self.assertEqual(q.lost("link_gate.rs", fixed, files({"AdaptiveCard.qml": CARD_NOW}),

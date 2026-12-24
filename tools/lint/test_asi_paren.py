@@ -47,6 +47,31 @@ class AsiParen(unittest.TestCase):
                      "} else", "foo({", "x = y ||"):
             self.assertEqual(asi_paren.hazards(prev + "\n(z).f()\n"), [], prev)
 
+    def test_a_value_ending_in_a_brace_joins(self):
+        # Codex on #943: an object literal or a function expression ends the
+        # line, and the next one calls it.
+        for src in ("const options = {}\n(console).log(\"sent\")\n",
+                    "const options = { a: 1,\n    b: 2 }\n(x).f()\n",
+                    "x = cond ? {} : { a: 1 }\n(x).f()\n",
+                    "const f = function () {\n    return 1\n}\n(x).f()\n",
+                    "const g = function named(a) { return a }\n[1, 2].forEach(g)\n",
+                    "function make() {\n    return {\n        a: 1\n    }\n    (x).f()\n}\n",
+                    "const o = { f() {\n    return 1\n} }\n(x).f()\n",
+                    "list.push({ a: 1 }); y = { b: 2 }\n`t`.length\n"):
+            self.assertEqual(len(asi_paren.hazards(src)), 1, src)
+
+    def test_a_block_ending_in_a_brace_does_not(self):
+        for src in ("if (a) {\n    b()\n}\n(x).f()\n",
+                    "} else {\n    b()\n}\n(x).f()\n",
+                    "function f(a) {\n    return a\n}\n(x).f()\n",
+                    "const h = () => {\n    b()\n}\n(x).f()\n",
+                    "try {\n    b()\n} catch (e) {\n    c()\n}\n(x).f()\n",
+                    "onClicked: {\n    b()\n}\n(x).f()\n",
+                    "Item {\n    id: a\n}\n(x).f()\n",
+                    "for (const k of keys) {\n    b(k)\n}\n[1].forEach(f)\n",
+                    "const s = \"{\"\nif (a) {\n}\n(x).f()\n"):
+            self.assertEqual(asi_paren.hazards(src), [], src)
+
     def test_a_block_end_and_comments(self):
         # A "}" ends a statement; comments between don't count as the line before.
         self.assertEqual(asi_paren.hazards("}\n(x).f()\n"), [])
