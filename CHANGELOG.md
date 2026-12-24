@@ -7,6 +7,16 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+### Fixed
+
+- **On Wayland, the sharing control bar no longer takes your typing as it
+  appears.** On Hyprland (and for a moment on sway) the bar took the
+  keyboard from the window you were typing in each time you started
+  sharing, and kept it until you clicked elsewhere. The bar, the compact
+  call window, the suggestion to move a call to another screen and the
+  annotation window now appear without the keyboard; they take it when you
+  point at them and click, as before.
+
 ## [0.6.5] - 2026-12-24
 
 A bug-fix release with a privacy fix: with a background or blur chosen,

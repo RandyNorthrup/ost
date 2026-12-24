@@ -821,6 +821,70 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
     ls->setMargins(s, QMargins(0, top ? margin : 0, 0, top ? 0 : margin));
 }
 
+namespace {
+// The keyboard for OST's layer-shell windows other than the banners
+// (TASK-1085): none as they appear, on-demand only while the pointer is over
+// them (or, once one has the keyboard, until it is deactivated). A compositor
+// focuses an on-demand layer surface as it maps (KWin; Hyprland, which kept
+// it until a click elsewhere: the sharing control bar took what you typed
+// in another window at every share start), and wlroots compositors give one
+// the keyboard for a click on it, so a click in it still types there.
+struct LayerKeysByHover : QObject
+{
+    QWindow *window;
+    void *surface;
+    bool over = false;
+    int mode = 0;
+    LayerKeysByHover(QWindow *w, void *s)
+        : QObject(w)
+        , window(w)
+        , surface(s)
+    { }
+    void set(int m)
+    {
+        if (m == mode)
+            return;
+        mode = m;
+        if (const LayerShell *ls = layer_shell())
+            ls->setKeyboardInteractivity(surface, m); // 2 OnDemand, 0 None
+        window->requestUpdate();
+    }
+    bool eventFilter(QObject *o, QEvent *e) override
+    {
+        if (o != window)
+            return false;
+        switch (e->type()) {
+        case QEvent::Enter:
+            over = true;
+            set(2);
+            break;
+        case QEvent::Leave:
+            over = false;
+            if (!window->isActive())
+                set(0);
+            break;
+        case QEvent::FocusOut:
+            if (!over)
+                set(0);
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+};
+
+// Map `s` (`w`'s layer surface) without the keyboard; a window that takes
+// no input (Qt::WindowTransparentForInput: the share border) keeps none.
+void layer_keys_by_hover(QWindow *w, void *s)
+{
+    const LayerShell *ls = layer_shell();
+    ls->setKeyboardInteractivity(s, 0); // KeyboardInteractivityNone
+    if (!w->flags().testFlag(Qt::WindowTransparentForInput))
+        w->installEventFilter(new LayerKeysByHover(w, s));
+}
+} // namespace
+
 // Teams' Sharing control bar: centred at the top of the screen (8 px down,
 // 5 minimized) or where it was dragged. On Wayland it becomes a layer-shell
 // surface above windows (an app can't place its own windows there); on
@@ -839,8 +903,8 @@ extern "C" bool ost_toolbar_prepare(const char *title) noexcept
     void *s = ls->get(w);
     if (!s)
         return false;
-    ls->setLayer(s, 3);                 // LayerOverlay: over full-screen windows too
-    ls->setKeyboardInteractivity(s, 2); // OnDemand: its menus' search takes keys when clicked
+    ls->setLayer(s, 3);        // LayerOverlay: over full-screen windows too
+    layer_keys_by_hover(w, s); // its menus' search takes keys when clicked
     ls->setActivateOnShow(s, false);
     ls->setScope(s, QStringLiteral("ost-sharing-control-bar"));
     ls->setAnchors(s, 1); // top, centred
@@ -887,8 +951,8 @@ extern "C" bool ost_item_window_exposed(void *item) noexcept
 }
 
 // Before the item's window first shows: a layer-shell surface on `layer`
-// (2 top, 3 overlay) that takes the keyboard only when clicked and doesn't
-// take focus when it appears. False without a layer shell (X11, GNOME):
+// (2 top, 3 overlay) that doesn't take the keyboard as it appears, only
+// for a click on it (layer_keys_by_hover). False without a layer shell (X11, GNOME):
 // the window is left as it is.
 extern "C" bool ost_item_layer_prepare(void *item, const char *scope, int layer) noexcept
 {
@@ -906,7 +970,7 @@ extern "C" bool ost_item_layer_prepare(void *item, const char *scope, int layer)
     if (!s)
         return false;
     ls->setLayer(s, layer == 3 ? 3 : 2);
-    ls->setKeyboardInteractivity(s, 2); // KeyboardInteractivityOnDemand
+    layer_keys_by_hover(w, s);
     ls->setActivateOnShow(s, false);
     ls->setScope(s, QString::fromUtf8(scope ? scope : "ost"));
     w->setProperty("_ost_layer", true);
@@ -955,7 +1019,7 @@ extern "C" void ost_item_layer_overlay(void *item) noexcept
 // Annotate's window (Teams' annotation entity: transparent, frameless,
 // always on top, the whole screen): on Wayland a layer-shell surface on
 // the overlay layer anchored to every edge, which takes the keyboard only
-// when clicked.
+// for a click on it (layer_keys_by_hover).
 extern "C" bool ost_overlay_prepare(const char *title) noexcept
 {
     if (!onGuiThread())
@@ -970,8 +1034,8 @@ extern "C" bool ost_overlay_prepare(const char *title) noexcept
     void *s = ls->get(w);
     if (!s)
         return false;
-    ls->setLayer(s, 3);                 // LayerOverlay
-    ls->setKeyboardInteractivity(s, 2); // KeyboardInteractivityOnDemand
+    ls->setLayer(s, 3); // LayerOverlay
+    layer_keys_by_hover(w, s);
     ls->setActivateOnShow(s, false);
     ls->setScope(s, QStringLiteral("ost-annotation"));
     ls->setAnchors(s, 1 | 2 | 4 | 8);
