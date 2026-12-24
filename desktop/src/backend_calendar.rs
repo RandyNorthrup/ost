@@ -251,25 +251,29 @@ fn pending_options_file() -> Option<std::path::PathBuf> {
         .map(|d| d.join("pending.json"))
 }
 
-/// The picks still waiting are set once per run, at the first ask after
-/// sign-in (a meeting made just before OST was closed).
-static OPTIONS_RESUMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The picks still waiting are looked at once per account and run, at
+/// its first sign-in (a meeting made just before OST was closed).
+static OPTIONS_RESUMED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+    std::sync::LazyLock::new(Default::default);
 
 /// A new meeting's picks set in the background, then said to the
 /// calendar `from` as a `newMeetingOptions` answer (TASK-1091): the form
 /// has closed as soon as the meeting existed. `resumed`: picks left by a
-/// run that was closed before they were set.
+/// run that was closed before they were set. `claim` is this run's hold on
+/// them, let go once they're answered for (or kept, on a client error).
 fn settle_options_later(
     qt: cxx_qt::CxxQtThread<qobject::CalendarBackend>,
     from: String,
     p: api::meeting_options::PendingOptions,
     resumed: bool,
+    claim: api::meeting_options::MeetingClaim,
 ) {
     runtime().spawn(async move {
         let file = pending_options_file();
         let (text, error) = match TeamsClient::new().await {
             Ok(client) => {
                 let mut v = api::meeting_options::settle(&client, &p, file.as_deref()).await;
+                drop(claim);
                 v["resumed"] = resumed.into();
                 (v.to_string(), String::new())
             }
@@ -1116,15 +1120,19 @@ impl qobject::CalendarBackend {
                         match api::calendar::picks_for_new(&made, &form, &picks, &me.mri, now) {
                             None => {}
                             Some(Ok(p)) => {
-                                if let Some(file) = pending_options_file()
-                                    && let Err(e) = api::meeting_options::pending_add(&file, &p, now)
-                                {
-                                    tracing::warn!("pending meeting options: {e:#}");
-                                }
+                                // (A new meeting: no other run holds it.)
+                                let claim = match pending_options_file().map(|f| api::meeting_options::pending_add(&f, &p)) {
+                                    Some(Ok(api::meeting_options::Claimed::Mine(c))) => c,
+                                    Some(Err(e)) => {
+                                        tracing::warn!("pending meeting options: {e:#}");
+                                        api::meeting_options::MeetingClaim::none()
+                                    }
+                                    _ => api::meeting_options::MeetingClaim::none(),
+                                };
                                 if made.is_object() {
                                     made["meetingOptions"] = json!({ "pending": p.picks.keys().collect::<Vec<_>>(), "joinUrl": p.join_url, "subject": p.subject });
                                 }
-                                settle_options_later(qt_later, from_later, p, false);
+                                settle_options_later(qt_later, from_later, p, false, claim);
                             }
                             Some(Err(answer)) => {
                                 let _ = qt_later.queue(move |mut this| {
@@ -1148,15 +1156,20 @@ impl qobject::CalendarBackend {
                             account: me.mri.clone(),
                             seen: args["seen"].as_object().cloned().unwrap_or_default(),
                             expires: teams_cli::clock::now_ms() + api::meeting_options::KEEP_PICKS_MS,
-                            claimed: 0,
                         };
                         anyhow::ensure!(!p.join_url.is_empty() && !p.picks.is_empty(), "No meeting options to set");
                         let file = pending_options_file();
-                        if let Some(file) = &file
-                            && let Err(e) = api::meeting_options::pending_add(file, &p, teams_cli::clock::now_ms())
-                        {
-                            tracing::warn!("pending meeting options: {e:#}");
-                        }
+                        let _claim = match file.as_deref().map(|f| api::meeting_options::pending_add(f, &p)) {
+                            Some(Ok(api::meeting_options::Claimed::Busy)) => {
+                                anyhow::bail!("These options are being set in another OST window")
+                            }
+                            Some(Ok(api::meeting_options::Claimed::Mine(c))) => Some(c),
+                            Some(Err(e)) => {
+                                tracing::warn!("pending meeting options: {e:#}");
+                                None
+                            }
+                            None => None,
+                        };
                         let mut v = api::meeting_options::settle(&client, &p, file.as_deref()).await;
                         v["retry"] = true.into();
                         Ok(v)
@@ -1164,17 +1177,35 @@ impl qobject::CalendarBackend {
                     // Picks a run left unset when it was closed: each set
                     // now and answered as "newMeetingOptions" (resumed).
                     "resumeMeetingOptions" => {
-                        let mut n = 0;
-                        if !OPTIONS_RESUMED.swap(true, std::sync::atomic::Ordering::SeqCst)
+                        let (mut n, mut held) = (0, 0);
+                        if api::meeting_options::first_ask(&OPTIONS_RESUMED, &me.mri)
                             && let Some(file) = pending_options_file()
                         {
-                            // (Claimed: a second OST of the account leaves them to this one.)
-                            for p in api::meeting_options::pending_claim(&file, &me.mri, teams_cli::clock::now_ms()) {
+                            let left = api::meeting_options::pending_claim(&file, &me.mri, teams_cli::clock::now_ms());
+                            // (Their run is gone: set now.)
+                            for (p, claim) in left.to_set {
                                 n += 1;
-                                settle_options_later(qt_later.clone(), String::new(), p, true);
+                                settle_options_later(qt_later.clone(), String::new(), p, true, claim);
+                            }
+                            // (Another live OST of the account is setting
+                            // them: looked at again once it lets go, as it
+                            // may die before answering.)
+                            for p in left.held_elsewhere {
+                                held += 1;
+                                let (qt, file) = (qt_later.clone(), file.clone());
+                                runtime().spawn(async move {
+                                    let url = p.join_url.clone();
+                                    let f = file.clone();
+                                    let Ok(claim) = tokio::task::spawn_blocking(move || api::meeting_options::wait_for_meeting(&f, &url)).await else {
+                                        return;
+                                    };
+                                    if let Some(p) = api::meeting_options::pending_for(&file, &p.join_url, teams_cli::clock::now_ms()) {
+                                        settle_options_later(qt, String::new(), p, true, claim);
+                                    }
+                                });
                             }
                         }
-                        Ok(json!({ "resumed": n }))
+                        Ok(json!({ "resumed": n, "heldElsewhere": held }))
                     }
                     "update" => {
                         let form: api::calendar::MeetingForm = serde_json::from_value(args["form"].clone())?;

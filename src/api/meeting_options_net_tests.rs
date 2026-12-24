@@ -441,28 +441,192 @@ async fn a_new_meetings_option_not_set_is_named() {
     assert_eq!(server.requests_to(&options_url()).len(), n);
 }
 
-// TASK-1091: the meeting deleted, or its Teams meeting removed, before its
-// options are set (or tried again): "gone", nothing can be set.
+fn gets(server: &MockServer) -> usize {
+    server
+        .requests_to(&options_url())
+        .iter()
+        .filter(|r| r.method == "GET")
+        .count()
+}
+
+// TASK-1091: a 404 for a meeting never read may be the options service not
+// knowing the meeting just made yet: read once more, then "failed" (not
+// "gone"), the picks kept and Try again offered. A Try again while it still
+// doesn't know it: the same. Once it does, Try again sets them.
+#[tokio::test]
+async fn a_first_try_404_is_failed_with_try_again_not_gone() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let lobby = ("AutoAdmittedUsers", json!("OrganizerOnly"));
+    server.on("GET", &options_url(), |_| Reply::text(404, "not yet"));
+    let got = set_for_new_meeting(&client, &join_link(), std::slice::from_ref(&lobby)).await;
+    assert!(!got.gone, "not said as gone");
+    assert!(got.not_found_yet);
+    assert_eq!(got.failed, ["AutoAdmittedUsers"]);
+    assert_eq!(gets(&server), 2, "read once more first");
+    assert!(posts(&server).is_empty());
+    // Through settle: kept for a later start.
+    let file = pending_file("notyet");
+    let p = pending(&join_link(), "8:orgid:me");
+    let claim = held(pending_add(&file, &p).unwrap());
+    let v = settle(&client, &p, Some(&file)).await;
+    drop(claim);
+    assert_eq!(v["gone"], false);
+    assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]));
+    assert!(pending_for(&file, &join_link(), NOW).is_some(), "kept");
+    // Try again (with the answer's seen: none, never read), still unknown.
+    let again = PendingOptions {
+        seen: v["seen"].as_object().cloned().unwrap_or_default(),
+        ..p.clone()
+    };
+    assert!(again.seen.is_empty());
+    let claim = held(pending_add(&file, &again).unwrap());
+    let v = settle(&client, &again, Some(&file)).await;
+    drop(claim);
+    assert_eq!(v["gone"], false, "never read: not gone");
+    assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]));
+    assert!(
+        pending_for(&file, &join_link(), NOW).is_some(),
+        "still kept"
+    );
+    // The meeting is known now: Try again sets the pick.
+    server.json("GET", &options_url(), 200, listed());
+    server.json(
+        "POST",
+        &options_url(),
+        200,
+        json!({"success": true, "options": [{"name": "AutoAdmittedUsers", "currentValue": "OrganizerOnly", "success": true}]}),
+    );
+    let v = settle(&client, &again, Some(&file)).await;
+    assert_eq!(v["set"], json!(["AutoAdmittedUsers"]));
+    assert!(pending_for(&file, &join_link(), NOW).is_none());
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+// TASK-1091: a first try's 404 that the second read finds: set, nothing said.
+#[tokio::test]
+async fn a_new_meeting_known_at_the_second_read_is_set() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let reads = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let n = reads.clone();
+    server.on("GET", &options_url(), move |_| {
+        if n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            Reply::text(404, "not yet")
+        } else {
+            Reply::json(200, listed())
+        }
+    });
+    server.json(
+        "POST",
+        &options_url(),
+        200,
+        json!({"success": true, "options": [{"name": "AutoAdmittedUsers", "currentValue": "OrganizerOnly", "success": true}]}),
+    );
+    let lobby = ("AutoAdmittedUsers", json!("OrganizerOnly"));
+    let got = set_for_new_meeting(&client, &join_link(), std::slice::from_ref(&lobby)).await;
+    assert_eq!(got.set, ["AutoAdmittedUsers"]);
+    assert!(got.failed.is_empty() && !got.gone);
+    // The 404, the second read that finds it, and the save's own read
+    // before it posts.
+    assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 3);
+}
+
+// TASK-1091: 410 says the meeting is gone, on a first try too; a 404 does
+// once the meeting's options were read before (a Try again with `seen`).
 #[tokio::test]
 async fn a_new_meeting_gone_is_said_as_gone() {
     let server = MockServer::start();
     let client = server.sign_in();
     server.mint_tokens();
     let lobby = ("AutoAdmittedUsers", json!("OrganizerOnly"));
-    server.on("GET", &options_url(), |_| Reply::text(404, "no meeting"));
+    server.on("GET", &options_url(), |_| Reply::text(410, "gone"));
     let got = set_for_new_meeting(&client, &join_link(), std::slice::from_ref(&lobby)).await;
     assert!(got.gone);
     assert_eq!(got.failed, ["AutoAdmittedUsers"]);
+    assert_eq!(gets(&server), 1, "no second read after a 410");
     assert!(posts(&server).is_empty());
     // Gone between the read and the save.
     server.json("GET", &options_url(), 200, listed());
     server.on("POST", &options_url(), |_| Reply::text(410, "gone"));
     let got = set_for_new_meeting(&client, &join_link(), std::slice::from_ref(&lobby)).await;
     assert!(got.gone);
+    // A Try again's 404 (its options read before), at the read or at the
+    // save: gone.
+    server.on("POST", &options_url(), |_| Reply::text(500, "down"));
+    let read_once = set_for_new_meeting(&client, &join_link(), std::slice::from_ref(&lobby)).await;
+    let seen = read_once.seen.clone();
+    assert!(!seen.is_empty(), "read: seen filled");
+    server.on("POST", &options_url(), |_| Reply::text(404, "no meeting"));
+    let got = set_for_new_meeting_since(
+        &client,
+        &join_link(),
+        std::slice::from_ref(&lobby),
+        Some(&seen),
+    )
+    .await;
+    assert!(got.gone && !got.not_found_yet);
+    server.on("GET", &options_url(), |_| Reply::text(404, "no meeting"));
+    let got = set_for_new_meeting_since(
+        &client,
+        &join_link(),
+        std::slice::from_ref(&lobby),
+        Some(&seen),
+    )
+    .await;
+    assert!(got.gone);
     // Any other refusal is not "gone": a Try again may still work.
+    server.json("GET", &options_url(), 200, listed());
     server.on("POST", &options_url(), |_| Reply::text(500, "down"));
     let got = set_for_new_meeting(&client, &join_link(), std::slice::from_ref(&lobby)).await;
     assert!(!got.gone && got.failed == ["AutoAdmittedUsers"]);
+}
+
+// TASK-1091: whoever comes in with `seen` leaves with it: a Try again whose
+// read fails (500, no network) hands the first read's values back, so the
+// next Try again still finds a change made since and sends nothing.
+#[tokio::test]
+async fn a_try_again_that_cannot_read_keeps_what_was_seen() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let lobby = ("AutoAdmittedUsers", json!("OrganizerOnly"));
+    server.json("GET", &options_url(), 200, listed());
+    server.on("POST", &options_url(), |_| Reply::text(500, "down"));
+    let first = set_for_new_meeting(&client, &join_link(), std::slice::from_ref(&lobby)).await;
+    let seen = first.seen.clone();
+    assert!(!seen.is_empty());
+    // Try again: the read fails.
+    server.on("GET", &options_url(), |_| Reply::text(500, "down"));
+    let again = set_for_new_meeting_since(
+        &client,
+        &join_link(),
+        std::slice::from_ref(&lobby),
+        Some(&seen),
+    )
+    .await;
+    assert_eq!(again.seen, seen, "handed back");
+    assert!(!again.gone);
+    // Someone sets the lobby in Teams meanwhile; the next Try again sees it.
+    let mut changed = listed();
+    for o in changed["options"].as_array_mut().unwrap() {
+        if o["name"] == "AutoAdmittedUsers" {
+            o["currentValue"] = json!("InvitedUsers");
+        }
+    }
+    server.json("GET", &options_url(), 200, changed);
+    let n = posts(&server).len();
+    let last = set_for_new_meeting_since(
+        &client,
+        &join_link(),
+        std::slice::from_ref(&lobby),
+        Some(&again.seen),
+    )
+    .await;
+    assert!(last.changed, "a change made since is found");
+    assert_eq!(posts(&server).len(), n, "nothing sent");
 }
 
 // TASK-1091: a Try again whose meeting's options were changed since the
@@ -518,7 +682,14 @@ fn pending(join_url: &str, account: &str) -> PendingOptions {
         account: account.into(),
         seen: Default::default(),
         expires: NOW + KEEP_PICKS_MS,
-        claimed: 0,
+    }
+}
+
+/// The run's hold from `pending_add` (never another run's here).
+fn held(c: Claimed) -> MeetingClaim {
+    match c {
+        Claimed::Mine(c) => c,
+        Claimed::Busy => panic!("held by another run"),
     }
 }
 
@@ -529,60 +700,168 @@ const NOW: i64 = 1_798_000_000_000;
 #[test]
 fn pending_picks_are_kept_per_meeting_and_account() {
     let file = pending_file("keep");
-    let a = pending(&join_link(), "8:orgid:me");
-    pending_add(&file, &a, NOW).unwrap();
+    drop(held(
+        pending_add(&file, &pending(&join_link(), "8:orgid:me")).unwrap(),
+    ));
     // The same meeting's link spelled another way: still one entry.
     let other_spelling = join_link().replace("%3a", "%3A");
-    pending_add(&file, &pending(&other_spelling, "8:orgid:me"), NOW).unwrap();
-    let two =
-        "https://teams.microsoft.com/l/meetup-join/19%3ameeting_TWO%40thread.v2/0?context=%7b%7d";
-    pending_add(&file, &pending(two, "8:orgid:other"), NOW).unwrap();
+    drop(held(
+        pending_add(&file, &pending(&other_spelling, "8:orgid:me")).unwrap(),
+    ));
+    drop(held(
+        pending_add(&file, &pending(TWO, "8:orgid:other")).unwrap(),
+    ));
     assert!(pending_for(&file, &join_link(), NOW).is_some());
-    // (Claimed by the run that added them: not another's yet.)
-    assert!(pending_claim(&file, "8:orgid:me", NOW + 1000).is_empty());
-    let later = NOW + CLAIM_STALE_MS + 1;
-    assert_eq!(pending_claim(&file, "8:orgid:me", later).len(), 1);
-    assert_eq!(pending_claim(&file, "8:orgid:other", later).len(), 1);
+    let Leftovers {
+        to_set: mine,
+        held_elsewhere: busy,
+    } = pending_claim(&file, "8:orgid:me", NOW);
+    assert_eq!((mine.len(), busy.len()), (1, 0));
+    drop(mine);
+    assert_eq!(pending_claim(&file, "8:orgid:other", NOW).to_set.len(), 1);
     pending_remove(&file, &other_spelling).unwrap();
     assert!(pending_for(&file, &join_link(), NOW).is_none());
-    pending_remove(&file, two).unwrap();
+    pending_remove(&file, TWO).unwrap();
     assert!(!file.exists(), "no file once nothing waits");
-    assert!(!file.with_extension("lock").exists(), "no lock left");
+    // The meetings' locks never name their link.
+    for e in std::fs::read_dir(file.parent().unwrap()).unwrap().flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        assert!(!n.contains("meeting_") && !n.contains("19%3"), "{n}");
+    }
     // A file that isn't ours to read: nothing waits.
     std::fs::write(&file, b"not json").unwrap();
-    assert!(pending_claim(&file, "8:orgid:me", later).is_empty());
+    assert!(pending_claim(&file, "8:orgid:me", NOW).to_set.is_empty());
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }
 
-// TASK-1091: two runs of the same account at the next start: the first to
-// claim the picks sets them, the other leaves them, unless the first died
-// (its claim goes stale).
+const TWO: &str =
+    "https://teams.microsoft.com/l/meetup-join/19%3ameeting_TWO%40thread.v2/0?context=%7b%7d";
+
+// TASK-1091: OST closed right after Send and started again 5 s later: the
+// run that made the meeting is gone, so its picks are set at once.
 #[test]
-fn only_one_run_takes_the_picks_left_over() {
-    let file = pending_file("claim");
-    pending_add(&file, &pending(&join_link(), "8:orgid:me"), NOW).unwrap();
-    let t = NOW + CLAIM_STALE_MS + 1;
-    let first = pending_claim(&file, "8:orgid:me", t);
-    let second = pending_claim(&file, "8:orgid:me", t + 5);
-    assert_eq!(first.len(), 1);
-    assert!(second.is_empty(), "the second run leaves them to the first");
-    // The first died before answering: taken again once its claim is stale.
-    assert_eq!(
-        pending_claim(&file, "8:orgid:me", t + CLAIM_STALE_MS + 1).len(),
-        1
-    );
-    // A lock a dead run left behind doesn't block for good.
-    std::fs::write(file.with_extension("lock"), b"").unwrap();
-    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
-    std::fs::File::options()
-        .write(true)
-        .open(file.with_extension("lock"))
-        .unwrap()
-        .set_modified(old)
-        .unwrap();
-    pending_remove(&file, &join_link()).unwrap();
-    assert!(!file.exists());
+fn a_quick_restart_sets_the_picks_at_once() {
+    let file = pending_file("quick");
+    let first_run = held(pending_add(&file, &pending(&join_link(), "8:orgid:me")).unwrap());
+    // (Closed: the system lets its hold go.)
+    drop(first_run);
+    let Leftovers {
+        to_set: mine,
+        held_elsewhere: busy,
+    } = pending_claim(&file, "8:orgid:me", NOW + 5_000);
+    assert_eq!(mine.len(), 1, "set at once");
+    assert!(busy.is_empty());
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+// TASK-1091: two runs of the same account: picks the live one is setting
+// are left to it, and taken once it goes without an answer; answered,
+// there's nothing left to take.
+#[test]
+fn picks_a_live_run_holds_are_left_until_it_goes() {
+    let file = pending_file("live");
+    let first_run = held(pending_add(&file, &pending(&join_link(), "8:orgid:me")).unwrap());
+    let Leftovers {
+        to_set: mine,
+        held_elsewhere: busy,
+    } = pending_claim(&file, "8:orgid:me", NOW + 5_000);
+    assert!(mine.is_empty(), "not taken from a live run");
+    assert_eq!(busy.len(), 1);
+    // Looked at again once it lets go (it dies here, without answering).
+    let (f, url) = (file.clone(), join_link());
+    let waiter = std::thread::spawn(move || {
+        let claim = wait_for_meeting(&f, &url);
+        (pending_for(&f, &url, NOW + 6_000), claim)
+    });
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(!waiter.is_finished(), "waits while the live run holds them");
+    drop(first_run);
+    let (left, _claim) = waiter.join().unwrap();
+    assert_eq!(
+        left.map(|p| p.join_url),
+        Some(join_link()),
+        "taken: never answered"
+    );
+    drop(_claim);
+    // A live run that answers: the waiter finds nothing to set.
+    let first_run = held(pending_add(&file, &pending(&join_link(), "8:orgid:me")).unwrap());
+    let (f, url) = (file.clone(), join_link());
+    let waiter = std::thread::spawn(move || {
+        let _claim = wait_for_meeting(&f, &url);
+        pending_for(&f, &url, NOW + 6_000)
+    });
+    pending_remove(&file, &join_link()).unwrap();
+    drop(first_run);
+    assert!(waiter.join().unwrap().is_none());
+    // A Try again while another run holds the meeting keeps nothing.
+    let other = held(pending_add(&file, &pending(&join_link(), "8:orgid:me")).unwrap());
+    assert!(matches!(
+        pending_add(&file, &pending(&join_link(), "8:orgid:me")).unwrap(),
+        Claimed::Busy
+    ));
+    drop(other);
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+// TASK-1091: a start reads the list, then claims each entry: a live run
+// that answers and lets go in between leaves nothing to set (never set a
+// second time, over what was changed since); one kept again meanwhile (a
+// Try again with other picks) is set as it is now.
+#[test]
+fn picks_answered_between_the_read_and_the_claim_are_not_set_again() {
+    let file = pending_file("between");
+    let owner = held(pending_add(&file, &pending(&join_link(), "8:orgid:me")).unwrap());
+    let got = pending_claim_apart(&file, "8:orgid:me", NOW, || {
+        // (The live run answers, then lets go.)
+        pending_remove(&file, &join_link()).unwrap();
+        drop(owner);
+    });
+    assert!(got.to_set.is_empty(), "answered: nothing to set again");
+    assert!(got.held_elsewhere.is_empty());
+    // Kept again with other picks in between: those are set.
+    drop(held(
+        pending_add(&file, &pending(&join_link(), "8:orgid:me")).unwrap(),
+    ));
+    let got = pending_claim_apart(&file, "8:orgid:me", NOW, || {
+        let mut again = pending(&join_link(), "8:orgid:me");
+        again.picks = json!({"AutoRecordAndTranscribeMode": "AutoRecordingAndTranscription"})
+            .as_object()
+            .unwrap()
+            .clone();
+        drop(held(pending_add(&file, &again).unwrap()));
+    });
+    assert_eq!(got.to_set.len(), 1);
+    assert_eq!(
+        Value::Object(got.to_set[0].0.picks.clone()),
+        json!({"AutoRecordAndTranscribeMode": "AutoRecordingAndTranscription"})
+    );
+    drop(got);
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+// TASK-1091: two meetings made at the same time in one run each have their
+// own hold.
+#[test]
+fn two_meetings_at_once_dont_block_each_other() {
+    let file = pending_file("two");
+    let a = held(pending_add(&file, &pending(&join_link(), "8:orgid:me")).unwrap());
+    let b = pending_add(&file, &pending(TWO, "8:orgid:me")).unwrap();
+    assert!(
+        matches!(b, Claimed::Mine(_)),
+        "the second isn't held by the first"
+    );
+    drop((a, b));
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+// TASK-1091: picks left by a closed run are looked at once per account and
+// run: a second account signed in later in the same run gets its own look.
+#[test]
+fn each_account_in_a_run_looks_once() {
+    let asked = std::sync::Mutex::new(std::collections::HashSet::new());
+    assert!(first_ask(&asked, "8:orgid:a"));
+    assert!(!first_ask(&asked, "8:orgid:a"));
+    assert!(first_ask(&asked, "8:orgid:b"), "the second account's own");
 }
 
 // TASK-1091: picks are kept until their meeting's end, at most a day: a
@@ -592,21 +871,19 @@ fn picks_past_their_time_are_never_set() {
     let file = pending_file("expiry");
     let mut p = pending(&join_link(), "8:orgid:me");
     p.expires = NOW + 3600 * 1000;
-    pending_add(&file, &p, NOW).unwrap();
-    let after = NOW + 3600 * 1000 + CLAIM_STALE_MS;
+    drop(held(pending_add(&file, &p).unwrap()));
+    let after = NOW + 3600 * 1000 + 1;
     assert!(pending_for(&file, &join_link(), after).is_none());
-    assert!(pending_claim(&file, "8:orgid:me", after).is_empty());
+    assert!(pending_claim(&file, "8:orgid:me", after).to_set.is_empty());
     assert!(!file.exists(), "dropped, not kept");
     // An entry with no time at all is past.
     let mut old = pending(&join_link(), "8:orgid:me");
     old.expires = 0;
-    pending_add(&file, &old, NOW).unwrap();
-    assert!(pending_claim(&file, "8:orgid:me", NOW + CLAIM_STALE_MS + 1).is_empty());
+    drop(held(pending_add(&file, &old).unwrap()));
+    assert!(pending_claim(&file, "8:orgid:me", NOW).to_set.is_empty());
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }
 
-// TASK-1091: the options read while a new meeting's picks are being set
-// show the picks, and name them.
 #[test]
 fn options_read_while_being_set_show_the_picks() {
     let p = pending(&join_link(), "8:orgid:me");
@@ -647,28 +924,31 @@ async fn picks_left_by_a_closed_run_are_set_at_the_next_start() {
     let file = pending_file("resume");
     // The meeting was made and its picks kept; then OST was closed before
     // the set (no settle, nothing sent).
-    pending_add(&file, &pending(&join_link(), "8:orgid:me"), NOW).unwrap();
+    drop(held(
+        pending_add(&file, &pending(&join_link(), "8:orgid:me")).unwrap(),
+    ));
     assert!(posts(&server).is_empty());
-    // The next start (minutes later: the closed run's claim is stale).
-    let start = NOW + CLAIM_STALE_MS + 1;
-    let left = pending_claim(&file, "8:orgid:me", start);
+    // The next start.
+    let left = pending_claim(&file, "8:orgid:me", NOW).to_set;
     assert_eq!(left.len(), 1);
-    let v = settle(&client, &left[0], Some(&file)).await;
+    let v = settle(&client, &left[0].0, Some(&file)).await;
     assert_eq!(v["set"], json!(["AutoAdmittedUsers"]));
     assert_eq!(v["joinUrl"], join_link());
     assert_eq!(v["subject"], "Plan");
     assert_eq!(posts(&server).len(), 1);
     assert!(
-        pending_for(&file, &join_link(), start).is_none(),
+        pending_for(&file, &join_link(), NOW).is_none(),
         "answered: not kept"
     );
+    drop(left);
 
     // A set that fails is answered too (the notice says it), not kept.
     server.on("POST", &options_url(), |_| Reply::text(500, "down"));
-    pending_add(&file, &pending(&join_link(), "8:orgid:me"), start).unwrap();
-    let v = settle(&client, &left[0], Some(&file)).await;
+    let claim = held(pending_add(&file, &pending(&join_link(), "8:orgid:me")).unwrap());
+    let v = settle(&client, &pending(&join_link(), "8:orgid:me"), Some(&file)).await;
+    drop(claim);
     assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]));
     assert_eq!(v["picks"], json!({"AutoAdmittedUsers": "OrganizerOnly"}));
-    assert!(pending_for(&file, &join_link(), start).is_none());
+    assert!(pending_for(&file, &join_link(), NOW).is_none());
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }
