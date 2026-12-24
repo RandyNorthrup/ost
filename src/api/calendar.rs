@@ -4567,9 +4567,13 @@ fn in_event_zone<'a>(
     // is; else the system's zone changed since, and a repeat's weekdays are
     // the old zone's.)
     if start.offset() != system.to_offset(from) {
-        if super::events_tz::zone_named(&form.time_zone).is_some_and(|z| {
-            z.to_offset(from) == start.offset() && z.to_offset(end.timestamp()) == end.offset()
-        }) {
+        // (A mailbox zone OST doesn't know: the form as it is, as before.)
+        let Some(mailbox) = super::events_tz::zone_named(&form.time_zone) else {
+            return Ok(Cow::Borrowed(form));
+        };
+        if mailbox.to_offset(from) == start.offset()
+            && mailbox.to_offset(end.timestamp()) == end.offset()
+        {
             return Ok(Cow::Borrowed(form));
         }
         if form.recurrence.is_some() {
