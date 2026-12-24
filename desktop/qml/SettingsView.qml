@@ -9,6 +9,7 @@ import QtMultimedia
 import com.ost.desktop
 import "settings_rows.mjs" as SettingsRows
 import "settings_tabs.mjs" as SettingsTabs
+import "window_cards.mjs" as WindowCards
 
 // Settings (Ctrl+,), laid out as Teams desktop's (measured on winpc
 // 2026-11-10; the pane's width on testpc1 2026-12-11, TASK-0669):
@@ -51,6 +52,45 @@ Rectangle {
     /// upgrades, Teams Insider (About Teams at the bottom); no Calls, App
     /// permissions or Recognition, and its own Privacy options.
     readonly property bool personal: backend.personalAccount
+    /// Settings ▸ Notifications and activity ▸ Meetings' meeting-chat
+    /// controls (MeetingChatCard, TASK-0931), for the harness; and scrolled
+    /// into view.
+    function meetingChatCardItemForTest() { return mcCardItem }
+    function meetingChatScrollForTest() {
+        root.scrollToForTest(mcCardItem.firstRowForTest().mapToItem(content.contentItem, 0, 0).y - 160)
+    }
+    /// Settings ▸ General's window cards as Teams 26334's General page
+    /// picks them by ECS (window_cards.mjs, TASK-0675): {values, unset,
+    /// chatPolicy} read when a page opens and again when ECS loads (it may
+    /// land after Settings, with the General page open, on a first
+    /// sign-in), each unset flag Teams' prod default; windowFlagsForTest
+    /// overrides the ECS answers (the harness: {"core.enableWindowModeLayout":
+    /// true, ...}).
+    property var windowFlagsForTest: null
+    readonly property var windowFlags: {
+        void root.page
+        void settingsBackend.ecsLoads
+        const o = root.windowFlagsForTest
+        return WindowCards.readFlags(o ? (a, k) => (o[a + "." + k] === undefined ? "" : JSON.stringify(o[a + "." + k])) : (a, k) => backend.ecsSetting(a, k))
+    }
+    /// {consolidated, rows: ["content" | "pages" | "chats"]}.
+    readonly property var windowCards: WindowCards.windowCards(root.windowFlags)
+    onWindowFlagsChanged: if (root.page === "general") console.info("Settings: window cards " + JSON.stringify(root.windowCards) + ", flags " + JSON.stringify(root.windowFlags.values) + ", unset (Teams' defaults) " + JSON.stringify(root.windowFlags.unset) + ", chat " + root.windowFlags.chatPolicy)
+    /// Each window choice and where Teams keeps it: content, Teams' client
+    /// preference windowing.shouldOpenContentInNewWindow (kept on this
+    /// device); pages, messagingSettings.shouldOpenFCMInNewWindow; new
+    /// chats, messagingSettings.alwaysPopOutNewChat (window_cards.mjs'
+    /// STORES, which the separate cards, WindowCard.qml, use too).
+    function windowPopout(key) { return WindowCards.windowPopout(key, n => settingsBackend.setting(n), root.props) }
+    property int windowContentVersion: 0
+    function chooseWindow(key, popout) {
+        const c = WindowCards.windowSave(key, popout)
+        if (c[0] === "setSetting") settingsBackend.setSetting(c[1], c[2])
+        else settingsBackend.changeSetting(c[1], c[2], c[3])
+        root.windowContentVersion++
+    }
+    /// The harness's view of the window cards.
+    function windowCardsForTest() { return { cards: root.windowCards, flags: root.windowFlags } }
     /// Its pages' data (api::personal_settings via Backend.loadSettings).
     readonly property var pers: synced.personal || ({})
     /// Synced contacts' Sync or Remove (an account from contactSyncs).
@@ -120,7 +160,8 @@ Rectangle {
         }
         return {
             personal: personal,
-            flags: Object.keys(shownFlags).filter(k => shownFlags[k]),
+            // (General's window cards as ECS picks them: window_cards.mjs.)
+            flags: Object.keys(shownFlags).filter(k => shownFlags[k]).concat(WindowCards.windowSearchFlags(root.windowCards)),
             downloadDir: filesBackend.downloadLocation(),
             apps: (mt.appNotifications || []).map(a => ({ id: a.id, name: a.name }))
         }
@@ -946,12 +987,10 @@ Rectangle {
             // and new chats (the synced alwaysPopOutNewChat).
             SettingsParts.Card {
                 id: windowModeCard
-                visible: root.page === "general" && !root.subPage
+                visible: root.page === "general" && !root.subPage && root.windowCards.consolidated
                 icon: "chat-multiple-20"; title: qsTr("Opening content in OST windows")
                 bodyGap: 24.6
                 subtitle: qsTr("Choose to open the following content in either the main window or a new window. This will only apply to this account.")
-                property string contentMode: root.local("openContentIn", "main")
-                readonly property bool chatPopout: root.prop("userPersonalSettings", ["messagingSettings", "alwaysPopOutNewChat"], false) === true
                 readonly property string variant: theme.classic ? "classic" : theme.pick("default", "dark", "contrast")
                 Row {
                     x: 8.3; spacing: 28
@@ -974,16 +1013,14 @@ Rectangle {
                 }
                 Repeater {
                     model: [{ key: "content", label: qsTr("Notifications and links to chats, channels, and messages") },
-                            { key: "chats", label: qsTr("New chats") }]
+                            { key: "pages", label: qsTr("Pages", "framework:k26v8yvi3") },
+                            { key: "chats", label: qsTr("New chats") }].filter(r => root.windowCards.rows.indexOf(r.key) >= 0)
                     Item {
                         id: wmRow
                         required property var modelData
                         width: parent.width; height: 32
-                        readonly property bool popout: modelData.key === "content" ? windowModeCard.contentMode === "popout" : windowModeCard.chatPopout
-                        function choose(p) {
-                            if (modelData.key === "content") { settingsBackend.setSetting("openContentIn", p ? "popout" : "main"); windowModeCard.contentMode = p ? "popout" : "main" }
-                            else root.setProp("userPersonalSettings", "messagingSettings.alwaysPopOutNewChat", p)
-                        }
+                        readonly property bool popout: { void root.windowContentVersion; void root.synced; return root.windowPopout(modelData.key) }
+                        function choose(p) { root.chooseWindow(modelData.key, p) }
                         Text { width: 346.5; height: 32; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: wmRow.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         Repeater {
                             model: [false, true]
@@ -999,6 +1036,16 @@ Rectangle {
                             }
                         }
                     }
+                }
+            }
+            // Teams 26334's separate window cards (settings-app's wp, wb and
+            // wv), without the consolidated flag: a card each for the
+            // content, pages and new chats with its flag (WindowCard.qml).
+            Repeater {
+                model: root.page === "general" && !root.subPage && !root.windowCards.consolidated ? root.windowCards.rows : []
+                WindowCard {
+                    required property string modelData
+                    key: modelData; th: root.th; settings: root.sb
                 }
             }
             // Teams' Meeting card (measured on winpc 2026-11-16). "New
@@ -2063,47 +2110,16 @@ Rectangle {
                 SettingsParts.SwitchRow { rowHeight: 61; label: qsTr("Meeting start notifications"); on: notif.ts("MeetingWentLiveNotification", true) !== false
                     onToggled: v => notif.setMany(v ? { toastSettings: { MeetingWentLiveNotification: true }, activityGenerationSettings: { MeetingWentLiveNotification: true }, emailSettings: { MeetingWentLiveNotification: true } } : { toastSettings: { MeetingWentLiveNotification: false } }) }
                 SettingsParts.SwitchRow { rowHeight: 59.3; label: qsTr("Show meeting join bar"); on: notif.ts("liveMeetingStatusBanner", true) !== false; onToggled: v => notif.setTs("liveMeetingStatusBanner", v) }
-                // Teams' meeting chat notifications by your RSVP (chatSettings:
-                // Mute / Unmute / Mute until I join or send a message).
-                // Teams free has one row, "Meeting chat notifications"
-                // (Mute until I join or send a message unless changed; OST
-                // Personal 2's Teams 26304 shows that while its accepted
-                // meetings' value is Unmute, so it reads the other one),
-                // kept for both kinds of meeting.
-                Repeater {
-                    model: root.personal
-                        ? [{ key: "meetingChatNotificationForTentativeMeetings", also: "meetingChatNotificationForAcceptedMeetings", label: qsTr("Meeting chat notifications"), dflt: "MeetingsUserParticipatesIn" }]
-                        : [{ key: "meetingChatNotificationForAcceptedMeetings", label: qsTr("Meeting chat notifications for meetings I've accepted"), dflt: "MeetingsUserIsInvitedTo" },
-                            { key: "meetingChatNotificationForTentativeMeetings", label: qsTr("Meeting chat notifications for meetings marked as tentative or no response"), dflt: "MeetingsUserParticipatesIn" }]
-                    Item {
-                        id: mcRow
-                        required property var modelData
-                        readonly property var values: ["MeetingsManuallyUnmuted", "MeetingsUserIsInvitedTo", "MeetingsUserParticipatesIn"]
-                        // Teams: the label 5 under the dropdown's top; rows 68.7
-                        // apart, the two-line one 80.3 (its value wraps in
-                        // the 249.3 dropdown). Stacked: the label on the
-                        // dropdown's line, the dropdown (one line) 6 under it
-                        // and 10 in from the card's edge.
-                        readonly property bool stacked: root.notifStacked
-                        readonly property bool twoLine: !stacked && modelData.key.indexOf("Tentative") > 0 && !modelData.also
-                        readonly property real stackedWidth: SettingsRows.bodyRowDropWidth(parent.width + 86, 57, 0)
-                        readonly property real labelBlock: mcLabel.height + SettingsRows.DROP_GAP
-                        width: parent.width; height: stacked ? 68.7 + labelBlock : twoLine ? 80.3 : 68.7
-                        Text { id: mcLabel; y: mcRow.stacked ? 0 : 5; width: mcRow.stacked ? mcRow.stackedWidth : parent.width - 249.3 - 40; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: mcRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                        OutlineDropdown {
-                            x: mcRow.stacked ? 0 : parent.width - 28 - width; y: mcRow.stacked ? mcRow.labelBlock : 0
-                            width: mcRow.stacked ? mcRow.stackedWidth : 249.3; height: mcRow.twoLine ? 50 : 30
-                            options: [{ label: qsTr("Mute") }, { label: qsTr("Unmute") }, { label: qsTr("Mute until I join or send a message") }]
-                            current: Math.max(0, mcRow.values.indexOf(root.prop("userPersonalSettings", ["chatSettings", mcRow.modelData.key], mcRow.modelData.dflt)))
-                            accessibleName: mcRow.modelData.label
-                            onPicked: i => {
-                                const cs = {}
-                                cs[mcRow.modelData.key] = mcRow.values[i]
-                                if (mcRow.modelData.also) cs[mcRow.modelData.also] = mcRow.values[i]
-                                root.setProp("userPersonalSettings", "", { chatSettings: cs })
-                            }
-                        }
-                    }
+                // Teams' meeting chat notifications, as Teams 26334's Settings
+                // shows them for your RSVP flags (TASK-0931).
+                MeetingChatCard {
+                    id: mcCardItem
+                    width: parent.width
+                    th: root.th
+                    settings: settingsBackend
+                    stacked: root.notifStacked
+                    pageShown: root.page === "notifications" && !root.subPage
+                    onSave: cs => root.setProp("userPersonalSettings", "", { chatSettings: cs })
                 }
                 SettingsParts.SwitchRow { label: qsTr("Meet now start notifications"); on: notif.ts("HuddleStartedNotification", false) === true; onToggled: v => notif.setTs("HuddleStartedNotification", v) }
             }

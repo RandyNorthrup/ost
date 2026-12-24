@@ -134,7 +134,7 @@ pub fn profile() -> Option<String> {
 
 /// A profile's name: letters, digits, `-` and `_` only (it names a folder
 /// and files, so never a path).
-fn valid_profile_name(p: &str) -> bool {
+pub fn valid_profile_name(p: &str) -> bool {
     !p.is_empty()
         && p.chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')

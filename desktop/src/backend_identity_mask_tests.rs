@@ -224,6 +224,78 @@ fn a_quote_back_in_the_box_is_masked_as_its_chat_is() {
     assert_eq!(shown_quote(THREAD, &quote), quote);
 }
 
+/// An edit that wasn't saved, back in its edit box (edit_draft_json): its
+/// quote's author as the meeting chat allows now, even when the draft was
+/// kept while it showed more; the rest of the draft as it was kept, the
+/// quote's message id kept (Done rebuilds the quote from it). Another
+/// chat's draft, and one after the masking ends, are as kept.
+/// A message handed back to its box (compose_returned: one that couldn't
+/// go, or a scheduled one Teams didn't take): its quote as the meeting
+/// chat allows, the rest of its draft as it was; another chat's, and one
+/// without a quote, as they are.
+#[test]
+fn a_message_handed_back_to_its_box_shows_its_quote_as_its_chat_allows() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let draft = json!({ "html": "<p>as Ann Lee said</p>", "scheduleAt": 1797900000000_i64,
+        "quote": { "message_id": "1797900000003", "sender_mri": ANN,
+            "sender_name": "Ann Lee", "preview": "Ann Lee's plan" } });
+    assert_eq!(shown_draft(THREAD, &draft), draft);
+    assert!(set(mask(true, "attendee")));
+    let shown = shown_draft(THREAD, &draft);
+    assert!(!shown["quote"].to_string().contains("Ann Lee"), "{shown}");
+    assert_eq!(shown["quote"]["message_id"], "1797900000003");
+    assert_eq!(shown["html"], draft["html"]);
+    assert_eq!(shown["scheduleAt"], draft["scheduleAt"]);
+    assert_eq!(shown_draft("19:other@thread.v2", &draft), draft);
+    let plain = json!({ "html": "<p>hi</p>" });
+    assert_eq!(shown_draft(THREAD, &plain), plain);
+    forget();
+}
+
+#[test]
+fn an_edit_draft_back_in_its_box_shows_its_quote_as_its_chat_allows() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let quote = json!({ "message_id": "1797900000002", "sender_mri": ANN,
+        "sender_name": "Ann Lee", "preview": "Ann Lee's plan" });
+    let back = crate::edit_drafts::EditBack {
+        html: "<p>as Ann Lee said</p>".into(),
+        quote: quote.to_string(),
+        media: "[]".into(),
+        importance: "high".into(),
+        extras: "{}".into(),
+        session: 0,
+    };
+    let (other, msg) = ("19:other-edit-mask@thread.v2", "1797900000009");
+    crate::edit_drafts::keep(THREAD, msg, back.clone());
+    crate::edit_drafts::keep(other, msg, back.clone());
+    // Kept before the masking: as kept.
+    let kept = |chat: &str| -> Value {
+        serde_json::from_str(&crate::edit_drafts::shown_json(chat, msg).unwrap()).unwrap()
+    };
+    assert_eq!(kept(THREAD)["quote"], quote.to_string());
+    // The meeting hides Ann now: her name goes from the quote shown.
+    assert!(set(mask(true, "attendee")));
+    let d = kept(THREAD);
+    let q: Value = serde_json::from_str(d["quote"].as_str().unwrap()).unwrap();
+    assert_eq!(q["message_id"], "1797900000002");
+    assert!(!q.to_string().contains("Ann Lee"), "{q}");
+    assert_eq!(d["html"], back.html);
+    assert_eq!(d["importance"], "high");
+    assert_eq!(kept(other)["quote"], quote.to_string());
+    // (The draft itself is kept as it was.)
+    assert_eq!(
+        crate::edit_drafts::draft(THREAD, msg).unwrap().quote,
+        quote.to_string()
+    );
+    forget();
+    assert_eq!(kept(THREAD)["quote"], quote.to_string());
+    crate::edit_drafts::drop_draft(THREAD, msg);
+    crate::edit_drafts::drop_draft(other, msg);
+    assert!(crate::edit_drafts::shown_json(THREAD, msg).is_none());
+}
+
 #[test]
 fn the_meeting_chat_keeps_its_masking_after_the_call() {
     let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
@@ -825,7 +897,7 @@ const IDS_ONLY: [&str; 9] = [
 /// attendance views, directory and contact searches (nobody's meeting),
 /// and toasts and status lines (fixed text). The meeting views use none of
 /// the name caches here (`meeting_views_look_up_no_cached_names`).
-const NO_PEOPLE: [&str; 154] = [
+const NO_PEOPLE: [&str; 155] = [
     "agent_search_json",
     "agent_store_json",
     "app_about_json",
@@ -952,6 +1024,7 @@ const NO_PEOPLE: [&str; 154] = [
     "room_qr",
     "room_remote_json",
     "room_remote_layout",
+    "rsvp_flags_json",
     "scheduled_json",
     "search_in_json",
     "settings_error",
@@ -1003,7 +1076,7 @@ const PEOPLE_SIGNALS: [&str; 10] = [
 ];
 
 /// Signals that name nobody (requests, results, ids, progress).
-const NO_PEOPLE_SIGNALS: [&str; 89] = [
+const NO_PEOPLE_SIGNALS: [&str; 94] = [
     "activate_requested",
     "activity_item_requested",
     "app_host_reply",
@@ -1019,7 +1092,9 @@ const NO_PEOPLE_SIGNALS: [&str; 89] = [
     "call_action_done",
     "call_notes_reply",
     "call_switched",
+    "chat_left",
     "chat_opened",
+    "chat_removed",
     "chat_request_answered",
     "clip_rendered",
     "compose_app_reply",
@@ -1029,6 +1104,9 @@ const NO_PEOPLE_SIGNALS: [&str; 89] = [
     "delete_failed",
     "draft_arrived",
     "drive_upload_progress",
+    // An edit that wasn't saved: its chat's and message's ids (its draft,
+    // with its quote, is read through edit_draft_json, masked there).
+    "edit_not_saved",
     "editor_critiques",
     "editor_settings_changed",
     "face_capture_result",
@@ -1050,6 +1128,9 @@ const NO_PEOPLE_SIGNALS: [&str; 89] = [
     "meeting_move_failed",
     "meeting_private_chat_created",
     "meeting_reaction",
+    // A meeting title that wasn't saved: its thread's id and the title
+    // you typed.
+    "meeting_topic_not_saved",
     "music_ready",
     "new_chat_answered",
     "new_chat_refused",
@@ -1064,6 +1145,8 @@ const NO_PEOPLE_SIGNALS: [&str; 89] = [
     "recording_consent_asked",
     "recording_consent_failed",
     "reminders_requested",
+    // The name you typed for a chat and why it wasn't saved.
+    "rename_failed",
     "room_add_result",
     "room_join_refused",
     "room_remote_layout_requested",
@@ -4467,7 +4550,7 @@ fn a_tightening_closes_every_popup_through_one_path() {
 
 /// Every QML copy of a person, by file and property, and how it stays as
 /// the meeting allows (every_qml_copy_of_names_is_classified; TASK-0898).
-const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 130] = [
+const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 131] = [
     (
         "AddMembersDialog.qml",
         &["channelName", "teamName"],
@@ -4899,6 +4982,11 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 130] = [
         "JoinTeamPage.qml",
         &["codeError.text"],
         NotMeeting("a team"),
+    ),
+    (
+        "KeptBoxes.qml",
+        &["keptName"],
+        NotMeeting("your own name, to see the sign-out (0.6.2, TASK-0978)"),
     ),
     (
         "LoopChromeBar.qml",

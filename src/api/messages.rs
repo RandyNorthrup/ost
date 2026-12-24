@@ -7688,8 +7688,7 @@ async fn chat_unread_pages(
                     .to_string()
             };
             tracing::info!(
-                "UNREAD-SERVICE {id} unread={unread} topic={:?} last.id={} type={} from={} horizon={:?} bookmark={:?}",
-                s("/threadProperties/topic"),
+                "UNREAD-SERVICE {id} unread={unread} last.id={} type={} from={} horizon={:?} bookmark={:?}",
                 s("/lastMessage/id"),
                 s("/lastMessage/messagetype"),
                 s("/lastMessage/from")

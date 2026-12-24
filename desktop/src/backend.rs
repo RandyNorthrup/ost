@@ -1156,7 +1156,9 @@ pub mod qobject {
         fn events_request(self: Pin<&mut Backend>, kind: &QString, id: &QString, payload: &QString);
         /// The call window's Notes: `kind` resolve (the shared link, Teams'
         /// meeting-notes service, or {create, title} to make them) or made
-        /// (share a page just made); answered by call_notes_reply.
+        /// (share a page just made); an invitation's page: meetingNotes (its
+        /// notes, or with `make` Add an agenda's reserve) and meetingNotesMade
+        /// (commit the page made); answered by call_notes_reply.
         #[qinvokable]
         fn call_notes_request(
             self: Pin<&mut Backend>,
@@ -1552,6 +1554,17 @@ pub(crate) fn core_toast(text: &str, intent: &str) {
     with_core(|b| b.toast(text, intent));
 }
 
+/// How long a toast that names a folder stays: long enough to read its
+/// path (an error toast is otherwise gone in 2 s, another in 5 s, often
+/// while the window is still opening).
+pub(crate) const FOLDER_TOAST_MS: u64 = 15_000;
+
+/// A toast that names a folder (where documents or a recording went),
+/// shown [`FOLDER_TOAST_MS`], from a domain's code on the Qt thread.
+pub(crate) fn core_folder_toast(text: &str, intent: &str) {
+    with_core(|b| b.toast_for(text, intent, FOLDER_TOAST_MS));
+}
+
 /// [`set_status`] with a QString.
 pub(crate) fn core_status(text: QString) {
     with_core(|b| b.set_status_text(text));
@@ -1770,6 +1783,9 @@ mod content_share;
 mod other_device;
 #[path = "presenting.rs"]
 mod presenting;
+/// A joined meeting's roster pushes, watched (TASK-0876).
+#[path = "roster_push_watch.rs"]
+mod roster_push_watch;
 
 /// The meeting a move between meetings left (its link, title, breakout
 /// state and compliance recorders), to go back to when the move fails.
@@ -2133,6 +2149,11 @@ impl MediaCall<'_> {
         either!(self, c => c.can_reoffer())
     }
 
+    /// How long the answer to a re-offer waits (TASK-1007).
+    fn reoffer_hold(&self, event: &serde_json::Value) -> std::time::Duration {
+        either!(self, c => c.reoffer_hold(event))
+    }
+
     /// A meeting's (or group call's) camera and screen go on and off by
     /// media descriptions, as Teams does, not re-offers.
     fn describes_media(&self) -> bool {
@@ -2235,6 +2256,15 @@ impl<T: 'static> MediaOp<T> {
 /// what you asked of it (only while it's still the call shown),
 /// [`media_by_queue`] for what the call needs wherever it went.
 async fn media_op<T: 'static>(
+    prepare: impl FnOnce(&mut CallSlot, &OpQueue) -> Option<MediaOp<T>>,
+) -> Option<anyhow::Result<T>> {
+    // A re-offer's answer held back goes out first (TASK-1007).
+    HELD_ANSWER.flush().await;
+    media_op_now(prepare).await
+}
+
+/// [`media_op`] without sending a held answer first: that answer itself.
+async fn media_op_now<T: 'static>(
     prepare: impl FnOnce(&mut CallSlot, &OpQueue) -> Option<MediaOp<T>>,
 ) -> Option<anyhow::Result<T>> {
     use teams_cli::calling::call_request::Apply;
@@ -4486,6 +4516,7 @@ async fn queued_op<C: 'static, T: 'static>(
     locate: for<'a, 'b> fn(&'a mut CallSlot, &'b OpQueue) -> Option<&'a mut C>,
     prepare: impl FnOnce(&mut C) -> Option<Op<C, T>>,
 ) -> Option<anyhow::Result<T>> {
+    HELD_ANSWER.flush().await;
     let queue = find(&mut *call_slot().lock().await).map(|c| queue_of(c).clone())?;
     let _turn = queue.turn().await;
     let op = {
@@ -4505,6 +4536,7 @@ async fn queued_op_on<C: 'static, T: 'static>(
     locate: for<'a, 'b> fn(&'a mut CallSlot, &'b OpQueue) -> Option<&'a mut C>,
     prepare: impl FnOnce(&mut C) -> Op<C, T>,
 ) -> Option<anyhow::Result<T>> {
+    HELD_ANSWER.flush().await;
     let _turn = queue.turn().await;
     let op = prepare(locate(&mut *call_slot().lock().await, queue)?);
     apply_steps(queue, locate, op).await
@@ -4908,6 +4940,14 @@ type NotesClaim = (
 fn notes_claim() -> &'static tokio::sync::Mutex<Option<NotesClaim>> {
     static CLAIM: OnceLock<tokio::sync::Mutex<Option<NotesClaim>>> = OnceLock::new();
     CLAIM.get_or_init(Default::default)
+}
+/// Invitations' notes we claimed (Add an agenda on an invitation's page),
+/// by the meeting's calendar id, until committed.
+fn meeting_notes_claims()
+-> &'static tokio::sync::Mutex<std::collections::HashMap<String, NotesClaim>> {
+    static CLAIMS: OnceLock<tokio::sync::Mutex<std::collections::HashMap<String, NotesClaim>>> =
+        OnceLock::new();
+    CLAIMS.get_or_init(Default::default)
 }
 
 /// The meeting artifacts service's region (Teams' regional `mcps`): the
@@ -7436,14 +7476,17 @@ pub(crate) fn open_with(program: &str, arg: impl AsRef<std::ffi::OsStr>) -> std:
     spawn_reaped(cmd)
 }
 
-/// Where pasted (and Attach media) pictures wait for their upload.
-fn pasted_dir() -> std::path::PathBuf {
-    std::env::var_os("XDG_CACHE_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
-        .unwrap_or_else(std::env::temp_dir)
-        .join("ost")
-        .join("pasted")
+/// Where pasted (and Attach media) pictures wait for their upload: this
+/// profile's own `pasted` folder, owner-only and never through a link,
+/// never the shared temp folder (TASK-0996). None when there's none.
+fn pasted_dir() -> Option<std::path::PathBuf> {
+    match teams_cli::private_fs::account_dir("pasted") {
+        Ok(d) => Some(d),
+        Err(e) => {
+            tracing::warn!("pasted pictures folder: {e}");
+            None
+        }
+    }
 }
 
 /// Set status's last request, for Teams' presence manager's repeat rule.
@@ -9910,9 +9953,23 @@ pub fn machine_lock_changed(locked: bool) {
     });
 }
 
-/// Where feedback reports are put together: ~/.cache/ost/feedback.
-fn feedback_base() -> std::path::PathBuf {
-    ost_cache_dir().join("feedback")
+/// Where feedback reports are put together: this profile's own
+/// `feedback` folder, owner-only and never through a link, gone at
+/// sign-out (TASK-0996; ~/.cache/ost/feedback before). None when it can't
+/// be made so: then no report folder is made at all.
+fn feedback_base() -> Option<std::path::PathBuf> {
+    teams_cli::private_fs::account_dir("feedback")
+        .inspect_err(|e| tracing::warn!("no folder for feedback reports: {e}"))
+        .ok()
+}
+
+/// `dir` is a report folder OST made: directly in [`feedback_base`], named
+/// by no `..`.
+fn is_feedback_dir(dir: &std::path::Path) -> bool {
+    feedback_base().is_some_and(|base| {
+        dir.parent() == Some(base.as_path())
+            && dir.file_name().is_some_and(|n| n != ".." && n != ".")
+    })
 }
 
 /// OST's own cache folder ($XDG_CACHE_HOME/ost): feedback reports, files
@@ -9943,20 +10000,14 @@ fn local_open_roots() -> Vec<std::path::PathBuf> {
     roots
 }
 
-/// A new report's folder (its screenshots and details), owner-only.
-fn new_feedback_dir() -> std::path::PathBuf {
-    let dir = feedback_base().join(teams_cli::clock::format(
-        &teams_cli::clock::local_now(),
-        "%Y-%m-%d %H-%M-%S",
-    ));
-    let mut b = std::fs::DirBuilder::new();
-    b.recursive(true);
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        b.mode(0o700);
-    }
-    let _ = b.create(&dir);
-    dir
+/// A new report's folder (its screenshots and details), owner-only, never
+/// through a link. None when it can't be made.
+fn new_feedback_dir() -> Option<std::path::PathBuf> {
+    let base = feedback_base()?;
+    let name = teams_cli::clock::format(&teams_cli::clock::local_now(), "%Y-%m-%d %H-%M-%S");
+    teams_cli::private_fs::private_dirs_below(&base, &[name.as_str()])
+        .inspect_err(|e| tracing::warn!("no folder for the report: {e}"))
+        .ok()
 }
 
 /// The report's details for the reporter to review and attach.
@@ -10121,6 +10172,126 @@ fn remove_profile_state_files() {
         remove_state_files_in(&dir, teams_cli::config::profile().as_deref());
     }
     api::emoticons::forget_fun_media(&cache_base());
+    // (Its clip recordings and pasted pictures, and its meetings in the
+    // launcher: TASK-0995/0996.)
+    remove_account_files();
+    crate::launcher_badge::clear_own_up_next();
+    remove_fetchable_account_content();
+}
+
+/// This profile's own account files (`account_files`): documents edited
+/// in their app since they were opened are moved to Downloads first, or
+/// kept aside when they can't be. Where they went is kept for the next
+/// start of any profile, which tells the person ([`show_sign_out_notices`]):
+/// OST quits or restarts in the same turn as a sign-out.
+fn remove_account_files() {
+    use crate::account_files::{SignOutNotice, keep_sign_out_notice};
+    let downloads = download_dir();
+    let rescue = crate::account_files::remove_at_sign_out(downloads.as_deref());
+    let Some(state) = teams_cli::private_fs::state_dir() else {
+        return;
+    };
+    if rescue.moved > 0
+        && let Some(d) = downloads
+    {
+        let to = d.join(crate::account_files::EDITED_COPIES);
+        keep_sign_out_notice(&state, SignOutNotice::Moved(to));
+    }
+    if let Some(kept) = rescue.kept_in {
+        keep_sign_out_notice(&state, SignOutNotice::Kept(kept));
+    }
+}
+
+/// The texts of what sign-outs did with edited documents since this was
+/// last called (each once), as toasts: (text, intent).
+pub(crate) fn take_sign_out_notices() -> Vec<(String, &'static str)> {
+    use crate::account_files::SignOutNotice;
+    let Some(state) = teams_cli::private_fs::state_dir() else {
+        return Vec::new();
+    };
+    crate::account_files::take_sign_out_notices(&state)
+        .into_iter()
+        .map(|n| match n {
+            SignOutNotice::Moved(to) => (
+                tr("Documents you edited after opening them in their app were moved to %1.")
+                    .replace("%1", &to.display().to_string()),
+                "success",
+            ),
+            SignOutNotice::Kept(kept) => (
+                tr("Some documents you edited couldn't be moved to Downloads. They're kept in %1.")
+                    .replace("%1", &kept.display().to_string()),
+                "error",
+            ),
+        })
+        .collect()
+}
+
+/// [`take_sign_out_notices`] shown now, on the Qt thread, as one toast.
+pub(crate) fn show_sign_out_notices() {
+    if let Some((text, intent)) = one_toast(take_sign_out_notices()) {
+        core_folder_toast(&text, intent);
+    }
+}
+
+/// Notices of one moment as one toast: the window shows one toast at a
+/// time, so a second would replace the first before its folder could be
+/// read (Codex on #896). An error when any is one; None for none.
+pub(crate) fn one_toast(notices: Vec<(String, &'static str)>) -> Option<(String, &'static str)> {
+    if notices.is_empty() {
+        return None;
+    }
+    let intent = if notices.iter().any(|(_, i)| *i == "error") {
+        "error"
+    } else {
+        "success"
+    };
+    let texts: Vec<String> = notices.into_iter().map(|(t, _)| t).collect();
+    Some((texts.join(" "), intent))
+}
+
+/// What can be fetched again, the shared caches for every profile, and
+/// this profile's settings and lists (`account_files`, TASK-0995).
+fn remove_fetchable_account_content() {
+    let Some(cache) = teams_cli::private_fs::cache_base() else {
+        return;
+    };
+    let gone =
+        crate::account_files::remove_fetchable_at_sign_out(&crate::account_files::SignOutPlaces {
+            qt_cache: cache.join(crate::account_files::QT_CACHE_DIR),
+            cache,
+            config: teams_cli::config::Config::config_dir().ok(),
+            state: teams_cli::private_fs::state_dir(),
+            profile: teams_cli::config::profile(),
+        });
+    tracing::info!("signed out: {gone} cached folders and files removed");
+}
+
+/// At start: account files nothing names any more, and earlier versions'
+/// leftovers (`account_files`). Returns where earlier versions' documents
+/// opened in an app were moved, when any were (the person is told).
+pub(crate) fn clean_up_account_files() -> Option<std::path::PathBuf> {
+    let (Some(state), Some(cache), Some(root)) = (
+        teams_cli::private_fs::state_dir(),
+        teams_cli::private_fs::cache_base(),
+        teams_cli::private_fs::account_root(),
+    ) else {
+        return None;
+    };
+    let profile = teams_cli::config::profile();
+    let own = [OUTBOX_STEM, DRAFTS_STEM].map(|s| profile_state_path(&state, s, profile.as_deref()));
+    let downloads = download_dir();
+    let moved = crate::account_files::clean_up_at_start(
+        &state,
+        &own,
+        &cache,
+        &root,
+        env!("CARGO_PKG_VERSION"),
+        downloads.as_deref(),
+    );
+    (moved > 0)
+        .then_some(downloads)
+        .flatten()
+        .map(|d| d.join(crate::account_files::EDITED_COPIES))
 }
 
 /// `remove_profile_state_files` in the state folder `dir`.
@@ -10139,8 +10310,18 @@ fn remove_state_files_in(dir: &std::path::Path, profile: Option<&str>) {
 /// profile stays): the messages queued to send, the drafts and the
 /// answered chat requests go, in memory and on disk, so a later sign-in
 /// here neither shows nor sends them under another account.
-pub(crate) fn forget_signed_out_account_state() {
+/// `upn`: the account's address, read before the sign-out cleared it.
+pub(crate) fn forget_signed_out_account_state(upn: Option<&str>) {
+    // (Its org pinned to the app bar: its address is no longer an
+    // account here, TASK-0995.)
+    if let Some(upn) = upn
+        && let Err(e) = teams_cli::config::set_hub_pin(upn, false)
+    {
+        tracing::warn!("pinned org not removed: {e}");
+    }
     outbox().clear();
+    // (The edits that weren't saved, kept in memory, TASK-1012.)
+    crate::edit_drafts::clear();
     if let Ok(mut m) = answered_requests().lock() {
         m.clear();
     }
@@ -10239,6 +10420,9 @@ pub(crate) fn forget_another_accounts_state() {
         m.clear();
     }
     api::emoticons::forget_fun_media(&cache_base());
+    remove_account_files();
+    crate::launcher_badge::clear_own_up_next();
+    remove_fetchable_account_content();
     crate::timeline_cache::clear();
     roam_slots().lock().unwrap().clear();
     CHAT.with(|c| c.forget_kept_drafts());
@@ -11787,6 +11971,65 @@ async fn answer_lost(refused_as_taken: bool) -> bool {
     }
 }
 
+/// The re-offer answer held back now (TASK-1007): our own operations on the
+/// call send it first ([`media_op`], [`queued_op`], [`queued_op_on`]).
+static HELD_ANSWER: teams_cli::calling::reoffer_pace::HeldAnswer =
+    teams_cli::calling::reoffer_pace::HeldAnswer::new();
+
+/// A re-offer answered in the call's queue ([`on_call_event`]); `held`: its
+/// answer was held back, and goes out now (no flush of itself).
+async fn answer_reoffer_event(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    event: &serde_json::Value,
+    held: bool,
+) {
+    if !held {
+        HELD_ANSWER.flush().await;
+    }
+    // In the call's queue (after a re-offer or hold of ours still
+    // out), the slot locked only to prepare and apply it: a new
+    // offer's media connects without it.
+    let auth = answered_call_auth().await;
+    // Its outcome is shown only while the call it was for is shown (a
+    // waiting call may be taken while the re-answer is out).
+    let generation = call_generation();
+    let result = media_op_now(|slot, queue| {
+        Some(match media_by_queue(slot, queue)? {
+            MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
+                Ok(auth) => call.answer_renegotiation_op(auth, event),
+                Err(e) => Op::fail(e),
+            }),
+            MediaCall::Placed(call) => MediaOp::Placed(call.answer_renegotiation_op(event)),
+        })
+    })
+    .await;
+    let Some(result) = result else {
+        return;
+    };
+    // A new offer moved the media to a new session (a meeting's after
+    // a lobby admission): its media control plane starts empty, so ask
+    // again for the cameras and the share the roster shows.
+    let moved = event
+        .pointer("/body/mediaNegotiation/mediaContent/newOffer")
+        .and_then(|v| v.as_bool())
+        == Some(true);
+    match result {
+        Ok(held) => {
+            tracing::info!(held, moved, "re-offer answered");
+            let _ = qt.queue(move |mut this| {
+                if call_generation() != generation {
+                    return;
+                }
+                calling::set_call_held_by_peer(held);
+                if moved && calling::call_meeting() {
+                    this.as_mut().apply_roster(Vec::new());
+                }
+            });
+        }
+        Err(e) => tracing::warn!("re-offer not answered: {}", short_error(&e)),
+    }
+}
+
 async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, json: &str) {
     *CALL_QT.lock().unwrap_or_else(|e| e.into_inner()) = Some(qt.clone());
     // A call started or ended on one of the account's devices (Teams'
@@ -11809,6 +12052,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     if event_of_another_run(call_tag.as_deref()) {
         tracing::debug!(tag = ?call_tag, "event for a call tag this run never gave out");
         return;
+    }
+    // Each call's roster pushes, counted whoever they're for (the
+    // preheat's too): whether that call's pushes reach us (TASK-0876).
+    if let Some(tag) = call_tag.as_deref()
+        && json.contains("conversation/rosterUpdate")
+    {
+        note_roster_push(tag);
     }
     // The consult call's events (its own callback tag): its end takes us
     // back to the held call; the rest is its own.
@@ -13258,51 +13508,48 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         let Ok(event) = serde_json::from_str::<serde_json::Value>(json) else {
             return;
         };
-        // In the call's queue (after a re-offer or hold of ours still
-        // out), the slot locked only to prepare and apply it: a new
-        // offer's media connects without it.
-        let auth = answered_call_auth().await;
-        // Its outcome is shown only while the call it was for is shown (a
-        // waiting call may be taken while the re-answer is out).
-        let generation = call_generation();
-        let result = media_op(|slot, queue| {
-            Some(match media_by_queue(slot, queue)? {
-                MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
-                    Ok(auth) => call.answer_renegotiation_op(auth, &event),
-                    Err(e) => Op::fail(e),
-                }),
-                MediaCall::Placed(call) => MediaOp::Placed(call.answer_renegotiation_op(&event)),
-            })
-        })
-        .await;
-        let Some(result) = result else {
+        // Teams desktop's storms of re-offers that ask for nothing but other
+        // video limits, each 0.3 s after our answer, end the call at 99
+        // (TASK-1007): those are answered later and later, off this loop,
+        // and a newer re-offer meanwhile is answered instead.
+        let seq = HELD_ANSWER.offered();
+        let hold = MediaCall::of(&mut *call_slot().lock().await)
+            .map_or(std::time::Duration::ZERO, |c| c.reoffer_hold(&event));
+        if hold.is_zero() {
+            answer_reoffer_event(qt, &event, false).await;
+            // Glare: a re-offer of ours that waited goes again now theirs is
+            // answered, as Teams does.
+            calling::resend_after_glare(qt).await;
             return;
-        };
-        // A new offer moved the media to a new session (a meeting's after
-        // a lobby admission): its media control plane starts empty, so ask
-        // again for the cameras and the share the roster shows.
-        let moved = event
-            .pointer("/body/mediaNegotiation/mediaContent/newOffer")
-            .and_then(|v| v.as_bool())
-            == Some(true);
-        match result {
-            Ok(held) => {
-                tracing::info!(held, moved, "re-offer answered");
-                let _ = qt.queue(move |mut this| {
-                    if call_generation() != generation {
-                        return;
-                    }
-                    calling::set_call_held_by_peer(held);
-                    if moved && calling::call_meeting() {
-                        this.as_mut().apply_roster(Vec::new());
-                    }
-                });
-            }
-            Err(e) => tracing::warn!("re-offer not answered: {}", short_error(&e)),
         }
-        // Glare: a re-offer of ours that waited goes again now theirs is
-        // answered, as Teams does.
-        calling::resend_after_glare(qt).await;
+        tracing::info!(
+            secs = hold.as_secs(),
+            "re-offer: only other video limits again, answered later"
+        );
+        let generation = call_generation();
+        let qt = qt.clone();
+        // Held from now on, so an operation of ours that comes before the
+        // task runs still sends it first.
+        let holding = HELD_ANSWER.hold(seq);
+        runtime().spawn(async move {
+            // Until its time, or until one of our own operations needs it
+            // sent; left if a newer re-offer came meanwhile.
+            let Some(turn) = holding.wait(hold).await else {
+                tracing::info!("re-offer: a newer one came; this one is left");
+                return;
+            };
+            if call_generation() != generation {
+                tracing::info!("re-offer: its call is gone; left");
+                return;
+            }
+            answer_reoffer_event(&qt, &event, true).await;
+            // Glare: a re-offer of ours that waited goes again now theirs
+            // is answered, as Teams does; the answer's turn is over first,
+            // or that re-offer would wait for it (`media_op` sends a held
+            // answer first).
+            drop(turn);
+            calling::resend_after_glare(&qt).await;
+        });
         return;
     }
     // Our park's completion: its pickup code, and the call is over for us.
@@ -13601,7 +13848,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // A meeting states update's answer (such as the notes' claim or link):
     // its outcome per state.
     if json.contains("\"updateMeetingStatesResponse\"") {
-        tracing::info!(answer = %json.chars().take(700).collect::<String>(), "meeting states: answer");
+        // (Its length only: it can carry the notes' link and file name.)
+        tracing::info!(answer_len = json.len(), "meeting states: answer");
     }
     tracing::debug!(payload = %json, "call event payload");
 }
@@ -13800,6 +14048,9 @@ async fn resume_roster(
         Vec::new()
     });
     tracing::info!(count = people.len(), "resumed roster");
+    // Its push address watched (TASK-0876; a resume may bring no push, so
+    // not its first push).
+    watch_meeting_pushes(qt, call, roster_push_watch::PushWatch::resumed());
     let _ = qt.queue(move |mut this| {
         let me = core_user_mri();
         let listed_role = resumed_role(&people, &me);
@@ -14513,6 +14764,9 @@ fn seed_roster(
         let (qt, tag) = (qt.clone(), call.call_tag().to_string());
         runtime().spawn(async move { fetch_compliance_of_call(&qt, reduced, Some(tag)).await });
     }
+    // A meeting's pushes watched (TASK-0876): the window says when they
+    // don't come.
+    watch_meeting_pushes(qt, call, roster_push_watch::PushWatch::default());
     // Everyone else in the conversation: asked for without waiting, so the
     // call is stored and shown connected first (TASK-0497, TASK-0498), and
     // added once the answer comes, while it's still this call.
@@ -14573,6 +14827,96 @@ fn seed_roster(
             this.as_mut().apply_roster(missing)
         });
     });
+}
+
+/// The pushed rosterUpdates seen this run, per call tag (TASK-0876).
+fn roster_pushes() -> &'static std::sync::Mutex<HashMap<String, u64>> {
+    static PUSHES: OnceLock<std::sync::Mutex<HashMap<String, u64>>> = OnceLock::new();
+    PUSHES.get_or_init(Default::default)
+}
+
+/// A pushed rosterUpdate for the call tagged `tag`.
+fn note_roster_push(tag: &str) {
+    let mut pushes = roster_pushes().lock().unwrap_or_else(|e| e.into_inner());
+    // (A few calls' worth: an old call's count is never asked about again.)
+    if pushes.len() > 32 && !pushes.contains_key(tag) {
+        pushes.clear();
+    }
+    *pushes.entry(tag.to_string()).or_default() += 1;
+}
+
+/// How many rosterUpdates were pushed for the call tagged `tag`.
+fn roster_pushes_of(tag: &str) -> u64 {
+    roster_pushes()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(tag)
+        .copied()
+        .unwrap_or(0)
+}
+
+/// The push watches: only the newest sets the notice (a breakout room's
+/// main meeting, a meeting left for another or rejoined, no longer does).
+static PUSH_WATCHES: roster_push_watch::Watches = roster_push_watch::Watches::new();
+
+/// The joined call `call`'s roster pushes watched while it's the call
+/// shown, when it's a meeting ([`roster_push_watch`]); the notice off for
+/// any other call.
+fn watch_meeting_pushes(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    call: &outgoing::OutgoingCall,
+    state: roster_push_watch::PushWatch,
+) {
+    let watch = PUSH_WATCHES.begin();
+    let _ = qt.queue(|_| calling::set_call_roster_pushes_missing(false));
+    if call.meeting_info().is_none() {
+        return;
+    }
+    let (qt, call_id, tag) = (
+        qt.clone(),
+        call.call_id().to_string(),
+        call.call_tag().to_string(),
+    );
+    runtime().spawn(async move {
+        roster_push_watch::watch(
+            state,
+            || look_at_watched_call(call_id.clone(), tag.clone()),
+            |missing| {
+                match missing {
+                    Some(why) => tracing::warn!(
+                        ?why,
+                        pushes = roster_pushes_of(&tag),
+                        "roster: this meeting's updates aren't reaching OST (who joins or leaves, mutes, recording); the call window says so"
+                    ),
+                    None => tracing::info!("roster: the updates notice is off (an update came, the call left the screen or it ended)"),
+                }
+                if PUSH_WATCHES.is_latest(watch) {
+                    let on = missing.is_some();
+                    let _ = qt.queue(move |_| calling::set_call_roster_pushes_missing(on));
+                }
+            },
+        )
+        .await;
+    });
+}
+
+/// One look at the watched call `call_id` (tagged `tag`).
+async fn look_at_watched_call(call_id: String, tag: String) -> roster_push_watch::Seen {
+    let current = last_call_ids()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .placed
+        .as_ref()
+        .is_some_and(|p| p.0 == call_id);
+    let slot = call_slot().lock().await;
+    // (Not stored yet just after the join: not let in yet, for the watch.)
+    let call = slot.outgoing.as_ref().filter(|c| c.call_id() == call_id);
+    roster_push_watch::Seen {
+        current,
+        admitted: call.is_some_and(|c| !c.in_lobby()),
+        pushes: roster_pushes_of(&tag),
+        reaches_us: call.is_none_or(|c| c.pushes_reach_live_session()),
+    }
 }
 
 /// While a placed call's participant list is being asked for
@@ -15299,9 +15643,38 @@ fn load_drafts() -> HashMap<String, Draft> {
 
 fn save_drafts(drafts: &HashMap<String, Draft>) -> anyhow::Result<()> {
     let path = drafts_path().ok_or_else(|| anyhow::anyhow!("No state directory"))?;
+    save_drafts_at(&path, drafts)
+}
+
+/// Set as sign-out clears the drafts (Codex on #870): the window then
+/// leaves its chat, and its box's save would write the signed-out
+/// account's drafts again, without the account that owns them, for the
+/// next sign-in here to show. Nothing is written until the next sign-in.
+static DRAFTS_SEALED: AtomicBool = AtomicBool::new(false);
+
+/// `save_drafts` to `path`; nothing while sealed (`seal_drafts`).
+fn save_drafts_at(path: &std::path::Path, drafts: &HashMap<String, Draft>) -> anyhow::Result<()> {
+    if DRAFTS_SEALED.load(Ordering::SeqCst) {
+        return Ok(());
+    }
     teams_cli::private_fs::create_private_dir(path.parent().expect("drafts file has a directory"))?;
-    teams_cli::private_fs::write_private(&path, serde_json::to_string(drafts)?.as_bytes())?;
+    teams_cli::private_fs::write_private(path, serde_json::to_string(drafts)?.as_bytes())?;
     Ok(())
+}
+
+/// Signing out: the drafts kept in memory go (the file went with the
+/// state files), and none are written again until the next sign-in.
+fn seal_drafts(drafts: &mut Option<HashMap<String, Draft>>) {
+    DRAFTS_SEALED.store(true, Ordering::SeqCst);
+    *drafts = Some(HashMap::new());
+}
+
+/// Signed in after a sign-out: drafts are written again, and read again
+/// from this account's file.
+fn unseal_drafts(drafts: &mut Option<HashMap<String, Draft>>) {
+    if DRAFTS_SEALED.swap(false, Ordering::SeqCst) {
+        *drafts = None;
+    }
 }
 
 /// App settings (theme and the like): $XDG_CONFIG_HOME/ost/desktop.json,
@@ -16186,28 +16559,24 @@ fn file_inside(path_or_url: &str, dir: Option<std::path::PathBuf>) -> Option<std
     crate::link_gate::local_path(path_or_url, &[dir?]).filter(|p| p.is_file())
 }
 
-/// The recorder's own folder: ~/.cache/ost/recordings.
+/// The recorder's own folder: this profile's `recordings` (TASK-0995;
+/// ~/.cache/ost/accounts/<profile>/recordings, owner-only, made without
+/// following a link). Earlier versions' shared ~/.cache/ost/recordings is
+/// [`LEGACY_RECORDINGS`], cleaned up once.
 fn recordings_dir() -> Option<std::path::PathBuf> {
-    std::env::var_os("XDG_CACHE_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
-        .map(|b| b.join("ost").join("recordings"))
+    match teams_cli::private_fs::account_dir("recordings") {
+        Ok(d) => Some(d),
+        Err(e) => {
+            tracing::warn!("recordings folder: {e}");
+            None
+        }
+    }
 }
 
-/// Where Recognition's photos wait while they are checked:
-/// ~/.cache/ost/capture (owner-only).
+/// Where Recognition's photos wait while they are checked: this
+/// profile's own `capture` folder, owner-only, gone at sign-out (TASK-0996).
 fn capture_dir() -> Option<std::path::PathBuf> {
-    let dir = std::env::var_os("XDG_CACHE_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
-        .map(|b| b.join("ost").join("capture"))?;
-    std::fs::create_dir_all(&dir).ok()?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
-    }
-    Some(dir)
+    teams_cli::private_fs::account_dir("capture").ok()
 }
 
 /// Where pictures are cached: ~/.cache/ost/photos (owner-only).
@@ -16931,6 +17300,8 @@ struct ThreadReply {
     loop_component: Option<teams_cli::api::outbox::LoopEmbed>,
     schedule_ms: Option<i64>,
     clip: Option<(String, String)>,
+    /// The clip's files on this device, deleted once the reply has gone.
+    clip_files: Vec<String>,
 }
 
 /// A stored clip's card for a message (its HTML and media store id), from

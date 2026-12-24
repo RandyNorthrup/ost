@@ -418,6 +418,11 @@ fi
 # shellcheck disable=SC2086  # each entry is a glob (libGL*.so*), expanded on purpose
 for e in $EXCLUDES; do rm -f AppDir/usr/lib/$e; done
 
+# OpenSSL 3 for systems without it (Fedora 45, Ubuntu 26.10: OpenSSL 4 by
+# default), in usr/lib/openssl3, which AppRun below uses only there
+# (appimage-openssl3.sh; TASK-0989).
+sh "$SRC/desktop/packaging/appimage-openssl3.sh" AppDir "$SRC"
+
 if [ "$keep_debug" != 1 ]; then
   # Strip every ELF file in the bundle with the system's strip (binutils from
   # the build's distribution, which knows .relr.dyn), as linuxdeploy did with
@@ -493,13 +498,45 @@ sh "$SRC/desktop/packaging/bundled-libraries.sh" --copyright AppDir "$V" "$D/BUN
 
 # AppRun: OST, or teams-cli ("<AppImage> teams-cli …", or the AppImage
 # linked as teams-cli).
+#
+# OpenSSL 3 (TASK-0989): the system's own wherever it has it, with its fixes
+# and its configuration. Distributions that moved to OpenSSL 4 (Fedora 45,
+# Ubuntu 26.10) keep version 3 in a package of its own (openssl3-libs,
+# libssl3t64) that a fresh install lacks. AppRun lists usr/lib/openssl3/probe,
+# linked against libssl.so.3 and libcrypto.so.3 only, with the system's own
+# loader (ld-linux --list, which runs none of OST's code); when that says one
+# of the two is missing, it puts OST's copy (usr/lib/openssl3) first on the
+# library path, and, only if neither SSL_CERT_FILE nor SSL_CERT_DIR is set,
+# points OpenSSL at the system's CA certificates (the copy's built-in
+# directory is Ubuntu's /usr/lib/ssl), at a bundle or folder that exists. It
+# says so in one line on stderr. Anything else it finds (no such loader, no
+# probe) changes nothing, and OST is always started.
+# desktop/tests/apprun.test.mjs tests it.
 rm -f AppDir/AppRun
 cat > AppDir/AppRun <<'EOF'
 #!/bin/sh
 HERE=$(dirname "$(readlink -f "$0")")
-if [ "${1:-}" = "teams-cli" ]; then shift; exec "$HERE/usr/bin/teams-cli" "$@"; fi
-case "$(basename "${ARGV0:-ost-desktop}")" in teams-cli*) exec "$HERE/usr/bin/teams-cli" "$@" ;; esac
-exec "$HERE/usr/bin/ost-desktop" "$@"
+bin=ost-desktop
+if [ "${1:-}" = "teams-cli" ]; then shift; bin=teams-cli
+else case "$(basename "${ARGV0:-ost-desktop}")" in teams-cli*) bin=teams-cli ;; esac; fi
+if [ -f "$HERE/usr/lib/openssl3/probe" ]; then
+  for ld in /lib64/ld-linux-x86-64.so.2 /lib/x86_64-linux-gnu/ld-linux-x86-64.so.2; do
+    [ -x "$ld" ] || continue
+    case "$("$ld" --list "$HERE/usr/lib/openssl3/probe" 2>&1)" in
+      *"libssl.so.3 => not found"*|*"libcrypto.so.3 => not found"*|*"libssl.so.3: cannot open shared"*|*"libcrypto.so.3: cannot open shared"*)
+        LD_LIBRARY_PATH="$HERE/usr/lib/openssl3${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; export LD_LIBRARY_PATH
+        if [ -z "${SSL_CERT_FILE:-}" ] && [ -z "${SSL_CERT_DIR:-}" ]; then
+          for f in /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/certs/ca-certificates.crt /etc/ssl/ca-bundle.pem /etc/ssl/cert.pem; do
+            if [ -f "$f" ] && [ -r "$f" ]; then SSL_CERT_FILE=$f; export SSL_CERT_FILE; break; fi
+          done
+          if [ -z "${SSL_CERT_FILE:-}" ] && [ -d /etc/ssl/certs ]; then SSL_CERT_DIR=/etc/ssl/certs; export SSL_CERT_DIR; fi
+        fi
+        echo "OST: using OST's own OpenSSL 3; install openssl3-libs (Fedora) or libssl3t64 (Ubuntu) to get your system's" >&2 ;;
+    esac
+    break
+  done
+fi
+exec "$HERE/usr/bin/$bin" "$@"
 EOF
 chmod 755 AppDir/AppRun
 

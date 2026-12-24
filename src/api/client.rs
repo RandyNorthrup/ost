@@ -270,7 +270,7 @@ impl TeamsClient {
             .bearer_auth(&token)
             .send_timed()
             .await
-            .with_context(|| format!("Graph GET {} failed", url))?;
+            .with_context(|| format!("Graph GET {} failed", no_query(&url)))?;
 
         check_response(resp, &url).await
     }
@@ -293,7 +293,7 @@ impl TeamsClient {
         let resp = req
             .send_timed()
             .await
-            .with_context(|| format!("Graph GET {} failed", url))?;
+            .with_context(|| format!("Graph GET {} failed", no_query(&url)))?;
         check_response(resp, &url).await
     }
 
@@ -308,7 +308,7 @@ impl TeamsClient {
             .bearer_auth(&token)
             .send_timed()
             .await
-            .with_context(|| format!("Graph GET {} failed", url))?;
+            .with_context(|| format!("Graph GET {} failed", no_query(&url)))?;
         if resp.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
         }
@@ -332,7 +332,7 @@ impl TeamsClient {
             .json(body)
             .send_timed_guarded()
             .await
-            .with_context(|| format!("Graph POST {} failed", url))?;
+            .with_context(|| format!("Graph POST {} failed", no_query(&url)))?;
 
         check_response(resp, &url).await
     }
@@ -380,7 +380,7 @@ impl TeamsClient {
         let resp = req
             .send_timed_guarded()
             .await
-            .with_context(|| format!("Graph beta {} failed", url))?;
+            .with_context(|| format!("Graph beta {} failed", no_query(&url)))?;
         check_response(resp, &url).await
     }
 
@@ -402,7 +402,7 @@ impl TeamsClient {
             .body(body)
             .send_timed_guarded()
             .await
-            .with_context(|| format!("Graph {} failed", url))?;
+            .with_context(|| format!("Graph {} failed", no_query(&url)))?;
         check_response(resp, &url).await
     }
 
@@ -422,7 +422,7 @@ impl TeamsClient {
             .json(body)
             .send_timed_guarded()
             .await
-            .with_context(|| format!("Graph beta {} failed", url))?;
+            .with_context(|| format!("Graph beta {} failed", no_query(&url)))?;
         check_response(resp, &url).await
     }
 
@@ -442,7 +442,7 @@ impl TeamsClient {
             .json(body)
             .send_timed_guarded()
             .await
-            .with_context(|| format!("Graph PATCH {} failed", url))?;
+            .with_context(|| format!("Graph PATCH {} failed", no_query(&url)))?;
         check_response(resp, &url).await
     }
 
@@ -468,7 +468,7 @@ impl TeamsClient {
         let resp = req
             .send_timed_guarded()
             .await
-            .with_context(|| format!("Graph change {} failed", url))?;
+            .with_context(|| format!("Graph change {} failed", no_query(&url)))?;
         check_response(resp, &url).await
     }
 
@@ -483,7 +483,7 @@ impl TeamsClient {
             .bearer_auth(&token)
             .send_timed_guarded()
             .await
-            .with_context(|| format!("Graph DELETE {} failed", url))?;
+            .with_context(|| format!("Graph DELETE {} failed", no_query(&url)))?;
         check_response(resp, &url).await
     }
 
@@ -504,7 +504,7 @@ impl TeamsClient {
             .body(bytes)
             .send_timed_guarded()
             .await
-            .with_context(|| format!("Graph PUT {} failed", url))?;
+            .with_context(|| format!("Graph PUT {} failed", no_query(&url)))?;
         check_response(resp, &url).await
     }
 
@@ -520,7 +520,7 @@ impl TeamsClient {
             .header("X-SkypeToken", &token)
             .send_timed()
             .await
-            .with_context(|| format!("Teams GET {} failed", url))?;
+            .with_context(|| format!("Teams GET {} failed", no_query(url)))?;
 
         check_response(resp, url).await
     }
@@ -542,7 +542,7 @@ impl TeamsClient {
             .json(body)
             .send_timed()
             .await
-            .with_context(|| format!("Teams POST {} failed", url))?;
+            .with_context(|| format!("Teams POST {} failed", no_query(url)))?;
 
         check_response(resp, url).await
     }
@@ -673,7 +673,7 @@ impl TeamsClient {
             .header("x-ms-client-version", "1416/1.0.0.2024050301")
             .send_timed()
             .await
-            .with_context(|| format!("CSA GET {} failed", url))?;
+            .with_context(|| format!("CSA GET {} failed", no_query(url)))?;
 
         check_response(resp, url).await
     }
@@ -700,7 +700,7 @@ impl TeamsClient {
         }
         req.send_timed()
             .await
-            .with_context(|| format!("CSA POST {} failed", url))
+            .with_context(|| format!("CSA POST {} failed", no_query(url)))
     }
 
     /// GET using `Authentication: skypetoken=...` header (native chat API).
@@ -716,7 +716,7 @@ impl TeamsClient {
         let resp = self
             .chat_send(url, self.chat_product(resp))
             .await
-            .with_context(|| format!("Chat GET {} failed", url))?;
+            .with_context(|| format!("Chat GET {} failed", no_query(url)))?;
 
         check_response(resp, url).await
     }
@@ -740,7 +740,7 @@ impl TeamsClient {
         let resp = self
             .chat_send(url, req)
             .await
-            .with_context(|| format!("Chat GET {} failed", url))?;
+            .with_context(|| format!("Chat GET {} failed", no_query(url)))?;
         check_response(resp, url).await
     }
 
@@ -763,7 +763,7 @@ impl TeamsClient {
         self.wrote(&reqwest::Method::POST, url);
         let resp = self.chat_send(url, self.chat_product(resp)).await;
         self.wrote(&reqwest::Method::POST, url);
-        let resp = resp.with_context(|| format!("Chat POST {} failed", url))?;
+        let resp = resp.with_context(|| format!("Chat POST {} failed", no_query(url)))?;
 
         check_response(resp, url).await
     }
@@ -783,7 +783,7 @@ impl TeamsClient {
         let resp = self
             .chat_send(url, self.chat_product(resp))
             .await
-            .with_context(|| format!("Chat POST {} failed", url))?;
+            .with_context(|| format!("Chat POST {} failed", no_query(url)))?;
         check_response(resp, url).await
     }
 
@@ -812,7 +812,7 @@ impl TeamsClient {
         // own per-message retry, Retry-After included.)
         req.send_timed()
             .await
-            .with_context(|| format!("Chat POST {} failed", url))
+            .with_context(|| format!("Chat POST {} failed", no_query(url)))
     }
 
     /// GET from Teams' media store (AMS), which wants `skype_token`.
@@ -1302,11 +1302,23 @@ pub struct HttpError {
 
 impl std::fmt::Display for HttpError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "HTTP {} for {}: {}", self.status, self.url, self.body)
+        write!(
+            f,
+            "HTTP {} for {}: {}",
+            self.status,
+            no_query(&self.url),
+            self.body
+        )
     }
 }
 
 impl std::error::Error for HttpError {}
+
+/// A URL as errors (and so the log) show it: without its query, which can
+/// carry what was typed (a people search's `$search`) or names (TASK-0995).
+pub fn no_query(url: &str) -> &str {
+    url.split_once('?').map_or(url, |(u, _)| u)
+}
 
 /// A `Retry-After` in seconds, as the Teams services send it. Zero (the
 /// chat service's throttle sends `Retry-After: 0`) says nothing, as for
@@ -1643,6 +1655,25 @@ where
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    /// A refused request's error (logged, shown) names the address, never
+    /// its query: a search's words or a file's name stay out of the log.
+    #[test]
+    fn a_refused_requests_error_leaves_out_the_query() {
+        let e = HttpError {
+            status: 400,
+            url: "https://graph.microsoft.com/v1.0/users?$search=\"displayName:ann\"&$top=5".into(),
+            body: "Bad request".into(),
+            retry_after: None,
+        };
+        let shown = e.to_string();
+        assert_eq!(
+            shown,
+            "HTTP 400 for https://graph.microsoft.com/v1.0/users: Bad request"
+        );
+        assert_eq!(no_query("https://x.test/a/b"), "https://x.test/a/b");
+        assert_eq!(no_query("https://x.test/a?q=1"), "https://x.test/a");
+    }
 
     #[test]
     fn the_desktop_app_words_a_missing_sign_in_without_teams_cli() {

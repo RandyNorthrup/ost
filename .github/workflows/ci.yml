@@ -40,6 +40,9 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
   QMAKE: /usr/lib/qt6/bin/qmake6
+  # A QML file whose qmlcachegen needs more than 2 GB fails the build here
+  # (vendor/qt-build-utils; only a warning outside CI). TASK-1017.
+  OST_QMLCACHEGEN_LIMIT_FAIL: "1"
 
 jobs:
   # A push to a PR that only touches the backlog, docs or Markdown (an agent
@@ -63,6 +66,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
       tidy: ${{ steps.tidy.outputs.files }}
+      tls: ${{ steps.tls.outputs.tls }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -121,6 +125,25 @@ jobs:
             fi
           fi
           echo "files=$files" | tee -a "$GITHUB_OUTPUT"
+      # Whether the Ubuntu 26.10 job also runs calls' DTLS-SRTP tests against
+      # OpenSSL 4 (tools/ci/dtls-openssl4.sh, TASK-0989; several minutes, so
+      # only when what they test changes): a pull request or push that
+      # changes Cargo.lock, src/tls.rs, src/calling/, the script or this
+      # workflow. A run with nothing to compare (a new branch, a dispatch)
+      # runs them. The release workflow runs them every time.
+      - id: tls
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          tls=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$(git rev-list --no-walk --parents HEAD | wc -w)" = 3 ]; then
+            changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
+          elif [ "$GITHUB_EVENT_NAME" = push ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            changed=$(git diff --no-renames --name-only "$BEFORE" HEAD)
+          else changed=Cargo.lock
+          fi
+          printf '%s\n' "$changed" | grep -qE '^(Cargo\.lock|src/tls\.rs|src/calling/.*|tools/ci/dtls-openssl4\.sh|\.github/workflows/ci\.yml)$' || tls=false
+          echo "tls=$tls" | tee -a "$GITHUB_OUTPUT"
       # AGENTS.md: "Never reference future tasks (only tasks with id < current
       # task id)": an added task-file line naming a higher-numbered task fails
       # (tools/lint/task_refs.py, TASK-0810; Done tasks' older mentions are
@@ -342,8 +365,17 @@ jobs:
       # Coverage workflow leaves out by name (docs/testing/coverage.md).
       - name: The release check finds test-support code (tools/ci/no-test-support.sh)
         run: sh tools/ci/test_no_test_support.sh
+      - name: The fuzz runner leaves out video-only targets without video (fuzz/run.sh)
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/test_fuzz_run.sh
       - name: The release check finds processes left after the Flatpak's quit (tools/ci/flatpak-quit-check.sh)
         run: sh tools/ci/test_flatpak_quit_check.sh
+      # Box runs and agent builds read Build and test's steps out of this
+      # file (tools/ci/app-steps.sh): a step it can't run there (an action,
+      # a GitHub expression, a condition) fails here, with its tests.
+      - name: Every Build and test step can run outside GitHub (tools/ci/app-steps.sh)
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/test_app_steps.sh
       - name: Rust test code is left out of coverage
         if: ${{ !cancelled() }}
         run: sh tools/lint/lint.sh cov
@@ -729,11 +761,28 @@ jobs:
           sh desktop/packaging/build-deb.sh "$v-ci" out
       - name: Install them and start the app headless
         run: sh desktop/packaging/test-deb-install.sh out
+      # Their programs link Ubuntu 26.10's OpenSSL 4, not another TLS
+      # library (desktop/packaging/check-tls-library.sh, TASK-1006; the
+      # release and its dry runs check every package the same way).
+      - name: The packages link OpenSSL 4
+        run: |
+          for f in out/ost-desktop_*.deb out/teams-cli_*.deb; do
+            d=$(mktemp -d)
+            dpkg-deb -x "$f" "$d"
+            sh desktop/packaging/check-tls-library.sh "$(basename "$f")" "$d"
+            rm -rf "$d"
+          done
       # The integration flows' mock-services route (teams-cli's test-support
       # feature) is never in a release: unpacked, no file in the packages
       # has its names (tools/ci/no-test-support.sh).
       - name: No test-support code in the packages
         run: sh tools/ci/no-test-support.sh out/*.deb
+      # Ubuntu 26.10 has OpenSSL 4, which its .deb (and Fedora 45's .rpm)
+      # links: calls' DTLS-SRTP tests against it (TASK-0989), when the
+      # changes job says what they test changed.
+      - name: Calls' DTLS-SRTP on OpenSSL 4
+        if: needs.changes.outputs.tls == 'true'
+        run: sh tools/ci/dtls-openssl4.sh
       - name: Compiler cache statistics
         if: ${{ !cancelled() }}
         run: sh tools/ci/ccache.sh finish

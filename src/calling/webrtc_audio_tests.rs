@@ -611,7 +611,10 @@ async fn an_offer_with_a_two_byte_twcc_id_is_answered_without_it() {
 #[cfg(feature = "video")]
 #[tokio::test]
 async fn each_calls_senders_go_by_that_calls_own_estimate() {
-    use super::super::webrtc_video::sender_estimate;
+    // What a sender goes by: its own call's send side (RtpOut::bwe).
+    let sender_estimate = |bwe: Option<&super::super::send_bwe::Shared>| {
+        bwe.map_or(0, |b| b.lock().unwrap_or_else(|e| e.into_inner()).bps())
+    };
     let (la1, lb1) = (local(71, true).await, local(72, true).await);
     let offer1 = la1.offer_sdp_with_video();
     let answer1 = lb1.answer_sdp_with(&WebRtcOffer::parse(&offer1).unwrap(), true);
@@ -737,6 +740,155 @@ async fn a_video_call_negotiates_camera_and_share_changes_by_reoffer() {
     a.reoffer(Reoffer::Camera(false)).unwrap();
     a.cancel_reoffer();
     assert!(!a.reoffer_pending());
+}
+
+/// `answer` with its screen-sharing line turned down (inactive).
+#[cfg(feature = "video")]
+fn without_share(answer: &str) -> String {
+    answer
+        .split_inclusive("m=")
+        .map(|part| {
+            if part.contains("a=label:applicationsharing-video") {
+                part.replace("a=sendrecv", "a=inactive")
+                    .replace("a=recvonly", "a=inactive")
+                    .replace("a=sendonly", "a=inactive")
+            } else {
+                part.to_string()
+            }
+        })
+        .collect()
+}
+
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn an_answer_taking_the_camera_sets_the_peers_level_again() {
+    let (la, lb) = (local(11, true).await, local(12, true).await);
+    let offer_sdp = la.offer_sdp_with_video();
+    let answer_sdp = lb.answer_sdp_with(&WebRtcOffer::parse(&offer_sdp).unwrap(), true);
+    let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+    // Level 3.1: 720p30 fits, no ceiling.
+    assert_eq!(a.send_control.get(), None);
+
+    // Camera on, answered at Baseline 3.0: 1620 macroblocks at 25 fps
+    // from now on, not the 720p the first answer allowed.
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let answer = b.answer_reoffer(&reoffer).unwrap();
+    assert!(answer.contains("profile-level-id=42e01f"), "{answer}");
+    let lower = answer.replace("profile-level-id=42e01f", "profile-level-id=42e01e");
+    assert_eq!(
+        a.take_reoffer_answer(&lower).unwrap(),
+        (Reoffer::Camera(true), true)
+    );
+    let got = a.send_control.get().expect("held to the peer's level");
+    assert_eq!((got.max_fs, got.max_fps), (1620, 25));
+
+    // An answer that doesn't take the camera leaves it as it was.
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let refused = b
+        .answer_reoffer(&reoffer)
+        .unwrap()
+        .replace("a=recvonly", "a=inactive")
+        .replace("a=sendrecv", "a=inactive");
+    assert_eq!(
+        a.take_reoffer_answer(&refused).unwrap(),
+        (Reoffer::Camera(true), false)
+    );
+    assert_eq!(a.send_control.get().map(|l| l.max_fs), Some(1620));
+
+    // Answered at 3.1 again: the ceiling is lifted.
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let answer = b.answer_reoffer(&reoffer).unwrap();
+    a.take_reoffer_answer(&answer).unwrap();
+    assert_eq!(a.send_control.get(), None);
+
+    // Our screen refused, while the same answer's camera line is at 3.0:
+    // the camera is held to it all the same.
+    let reoffer = a.reoffer(Reoffer::Share(true)).unwrap();
+    let answer = b.answer_reoffer(&reoffer).unwrap();
+    let refused =
+        without_share(&answer).replace("profile-level-id=42e01f", "profile-level-id=42e01e");
+    assert_eq!(
+        a.take_reoffer_answer(&refused).unwrap(),
+        (Reoffer::Share(true), false)
+    );
+    assert_eq!(a.send_control.get().map(|l| l.max_fs), Some(1620));
+
+    // Answered at 3.1 again: the ceiling is lifted.
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let answer = b.answer_reoffer(&reoffer).unwrap();
+    a.take_reoffer_answer(&answer).unwrap();
+    assert_eq!(a.send_control.get(), None);
+
+    // The other side's re-offer at 3.0, receiving B's camera: B is held to
+    // it too.
+    assert_eq!(b.send_control.get(), None);
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let lower = reoffer.replace("profile-level-id=42e01f", "profile-level-id=42e01e");
+    b.answer_reoffer(&lower).unwrap();
+    let got = b.send_control.get().expect("held to the offer's level");
+    assert_eq!((got.max_fs, got.max_fps), (1620, 25));
+    a.cancel_reoffer();
+}
+
+/// Teams desktop's 1:1 offer says max-fps=1500 (15 fps); about 2 s after
+/// our camera starts it re-offers max-fps=3000 (26334, 2026-12-19). The
+/// re-offer lifts the 15 fps the first offer set, or every such call
+/// would stay at 15.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_re_offer_raising_max_fps_lifts_the_frame_rate_ceiling() {
+    let (la, lb) = (local(13, true).await, local(14, true).await);
+    let plain = la.offer_sdp_with_video();
+    let at_15 = plain.replace(
+        "profile-level-id=42e01f\r\n",
+        "profile-level-id=42e01f;max-fps=1500\r\n",
+    );
+    assert_ne!(at_15, plain);
+    let answer_sdp = lb.answer_sdp_with(&WebRtcOffer::parse(&at_15).unwrap(), true);
+    let (a, b) = call(la, lb, &at_15, &answer_sdp).await;
+    // B, answering, is held to the offer's 15 fps.
+    let got = b.send_control.get().expect("held to 15 fps");
+    assert_eq!(got.max_fps, 15);
+
+    // A's re-offer at 30 fps: B answers it and the ceiling is lifted.
+    let reoffer = a
+        .reoffer(Reoffer::Camera(true))
+        .unwrap()
+        .replace(";max-fps=1500", "");
+    let at_30 = reoffer.replace(
+        "profile-level-id=42e01f\r\n",
+        "profile-level-id=42e01f;max-fps=3000\r\n",
+    );
+    assert!(at_30.contains("max-fps=3000"), "{at_30}");
+    b.answer_reoffer(&at_30).unwrap();
+    assert_eq!(b.send_control.get(), None);
+    a.cancel_reoffer();
+}
+
+/// Teams' P2P video subscription fallback: a 1:1 peer's re-offer whose
+/// max-fs is below its level's (Teams web for a 960x540 tile) holds our
+/// camera to it, where the first offer's same fmtp held nothing.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_one_to_one_re_offers_max_fs_holds_the_camera_to_the_tile() {
+    let (la, lb) = (local(15, true).await, local(16, true).await);
+    let tile = "profile-level-id=42e01f;max-fs=2040;max-mbps=67500;max-fps=3000\r\n";
+    let plain = la.offer_sdp_with_video();
+    let first = plain.replace("profile-level-id=42e01f\r\n", tile);
+    assert_ne!(first, plain);
+    let answer_sdp = lb.answer_sdp_with(&WebRtcOffer::parse(&first).unwrap(), true);
+    let (a, b) = call(la, lb, &first, &answer_sdp).await;
+    // In the first offer the level's reading: 3.1 takes 720p30.
+    assert_eq!(b.send_control.get(), None);
+    let reoffer = a
+        .reoffer(Reoffer::Camera(true))
+        .unwrap()
+        .replace("profile-level-id=42e01f\r\n", tile);
+    assert!(reoffer.contains("max-fs=2040"), "{reoffer}");
+    b.answer_reoffer(&reoffer).unwrap();
+    let got = b.send_control.get().expect("held to the tile");
+    assert_eq!((got.max_fs, got.max_fps), (2040, 30));
+    a.cancel_reoffer();
 }
 
 /// The session version on an SDP's `o=` line.
@@ -867,6 +1019,56 @@ async fn glare_resends_are_bounded_and_an_answer_starts_them_over() {
         a.note_glare(Reoffer::Camera(false));
         assert_eq!(a.take_glare_resend(), Some((Reoffer::Camera(false), true)));
     }
+}
+
+/// `sdp` again with its o= version `n` higher: Teams desktop's storm
+/// re-offer, the same offer under a new version (TASK-1007).
+#[cfg(feature = "video")]
+fn version_plus(sdp: &str, n: u64) -> String {
+    sdp.lines()
+        .map(|l| match l.strip_prefix("o=") {
+            Some(o) => {
+                let mut f: Vec<String> = o.split(' ').map(String::from).collect();
+                f[2] = (f[2].parse::<u64>().unwrap() + n).to_string();
+                format!("o={}\r\n", f.join(" "))
+            }
+            None => format!("{l}\r\n"),
+        })
+        .collect()
+}
+
+/// TASK-1007 with TASK-0906's glare: in a storm of limits-only re-offers,
+/// whose answers are held back, a re-offer of theirs that crosses one of
+/// ours is answered at once, and ours goes again straight after it: no
+/// held answer's wait in between.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn glare_in_a_reoffer_storm_answers_theirs_at_once_and_ours_goes_again() {
+    let (a, b) = video_pair().await;
+    let storm = b.reoffer(Reoffer::Camera(true)).unwrap();
+    b.take_reoffer_answer(&a.answer_reoffer(&storm).unwrap())
+        .unwrap();
+    let (paced_from, _) = super::super::reoffer_pace::PACE[0];
+    for n in 1..=u64::from(paced_from) {
+        a.answer_reoffer(&version_plus(&storm, n)).unwrap();
+    }
+    // The storm's next answer would be held back.
+    assert!(!a.reoffer_hold(&version_plus(&storm, 100)).is_zero());
+    // Ours goes out, and their next storm re-offer crosses it.
+    a.reoffer(Reoffer::Camera(true)).unwrap();
+    let theirs = version_plus(&storm, 101);
+    assert!(a.reoffer_hold(&theirs).is_zero());
+    a.answer_reoffer(&theirs).unwrap();
+    // Ours goes again at once, and is answered.
+    assert_eq!(a.take_glare_resend(), Some((Reoffer::Camera(true), true)));
+    let again = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let answered = b.answer_reoffer(&again).unwrap();
+    assert_eq!(
+        a.take_reoffer_answer(&answered).unwrap(),
+        (Reoffer::Camera(true), true)
+    );
+    // With ours answered, the storm's answers are held back again.
+    assert!(!a.reoffer_hold(&version_plus(&storm, 102)).is_zero());
 }
 
 fn material(seed: u8) -> srtp::SrtpKeyingMaterial {

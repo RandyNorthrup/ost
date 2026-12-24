@@ -76,6 +76,9 @@ pub mod qobject {
         #[qproperty(QString, call_language_mismatch)]
         /// The meeting is locked (Teams' Lock the meeting).
         #[qproperty(bool, call_meeting_locked)]
+        /// The meeting's updates (roster pushes) aren't reaching OST, so
+        /// it can't show who joins or whether it's recorded (TASK-0876).
+        #[qproperty(bool, call_roster_pushes_missing)]
         /// The call is a scheduled meeting joined from its link (not a
         /// chat's group call or Meet now).
         #[qproperty(bool, call_scheduled)]
@@ -1822,6 +1825,9 @@ pub(crate) fn call_meeting_locked() -> bool {
 pub(crate) fn set_call_meeting_locked(v: bool) {
     CALL.with(|o| o.set_call_meeting_locked(v));
 }
+pub(crate) fn set_call_roster_pushes_missing(v: bool) {
+    CALL.with(|o| o.set_call_roster_pushes_missing(v));
+}
 pub(crate) fn call_scheduled() -> bool {
     CALL.with(|o| *o.call_scheduled()).unwrap_or_default()
 }
@@ -2442,6 +2448,7 @@ pub struct CallRust {
     chat_live_roster_json: QString,
     call_muted_remotely: i32,
     call_meeting_locked: bool,
+    call_roster_pushes_missing: bool,
     call_network_strength: QString,
     call_language_mismatch: QString,
     call_scheduled: bool,
@@ -9636,7 +9643,7 @@ impl qobject::CallBackend {
                     "[]".to_string()
                 }
             };
-            tracing::info!(query = %query, rooms = %json, "rooms found");
+            tracing::info!(query_len = query.chars().count(), "rooms found");
             let _ = qt.queue(move |mut this| {
                 this.as_mut()
                     .tenant_rooms_ready(QString::from(query.as_str()), QString::from(json.as_str()))
@@ -11091,8 +11098,8 @@ impl qobject::CallBackend {
             teams_cli::calling::meeting_options::utf16le_with_bom(&self.rust().attendance.tsv());
         let msg =
             match teams_cli::api::files::save_unique(&dir, "meetingAttendanceList.csv", &bytes) {
-                Ok(path) => {
-                    tracing::info!(path = %path.display(), "attendance list saved");
+                Ok(_) => {
+                    tracing::info!("attendance list saved");
                     file_downloaded(true)
                 }
                 Err(e) => {
@@ -11215,9 +11222,12 @@ impl qobject::CallBackend {
                 if !latest(&key) {
                     return Ok(None);
                 }
-                // One at a time, in OST's private runtime folder.
-                let path =
-                    teams_cli::private_files::write_new(&format!("voicemail.{ext}"), &bytes)?;
+                // One at a time, in this profile's own part of OST's
+                // private runtime folder, gone at sign-out (TASK-0996).
+                let dir = teams_cli::private_fs::account_runtime_dir()?;
+                let (path, mut f) =
+                    teams_cli::private_files::create_new_in(&dir, &format!("voicemail.{ext}"))?;
+                std::io::Write::write_all(&mut f, &bytes)?;
                 anyhow::Ok(Some(serde_json::json!({
                     "key": key,
                     "transcript": vm.transcript,
@@ -11774,7 +11784,7 @@ pub(crate) async fn room_incoming(
         kind.and_then(|k| k.end),
         thread_meeting.as_ref().map(|m| m.end.as_str()),
     );
-    tracing::info!(%title, %meeting_end, auto_exit, "room mode: call title");
+    tracing::info!(title_len = title.chars().count(), %meeting_end, auto_exit, "room mode: call title");
     let accept = calling_logic::room_accepts(&decision);
     if let Decision::Ring(reason) = decision {
         tracing::info!(reason, "room mode: ringing on the console");

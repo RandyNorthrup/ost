@@ -418,8 +418,7 @@ Window {
             // (Someone on Teams free: their chat is made with the first message.)
             var existing = Mri.isConsumer(oid) || backend.personalAccount ? needNewChat().chatWith(oid) : ""
             if ((Mri.isConsumer(oid) || backend.personalAccount) && !existing) { if (message) newChatMessages.request(oid, people, "", message, () => chatBackend.startExternalChat(oid, name)); return }
-            if (existing) chatBackend.selectChat(existing, name); else chatBackend.openChatWith(oid, name)
-            if (message) window.sendFirstMessages(message)
+            newChatMessages.sendInChatWith(oid, name, existing, people, message)
         })
         w.group.connect((oids, topic, message) => { var people = w.pickedPeople(); window.popOutChatName = topic || qsTr("Group chat"); w.close(); newChatMessages.request(oids, people, topic, message, () => chatBackend.createGroupChat(oids, topic, "")) })
         w.scheduleMeetingWith.connect(attendees => { w.close(); rail.current = "calendar"; needCalendar().newMeetingWith(attendees, "", "") })
@@ -803,7 +802,15 @@ Window {
         running: true
         onTriggered: { gc(); backend.trimMemory("idle") }
     }
-    Connections { target: chatBackend; function onCurrentChatIdChanged() { idleTrim.restart() } }
+    Connections {
+        target: chatBackend
+        function onCurrentChatIdChanged() { idleTrim.restart() }
+        // An edit that wasn't saved is kept as that message's edit draft
+        // (TASK-1012): said, and where to find it.
+        function onEditNotSaved(chatId, messageId) {
+            window.showToast({ text: qsTr("Couldn't save your edit. Choose Edit on the message to get it back."), intent: "error", duration: 12000 })
+        }
+    }
     Connections { target: rail; function onCurrentChanged() { idleTrim.restart() } }
     onVisibilityChanged: v => {
         if (v !== Window.Hidden && v !== Window.Minimized) return
@@ -1703,7 +1710,7 @@ Window {
                     // Teams' Join now on the call its pre-join preheated.
                     else {
                         // A Meet now renamed in its pre-join: named once joined.
-                        window.meetNowTopic = meetNow && subject.trim() && subject.trim() !== createdSubject ? subject.trim() : ""
+                        meetNowTitle.topic = meetNow && subject.trim() && subject.trim() !== createdSubject ? subject.trim() : ""
                         callBackend.joinMeetingFromPrejoin(joinUrl, subject, micOn, withAudio)
                     }
                 }
@@ -1737,15 +1744,13 @@ Window {
     // Joining with the mic off (pre-join switch): mute once connected.
     property bool muteOnJoin: false
     // A Meet now's title edited in its pre-join: the meeting's chat is
-    // named with it once we're in (Teams: "<you> named the meeting …").
-    property string meetNowTopic: ""
-    Connections {
-        target: callBackend
-        enabled: window.meetNowTopic !== ""
-        function onCallStateChanged() {
-            if (callBackend.callState === "connected" && callBackend.callThreadId) { chatBackend.setMeetingTopic(callBackend.callThreadId, window.meetNowTopic); window.meetNowTopic = "" }
-            else if (callBackend.callState === "" || callBackend.callState === "ended") window.meetNowTopic = ""
-        }
+    // named with it once we're in; one that isn't saved is said, with the
+    // title (TASK-1012).
+    MeetNowTitle {
+        id: meetNowTitle
+        calls: callBackend
+        chats: chatBackend
+        onNotSaved: topic => window.showToast({ text: qsTr("Your meeting started, but its title “%1” wasn't saved. You can name it again in the meeting chat.").arg(topic), intent: "error", duration: 12000 })
     }
     // "Don't use audio": no sound either way once connected.
     property bool noAudioOnJoin: false
@@ -2474,6 +2479,7 @@ Window {
     TitleBar {
         id: titleBar
         width: parent.width
+        quickSender: cardQuickSender
         z: 10
         userName: backend.userName
         // Yours as the presence service pushes it (Teams'
@@ -3359,9 +3365,8 @@ Window {
                         return
                     }
                     const existing = Mri.isConsumer(oid) || backend.personalAccount ? newChatSelf.chatWith(oid) : ""
-                    if (existing) chatBackend.selectChat(existing, name)
-                    else chatBackend.openChatWith(oid, name)
-                    if (message) window.sendFirstMessages(message)
+                    // Only into their chat; a refused open gives the message back (TASK-0954).
+                    newChatMessages.sendInChatWith(oid, name, existing, newChatSelf.picked.slice(), message)
                 }
                 onGroup: (oids, topic, message) => { window.composing = false; newChatMessages.request(oids, newChatSelf.picked.slice(), topic, message, () => chatBackend.createGroupChat(oids, topic, "")) }
                 onScheduleMeetingWith: attendees => { window.composing = false; rail.current = "calendar"; needCalendar().newMeetingWith(attendees, "", "") }
@@ -4470,18 +4475,10 @@ Window {
     Component { id: chatWindowComponent; ChatWindow {} }
     property var chatWindows: ({})
     // A chat's Share screen (Ctrl+Shift+E): call the chat, and share once
-    // the call connects (Teams' share picker).
-    property bool shareWhenConnected: false
-    function callAndShare() { shareWhenConnected = true; callBackend.startCall() }
-    Connections {
-        target: callBackend
-        function onCallStateChanged() {
-            if (callBackend.callState === "connected" && window.shareWhenConnected) {
-                window.shareWhenConnected = false
-                if (callBackend.callCanShare && !callBackend.callSharing) callBackend.toggleShare()
-            } else if (callBackend.callState === "ended" || callBackend.callState === "") window.shareWhenConnected = false
-        }
-    }
+    // that call connects (Teams' share picker); a refused call shares in
+    // no later one (TASK-0955).
+    CallAndShare { id: callAndShareOnce; calls: callBackend }
+    function callAndShare() { callAndShareOnce.start() }
     // (`attendance`: on the meeting chat's Attendance report, a recap
     // window's Attendance.)
     function openChatWindow(chatId, name, photoId, presence, attendance) {
@@ -4491,7 +4488,7 @@ Window {
         const all = Object.assign({}, window.chatWindows); all[chatId] = w; window.chatWindows = all
         w.startCall.connect(id => oneOnOneCall.callChat(id, name, false))
         w.startVideoCall.connect(id => oneOnOneCall.callChat(id, name, true))
-        w.shareScreen.connect(id => { chatBackend.selectChat(id, name); window.callAndShare() })
+        w.shareScreen.connect(id => { chatBackend.selectChat(id, name); if (chatBackend.currentChatId === id) window.callAndShare() })
         w.reportConcern.connect(id => chatList.reportMeetingChat(id))
         w.closing.connect(() => { var rest = Object.assign({}, window.chatWindows); delete rest[chatId]; window.chatWindows = rest; w.destroy() })
         w.show()
@@ -5468,6 +5465,12 @@ Window {
             const c = window.needProfileCard()
             if (!c.visible) c.show(mri)
             window.showToast({ text: qsTr("Message didn't send. Check your connection or try again later.", "messaging:k15klm2m"), intent: "error", duration: 8000 })
+        }
+        // Refused before it went: kept the same way, with why.
+        onRefused: (mri, name, text, why) => {
+            const c = window.needProfileCard()
+            if (!c.visible) c.show(mri)
+            window.showToast({ text: why, intent: "error", duration: 8000 })
         }
     }
     // Teams' app details and Share form for apps shared in chats.

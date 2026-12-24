@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
-import QtCore
 
 // Teams' Add emoji flow (791494, 416188; dialog measured on winpc):
 // 1. A file chooser for .png, .jpeg and .gif.
@@ -59,8 +58,10 @@ Item {
             smooth: true; mipmap: true
             onStatusChanged: if (status === Image.Ready) {
                 canvas.visible = true
-                const dir = String(StandardPaths.writableLocation(StandardPaths.CacheLocation)).replace(/^file:\/\//, "")
-                const out = dir + "/custom-emoji-" + Date.now() + ".png"
+                // (In this profile's own folder, owner-only: the shared
+                // cache is cleaned at another profile's sign-out.)
+                const out = chatBackend.newPicturePath()
+                if (!out) { canvas.visible = false; return }
                 canvas.grabToImage(r => {
                     canvas.visible = false
                     if (r.saveToFile(out)) { root.picture = "file://" + out; root.openDialog() }
@@ -82,7 +83,8 @@ Item {
     readonly property bool taken: {
         if (name.length === 0 || badName) return false
         if (["star", "follow", "acks"].indexOf(name) >= 0) return true
-        const custom = chatBackend.customEmojiJson ? JSON.parse(chatBackend.customEmojiJson) : []
+        const customJson = chatBackend.customEmojiJson
+        const custom = customJson ? JSON.parse(customJson) : []
         if (custom.some(e => e.shortcut === name)) return true
         const cat = backend.emoticonCatalogJson()
         const list = cat ? JSON.parse(cat) : []
