@@ -3291,6 +3291,7 @@ Item {
     function addSuggestedApp(app, anchor) {
         if (root.addingApp) return
         root.addingApp = app.id
+        root.addingIn = root.chatId
         root.addAnchor = anchor
         appHostBackend.composeAppRequest("add", "compose-apps-add", JSON.stringify({ appId: app.id }))
     }
@@ -3305,6 +3306,7 @@ Item {
                 root.addingApp = ""
                 if (r.error) { root.showBanner(r.error, true, 3000); return }
                 root.pendingOpen = added
+                root.pendingOpenIn = root.addingIn
                 root.composeAppsLoading = false
                 root.loadComposeApps()
                 return
@@ -3313,13 +3315,19 @@ Item {
             root.composeAppsLoading = false
             if (r.apps) {
                 root.composeApps = r.apps
-                const open = root.pendingOpen ? r.apps.find(a => String(a.id).toLowerCase() === String(root.pendingOpen).toLowerCase()) : null
-                root.pendingOpen = ""
+                // (Only in the chat it was added from: the app's card would
+                // go into another chat's box, TASK-0956.)
+                const open = root.pendingOpen && root.pendingOpenIn === root.chatId
+                    ? r.apps.find(a => String(a.id).toLowerCase() === String(root.pendingOpen).toLowerCase()) : null
+                root.pendingOpen = ""; root.pendingOpenIn = ""
                 if (open) { plusFlyout.close(); root.openComposeApp(open, root.addAnchor) }
             }
         }
     }
     property string pendingOpen: ""
+    /// The chat an app being added (addingApp, pendingOpen) was asked from.
+    property string addingIn: ""
+    property string pendingOpenIn: ""
     function openComposeApp(app, anchor) {
         // Teams records the use where its "+" order comes from (the apps
         // usage it shares with this account's other devices).

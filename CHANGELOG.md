@@ -15,6 +15,13 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   without its subject and headline. A schedule whose time has passed
   meanwhile stays too, and Send says so, as for any draft (TASK-1034).
 
+- **An app's card stays with the chat you picked it in.** A poll or
+  another app's card put into the box stayed there when you opened
+  another chat, and went out with your next message there. It now waits
+  in its chat's box until you come back, as the box's files do, and an
+  app's answer that arrives after you switched chats goes to the chat it
+  was picked in (TASK-0956).
+
 ## [0.6.4] - 2026-12-24
 
 A bug-fix release. A message or channel post that can't be sent now comes
