@@ -12026,6 +12026,16 @@ icons/weather-drizzle-20.svg: 1.1.347 assets/Weather Drizzle/SVG/ic_fluent_weath
 icons/drop-16.svg: 1.1.347 assets/Drop/SVG/ic_fluent_drop_16_regular.svg
 icons/stack-20.svg: 1.1.347 assets/Stack/SVG/ic_fluent_stack_20_regular.svg
 icons/stack-off-20-filled.svg: 1.1.347 assets/Stack Off/SVG/ic_fluent_stack_off_20_filled.svg
+icons/voicemail-16.svg: 1.1.347 assets/Voicemail/SVG/ic_fluent_voicemail_16_regular.svg
+icons/alert-urgent-16.svg: 1.1.347 assets/Alert Urgent/SVG/ic_fluent_alert_urgent_16_regular.svg
+icons/channel-16.svg: 1.1.347 assets/Channel/SVG/ic_fluent_channel_16_regular.svg
+icons/people-add-16.svg: 1.1.347 assets/People Add/SVG/ic_fluent_people_add_16_regular.svg
+icons/ribbon-16.svg: 1.1.347 assets/Ribbon/SVG/ic_fluent_ribbon_16_regular.svg
+icons/channel-share-16.svg: 1.1.347 assets/Channel Share/SVG/ic_fluent_channel_share_16_regular.svg
+icons/channel-dismiss-16.svg: 1.1.347 assets/Channel Dismiss/SVG/ic_fluent_channel_dismiss_16_regular.svg
+icons/location-ripple-16.svg: 1.1.347 assets/Location Ripple/SVG/ic_fluent_location_ripple_16_regular.svg
+icons/apps-16.svg: 1.1.347 assets/Apps/SVG/ic_fluent_apps_16_regular.svg
+icons/chat-cursor-16.svg: 1.1.347 assets/Chat Cursor/SVG/ic_fluent_chat_cursor_16_regular.svg
 ````
 
 ### Fluent UI System Icons (icons/LICENSE)
