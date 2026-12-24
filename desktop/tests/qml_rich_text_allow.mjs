@@ -59,7 +59,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "CallWindow.qml", id: "60e6c299ba", why: "every outside string in it is escaped in QML first" }, // qsTr("Last updated by <0>%1</0>").replace("<0>", "<b>").replace("</0>"
   { file: "CallWindow.qml", id: "058b6da145", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // (!win.e2ee ? (win.meeting ? qsTr("This meeting is secured by OST data 
   // CaptionsWindow.qml
-  { file: "CaptionsWindow.qml", id: "86bc3dd738", why: "every outside string in it is escaped in QML first" }, // (root.isMeeting ? (root.rttInitiator ? qsTr("RTT (Real-time text) has 
+  { file: "CaptionsWindow.qml", id: "4f504f97d4", why: "every outside string in it is escaped in QML first" }, // (root.isMeeting ? (root.rttInitiator ? qsTr("RTT (Real-time text) has 
   // ChannelEditDialog.qml
   { file: "ChannelEditDialog.qml", id: "34f2ebfdca", why: "every outside string in it is escaped in QML first" }, // qsTr("Edit the <b>%1</b> channel").arg(dlg.th.esc(dlg.channel.name || "
   // ChannelMeetingsPane.qml
@@ -282,7 +282,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "TitleBar.qml", id: "250645379e", why: "every outside string in it is escaped in QML first" }, // root.boxStyled
   { file: "TitleBar.qml", id: "24396680b3", why: "your own status note: Rust presence::note_html, else escaped" }, // "<style>.mention, .mention-me { color: " + root.th.brandForeground1 + ";
   // TranscriptPane.qml
-  { file: "TranscriptPane.qml", id: "3f7c315e84", why: "every outside string in it is escaped in QML first" }, // row.speech ? "<style>p { line-height: 20px; -qt-line-height-type: fixe
+  { file: "TranscriptPane.qml", id: "535285a6cd", why: "every outside string in it is escaped in QML first" }, // row.speech ? "<style>p { line-height: 20px; -qt-line-height-type: fixe
   // VideoClipRecorder.qml
   { file: "VideoClipRecorder.qml", id: "316777b47d", why: "your own teleprompter script, escaped" }, // { const esc = w => rec.th.esc(w) let k = 0 const lines = rec.script.spl
   // VoicemailTransferPicker.qml
