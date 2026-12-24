@@ -15,6 +15,13 @@
 //! `style-my-room-<n>`), until Clear or the view closes; a request whose
 //! view closed before its answer came ([`cancel`]) drops its pictures as
 //! they come ([`settle`]).
+//!
+//! "Apply and save background" ([`save`]) keeps the chosen picture on this
+//! device only, as Teams does (measured 2026-12-24: no call is made; Teams
+//! moves the picture from its Temp folder to `Style My Room\Generated` and
+//! forgets the other one). OST keeps it with your own backgrounds
+//! (video_effects::uploads_dir), owner-only, under a name of its own (a new
+//! uuid; nothing from the service's answer), with its theme beside it.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -61,6 +68,8 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 /// The next request's tag number (one count for every view: the pre-join's
 /// and the meeting's).
 static NEXT_TAG: AtomicU64 = AtomicU64::new(1);
+/// The next Apply and save's tag number.
+static NEXT_SAVE: AtomicU64 = AtomicU64::new(1);
 /// The requests not answered yet, by tag: whether their view closed.
 static OPEN: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
 
@@ -74,6 +83,11 @@ pub fn new_tag() -> String {
     let tag = format!("styleMyRoom:{}", NEXT_TAG.fetch_add(1, Ordering::SeqCst));
     open_requests(|m| m.insert(tag.clone(), false));
     tag
+}
+
+/// An Apply and save's tag, unique in the process (`eventsReply`'s id).
+pub fn new_save_tag() -> String {
+    format!("styleMyRoomSave:{}", NEXT_SAVE.fetch_add(1, Ordering::SeqCst))
 }
 
 /// The view that sent `tag` closed: its answer's pictures are dropped as
@@ -237,30 +251,8 @@ fn take_still() -> anyhow::Result<Vec<u8>> {
         std::thread::sleep(Duration::from_millis(20));
     };
     STILLS.fetch_add(1, Ordering::SeqCst);
-    let rgba = frame.rgba();
-    let mut jpeg: Vec<u8> = Vec::new();
-    unsafe extern "C" fn sink(ctx: *mut std::ffi::c_void, data: *const u8, len: usize) {
-        // SAFETY: ctx is `jpeg` below, data/len Qt's buffer for this call.
-        unsafe {
-            (*(ctx as *mut Vec<u8>)).extend_from_slice(std::slice::from_raw_parts(data, len));
-        }
-    }
-    // SAFETY: `rgba` holds width x height x 4 bytes for the call; the sink
-    // only appends to `jpeg`, alive for the call.
-    let ok = unsafe {
-        ost_still_to_jpeg(
-            rgba.as_ptr(),
-            frame.width as i32,
-            frame.height as i32,
-            STILL_SIZE.0,
-            STILL_SIZE.1,
-            90,
-            &mut jpeg as *mut Vec<u8> as *mut std::ffi::c_void,
-            sink,
-        )
-    };
-    anyhow::ensure!(ok && !jpeg.is_empty(), "the picture couldn't be made");
-    Ok(jpeg)
+    jpeg_of(&frame, STILL_SIZE.0, STILL_SIZE.1)
+        .ok_or_else(|| anyhow::anyhow!("the picture couldn't be made"))
 }
 
 /// A returned PNG as RGBA.
@@ -354,6 +346,175 @@ pub async fn generate(key: &str) -> Result<Vec<String>, Failure> {
     Ok(keys)
 }
 
+/// Whether `key` is one of the chips' keys ([`THEMES`]).
+pub fn is_mood(key: &str) -> bool {
+    THEMES.iter().any(|(k, _)| *k == key)
+}
+
+/// Why "Apply and save background" saved nothing. The view says so and
+/// keeps the pictures, so nothing is lost and you can try again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveError {
+    /// The picture isn't in memory any more (cleared, or not a generated
+    /// one).
+    Gone,
+    /// [`storage_limit`] generated backgrounds are saved already (Teams'
+    /// k72i7yl13).
+    Limit,
+    /// The disk (or your quota) is full.
+    DiskFull,
+    /// OST's backgrounds folder can't be made or written.
+    Folder,
+    /// The picture couldn't be made, or anything else.
+    Failed,
+}
+
+impl SaveError {
+    pub fn code(self) -> &'static str {
+        match self {
+            SaveError::Gone => "gone",
+            SaveError::Limit => "limit",
+            SaveError::DiskFull => "disk",
+            SaveError::Folder => "folder",
+            SaveError::Failed => "failed",
+        }
+    }
+
+    fn of(e: &std::io::Error) -> SaveError {
+        match e.raw_os_error() {
+            Some(libc::ENOSPC) | Some(libc::EDQUOT) => SaveError::DiskFull,
+            Some(libc::EACCES) | Some(libc::EPERM) | Some(libc::EROFS) | Some(libc::ENOTDIR) => {
+                SaveError::Folder
+            }
+            _ if e.kind() == std::io::ErrorKind::PermissionDenied => SaveError::Folder,
+            _ => SaveError::Failed,
+        }
+    }
+}
+
+/// The picture `frame` as a JPEG of `w` x `h` (cut to cover it), in memory.
+fn jpeg_of(frame: &frames::Frame, w: i32, h: i32) -> Option<Vec<u8>> {
+    let rgba = frame.rgba();
+    if rgba.len() < frame.width as usize * frame.height as usize * 4 {
+        return None;
+    }
+    let mut jpeg: Vec<u8> = Vec::new();
+    unsafe extern "C" fn sink(ctx: *mut std::ffi::c_void, data: *const u8, len: usize) {
+        // SAFETY: ctx is `jpeg` below, data/len Qt's buffer for this call.
+        unsafe {
+            (*(ctx as *mut Vec<u8>)).extend_from_slice(std::slice::from_raw_parts(data, len));
+        }
+    }
+    // SAFETY: `rgba` holds width x height x 4 bytes (checked above) for the
+    // call; the sink only appends to `jpeg`, alive for the call.
+    let ok = unsafe {
+        ost_still_to_jpeg(
+            rgba.as_ptr(),
+            frame.width as i32,
+            frame.height as i32,
+            w,
+            h,
+            90,
+            &mut jpeg as *mut Vec<u8> as *mut std::ffi::c_void,
+            sink,
+        )
+    };
+    (ok && !jpeg.is_empty()).then_some(jpeg)
+}
+
+/// The thumbnail's width: Add new's (vfxpicture.cpp), 280 px.
+const THUMB_WIDTH: i32 = 280;
+
+/// "Apply and save background": the generated picture `key`, made with the
+/// theme `mood`, becomes one of your backgrounds; its id. Nothing is sent.
+/// It is written whole or not at all ([`save_in`]); the picture stays in
+/// memory either way (Clear or the view closing forgets it).
+pub fn save(key: &str, mood: &str) -> Result<String, SaveError> {
+    if !key.starts_with("style-my-room-") || !is_mood(mood) {
+        return Err(SaveError::Gone);
+    }
+    let frame = frames::latest(key).ok_or(SaveError::Gone)?;
+    let saved = crate::video_effects::uploads()
+        .iter()
+        .filter(|u| u.mood.is_some())
+        .count() as u64;
+    if saved >= storage_limit() {
+        return Err(SaveError::Limit);
+    }
+    let (w, h) = (frame.width as i32, frame.height as i32);
+    if w <= 0 || h <= 0 {
+        return Err(SaveError::Failed);
+    }
+    let full = jpeg_of(&frame, w, h).ok_or(SaveError::Failed)?;
+    let th = (i64::from(THUMB_WIDTH) * i64::from(h) / i64::from(w)).max(1) as i32;
+    let thumb = jpeg_of(&frame, THUMB_WIDTH, th).ok_or(SaveError::Failed)?;
+    save_in(
+        &crate::video_effects::uploads_dir(),
+        mood,
+        &full,
+        &thumb,
+        &|p: &std::path::Path, b: &[u8]| teams_cli::private_fs::write_private(p, b),
+    )
+}
+
+/// [`save`]'s writing, into the folder `dir` with `write` (a test's can
+/// fail): the folder owner-only (0700) like your other backgrounds, then
+/// `<id>.json` (the theme), `<id>_thumb.jpeg` and last `<id>.jpeg`, each
+/// owner-only (0600) and atomic. The background is listed once
+/// `<id>.jpeg` is there; if any write fails, those already written are
+/// removed, so nothing half-saved is left.
+fn save_in(
+    dir: &std::path::Path,
+    mood: &str,
+    full: &[u8],
+    thumb: &[u8],
+    write: &dyn Fn(&std::path::Path, &[u8]) -> std::io::Result<()>,
+) -> Result<String, SaveError> {
+    if let Err(e) = teams_cli::private_fs::create_private_dir(dir) {
+        tracing::warn!("Style my room: the backgrounds folder: {e}");
+        return Err(SaveError::of(&e));
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let theme = serde_json::json!({ "mood": mood }).to_string();
+    let files = [
+        (dir.join(format!("{id}.json")), theme.as_bytes()),
+        (dir.join(format!("{id}_thumb.jpeg")), thumb),
+        (dir.join(format!("{id}.jpeg")), full),
+    ];
+    for (i, (path, bytes)) in files.iter().enumerate() {
+        if let Err(e) = write(path, bytes) {
+            tracing::warn!("Style my room: saving the background: {e}");
+            for (p, _) in &files[..=i] {
+                let _ = std::fs::remove_file(p);
+            }
+            return Err(SaveError::of(&e));
+        }
+    }
+    Ok(id)
+}
+
+/// The harness's `--style-my-room-test` pictures, as if generated (Fancy):
+/// drawn here, never a camera's, and nothing is sent.
+#[cfg(feature = "test-harness")]
+pub const HARNESS_RESULTS: [&str; 2] = ["style-my-room-harness-1", "style-my-room-harness-2"];
+
+/// Publish [`HARNESS_RESULTS`]: two plain gradients the service's size,
+/// with no names, faces or logos (test-harness builds only).
+#[cfg(feature = "test-harness")]
+pub fn publish_harness_results() {
+    let (w, h) = (STILL_SIZE.0 as u32, STILL_SIZE.1 as u32);
+    for (i, key) in HARNESS_RESULTS.iter().enumerate() {
+        let mut px = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let (a, b) = ((x * 255 / w) as u8, (y * 255 / h) as u8);
+                px.extend_from_slice(&if i == 0 { [a, 128, b, 255] } else { [b, a, 160, 255] });
+            }
+        }
+        frames::publish(key, w, h, px);
+    }
+}
+
 /// Clear: forget the pictures `keys` (only Style my room's own).
 pub fn clear(keys: &[String]) {
     for k in keys.iter().filter(|k| k.starts_with("style-my-room-")) {
@@ -418,6 +579,86 @@ mod tests {
         let asks = src.matches(concat!("ask_", "still()")).count();
         assert_eq!(asks, 1, "take_still alone asks the camera");
         assert!(!teams_cli::calling::webrtc_video::still_held());
+    }
+
+    /// A saved background is three owner-only files named by a new uuid,
+    /// the picture last; the folder is owner-only.
+    #[test]
+    fn apply_and_save_writes_three_private_files_under_a_new_name() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("ost-smr-save-{}", uuid::Uuid::new_v4()));
+        let write = |p: &std::path::Path, b: &[u8]| teams_cli::private_fs::write_private(p, b);
+        let id = save_in(&dir, "fancy", b"full", b"thumb", &write).unwrap();
+        assert!(uuid::Uuid::parse_str(&id).is_ok());
+        let mode = |p: std::path::PathBuf| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(dir.clone()), 0o700);
+        for f in [format!("{id}.jpeg"), format!("{id}_thumb.jpeg"), format!("{id}.json")] {
+            assert_eq!(mode(dir.join(&f)), 0o600, "{f}");
+        }
+        assert_eq!(std::fs::read(dir.join(format!("{id}.jpeg"))).unwrap(), b"full");
+        assert_eq!(
+            std::fs::read_to_string(dir.join(format!("{id}.json"))).unwrap(),
+            r#"{"mood":"fancy"}"#
+        );
+        let names: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(names.len(), 3, "no temporary files left: {names:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A full disk at any of the three writes leaves nothing behind and
+    /// says the disk is full; a folder that can't be written says so.
+    #[test]
+    fn a_failed_save_leaves_nothing_and_says_why() {
+        let dir = std::env::temp_dir().join(format!("ost-smr-full-{}", uuid::Uuid::new_v4()));
+        for fail_at in 0..3 {
+            let n = std::cell::Cell::new(0);
+            let write = |p: &std::path::Path, b: &[u8]| {
+                let i = n.get();
+                n.set(i + 1);
+                if i == fail_at {
+                    // A torn write: part of it reached the disk.
+                    std::fs::write(p, &b[..b.len() / 2])?;
+                    return Err(std::io::Error::from_raw_os_error(libc::ENOSPC));
+                }
+                teams_cli::private_fs::write_private(p, b)
+            };
+            assert_eq!(
+                save_in(&dir, "fancy", b"full", b"thumb", &write),
+                Err(SaveError::DiskFull),
+                "failing write {fail_at}"
+            );
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "failing write {fail_at}");
+        }
+        assert_eq!(
+            SaveError::of(&std::io::Error::from_raw_os_error(libc::EACCES)),
+            SaveError::Folder
+        );
+        assert_eq!(
+            SaveError::of(&std::io::Error::from_raw_os_error(libc::EROFS)),
+            SaveError::Folder
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+        // A folder that can't be made (its parent is a file).
+        let file = std::env::temp_dir().join(format!("ost-smr-file-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&file, b"x").unwrap();
+        let write = |p: &std::path::Path, b: &[u8]| teams_cli::private_fs::write_private(p, b);
+        assert_eq!(
+            save_in(&file.join("uploads"), "fancy", b"full", b"thumb", &write),
+            Err(SaveError::Folder)
+        );
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    /// Only a generated picture still in memory, with a chip's theme, is
+    /// saved: never another stream's frame or a name from elsewhere.
+    #[test]
+    fn only_a_generated_picture_with_a_theme_is_saved() {
+        assert_eq!(save("self", "fancy"), Err(SaveError::Gone));
+        assert_eq!(save("style-my-room-test-none", "fancy"), Err(SaveError::Gone));
+        frames::publish("style-my-room-test-mood", 1, 1, vec![0, 0, 0, 255]);
+        assert_eq!(save("style-my-room-test-mood", "../x"), Err(SaveError::Gone));
+        frames::clear("style-my-room-test-mood");
+        assert!(is_mood("fancy") && !is_mood("hearts"));
     }
 
     /// Tags are unique across views; a request whose view closed before

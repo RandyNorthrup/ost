@@ -1056,6 +1056,30 @@ fn harness_theme_error(args: &[String]) -> Option<String> {
     })
 }
 
+/// Why a harness run of --style-my-room-test or --style-my-room-live won't
+/// start: their Apply and save chooses a background, which writes the
+/// videoBackground setting (put back at the end). Settings are kept per
+/// device (desktop.json, every profile's), so they run only with a
+/// settings file of their own (`OST_HARNESS_SETTINGS`, `own_settings`)
+/// and in a profile of their own (`OST_PROFILE`, `profile`), never in the
+/// default one (TASK-0778).
+#[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
+fn style_my_room_test_error(
+    args: &[String],
+    profile: Option<&str>,
+    own_settings: bool,
+) -> Option<String> {
+    let flag = args
+        .iter()
+        .find(|a| *a == "--style-my-room-test" || *a == "--style-my-room-live")?;
+    if profile.is_none() {
+        return Some(format!("HARNESS: {flag} chooses a background: run it with OST_PROFILE=<name>, never in the default profile"));
+    }
+    (!own_settings).then(|| {
+        format!("HARNESS: {flag} chooses a background, and settings are this device's: run it with OST_HARNESS_SETTINGS=<a file of its own>")
+    })
+}
+
 /// Why a build without the test harness won't start with these arguments
 /// (None: it will). Only OST's own options (--help, --version, --room),
 /// Qt's and one Teams link are taken; the harness's flags and positional
@@ -1292,6 +1316,15 @@ fn main() {
     // A harness run's --theme: one of Theme.qml's modes, or no run.
     #[cfg(feature = "test-harness")]
     if let Some(err) = harness_theme_error(&args) {
+        eprintln!("ost-desktop: {err}");
+        std::process::exit(2);
+    }
+    #[cfg(feature = "test-harness")]
+    if let Some(err) = style_my_room_test_error(
+        &args,
+        teams_cli::config::profile().as_deref(),
+        std::env::var_os("OST_HARNESS_SETTINGS").is_some_and(|p| !p.is_empty()),
+    ) {
         eprintln!("ost-desktop: {err}");
         std::process::exit(2);
     }
@@ -1585,6 +1618,12 @@ fn main() {
         args.iter()
             .any(|a| a == video_effects::STYLE_MY_ROOM_PREVIEW_FLAG),
     );
+    // --style-my-room-test: two drawn pictures as if Style my room had
+    // made them (no camera, nothing sent), for Apply and save and Remove.
+    #[cfg(feature = "test-harness")]
+    if args.iter().any(|a| a == "--style-my-room-test") {
+        style_my_room::publish_harness_results();
+    }
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         // OST_QML_DIR (development, test-harness builds only): QML from a
@@ -1871,6 +1910,22 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    /// The Style my room modes write the background setting: they run
+    /// only in a profile of their own with a settings file of their own
+    /// (TASK-0778).
+    #[test]
+    fn the_style_my_room_test_refuses_the_default_profile() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        for flag in ["--style-my-room-test", "--style-my-room-live"] {
+            let e = style_my_room_test_error(&args(&[flag]), None, true);
+            assert!(e.as_deref().is_some_and(|e| e.contains("OST_PROFILE") && e.contains(flag)), "{e:?}");
+            let e = style_my_room_test_error(&args(&[flag]), Some("meetx2"), false);
+            assert!(e.as_deref().is_some_and(|e| e.contains("OST_HARNESS_SETTINGS")), "{e:?}");
+            assert_eq!(style_my_room_test_error(&args(&[flag]), Some("meetx2"), true), None);
+        }
+        assert_eq!(style_my_room_test_error(&args(&["--x-test"]), None, false), None);
     }
 
     /// Chromium's anti-throttling flags only with a video filter chosen.

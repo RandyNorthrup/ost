@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-// harness-flags: --style-my-room-test
+// harness-flags: --style-my-room-test --style-my-room-live
 //
 // A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
 // test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes
@@ -17,11 +17,21 @@ import QtQuick
 QtObject {
     property list<QtObject> timers: [
 
-    // --style-my-room-test (with --style-my-room-preview): Teams' Style my
-    // room (TASK-0778), with the camera off (nothing a camera sees is
-    // drawn or saved) and nothing generated (no still is taken, nothing is
-    // sent). In a Meet now's pre-join, never joined: logs the gate, opens
-    // the Video effects pane, finds the Decorate tile and opens Style my
+    // --style-my-room-test: Teams' Style my room (TASK-0778), with the
+    // camera off (nothing a camera sees is drawn or saved) and nothing
+    // generated (no still is taken, nothing is sent). In a Meet now's
+    // pre-join, never joined: logs the gate and opens the Video effects
+    // pane. First the whole path after Generate, with the two pictures the
+    // flag has the backend draw (style_my_room.rs HARNESS_RESULTS, as if
+    // made with Fancy): Apply and save on the first; the view goes back,
+    // the background is the first of your own tiles ("Fancy-<8 hex>"),
+    // chosen; its menu (as the menu key opens it) and Remove; then it is
+    // gone from the tiles and the disk, the background is None, and what
+    // was chosen before is put back (Apply chooses a background: the
+    // videoBackground setting is written and put back, in the run's own
+    // settings file; the app refuses this flag without OST_HARNESS_SETTINGS
+    // or in the default profile, main.rs style_my_room_test_error). Then,
+    // in each theme: finds the Decorate tile and opens Style my
     // room's view; checks that the line about the still picture is shown
     // and read before "Generate backgrounds"; chooses a theme; checks that
     // opening the view and choosing sent nothing (the backend's asks,
@@ -38,6 +48,11 @@ QtObject {
         property var counts: null
         readonly property var themes: ["light", "dark", "highContrast"]
         readonly property int per: 10
+        /// The save path's steps, before the themes.
+        readonly property int saveSteps: 7
+        property var uploadsBefore: []
+        property string backgroundBefore: ""
+        property string savedId: ""
         function find(item, name) {
             if (!item) return null
             if (item.objectName === name && item.visible) return item
@@ -62,10 +77,13 @@ QtObject {
             const log = (...a) => console.warn("SMR", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const pre = () => needPreJoin()
             const cap = tag => pre().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            const fail = why => { log("FAIL " + why); step = 1 + themes.length * per }
+            // A failure ends the run (the done step tidies up).
+            const fail = why => { log("FAIL " + why); step = 2 + saveSteps + themes.length * per }
             const view = () => { var t = find(pre().contentItem, "styleMyRoomTitle"); return t ? t.parent.parent : null }
-            const theme = themes[Math.floor((step - 2) / per)]
-            const k = (step - 2) % per
+            const s0 = 2 + saveSteps
+            const theme = step < s0 ? "save" : themes[Math.floor((step - s0) / per)]
+            const k = step < s0 ? step - 2 : (step - s0) % per
+            const ids = json => JSON.parse(json).map(u => u.id)
             if (step === 0) {
                 before = window.appTheme.forced
                 counts = sent()
@@ -75,7 +93,58 @@ QtObject {
                 pre().cameraOn = false
                 pre().effectsPaneKind = "effects"
                 pre().effectsPaneOpen = true
+            } else if (theme === "save" && k === 0) {
+                uploadsBefore = ids(callBackend.videoUploads())
+                backgroundBefore = videoEffects.background
+                log("save: before", { uploads: uploadsBefore.length, background: backgroundBefore })
+                const tile = find(pre().contentItem, "styleMyRoomTile")
+                if (!tile) { fail("no Decorate tile"); return }
+                tile.picked()
+            } else if (theme === "save" && k === 1) {
+                const v = view()
+                if (!v) { fail("no view"); return }
+                v.results = [{ key: "style-my-room-harness-1", mood: "fancy" }, { key: "style-my-room-harness-2", mood: "fancy" }]
+                v.selected = "style-my-room-harness-1"
+                v.phase = "results"
+            } else if (theme === "save" && k === 2) {
+                const apply = find(pre().contentItem, "styleMyRoomApply")
+                log("save: results; Apply enabled", apply ? apply.enabledButton : null)
+                if (!apply || !apply.enabledButton) { fail("Apply isn't there or isn't enabled"); return }
+                cap("save-results")
+                apply.clicked()
+            } else if (theme === "save" && k === 3) {
+                const now = ids(callBackend.videoUploads())
+                const added = now.filter(i => uploadsBefore.indexOf(i) < 0)
+                savedId = added.length === 1 ? added[0] : ""
+                const first = videoEffects.generated.length ? videoEffects.generated[0] : null
+                const tile = savedId ? find(pre().contentItem, "generatedTile_" + savedId) : null
+                log("save: saved", { added: added.length, first: first ? first.id === savedId : false, label: tile ? tile.label : null,
+                    chosen: videoEffects.background === savedId, selected: tile ? tile.selected : null, view: !!view(), sent: sent() })
+                if (!savedId || !first || first.id !== savedId || !tile || !/^Fancy-[0-9a-f]{8}$/.test(tile.label) || !tile.selected || view()) {
+                    fail("not saved as the first chosen tile, or the view stayed"); return
+                }
+                if (JSON.stringify(sent()) !== JSON.stringify(counts)) { fail("Apply and save sent something"); return }
+                cap("saved")
+            } else if (theme === "save" && k === 4) {
+                find(pre().contentItem, "generatedTile_" + savedId).openMenu(null)
+            } else if (theme === "save" && k === 5) {
+                // The menu's picture, then Remove (what its item does).
+                cap("menu")
+                const tile = find(pre().contentItem, "generatedTile_" + savedId)
+                tile.removeRequested()
+            } else if (theme === "save" && k === 6) {
+                const now = ids(callBackend.videoUploads())
+                const gone = now.indexOf(savedId) < 0 && JSON.stringify(now) === JSON.stringify(uploadsBefore)
+                log("save: removed", { gone: gone, tile: !!find(pre().contentItem, "generatedTile_" + savedId), background: videoEffects.background })
+                if (!gone || find(pre().contentItem, "generatedTile_" + savedId) || videoEffects.background !== "none") { fail("not removed whole, or the background isn't None"); return }
+                cap("removed")
+                if (backgroundBefore !== "none") videoEffects.setBackground(backgroundBefore)
+                log("save: background put back", videoEffects.background)
             } else if (theme === undefined) {
+                // A failed run leaves nothing saved and the background as
+                // it was.
+                if (savedId && ids(callBackend.videoUploads()).indexOf(savedId) >= 0) log("left over removed", videoEffects.removeUpload(savedId))
+                if (backgroundBefore && videoEffects.background !== backgroundBefore) videoEffects.setBackground(backgroundBefore)
                 pre().effectsPaneOpen = false
                 pre().cancel()
                 window.appTheme.forced = before
@@ -112,7 +181,7 @@ QtObject {
             } else if (k === 5) {
                 // The results view, laid out with two empty pictures.
                 const v = view()
-                v.results = [{ key: "style-my-room-harness-1", theme: "fancy" }, { key: "style-my-room-harness-2", theme: "fancy" }]
+                v.results = [{ key: "style-my-room-harness-1", mood: "fancy" }, { key: "style-my-room-harness-2", mood: "fancy" }]
                 v.selected = "style-my-room-harness-1"
                 v.phase = "results"
             } else if (k === 6) {
@@ -134,6 +203,158 @@ QtObject {
             } else if (k === 9) {
                 view().back()
                 log(theme, "back; tile again", !!find(pre().contentItem, "styleMyRoomTile"))
+            }
+            step++
+        }
+    },
+
+    // --style-my-room-live --style-my-room-camera=<camera id> (TASK-0778's
+    // live run, in a profile and with a settings file of its own; main.rs
+    // refuses it otherwise): Style my room as you'd use it, with a drawn
+    // picture as the camera. Before anything opens the camera, the camera that would open
+    // must be the one named (a virtual camera showing a drawn room, never a
+    // real one); otherwise the run stops ("SMRL FAIL not the drawn
+    // camera"). Then, in a Meet now's pre-join, never joined: camera on,
+    // the Video effects pane, Decorate, Fancy, and Generate pressed once
+    // (one still of that camera is sent, as the view says above the
+    // button). It waits for the pictures (or the view's error), pictures
+    // them, presses Apply and save, checks that nothing more was sent and
+    // that the background is the first of your tiles and chosen, pictures
+    // the pre-join with it in use, then removes it and reads back that it's
+    // gone from the tiles and the disk and the background is what it was.
+    // Then the camera goes off and the pre-join closes. Logs SMRL lines.
+    Timer {
+        running: Qt.application.arguments.indexOf("--style-my-room-live") >= 0 && backend.signedIn
+        interval: 1500; repeat: true
+        property int step: 0
+        property int wait: 0
+        property var counts: null
+        property var uploadsBefore: []
+        property string backgroundBefore: ""
+        property string savedId: ""
+        property bool pressed: false
+        function find(item, name) {
+            if (!item) return null
+            if (item.objectName === name && item.visible) return item
+            const kids = item.children || []
+            for (let i = 0; i < kids.length; i++) { const f = find(kids[i], name); if (f) return f }
+            return null
+        }
+        function sent() {
+            const i = JSON.parse(callBackend.styleMyRoomInfo())
+            return { asks: i.asks, stills: i.stills, requests: i.requests }
+        }
+        onTriggered: {
+            const log = (...a) => console.warn("SMRL", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
+            const pre = () => needPreJoin()
+            const cap = tag => pre().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-live-" + tag + ".png")))
+            const view = () => { var t = find(pre().contentItem, "styleMyRoomTitle"); return t ? t.parent.parent : null }
+            const ids = json => JSON.parse(json).map(u => u.id)
+            const end = 20
+            const fail = why => { log("FAIL " + why); step = end }
+            const want = (Qt.application.arguments.find(a => a.indexOf("--style-my-room-camera=") === 0) || "").split("=").slice(1).join("=")
+            if (step === 0) {
+                counts = sent()
+                uploadsBefore = ids(callBackend.videoUploads())
+                backgroundBefore = videoEffects.background
+                const d = JSON.parse(callBackend.videoDevices())
+                log("gate", { styleMyRoom: videoEffects.policy.styleMyRoom, policy: videoEffects.policy.policy }, "sent", counts,
+                    "cameras", (d.devices || []).map(c => c.name), "opens", d.opens, "wanted", want)
+                // The camera that would open must be the drawn one, before
+                // anything opens it.
+                if (!want || d.opens !== want) { log("FAIL not the drawn camera"); step = end + 1; Qt.quit(); return }
+                pre().openMeetNow("", "OST style my room live")
+            } else if (step === 1) {
+                pre().cameraOn = true
+            } else if (step === 2) {
+                const d = JSON.parse(callBackend.videoDevices())
+                log("camera on", pre().cameraOn, "opens", d.opens)
+                if (!pre().cameraOn || d.opens !== want) { fail("not the drawn camera, or it didn't open"); return }
+                pre().effectsPaneKind = "effects"
+                pre().effectsPaneOpen = true
+            } else if (step === 3) {
+                const tile = find(pre().contentItem, "styleMyRoomTile")
+                log("tile", !!tile)
+                if (!tile) { fail("no Decorate tile (the gate: ECS and the licence)"); return }
+                tile.picked()
+            } else if (step === 4) {
+                const v = view()
+                if (!v) { fail("no view"); return }
+                // (Not a meeting: no confirmation to press. Anything else
+                // in the view's way stops the run.)
+                if (v.phase !== "choose") { fail("the view is at " + v.phase + ", not choose"); return }
+                v.mood = "fancy"
+                const line = find(pre().contentItem, "styleMyRoomDisclosure")
+                log("chose", v.mood, "line", line ? line.text : null)
+                if (!line) { fail("the line about the still picture isn't shown"); return }
+                cap("choose")
+            } else if (step === 5) {
+                // Generate, once.
+                if (pressed) { fail("Generate would be pressed twice"); return }
+                // The camera, checked again right before.
+                const d = JSON.parse(callBackend.videoDevices())
+                if (d.opens !== want) { fail("not the drawn camera before Generate: " + d.opens); return }
+                pressed = true
+                const gen = find(pre().contentItem, "styleMyRoomGenerate")
+                if (!gen || !gen.enabledButton) { fail("Generate isn't there or isn't enabled"); return }
+                gen.clicked()
+                log("Generate pressed", sent())
+            } else if (step === 6) {
+                const v = view()
+                if (v && v.phase === "generating" && ++wait < 60) return
+                wait = 0
+                log("answer", { phase: v ? v.phase : null, results: v ? v.results.length : 0, error: v ? v.error : null }, "sent", sent())
+                if (!v || v.phase !== "results") { fail("no pictures: " + (v ? v.error : "no view")); return }
+                cap("results")
+            } else if (step === 7) {
+                const apply = find(pre().contentItem, "styleMyRoomApply")
+                if (!apply || !apply.enabledButton) { fail("Apply isn't there or isn't enabled"); return }
+                apply.clicked()
+            } else if (step === 8) {
+                if (view() && ++wait < 20) return
+                wait = 0
+                const now = ids(callBackend.videoUploads())
+                const added = now.filter(i => uploadsBefore.indexOf(i) < 0)
+                savedId = added.length === 1 ? added[0] : ""
+                const first = videoEffects.generated.length ? videoEffects.generated[0] : null
+                const tile = savedId ? find(pre().contentItem, "generatedTile_" + savedId) : null
+                log("saved", { added: added.length, first: !!first && first.id === savedId, label: tile ? tile.label : null,
+                    chosen: videoEffects.background === savedId, sent: sent() })
+                if (!savedId || !first || first.id !== savedId || !tile || !/^Fancy-[0-9a-f]{8}$/.test(tile.label) || !tile.selected) { fail("not saved as the first chosen tile"); return }
+                if (sent().requests !== counts.requests + JSON.parse(callBackend.styleMyRoomInfo()).parallel) { fail("Apply and save sent something, or Generate sent more than once"); return }
+                pre().effectsPaneOpen = false
+            } else if (step === 9 || step === 10) {
+                // The background in use, in the pre-join's preview (the
+                // drawn room's picture with it; two pictures, 3 s apart).
+                cap("in-use-" + (step - 8))
+            } else if (step === 11) {
+                pre().effectsPaneOpen = true
+            } else if (step === 12) {
+                const tile = find(pre().contentItem, "generatedTile_" + savedId)
+                if (!tile) { fail("the saved tile isn't there"); return }
+                tile.openMenu(null)
+            } else if (step === 13) {
+                cap("menu")
+                find(pre().contentItem, "generatedTile_" + savedId).removeRequested()
+            } else if (step === 14) {
+                const now = ids(callBackend.videoUploads())
+                const gone = now.indexOf(savedId) < 0 && JSON.stringify(now) === JSON.stringify(uploadsBefore)
+                log("removed", { gone: gone, background: videoEffects.background, sent: sent() })
+                if (!gone || find(pre().contentItem, "generatedTile_" + savedId) || videoEffects.background !== "none") { fail("not removed whole, or the background isn't None"); return }
+                cap("removed")
+                step = end
+                return
+            } else if (step === end) {
+                // Tidy up, also after a failure: nothing saved left, the
+                // background as it was, camera off, pre-join closed.
+                if (savedId && ids(callBackend.videoUploads()).indexOf(savedId) >= 0) log("left over removed", videoEffects.removeUpload(savedId))
+                if (backgroundBefore && videoEffects.background !== backgroundBefore) videoEffects.setBackground(backgroundBefore)
+                pre().effectsPaneOpen = false
+                pre().cameraOn = false
+                pre().cancel()
+                log("done", { sent: sent(), background: videoEffects.background, uploads: ids(callBackend.videoUploads()).length === uploadsBefore.length })
+                Qt.quit()
+                return
             }
             step++
         }

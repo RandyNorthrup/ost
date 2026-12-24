@@ -383,7 +383,7 @@ QtObject {
         ["HarnessMode_status_test.qml", ["--status-test"]],
         ["HarnessMode_store_devices_test.qml", ["--manage-apps-test", "--quick-start-test", "--store-devices-test", "--store-filter-test"]],
         ["HarnessMode_store_test.qml", ["--store-test"]],
-        ["HarnessMode_style_my_room_test.qml", ["--style-my-room-test"]],
+        ["HarnessMode_style_my_room_test.qml", ["--style-my-room-test", "--style-my-room-live"]],
         ["HarnessMode_surface_format_test.qml", ["--surface-format-test"]],
         ["HarnessMode_tab.qml", ["--open-chat"]],
         ["HarnessMode_tab_cleanup.qml", ["--tab-cleanup"]],

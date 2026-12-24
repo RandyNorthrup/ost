@@ -471,6 +471,18 @@ pub mod qobject {
         /// (a JSON list of their keys).
         #[qinvokable]
         fn style_my_room_clear(self: Pin<&mut CallBackend>, frames: &QString);
+        /// Style my room's "Apply and save background": the generated
+        /// picture `frame` (made with the theme `mood`) becomes one of your
+        /// backgrounds, on this device only (nothing is sent), off the GUI
+        /// thread. Gives the request's tag; `eventsReply(tag, …)` answers
+        /// {id} or {error: gone, limit, disk, folder or failed, folder: the
+        /// backgrounds folder}; the picture stays in memory either way.
+        #[qinvokable]
+        fn style_my_room_save(
+            self: Pin<&mut CallBackend>,
+            frame: &QString,
+            mood: &QString,
+        ) -> QString;
         /// Teams' Filters from its Custom Filters app: {url, filters: [{id,
         /// name, category, thumb}]}, empty until loaded (video_filters_ready
         /// follows the first call).
@@ -2993,7 +3005,7 @@ impl qobject::CallBackend {
     pub fn video_uploads(self: Pin<&mut Self>) -> QString {
         let list: Vec<serde_json::Value> = crate::video_effects::uploads()
             .iter()
-            .map(|u| serde_json::json!({ "id": u.id, "thumb": format!("file://{}", u.thumb.display()) }))
+            .map(|u| serde_json::json!({ "id": u.id, "thumb": format!("file://{}", u.thumb.display()), "mood": u.mood }))
             .collect();
         QString::from(serde_json::Value::Array(list).to_string().as_str())
     }
@@ -3068,6 +3080,33 @@ impl qobject::CallBackend {
     pub fn style_my_room_clear(self: Pin<&mut Self>, frames: &QString) {
         let keys: Vec<String> = serde_json::from_str(&frames.to_string()).unwrap_or_default();
         crate::style_my_room::clear(&keys);
+    }
+
+    pub fn style_my_room_save(self: Pin<&mut Self>, frame: &QString, mood: &QString) -> QString {
+        let (frame, mood) = (frame.to_string(), mood.to_string());
+        let tag = crate::style_my_room::new_save_tag();
+        let reply = QString::from(tag.as_str());
+        let qt = self.qt_thread();
+        // Off the GUI thread: Qt encodes the picture and it's written to disk.
+        runtime().spawn_blocking(move || {
+            let out = match crate::style_my_room::save(&frame, &mood) {
+                Ok(id) => serde_json::json!({ "id": id }),
+                Err(e) => serde_json::json!({
+                    "error": e.code(),
+                    "folder": crate::video_effects::uploads_dir().display().to_string(),
+                }),
+            };
+            let _ = qt.queue(move |_| {
+                with_core(|b| {
+                    // identity_mask: a saved background's id, names nobody
+                    b.events_reply(
+                        QString::from(tag.as_str()),
+                        QString::from(out.to_string().as_str()),
+                    )
+                });
+            });
+        });
+        reply
     }
 
     pub fn fetch_music(self: Pin<&mut Self>, url: &QString) {
