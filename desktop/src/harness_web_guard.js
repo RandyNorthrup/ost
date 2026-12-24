@@ -334,6 +334,14 @@
             return open0.apply(this, arguments);
         };
         XHR.prototype.setRequestHeader = function (name, value) {
+            // A header added while OST is asked would go unchecked: as a
+            // sent request's would, it throws, and the request is dropped
+            // (Codex on #926).
+            if (this.__ostHarness && this.__ostHarness.asked) {
+                this.__ostHarness.dropped = true;
+                refused(this.__ostHarness.method, this.__ostHarness.url);
+                throw new TypeError("OST harness: a header added after send() is refused");
+            }
             const n = String(name).toLowerCase();
             if (this.__ostHarness && n === "action") this.__ostHarness.action = String(value);
             if (this.__ostHarness && n === "x-owa-urlpostdata") this.__ostHarness.postData = String(value);
@@ -371,6 +379,7 @@
             // Sent once OST says it may go; else it fails as a network
             // error does (error, then loadend).
             const xhr = this;
+            h.asked = true;
             ask(h.method, h.url, h.action, text, h.postData).then(ok => {
                 // Only the request OST was asked about: not one the page
                 // has opened since, nor one it aborted; and its body as

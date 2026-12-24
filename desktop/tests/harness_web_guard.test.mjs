@@ -350,6 +350,27 @@ test("what is sent is the request OST was asked about, though the page changes i
     assert.deepEqual(f.sent.map(s => s[3]), [PATCH.body, PATCH.body.padEnd(REAL_PATCH.length), PATCH.body.padEnd(REAL_PATCH.length)]);
 });
 
+test("a header an XMLHttpRequest adds while OST is asked is refused, and nothing is sent", async () => {
+    const f = framed();
+    const upd = encodeURIComponent(JSON.stringify({ Body: { ItemChanges: [{ ItemId: { __type: "ItemId:#Exchange", Id: "AAkReal" }, Updates: [] }] } }));
+    const x = new f.window.XMLHttpRequest();
+    x.open("PATCH", EVENT);
+    x.send(PATCH.body);
+    await settle();
+    assert.throws(() => x.setRequestHeader("x-owa-urlpostdata", upd), /refused/);
+    f.answer({ ok: true });
+    await until(() => f.sent.length > 0);
+    assert.deepEqual(f.sent, []);
+    // (Headers before send() are read as before; a new open() starts afresh.)
+    x.open("PATCH", EVENT);
+    x.setRequestHeader("action", "UpdateCalendarEvent");
+    x.send(PATCH.body);
+    await settle();
+    f.answer({ ok: true });
+    await until(() => f.sent.length > 0);
+    assert.deepEqual(f.sent, [["xhr", "PATCH", EVENT, PATCH.body]]);
+});
+
 test("an XMLHttpRequest reopened or aborted while OST is asked sends nothing on the answer", async () => {
     const f = framed();
     // Reopened for another request: OST's yes was for the first, so
