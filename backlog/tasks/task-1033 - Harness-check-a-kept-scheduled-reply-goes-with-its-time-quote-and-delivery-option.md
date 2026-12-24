@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-23T15:47:00Z'
-updated_date: '2026-12-24T21:32:00Z'
+updated_date: '2026-12-24T21:33:00Z'
 labels:
   - compose
   - harness
@@ -23,7 +23,7 @@ priority: medium
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [x] #1 Offscreen harness case: a kept scheduled reply's Send passes its quote, Urgent and time to setReplyQuote, setNextImportance and setNextSchedule; nothing goes at once
+- [x] #1 Offscreen harness case: a kept scheduled reply's Send passes its quote (sendThreadReply's argument), Urgent (setNextImportance) and time (setNextSchedule) before the reply goes; nothing goes at once
 - [x] #2 The same with a time already passed: refused, the reply kept in its box
 - [x] #3 Both reply boxes covered (ChannelPosts' and PostThread's); a red drill
 <!-- AC:END -->
