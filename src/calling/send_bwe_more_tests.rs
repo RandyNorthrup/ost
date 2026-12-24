@@ -228,7 +228,8 @@ fn arrivals_running_backwards_keep_the_window_bounded() {
 /// Sixty reports in one compound, each claiming 65,535 packets (half with
 /// statuses that read: all lost in run-lengths; half without): none is
 /// read and loss visits nothing. A real report on the hundred sent, sixty
-/// times over, visits each of them once. (Work counted, not timed.)
+/// times over, visits each of them once; sixty in one compound are read up
+/// to the hundred in all. (Work counted, not timed.)
 #[test]
 fn reports_claiming_more_than_was_sent_cost_no_work() {
     let mut s = SendSide::default();
@@ -258,4 +259,9 @@ fn reports_claiming_more_than_was_sent_cost_no_work() {
         s.on_rtcp(&all, at + Duration::from_millis(i));
     }
     assert_eq!(VISITED.with(std::cell::Cell::get), 100);
+    // Sixty real-sized reports in one compound: read up to the hundred
+    // sent, in all.
+    PARSED.with(|n| n.set(0));
+    s.on_rtcp(&all.repeat(60), at + Duration::from_millis(100));
+    assert_eq!(PARSED.with(std::cell::Cell::get), 100);
 }

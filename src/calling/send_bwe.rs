@@ -469,8 +469,9 @@ impl SendSide {
     pub fn on_rtcp(&mut self, rtcp: &[u8], now: Instant) -> Option<f64> {
         let before = self.estimate_bps();
         let latest = self.next_seq.saturating_sub(1);
-        // (No report covers more packets than the history holds: real
-        // feedback reports on what was sent a moment ago.)
+        // (No feedback covers more packets than the history holds, its
+        // reports together: real feedback reports on what was sent a
+        // moment ago.)
         let reports = feedback_reports(rtcp, self.history.len());
         // Each packet's loss counts at its first report only (a report
         // repeated, or one on a packet an earlier one called lost): only
@@ -629,11 +630,12 @@ pub fn feedback_packets(rtcp: &[u8]) -> Vec<Vec<(u16, i64)>> {
         .collect()
 }
 
-/// Each transport-wide feedback in a compound packet ([`Report`]) on at
-/// most `max` packets; one claiming more is left out unread (its statuses
-/// would cost a step each).
+/// Each transport-wide feedback in a compound packet ([`Report`]), on at
+/// most `max` packets in all: one claiming more than is left of that is
+/// left out unread (its statuses would cost a step each).
 pub fn feedback_reports(rtcp: &[u8], max: usize) -> Vec<Report> {
     let mut out = Vec::new();
+    let mut left = max;
     let mut at = 0;
     while at + 4 <= rtcp.len() {
         let fmt = rtcp[at] & 0x1f;
@@ -645,7 +647,8 @@ pub fn feedback_reports(rtcp: &[u8], max: usize) -> Vec<Report> {
         if pt == 205 && fmt == 15 && len >= 20 {
             let p = &rtcp[at..at + len];
             let count = usize::from(u16::from_be_bytes([p[14], p[15]]));
-            if count <= max {
+            if count <= left {
+                left -= count;
                 out.push(Report {
                     base: u16::from_be_bytes([p[12], p[13]]),
                     count,
