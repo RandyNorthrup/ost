@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@test-infra'
 created_date: '2026-12-24T02:31:00Z'
-updated_date: '2026-12-24T09:49:00Z'
+updated_date: '2026-12-24T11:30:00Z'
 labels:
   - testing
   - harness
@@ -78,4 +78,17 @@ Tests and drill (GitHub, harness-tests filter harness_config):
 - drill run 51556076345 (the end check no longer fails a run): "RED: harness_config::tests::a_run_that_changed_the_devices_config_fails; also failed: harness_config::tests::the_same_length_but_other_bytes_is_a_change (4 of 8)"
 
 Runners and slot scripts need nothing (a seeded desktop.json is copied at the start, and OST_HARNESS_SETTINGS is kept); the parity brief's harness section says so (HARNESS CONFIG, A FOLDER PER RUN).
+
+Additions after review (fd0b673b6):
+- A change made before a Save and restart now also fails the run. It is kept in the run's folder (config-changed.txt) for the last process.
+- A finding now says the device's config "changed during this harness run (by it, or by another OST on this PC)".
+- calendar.ini and podcast.ini are filed as a task of their own (low).
+
+Checks on 14d3a7021 (GitHub):
+- unit tests, run 51567739671: "BASE OK: 5 ran, 0 failed"
+- restart drill (the findings are no longer kept across a restart), run 51570471115: "RED: harness_config::tests::a_change_before_a_restart_still_fails_the_run_at_its_end (2 of 10)"
+- clippy, run 51570726902: green
+- end to end, offscreen, no account: --notif-banner-test writes notificationCorner and notificationSize, on a seeded desktop.json.
+  - Run 51567733181: "E2E rc=0 sha-before=0f4f87db4567232a sha-after=0f4f87db4567232a same=yes banners=5 run-folders-left=0".
+  - Drill, settings_path without its OST_HARNESS_SETTINGS branch, run 51567735095: "E2E rc=6 ... same=no", with HARNESS-CONFIG-CHANGED for .../ost/desktop.json (changed) and .../ost/.desktop.json.lock (added).
 <!-- SECTION:NOTES:END -->
