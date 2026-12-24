@@ -337,6 +337,7 @@ QtObject {
         ["HarnessMode_room_shot.qml", ["--room-shot"]],
         ["HarnessMode_row_fills_at.qml", ["--row-fills-at"]],
         ["HarnessMode_row_menu_test.qml", ["--row-menu-test"]],
+        ["HarnessMode_search_box_test.qml", ["--search-box-test"]],
         ["HarnessMode_search_communities_test.qml", ["--search-communities-test"]],
         ["HarnessMode_search_grid_test.qml", ["--search-grid-test"]],
         ["HarnessMode_search_page_test.qml", ["--search-page-test"]],
