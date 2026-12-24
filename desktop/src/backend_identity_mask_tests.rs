@@ -1076,7 +1076,7 @@ const PEOPLE_SIGNALS: [&str; 10] = [
 ];
 
 /// Signals that name nobody (requests, results, ids, progress).
-const NO_PEOPLE_SIGNALS: [&str; 94] = [
+const NO_PEOPLE_SIGNALS: [&str; 95] = [
     "activate_requested",
     "activity_item_requested",
     "app_host_reply",
@@ -1141,6 +1141,9 @@ const NO_PEOPLE_SIGNALS: [&str; 94] = [
     "prejoin_requested",
     "profile_requested",
     "quick_message_done",
+    // Who reacted couldn't be listed in full: a message's id and a
+    // reaction's key (the people loaded came in reaction_users_loaded).
+    "reaction_users_incomplete",
     "recorded",
     "recording_consent_asked",
     "recording_consent_failed",

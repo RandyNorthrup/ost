@@ -5586,26 +5586,54 @@ pub async fn reaction_users_page(
     Ok(page)
 }
 
+/// Who reacted with one key ([`reaction_users`]).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Reactors {
+    /// The people, named, in the service's order.
+    pub people: Vec<Reactor>,
+    /// Whether that is everyone: false when a later page couldn't be had
+    /// (throttled, offline, refused) or the service said there was more and
+    /// gave no way to it, so the list is shown as not complete rather than
+    /// as if fewer people had reacted.
+    pub complete: bool,
+}
+
 /// Everyone who reacted with `key` (a pill's common key), page after page
 /// as Teams' list fetches them while it's open, named, in the service's
-/// order.
+/// order. Fails only when the first page does: a later page that fails
+/// keeps the people already had, marked not complete.
 pub async fn reaction_users(
     client: &TeamsClient,
     chat_id: &str,
     message_id: &str,
     key: &str,
     me: &str,
-) -> Result<Vec<Reactor>> {
+) -> Result<Reactors> {
     let mut mris: Vec<String> = Vec::new();
     let mut cursor = String::new();
+    let mut complete = false;
     for _ in 0..REACTION_USERS_PAGES {
-        let page = reaction_users_page(client, chat_id, message_id, key, &cursor).await?;
+        let page = match reaction_users_page(client, chat_id, message_id, key, &cursor).await {
+            Ok(page) => page,
+            Err(e) if !mris.is_empty() => {
+                tracing::warn!(
+                    "who reacted: a later page failed, {} people kept: {e:#}",
+                    mris.len()
+                );
+                break;
+            }
+            Err(e) => return Err(e),
+        };
         for m in page.mris {
             if !mris.contains(&m) {
                 mris.push(m);
             }
         }
-        if !page.has_next || page.cursor.is_empty() || page.cursor == cursor {
+        if !page.has_next {
+            complete = true;
+            break;
+        }
+        if page.cursor.is_empty() || page.cursor == cursor {
             break;
         }
         cursor = page.cursor;
@@ -5623,7 +5651,7 @@ pub async fn reaction_users(
             }
         }
     }
-    Ok(mris
+    let people = mris
         .into_iter()
         .map(|mri| Reactor {
             name: cached_name(&mri)
@@ -5633,7 +5661,8 @@ pub async fn reaction_users(
             time: 0,
             mri,
         })
-        .collect())
+        .collect();
+    Ok(Reactors { people, complete })
 }
 
 /// Add (`on`) or remove our reaction `key` on a message.
@@ -11194,6 +11223,14 @@ mod compose_media_kinds_tests;
 #[cfg(test)]
 #[path = "messages_edit_form_tests.rs"]
 mod edit_form_tests;
+
+#[cfg(test)]
+#[path = "messages_sanitize_tests.rs"]
+mod sanitize_tests;
+
+#[cfg(test)]
+#[path = "messages_reactors_net_tests.rs"]
+mod reactors_net_tests;
 
 /// A chat's newest messages as the chat service gives them (its first
 /// page, newest first): what Teams reads for a chat it was told of while
