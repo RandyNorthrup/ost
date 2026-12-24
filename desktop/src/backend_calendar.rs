@@ -246,7 +246,7 @@ fn watch_calendar_pushes(qt: cxx_qt::CxxQtThread<qobject::CalendarBackend>) {
 /// profile's own folder, kept from the meeting's create until an answer
 /// about them is given.
 fn pending_options_file() -> Option<std::path::PathBuf> {
-    teams_cli::private_fs::account_dir("meeting-options")
+    teams_cli::private_fs::account_dir(crate::account_files::MEETING_OPTIONS)
         .ok()
         .map(|d| d.join("pending.json"))
 }
@@ -803,7 +803,7 @@ impl qobject::CalendarBackend {
                         // picked, not as the values they replace: TASK-1091.)
                         let mut being_set = Vec::new();
                         if op == "eventOptions"
-                            && let Some(p) = pending_options_file().and_then(|f| api::meeting_options::pending_for(&f, &s("joinUrl")))
+                            && let Some(p) = pending_options_file().and_then(|f| api::meeting_options::pending_for(&f, &s("joinUrl"), teams_cli::clock::now_ms()))
                         {
                             (o.options, being_set) = api::meeting_options::with_picks(&o.options, &p);
                         }
@@ -1112,11 +1112,12 @@ impl qobject::CalendarBackend {
                         // (OST closed meanwhile: set at its next start), and
                         // the answer comes as "newMeetingOptions".
                         let picks = args["options"].as_object().cloned().unwrap_or_default();
-                        match api::calendar::picks_for_new(&made, &form.subject, &picks, &me.mri) {
+                        let now = teams_cli::clock::now_ms();
+                        match api::calendar::picks_for_new(&made, &form, &picks, &me.mri, now) {
                             None => {}
                             Some(Ok(p)) => {
                                 if let Some(file) = pending_options_file()
-                                    && let Err(e) = api::meeting_options::pending_add(&file, &p)
+                                    && let Err(e) = api::meeting_options::pending_add(&file, &p, now)
                                 {
                                     tracing::warn!("pending meeting options: {e:#}");
                                 }
@@ -1146,11 +1147,13 @@ impl qobject::CalendarBackend {
                             picks: args["picks"].as_object().cloned().unwrap_or_default(),
                             account: me.mri.clone(),
                             seen: args["seen"].as_object().cloned().unwrap_or_default(),
+                            expires: teams_cli::clock::now_ms() + api::meeting_options::KEEP_PICKS_MS,
+                            claimed: 0,
                         };
                         anyhow::ensure!(!p.join_url.is_empty() && !p.picks.is_empty(), "No meeting options to set");
                         let file = pending_options_file();
                         if let Some(file) = &file
-                            && let Err(e) = api::meeting_options::pending_add(file, &p)
+                            && let Err(e) = api::meeting_options::pending_add(file, &p, teams_cli::clock::now_ms())
                         {
                             tracing::warn!("pending meeting options: {e:#}");
                         }
@@ -1165,7 +1168,8 @@ impl qobject::CalendarBackend {
                         if !OPTIONS_RESUMED.swap(true, std::sync::atomic::Ordering::SeqCst)
                             && let Some(file) = pending_options_file()
                         {
-                            for p in api::meeting_options::pending_of(&file, &me.mri) {
+                            // (Claimed: a second OST of the account leaves them to this one.)
+                            for p in api::meeting_options::pending_claim(&file, &me.mri, teams_cli::clock::now_ms()) {
                                 n += 1;
                                 settle_options_later(qt_later.clone(), String::new(), p, true);
                             }
