@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 
 import com.ost.desktop
@@ -24,6 +25,8 @@ import com.ost.desktop
 // 4 down.
 Column {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The Noise suppression switch.
     property bool noiseOn: true
     /// The panes show the tooltips' info buttons; the flyout doesn't.
@@ -50,6 +53,10 @@ Column {
     property Component infoButton: null
 
     Choice {
+        th: root.th
+        width: root.width
+        showInfo: root.showInfo
+        infoButton: root.infoButton
         label: qsTr("Background noise only")
         tooltip: qsTr("Enable this to enhance your microphone audio quality by removing background noise. <0>Learn more</0>").replace("<0>", "<a href=\"https://aka.ms/noisesuppression\">").replace("</0>", "</a>")
         checked: !root.isolation
@@ -57,6 +64,10 @@ Column {
         onPicked: root.pick("Auto")
     }
     Choice {
+        th: root.th
+        width: root.width
+        showInfo: root.showInfo
+        infoButton: root.infoButton
         label: qsTr("Voice isolation")
         tooltip: root.roomAudio ? qsTr("You are currently in a meeting with others nearby. Voice isolation is disabled for you to ensure everyone is heard.")
                                 : qsTr("Isolate your voice from background noise and other voices while speaking. Only your voice will be audible.")
@@ -67,14 +78,17 @@ Column {
 
     component Choice: Item {
         id: ch
-        /// The window's theme, typed: read it as ch.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        /// The window's theme (the choice group's): read it as ch.th.<token>.
+        property Theme th
+        /// The group's info button, shown after the label when asked for.
+        property bool showInfo: false
+        property Component infoButton: null
         property string label
         property string tooltip
         property bool checked
         property bool usable: true
         signal picked()
-        width: root.width; height: 32
+        height: 32
         // Fluent's indicator: a thin ring (brand when picked, #616161 not,
         // the disabled stroke when off) and the 10 px dot.
         Rectangle {
@@ -108,8 +122,8 @@ Column {
             }
             Loader {
                 y: -2
-                active: root.showInfo && !!root.infoButton
-                sourceComponent: root.infoButton
+                active: ch.showInfo && !!ch.infoButton
+                sourceComponent: ch.infoButton
                 onLoaded: item.info = Qt.binding(() => ch.tooltip)
             }
         }
