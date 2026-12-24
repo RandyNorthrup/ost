@@ -633,12 +633,19 @@ fn effects_wait_for_the_avatar_small_frames_and_picking() {
         ..Settings::default()
     });
     let mut p = Processor::new();
-    // An avatar is the camera: its own picture.
+    // An avatar's frames are its own picture.
+    let mut a = Processor::new().avatar_frames(true);
+    let mut f = flat(8, 8, 40, 128, 128);
+    a.process(8, 8, &mut f);
+    assert_eq!(f, flat(8, 8, 40, 128, 128));
+    // A camera's frames still sending while the avatar is on get the
+    // effects (TASK-1084).
     avatar::set_active(true);
     let mut f = flat(8, 8, 40, 128, 128);
     p.process(8, 8, &mut f);
     avatar::set_active(false);
-    assert_eq!(f, flat(8, 8, 40, 128, 128));
+    assert_ne!(f, flat(8, 8, 40, 128, 128));
+    let mut f = flat(8, 8, 40, 128, 128);
     // A frame too short, or too small, for its size.
     let mut short = vec![40u8; 50];
     p.process(8, 8, &mut short);

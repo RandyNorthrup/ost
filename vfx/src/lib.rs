@@ -828,6 +828,11 @@ pub struct Processor {
     hidden: bool,
     /// Whether `blurred` is this frame's.
     blurred_now: bool,
+    /// These frames are the avatar's (the avatar camera's own sender), drawn
+    /// with its own background: Teams' video effects are the camera's. A
+    /// camera's frames get them whatever [`avatar::active`] says, so a
+    /// camera still sending while the avatar takes over shows no room.
+    avatar_frames: bool,
 }
 
 impl Drop for Processor {
@@ -874,7 +879,15 @@ impl Processor {
             segmenter,
             hidden: false,
             blurred_now: false,
+            avatar_frames: false,
         }
+    }
+
+    /// A processor for the avatar camera's frames (`on`), which keep their
+    /// own picture; otherwise a camera's.
+    pub fn avatar_frames(mut self, on: bool) -> Self {
+        self.avatar_frames = on;
+        self
     }
 
     /// How the mask kept up with the last frame.
@@ -943,8 +956,10 @@ impl Processor {
         self.hidden = false;
         self.blurred_now = false;
         // An avatar is drawn with its own background; Teams' video effects
-        // are the camera's.
-        if avatar::active() {
+        // are the camera's. Decided by where the frames come from, not by
+        // the avatar being on: a camera still sending while the avatar
+        // takes over gets its effects (TASK-1084).
+        if self.avatar_frames {
             return;
         }
         // Denoising is the camera's own filter: first, and also while you
@@ -1134,9 +1149,10 @@ impl Processor {
     /// Before a processed frame leaves (the call's sender, after the
     /// self-view took its copy): with a background chosen, a frame that
     /// still shows the room (while you pick Green Screen's colour, which
-    /// only your self-view shows) is covered (TASK-1084).
+    /// only your self-view shows) is covered (TASK-1084). An avatar's own
+    /// picture is left alone.
     pub fn seal(&mut self, width: u32, height: u32, data: &mut [u8]) {
-        if self.hidden || avatar::active() {
+        if self.hidden || self.avatar_frames {
             return;
         }
         let s = current();

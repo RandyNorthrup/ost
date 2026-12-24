@@ -1553,6 +1553,7 @@ impl CameraPreview {
         ended: Option<Box<dyn FnOnce() + Send>>,
         cancel: Option<&AtomicBool>,
     ) -> anyhow::Result<Self> {
+        let avatar = device == Some(super::camera::AVATAR_DEVICE);
         let (camera, frames) =
             super::camera::CameraCapture::start_cancellable(device, w, h, fps, cancel)?;
         if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
@@ -1567,7 +1568,8 @@ impl CameraPreview {
             .spawn(move || {
                 let _camera = camera;
                 // The preview shows the video effects as they'll be sent.
-                let mut effects = with_effects.then(ost_vfx::Processor::new);
+                let mut effects =
+                    with_effects.then(|| ost_vfx::Processor::new().avatar_frames(avatar));
                 while !stop2.load(Ordering::Relaxed) {
                     match frames.recv_timeout(std::time::Duration::from_millis(50)) {
                         Ok(mut f) => {
@@ -1679,6 +1681,11 @@ struct SendConfig {
     /// Apply the chosen video effects (background, brightness): the
     /// camera's picture, not a shared screen.
     effects: bool,
+    /// The frames are the avatar's (drawn with its own background), not a
+    /// camera's: the video effects leave them as they are. Decided by the
+    /// device, not by the avatar being on, so a camera still sending while
+    /// the avatar takes over gets its effects (TASK-1084).
+    avatar: bool,
 }
 
 /// Your avatar as the camera: Teams has the Avatars app draw at 1280 x 720
@@ -1695,6 +1702,7 @@ const AVATAR: SendConfig = SendConfig {
     repeat: None,
     health: super::call_health::Kind::VideoSend,
     effects: true,
+    avatar: true,
 };
 
 /// The capture size and rate for a camera device (the avatar's own).
@@ -1769,6 +1777,7 @@ const CAMERA: SendConfig = SendConfig {
     repeat: None,
     health: super::call_health::Kind::VideoSend,
     effects: true,
+    avatar: false,
 };
 
 /// What you share, as sent: the compact view's share preview (Teams'
@@ -1790,6 +1799,7 @@ const SCREEN: SendConfig = SendConfig {
     repeat: Some(std::time::Duration::from_secs(1)),
     health: super::call_health::Kind::ShareSend,
     effects: false,
+    avatar: false,
 };
 
 /// What a meeting's media processor asks our camera for (Teams' `vdclc`):
@@ -3043,7 +3053,9 @@ fn send_loop(
     let health = media.stream(cfg.health, ssrc);
     let mut sent = 0u64;
     let mut pacer = Pacer::default();
-    let mut effects = cfg.effects.then(ost_vfx::Processor::new);
+    let mut effects = cfg
+        .effects
+        .then(|| ost_vfx::Processor::new().avatar_frames(cfg.avatar));
     let mut overuse = Overuse::new();
     // The camera's frame size (macroblocks; 0 until its first frame).
     let mut capture_fs = 0u32;
@@ -4735,6 +4747,7 @@ mod bitrate_tests {
             repeat: None,
             health: super::super::call_health::Kind::ShareSend,
             effects: false,
+            avatar: false,
         };
         let camera = rates(&CAMERA, false, estimate, None, u32::MAX, &[1500]);
         let screen = rates(&share, false, estimate, None, u32::MAX, &[camera.want]);
@@ -4778,6 +4791,7 @@ mod bitrate_tests {
             repeat: None,
             health: super::super::call_health::Kind::ShareSend,
             effects: false,
+            avatar: false,
         };
         let camera = rates(&CAMERA, false, estimate, None, u32::MAX, &[1500]);
         let want = demand_kbps(camera.want, (1280, 720), 920, true);
