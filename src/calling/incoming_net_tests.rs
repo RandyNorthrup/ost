@@ -345,6 +345,8 @@ async fn an_answer_waits_for_the_push_channel() {
     server.sign_in();
     server.json("POST", &cc("accept"), 200, json!({}));
     let wait = std::time::Duration::from_millis(50);
+    // (None on this thread, whatever another test published meanwhile.)
+    crate::trouter::test_endpoint::set(None);
     crate::trouter::test_endpoint::set_wait(Some(wait));
     let started = std::time::Instant::now();
     let call = IncomingCall::parse(&legacy(None).to_string()).unwrap();

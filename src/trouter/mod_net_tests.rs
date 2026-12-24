@@ -334,6 +334,8 @@ fn chat_events_unwrap_only_valid_wrappers() {
 #[tokio::test]
 async fn replies_and_endpoints_follow_the_published_session() {
     let _endpoints = ENDPOINTS.lock().await;
+    // (The real endpoint, even where a test before on this thread set none.)
+    crate::trouter::test_endpoint::use_real();
     let acceptance = parsed(&data(
         1,
         "/v4/f/abc/callAgent/ep-1/h/call/acceptance",
@@ -486,6 +488,8 @@ async fn requests(server: &MockServer, prefix: &str, n: usize) -> Vec<Request> {
 #[tokio::test]
 async fn a_work_session_registers_reports_activity_and_handles_pushes() {
     let _endpoints = ENDPOINTS.lock().await;
+    // (The real endpoint, even where a test before on this thread set none.)
+    crate::trouter::test_endpoint::use_real();
     // (Its presence endpoint is published here, whatever an earlier test
     // published under the same kept endpoint id.)
     crate::api::presence::forget_published_endpoint();
@@ -660,6 +664,8 @@ async fn a_personal_account_runs_chat_and_calling_sockets_until_shutdown() {
     const CHAT_SURL: &str = "https://pub-csm-test-f.trouter.skype.com:3443/v4/f/chat/";
     const CALL_SURL: &str = "https://pub-ent-test-f.trouter.teams.microsoft.com:3443/v4/f/call/";
     let _endpoints = ENDPOINTS.lock().await;
+    // (The real endpoint, even where a test before on this thread set none.)
+    crate::trouter::test_endpoint::use_real();
     let server = MockServer::start();
     let mut config = signed_in_config();
     config.auth_flow = Some(crate::auth::TEAMS_LIVE_FLOW.into());
@@ -891,6 +897,8 @@ async fn a_failed_token_renewal_ends_the_attempt() {
 #[tokio::test]
 async fn sessions_that_break_end_with_their_error() {
     let _endpoints = ENDPOINTS.lock().await;
+    // (The real endpoint, even where a test before on this thread set none.)
+    crate::trouter::test_endpoint::use_real();
     let server = MockServer::start();
     server.sign_in();
     // No registrar named: SlimCore's default, which first turns it down.
@@ -968,6 +976,8 @@ async fn sessions_that_break_end_with_their_error() {
 #[tokio::test]
 async fn a_message_loss_is_told_once_and_acknowledged() {
     let _endpoints = ENDPOINTS.lock().await;
+    // (The real endpoint, even where a test before on this thread set none.)
+    crate::trouter::test_endpoint::use_real();
     // (Its presence endpoint is published here, whatever an earlier test
     // published under the same kept endpoint id.)
     crate::api::presence::forget_published_endpoint();
@@ -1101,6 +1111,8 @@ fn trouter_connected(ccid: &str) -> String {
 #[tokio::test]
 async fn a_v4c_session_connects_as_teams_and_the_next_one_comes_back() {
     let _endpoints = ENDPOINTS.lock().await;
+    // (The real endpoint, even where a test before on this thread set none.)
+    crate::trouter::test_endpoint::use_real();
     crate::api::presence::forget_published_endpoint();
     v4c::test_wire::set_v4c(true);
     let server = MockServer::start();
@@ -1281,6 +1293,8 @@ async fn a_v4c_session_connects_as_teams_and_the_next_one_comes_back() {
 #[tokio::test]
 async fn a_refused_check_falls_back_to_socketio_with_pushes_working() {
     let _endpoints = ENDPOINTS.lock().await;
+    // (The real endpoint, even where a test before on this thread set none.)
+    crate::trouter::test_endpoint::use_real();
     crate::api::presence::forget_published_endpoint();
     v4c::test_wire::set_v4c(true);
     let server = MockServer::start();
@@ -1350,6 +1364,8 @@ async fn a_refused_check_falls_back_to_socketio_with_pushes_working() {
 #[tokio::test]
 async fn a_sign_out_while_connecting_keeps_no_connection_parameters() {
     let _endpoints = ENDPOINTS.lock().await;
+    // (The real endpoint, even where a test before on this thread set none.)
+    crate::trouter::test_endpoint::use_real();
     v4c::test_wire::set_v4c(true);
     let server = MockServer::start();
     server.sign_in();

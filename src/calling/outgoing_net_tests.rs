@@ -2543,6 +2543,8 @@ async fn without_the_push_channel_calls_wait_then_fail_with_nothing_sent() {
     with_conversation_service(&server);
     crate::trouter::test_endpoint::set_wait(Some(SHORT_WAIT));
     let link = MeetingLink::parse_short("https://teams.microsoft.com/meet/123456?p=abc").unwrap();
+    // (None on this thread, whatever another test published meanwhile.)
+    crate::trouter::test_endpoint::set(None);
     let push = "Push channel didn't connect in time";
     let started = std::time::Instant::now();
     let errors = [
@@ -2584,6 +2586,8 @@ async fn without_the_push_channel_calls_wait_then_fail_with_nothing_sent() {
 /// waits for it and goes on with its endpoint once it's there (TASK-0803).
 #[tokio::test]
 async fn a_call_placed_before_the_push_channel_connects_goes_on_once_it_does() {
+    // (None on this thread, whatever another test published meanwhile.)
+    crate::trouter::test_endpoint::set(None);
     let connects = tokio::spawn(async {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         crate::trouter::test_endpoint::set(Some((SURL.into(), EP.into())));
@@ -2611,6 +2615,8 @@ async fn leaving_a_call_waiting_for_the_push_channel_stops_it() {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         let _ = leave.send(());
     });
+    // (None on this thread, whatever another test published meanwhile.)
+    crate::trouter::test_endpoint::set(None);
     let started = std::time::Instant::now();
     let e = err_text(place_call("19:a_b@unq.gbl.spaces", "8:orgid:b", false, cancel).await);
     assert_eq!(e, "Call cancelled");
@@ -2629,6 +2635,8 @@ async fn the_test_call_makes_sure_the_echo_chat_exists_first() {
         200,
         json!({}),
     );
+    // (None on this thread, whatever another test published meanwhile.)
+    crate::trouter::test_endpoint::set(None);
     crate::trouter::test_endpoint::set_wait(Some(SHORT_WAIT));
     let e = err_text(start_test_call(never()).await);
     crate::trouter::test_endpoint::set_wait(None);
