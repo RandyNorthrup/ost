@@ -3,9 +3,11 @@ id: TASK-0844
 title: >-
   Harness guard: check a hosted page's change to an existing event in the
   backend instead of refusing it
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@calendar-agent'
 created_date: '2026-12-15T21:49:00Z'
+updated_date: '2026-12-24T06:35:00Z'
 labels:
   - calendar
   - harness
@@ -23,6 +25,12 @@ TASK-0841's page guard (desktop/src/harness_web_guard.js) holds a hosted page's 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 In a harness run, a hosted page's change to an existing event goes through when the event's organizer and attendees (as the backend reads them) and everyone its body names are OST test accounts, and is refused otherwise or when they can't be read
-- [ ] #2 The relay can't be used by a page to bypass the rule (the answer only lets the guarded request through; nothing else)
-- [ ] #3 Tests cover the relay's request and answer shapes and the guard's waiting fetch and XMLHttpRequest paths
+- [x] #2 The relay can't be used by a page to bypass the rule (the answer only lets the guarded request through; nothing else)
+- [x] #3 Tests cover the relay's request and answer shapes and the guard's waiting fetch and XMLHttpRequest paths
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-24 (calendar agent), bb80d76fc: the guard asks rather than refuses. harness_web_guard.js posts {ostHarnessCheck:{id, method, url, action, postData, body}} to the top page. app_host.js relays it only from a frame of the app, with a 32-hex id, to the backend's new harnessCheck kind. That kind runs harness_guard::check_page (the same check_from as the backend's own requests, with the page's body) and answers {id, ok, sig}. sig is HMAC-SHA-256 of 'ost-harness-check|<id>|<ok|no>' under a per-run key baked into the guard script. The guard accepts an answer only from window.top, only for an id it is waiting on (once), and only with a valid sig, so a page can't forge a yes; it gives up after 15 s. A yes lets through only the request it was asked about. fetch and async XMLHttpRequest wait for the answer; sync XMLHttpRequest and sendBeacon still refuse. Tests: harness_web_guard.test.mjs 14/14, app_host.test.mjs 29/29, harness_guard_tests.rs 3 new (HMAC vectors), GitHub harness-tests harness_guard 28 passed (run 51523100504), clippy clean (51523110002). Red drills: no source check 13/1, no sig check 13/1, old refusal 12/2, no in-app check in app_host 28/1. #1 still needs a live harness run against an existing event.
+<!-- SECTION:NOTES:END -->
