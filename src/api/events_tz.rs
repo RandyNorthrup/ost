@@ -1384,72 +1384,28 @@ pub fn teams_key_of(
         .map(|_| key)
 }
 
-/// The Teams key whose zone keeps `tz`'s offsets on every day from `from` to
-/// `until`, for a zone without a key of its own (America/Vancouver and
-/// America/Edmonton since 2026's changes, which no longer keep Pacific's or
-/// Mountain's time): `prefer` (the mailbox's key) when it does, else one
-/// of the same country (tzdata's zone.tab), else the first in Teams' list.
-/// None when no key keeps it (tz4, TASK-1011).
-pub fn key_keeping(
-    tz: &jiff::tz::TimeZone,
+/// Whether `a` has `b`'s offsets on every day from `from` to `until`, at
+/// `from`'s time of day and at `until`: a zone [`keeps_same_time_from`]
+/// chose, checked over an event's own span (tz4, TASK-1011).
+pub fn same_offsets_over(
+    a: &jiff::tz::TimeZone,
+    b: &jiff::tz::TimeZone,
     from: jiff::Timestamp,
     until: jiff::Timestamp,
-    prefer: &str,
-) -> Option<&'static str> {
-    let keeps = |z: &jiff::tz::TimeZone| {
-        let mut t = from;
-        loop {
-            if z.to_offset(t) != tz.to_offset(t) {
-                return false;
-            }
-            if t >= until {
-                return true;
-            }
-            match t.checked_add(jiff::SignedDuration::from_hours(24)) {
-                Ok(next) => t = next.min(until),
-                Err(_) => return true,
-            }
+) -> bool {
+    let mut t = from;
+    loop {
+        if a.to_offset(t) != b.to_offset(t) {
+            return false;
         }
-    };
-    let keeping: Vec<&'static str> = listed()
-        .iter()
-        .filter(|(_, z)| keeps(z))
-        .map(|(k, _)| *k)
-        .collect();
-    if let Some(k) = keeping.iter().find(|k| **k == prefer) {
-        return Some(k);
+        if t >= until {
+            return true;
+        }
+        match t.checked_add(jiff::SignedDuration::from_hours(24)) {
+            Ok(next) => t = next.min(until),
+            Err(_) => return true,
+        }
     }
-    let country = tz.iana_name().and_then(country_of);
-    let country_of_key = |key: &str| {
-        WINDOWS_IDS
-            .iter()
-            .filter(|w| key_for_windows(w.0) == Some(key))
-            .find_map(|w| w.1.and_then(country_of))
-    };
-    country
-        .and_then(|c| keeping.iter().find(|k| country_of_key(k) == Some(c)))
-        .or_else(|| keeping.first())
-        .copied()
-}
-
-/// The country tzdata's zone.tab files an IANA zone under ("CA" for
-/// America/Vancouver); none without that file.
-fn country_of(iana: &str) -> Option<&'static str> {
-    static TAB: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
-    let tab = TAB.get_or_init(|| {
-        let dir = std::env::var("TZDIR").unwrap_or_else(|_| "/usr/share/zoneinfo".into());
-        let text = std::fs::read_to_string(format!("{dir}/zone.tab")).unwrap_or_default();
-        text.lines()
-            .filter(|l| !l.starts_with('#'))
-            .filter_map(|l| {
-                let mut f = l.split('\t');
-                let cc = f.next()?;
-                let zone = f.nth(1)?;
-                Some((cc.to_string(), zone.trim().to_string()))
-            })
-            .collect()
-    });
-    tab.iter().find(|(_, z)| z == iana).map(|(c, _)| c.as_str())
 }
 
 /// The zones of [`ZONES`] that jiff can read, in order.
@@ -1471,7 +1427,10 @@ fn listed() -> &'static [(&'static str, jiff::tz::TimeZone)] {
 /// same standard (lower) offset then. From now, not from the start of the
 /// year: a zone whose rules changed this year (British Columbia's,
 /// Alberta's in 2026) keeps the time of its new rules (TASK-1011).
-fn keeps_same_time_from(tz: &jiff::tz::TimeZone, from: jiff::Timestamp) -> Option<&'static str> {
+pub(super) fn keeps_same_time_from(
+    tz: &jiff::tz::TimeZone,
+    from: jiff::Timestamp,
+) -> Option<&'static str> {
     let year = from.to_zoned_datetime(jiff::tz::TimeZone::UTC).year();
     let at = |y: i16, m: i8, d: i8| {
         jiff::civil::date(y, m, d)
