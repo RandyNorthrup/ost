@@ -31,6 +31,14 @@ Item {
     CalendarBackend { id: calendarBackend }
     FilesBackend { id: filesBackend }
     AppHostBackend { id: appHostBackend }
+    // (What the reply boxes read from Main: no Slack keys.)
+    QtObject { id: window; property bool slackShortcuts: false }
+    // The views read their backends through Backends (round 3c).
+    Component.onCompleted: {
+        Backends.core = backend; Backends.chat = chatBackend; Backends.call = callBackend
+        Backends.settings = settingsBackend; Backends.calendar = calendarBackend
+        Backends.files = filesBackend; Backends.appHost = appHostBackend
+    }
 
     readonly property string channel: "19:kept-reply@thread.tacv2"
     readonly property string past: "This message was scheduled for a time in the past."
@@ -39,6 +47,7 @@ Item {
     // The Conversation's part ChannelPosts asks of its host.
     QtObject {
         id: postsHost
+        property var quickReactions: ["like", "heart"]
         property string editingId: ""
         property string chatId: root.channel
         function replyAttached(list, i) { return false }
@@ -46,7 +55,7 @@ Item {
         function conversationStamp(t) { return "" }
         function highlight(id) {}
         function menuOpenFor(id) { return false }
-        function splitReactions(reactions) { return { shown: reactions || [], more: [] } }
+        function splitReactions(reactions) { return { main: reactions || [], overflow: [] } }
     }
     function msg(id, text, extra) {
         return Object.assign({ id: id, kind: "message", text: text, html: "<p>" + text + "</p>", sender: "OST Test 3",
