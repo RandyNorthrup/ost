@@ -1,9 +1,11 @@
 ---
 id: TASK-1016
 title: 'New event: a Teams meeting only when Teams'' form would add one'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@calendar-agent'
 created_date: '2026-12-23T02:28:00Z'
+updated_date: '2026-12-24T06:36:00Z'
 labels:
   - calendar
   - parity
@@ -21,5 +23,11 @@ Teams desktop 26334's own New event form (the Outlook form in Teams' calendar) s
 <!-- AC:BEGIN -->
 - [ ] #1 Measured in Teams' own form: the Teams meeting switch with nobody invited, after one attendee is added, and after they are removed again; and whether it follows the mailbox's add-online-meeting-to-all-meetings setting (Outlook's calendar settings) or only whether anyone is invited. The Teams version is recorded.
 - [ ] #2 OST's New event does the same: its Teams meeting switch starts and changes as Teams' does, for your own calendar and another of yours.
-- [ ] #3 Tests pin the switch's starting state and its change on adding and removing people. A red drill fails on today's always-on default.
+- [x] #3 Tests pin the switch's starting state and its change on adding and removing people. A red drill fails on today's always-on default.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-24 (calendar agent), e5c9af5fc. What Teams' form does, as its code (Teams 26334's hosted Outlook compose, owa.72611 / HostedCalendarFunctionalBoot) reads: when the mailbox's cloud setting onlinemeetings_enabledbydefault is on (read with 'true' in any case) and the switch hasn't been set by hand, a change to the required or optional people (not rooms) turns the Teams meeting on when anyone is invited, and off again when nobody is and there's no join link yet. The setting unset counts as off there. The switch's state at open isn't in the cached code; #1 measures it. OST now: calendar_prefs reads the setting (onlineByDefault true/false/null). New event starts the switch on for a channel or personal meeting (as before) and otherwise only when someone is invited and the setting isn't off. Adding or removing people moves it as above until you set it yourself. Unset (null) follows the people, keeping today's behaviour for invited meetings; false never turns it on by itself. online_default.mjs holds the rule. Tests: online_default.test.mjs 3/3, calendar_net_tests (outlooks_online_meeting_default_is_read_as_outlook_reads_it and the defaults test) on GitHub 50 passed. Red drills: always-on at open 2/1, and without openNew's line 2/1. #1 and #2 need Teams measured in a slot.
+<!-- SECTION:NOTES:END -->
