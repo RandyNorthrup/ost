@@ -88,6 +88,7 @@ pub fn endpoint_changes() -> tokio::sync::watch::Receiver<Option<(String, String
 
 /// Tests: as if a session registered with `endpoint` ([`endpoint_changes`]).
 #[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
 #[doc(hidden)]
 pub fn announce_endpoint_for_test(endpoint: (String, String)) {
     endpoint_changes_tx().send_replace(Some(endpoint));
