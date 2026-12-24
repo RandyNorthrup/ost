@@ -86,8 +86,8 @@ case $(cat "$t/mode") in
     if [ "$n" = 1 ]; then : > "$t/reinst"; hang setsid "$t/var/lib/dpkg/info/weston.postinst"; fi
     [ ! -e "$t/reinst" ] || { echo "E: Sub-process /usr/bin/dpkg returned an error code (1)"; exit 100; }
     ;;
-  # Setting up takes 3 of the 5 s (after an apt-prefetch.sh that took 4).
-  slow-install) sleep 3 ;;
+  # Setting up takes 7 of the try's 10 s (after an apt-prefetch.sh that took 6).
+  slow-install) sleep 7 ;;
 esac
 echo "Setting up weston (14.0.2-1) ..."
 EOF
@@ -186,15 +186,18 @@ expect_count half-unpacked 'apt-get reinstall' 1
 expect_count half-unpacked 'apt-get install' 2
 says half-unpacked "unpacking again what dpkg was stopped in the middle of: weston:amd64"
 
-# An apt-prefetch.sh that takes 4 of the try's 5 s (a slow mirror) leaves
-# apt-get its own 5 s: the install isn't cut short.
+# An apt-prefetch.sh that takes 6 of the try's 10 s (a slow mirror) leaves
+# apt-get its own 10 s: the install's 7 s aren't cut short. (10 s, not the
+# other tests' 5: bounded() looks once a second and the deadline is in
+# whole seconds, so each stage needs 2 s to spare; together the two take
+# 13, past the shared limit.)
 cp "$wrapper" "$t/slow/apt-install.sh"
-printf '#!/bin/sh\nsleep 4\n' > "$t/slow/apt-prefetch.sh"
+printf '#!/bin/sh\nsleep 6\n' > "$t/slow/apt-prefetch.sh"
 real=$wrapper wrapper=$t/slow/apt-install.sh
-run slow-install 0
+run slow-install 0 OST_APT_TRY_LIMIT=10
 wrapper=$real
 expect_count slow-install 'apt-get install' 1
-grep -q "reached its 5s limit" "$t/out" && fail "slow-install: the install was stopped: $(grep "reached its 5s limit" "$t/out" | head -n 1)"
+grep -q "reached its 10s limit" "$t/out" && fail "slow-install: the install was stopped: $(grep "reached its 10s limit" "$t/out" | head -n 1)"
 
 # The lint: a plain install in a workflow or a CI script is found, with
 # where it is; the wrapper, comments, apt-get's other commands and the
