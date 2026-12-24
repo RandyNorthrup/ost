@@ -225,10 +225,14 @@ Item {
     /// the people invited.
     property bool onlineExplicit: false
     readonly property int invitedCount: required.length + optional.length
-    onInvitedCountChanged: followInvites()
-    function followInvites() {
-        if (loading || mode !== "new" || channel || backend.personalAccount || virtualAppointment) return
-        online = OnlineDefault.afterInvites({ byDefault: onlineByDefault, explicit: onlineExplicit, invited: invitedCount, joinUrl: event.join_url || "", online: online })
+    // (The people invited, the channel taken off, or Outlook's setting read
+    // only after the form opened: online_default.mjs's follow.)
+    onInvitedCountChanged: followOnline("invites")
+    onChannelChanged: followOnline("channel")
+    onOnlineByDefaultChanged: followOnline("byDefault")
+    function followOnline(what) {
+        online = OnlineDefault.follow({ loading: loading, mode: mode, channel: channel, personal: backend.personalAccount, virtualAppointment: virtualAppointment,
+            byDefault: onlineByDefault, explicit: onlineExplicit, invited: invitedCount, joinUrl: (event && event.join_url) || "", online: online }, what)
     }
     property var channel: null         // {teamId, teamName, channelId, channelName}
     /// A new event's calendars (Outlook's form shows the picker with two or
