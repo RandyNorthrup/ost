@@ -261,8 +261,8 @@ export const RICH_TEXT_ALLOW = [
   { file: "SettingsView.qml", id: "a144ba08cf", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // lead.replace("<a>", "<a href=\"learn\">") + " <a href=\"privacy\">" + 
   { file: "SettingsView.qml", id: "ea56362af2", why: "every outside string in it is escaped in QML first" }, // workLocationCard.outlookNote
   { file: "SettingsView.qml", id: "05346e4225", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Blocking a user prevents you from seeing their messages. They wi
-  { file: "SettingsView.qml", id: "5a4cc37841", why: "every outside string in it is escaped in QML first" }, // theme.esc(sug.modelData.text).replace(/\[([^\]]*)\]/g, "<b><font color
-  { file: "SettingsView.qml", id: "6bb63a4f7d", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Control what your apps can access when using Teams. Some apps ha
+  { file: "SettingsView.qml", id: "ed45229599", why: "every outside string in it is escaped in QML first" }, // root.th.esc(sug.modelData.text).replace(/\[([^\]]*)\]/g, "<b><font color
+  { file: "SettingsView.qml", id: "0358269067", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Control what your apps can access when using Teams. Some apps ha
   { file: "SettingsView.qml", id: "134df694ea", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("You have OST version <0>%1</0>.").arg(Qt.application.version).re
   { file: "SettingsView.qml", id: "a2f4d9396d", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("<0>Early Access</0> through").replace("<0>", "<b>").replace("</0
   // ShareFileDialog.qml
