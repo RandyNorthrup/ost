@@ -50,11 +50,18 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// $XDG_CONFIG_HOME/ost/ddv.json (per device, beside desktop.json).
+/// $XDG_CONFIG_HOME/ost/ddv.json (per device, beside desktop.json); a
+/// harness run's in its own folder.
 fn state_path() -> Option<std::path::PathBuf> {
     #[cfg(test)]
     if let Some(p) = net_tests::state_path() {
         return Some(p);
+    }
+    // A harness run's own config folder (TASK-1047), never the device's.
+    if crate::api::harness_guard::harness_run()
+        && let Some(dir) = std::env::var_os("OST_HARNESS_CONFIG").filter(|d| !d.is_empty())
+    {
+        return Some(std::path::PathBuf::from(dir).join("ddv.json"));
     }
     std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)

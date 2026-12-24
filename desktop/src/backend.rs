@@ -15775,8 +15775,14 @@ fn unseal_drafts(drafts: &mut Option<HashMap<String, Draft>>) {
 }
 
 /// App settings (theme and the like): $XDG_CONFIG_HOME/ost/desktop.json,
-/// owner-only. Teams keeps these per user; OST keeps them per device.
+/// owner-only. Teams keeps these per user; OST keeps them per device. A
+/// test-harness run can have a file of its own (`OST_HARNESS_SETTINGS`),
+/// so a mode that changes a setting never writes the device's (TASK-0778).
 fn settings_path() -> Option<std::path::PathBuf> {
+    #[cfg(feature = "test-harness")]
+    if let Some(own) = std::env::var_os("OST_HARNESS_SETTINGS").filter(|p| !p.is_empty()) {
+        return Some(std::path::PathBuf::from(own));
+    }
     std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
@@ -16420,11 +16426,21 @@ pub(crate) fn apply_policy_at_start() {
 
 /// Start OST when you sign in to the desktop (an XDG autostart entry).
 fn set_autostart(on: bool) -> anyhow::Result<()> {
-    let dir = std::env::var_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
-        .ok_or_else(|| anyhow::anyhow!("No config directory"))?
-        .join("autostart");
+    // (A harness run's goes in its own folder, TASK-1047.)
+    #[cfg(feature = "test-harness")]
+    let own = crate::harness_config::own_path("autostart");
+    #[cfg(not(feature = "test-harness"))]
+    let own: Option<std::path::PathBuf> = None;
+    let dir = match own {
+        Some(d) => d,
+        None => std::env::var_os("XDG_CONFIG_HOME")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))
+            })
+            .ok_or_else(|| anyhow::anyhow!("No config directory"))?
+            .join("autostart"),
+    };
     let file = dir.join("ost-desktop.desktop");
     if !on {
         match std::fs::remove_file(&file) {
