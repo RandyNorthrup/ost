@@ -20,6 +20,11 @@ Main.qml's names next to CallWindow.qml's).
     tools/lint/qml_text_strings.py            # against the merge base with origin/main
     tools/lint/qml_text_strings.py --base REV # against REV
 
+A string the test checks is ABSENT (`!card.contains(..)`, `!s.includes(..)`,
+assert.doesNotMatch, `indexOf(..) < 0`, `.find(..).is_none()`) is skipped: the
+rename that removed it makes that test pass. One in a check with another "!"
+is a notice, not a hit.
+
 Exit 1 when a literal is gone, else 0. Fix such a test by the new spelling,
 never by a looser check.
 """
@@ -185,6 +190,47 @@ def default_base():
         return "HEAD^"
 
 
+# A test that asserts a string is ABSENT (Codex on #943): a rename that
+# removed the old spelling makes it pass, so the string isn't "lost".
+NEGATED_CALL = re.compile(r"(?<![\w])!\s*\(?[^!;{}&|,?]*?\.\s*(?:contains|includes|starts_with|ends_with|startsWith|endsWith|is_match|test)\s*\(\s*&?$")
+ABSENCE_ASSERT = re.compile(r"\b(?:doesNotMatch|notMatch|doesNotInclude|notInclude|not\.toMatch|not\.toContain)\s*\([^;]*$")
+ABSENT_AFTER = re.compile(r"\s*\)\s*(?:<\s*0|={2,3}\s*-1|\.is_none\(\)|,\s*false\b|,\s*-1\b)")
+
+
+def literal_end(src, offset):
+    """The offset after the literal whose text starts at `offset`."""
+    d = src[offset - 1:offset]
+    if d == "/":
+        end = js_regex_end(src, offset - 1)
+        return end
+    if d == '"':
+        hashes = len(src[:offset - 1]) - len(src[:offset - 1].rstrip("#"))
+        if hashes or src[offset - 2:offset - 1] == "r":
+            close = '"' + "#" * hashes
+            j = src.find(close, offset)
+            return len(src) if j < 0 else j + len(close)
+    j = offset
+    while j < len(src) and src[j] != d and src[j] != "\n":
+        j += 2 if src[j] == "\\" else 1
+    return j + 1
+
+
+def absence(src, offset):
+    """"absent" when the literal at `offset` is inside a check that the
+    string is NOT there (`!s.contains(..)`, `!s.includes(..)`,
+    assert.doesNotMatch, `indexOf(..) < 0` or `, -1)`, `.find(..).is_none()`), "doubt"
+    when its statement holds a "!" otherwise, else None."""
+    before = re.sub(r"(?:\br#*)?[\"'`/]$", "", src[max(0, offset - 400):offset])
+    stmt = re.split(r"[;{}]", before)[-1]
+    if NEGATED_CALL.search(stmt) or ABSENCE_ASSERT.search(stmt):
+        return "absent"
+    if ABSENT_AFTER.match(src, literal_end(src, offset)):
+        return "absent"
+    if re.search(r"(?<![\w])!(?!=)", stmt):
+        return "doubt"
+    return None
+
+
 def lost(test_path, test_src, now, then):
     """([hits], [notices]) for one test file: `now(name)` and `then(name)`
     give a QML file's text in this tree and at the base."""
@@ -202,8 +248,13 @@ def lost(test_path, test_src, now, then):
         kept = [n for n in names if text in now(n)]
         line_no = test_src[:offset].count("\n") + 1
         line = f"{test_path}:{line_no}: {text[:100]!r} (gone from {', '.join(gone)}"
+        how = absence(test_src, offset)
+        if how == "absent":
+            continue
         if kept:
             notices.append(line + f"; still in {', '.join(kept)})")
+        elif how == "doubt":
+            notices.append(line + "; its check has a \"!\": an absence check? look)")
         else:
             hits.append(line + ")")
     return hits, notices
