@@ -197,7 +197,7 @@
    "unqualified": 1
   },
   "desktop/qml/CaptionsWindow.qml": {
-   "unqualified": 51
+   "unqualified": 3
   },
   "desktop/qml/CardResponseBar.qml": {
    "unqualified": 1
@@ -634,7 +634,7 @@
    "unqualified": 4
   },
   "desktop/qml/MeetingTile.qml": {
-   "unqualified": 30
+   "unqualified": 2
   },
   "desktop/qml/MeetingTimerStrip.qml": {
    "unqualified": 1
@@ -1065,7 +1065,7 @@
    "unqualified": 43
   },
   "desktop/qml/TranscriptPane.qml": {
-   "unqualified": 60
+   "unqualified": 1
   },
   "desktop/qml/UndoDeleteButton.qml": {
    "unqualified": 2
