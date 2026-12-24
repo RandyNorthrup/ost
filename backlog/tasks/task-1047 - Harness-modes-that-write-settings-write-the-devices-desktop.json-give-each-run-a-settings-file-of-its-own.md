@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@test-infra'
 created_date: '2026-12-24T02:31:00Z'
-updated_date: '2026-12-24T19:10:00Z'
+updated_date: '2026-12-24T21:04:00Z'
 labels:
   - testing
   - harness
@@ -104,6 +104,9 @@ Every path chosen by the harness, checked (grep over src and desktop/src for har
 The marker (a75ebd770, 9280cbea7): --notif-banner-test has a harness-no-account line, so CI's no-account step (tools/ci/no-account-modes.sh, TASK-0942) runs it offscreen; it ends with NBT-DONE <failures>, where a report without the call, the meeting and the first message, or a setting not back as it was, is a failure. (Teams shows three banners, generateUpdatedActiveState; the @mention, fourth, waits off screen. The first CI run, 51643840274, failed on a check of four, now fixed.)
 - Base (GitHub, app-steps 4,12), run 51647180134: "no-account-modes: 2 run(s), all passed" (--meeting-chat-card-test=layouts and --notif-banner-test).
 - Drill, settings_path without its OST_HARNESS_SETTINGS branch, run 51643851030: step 12 red; both modes exit 6 with HARNESS-CONFIG-CHANGED for .../ost/desktop.json and .../ost/.desktop.json.lock (added). (A harness-mode run, not a cargo or Qt test: judged from the step's log, which bin/drill-verdict doesn't read.) Not committed; backend.rs restored from a copy.
+
+Review round 4 (Codex, harness_config.rs:185), 2026-12-24: a window that restarted itself reuses its own folder (own_path) and returned before the run was marked isolated, so after a restart config_isolated() was false and ddv.json, the autostart entry and the rest went back to the device's files. Now isolate() marks the run in both branches (isolate_in, one mark at the end); the other early returns are harmless: outside a harness run nothing is isolated, and without a config folder the run is refused before anything is written.
+- Checks (GitHub, harness-tests harness_config) on b89af40b1: base run 51664069786, "BASE OK: 11 ran, 0 failed". Drill: the mark moved back into the new-folder branch only, run 51664079934: "RED: harness_config::tests::a_window_that_restarted_itself_is_marked_isolated_too" (10 passed, 1 failed).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
