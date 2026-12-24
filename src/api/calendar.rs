@@ -5410,6 +5410,20 @@ fn in_event_zone<'a>(
                 |t| t + crate::clock::days(1),
             ),
     };
+    // (A form whose offset isn't the system's: made in the mailbox's zone
+    // when that zone has its offset, so the middle tier reads it right as it
+    // is; else the system's zone changed since, and a repeat's weekdays are
+    // the old zone's.)
+    if start.offset() != system.to_offset(from) {
+        if super::events_tz::zone_named(&form.time_zone).is_some_and(|z| {
+            z.to_offset(from) == start.offset() && z.to_offset(end.timestamp()) == end.offset()
+        }) {
+            return Ok(Cow::Borrowed(form));
+        }
+        if form.recurrence.is_some() {
+            bail!("Your computer's time zone changed. Open the form again. Nothing was sent.");
+        }
+    }
     let key = system
         .iana_name()
         .and_then(super::events_tz::teams_key)
@@ -5429,11 +5443,6 @@ fn in_event_zone<'a>(
             written(&end, &zone),
         ));
     };
-    // (A repeat's weekdays are the form's zone's: the system's, unless it
-    // changed since the form read its offset.)
-    if form.recurrence.is_some() && start.offset() != system.to_offset(from) {
-        bail!("Your computer's time zone changed. Open the form again. Nothing was sent.");
-    }
     let zone = super::events_tz::zone_for_key(key)
         .with_context(|| format!("Outlook has no time zone for {key:?}"))?;
     // (A system on UTC: "UTC", as the middle tier's event always named it,
