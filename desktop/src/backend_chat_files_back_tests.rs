@@ -509,12 +509,16 @@ fn kept_files_go_to_their_chat_once_under_the_same_sign_in() {
 #[test]
 fn a_chat_windows_sends_take_its_delivery_option() {
     let src = include_str!("backend_chat.rs");
-    for name in ["send_chat_window_message", "send_chat_window_files"] {
-        let at = src.find(&format!("    pub fn {name}(")).unwrap();
+    // (The message's: window_send, send_paths_tests.)
+    for name in ["window_send", "send_chat_window_files"] {
+        let at = src
+            .find(&format!("    pub fn {name}("))
+            .or_else(|| src.find(&format!("    pub(super) fn {name}(")))
+            .unwrap();
         let b = &src[at..];
         let body = &b[..b.find("\n    }\n").unwrap()];
         assert!(
-            body.contains("std::mem::take(&mut ") && body.contains(".rust_mut().next_importance)"),
+            body.contains("std::mem::take(&mut ") && body.contains("next_importance)"),
             "{name}"
         );
         assert!(!body.contains("String::new(),\n        );"), "{name}");

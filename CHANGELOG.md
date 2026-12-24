@@ -22,6 +22,12 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   app's answer that arrives after you switched chats goes to the chat it
   was picked in (TASK-0956).
 
+- **A picture pasted in a chat's own window arrives.** A pasted picture or
+  captioned sticker sent from a chat popped out into its own window, or
+  from a private chat in a call window, went as an empty picture: it was
+  never uploaded. It now uploads first, as in the main window, and a
+  message that can't go comes back to its window's box (TASK-1076).
+
 ## [0.6.4] - 2026-12-24
 
 A bug-fix release. A message or channel post that can't be sent now comes

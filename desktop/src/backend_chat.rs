@@ -1653,6 +1653,8 @@ pub(super) struct RichSend {
     /// draft its sending is done with, cleared once it goes unless written
     /// again since (0.6.1).
     pub(super) draft_at_send: Option<u64>,
+    /// Sent from a chat's own window (its timeline "win:{chat}").
+    pub(super) window: bool,
 }
 
 /// A rich message that couldn't go, back to its chat (0.6.1): `draft` is
@@ -1731,7 +1733,40 @@ impl ChatRust {
             box_media,
             session: teams_cli::auth::session(),
             draft_at_send,
+            window: false,
         })
+    }
+
+    /// A chat window's message (`chat`, its box's `html`, pictures and
+    /// quote) with what that box set just before (its delivery option,
+    /// link preview, app card and Loop component), sent as a rich message
+    /// is: its pasted pictures uploaded first. (Before, they went as empty
+    /// pictures: the window built its HTML without uploading them.)
+    pub(super) fn window_send(
+        &mut self,
+        chat: String,
+        html: String,
+        box_media: Vec<serde_json::Value>,
+        quote: Option<api::messages::Quote>,
+    ) -> RichSend {
+        let compose = Compose {
+            quote,
+            importance: std::mem::take(&mut self.next_importance),
+            url_preview: self.next_url_preview.take(),
+            url_preview_on_send: std::mem::take(&mut self.next_url_preview_on_send),
+            app_card: self.next_app_card.take(),
+            loop_component: self.next_loop.take(),
+            ..Default::default()
+        };
+        RichSend {
+            chat,
+            html,
+            compose,
+            box_media,
+            session: teams_cli::auth::session(),
+            draft_at_send: None,
+            window: true,
+        }
     }
 
     /// Whether its chat's draft goes once a rich message is sent: only the
@@ -1809,6 +1844,7 @@ impl ChatRust {
             chat,
             html,
             mut compose,
+            window,
             ..
         } = send;
         if !refs.is_empty() {
@@ -1826,8 +1862,14 @@ impl ChatRust {
             serde_json::to_string(&mentions).unwrap_or_default()
         };
         let schedule = compose.schedule_ms.take();
+        // (A chat window's message shows in that window's timeline.)
+        let timeline = if window {
+            format!("win:{chat}")
+        } else {
+            chat.clone()
+        };
         Some((
-            compose_outgoing(&chat, chat.clone(), html, mentions, compose),
+            compose_outgoing(&timeline, chat.clone(), html, mentions, compose),
             schedule,
         ))
     }
@@ -2167,6 +2209,14 @@ pub(super) fn back_draft(
         "importance": importance,
         "post": post,
     })
+}
+
+/// Whether a rich message that couldn't go is offered to the boxes before
+/// its chat's kept draft: when its chat is the one the main window shows
+/// (`open`), or it was sent from a chat's own window (`window`), whose box
+/// takes it while the main window shows another chat.
+pub(super) fn offered_to_boxes(open: bool, window: bool) -> bool {
+    open || window
 }
 
 /// Whether `o` carries a banner picture still to upload (an announcement's
@@ -8462,7 +8512,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn send_chat_window_message(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         chat_id: &QString,
         editor_html: &QString,
         media_json: &QString,
@@ -8474,47 +8524,20 @@ impl qobject::ChatBackend {
         }
         let media: Vec<api::messages::ComposeMedia> =
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
-        let (html, mentions) =
-            api::messages::teams_html_with_media(&editor_html.to_string(), &media);
-        // The window's compose Loop component (set just before), which
-        // goes even without text, as from the main window.
-        let mut this = self;
-        let loop_component = this.as_mut().rust_mut().next_loop.take();
-        if html.trim().is_empty() && loop_component.is_none() {
-            return;
-        }
-        // (The window's box asked send_refusal, "window", before it let go.)
-        if let Some(why) = refusal(html.len(), None, teams_cli::clock::now_ms()) {
-            core_status(QString::from(why.as_str()));
-            return;
-        }
-        let mentions = if mentions.is_empty() {
-            String::new()
-        } else {
-            serde_json::to_string(&mentions).unwrap_or_default()
-        };
+        let box_media: Vec<serde_json::Value> =
+            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
         let quote: Option<api::messages::Quote> =
             serde_json::from_str(&quote_json.to_string()).ok();
-        // (The window's delivery option, set just before.)
-        let importance = std::mem::take(&mut this.as_mut().rust_mut().next_importance);
-        let mut o = new_outgoing(
-            &format!("win:{chat}"),
-            chat.clone(),
-            html,
-            mentions,
-            quote,
-            importance,
-        );
-        o.loop_component = loop_component;
-        // (The window's link preview and app card, set just before: taken
-        // for this message, 0.6.1.)
-        let app_card = this.as_mut().rust_mut().next_app_card.take();
-        o.url_preview_on_send =
-            std::mem::take(&mut this.as_mut().rust_mut().next_url_preview_on_send)
-                && app_card.is_none();
-        o.url_preview = this.as_mut().rust_mut().next_url_preview.take();
-        o.app_card = app_card.map(|c| (c, api::link_unfurl::new_card_client_id()));
-        this.submit_outgoing(o);
+        // (The window's box asked send_refusal, "window", before it let
+        // go.) As the main window's rich message: its pasted pictures and
+        // captioned stickers uploaded first, then sent with what its box
+        // set (its delivery option, link preview, app card and Loop
+        // component, taken now); refused or not uploaded, back to its chat.
+        let send =
+            self.as_mut()
+                .rust_mut()
+                .window_send(chat, editor_html.to_string(), box_media, quote);
+        self.send_rich_as(send, media);
     }
 
     pub fn send_chat_window_files(
@@ -13339,8 +13362,10 @@ impl qobject::ChatBackend {
 
     /// A rich message whose pictures couldn't upload: back in its chat's
     /// box when that chat is shown (as at Send, the text typed since after
-    /// it), else in its kept draft; never in another chat's (0.6.1).
+    /// it), or, sent from a chat's own window, in that window's box; else in
+    /// its kept draft; never in another chat's (0.6.1).
     pub(super) fn rich_failed(mut self: Pin<&mut Self>, send: RichSend) {
+        let window = send.window;
         let Some(back) = self.rust().rich_back(send) else {
             return;
         };
@@ -13349,7 +13374,10 @@ impl qobject::ChatBackend {
                 "Couldn't send the picture. Your Loop component is in the message as a link.",
             )));
         }
-        if back.open {
+        // (Offered to the boxes when its chat is shown in the main window,
+        // or it came from a chat's own window: that window's box takes it
+        // while the main window shows another chat.)
+        if offered_to_boxes(back.open, window) {
             // Its quote, delivery option and schedule in its chat's draft
             // too: the box's saves keep them from there (TASK-0978).
             if returned_options_kept(self.as_mut().drafts_mut(), &back.chat, &back.draft) {
@@ -13711,3 +13739,6 @@ mod files_back_tests;
 #[cfg(test)]
 #[path = "backend_chat_refusal_tests.rs"]
 mod refusal_tests;
+#[cfg(test)]
+#[path = "backend_chat_send_paths_tests.rs"]
+mod send_paths_tests;
