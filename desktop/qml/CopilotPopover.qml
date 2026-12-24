@@ -48,8 +48,12 @@ Popup {
     property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
-    /// The ComposeBox and its box.
-    property Item compose: null
+    /// The ComposeBox and its box. (`compose` is untyped: typed as
+    /// ComposeBox, which holds this popup, the module has a cyclic
+    /// dependency and Main.qml can't load; ci_guard.test.mjs. Its members
+    /// used here: plainText(), editor, focusEditor(), escapeHtml(),
+    /// formattedText().)
+    property var compose: null
     property Item box: null
     property Item toolbar: null
     property bool postMode: false
