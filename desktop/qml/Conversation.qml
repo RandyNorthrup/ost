@@ -304,7 +304,17 @@ Rectangle {
     // (Not win, as in ComposeBox: a window that is id: win and makes this in
     // an unbound Component would reach this instead of its own, TASK-0972.)
     readonly property var mainWindow: window
-    function focusCompose() { if (compose.visible) input.forceActiveFocus() }
+    /// The compose box's editor takes the keyboard; false when it can't
+    /// (no box here, or its editor not shown).
+    function focusCompose() {
+        if (!compose.visible || !input.visible || !input.enabled) return false
+        input.forceActiveFocus(Qt.TabFocusReason)
+        return input.activeFocus
+    }
+    function tabPastList() {
+        const n = list.nextItemInFocusChain(true)
+        if (n && n !== list && !n.toString().startsWith("QQuickRootItem")) n.forceActiveFocus(Qt.TabFocusReason)
+    }
     /// Teams' Move focus to message pane (Ctrl+M): the newest messages.
     function focusMessages() {
         root.tab = ""
@@ -428,7 +438,9 @@ Rectangle {
         case Qt.Key_Down: e.accepted = true; root.focusMessageAt(i - 1); return
         case Qt.Key_Home: e.accepted = true; root.focusMessageAt(root.listRows.length - 1); return
         case Qt.Key_End: e.accepted = true; root.focusMessageAt(0); return
-        case Qt.Key_Tab: e.accepted = true; root.focusCompose(); return
+        // (No editor to go to: the next stop after the list, never the
+        // window itself, TASK-1110.)
+        case Qt.Key_Tab: e.accepted = true; if (!root.focusCompose()) root.tabPastList(); return
         case Qt.Key_Escape: e.accepted = true; root.leaveToList(); return
         case Qt.Key_Return: case Qt.Key_Enter: e.accepted = true; if (live && !root.selecting) msg.focusReactions(); return
         // Picking messages (Forward ▸ Multiple messages): Space picks or
