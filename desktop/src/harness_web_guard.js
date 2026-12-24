@@ -394,9 +394,16 @@
         // The state a refused request was left in (see failed below): an
         // open() starts afresh.
         const FAILED_STATE = ["readyState", "status", "statusText", "response", "responseText", "responseURL"];
+        // (The native timeout, read before the guard's own below replaces it.)
+        const tmo = Object.getOwnPropertyDescriptor(XHR.prototype, "timeout");
         XHR.prototype.open = function (method, url, async) {
             const was = state(this);
             if (was && was.failed) for (const k of FAILED_STATE) delete this[k];
+            // (The page's own timeout back in the native property: a yes
+            // in time left what was left of it there.)
+            if (was && was.pageTimeout !== undefined && tmo && typeof tmo.set === "function") {
+                try { tmo.set.call(this, was.pageTimeout); } catch (e) { /* as it was */ }
+            }
             keep(this, { method: method, url: url, action: "", postData: "", sync: arguments.length > 2 && !async });
             return open0.apply(this, arguments);
         };
@@ -459,7 +466,6 @@
         // in time goes with what is left of it. A timeout the page sets
         // while OST is asked is read when it is set; the page reads back
         // the value it set.
-        const tmo = Object.getOwnPropertyDescriptor(XHR.prototype, "timeout");
         const now = typeof Date.now === "function" ? Date.now.bind(Date) : () => new Date().getTime();
         function timeoutOf(xhr, h) {
             let t = h.pageTimeout;
@@ -535,13 +541,14 @@
                 // and its body as checked.
                 if (state(xhr) !== h || h.dropped) return undefined;
                 if (ok) {
+                    // (The native timeout always written: what is left of
+                    // the page's, or 0 when it has none, also one it
+                    // cleared while OST was asked.)
                     const t = timeoutOf(xhr, h);
-                    if (t) {
-                        const left = h.since + t - now();
-                        if (left <= 0) { h.dropped = true; ended(xhr, h, "timeout"); return undefined; }
-                        h.pageTimeout = t;
-                        try { if (tmo && typeof tmo.set === "function") tmo.set.call(xhr, left); } catch (e) { /* as it was */ }
-                    }
+                    const left = t ? h.since + t - now() : 0;
+                    if (t && left <= 0) { h.dropped = true; ended(xhr, h, "timeout"); return undefined; }
+                    h.pageTimeout = t;
+                    try { if (tmo && typeof tmo.set === "function") tmo.set.call(xhr, left); } catch (e) { /* as it was */ }
                     h.sent = true;
                     return send0.call(xhr, sent);
                 }

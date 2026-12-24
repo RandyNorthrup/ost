@@ -596,4 +596,30 @@ test("an XMLHttpRequest's timeout counts from send(), the wait for OST included 
     await until(() => f.sent.length > 1);
     assert.equal(f.sent.length, 2);
     assert.deepEqual(d.events, []);
+    // Cleared while OST is asked: sent with no timeout at all.
+    const e = new f.window.XMLHttpRequest();
+    e.open("PATCH", EVENT);
+    e.timeout = 1000;
+    clock.t = 200000;
+    e.send(PATCH.body);
+    await settle();
+    e.timeout = 0;
+    clock.t = 200500;
+    f.answer({ ok: true });
+    await until(() => f.sent.length > 2);
+    assert.equal(f.sent.length, 3);
+    assert.equal(e.t, 0);
+    assert.equal(e.timeout, 0);
+    // The same object opened again after a yes in time: the page's own
+    // timeout, not what was left of it, for the next request too.
+    b.open("PATCH", EVENT);
+    assert.equal(b.timeout, 1000);
+    assert.equal(b.t, 1000);
+    clock.t = 300000;
+    b.send(PATCH.body);
+    await settle();
+    f.answer({ ok: true });
+    await until(() => f.sent.length > 3);
+    assert.equal(f.sent.length, 4);
+    assert.equal(b.t, 1000);
 });
