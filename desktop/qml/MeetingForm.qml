@@ -231,7 +231,7 @@ Item {
     onChannelChanged: followOnline("channel")
     onOnlineByDefaultChanged: followOnline("byDefault")
     function followOnline(what) {
-        online = OnlineDefault.follow({ loading: loading, mode: mode, channel: channel, personal: backend.personalAccount, virtualAppointment: virtualAppointment,
+        online = OnlineDefault.follow({ loading: loading, mode: mode, channel: channel, personal: root.personalAccount, virtualAppointment: virtualAppointment,
             byDefault: onlineByDefault, explicit: onlineExplicit, invited: invitedCount, joinUrl: (event && event.join_url) || "", online: online }, what)
     }
     property var channel: null         // {teamId, teamName, channelId, channelName}
@@ -242,6 +242,9 @@ Item {
     property string targetCalendar: ""
     property string mailbox: ""
     property bool personalInvites: false
+    /// Signed in with a personal (Microsoft) account: its events are
+    /// always online.
+    readonly property bool personalAccount: backend.personalAccount
     property bool facilitator: false
     property string showAs: "Busy"
     property string lobbyBypass: "People in my org and guests"
@@ -765,7 +768,7 @@ Item {
         // (A channel's meeting and a personal account's are always online;
         // a new event otherwise has a Teams meeting once someone is
         // invited, as Teams' New event form: TASK-1016.)
-        online = channel || backend.personalAccount ? true : OnlineDefault.atOpen({ byDefault: onlineByDefault, invited: invitedCount })
+        online = channel || root.personalAccount ? true : OnlineDefault.atOpen({ byDefault: onlineByDefault, invited: invitedCount })
         loading = false
         if (required.length) availabilityWanted(allMails())
         titleInput.forceActiveFocus()
@@ -1028,7 +1031,7 @@ Item {
             recurrenceKept: recurrenceEdited && !!(recurrence && recurrence.read),
             targetAudience: audience || 0,
             scope: seriesScoped ? scope : "",
-            online: channel || backend.personalAccount ? true : online,
+            online: channel || root.personalAccount ? true : online,
             channel: channel,
             recurrence: recurrence ? { patternType: recurrence.patternType, daily: recurrence.daily, weekly: recurrence.weekly, monthly: recurrence.monthly, yearly: recurrence.yearly, range: { startDate: recurrence.start, endDate: recurrence.end } } : null,
             showAs: showAs,
