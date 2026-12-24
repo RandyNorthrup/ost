@@ -3,10 +3,11 @@ id: TASK-0731
 title: >-
   Lines thinner than a device pixel vanish at 100 % scale (Settings, search
   cards and elsewhere)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-12T04:40:00Z'
-updated_date: '2026-12-23T20:47:00Z'
+updated_date: '2026-12-24T05:46:00Z'
 labels:
   - parity
   - desktop
@@ -36,4 +37,12 @@ Real pixels under WSLg, 2026-12-23 20:42–20:43 UTC (testpc2, slot s0945a; a qm
 - Search results lines: 0.67 gives 8, 9 and 10 of 10; tableBorder 10 at each.
 - Toolbar separators: 0.67 gives 10, 9 and 10 of 10; tableBorder 10 at each.
 - So 0.67 skips lines at 100 % and 125 % and tableBorder draws every one at all three scales, each one device pixel (#E0E0E0, no faint half-covered rows). This is the replica scene; AC #2 still wants OST's own Settings, search results and chat list at 100 % and 150 %. Pictures: ~/.cache/ost-agents/shell-logs/s0945a-hl/.
+
+- 2026-12-24, AC #1 code (branch task-0731-hairline-lint, built on the qmllint chain ql-round3e2 so no qmllint count rises; it lands after that chain):
+  - tools/lint/qml_hairlines.py also counts a sub-pixel branch of a choice in a size (an input's line at rest, height: field.activeFocus ? 2 : 0.67); its --fix moved 275 lines to Theme's tableBorder, five more by hand. Four sub-pixel sizes that aren't lines are exempt with their reason (a folded section, a spacer twice, a glyph bar).
+  - Twelve lines stay 0.67 as the lint's baseline (PostThread 6, SearchSuggest 4, ChatList 1, MeetingForm 1): delegates that still read the theme unqualified, where a tableBorder read would add a qmllint finding; each file's qmllint round moves them. So AC #1 is not met until those rounds land.
+  - tableBorder is one device pixel on the lowest-scale screen (hairlineFor), not the first screen's.
+  - tst_hairlines.qml (9 passed): the value at 100/125/150/200 % and mixed screens, and fifteen lines at Settings' fractional rows drawn one pixel thick. Red drills: the first screen only (mixed screens fail); a plain 0.67 (5 fail). The software renderer used by qmltestrunner rounds a 0.67 line to a row, so the skipping itself is only seen on a GPU (the WSLg scene above).
+  - Lint tests 10 pass; red without the choice form (2 fail). Full QML suite on the chain: 91 files pass. qmllint on every changed file: none above the baseline.
+- AC #2 needs OST's own Settings, search results and chat list at 100 % and 150 % on a box (a harness build; no account).
 <!-- SECTION:NOTES:END -->
