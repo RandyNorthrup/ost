@@ -2943,9 +2943,10 @@ async fn outlooks_start_up_saves_a_new_mailboxs_language_and_time_zone_before_it
     assert_eq!(server.requests_to(LANG).len(), 1);
 }
 
-/// TASK-0799: the weather's gate is the start-up's answer (its flight and
-/// optional connected experiences), kept for the run; a start-up that
-/// never answers leaves it unknown, so the weather stays hidden.
+/// TASK-0799: the weather's gate is the start-up's answer (its flights in
+/// applicationSettings ▸ settings ▸ Features, and optional connected
+/// experiences), kept for the run; a start-up that never answers leaves it
+/// unknown, so the weather stays hidden.
 #[tokio::test]
 async fn outlooks_start_up_answer_sets_the_weathers_gate() {
     const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
@@ -2957,8 +2958,9 @@ async fn outlooks_start_up_answer_sets_the_weathers_gate() {
         STARTUP,
         200,
         json!({"owaUserConfig": {"PrimeSettings": {"Items": [{"Id": "PrivacyConfiguration",
-            "Value": {"settings": {"enableOptionalConnectedExperiences": true}}}]}},
-            "applicationSettings": {"Features": {"cal-mf-calendarWeatherDetails": true}}}),
+            "Value": {"settings": {"enableOptionalConnectedExperiences": null}}}]}},
+            "features": [{"name": "a"}],
+            "applicationSettings": {"settings": {"Features": {"cal-mf-calendarWeatherDetails": true}}}}),
     );
     server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
     assert_eq!(weather_gate(), None);
@@ -2966,7 +2968,7 @@ async fn outlooks_start_up_answer_sets_the_weathers_gate() {
     let g = weather_gate().expect("the start-up's gate");
     assert!(g.allows(), "{g:?}");
 
-    // Privacy roaming on: unknown, hidden.
+    // The privacy feature on and its settings roaming: unknown, hidden.
     let server = MockServer::start();
     let _client = web(&server);
     boot_outlook_in_tests();
@@ -2976,8 +2978,8 @@ async fn outlooks_start_up_answer_sets_the_weathers_gate() {
         200,
         json!({"owaUserConfig": {"PrimeSettings": {"Items": [{"Id": "PrivacyConfiguration",
             "Value": {"settings": {"enableOptionalConnectedExperiences": true}}}]}},
-            "applicationSettings": {"Features": {"cal-mf-calendarWeatherDetails": true,
-                "settings-privacySettingsRoaming": true}}}),
+            "applicationSettings": {"settings": {"Features": {"cal-mf-calendarWeatherDetails": true,
+                "settings-privacySettings": true, "settings-privacySettingsRoaming": true}}}}),
     );
     server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
     cancel_event(&json!({"id": "EV_2"}), "", "").await.unwrap();
