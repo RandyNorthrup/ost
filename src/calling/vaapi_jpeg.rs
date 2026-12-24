@@ -319,6 +319,84 @@ pub(crate) fn parse(jpeg: &[u8]) -> Option<Headers> {
     ok.then_some(h)
 }
 
+/// The picture, quantisation, Huffman and slice parameters the driver is
+/// given for a JPEG with headers `h` (tables the JPEG leaves out are
+/// K.3's defaults).
+fn parameters(h: &Headers) -> (PictureParameter, IqMatrix, HuffmanBuffer, SliceParameter) {
+    let mut pic = PictureParameter {
+        width: h.width,
+        height: h.height,
+        components: [PicComponent::default(); 255],
+        num_components: h.components.len() as u8,
+        color_space: 0,
+        rotation: 0,
+        crop: [0; 4],
+        reserved: [0; 5],
+    };
+    for (p, &(id, hs, vs, tq)) in pic.components.iter_mut().zip(&h.components) {
+        *p = PicComponent {
+            id,
+            h: hs,
+            v: vs,
+            tq,
+        };
+    }
+    let mut iq = IqMatrix {
+        load: [0; 4],
+        tables: [[0; 64]; 4],
+        reserved: [0; 4],
+    };
+    for (n, q) in h.quant.iter().enumerate() {
+        if let Some(q) = q {
+            iq.load[n] = 1;
+            iq.tables[n] = *q;
+        }
+    }
+    let (dc_default, ac_default) = default_tables();
+    let empty = HuffTable {
+        num_dc: [0; 16],
+        dc: [0; 12],
+        num_ac: [0; 16],
+        ac: [0; 162],
+        pad: [0; 2],
+    };
+    let mut huff = HuffmanBuffer {
+        load: [1, 1],
+        tables: [empty; 2],
+        reserved: [0; 4],
+    };
+    for n in 0..2 {
+        let (dcc, dcv) = h.dc[n].as_ref().unwrap_or(&dc_default[n]);
+        let (acc, acv) = h.ac[n].as_ref().unwrap_or(&ac_default[n]);
+        let t = &mut huff.tables[n];
+        t.num_dc = *dcc;
+        t.dc[..dcv.len()].copy_from_slice(dcv);
+        t.num_ac = *acc;
+        t.ac[..acv.len()].copy_from_slice(acv);
+    }
+    let (start, end) = h.data;
+    let mut slice = SliceParameter {
+        data_size: (end - start) as u32,
+        data_offset: 0,
+        data_flag: 0,
+        horizontal: 0,
+        vertical: 0,
+        components: [SliceComponent::default(); 4],
+        num_components: h.scan.len() as u8,
+        restart_interval: h.restart,
+        num_mcus: h.mcus(),
+        reserved: [0; 4],
+    };
+    for (s, &(sel, dc, ac)) in slice.components.iter_mut().zip(&h.scan) {
+        *s = SliceComponent {
+            selector: sel,
+            dc,
+            ac,
+        };
+    }
+    (pic, iq, huff, slice)
+}
+
 /// A JPEG decoder config for surfaces of format `rt`.
 fn config(d: &Device, rt: c_uint) -> Option<u32> {
     let mut attrib = [ConfigAttrib {
@@ -399,77 +477,7 @@ impl Decoder {
             (s.context, s.surface)
         };
 
-        let mut pic = PictureParameter {
-            width: h.width,
-            height: h.height,
-            components: [PicComponent::default(); 255],
-            num_components: h.components.len() as u8,
-            color_space: 0,
-            rotation: 0,
-            crop: [0; 4],
-            reserved: [0; 5],
-        };
-        for (p, &(id, hs, vs, tq)) in pic.components.iter_mut().zip(&h.components) {
-            *p = PicComponent {
-                id,
-                h: hs,
-                v: vs,
-                tq,
-            };
-        }
-        let mut iq = IqMatrix {
-            load: [0; 4],
-            tables: [[0; 64]; 4],
-            reserved: [0; 4],
-        };
-        for (n, q) in h.quant.iter().enumerate() {
-            if let Some(q) = q {
-                iq.load[n] = 1;
-                iq.tables[n] = *q;
-            }
-        }
-        let (dc_default, ac_default) = default_tables();
-        let empty = HuffTable {
-            num_dc: [0; 16],
-            dc: [0; 12],
-            num_ac: [0; 16],
-            ac: [0; 162],
-            pad: [0; 2],
-        };
-        let mut huff = HuffmanBuffer {
-            load: [1, 1],
-            tables: [empty; 2],
-            reserved: [0; 4],
-        };
-        for n in 0..2 {
-            let (dcc, dcv) = h.dc[n].as_ref().unwrap_or(&dc_default[n]);
-            let (acc, acv) = h.ac[n].as_ref().unwrap_or(&ac_default[n]);
-            let t = &mut huff.tables[n];
-            t.num_dc = *dcc;
-            t.dc[..dcv.len()].copy_from_slice(dcv);
-            t.num_ac = *acc;
-            t.ac[..acv.len()].copy_from_slice(acv);
-        }
-        let (start, end) = h.data;
-        let mut slice = SliceParameter {
-            data_size: (end - start) as u32,
-            data_offset: 0,
-            data_flag: 0,
-            horizontal: 0,
-            vertical: 0,
-            components: [SliceComponent::default(); 4],
-            num_components: h.scan.len() as u8,
-            restart_interval: h.restart,
-            num_mcus: h.mcus(),
-            reserved: [0; 4],
-        };
-        for (s, &(sel, dc, ac)) in slice.components.iter_mut().zip(&h.scan) {
-            *s = SliceComponent {
-                selector: sel,
-                dc,
-                ac,
-            };
-        }
+        let (pic, iq, huff, slice) = parameters(h);
 
         let mut bufs = Vec::with_capacity(5);
         let made = (|| {
@@ -478,7 +486,10 @@ impl Decoder {
             bufs.push(self.dev.buffer(context, HUFFMAN_TABLE, &huff)?);
             bufs.push(self.dev.buffer(context, SLICE_PARAMETER, &slice)?);
             // (Only read: the buffer is a copy.)
-            bufs.push(self.dev.bytes(context, SLICE_DATA, &jpeg[start..end])?);
+            bufs.push(
+                self.dev
+                    .bytes(context, SLICE_DATA, &jpeg[h.data.0..h.data.1])?,
+            );
             Some(())
         })();
         let began = made.is_some() && self.dev.begin_picture(context, surface);
