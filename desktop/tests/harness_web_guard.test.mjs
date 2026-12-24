@@ -170,10 +170,22 @@ test("fail closed: an address under any key, a body that isn't JSON and a person
 });
 
 // ── Asking OST about a change to an existing event (TASK-0844) ────────────
-import { createHmac, webcrypto } from "node:crypto";
+import { createHash, randomBytes, webcrypto } from "node:crypto";
 
-const KEY = "k-test-0844";
-const sign = (key, id, ok) => createHmac("sha256", key).update(`ost-harness-check|${id}|${ok ? "ok" : "no"}`).digest("hex");
+// A random key, as OST's run makes (none written down here).
+const KEY = randomBytes(32).toString("hex");
+// OST's answer signature, HMAC-SHA-256 as RFC 2104 writes it from SHA-256
+// alone: the same calculation the Rust test checks page_answer_sig
+// against (harness_guard_tests.rs, rfc2104_hmac_sha256), so the guard's
+// crypto.subtle check and OST's signing are tied to one sum.
+function sign(key, id, ok) {
+    const sha = (...parts) => { const h = createHash("sha256"); for (const p of parts) h.update(p); return h.digest(); };
+    let k = Buffer.from(key, "utf8");
+    if (k.length > 64) k = sha(k);
+    k = Buffer.concat([k, Buffer.alloc(64 - k.length)]);
+    const pad = b => Buffer.from(k.map(x => x ^ b));
+    return sha(pad(0x5c), sha(pad(0x36), Buffer.from(`ost-harness-check|${id}|${ok ? "ok" : "no"}`, "utf8"))).toString("hex");
+}
 
 // A frame's window with the guard (its key filled in), the top page that
 // receives its questions, and its timers, run by hand.

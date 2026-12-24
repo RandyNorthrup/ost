@@ -848,7 +848,10 @@ fn the_page_guards_answers_are_signed_for_their_question_and_verdict() {
             )
         );
     }
-    assert_ne!(page_answer_sig(key, id, true), page_answer_sig(key, id, false));
+    assert_ne!(
+        page_answer_sig(key, id, true),
+        page_answer_sig(key, id, false)
+    );
     assert_ne!(
         page_answer_sig(key, "ffffffffffffffffffffffffffffffff", true),
         page_answer_sig(key, id, true)
