@@ -94,6 +94,9 @@ export function keyPressed(group, e, focused, vertical, rtl, press) {
     if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) {
         // (A Control's button is clicked; anything else gets its press action.)
         if (!focused || focused === group || !holds(group, focused)) return false;
+        // A held key presses once: its repeats are taken, not pressed, as
+        // the app's key filter does everywhere else (arrows may repeat).
+        if (e.isAutoRepeat) return true;
         if (typeof focused.click === "function") focused.click();
         else press(focused);
         return true;

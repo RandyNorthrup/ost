@@ -6,6 +6,7 @@ import QtQuick
 import QtTest
 import com.ost.desktop
 import "../qml" as Ost
+import "../qml/roving.mjs" as Roving
 
 // The compose box's toolbars by keyboard (TASK-0857), as Teams desktop
 // 26334.1703 has them (measured on testpc1 on 2026-12-17): Tab from the
@@ -160,6 +161,29 @@ Item {
             keyClick(Qt.Key_Tab)
             keyClick(Qt.Key_Space)
             compare(emoji.count, 2, "Space on Emoji, where the focus was left")
+            root.box.funOpen = false
+        }
+
+        // A held Enter or Space on a tool presses it once (TASK-0857): the
+        // key's repeats are taken by the toolbar, not pressed. (TestCase
+        // can't send an auto-repeated key, so the repeats go through the
+        // toolbar's own handler, roving.mjs, as its Keys.onPressed passes
+        // them; the app's filter for every other item is in glue_test.qml.)
+        function test_a_held_key_presses_a_tool_once() {
+            keyClick(Qt.Key_Tab)
+            keyClick(Qt.Key_Right)
+            const tool = focused()
+            compare(nameOf(tool), "Emoji, GIFs and Stickers")
+            let row = tool
+            while (row && row.wrap === undefined) row = row.parent
+            verify(row, "the tool's RovingRow")
+            for (const k of [Qt.Key_Return, Qt.Key_Return, Qt.Key_Space]) {
+                const repeat = { key: k, modifiers: Qt.NoModifier, isAutoRepeat: true }
+                verify(Roving.keyPressed(row, repeat, tool, false, false, it => it.Accessible.pressAction()), "a repeat is taken")
+            }
+            compare(emoji.count, 0, "repeats press nothing")
+            keyClick(Qt.Key_Return)
+            compare(emoji.count, 1, "the press itself does")
             root.box.funOpen = false
         }
     }
