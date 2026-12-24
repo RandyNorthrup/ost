@@ -9,16 +9,31 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [0.6.5] - 2026-12-24
 
-A bug-fix release. A draft taken from another device keeps its quote,
-schedule, Important or Urgent mark and a channel post's subject. Pictures
-pasted in a chat's own window or beside a recorded clip arrive instead of
-going as empty pictures, and a message with files keeps its pictures,
-emoji and quote. An app's card stays with the chat it was picked in and
-goes only with its own message, and a channel reply that can't go comes
-back to its box whole instead of being lost. "OST isn't getting updates
-about this meeting" no longer comes on after a reconnect that worked.
-Everyone on 0.6.4 or earlier should upgrade, especially if you send
-pictures, clips or app cards.
+A bug-fix release with a privacy fix: with a background or blur chosen,
+the camera could send the real room until the effect was ready, and now
+sends a covered picture until then. A draft taken from another device
+keeps its quote, schedule, Important or Urgent mark and a channel post's
+subject. Pictures pasted in a chat's own window or beside a recorded clip
+arrive instead of going as empty pictures, and a message with files keeps
+its pictures, emoji and quote. An app's card stays with the chat it was
+picked in and goes only with its own message, and a channel reply that
+can't go comes back to its box whole instead of being lost. Changing how
+often a repeating meeting repeats keeps the rest of its rule. "OST isn't
+getting updates about this meeting" no longer comes on after a reconnect
+that worked. Everyone on 0.6.4 or earlier should upgrade, especially if
+you use a background or blur, or send pictures, clips or app cards.
+
+- **With a background or blur chosen, the camera no longer sends the room
+  before the effect is ready.**
+  The effects sent the camera's picture as it was until they had a mask
+  of you: the first frames after the camera started, and the whole call
+  if the model never loaded or stopped. An old mask could also be used
+  after blur was turned off and on, so the room showed where you used to
+  sit. Now, until a fresh mask is ready, the whole picture is covered:
+  your background picture alone, or blur over all of it, and Standout
+  and Reporter send only their background. A background picture still
+  loading is blurred, and a camera still sending while the avatar takes
+  over is covered too (TASK-1084).
 
 - **A draft changed on another device keeps your quote, schedule,
   Important or Urgent, and a channel post's subject.** Where drafts roam
@@ -69,6 +84,47 @@ pictures, clips or app cards.
   passed) was gone with only a status line. It now comes back to its
   thread's box whole. A reply sent just before signing in to another
   account no longer goes out under that account (TASK-1080).
+- **Changing how often a series repeats keeps the rest of its rule.** A
+  repeating meeting made elsewhere that the form can't show exactly (the
+  fourth Thursday of the month, or 12 times) was rewritten when you
+  changed only its Repeat every, start or end: it became "every 2 months
+  on day 24, no end". Now the series keeps its own rule and count and
+  takes only what you changed; one OST can't send that way is refused,
+  and nothing is sent. A new start's fourth weekday that is
+  also the month's last goes as the Fourth, as Teams sends it (TASK-1065).
+- **A series by date whose start moves takes the new start's day.**
+  "Every month on day 24" with its start moved to the 26th repeats on
+  day 26, as the form shows, and keeps its number of meetings (TASK-1065).
+- **A scheduled channel post goes to all its channels.** A new post with
+  "Post in other channels" could be scheduled, and at its time went to
+  this channel alone. As in Teams, Schedule message is now hidden once
+  other channels are picked (TASK-1079).
+- **A reply with files for the channel too, or files with a Threads
+  subject, are refused instead of cut short.** "Send to: thread and
+  channel" with files sent them to the thread only, and a Threads
+  channel's new message with a subject and files went without its
+  subject. Send now says why and nothing goes; the box keeps it all
+  (TASK-1079).
+- **New chat keeps a recorded clip when someone external is picked.**
+  Teams turns clips off in such chats; picking someone external or on
+  Teams free dropped the clip at Send without a word. The box now says
+  why, with Teams' own sentence, and keeps the clip to remove (TASK-1072).
+- **A picture the box shows no longer goes missing without a word.** A
+  message could go without a picture its box showed, without a word: if
+  the picture's file was gone, or a picture had turned into plain text.
+  Such a message now comes back to its box with why. A GIF placed by
+  its web address, or a file whose path has "&", now goes with the
+  message. A shared contact and pasted text with an invisible U+FFFC
+  still send.
+- **teams-cli keeps a multi-line message's line breaks.** A message sent
+  from the terminal app (Ctrl+Enter's new lines included) showed in
+  Teams as one run-on line; it now keeps its lines. So do the desktop's
+  first messages in a new chat or group chat (TASK-1074).
+- **Share this file goes to one chat or channel, as in Teams.** The
+  dialog let you pick several chats, channels and people, but only the
+  first chat got the file while the dialog closed as if all had it. Now
+  a chat or channel is a pick of its own, people go together to their
+  chat, and a mix is refused with a word (TASK-1070).
 - **"OST isn't getting updates about this meeting" no longer comes on
   after a reconnect that worked.** If Teams' first update arrived right
   after a meeting's connection came back, OST could miss that it was a new
