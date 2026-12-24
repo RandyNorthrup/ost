@@ -43,7 +43,7 @@ fn a_custom_emoji_sits_in_the_line_by_its_name() {
     m.id = "party;doc-1".into();
     let html = compose_media_html(&m);
     assert!(html.starts_with("<span contenteditable=\"false\"><img "));
-    assert!(html.contains("alt=\"Cat & &quot;dog&quot;\""), "{html}");
+    assert!(html.contains("alt=\"Cat &amp; &quot;dog&quot;\""), "{html}");
     assert!(html.contains("itemid=\"party;doc-1\""));
     assert!(html.contains("itemtype=\"http://schema.skype.com/CustomEmoji\""));
     assert!(html.contains("style=\"width:20px;height:20px;\""));
@@ -56,7 +56,7 @@ fn a_sticker_is_its_own_block_at_teams_size() {
     assert!(html.contains("height=\"180\""));
     assert!(html.contains("width=\"180\""));
     assert!(html.contains("itemtype=\"http://schema.skype.com/Sticker\""));
-    assert!(html.contains("alt=\"Cat & &quot;dog&quot;\""));
+    assert!(html.contains("alt=\"Cat &amp; &quot;dog&quot;\""), "{html}");
 }
 
 #[test]
