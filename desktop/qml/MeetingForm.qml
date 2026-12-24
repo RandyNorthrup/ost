@@ -5632,11 +5632,12 @@ Item {
             // (The dialog takes the options by name.)
             const byName = {}
             for (const o of r.options || []) byName[o.name] = o
-            // (Applied: the names applied are set now, whatever the picks'
-            // answer said of them.)
+            // (Applied: the names applied and confirmed are set now,
+            // whatever the picks' answer said of them; one the answer
+            // didn't confirm stays said.)
             if (op === "setEventOptions" && optionsSavedHere) {
-                const applied = optionsApplying
-                optionsSaved = Object.assign({}, optionsSaved, { notSet: optionsSaved.notSet.filter(n => applied.indexOf(n) < 0) })
+                const applied = optionsApplying, refused = r.unconfirmed || []
+                optionsSaved = Object.assign({}, optionsSaved, { notSet: optionsSaved.notSet.filter(n => applied.indexOf(n) < 0 || refused.indexOf(n) >= 0) })
             }
             // (An Apply's answer lays nothing over: the meeting's values.)
             showPicksState(op === "eventOptions" ? (r.beingSet || []) : optionsSavedHere ? [] : null)

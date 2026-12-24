@@ -1178,3 +1178,188 @@ async fn a_save_that_waits_too_long_posts_nothing() {
     );
     assert_eq!(state.lock().unwrap()["AllowMeetingChat"], "Enabled");
 }
+
+// TASK-1091: a run that ends between its read and its post's answer. The
+// values it read are kept with the picks before it posts, so the next start
+// checks them: a change made in Teams meanwhile isn't posted over, and a post
+// that went through isn't sent again.
+
+/// Holds a post's answer back until the test is done with it. The post's
+/// handler says when it has the post (and has applied it, if it lands);
+/// dropping the gate lets the answer go, so a failed test doesn't leave the
+/// mock's thread waiting.
+#[derive(Default)]
+struct Gate {
+    state: std::sync::Mutex<(bool, bool)>, // (post arrived, answer may go)
+    moved: std::sync::Condvar,
+}
+
+impl Gate {
+    fn arrived(&self) -> bool {
+        self.state.lock().unwrap().0
+    }
+
+    fn hold(&self) {
+        let mut st = self.state.lock().unwrap();
+        st.0 = true;
+        self.moved.notify_all();
+        while !st.1 {
+            st = self.moved.wait(st).unwrap();
+        }
+    }
+}
+
+struct GateOpener(std::sync::Arc<Gate>);
+
+impl Drop for GateOpener {
+    fn drop(&mut self) {
+        self.0.state.lock().unwrap().1 = true;
+        self.0.moved.notify_all();
+    }
+}
+
+/// A meeting's options whose post answers only once the returned opener is
+/// dropped; `lands`: whether the post took effect.
+fn post_hangs(
+    server: &MockServer,
+    lands: bool,
+) -> (std::sync::Arc<std::sync::Mutex<Value>>, GateOpener) {
+    let state = std::sync::Arc::new(std::sync::Mutex::new(json!({
+        "AutoAdmittedUsers": "Everyone",
+        "AllowMeetingChat": "Enabled",
+    })));
+    let gate = std::sync::Arc::new(Gate::default());
+    let s = state.clone();
+    server.on("GET", &options_url(), move |_| {
+        let now = s.lock().unwrap().clone();
+        Reply::json(
+            200,
+            json!({"options": [
+                {"name": "AutoAdmittedUsers", "type": "List", "currentValue": now["AutoAdmittedUsers"]},
+                {"name": "AllowMeetingChat", "type": "List", "currentValue": now["AllowMeetingChat"]},
+            ]}),
+        )
+    });
+    let s = state.clone();
+    let g = gate.clone();
+    server.on("POST", &options_url(), move |r| {
+        let body = r.json();
+        if lands {
+            let mut now = s.lock().unwrap();
+            for o in body["options"].as_array().into_iter().flatten() {
+                now[o["name"].as_str().unwrap_or_default()] = o["currentValue"].clone();
+            }
+        }
+        g.hold();
+        Reply::json(200, json!({"success": true, "options": body["options"]}))
+    });
+    (state, GateOpener(gate))
+}
+
+/// The run's settle, cut off once its post is with the service and before
+/// that answers (OST closed then).
+async fn ended_mid_post(
+    server: &MockServer,
+    client: &TeamsClient,
+    file: &std::path::Path,
+    gate: &GateOpener,
+) -> PendingOptions {
+    let p = pending(&join_link(), "8:orgid:me");
+    let claim = held(pending_add(file, &p).unwrap());
+    let posted = async {
+        while !gate.0.arrived() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    };
+    tokio::select! {
+        v = settle(client, &p, Some(file)) => panic!("the post answered while held: {v}"),
+        () = posted => {}
+        () = tokio::time::sleep(std::time::Duration::from_secs(30)) => {
+            panic!("the post never reached the service within 30 s")
+        }
+    }
+    assert_eq!(posts(server).len(), 1);
+    drop(claim);
+    let kept = pending_for(file, &join_link(), NOW).expect("the picks are still kept");
+    assert_eq!(kept.seen["AutoAdmittedUsers"], "Everyone", "{kept:?}");
+    kept
+}
+
+#[tokio::test]
+async fn a_start_after_a_run_ended_mid_post_leaves_a_change_made_in_teams() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let (state, gate) = post_hangs(&server, false);
+    let file = pending_file("ended-mid-post");
+    let kept = ended_mid_post(&server, &client, &file, &gate).await;
+    // Meanwhile someone sets the lobby in Teams.
+    state.lock().unwrap()["AutoAdmittedUsers"] = json!("EveryoneInCompany");
+    let before = posts(&server).len();
+    let v = settle(&client, &kept, Some(&file)).await;
+    assert_eq!(v["changed"], true, "{v}");
+    assert_eq!(posts(&server).len(), before, "posted over the change");
+    assert_eq!(
+        state.lock().unwrap()["AutoAdmittedUsers"],
+        "EveryoneInCompany"
+    );
+    assert!(pending_for(&file, &join_link(), NOW).is_none());
+    drop(gate); // the first run's post answers now, to nobody
+}
+
+#[tokio::test]
+async fn a_start_after_a_post_that_went_through_posts_nothing_again() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let (state, gate) = post_hangs(&server, true);
+    let file = pending_file("post-went-through");
+    let kept = ended_mid_post(&server, &client, &file, &gate).await;
+    assert_eq!(state.lock().unwrap()["AutoAdmittedUsers"], "OrganizerOnly");
+    let before = posts(&server).len();
+    let v = settle(&client, &kept, Some(&file)).await;
+    assert_eq!(v["set"], json!(["AutoAdmittedUsers"]), "{v}");
+    assert_eq!(v["changed"], false, "{v}");
+    assert_eq!(posts(&server).len(), before, "posted a second time");
+    assert!(
+        pending_for(&file, &join_link(), NOW).is_none(),
+        "the picks are done"
+    );
+    drop(gate); // the first run's post answers now, to nobody
+}
+
+// An Apply the service answers with success but refuses one option of: the
+// answer names that one as not confirmed, the other as set.
+#[tokio::test]
+async fn an_apply_names_the_option_the_service_refused() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    server.on("GET", &options_url(), |_| {
+        Reply::json(
+            200,
+            json!({"options": [
+                {"name": "AutoAdmittedUsers", "type": "List", "currentValue": "Everyone"},
+                {"name": "AllowMeetingChat", "type": "List", "currentValue": "Enabled"},
+            ]}),
+        )
+    });
+    server.on("POST", &options_url(), |_| {
+        Reply::json(
+            200,
+            json!({"success": true, "options": [
+                {"name": "AutoAdmittedUsers", "type": "List", "currentValue": "OrganizerOnly"},
+                {"name": "AllowMeetingChat", "type": "List", "currentValue": "Enabled", "success": false},
+            ]}),
+        )
+    });
+    let changes = [
+        ("AutoAdmittedUsers", json!("OrganizerOnly")),
+        ("AllowMeetingChat", json!("Disabled")),
+    ];
+    let (saved, not) = set_confirmed(&client, TENANT, ME_OID, THREAD, "0", &changes)
+        .await
+        .unwrap();
+    assert_eq!(not, ["AllowMeetingChat"]);
+    assert_eq!(saved.options.len(), 2);
+}
