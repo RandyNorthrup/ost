@@ -2763,6 +2763,14 @@ Item {
             root.showBanner(qsTr("Files can't go with a scheduled message yet. Remove the files or the schedule, then send."), false, 3000, false)
             return false
         }
+        // Files can't go to the channel too yet (TASK-1079): their message
+        // reaches the thread only, so "thread and channel" would leave the
+        // channel without the reply. Said before anything goes (with a clip
+        // too: its files go after it, to the thread); the box keeps it all.
+        if (files.length && alsoChannel) {
+            root.showBanner(qsTr("Files can't go to the channel too yet. Send to the thread only, or remove the files, then send."), false, 3000, false)
+            return false
+        }
         // Asked before anything goes (0.6.2): refused, the box keeps it all,
         // with why. (A reply measures its HTML.)
         const refused = root.sendRefusal({ kind: "reply", body: html, media: media, quote: null, scheduleAt: root.scheduleAt, clip: root.clipForCheck() })

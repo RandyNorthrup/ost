@@ -111,6 +111,37 @@ Item {
             compare(box.sendAsReply(root.channel, "1797900000000", ["/tmp/a.txt"], false), true)
             verify(chatBackend.calls.some(c => c[0] === "sendThreadFilesHtml"))
         }
+        // TASK-1079 (F5): "Send to: thread and channel" with files. The files
+        // message reaches the thread only (sendThreadFilesHtml takes no
+        // channel flag), so the channel never showed the reply: Send says
+        // so before anything goes, with a clip too, and the box keeps it
+        // all. The thread alone takes the files; the channel too takes a
+        // reply without files.
+        function test_a_reply_with_files_for_the_channel_too_is_refused_and_kept() {
+            const clip = { id: "0-wus-d10-0123", url: "https://us-api.asm.skype.com/v1/objects/0-wus-d10-0123/views/video", duration: 3000, width: 1280, height: 720 }
+            for (const c of [null, clip]) {
+                init()
+                box.videoClip = c
+                box.quote = root.quote; box.importance = "urgent"
+                compare(box.sendAsReply(root.channel, "1797900000000", ["/tmp/a.txt"], true), false, JSON.stringify(c))
+                compare(chatBackend.calls, [])
+                compare(chatBackend.asked, [])
+                kept(0)
+                compare(box.videoClip, c)
+                compare(box.bannerText, "Files can't go to the channel too yet. Send to the thread only, or remove the files, then send.")
+            }
+            box.videoClip = null
+            // The thread only: the files go.
+            init()
+            compare(box.sendAsReply(root.channel, "1797900000000", ["/tmp/a.txt"], false), true)
+            verify(chatBackend.calls.some(c => c[0] === "sendThreadFilesHtml"))
+            // The channel too, without files: it goes there.
+            init()
+            compare(box.sendAsReply(root.channel, "1797900000000", [], true), true)
+            const r = chatBackend.calls.find(c => c[0] === "sendThreadReply")
+            verify(!!r)
+            compare(r[r.length - 1], true)
+        }
         // A box that can't schedule (a chat in its own window) still shows
         // a schedule it was given (from the chat's draft) and lets you
         // clear it: Send would refuse it.
