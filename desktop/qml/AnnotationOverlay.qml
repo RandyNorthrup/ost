@@ -25,7 +25,7 @@ Window {
     signal boardReported(string url, var passThrough)
     property bool layered: false
     Component.onCompleted: {
-        const s = screen || Qt.application.screens[0]
+        const s = screen || Application.screens[0]
         x = s.virtualX; y = s.virtualY; width = s.width; height = s.height
         layered = Backends.core.prepareAnnotationOverlay(title)
     }
