@@ -105,3 +105,35 @@ test("contrast is WCAG's; Lab goes there and back", () => {
     for (const c of [[0, 0, 0], [255, 255, 255], [91, 95, 199], [36, 36, 36]]) assert.deepEqual(B.fromLab(B.toLab(c)), c);
     assert.ok(Math.abs(B.toLab([0x33, 0x33, 0x33])[0] - 21.25) < 0.1);
 });
+
+// The work grows with the body, not faster: characters read and stack frames
+// looked at, counted (not timed, so it can't flake).
+test("a deep, an unclosed and a mismatched body take linear work", () => {
+    const bodies = {
+        deep: "<div>".repeat(2900) + "x" + "</div>".repeat(2900),
+        unclosed: '<div style="color:#000">'.repeat(1300) + "x",
+        "raw <": "<a ".repeat(10000),
+        "raw < then >": "<a ".repeat(10000) + ">",
+        mismatched: "<div>".repeat(2400) + "</span>".repeat(2400) + "x",
+        "past the depth cap": "<p>".repeat(B.MAX_DEPTH + 300) + "x" + "</p>".repeat(B.MAX_DEPTH + 300),
+    };
+    for (const [what, html] of Object.entries(bodies)) {
+        assert.ok(html.length <= B.MAX_ADAPT, what);
+        for (const mode of ["dark", "contrast"]) {
+            const count = { steps: 0 };
+            B.adaptBody(html, mode, PAGE_TEXT, count);
+            assert.ok(count.steps <= 3 * html.length, `${what} (${mode}): ${count.steps} steps for ${html.length} characters`);
+        }
+    }
+});
+
+test("a body over the size limit only loses its colours and backgrounds, in one pass", () => {
+    const big = '<p style="color:#000000;margin:0;background-color:#ffffff">a</p><font color=#000 size=2>b</font><td bgcolor="#fff">c</td>'.repeat(Math.ceil(B.MAX_ADAPT / 100));
+    assert.ok(big.length > B.MAX_ADAPT);
+    const count = { steps: 0 };
+    const out = B.adaptBody(big, "dark", PAGE_TEXT, count);
+    assert.ok(!/color|bgcolor|background/i.test(out), out.slice(0, 200));
+    assert.match(out, /^<p style="margin:0">a<\/p><font size=2>b<\/font><td>c<\/td>/);
+    assert.ok(count.steps <= 2 * big.length);
+    assertReadable(out.slice(0, 2000), DARK_CARD, "big");
+});

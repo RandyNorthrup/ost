@@ -27,7 +27,15 @@ const NAMED = {
 
 /// A CSS colour's red, green and blue (0-255), or null when it isn't one
 /// this reads (#rgb, #rrggbb, rgb()/rgba(), a few names).
+const parsed = new Map();
 export function parseColor(value) {
+    const key = String(value || "");
+    if (parsed.has(key)) return parsed.get(key);
+    const rgb = parseOnce(key);
+    if (parsed.size < 4096) parsed.set(key, rgb);
+    return rgb;
+}
+function parseOnce(value) {
     const v = String(value || "").replace(/!important/i, "").trim().toLowerCase();
     const hex = NAMED[v] || v;
     let m = /^#([0-9a-f]{3})$/.exec(hex);
@@ -39,7 +47,14 @@ export function parseColor(value) {
     return null;
 }
 
+const lums = new Map();
 function luminance(rgb) {
+    const key = rgb[0] * 65536 + rgb[1] * 256 + rgb[2];
+    let v = lums.get(key);
+    if (v === undefined) { v = luminanceOnce(rgb); if (lums.size < 4096) lums.set(key, v); }
+    return v;
+}
+function luminanceOnce(rgb) {
     const [r, g, b] = rgb.map(c => {
         const s = c / 255;
         return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
@@ -82,7 +97,14 @@ const DARK_BASE = [0x33, 0x33, 0x33];
 /// Teams' lightness move: `rgb`'s lightness mapped above the dark base's,
 /// then to the far side of the middle from `against` (dark when `against`
 /// is light, light when it's dark), its hue kept.
+const adapted = new Map();
 export function adapt(rgb, against) {
+    const key = rgb.join(",") + "/" + against.join(",");
+    let v = adapted.get(key);
+    if (!v) { v = adaptOnce(rgb, against); if (adapted.size < 4096) adapted.set(key, v); }
+    return v;
+}
+function adaptOnce(rgb, against) {
     const base = toLab(DARK_BASE)[0], lab = toLab(rgb), ref = toLab(against)[0];
     const lo = 50, hi = 50 + base, mid = (hi + lo) / 2;
     let l = lab[0] * ((100 - base) / 100) + base;
@@ -106,8 +128,11 @@ function styleOf(attrs) {
     const m = /\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
     return m ? (m[1] !== undefined ? m[1] : m[2]) : null;
 }
+const ATTR = {};
 function attrOf(attrs, name) {
-    const m = new RegExp("\\s" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", "i").exec(attrs);
+    if (attrs.toLowerCase().indexOf(name) < 0) return null;
+    const re = ATTR[name] || (ATTR[name] = new RegExp("\\s" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", "i"));
+    const m = re.exec(attrs);
     return m ? (m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3]) : null;
 }
 function decl(style, names) {
@@ -137,33 +162,130 @@ function rewrite(attrs, props, set) {
     return out.replace(/(\sstyle\s*=\s*)(?:"[^"]*"|'[^']*')/i, (all, head) => head + q + kept.concat([add]).join(";") + q);
 }
 
+// Above this size (characters) a body isn't adapted element by element on
+// the window's thread: its own colours and backgrounds are dropped instead,
+// so it takes the page's (readable in Dark and High contrast alike). Qt's
+// engine adapts a dense 32 KB body (every paragraph and cell coloured) in
+// about 30 ms, 57 ms on a loaded laptop (2026-12-24, Qt 6.11.2); a normal
+// invitation takes 2-3 ms.
+export const MAX_ADAPT = 32 * 1024;
+
+const COLOR_DECL = /^\s*(color|background-color|background)\s*:/i;
+/// The simple rule for a big body: every tag's colour and background
+/// declarations, and its color and bgcolor attributes, dropped. One pass;
+/// a tag is read to its first ">" or "<", so nothing is read twice.
+export function plainColors(html, count) {
+    count = count || { steps: 0 };
+    html = String(html);
+    count.steps += html.length;
+    const out = [];
+    let pos = 0, from = 0, end = -1;
+    while (true) {
+        const at = html.indexOf("<", from);
+        if (at < 0) break;
+        // (The next ">" is looked for again only once the last one is passed.)
+        if (end <= at) end = html.indexOf(">", at + 1);
+        if (end < 0) break;
+        const next = html.indexOf("<", at + 1);
+        if (next >= 0 && next < end) { from = next; continue; }
+        from = end + 1;
+        const tag = html.slice(at, end + 1);
+        if (!/^<[a-zA-Z]/.test(tag) || !/olor|ackground/i.test(tag)) continue;
+        out.push(html.slice(pos, at), tag
+            .replace(/(\sstyle\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi, (all, head, dq, sq) => {
+                const q = dq !== undefined ? "\"" : "'";
+                return head + q + (dq !== undefined ? dq : sq).split(";").filter(d => !COLOR_DECL.test(d)).join(";") + q;
+            })
+            .replace(/\s(?:color|bgcolor)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"']+)/gi, ""));
+        pos = end + 1;
+    }
+    out.push(html.slice(pos));
+    return out.join("");
+}
+
+// A browser stops nesting at 512 elements; deeper ones inherit from the
+// last level and aren't stacked (OST's sanitizer already caps bodies at 64).
+export const MAX_DEPTH = 512;
+
+// One start or end tag at `at` (html[at] is "<"): its end (after ">"),
+// whether it closes, its name and its attributes; null when there's none
+// there. It reads up to the first ">" outside quotes and gives up at any
+// "<" on the way, so no character is read by two attempts.
+function tagAt(html, at, count) {
+    let i = at + 1;
+    const close = html.charCodeAt(i) === 47;  // "/"
+    if (close) i++;
+    const start = i;
+    for (;;) {
+        const c = html.charCodeAt(i) | 32;  // (lower case for letters)
+        const letter = c >= 97 && c <= 122;
+        if (!(letter || (i > start && ((c >= 48 && c <= 58) || c === 95 || c === 45 || c === 127)))) break;
+        i++;
+    }
+    if (i === start) return null;
+    const name = html.slice(start, i);
+    let quote = 0;
+    for (let j = i; j < html.length; j++) {
+        count.steps++;
+        const c = html.charCodeAt(j);
+        if (c === 60) return { abort: j };                           // "<"
+        if (quote) { if (c === quote) quote = 0; }
+        else if (c === 34 || c === 39) quote = c;                     // " '
+        else if (c === 62) return { end: j + 1, close, name, attrs: html.slice(i, j) };  // ">"
+    }
+    return { abort: html.length };
+}
+
 /// The body `html` with its colours adapted as Teams adapts a received
 /// body: `mode` "dark" or "contrast" ("light" leaves it as written);
-/// `pageText` the colour its text takes where it sets none.
-export function adaptBody(html, mode, pageText) {
+/// `pageText` the colour its text takes where it sets none. `count`, when
+/// given, has `steps` added: the characters read and stack frames looked at
+/// (a test checks the work stays linear).
+export function adaptBody(html, mode, pageText, count) {
     html = String(html || "");
+    count = count || { steps: 0 };
     if (mode !== "dark" && mode !== "contrast") return html;
+    if (html.length > MAX_ADAPT) return plainColors(html, count);
     const root = parseColor(pageText) || [255, 255, 255];
     const stack = [{ name: "", text: root, link: false }];
-    return html.replace(/<(\/?)([a-zA-Z][\w:-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/g, (all, close, tag, attrs) => {
-        const name = tag.toLowerCase();
-        if (close) {
-            const i = stack.map(e => e.name).lastIndexOf(name);
-            if (i > 0) stack.length = i;
-            return all;
+    const open = new Map();     // name -> frames of that name on the stack
+    let unstacked = 0;          // elements opened beyond MAX_DEPTH, not yet closed
+    const out = [];
+    let pos = 0, from = 0;
+    while (true) {
+        const at = html.indexOf("<", from);
+        if (at < 0) break;
+        count.steps++;
+        const t = tagAt(html, at, count);
+        if (!t || t.abort !== undefined) { from = t ? t.abort : at + 1; continue; }
+        from = t.end;
+        const name = t.name.toLowerCase();
+        if (t.close) {
+            if (unstacked > 0) { unstacked--; continue; }
+            if (!open.get(name)) continue;  // nothing of that name open: ignored, as a browser does
+            // From the top down; what's above the match is closed with it.
+            while (stack.length > 1) {
+                count.steps++;
+                const e = stack.pop();
+                open.set(e.name, open.get(e.name) - 1);
+                if (e.name === name) break;
+            }
+            continue;
         }
         const parent = stack[stack.length - 1];
+        const attrs = t.attrs;
         const selfClosing = /\/\s*$/.test(attrs);
-        let out = all;
+        let rewritten = null;
         let text = parent.text, link = parent.link;
         if (!SKIP.has(name)) {
+            count.steps += attrs.length;
             const st = styleOf(attrs);
             if (mode === "contrast") {
                 // A link, and what is in one, yellow; everything else white on black.
                 link = name === "a" || parent.link;
                 const fg = link ? "rgb(255, 255, 1)" : "#ffffff";
                 const props = link ? { "background-color": "#000000", color: fg } : { "background-color": "#000000", "border-color": "#ffffff", color: fg };
-                out = "<" + tag + rewrite(attrs, props, { color: link ? "#ffff01" : "#ffffff", bgcolor: "#000000" }) + ">";
+                rewritten = "<" + t.name + rewrite(attrs, props, { color: link ? "#ffff01" : "#ffffff", bgcolor: "#000000" }) + ">";
                 text = parseColor(fg);
             } else {
                 const props = {}, set = {};
@@ -178,10 +300,15 @@ export function adaptBody(html, mode, pageText) {
                     const nb = adapt(bg, text);
                     props["background-color"] = hex(nb); set.bgcolor = hex(nb);
                 }
-                if (Object.keys(props).length) out = "<" + tag + rewrite(attrs, props, set) + ">";
+                if (Object.keys(props).length) rewritten = "<" + t.name + rewrite(attrs, props, set) + ">";
             }
         }
-        if (!VOID.has(name) && !selfClosing) stack.push({ name, text, link });
-        return out;
-    });
+        if (rewritten !== null) { out.push(html.slice(pos, at), rewritten); pos = t.end; }
+        if (VOID.has(name) || selfClosing) continue;
+        if (stack.length > MAX_DEPTH) { unstacked++; continue; }
+        stack.push({ name, text, link });
+        open.set(name, (open.get(name) || 0) + 1);
+    }
+    out.push(html.slice(pos));
+    return out.join("");
 }
