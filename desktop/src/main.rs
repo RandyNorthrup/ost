@@ -27,6 +27,8 @@ mod desktop_dnd;
 mod edit_drafts;
 mod failed_actions;
 mod ffi;
+#[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
+mod harness_config;
 mod help_bundle;
 mod hfp_calls;
 mod ka_sandbox;
@@ -1258,6 +1260,17 @@ fn main() {
         cfg!(feature = "test-harness"),
         &args,
     ));
+    // A harness run reads and writes settings in a folder of its own, never
+    // the device's (TASK-1047); still the only thread.
+    #[cfg(feature = "test-harness")]
+    let config_isolation =
+        match harness_config::isolate(teams_cli::api::harness_guard::harness_run()) {
+            Ok(i) => i,
+            Err(e) => {
+                eprintln!("ost-desktop: HARNESS: {e}");
+                std::process::exit(2);
+            }
+        };
     let check_web = args.iter().any(|a| a == CHECK_WEB_FLAG);
     // Release builds: the test harness's flags aren't there to take.
     #[cfg(not(feature = "test-harness"))]
@@ -1666,6 +1679,18 @@ fn main() {
     // (The harness tests' QML ends with its own status.)
     remove_other_qml_caches();
     let _qml_status = app.as_mut().map(|app| app.exec()).unwrap_or(0);
+    // A harness run that changed the device's config fails (TASK-1047); one
+    // restarting keeps its folder for the next process.
+    #[cfg(feature = "test-harness")]
+    if !backend::restart_requested()
+        && let Some(iso) = config_isolation
+        && iso.finish()
+    {
+        EXIT_OVERRIDE.store(
+            harness_config::CHANGED_STATUS,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+    }
     // The launcher's "Up next" meetings that are over by now come out
     // (TASK-0995).
     launcher_badge::up_next_at_quit();
@@ -1675,7 +1700,7 @@ fn main() {
         drop(app);
         let _ = std::io::Write::flush(&mut std::io::stdout());
         // SAFETY: as exit_without_static_teardown, with the check's status.
-        unsafe { libc::_exit(_qml_status) };
+        unsafe { libc::_exit(exit_status(_qml_status)) };
     }
     #[cfg(feature = "test-harness")]
     if let Some(run) = guard_test {
@@ -1685,7 +1710,7 @@ fn main() {
         let _ = std::io::Write::flush(&mut std::io::stdout());
         write_coverage_profile();
         // SAFETY: as exit_without_static_teardown, with the run's status.
-        unsafe { libc::_exit(status) };
+        unsafe { libc::_exit(exit_status(status)) };
     }
     #[cfg(feature = "test-harness")]
     if glue_test {
@@ -1694,7 +1719,7 @@ fn main() {
         let _ = std::io::Write::flush(&mut std::io::stdout());
         write_coverage_profile();
         // SAFETY: as exit_without_static_teardown, with the QML's status.
-        unsafe { libc::_exit(_qml_status) };
+        unsafe { libc::_exit(exit_status(_qml_status)) };
     }
     #[cfg(feature = "test-harness")]
     if let Some(run) = video_test {
@@ -1704,7 +1729,7 @@ fn main() {
         let _ = std::io::Write::flush(&mut std::io::stdout());
         write_coverage_profile();
         // SAFETY: as exit_without_static_teardown, with the run's status.
-        unsafe { libc::_exit(status) };
+        unsafe { libc::_exit(exit_status(status)) };
     }
     // Teams' Save and restart (and Sign out, which restarts to clear the
     // web storage): start again with the same arguments, straight away.
@@ -1799,7 +1824,17 @@ fn exit_without_static_teardown() -> ! {
     }
     // SAFETY: `_exit` only ends the process; it is called once, at the very
     // end of main, after every Rust value that needs dropping is dropped.
-    unsafe { _exit(0) }
+    unsafe { _exit(exit_status(0)) }
+}
+
+/// A status the run's end set instead of `status` (a harness run that
+/// changed the device's config, TASK-1047), else `status`.
+static EXIT_OVERRIDE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+fn exit_status(status: i32) -> i32 {
+    match EXIT_OVERRIDE.load(std::sync::atomic::Ordering::SeqCst) {
+        0 => status,
+        o => o,
+    }
 }
 
 #[cfg(test)]
