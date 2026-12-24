@@ -69,7 +69,7 @@ Window {
     }
     function reload() { const p = pageLoader.item as LoopPage; if (p) p.reload(); const h = hostLoader.item as WebApp; if (h) h.reload() }
     function actionsForTest() { return headerActions.model.map(a => a.key) }
-    function startConversationForTest() { if (convPane.item) convPane.item.startForTest() }
+    function startConversationForTest() { (convPane.item as TabConversationPane)?.startForTest() }
 
     ChildWindowTitleBar {
         id: titleRow
@@ -191,7 +191,8 @@ Window {
             item.channelId = Qt.binding(() => win.channelId)
             item.myName = Qt.binding(() => Backends.core.userName)
             item.channelTabs = Qt.binding(() => [win.tab])
-            item.closed.connect(() => win.conversationOpen = false)
+            const pane = item as TabConversationPane
+            pane.closed.connect(() => win.conversationOpen = false)
         }
     }
     TabAboutDialog { id: aboutDialog }
