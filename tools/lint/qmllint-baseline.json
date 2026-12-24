@@ -43,9 +43,6 @@
   "desktop/qml/AnalyticsView.qml": {
    "unqualified": 2
   },
-  "desktop/qml/AnnotationOverlay.qml": {
-   "missing-property": 1
-  },
   "desktop/qml/AppAuthWindow.qml": {
    "unqualified": 3
   },
@@ -113,15 +110,11 @@
   "desktop/qml/AvatarCreate.qml": {
    "unqualified": 1
   },
-  "desktop/qml/AvatarHost.qml": {
-   "missing-property": 1,
-   "unqualified": 17
-  },
   "desktop/qml/AvatarNotice.qml": {
    "unqualified": 1
   },
   "desktop/qml/AvatarPanel.qml": {
-   "unqualified": 23
+   "unqualified": 22
   },
   "desktop/qml/AvatarPicker.qml": {
    "unqualified": 14
@@ -331,9 +324,6 @@
   "desktop/qml/ControlAlert.qml": {
    "unqualified": 1
   },
-  "desktop/qml/ControlCapture.qml": {
-   "missing-property": 4
-  },
   "desktop/qml/Conversation.qml": {
    "missing-property": 56,
    "unqualified": 235
@@ -342,11 +332,9 @@
    "unqualified": 1
   },
   "desktop/qml/CopilotPane.qml": {
-   "missing-property": 1,
-   "unqualified": 8
+   "unqualified": 1
   },
   "desktop/qml/CopilotPopover.qml": {
-   "missing-property": 9,
    "unqualified": 1
   },
   "desktop/qml/CopilotUpsellView.qml": {
@@ -399,7 +387,7 @@
    "unqualified": 1
   },
   "desktop/qml/Dropdown.qml": {
-   "unqualified": 8
+   "unqualified": 1
   },
   "desktop/qml/EditTeamDialog.qml": {
    "unqualified": 1
@@ -427,8 +415,7 @@
    "unqualified": 1
   },
   "desktop/qml/EventsView.qml": {
-   "missing-property": 3,
-   "unqualified": 3
+   "unqualified": 2
   },
   "desktop/qml/ExistingPageDialog.qml": {
    "unqualified": 1
@@ -502,7 +489,7 @@
    "unqualified": 1
   },
   "desktop/qml/HoverBar.qml": {
-   "unqualified": 22
+   "unqualified": 1
   },
   "desktop/qml/HoverCard.qml": {
    "unqualified": 1
@@ -627,9 +614,6 @@
   "desktop/qml/MentionsView.qml": {
    "unqualified": 1
   },
-  "desktop/qml/MenuKeysTest.qml": {
-   "unqualified": 6
-  },
   "desktop/qml/MenuPopup.qml": {
    "missing-property": 4,
    "unqualified": 1
@@ -638,7 +622,7 @@
    "unqualified": 150
   },
   "desktop/qml/MessageStatusIcons.qml": {
-   "unqualified": 10
+   "unqualified": 1
   },
   "desktop/qml/MessageText.qml": {
    "unqualified": 1
@@ -666,7 +650,7 @@
    "unqualified": 2
   },
   "desktop/qml/NoiseSuppressionChoice.qml": {
-   "unqualified": 5
+   "unqualified": 1
   },
   "desktop/qml/NotificationBanners.qml": {
    "missing-property": 1,
@@ -761,9 +745,6 @@
   "desktop/qml/PhoneAudioDialog.qml": {
    "unqualified": 1
   },
-  "desktop/qml/PlainToolTips.qml": {
-   "missing-property": 1
-  },
   "desktop/qml/PlansPage.qml": {
    "unqualified": 1
   },
@@ -819,7 +800,7 @@
    "unqualified": 1
   },
   "desktop/qml/RadioMenu.qml": {
-   "unqualified": 17
+   "unqualified": 1
   },
   "desktop/qml/ReactionPicker.qml": {
    "unqualified": 1
@@ -945,7 +926,6 @@
    "unqualified": 5
   },
   "desktop/qml/SharedDisplayWindow.qml": {
-   "missing-property": 1,
    "unqualified": 1
   },
   "desktop/qml/SharingControlBar.qml": {
@@ -979,10 +959,9 @@
    "unqualified": 3
   },
   "desktop/qml/TabConversationPane.qml": {
-   "unqualified": 11
+   "unqualified": 1
   },
   "desktop/qml/TabWindow.qml": {
-   "missing-property": 2,
    "unqualified": 1
   },
   "desktop/qml/TagDialog.qml": {
@@ -1011,10 +990,10 @@
    "unqualified": 1
   },
   "desktop/qml/TestCallDevices.qml": {
-   "unqualified": 7
+   "unqualified": 2
   },
   "desktop/qml/TestCallReport.qml": {
-   "unqualified": 13
+   "unqualified": 1
   },
   "desktop/qml/Theme.qml": {
    "missing-property": 2
@@ -1027,7 +1006,7 @@
    "unqualified": 1
   },
   "desktop/qml/TimerSpin.qml": {
-   "unqualified": 4
+   "unqualified": 1
   },
   "desktop/qml/TitleBar.qml": {
    "missing-property": 1,
@@ -1067,7 +1046,7 @@
    "unqualified": 1
   },
   "desktop/qml/VoiceCaptureDialog.qml": {
-   "unqualified": 5
+   "unqualified": 1
   },
   "desktop/qml/VoicemailTransferPicker.qml": {
    "unqualified": 1
