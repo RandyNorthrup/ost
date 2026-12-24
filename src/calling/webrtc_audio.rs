@@ -5167,19 +5167,7 @@ async fn forward_video(
                 );
             }
             if let Some(r) = &resend {
-                let c = r.counts();
-                if c.asked != resend_logged.asked {
-                    tracing::info!(
-                        ssrc,
-                        asked = c.asked - resend_logged.asked,
-                        resent = c.resent - resend_logged.resent,
-                        missing = c.missing - resend_logged.missing,
-                        held = c.held - resend_logged.held,
-                        kbytes = (c.resent_bytes - resend_logged.resent_bytes) / 1000,
-                        "video packets retransmitted (10 s)"
-                    );
-                    resend_logged = c;
-                }
+                log_resent(ssrc, r, &mut resend_logged);
             }
         }
         // A probe, between frames: nothing waits behind it.
@@ -5289,6 +5277,28 @@ impl SentVideo {
             self.last_seq = u16::from_be_bytes([b[0], b[1]]);
         }
     }
+}
+
+/// What a line's retransmission did since `logged`, to the log when NACKs
+/// asked for anything (every 10 s, from the paced video loop); `logged`
+/// then moves on. Whether a line went.
+#[cfg(feature = "video")]
+fn log_resent(ssrc: u32, r: &super::rtx::Resender, logged: &mut super::rtx::Counts) -> bool {
+    let c = r.counts();
+    if c.asked == logged.asked {
+        return false;
+    }
+    tracing::info!(
+        ssrc,
+        asked = c.asked - logged.asked,
+        resent = c.resent - logged.resent,
+        missing = c.missing - logged.missing,
+        held = c.held - logged.held,
+        kbytes = (c.resent_bytes - logged.resent_bytes) / 1000,
+        "video packets retransmitted (10 s)"
+    );
+    *logged = c;
+    true
 }
 
 /// A NACK for the line (never, without retransmission).

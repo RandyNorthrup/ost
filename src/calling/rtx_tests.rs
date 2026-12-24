@@ -290,3 +290,23 @@ fn padding_goes_on_the_rtx_stream_numbered_with_the_resends() {
     assert!(r.padding(122, 90_000, 200).is_none(), "no RTX for 122");
     assert!(Resender::new(MEDIA).padding(H264, 0, 200).is_none());
 }
+
+/// A kept packet whose header runs past its end (a CSRC count of 15 in
+/// 12 bytes) gives no RTX packet: a NACK for it sends nothing, and the
+/// next one asked for still goes.
+#[test]
+fn a_kept_packet_too_short_for_its_header_is_not_resent() {
+    let r = resender();
+    let now = Instant::now();
+    for seq in 0..8 {
+        r.record(&packet(seq, 1000), now);
+    }
+    let mut short = packet(8, 12);
+    short[0] |= 0x0f;
+    r.record(&short, now);
+    r.ask(&[8, 3]);
+    let sent = r.take(now, RESEND_GAP);
+    assert_eq!(osns(&sent), vec![3]);
+    let c = r.counts();
+    assert_eq!((c.asked, c.resent, c.missing, c.held), (2, 1, 0, 0));
+}

@@ -2199,3 +2199,51 @@ async fn a_nacked_packet_goes_again_on_the_rtx_stream() {
         .unwrap()
         .unwrap();
 }
+
+/// TASK-1007: a new offer that moves a 1:1 call to a new session carries
+/// the re-offers paced so far, as Teams counts its storm per call leg:
+/// the new session holds the storm's next answer back as the old one did.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_new_session_takes_the_reoffer_pace_of_the_one_it_replaces() {
+    let (a, b) = video_pair().await;
+    let storm = b.reoffer(Reoffer::Camera(true)).unwrap();
+    b.take_reoffer_answer(&a.answer_reoffer(&storm).unwrap())
+        .unwrap();
+    let (paced_from, _) = super::super::reoffer_pace::PACE[0];
+    for n in 1..=u64::from(paced_from) {
+        a.answer_reoffer(&version_plus(&storm, n)).unwrap();
+    }
+    let next = version_plus(&storm, 100);
+    assert!(!a.reoffer_hold(&next).is_zero());
+    let (fresh, _other) = video_pair().await;
+    assert!(fresh.reoffer_hold(&next).is_zero());
+    fresh.take_reoffer_pace(&a);
+    assert_eq!(fresh.reoffer_hold(&next), a.reoffer_hold(&next));
+}
+
+/// Our 1:1 offer with a data line: an answer that takes it bundled opens
+/// the channel in the call's DTLS session; an answer turning it down, or
+/// an offer of ours without one, opens nothing.
+#[tokio::test]
+async fn our_offers_data_line_opens_when_the_answer_takes_it() {
+    let (la, lb) = (local(15, false).await, local(16, false).await);
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+    let ours = with_data_offer(&offer_sdp, true, 4000);
+    // Turned down (outside BUNDLE, so answered with port 0).
+    let refused = b
+        .answer_reoffer(&with_data_offer(&offer_sdp, false, 4000))
+        .unwrap();
+    a.open_answered_data_line(&ours, &refused);
+    assert!(!a.send_real_time_text("hi"));
+    // Taken, but for a data line we never offered.
+    let taken = b.answer_reoffer(&ours).unwrap();
+    a.open_answered_data_line(&offer_sdp, &taken);
+    assert!(!a.send_real_time_text("hi"));
+    // Taken: both ends of the channel are open.
+    a.open_answered_data_line(&ours, &taken);
+    assert!(a.send_real_time_text("hello"));
+    assert!(b.send_real_time_text("hi"));
+}

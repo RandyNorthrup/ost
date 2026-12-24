@@ -389,3 +389,42 @@ async fn a_processors_re_offer_keeps_the_rtx_of_the_line_it_names_its_own_way() 
     assert!(lines(line).contains(&"a=fmtp:99 apt=107"), "{line}");
     assert_eq!(camera(&b), Some(PT_RTX_OFFER));
 }
+
+/// A packet resent waits the round-trip time the peer's reports give
+/// before a NACK sends it again, within 10-200 ms; without one, the
+/// fixed gap.
+#[test]
+fn a_resent_packet_waits_the_reported_round_trip_within_bounds() {
+    let health = super::super::call_health::Stream::default();
+    assert_eq!(resend_gap(&health), super::super::rtx::RESEND_GAP);
+    for (us, ms) in [
+        (1, 10),
+        (9_999, 10),
+        (45_000, 45),
+        (200_000, 200),
+        (900_000, 200),
+    ] {
+        health.rtt_us.store(us, Ordering::Relaxed);
+        assert_eq!(resend_gap(&health), Duration::from_millis(ms), "{us} us");
+    }
+}
+
+/// The paced video loop's retransmission line: what NACKs asked for since
+/// the last line, once; nothing while none asked.
+#[test]
+fn the_retransmission_log_counts_from_the_last_line() {
+    const CAMERA: u32 = 0xF1DE;
+    let r = super::super::rtx::Resender::new(CAMERA);
+    r.set_payload_type(PT_H264_OFFER, Some(PT_RTX_OFFER));
+    let mut logged = super::super::rtx::Counts::default();
+    assert!(!log_resent(CAMERA, &r, &mut logged));
+    // Asked for two never sent.
+    r.ask(&[5, 6]);
+    assert!(
+        r.take(std::time::Instant::now(), super::super::rtx::RESEND_GAP)
+            .is_empty()
+    );
+    assert!(log_resent(CAMERA, &r, &mut logged));
+    assert_eq!((logged.asked, logged.missing), (2, 2));
+    assert!(!log_resent(CAMERA, &r, &mut logged));
+}
