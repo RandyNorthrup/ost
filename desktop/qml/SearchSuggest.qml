@@ -253,6 +253,18 @@ FluentSurface {
         }
         }
     }
+    // The pills' labels and where each sits in the popup, and whether it
+    // shows whole (TASK-0687).
+    function pillsForTest() {
+        const out = []
+        for (let i = 0; i < pillRow.children.length; i++) {
+            const c = pillRow.children[i]
+            if (!c.visible || c.width <= 0 || !c.modelData) continue
+            const x = pillRow.x + c.x - pillFlick.contentX
+            out.push({ t: String(c.modelData.label || ""), x: x, w: c.width, whole: x >= 0 && x + c.width <= pillFlick.width })
+        }
+        return out
+    }
     function scrollPills(step) { pillFlick.contentX = Math.max(0, Math.min(pillFlick.contentWidth - pillFlick.width, pillFlick.contentX + step * 88)) }
     Rectangle { visible: root.showPills; x: 1.7; y: 50.6; width: parent.width - 3.4; height: 0.67; color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
 

@@ -3186,6 +3186,7 @@ Window {
         }
         onCurrentChanged: {
             window.navRecord()
+            if (current !== "search") titleBar.leaveResults()
             if (current === "calls") callBackend.loadCalls()
             if (current === "activity") chatBackend.markActivityRead()
             Qt.callLater(window.focusApp)
