@@ -1175,8 +1175,8 @@ Rectangle {
                 Row {
                     visible: chh.hovered
                     anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
-                    CardAction { icon: "link-20"; label: qsTr("Copy link"); onClicked: Backends.core.copyText("https://teams.microsoft.com/l/channel/" + encodeURIComponent(parent.parent.parent.parent.c.thread) + "/" + encodeURIComponent(parent.parent.parent.parent.c.name) + "?groupId=" + parent.parent.parent.parent.c.group) }
-                    CardAction { icon: "open-window-20"; label: qsTr("Open chat in new window"); onClicked: root.openChatWindow(parent.parent.parent.parent.c.thread, parent.parent.parent.parent.c.name) }
+                    CardAction { icon: "link-20"; label: qsTr("Copy link"); onClicked: Backends.core.copyText("https://teams.microsoft.com/l/channel/" + encodeURIComponent(channelCardItem.c.thread) + "/" + encodeURIComponent(channelCardItem.c.name) + "?groupId=" + channelCardItem.c.group) }
+                    CardAction { icon: "open-window-20"; label: qsTr("Open chat in new window"); onClicked: root.openChatWindow(channelCardItem.c.thread, channelCardItem.c.name) }
                 }
                 TapHandler { onTapped: root.openChannel(channelCardItem.c.thread, channelCardItem.c.name, "", "", []) }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -1363,7 +1363,7 @@ Rectangle {
                         HoverHandler { id: ebh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.openMeeting(eventCardItem.e) }
                         Accessible.role: Accessible.Button
-                        Accessible.name: parent.chat ? qsTr("Chat with participants") + eventCardItem.e.subject : qsTr("Edit %1").arg(eventCardItem.e.subject)
+                        Accessible.name: hcFill12.chat ? qsTr("Chat with participants") + eventCardItem.e.subject : qsTr("Edit %1").arg(eventCardItem.e.subject)
                     }
                 }
                 TapHandler { onTapped: root.openMeeting(eventCardItem.e) }
