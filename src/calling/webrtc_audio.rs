@@ -1120,8 +1120,10 @@ fn rtx_offered(pt: u8) -> Option<u8> {
 }
 
 /// The RTX payload type an m-section gives media payload type `apt`
-/// (`a=rtpmap:<pt> rtx/90000` with `a=fmtp:<pt> apt=<apt>`), when RTX is
-/// on.
+/// (`a=rtpmap:<pt> rtx/90000` with `a=fmtp:<pt> apt=<apt>`, and `<pt>` one
+/// of the formats its m-line lists), when RTX is on. A mapping left over
+/// for a format the m-line no longer lists isn't offered (Codex): taken, an
+/// answer would keep a format the peer dropped, and we'd retransmit in it.
 pub fn rtx_payload_type(section: &str, apt: u8) -> Option<u8> {
     if !rtx_on() {
         return None;
@@ -1130,11 +1132,16 @@ pub fn rtx_payload_type(section: &str, apt: u8) -> Option<u8> {
     // rtx, and those whose fmtp names `apt` (payload types are 7 bits, so
     // both are bounded sets).
     let apt = format!("apt={apt}");
-    let (mut rtx, mut repeats) = ([false; 128], [false; 128]);
+    let (mut rtx, mut repeats, mut listed) = ([false; 128], [false; 128], [false; 128]);
     let pt_of = |p: &str| p.parse::<u8>().ok().filter(|p| *p < 128);
     for l in section.lines() {
         let l = l.trim_end();
-        if let Some((p, codec)) = l.strip_prefix("a=rtpmap:").and_then(|r| r.split_once(' '))
+        if let Some(m) = l.strip_prefix("m=") {
+            // m=<kind> <port> <proto> <fmt...>
+            for p in m.split_whitespace().skip(3).filter_map(pt_of) {
+                listed[p as usize] = true;
+            }
+        } else if let Some((p, codec)) = l.strip_prefix("a=rtpmap:").and_then(|r| r.split_once(' '))
             && let Some(p) = pt_of(p)
             && codec.eq_ignore_ascii_case("rtx/90000")
         {
@@ -1146,7 +1153,7 @@ pub fn rtx_payload_type(section: &str, apt: u8) -> Option<u8> {
             repeats[p as usize] = true;
         }
     }
-    (0..128u8).find(|p| rtx[*p as usize] && repeats[*p as usize])
+    (0..128u8).find(|p| rtx[*p as usize] && repeats[*p as usize] && listed[*p as usize])
 }
 
 /// Our re-offer: our current SDP with each `(mid, direction)` in `lines`

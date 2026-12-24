@@ -544,3 +544,32 @@ async fn a_sharing_line_teams_adds_at_98_is_answered_at_98() {
         }
     }
 }
+
+/// An RTX the m-line no longer lists isn't offered (Codex): Codex's case
+/// word for word, `m=video 9 RTP/SAVP 107` with RTX 99's mappings left.
+#[tokio::test]
+async fn an_rtx_left_off_the_m_line_isnt_offered() {
+    let left = "m=video 9 RTP/SAVP 107\r\na=mid:video_1\r\na=sendrecv\r\n\
+        a=rtpmap:107 H264/90000\r\na=fmtp:107 packetization-mode=1;profile-level-id=42e01f\r\n\
+        a=rtpmap:99 rtx/90000\r\na=fmtp:99 apt=107\r\n";
+    assert_eq!(rtx_payload_type(left, 107), None);
+    let listed = left.replace("RTP/SAVP 107\r\n", "RTP/SAVP 107 99\r\n");
+    assert_eq!(rtx_payload_type(&listed, 107), Some(99));
+    // Teams' offer with RTX dropped from its m-line only: none answered,
+    // and a re-answer of our earlier section with RTX loses it.
+    let dropped = TEAMS_OFFER.replace(" 107 99 ", " 107 ");
+    let o = WebRtcOffer::parse(&dropped).unwrap();
+    assert_eq!(o.video.as_ref().unwrap().rtx, None);
+    let la = local(40, true).await;
+    let line = section_with_mid(&la.answer_sdp_with(&o, true), "video_1")
+        .unwrap()
+        .to_string();
+    assert_eq!(formats(&line), ["107"], "{line}");
+    assert!(!line.contains("rtx") && !line.contains("FID"), "{line}");
+    let first = la.answer_sdp_with(&WebRtcOffer::parse(TEAMS_OFFER).unwrap(), true);
+    assert!(formats(section_with_mid(&first, "video_1").unwrap()).contains(&"99"));
+    let re = reconcile_rtx(&first, &dropped);
+    let line = section_with_mid(&re, "video_1").unwrap();
+    assert_eq!(formats(line), ["107"], "{line}");
+    assert!(!line.contains("rtx/90000"), "{line}");
+}
