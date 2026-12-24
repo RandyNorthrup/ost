@@ -60,6 +60,13 @@ Window {
     // window manager), shown again as a focusable tool window while it has
     // the keyboard.
     property bool takesKeys: false
+    // The keyboard taken by Ctrl+Alt+T (focusNewest), not by a click: on
+    // wlroots compositors the banner holds it (an exclusive layer surface)
+    // until it lets go: Escape, dismissed, a quick reply sent, OST's main
+    // window clicked or opened from the banner, 5 s without a key while no
+    // quick reply holds text, or its expiry. A ring shows while it holds it.
+    // Never for a banner that came up by itself (TASK-0802).
+    property bool byKeyboard: false
     readonly property bool x11: Qt.platform.pluginName === "xcb"
     flags: x11 && !takesKeys
         ? Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
@@ -67,7 +74,50 @@ Window {
     // (X11: a window's type changes only as it's mapped again.)
     function remap() { if (x11 && visible) { visible = false; reveal() } }
     // The keyboard left the banners: back to refusing it.
-    onActiveFocusItemChanged: if (!activeFocusItem && takesKeys) { takesKeys = false; Qt.callLater(remap) }
+    // (The window no longer active, OST's main window clicked or another
+    // application's taking the keyboard, leaves no focus item either.)
+    onActiveFocusItemChanged: {
+        if (!activeFocusItem && takesKeys) { takesKeys = false; Qt.callLater(remap) }
+        root.keyed()
+    }
+    /// The keyboard given back (Ctrl+Alt+T's hold ends).
+    function letGo() {
+        keysIdle.stop()
+        if (!takesKeys) { byKeyboard = false; return }
+        byKeyboard = false
+        takesKeys = false
+        // (Nothing inside keeps the focus or its ring.)
+        root.contentItem.forceActiveFocus()
+        Qt.callLater(remap)
+    }
+    /// A key, or the focus moved, while Ctrl+Alt+T's hold lasts.
+    function keyed() { if (byKeyboard && takesKeys) keysIdle.restart() }
+    /// Whether a quick reply on screen holds text (someone is writing).
+    function replyWritten() {
+        const name = qsTr("Send a quick reply")
+        var find = function(it) {
+            if (!it) return false
+            var input = it as TextInput
+            if (input && input.Accessible.name === name && input.text.length > 0) return true
+            for (var i = 0; i < it.children.length; i++) if (find(it.children[i])) return true
+            return false
+        }
+        return find(root.contentItem)
+    }
+    // 5 s without a key, no quick reply being written: let go.
+    Timer {
+        id: keysIdle
+        interval: 5000
+        onTriggered: { if (root.replyWritten()) restart(); else root.letGo() }
+    }
+    // (OST's main window opened from the banner: the keyboard goes with it.)
+    onOpenChat: letGo()
+    onOpenView: letGo()
+    onJoinMeeting: letGo()
+    onJoinMeetingUrl: letGo()
+    onOpenSettings: letGo()
+    onAcceptCall: letGo()
+    onAcceptWaitingCall: letGo()
     /// Take the keyboard (the flag lifted first), then focus `item`.
     function takeKeys(item) {
         const asked = !takesKeys
@@ -201,7 +251,10 @@ Window {
     function dismiss(id) {
         forget(id)
         regenerate("")
+        // (The card that had the keyboard gone, Escape's too: let go.)
+        Qt.callLater(root.keysStillHere)
     }
+    function keysStillHere() { if (takesKeys && !holdsFocus(stack)) letGo() }
     function forget(id) {
         delete toasts[id]
         for (const p of ["call", "high", "normal"]) {
@@ -250,6 +303,11 @@ Window {
         if (next.length && !visible) reveal()
         else if (!next.length) visible = false
     }
+    /// Whether the keyboard's focus is in `item`.
+    function holdsFocus(item) {
+        for (let it = root.activeFocusItem; it; it = it.parent) if (it === item) return true
+        return false
+    }
     /// Teams' Move focus to toast (Ctrl+Alt+T): the newest banner on
     /// screen takes the keyboard (Enter opens it, Esc dismisses it, Tab
     /// goes through its buttons); false when none shows.
@@ -262,7 +320,9 @@ Window {
             const slot = cardRepeater.itemAt(i) as Loader
             const card = slot ? slot.item as Item : null
             if (shown.get(i).tid === id && card) {
+                root.byKeyboard = true
                 root.takeKeys(card)
+                keysIdle.restart()
                 return true
             }
         }
@@ -289,7 +349,11 @@ Window {
     onHeightChanged: if (visible) place()
     onCornerChanged: if (visible) place()
     // (Wayland: the layer surface takes the keyboard only while this holds.)
-    onTakesKeysChanged: Backends.core.bannerWindowKeys(takesKeys)
+    onTakesKeysChanged: {
+        if (!takesKeys) { byKeyboard = false; keysIdle.stop() }
+        Backends.core.bannerWindowKeys(takesKeys, byKeyboard)
+    }
+    onByKeyboardChanged: if (takesKeys) Backends.core.bannerWindowKeys(true, byKeyboard)
 
     Timer {
         interval: 100; repeat: true
@@ -300,7 +364,7 @@ Window {
                 var t = root.toasts[id]
                 return t && !t.pinned && t.expires && now >= t.expires
             })
-            if (due.length) { due.forEach(id => root.forget(id)); root.regenerate("") }
+            if (due.length) { due.forEach(id => root.forget(id)); root.regenerate(""); Qt.callLater(root.keysStillHere) }
         }
     }
 
@@ -348,6 +412,8 @@ Window {
 
     Column {
         id: stack
+        // (Any other key in a card: Ctrl+Alt+T's hold goes on.)
+        Keys.onPressed: event => { root.keyed(); event.accepted = false }
         x: root.leftSide ? 10 : 2
         y: 2
         spacing: 8
@@ -401,7 +467,9 @@ Window {
         activeFocusOnTab: true
         // (The keyboard's ring while it holds the focus: Teams' 2 px
         // strokeFocus2 edge.)
-        Rectangle { anchors.fill: parent; z: 50; radius: parent.radius; color: "transparent"; visible: card.activeFocus; border.width: 2; border.color: "white" }
+        // (Ctrl+Alt+T's hold: the ring stays while the focus is anywhere in
+        // the card, its quick reply too.)
+        Rectangle { anchors.fill: parent; z: 50; radius: parent.radius; color: "transparent"; visible: card.activeFocus || (root.byKeyboard && root.takesKeys && root.holdsFocus(card)); border.width: 2; border.color: "white" }
         Keys.onEscapePressed: if (toast) root.dismiss(toast.id)
         Keys.onReturnPressed: card.activated()
         Accessible.role: Accessible.Grouping
@@ -617,6 +685,8 @@ Window {
             // itself: only a click here or Ctrl+Alt+T does.)
             Keys.onReturnPressed: event => { if (!(event.modifiers & Qt.ShiftModifier)) qr.send() }
             Keys.onEnterPressed: qr.send()
+            onTextChanged: root.keyed()
+            onCursorPositionChanged: root.keyed()
             Text {
                 visible: !field.text.length
                 anchors.verticalCenter: parent.verticalCenter
