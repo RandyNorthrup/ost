@@ -1247,7 +1247,7 @@ pub fn presenter_background_url(url: &str) -> Option<String> {
 
 /// A phone number's name in the roster (a `4:` participant, such as one
 /// rung in from the People picker, TASK-0347): the number as Teams shows
-/// it ("+1 805-697-1662") when the roster names it by the number or not at
+/// it ("+1 805-555-0100") when the roster names it by the number or not at
 /// all; None for anyone else, or a number the roster gives a real name.
 pub fn phone_roster_name(mri: &str, shown: &str) -> Option<String> {
     let number = mri.strip_prefix("4:").filter(|n| !n.is_empty())?;
@@ -1263,14 +1263,14 @@ mod tests {
     fn a_phone_number_is_named_as_teams_names_it() {
         use super::phone_roster_name;
         assert_eq!(
-            phone_roster_name("4:+18056971662", ""),
-            Some("+1 805-697-1662".to_string())
+            phone_roster_name("4:+18055550100", ""),
+            Some("+1 805-555-0100".to_string())
         );
         assert_eq!(
-            phone_roster_name("4:+18056971662", "+18056971662"),
-            Some("+1 805-697-1662".to_string())
+            phone_roster_name("4:+18055550100", "+18055550100"),
+            Some("+1 805-555-0100".to_string())
         );
-        assert_eq!(phone_roster_name("4:+18056971662", "Front desk"), None);
+        assert_eq!(phone_roster_name("4:+18055550100", "Front desk"), None);
         assert_eq!(phone_roster_name("8:orgid:a", ""), None);
     }
 

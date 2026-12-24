@@ -2959,7 +2959,7 @@ mod group_chat_tests {
             &[
                 me.clone(),
                 "8:orgid:bbbb".into(),
-                "4:+18056971662".into(),
+                "4:+18055550100".into(),
                 "4:".into(),
                 // What Teams' picker makes of "john.doe": not a number.
                 "4:5646.363".into(),
@@ -2972,7 +2972,7 @@ mod group_chat_tests {
             serde_json::json!([
                 { "id": "8:orgid:aaaa", "role": "Admin" },
                 { "id": "8:orgid:bbbb", "role": "Admin" },
-                { "id": "4:+18056971662", "role": "Admin" }
+                { "id": "4:+18055550100", "role": "Admin" }
             ])
         );
     }
@@ -5848,7 +5848,7 @@ pub struct CallRecord {
     pub peer_mri: String,
     pub peer_name: String,
     /// The person is a phone number (a `4:` MRI, Teams' isPstn): named by
-    /// the number as Teams shows it ("+1 805-697-1662") when the log has no
+    /// the number as Teams shows it ("+1 805-555-0100") when the log has no
     /// other name for it.
     pub pstn: bool,
     /// A phone number's number as Teams shows it (what Add contact puts in
@@ -6466,12 +6466,12 @@ mod call_log_tests {
     fn phone_calls_are_named_by_their_number() {
         // ost-test1's two calls to a phone number of 2026-11-29, as the
         // service holds them: the target has no name; Teams lists
-        // "+1 805-697-1662".
+        // "+1 805-555-0100".
         let call = |id: &str, name: Option<&str>| {
             serde_json::json!({"startTime": "2026-11-30T00:52:04.0111302Z", "endTime": "2026-11-30T00:52:04.2703235Z",
                 "callDirection": "outgoing", "callType": "twoParty", "callState": "failed", "connectTime": null,
-                "originator": ME, "target": "4:+18056971662", "originatorParticipant": p(ME, Some("OST Test 1")),
-                "targetParticipant": {"id": "4:+18056971662", "type": "default", "displayName": name, "tenantId": null},
+                "originator": ME, "target": "4:+18055550100", "originatorParticipant": p(ME, Some("OST Test 1")),
+                "targetParticipant": {"id": "4:+18055550100", "type": "default", "displayName": name, "tenantId": null},
                 "participantList": null, "threadId": null, "callId": id, "userParticipantId": "u"})
         };
         let incoming = serde_json::json!({"startTime": "2026-11-29T23:25:12Z", "callDirection": "incoming", "callType": "twoParty",
@@ -6480,7 +6480,7 @@ mod call_log_tests {
         let rows = call_records(
             &reply(&[
                 ("3", "Text", call("a", None)),
-                ("2", "Text", call("b", Some("+18056971662"))),
+                ("2", "Text", call("b", Some("+18055550100"))),
                 ("1", "Text", incoming),
             ]),
             ME,
@@ -6488,8 +6488,8 @@ mod call_log_tests {
         assert_eq!(rows.len(), 3);
         for r in &rows[..2] {
             assert!(r.pstn && !r.is_group);
-            assert_eq!(r.peer_mri, "4:+18056971662");
-            assert_eq!(r.peer_name, "+1 805-697-1662");
+            assert_eq!(r.peer_mri, "4:+18055550100");
+            assert_eq!(r.peer_name, "+1 805-555-0100");
             assert_eq!(r.duration_ms, 0);
         }
         // A caller's own name (caller ID) stays; an international number
@@ -6497,7 +6497,7 @@ mod call_log_tests {
         assert!(rows[2].pstn);
         assert_eq!(rows[2].peer_name, "CONTOSO LTD");
         assert_eq!(rows[2].peer_number, "+442079460000");
-        assert_eq!(rows[0].peer_number, "+1 805-697-1662");
+        assert_eq!(rows[0].peer_number, "+1 805-555-0100");
         // A Teams user isn't a phone number.
         let one = serde_json::json!({"startTime": "2026-11-29T23:25:12Z", "callDirection": "incoming", "callType": "twoParty",
             "callState": "accepted", "originator": T3, "target": ME, "originatorParticipant": p(T3, Some("OST Test 3")), "callId": "d"});
