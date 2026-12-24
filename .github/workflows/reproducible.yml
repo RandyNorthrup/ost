@@ -27,6 +27,7 @@ on:
       - desktop/packaging/compare-builds.sh
       - desktop/packaging/build-deb.sh
       - desktop/packaging/build-appimage.sh
+      - desktop/packaging/appimage-beside.sh
       - desktop/packaging/build-ffmpeg.sh
       - desktop/packaging/build-tarball.sh
       - desktop/packaging/bundled-libraries.sh
@@ -100,7 +101,9 @@ jobs:
       # libssl) comes from today's archive (tools/ci/apt-snapshot.sh).
       volumes:
         - /etc/ssl/certs/ca-certificates.crt:/ca.crt:ro
-    # Each build now takes 100-108 minutes, the AppImage alone 47-54.
+    # 71-113 minutes in December 2026 with the .deb and the AppImage one after the
+    # other, ~50 each on a slow runner (TASK-1036); 150 keeps 30 over the slowest
+    # even if the AppImage's compile beside the .deb (below) gains nothing.
     timeout-minutes: 150
     strategy:
       fail-fast: false
@@ -165,17 +168,30 @@ jobs:
           [ -n "$v" ] && [ -n "$epoch" ] || { echo "::error::no version ($v) or commit time ($epoch)"; exit 1; }
           { echo "V=$v-repro"; echo "SOURCE_DATE_EPOCH=$epoch"; } >> "$GITHUB_ENV"
           echo "version $v-repro, SOURCE_DATE_EPOCH $epoch (${GITHUB_SHA})"
+      # The AppImage's compile (Qt, FFmpeg, ost-desktop against them) goes on
+      # beside the .deb, in a work folder outside the checkout (build-deb.sh
+      # copies the checkout): each compiles every crate itself, as before, but
+      # most of each runs on one core. The AppImage's two big crates wait for
+      # the .deb's ost-desktop, so the two big compiles never run at once (14 GB
+      # together on a 16 GB runner). If the background compile fails, the step
+      # running beside it fails at once with its log. (appimage-beside.sh, TASK-1036)
+      - name: AppImage's compile (in the background, beside the .deb)
+        run: sh desktop/packaging/appimage-beside.sh start "$V" "$RUNNER_TEMP/appimage"
       # No cache: each build compiles every crate itself.
       - name: .deb
-        run: sh desktop/packaging/build-deb.sh "$V" out
+        run: sh desktop/packaging/appimage-beside.sh watch sh desktop/packaging/build-deb.sh "$V" out
       # As release.yml: installing the .debs brings the Qt modules and
       # plugins (the packages' dependencies) that the AppImage bundles.
       - name: Install the .debs and start the app headless
-        run: sh desktop/packaging/test-deb-install.sh out
+        run: sh desktop/packaging/appimage-beside.sh watch sh desktop/packaging/test-deb-install.sh out
+      # Waits for the compile (its log and the memory both builds took are
+      # printed here), then deploys: build-appimage.sh finds it done.
       - name: AppImage
         run: |
-          sh desktop/packaging/build-appimage.sh "$V" "$PWD/appimage"
-          mv appimage/OST-"$V"-x86_64.AppImage out/
+          sh desktop/packaging/appimage-beside.sh wait
+          eval "$(sh desktop/packaging/appimage-beside.sh env)"
+          sh desktop/packaging/build-appimage.sh "$V" "$RUNNER_TEMP/appimage"
+          mv "$RUNNER_TEMP/appimage/OST-$V-x86_64.AppImage" out/
       - name: Tarball
         run: sh desktop/packaging/build-tarball.sh "$V" out/OST-"$V"-x86_64.AppImage out
       - run: sha256sum out/*
