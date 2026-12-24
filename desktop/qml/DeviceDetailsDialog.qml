@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // A device's details in Teams' device store (measured on winpc
@@ -54,10 +55,10 @@ Popup {
     function show(d) {
         device = d; info = null; error = ""; quantity = 1
         open()
-        appHostBackend.storeRequest("device", call, JSON.stringify({ id: String(d.id) }))
+        Backends.appHost.storeRequest("device", call, JSON.stringify({ id: String(d.id) }))
     }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         function onStoreReply(id, json) {
             if (id !== root.call) return
             const r = JSON.parse(json)
@@ -79,7 +80,7 @@ Popup {
             height: sections.y + sections.height
             Image {
                 x: 32.7; y: 48.7; width: 324.3; height: 186.4
-                source: { backend.emoticonsVersion; return backend.picture(root.info && root.info.images.length ? root.info.images[0] : (root.d ? root.d.image : "")) }
+                source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.info && root.info.images.length ? root.info.images[0] : (root.d ? root.d.image : "")) }
                 fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true
                 sourceSize: Qt.size(648, 373)
                 Accessible.role: Accessible.Graphic
@@ -248,7 +249,7 @@ Popup {
         width: parent.width; height: 129; radius: 8; color: root.th.surface; z: 2
         Rectangle {
             x: 32.7; y: 18; width: 60; height: 60; radius: 4; color: "#FFFFFF"; border.width: 0.67; border.color: root.th.divider
-            Image { anchors.centerIn: parent; width: 46.7; height: 46.7; source: { backend.emoticonsVersion; return backend.picture(root.d ? root.d.image : "") }
+            Image { anchors.centerIn: parent; width: 46.7; height: 46.7; source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.d ? root.d.image : "") }
                 fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true; sourceSize: Qt.size(94, 94) }
         }
         Text { x: 112.7; y: 24.7; width: 280; height: 20; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.d ? (root.d.image_alt || root.d.maker + " - " + root.d.name) : ""; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.text }

@@ -256,7 +256,7 @@ jobs:
           # Qt's binaries (fetch-qt.sh); the next line builds the pinned
           # linuxdeploy-plugin-qt; the next FFmpeg (build-ffmpeg.sh); the
           # last LayerShellQt against that Qt.
-          apt-get install -y -q --no-install-recommends curl file 7zip \
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends curl file 7zip \
             patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev \
             nasm libx264-dev libdav1d-dev libva-dev libdrm-dev libssl-dev zlib1g-dev libffmpeg-nvenc-dev \
             libwayland-dev wayland-protocols libxkbcommon-dev libgl-dev libegl-dev \
@@ -342,8 +342,7 @@ jobs:
           # archive's signed indexes.
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
-          apt-get -o Acquire::Retries=3 update -q
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ca-certificates curl jq
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends ca-certificates curl jq
           sh desktop/packaging/fetch-bundled-sources.sh built/squashfs-root/usr/share/doc/ost/BUNDLED-LIBRARIES.md "$V" out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -767,8 +766,7 @@ jobs:
       # checked in its job.
       - name: Licence files and TLS library in every package
         run: |
-          sudo apt-get update -q
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rpm2cpio cpio squashfs-tools
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends rpm2cpio cpio squashfs-tools
           # Nothing from the packages runs in this job, which holds the
           # release key and the attestation token: the AppImage is unpacked
           # with unsquashfs, not by running it.
@@ -825,10 +823,11 @@ jobs:
           cp docs/security/keys/ost-release-mldsa87.pub.pem dist/
           # Pinned by digest (see the top of this file): the image that sees
           # the key.
-          # (Azure's Ubuntu mirror for its one package: tools/ci/apt-mirror.sh.)
+          # (Azure's Ubuntu mirror for its one package: tools/ci/apt-mirror.sh;
+          # installed as every workflow installs: tools/ci/apt-install.sh.)
           docker run --name ost-signer -e GITHUB_ACTIONS=true -v "$PWD/tools:/t:ro" \
             ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd sh -c \
-            '{ [ ! -f /t/ci/apt-mirror.sh ] || sh /t/ci/apt-mirror.sh; } && apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends openssl >/dev/null && openssl version'
+            '{ [ ! -f /t/ci/apt-mirror.sh ] || sh /t/ci/apt-mirror.sh; } && sh /t/ci/apt-install.sh install -y -q --no-install-recommends openssl && openssl version'
           docker commit ost-signer ost-signer >/dev/null
           docker rm ost-signer >/dev/null
           docker run --rm --network none --user "$(id -u):$(id -g)" -v "$k:/k:ro" -v "$PWD/dist:/d" -v "$PWD/tools:/t:ro" \
@@ -1152,13 +1151,16 @@ jobs:
         run: |
           cp rel/squashfs-root/usr/share/doc/ost/BUNDLED-LIBRARIES.md BUNDLED-LIBRARIES.md
           if [ -f ost/tools/ci/apt-mirror.sh ]; then sh ost/tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree; apt uses the image's own sources"; fi
-          apt-get -o Acquire::Retries=3 update -q
-          apt-get install -y -q --no-install-recommends ca-certificates curl jq
+          sh ost/tools/ci/apt-install.sh install -y -q --no-install-recommends ca-certificates curl jq
       - if: needs.backfill-plan.outputs.rebuild == 'true'
         name: Rebuild its list of bundled libraries as the release run built it
         env:
           DEPS_AT: ${{ needs.backfill-plan.outputs.deps_at }}
           DEBS_AT: ${{ needs.backfill-plan.outputs.debs_at }}
+          # Its packages come from snapshot.ubuntu.com, which no other
+          # server mirrors (apt-prefetch.sh has nowhere else to fetch a
+          # slow file from): 15 minutes per try instead of 5.
+          OST_APT_TRY_LIMIT: "900"
         run: |
           # The base image's packages, before anything is installed.
           dpkg-query -W -f='${Package} ${Version}\n' > base
@@ -1179,12 +1181,12 @@ jobs:
                     tag/.github/workflows/release.yml | sed 's/.*--no-install-recommends//; s/\\$//' | tr '\n' ' ')
           [ -n "$extra" ] || { echo "::error::no AppImage package list in $TAG's release.yml"; exit 1; }
           # shellcheck disable=SC2086
-          apt-get install -y -q --no-install-recommends $extra
+          sh ost/tools/ci/apt-install.sh install -y -q --no-install-recommends $extra
           # Its released .debs with their dependencies (the Qt modules and
           # plugins the AppImage bundles), as test-deb-install.sh did.
           snapshot "$DEBS_AT"
           dv=$(printf %s "$V" | tr - .)
-          apt-get install -y -q "$PWD/rel/ost-desktop_$dv-1.ubuntu26.04_amd64.deb" "$PWD/rel/teams-cli_$dv-1.ubuntu26.04_amd64.deb"
+          sh ost/tools/ci/apt-install.sh install -y -q "$PWD/rel/ost-desktop_$dv-1.ubuntu26.04_amd64.deb" "$PWD/rel/teams-cli_$dv-1.ubuntu26.04_amd64.deb"
           sh ost/desktop/packaging/bundled-libraries.sh rel/squashfs-root "$V" BUNDLED-LIBRARIES.md
           # Every bundled package is at the version the release run's log
           # shows it installing, or, if the run didn't install it, at the
@@ -1198,7 +1200,7 @@ jobs:
                END { printf "%d bundled packages: %d as the release run installed them, %d as its base image had them\n", n + b, n, b; exit (bad > 0) }' \
             installed base bundled
           # What fetch-bundled-sources.sh needs, after the list is made.
-          apt-get install -y -q --no-install-recommends curl jq
+          sh ost/tools/ci/apt-install.sh install -y -q --no-install-recommends curl jq
       - name: Fetch, check and pack their source
         run: |
           SOURCE_DATE_EPOCH=$(date +%s) sh ost/desktop/packaging/fetch-bundled-sources.sh BUNDLED-LIBRARIES.md "$V" out

@@ -31,6 +31,9 @@ Item {
     }
     Ost.Theme { id: theme }
     SettingsBackend { id: settingsBackend }
+    // (The views read their backends through the Backends registry,
+    // TASK-0846: its members are these stand-ins.)
+    Component.onCompleted: { Backends.core = backend; Backends.settings = settingsBackend }
 
     // This device's settings and the synced props, as the backend keeps
     // them (changed in place, as the backend's own state).

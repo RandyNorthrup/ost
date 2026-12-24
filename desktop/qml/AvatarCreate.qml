@@ -3,6 +3,7 @@
 
 import QtQuick
 
+import com.ost.desktop
 // Teams' "create your avatar" (module 710235, data-tid avatar-fre),
 // shown where avatars go until you have one (measured in the pre-join
 // picker on winpc 2026-11-17): the Avatars app's welcome picture (200 x
@@ -27,7 +28,7 @@ Item {
         x: root.sidePanel ? (root.width - width) / 2 : 0
         y: root.sidePanel ? 60 : 0
         width: 200; height: 179
-        source: { backend.emoticonsVersion; return backend.picture(visible ? root.pictureUrl : "") }
+        source: { Backends.core.emoticonsVersion; return Backends.core.picture(visible ? root.pictureUrl : "") }
         fillMode: Image.PreserveAspectFit
         asynchronous: true
         Accessible.role: Accessible.Graphic

@@ -197,6 +197,23 @@ class Assemble(unittest.TestCase):
         with self.assertRaises(cl.Problem):
             cl.assemble(self.repo.root, "0.6.1", "2026-12-20")
 
+    def test_assemble_says_the_summary_is_still_to_write(self):
+        # The section it writes starts with its first ### heading: no summary
+        # yet, which release.yml refuses (changelog-summary.mjs). It says so,
+        # where the paragraph goes, and how to check it.
+        self.repo.fragment("7.changed.md", "- A change.\n")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cl.main(["assemble", "0.6.1", "--date", "2026-12-20", "--root", str(self.repo.root)])
+        self.assertEqual(code, 0)
+        self.assertIn("## [0.6.1] - 2026-12-20\n\n### Changed", self.repo.changelog())
+        said = err.getvalue()
+        self.assertIn("REQUIRED: write the release's summary", said)
+        self.assertIn('right under "## [0.6.1] - 2026-12-20"', said)
+        self.assertIn("release.yml stops the release", said)
+        self.assertIn("node tools/ci/changelog-summary.mjs 0.6.1 HEAD", said)
+        self.assertNotIn("if it needs one", said)
+
 
 class Check(unittest.TestCase):
     """The CI check, against a scratch Git repository's base commit."""

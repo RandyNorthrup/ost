@@ -3777,6 +3777,16 @@ impl qobject::ChatBackend {
                 client.wait_for_chat_gate().await;
                 let (items, older) =
                     api::activity::feed_page(&client, ACTIVITY_LIMIT, None).await?;
+                // Teams' answer to an @mention of you in a meeting chat
+                // (TASK-0894): a hidden declined meeting's chat listed again.
+                api::meeting_wake::mentioned(
+                    client.session(),
+                    items
+                        .iter()
+                        .filter(|i| i.kind == "mention")
+                        .map(|i| (i.id.clone(), i.thread_id.clone())),
+                );
+                api::meeting_wake::wake_mentions(&client).await;
                 // The badge counts what arrived since Activity was last
                 // opened (the feed's read position), as in Teams; each
                 // item's own bold state is separate.
@@ -7830,6 +7840,9 @@ impl qobject::ChatBackend {
         push_stats().list_reads.fetch_add(1, Ordering::Relaxed);
         note_push_stats();
         let qt = self.qt_thread();
+        // (What Teams' answers to your acts write after this read starts
+        // isn't in its rows: shown on them as it lands, TASK-0894.)
+        let since = teams_cli::clock::now_ms();
         runtime().spawn(async move {
             // (Not while the service has asked OST to wait: after it, the
             // reloads asked for meanwhile folded into this one; issue #671.)
@@ -7851,6 +7864,9 @@ impl qobject::ChatBackend {
                             this.as_mut().reload_chats_soon(false);
                         }
                         this.as_mut().rust_mut().chats = chats;
+                        for w in api::meeting_wake::woken_since(teams_cli::auth::session(), since) {
+                            apply_woken(&mut this.as_mut().rust_mut().chats, &w);
+                        }
                         if this.rust().chats_failed {
                             this.as_mut().set_chats_failed(false);
                         }
@@ -9732,6 +9748,15 @@ impl qobject::ChatBackend {
         });
     }
 
+    /// A meeting chat Teams' answer to what you did in it unmuted or listed
+    /// again (api::meeting_wake, TASK-0894): its row as Teams' store has
+    /// it now, so the list and its badge count it at once.
+    pub(super) fn show_woken_meeting_chat(mut self: Pin<&mut Self>, w: &api::meeting_wake::Woken) {
+        if apply_woken(&mut self.as_mut().rust_mut().chats, w) {
+            self.as_mut().publish_chats();
+        }
+    }
+
     pub fn set_chat_muted(mut self: Pin<&mut Self>, chat_id: &QString, muted: bool) {
         let chat_id = chat_id.to_string();
         if chat_id.is_empty() || chat_id.starts_with("48:") {
@@ -9749,6 +9774,10 @@ impl qobject::ChatBackend {
             // (Yours now, not your meeting-chat settings'.)
             c["settingsMute"] = serde_json::Value::Null;
         }
+        // (Yours from now: a meeting chat's wake of an act before this
+        // doesn't undo it on the next list read; Codex on #835.)
+        let (session, at) = (teams_cli::auth::session(), teams_cli::clock::now_ms());
+        api::meeting_wake::own_act(session, &chat_id, api::meeting_wake::Field::Alerts, at);
         self.as_mut().publish_chats();
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -9757,6 +9786,14 @@ impl qobject::ChatBackend {
                 api::msgactions::set_chat_muted(&client, &chat_id, muted).await
             }
             .await;
+            if result.is_err() {
+                api::meeting_wake::own_act_failed(
+                    session,
+                    &chat_id,
+                    api::meeting_wake::Field::Alerts,
+                    at,
+                );
+            }
             let _ = qt.queue(move |mut this| {
                 if let Err(e) = &result {
                     let refused = crate::failed_actions::Refused::ChatMute(muted);
@@ -11773,6 +11810,9 @@ impl qobject::ChatBackend {
         {
             c["hidden"] = json!(hidden);
         }
+        // (As Mute's: yours from now, against earlier wakes.)
+        let (session, at) = (teams_cli::auth::session(), teams_cli::clock::now_ms());
+        api::meeting_wake::own_act(session, &id, api::meeting_wake::Field::Hidden, at);
         self.as_mut().publish_chats();
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -11781,6 +11821,14 @@ impl qobject::ChatBackend {
                 api::msgactions::set_chat_hidden(&client, &id, hidden).await
             }
             .await;
+            if result.is_err() {
+                api::meeting_wake::own_act_failed(
+                    session,
+                    &id,
+                    api::meeting_wake::Field::Hidden,
+                    at,
+                );
+            }
             let _ = qt.queue(move |mut this| {
                 if let Err(e) = &result {
                     tracing::warn!("hide chat failed: {}", short_error(e));

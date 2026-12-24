@@ -170,12 +170,14 @@ cat > "$t/eng/podman" <<STUB
 #!/bin/sh
 printf '%s\\n' "\$@" > "$t/eng.args"
 ls "\$PWD/.app-steps-container.sh" > "$t/eng.self"
+ls "\$PWD/.app-steps-apt/apt-install.sh" "\$PWD/.app-steps-apt/apt-prefetch.sh" > "$t/eng.apt"
 STUB
 chmod +x "$t/eng/podman"
 (cd "$t/tree" && PATH="$t/eng:$PATH" sh "$app" --job boxed --set tls=true > "$t/j7.out" 2>&1); rc=$?
 if [ $rc = 0 ] && grep -qx "example.invalid/os:99.99" "$t/eng.args" && grep -qx "$t/tree:/w" "$t/eng.args" && grep -qx "ost-app-steps-boxed-target:/w/target" "$t/eng.args" &&
-  grep -qx "APPSTEPS_IN_CONTAINER=1" "$t/eng.args" && grep -qx "tls=true" "$t/eng.args" && [ -s "$t/eng.self" ] && [ ! -e "$t/tree/.app-steps-container.sh" ]; then
-  ok "a container job: its image, the tree at /w, its own target volume, the conditions passed in; the copy removed after"
+  grep -qx "APPSTEPS_IN_CONTAINER=1" "$t/eng.args" && grep -qx "tls=true" "$t/eng.args" && [ -s "$t/eng.self" ] && [ ! -e "$t/tree/.app-steps-container.sh" ] &&
+  [ "$(wc -l < "$t/eng.apt")" = 2 ] && [ ! -e "$t/tree/.app-steps-apt" ]; then
+  ok "a container job: its image, the tree at /w, its own target volume, the conditions passed in, the apt wrapper beside the script's copy; both removed after"
 else bad "container: rc $rc $(cat "$t/j7.out" "$t/eng.args" 2>/dev/null)"; fi
 
 # The reading of ci.yml against PyYAML's, where it's installed.

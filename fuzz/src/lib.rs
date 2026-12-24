@@ -266,7 +266,15 @@ pub fn rtcp(data: &[u8]) {
     };
     let _ = rtcp::parse_rtcp(rest);
     let _ = send_bwe::feedback_packets(rest);
-    let _ = send_bwe::feedback_counts(rest);
+    // The statuses read from one compound packet are bounded by the limit
+    // given (the send history's size), all its reports together.
+    for max in [usize::from(sent), usize::from(u16::MAX)] {
+        let read: usize = send_bwe::feedback_reports(rest, max)
+            .iter()
+            .map(|r| r.count)
+            .sum();
+        assert!(read <= max, "{read} statuses read with a limit of {max}");
+    }
     let mut side = send_bwe::SendSide::new(twcc::EXTENSION_ID);
     let start = Instant::now();
     for seq in 0..u16::from(sent) {

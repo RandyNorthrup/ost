@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 
@@ -34,7 +35,7 @@ Rectangle {
     readonly property Theme th: theme
     /// The chat backend and the theme, held once (qmllint: one unqualified
     /// access each).
-    readonly property var backendRef: chatBackend
+    readonly property var backendRef: Backends.chat
     /// The directory search (fallback while Teams' picker answers nothing).
     property var people: []
     /// Teams' people picker for this form (root.backendRef.newChatPeopleJson):
@@ -610,7 +611,7 @@ Rectangle {
     /// sent). Pictures stay: in a chat you start, photos are allowed.
     // (For a personal account, Teams free people are its own kind, and a
     // chat it starts with a work user can carry files.)
-    readonly property bool externalPicked: !backend.personalAccount && picked.some(p => p.external === true || Mri.isConsumer(p.id))
+    readonly property bool externalPicked: !Backends.core.personalAccount && picked.some(p => p.external === true || Mri.isConsumer(p.id))
     onExternalPickedChanged: if (externalPicked) clearAttachments()
     ComposeBox {
         id: compose
@@ -635,7 +636,7 @@ Rectangle {
                 if (nameField.text.trim() && n < 2) return qsTr("You need to add at least 2 people to start group chat.")
                 return ""
             }
-            const max = Number(backend.ecsSetting("messaging", "maxRosterSizeInGroupChat")) || 250
+            const max = Number(Backends.core.ecsSetting("messaging", "maxRosterSizeInGroupChat")) || 250
             if (n < max) return ""
             return n === max ? qsTr("You've hit the %1-person limit for group chats. You'll need to remove someone before you send your message.").arg(max)
                 : qsTr("There's a %1-person limit in group chats. You'll need to remove some people before you send your message.").arg(max)
@@ -652,8 +653,8 @@ Rectangle {
         onRecordClipRequested: { clipRecorderLoader.active = true; (clipRecorderLoader.item as VideoClipRecorder).openFor("") }
         onClipRemoved: {
             if (compose.videoClip) {
-                if (compose.videoClip.path) backend.removeRecorderFile(compose.videoClip.path)
-                if (compose.videoClip.spec) for (const sg of compose.videoClip.spec.segments) backend.removeRecorderFile(sg.path)
+                if (compose.videoClip.path) Backends.core.removeRecorderFile(compose.videoClip.path)
+                if (compose.videoClip.spec) for (const sg of compose.videoClip.spec.segments) Backends.core.removeRecorderFile(sg.path)
             }
             compose.videoClip = null
         }
@@ -761,7 +762,7 @@ Rectangle {
                     // Someone on Teams free found by their address: Teams'
                     // External tag 4 after the name, as the guest tag sits.
                     ExternalBadge {
-                        visible: person.modelData.external === true && !backend.personalAccount
+                        visible: person.modelData.external === true && !Backends.core.personalAccount
                         x: personName.x + personName.implicitWidth + 4; y: 6
                     }
                     Text {

@@ -4003,6 +4003,12 @@ mod boot_tests {
         let (g, at) = on(&b);
         assert!(g.allows());
         assert_eq!(at, "Features");
+        // Features neither a map nor a list: no flight is on.
+        assert!(!feature_on(
+            &serde_json::json!("CAL-MF-calendarWeatherDetails"),
+            WEATHER_FLIGHT
+        ));
+        assert!(!feature_on(&serde_json::Value::Null, WEATHER_FLIGHT));
         // Deeper than two levels down isn't looked for.
         let b = serde_json::json!({"a": {"b": {"c": {"Features": {WEATHER_FLIGHT: true}}}}});
         assert_eq!(on(&b).0.flight, None);
@@ -4332,6 +4338,22 @@ pub async fn calendar_prefs(client: &TeamsClient) -> Result<serde_json::Value> {
     .and_then(|v| v.as_u64())
     .filter(|n| *n == 1 || *n == 2)
     .unwrap_or(1);
+    // Outlook's "Add online meeting to all meetings" (Calendar settings,
+    // Events and invitations: the `onlinemeetings_enabledbydefault` cloud
+    // setting, its value "true" or "false"). Teams' New event form turns
+    // its Teams meeting on when someone is invited only while it's on
+    // (the hosted calendar's isOnlineMeetingByDefault, TASK-1016). Null
+    // when it can't be read or was never set: what Teams does then isn't
+    // measured yet, so the form keeps turning it on for people invited.
+    let online_by_default = ows(
+        reqwest::Method::GET,
+        "ows/v1/OutlookCloudSettings/settings/?settingname=onlinemeetings_enabledbydefault",
+        None,
+    )
+    .await
+    .map_err(|e| tracing::debug!("online meetings by default: {e:#}"))
+    .ok()
+    .and_then(|v| cloud_setting_on(&v, "onlinemeetings_enabledbydefault"));
     // Your working hours (where the calendar opens on a week without
     // today: the first working day's start).
     let working_hours = match client.graph_get("/me/mailboxSettings/workingHours").await {
@@ -4399,6 +4421,7 @@ pub async fn calendar_prefs(client: &TeamsClient) -> Result<serde_json::Value> {
         "savedViews": views,
         "categories": categories,
         "miniMonths": mini_months,
+        "onlineByDefault": online_by_default,
         "workingHours": {
             "days": working_hours["daysOfWeek"],
             "start": working_hours["startTime"],
@@ -4501,6 +4524,26 @@ fn is_surface_options(o: &serde_json::Value) -> bool {
     o.get("feature")
         .is_some_and(|f| f.as_u64() == Some(15) || f.as_str() == Some("CalendarSurfaceOptions"))
         || o.get("timeScaleSetting").is_some()
+}
+
+/// An OutlookCloudSettings boolean as Outlook reads it (`"true" ===
+/// value.toLowerCase()`): on for "true" in any case or true, off for any
+/// other value; None when the setting isn't there.
+fn cloud_setting_on(v: &serde_json::Value, name: &str) -> Option<bool> {
+    let list = v
+        .as_array()
+        .or_else(|| v.get("value").and_then(|x| x.as_array()))?;
+    let s = list.iter().find(|s| {
+        s["name"]
+            .as_str()
+            .is_some_and(|n| n.eq_ignore_ascii_case(name))
+    })?;
+    Some(
+        s["value"].as_bool() == Some(true)
+            || s["value"]
+                .as_str()
+                .is_some_and(|t| t.trim().eq_ignore_ascii_case("true")),
+    )
 }
 
 /// One OutlookCloudSettings value by name (a JSON setting parsed).

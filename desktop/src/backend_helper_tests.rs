@@ -123,15 +123,15 @@ fn a_number_invited_into_a_call_is_a_chat_target_as_teams() {
         Some(json!({ "kind": "person", "oid": "9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5" }))
     );
     assert_eq!(
-        invitee_target("4:+18056971662"),
-        Some(json!({ "kind": "phone", "mri": "4:+18056971662" }))
+        invitee_target("4:+18055550100"),
+        Some(json!({ "kind": "phone", "mri": "4:+18055550100" }))
     );
     assert_eq!(invitee_target("4:"), None);
     assert_eq!(invitee_target("28:bot"), None);
-    assert!(is_phone_invitee("4:8056971662;ext=5"));
+    assert!(is_phone_invitee("4:8055550100;ext=5"));
     assert!(!is_phone_invitee("8:orgid:x"));
-    assert!(is_e164("+18056971662"));
-    assert!(!is_e164("8056971662;ext=5"));
+    assert!(is_e164("+18055550100"));
+    assert!(!is_e164("8055550100;ext=5"));
     assert!(!is_e164("+"));
     assert!(!is_e164("5646.363"));
     // What Teams' picker makes of text that isn't a number rings nobody
@@ -148,7 +148,7 @@ fn a_dialed_number_rings_its_work_user_but_not_you_or_the_peer() {
     let me = "8:orgid:aaaaaaaa-0000-4000-8000-000000000001";
     let peer = "8:orgid:bbbbbbbb-0000-4000-8000-000000000002";
     let other = "8:orgid:cccccccc-0000-4000-8000-000000000003";
-    let n = "4:+18056971662";
+    let n = "4:+18055550100";
     assert_eq!(dialed_number_invitee(n, None, me, peer).as_deref(), Some(n));
     assert_eq!(
         dialed_number_invitee(n, Some(other.into()), me, peer).as_deref(),
@@ -2283,4 +2283,48 @@ fn meeting_chats_muted_by_your_settings_follow_them() {
     assert!(remute_by_settings(&mut rows, api::meeting_chat_muted_in));
     let muted: Vec<bool> = rows.iter().map(|c| c["muted"].as_bool().unwrap()).collect();
     assert_eq!(muted, [false, true, false, false, false, true, true, false]);
+}
+
+// TASK-0894: a meeting chat's row once Teams' answer to a send, a join, a
+// mention or the menu's unmute is written.
+#[test]
+fn a_woken_meeting_chat_is_shown_unmuted_and_listed_again() {
+    use api::meeting_wake::{Wake, Woken};
+    let mut rows = vec![
+        json!({"id": "19:meeting_a@thread.v2", "muted": true, "hidden": true,
+               "settingsMute": {"madeByYou": false, "rsvp": "Declined"}}),
+        json!({"id": "19:meeting_b@thread.v2", "muted": true, "hidden": true,
+               "settingsMute": {"madeByYou": false, "rsvp": "Declined"}}),
+    ];
+    let woken = |id: &str, unmute, unhide, still_hidden| Woken {
+        chat_id: id.into(),
+        wake: Wake { unmute, unhide },
+        still_hidden,
+    };
+    assert!(apply_woken(
+        &mut rows,
+        &woken("19:meeting_a@thread.v2", true, true, false)
+    ));
+    assert_eq!(rows[0]["muted"], json!(false));
+    assert_eq!(rows[0]["hidden"], json!(false));
+    assert_eq!(rows[0]["settingsMute"], serde_json::Value::Null);
+    // Listed again but hidden for another reason (Hide): still hidden;
+    // only the unhide written: its mute as it was.
+    assert!(apply_woken(
+        &mut rows,
+        &woken("19:meeting_b@thread.v2", false, true, true)
+    ));
+    assert_eq!(rows[1]["hidden"], json!(true));
+    assert_eq!(rows[1]["muted"], json!(true));
+    assert_eq!(rows[1]["settingsMute"]["rsvp"], json!("Declined"));
+    // A chat with no row, or nothing written: nothing changes.
+    assert!(!apply_woken(
+        &mut rows,
+        &woken("19:meeting_c@thread.v2", true, true, false)
+    ));
+    assert!(!apply_woken(
+        &mut rows,
+        &woken("19:meeting_b@thread.v2", false, false, false)
+    ));
+    assert_eq!(rows[1]["hidden"], json!(true));
 }

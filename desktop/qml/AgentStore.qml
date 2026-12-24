@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' in-context Store for "Add agent to the chat / channel"
@@ -72,7 +73,7 @@ Popup {
     /// backend for another kind, and its answers don't replace this one.
     property var store: null
     function takeStore() {
-        var j = appHostBackend.agentStoreJson
+        var j = Backends.appHost.agentStoreJson
         var s = j ? JSON.parse(j) : null
         if (s && s.conversation === root.conversationId && (s.mode || "agent") === root.mode && (!root.tabs || s.kind === root.kind)) root.store = s
     }
@@ -89,21 +90,21 @@ Popup {
     onAboutToShow: inside.active = true
     property var found: null
     function takeFound() {
-        var j = appHostBackend.agentSearchJson
+        var j = Backends.appHost.agentSearchJson
         var r = j ? JSON.parse(j) : null
         if (r && r.query === root.query && (r.mode || "agent") === root.mode && (!root.tabs || r.kind === root.kind)) root.found = r
     }
     onQueryChanged: { found = null; takeFound() }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         function onAgentStoreJsonChanged() { root.takeStore() }
         function onAgentSearchJsonChanged() { root.takeFound() }
     }
     Timer {
         id: searchDelay; interval: 300
         onTriggered: if (root.query) {
-            if (root.tabs) appHostBackend.tabStoreSearch(root.conversationId, root.kind, root.query)
-            else appHostBackend.agentStoreSearch(root.conversationId, root.channel, root.query)
+            if (root.tabs) Backends.appHost.tabStoreSearch(root.conversationId, root.kind, root.query)
+            else Backends.appHost.agentStoreSearch(root.conversationId, root.channel, root.query)
         }
     }
     /// The grid shows everything (See all) or its first four.
@@ -122,7 +123,7 @@ Popup {
         mode = "agent"
         conversationId = id; channel = isChannel; seeAll = null; if (searchRef) searchRef.text = ""; gridAll = false
         store = null; found = null
-        appHostBackend.agentStoreLoad(id, isChannel)
+        Backends.appHost.agentStoreLoad(id, isChannel)
         open(); searchRef.forceActiveFocus()
     }
     /// Teams' Add a tab picker for a conversation: `k` "chat", "meeting" or
@@ -131,7 +132,7 @@ Popup {
         mode = "tab"; kind = k; teamThread = team || ""
         conversationId = id; channel = k === "channel"; seeAll = null; if (searchRef) searchRef.text = ""; gridAll = false
         store = null; found = null
-        appHostBackend.tabStoreLoad(id, teamThread, k)
+        Backends.appHost.tabStoreLoad(id, teamThread, k)
         open(); searchRef.forceActiveFocus()
     }
     /// Back from a tab's configuration: the picker as it was.
@@ -143,7 +144,7 @@ Popup {
         property string src
         property color background: root.th.surface
         Rectangle { anchors.fill: parent; color: root.th.quoteFill }
-        Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(ai.src) }
+        Image { anchors.fill: parent; source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(ai.src) }
             sourceSize: Qt.size(ai.width * 2, ai.height * 2); fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true }
         RoundedCorners { anchors.fill: parent; squircle: true; background: ai.background }
     }

@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' cross-device banner (TASK-0399; Teams 26304 on winpc, 2026-11-29,
@@ -28,16 +29,16 @@ Rectangle {
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     /// The call (api::active_calls::UserCall), or null.
-    readonly property var call: { try { return callBackend.otherDeviceCallJson ? JSON.parse(callBackend.otherDeviceCallJson) : null } catch (e) { return null } }
+    readonly property var call: { try { return Backends.call.otherDeviceCallJson ? JSON.parse(Backends.call.otherDeviceCallJson) : null } catch (e) { return null } }
     /// (Gone the moment this device is in that call.)
-    readonly property bool shown: !!call && backend.hasCredentials
-        && !(callBackend.callState !== "" && !!call.thread && callBackend.callThreadId === call.thread)
+    readonly property bool shown: !!call && Backends.core.hasCredentials
+        && !(Backends.call.callState !== "" && !!call.thread && Backends.call.callThreadId === call.thread)
     /// The call's chat, from the chat list (null when it isn't there).
     readonly property var chat: {
         if (!shown) return null
         const chats = chatStore.list
         if (call.thread) return chats.find(c => c.id === call.thread) || null
-        const me = backend.userMri
+        const me = Backends.core.userMri
         const other = (call.participants || []).find(p => p !== me)
         return other ? chats.find(c => !c.isGroup && c.peerMri === other) || null : null
     }
@@ -66,11 +67,11 @@ Rectangle {
         // (Read before dismissing: that clears call, chat and meeting.)
         const ch = chat
         const title = meeting && ch ? ch.topic || ch.name || "" : ""
-        callBackend.dismissOtherDeviceCall(c.id)
+        Backends.call.dismissOtherDeviceCall(c.id)
         if (typeof window !== "undefined" && window.joinOtherDeviceCall) window.joinOtherDeviceCall(c, ch, title)
         joinCall(c)
     }
-    function dismiss() { if (call) callBackend.dismissOtherDeviceCall(call.id) }
+    function dismiss() { if (call) Backends.call.dismissOtherDeviceCall(call.id) }
 
     visible: shown
     height: shown ? 36 : 0

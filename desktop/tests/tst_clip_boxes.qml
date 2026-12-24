@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtTest
+import com.ost.desktop
 import "../qml" as Ost
 
 // ClipBoxes (TASK-0953): a finished recording goes into the box that asked
@@ -12,6 +13,10 @@ import "../qml" as Ost
 // pressed. Driven with made-up recordings (no camera). Offscreen
 // (tools/ci/qml-tests.sh).
 Item {
+    // The views read their backends through the Backends registry
+    // (TASK-0846): its members are these stand-ins.
+    Component.onCompleted: { Backends.core = backend; Backends.chat = chatBackend }
+
     id: root
 
     // ClipBoxes reads the window's chatBackend and backend.

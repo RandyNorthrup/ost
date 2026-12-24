@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 
@@ -22,7 +23,7 @@ Item {
     /// The window's theme and chatBackend (Main.qml's ids), named once so
     /// the code below reads them qualified.
     readonly property Theme ui: theme
-    readonly property var chatApi: chatBackend
+    readonly property var chatApi: Backends.chat
     property string teamId: ""
     property string teamThread: ""
     property bool owner: false
@@ -60,13 +61,13 @@ Item {
     onScopeChanged: { apps = []; loaded = false; find.text = ""; descending = false; sorted = false; load() }
     Component.onCompleted: load()
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
             const r = JSON.parse(view.chatApi.channelActionResult || "{}")
             if (r.channel !== view.scope) return
             if ((r.op === "team-apps" || r.op === "chat-apps" || r.op === "channel-apps") && r.ok) { view.apps = r.data.apps || []; view.loaded = true }
             else if (r.op === "team-app-remove" || r.op === "chat-app-remove" || r.op === "channel-app-remove" || r.op === "team-webhook") {
-                if (!r.ok) backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
+                if (!r.ok) Backends.core.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
                 view.load()
             }
         }
@@ -234,7 +235,7 @@ Item {
         items: [{ key: "link", label: qsTr("Copy link"), icon: "link-20" }].concat(view.owner && !view.channelMode ? [{ key: "remove", label: qsTr("Remove"), icon: "delete-20" }] : [])
         onPicked: i => {
             const k = items[i].key
-            if (k === "link") backend.copyText("https://teams.microsoft.com/l/app/" + rowMenu.app.id + "?source=manage-apps-copy-link")
+            if (k === "link") Backends.core.copyText("https://teams.microsoft.com/l/app/" + rowMenu.app.id + "?source=manage-apps-copy-link")
             else if (k === "remove") view.chatApi.channelAction(view.chatMode ? "chat-app-remove" : "team-app-remove", view.teamId, view.scope, rowMenu.app.id)
         }
     }
@@ -270,7 +271,7 @@ Item {
                 font.family: view.ui.font; font.pixelSize: 14
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
                 color: view.ui.text
-                onLinkActivated: link => backend.openExternal(link)
+                onLinkActivated: link => Backends.core.openExternal(link)
                 HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             }
             FieldLabel { y: 148; text: qsTr("Name") }

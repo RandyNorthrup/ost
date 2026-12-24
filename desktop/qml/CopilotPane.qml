@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Copilot beside a chat or a channel thread (Teams' Open Copilot in their
@@ -87,13 +88,13 @@ Rectangle {
         appReady = false
         if (!key) return
         const theme_ = pane.th.highContrast ? "contrast" : pane.th.dark ? "dark" : "default"
-        backend.eventsRequest("chatCopilot", tag, JSON.stringify(Object.assign({ theme: theme_ }, request)))
+        Backends.core.eventsRequest("chatCopilot", tag, JSON.stringify(Object.assign({ theme: theme_ }, request)))
         console.info("COPILOTPANE launch", request.kind || "chat")
     }
     onOpenChanged: load()
     onRequestChanged: Qt.callLater(load)
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             if (id !== pane.tag) return
             let v = null
