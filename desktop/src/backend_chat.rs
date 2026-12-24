@@ -2100,6 +2100,24 @@ pub(super) fn compose_loss(
     None
 }
 
+/// The pasted pictures' references and BlurHashes (`hashes`) to set for
+/// the message their upload was for, uploaded under the sign-in `sent`:
+/// None when there are none, or when the sign-in is another now (`now`):
+/// that message isn't sent, and the next mustn't carry them.
+pub(super) fn staged_picture_refs(
+    media: &[api::messages::ComposeMedia],
+    hashes: Vec<(String, String)>,
+    sent: u64,
+    now: u64,
+) -> Option<(Vec<String>, Vec<(String, String)>)> {
+    let pasted: Vec<String> = media
+        .iter()
+        .filter(|m| m.kind == "pasted")
+        .map(|m| m.id.clone())
+        .collect();
+    (!pasted.is_empty() && sent == now).then_some((pasted, hashes))
+}
+
 /// Why a picture still to upload in `media` (pasted, or a captioned
 /// sticker drawn) can't be: its file is gone or isn't a file (0.6.5's live
 /// check: the file was gone and the message went without it). None when
@@ -13689,6 +13707,9 @@ impl qobject::ChatBackend {
             });
             return true;
         }
+        // (The sign-in the pictures go under: their references are for a
+        // message under it only.)
+        let session = teams_cli::auth::session();
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -13720,14 +13741,14 @@ impl qobject::ChatBackend {
             let _ = qt.queue(move |mut this| match result {
                 Ok((media, hashes)) => {
                     // Teams lists the pasted pictures in amsreferences
-                    // with their BlurHash.
-                    let pasted: Vec<String> = media
-                        .iter()
-                        .filter(|m| m.kind == "pasted")
-                        .map(|m| m.id.clone())
-                        .collect();
-                    if !pasted.is_empty() {
-                        this.as_mut().rust_mut().next_ams_refs = pasted;
+                    // with their BlurHash, for the message that goes next:
+                    // never when the sign-in changed since (every caller
+                    // then drops the message, and the next one, under the
+                    // other account, would carry them; Codex on #939).
+                    if let Some((refs, hashes)) =
+                        staged_picture_refs(&media, hashes, session, teams_cli::auth::session())
+                    {
+                        this.as_mut().rust_mut().next_ams_refs = refs;
                         this.as_mut().rust_mut().next_blur_hash = hashes;
                     }
                     then(this, media);

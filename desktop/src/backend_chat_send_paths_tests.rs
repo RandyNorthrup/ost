@@ -704,3 +704,57 @@ fn a_picture_whose_file_is_gone_gives_the_message_back() {
     assert!(at < up.find("runtime().spawn(").unwrap(), "{up}");
     assert!(up[at..].contains("failed(this);"), "{up}");
 }
+
+/// Pasted pictures uploaded for a message whose sign-in changed before
+/// they were up: every caller drops that message, so their references and
+/// BlurHashes are never set for the next one (under the other account it
+/// carried them; Codex on #939). Under the same sign-in they are.
+#[test]
+fn pictures_uploaded_under_another_sign_in_never_go_with_the_next_message() {
+    let up = api::messages::ComposeMedia {
+        id: "0-wus-d10-a".into(),
+        ..pasted(false)
+    };
+    let hashes = vec![("LEHV6n".to_string(), "0-wus-d10-a".to_string())];
+    assert_eq!(
+        super::staged_picture_refs(std::slice::from_ref(&up), hashes.clone(), 7, 7),
+        Some((vec!["0-wus-d10-a".to_string()], hashes.clone()))
+    );
+    assert_eq!(
+        super::staged_picture_refs(std::slice::from_ref(&up), hashes.clone(), 7, 8),
+        None
+    );
+    // (No pasted picture: nothing to set.)
+    let sticker = api::messages::ComposeMedia {
+        kind: "image".into(),
+        ..up.clone()
+    };
+    assert_eq!(super::staged_picture_refs(&[sticker], hashes, 7, 7), None);
+    // One place sets them for every caller: the upload, with the sign-in
+    // it started under; nowhere else in desktop/src sets them.
+    let up = body_of("upload_compose_pictures_or");
+    let start = up
+        .find("let session = teams_cli::auth::session();")
+        .unwrap();
+    assert!(start < up.find("runtime().spawn(").unwrap(), "{up}");
+    assert!(
+        up.contains("staged_picture_refs(&media, hashes, session, teams_cli::auth::session())"),
+        "{up}"
+    );
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut setters = 0;
+    let mut callers = 0;
+    for e in std::fs::read_dir(&dir).unwrap() {
+        let p = e.unwrap().path();
+        let name = p.file_name().unwrap().to_string_lossy().to_string();
+        if !name.ends_with(".rs") || name.ends_with("_tests.rs") {
+            continue;
+        }
+        let src = std::fs::read_to_string(&p).unwrap();
+        setters +=
+            src.matches("next_ams_refs = ").count() + src.matches("next_blur_hash = ").count();
+        callers += src.matches(".upload_compose_pictures_or(").count();
+    }
+    assert_eq!(setters, 2, "only the upload sets them");
+    assert!(callers >= 5, "{callers}");
+}
