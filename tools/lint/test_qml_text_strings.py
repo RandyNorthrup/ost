@@ -40,6 +40,19 @@ const t = `onCancelled: ${name}.emptyReply()`;
 POST_THEN = 'if (openedKey) DraftKeys.takeKept(chatBackend, compose, openedKey)\nonCancelled: win.emptyReply()'
 POST_NOW = 'if (openedKey) DraftKeys.takeKept(Backends.chat, compose, openedKey)\nonCancelled: win.emptyReply()'
 
+# online_default.test.mjs's check of MeetingForm.qml as lint round 3d found
+# it: a regular expression literal, which the first version didn't read.
+ONLINE_DEFAULT = r'''
+const qml = readFileSync(new URL("../qml/MeetingForm.qml", import.meta.url), "utf8");
+assert.match(qml, /onInvitedCountChanged: followOnline\("invites"\)/);
+assert.match(qml, /readonly property bool personalAccount: backend\.personalAccount\n/);
+assert.match(qml, /OnlineDefault\.follow\(\{ loading: loading, mode: mode,/);
+assert.match(qml, /onlineExplicit\s*=\s*true/);
+assert.match(qml, /personalAccount/i);
+'''
+FORM_THEN = 'readonly property bool personalAccount: backend.personalAccount\nonInvitedCountChanged: followOnline("invites")'
+FORM_NOW = 'readonly property bool personalAccount: Backends.core.personalAccount\nonInvitedCountChanged: followOnline("invites")'
+
 
 class Lexers(unittest.TestCase):
     def test_rust(self):
@@ -60,6 +73,25 @@ class Lexers(unittest.TestCase):
         self.assertNotIn("a quote in a comment", " ".join(texts))
         self.assertFalse(any("resetCompose" in t for t in texts))
 
+    def test_a_plain_regular_expression_is_its_text(self):
+        texts = [t for _, t in q.js_literals(ONLINE_DEFAULT)]
+        self.assertIn('onInvitedCountChanged: followOnline("invites")', texts)
+        self.assertIn("readonly property bool personalAccount: backend.personalAccount\n", texts)
+        self.assertIn("OnlineDefault.follow({ loading: loading, mode: mode,", texts)
+
+    def test_any_other_regular_expression_is_skipped_and_counted(self):
+        skipped = []
+        texts = [t for _, t in q.js_literals(ONLINE_DEFAULT, skipped)]
+        # \s* and the i flag.
+        self.assertEqual(len(skipped), 2)
+        self.assertFalse(any("onlineExplicit" in t for t in texts))
+        self.assertNotIn("personalAccount", texts)
+        self.assertIsNone(q.regex_text(r"a[bc]d", ""))
+        self.assertIsNone(q.regex_text(r"a|b", ""))
+        self.assertIsNone(q.regex_text(r"^start", ""))
+        self.assertIsNone(q.regex_text(r"\d+", ""))
+        self.assertEqual(q.regex_text(r"a\/b\tc", "g"), "a/b\tc")
+
     def test_offsets_give_the_line(self):
         off = next(o for o, t in q.rust_literals(LINK_GATE) if t == "backend.linkHref(String(url))")
         self.assertEqual(LINK_GATE[:off].count("\n") + 1, 6)
@@ -78,6 +110,14 @@ class Lost(unittest.TestCase):
                          files({"PostThread.qml": POST_NOW}), files({"PostThread.qml": POST_THEN}))
         self.assertEqual(len(hits), 1)
         self.assertIn("DraftKeys.takeKept(chatBackend, compose, openedKey)", hits[0])
+
+    def test_the_3d_node_test_is_found(self):
+        skipped = []
+        hits, _ = q.lost("desktop/tests/online_default.test.mjs", ONLINE_DEFAULT,
+                         files({"MeetingForm.qml": FORM_NOW}), files({"MeetingForm.qml": FORM_THEN}), skipped)
+        self.assertEqual(len(hits), 1)
+        self.assertIn("online_default.test.mjs:4: 'readonly property bool personalAccount: backend.personalAccount", hits[0])
+        self.assertEqual(skipped, [("desktop/tests/online_default.test.mjs", 6), ("desktop/tests/online_default.test.mjs", 7)])
 
     def test_the_new_spelling_is_clean(self):
         fixed = LINK_GATE.replace("backend.linkHref", "Backends.core.linkHref")
