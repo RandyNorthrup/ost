@@ -4,6 +4,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import "activity_menu.mjs" as ActivityMenu
+import "activity_glyph.mjs" as ActivityGlyph
 
 // Activity (Ctrl+1), laid out as Teams desktop's (measured at 1x): a
 // 379 px list of what happened to you; the chosen item's chat opens
@@ -350,10 +351,20 @@ Rectangle {
                 // circle of the pane's colour, 18 right and 14 down from the
                 // picture (measured on winpc 2026-11-23).
                 readonly property bool reaction: !!it.modelData.reaction
-                visible: it.modelData.kind !== "app" || (it.fromPerson && !!it.modelData.icon)
+                // Teams' badge for the item's type (activity_glyph.mjs): a
+                // regular icon in its tone, on the tone's background
+                // (genericOrange: colorPaletteDarkOrangeBackground1 /
+                // Foreground3; the brand: colorBrandBackground2 /
+                // colorBrandForeground1, from Teams 26334's tokens).
+                readonly property var glyph: ActivityGlyph.glyphFor(it.modelData)
+                readonly property bool orange: !!glyph && glyph.tone === "orange"
+                visible: it.modelData.kind === "app" ? (it.fromPerson && !!it.modelData.icon)
+                    : (reaction || it.modelData.emoji.length > 0 || !!glyph)
                 x: reaction ? 20.7 + 18 : 20.7 + 32 - 14; y: reaction ? 10.7 + 14 : 10.7 + 32 - 14
                 width: reaction ? 24 : 18; height: width; radius: width / 2
-                color: reaction ? theme.pane : theme.surface
+                color: reaction ? theme.pane
+                    : glyph && it.modelData.emoji.length === 0 ? theme.pick(orange ? "#FDF6F3" : "#E8EBFA", orange ? "#411200" : "#2F2F4A", "#000000")
+                    : theme.surface
                 Emoticon {
                     visible: parent.reaction
                     anchors.centerIn: parent; size: 20; named: "large"
@@ -372,15 +383,10 @@ Rectangle {
                     font.pixelSize: 12
                 }
                 FluentIcon {
-                    visible: it.modelData.emoji.length === 0 && it.modelData.kind !== "app"
+                    visible: it.modelData.emoji.length === 0 && it.modelData.kind !== "app" && !!parent.glyph
                     anchors.centerIn: parent; size: 14
-                    name: it.modelData.kind === "missedCall" ? "call-missed-16-filled"
-                        : it.modelData.kind === "voicemail" ? "voicemail-16-filled"
-                        : it.modelData.kind === "addedToTeam" ? "people-team-16-filled"
-                        : it.modelData.kind === "reminder" ? "clock-alarm-16"
-                        : "chat-20"
-                    color: it.modelData.kind === "missedCall" ? theme.hc("#D13438", "#FFFFFF")
-                        : it.modelData.kind === "voicemail" ? theme.hc("#CA5010", "#FFFFFF") : theme.brand
+                    name: parent.glyph ? parent.glyph.icon : ""
+                    color: parent.orange ? theme.pick("#DA3B01", "#E9835E", "#FFFFFF") : theme.brandForeground1
                 }
             }
             Column {

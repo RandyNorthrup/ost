@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-17T04:53:00Z'
+updated_date: '2026-12-23T05:56:00Z'
 labels:
   - parity
   - desktop
@@ -72,4 +72,39 @@ Calendar items in Activity's right pane, 2026-12-11 (OST as test2 on testpc1 WSL
 - Added to a private channel: live items carry sourceThreadType space (not topic), so 928cfb10b never applied. Now the thread is read and a private channel's reads 'OST Test 1 added you to a channel' (verified live); its place line is still empty (the channel isn't in test2's teams list, and the thread OST reads names the channel where Teams' cached conversation names the team).
 
 Built so far (2026-12-17, #433): a Calendar item's meeting opens beside Activity's feed as Teams' page (its command bar, Teams' RSVP popover for an invitation: the day view, Notify organizer, the email, Accept/Tentative/Decline, a series asks which), edits there guarded by Discard event, a failed week read says so with Try again; places as chips (a room removable only where the update sends it); being added to a channel or a private channel worded as Teams words it, also when the channel comes from the teams list; app items' details on two lines. Open: AC #1 (the remaining activity types), #3 (paging back to the 30-day limit), #4 (app activities' targets).
+
+Type table against Teams 26334's activity processors (2026-12-23; shared worker's getFirstLineReasonString / getIcon; string ids only):
+
+| Type / subtype | Headline id | Badge (Teams' icon → Fluent regular 16, tone) | OST |
+|---|---|---|---|
+| mentionInChat / person | k20ny01cj, thread version | Mention, orange | had it |
+| mentionInChat / everyone | kdmrx0muf | People, orange | had it |
+| mentionInChat / nearby | k18csqr3v | LocationRipple, orange | added |
+| mention / person, tag | k20ny01cj; in a thread k11bvhxkm | Mention, orange | tag-in-thread added |
+| mention / channel, team | group mention ids | Channel / PeopleTeam, orange | had it |
+| priority | k7wb7ywo4 | AlertUrgent, orange | added |
+| call / missedCall, missedMeetingNudge | missed call ids; nudge k90mmdqye + place k2g2uhdzq | CallMissed, orange | missed call had it; nudge: (b) |
+| call / voicemail | k8rphovyq | Voicemail, orange | had it |
+| teamMembershipChange / addedToTeam, addedToSharedChannel, join requests | added ids; AAD kblxnh5e8 / kah43o5g2 | PeopleAdd, brand | AAD wording now only for Teams' two admin apps (or a nameless app); join requests kc06e8geu/k776sep2a/k35gn2ehx: (b) |
+| teamMembershipChange / promotedToTeamAdmin | k1l1ie1fd; private channel kdz7gu0zb | Ribbon, brand | private channel added |
+| teamMembershipChange / promotedToSharedChannelOwner | k47vfv21p / k3awmbqxu | Ribbon, brand | (b) |
+| teamMembershipChange / teamShare… | had | ChannelShare, brand | had it |
+| teamMembershipChange / …Unshare… | k2rcl348r / kb8dbr2sx / kcyeo1pyq / k5wus7e42 | ChannelDismiss, brand | (b) |
+| follow | had | Channel (reply: ArrowReply), brand | had it |
+| reply, replyToReply, replyInChat | had; +N k9e4sss1i / k7jvvfmwn / k29aauh49 / kb9p4tre0 | ArrowReply (Teams draws its own), brand | +N: (b) |
+| dLP / warning, notifySender | kx7rbzqg / k8okp7iux; preview k8sii2ck6 | none | added, only about your own message (source you or no person) |
+| threadActivity / messageMoveCompleted | k5u5nnog | ChatCursor, brand | added (no preview) |
+| threadActivity / convertChat… | k325gkvt / kanynh9qz | LockClosed, brand | (b) |
+| dueReminder(InChat) | had | ClockAlarm, brand | had it; channel reminder place: (b) |
+| calendar | had | CalendarLtr, brand | had it |
+| thirdParty | (b) | Apps, brand | badge only |
+| msGraph | app template | the app's icon | had it |
+
+Badge colours (Teams' tokens): orange colorPaletteDarkOrangeBackground1 / Foreground3 (#FDF6F3 #411200 / #DA3B01 #E9835E, HC black/white); brand colorBrandBackground2 (#E8EBFA #2F2F4A, HC black) with OST's brandForeground1 (colorBrandForeground1) for the icon. Missed call and voicemail turn from red/orange-red to Teams' orange.
+
+Types without a processor: Teams drops an item whose activityType has no processor (getRelevantProcessor → skipped), but the set includes enabledGenericActivities from its service settings, so no type can be confirmed processor-less from the code alone. OST keeps such an item in plain words and logs its type once (ids only); nothing is hidden.
+
+"OST call" (and "OST meeting") for Teams' product name: introduced in 65c8ba492 (TASK-0142, i18n), on purpose with the rest of OST's product-name rename; left as is.
+
+Still (b), second PR: the +N reply headlines, ChatP place for group chats (kalgef5ub, k7dq4zo7i, k9ybdnm3y, k2gijpv1u, kav8nwl3t), the channel reminder place, shared-channel owner, unshare, join requests, thirdParty headline, convertChat, missedMeetingNudge.
 <!-- SECTION:NOTES:END -->
