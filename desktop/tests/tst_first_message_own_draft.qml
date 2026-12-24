@@ -19,7 +19,9 @@ import "../qml" as Ost
 // chat's draft isn't its own (setNextKeepsDraft), so nothing clears it once
 // the message went. The draft's files come back with their state. A kept
 // first message (sendKept) into a box that holds only a schedule goes at
-// once; a refused one with no form to go back to stays in the box.
+// once; over your draft it waits while you write (one with a clip waits
+// for an empty box). A refused one with no form to go back to stays in
+// the box.
 // Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: top
@@ -191,9 +193,41 @@ Item {
             // The chat's own draft is back, not the first message.
             keptDraft(v, d)
             verify(!v.firstMessageWaiting())
-            // Now the second can go (the box holds the draft: Main's queue
-            // sends it once the box is free, sendKept).
-            compare(v.sendKept(form("The second one")), false, "not over the draft")
+            // Now the second can go (Main's queue, sendKept), over the
+            // draft: you aren't writing.
+            verify(v.sendKept(form("The second one")))
+            compare(sentSpy.count, 1)
+            compare(sentSpy.signalArguments[0][0], "The second one")
+            keptDraft(v, d)
+        }
+
+        function test_a_kept_message_waits_while_you_write_and_then_goes() {
+            const d = { text: "Half a sentence", importance: "urgent" }
+            const v = conversation(d)
+            keptDraft(v, d)
+            const ed = v.composeForTest().editor
+            ed.forceActiveFocus()
+            tryVerify(() => ed.activeFocus, 2000, "the box has the keyboard")
+            ed.insert(ed.length, " more")
+            const before = box(v).text
+            ed.cursorPosition = 4
+            chatBackend.mockCalls = []
+            compare(v.sendKept(form("Kept one")), false, "not while you write")
+            compare(sentSpy.count, 0)
+            // One with a clip never goes over your draft.
+            wait(2100)
+            compare(v.sendKept(form("With a clip", { path: "/rec/k.mp4", thumb: "/rec/k.jpg", duration: 2, width: 640, height: 360 })), false)
+            compare(calls("videoClipUpload").length, 0)
+            // 2 s without a key: it goes, and the draft and cursor are back.
+            verify(v.sendKept(form("Kept one")))
+            compare(sentSpy.count, 1)
+            compare(sentSpy.signalArguments[0][0], "Kept one")
+            keptDraft(v, { text: before, importance: "urgent" })
+            compare(ed.cursorPosition, 4, "the cursor where it was")
+            // Its send left the chat's draft (the flag around it).
+            compare(calls("setNextKeepsDraft").map(c => c[1]).join(), "true,false")
+            // And right after (no typing since: the swap isn't typing).
+            verify(!v.writing())
         }
 
         function test_the_drafts_files_come_back_with_their_state() {

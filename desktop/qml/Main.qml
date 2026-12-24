@@ -3353,7 +3353,8 @@ Window {
     }
     // Each chat's kept first messages, sent one at a time: the next goes
     // once the one before is on its way (a recorded clip uploads first)
-    // and the box holds nothing of yours (Conversation.sendKept), and only
+    // and you aren't writing in the box (one with a clip: once the box
+    // holds nothing of yours) (Conversation.sendKept), and only
     // into the chat they were written for (they wait while another chat is
     // open).
     Timer {

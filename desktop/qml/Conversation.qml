@@ -1227,15 +1227,32 @@ Rectangle {
             && !compose.appCard && !compose.quote && root.pendingFiles.length === 0 && cloudAttach.pending.length === 0
     }
     /// Send a kept first message (Main's first-message queue) from the
-    /// compose box, only while the box holds nothing of yours (and no clip
-    /// of an earlier one is uploading): what you're writing is never
-    /// touched, and the kept messages go once it's sent or cleared.
+    /// compose box once no clip of an earlier one is uploading: over your
+    /// draft (set aside and back, as for the first) unless you're writing;
+    /// one with a clip only while the box holds nothing of yours.
     /// Returns whether it went.
     function sendKept(p) {
-        if (root.sendAfterClip || !root.boxEmpty()) return false
-        root.adoptAndSend(p)
-        return true
+        if (root.sendAfterClip) return false
+        if (!root.boxEmpty()) {
+            // (Your draft in the box: set aside for it, as for the first,
+            // and back with the cursor where it was. Not while you're
+            // writing, nor for one with a clip (the box would be the
+            // message's through its upload), nor while a clip of yours
+            // renders or uploads there.)
+            const own = compose.videoClip
+            if (p.clip || root.writing() || (own && (own.uploading || own.rendering))) return false
+            const at = compose.editor.cursorPosition, typed = root.typedAt
+            const went = root.adoptAndSend(p)
+            compose.editor.cursorPosition = Math.min(at, compose.editor.length)
+            root.typedAt = typed
+            return went
+        }
+        return root.adoptAndSend(p)
     }
+    /// When you last typed in the box: a kept first message doesn't take
+    /// it from you while you write (focus, and typed in the last 2 s).
+    property real typedAt: 0
+    function writing() { return compose.editor.activeFocus && Date.now() - root.typedAt < 2000 }
     function clipRecorderForTest() { return clips.makeRecorder() }
     /// The header's More chat options: Open in new window (Ctrl+O), Share
     /// screen (Ctrl+Shift+E: a call to the chat, sharing once it connects)
@@ -7991,7 +8008,7 @@ Rectangle {
         }
         onClipRetry: root.retryClip(compose)
         onSettingsRequested: root.openChatSettings()
-        onTyped: root.typing()
+        onTyped: { root.typedAt = Date.now(); root.typing() }
         onSubmit: root.sendCompose()
         // Teams: not in channels; Urgent only in chats up to 20 people,
         // and not in a channel's thread (Standard and Important there).
