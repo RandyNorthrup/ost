@@ -102,8 +102,9 @@ jobs:
       volumes:
         - /etc/ssl/certs/ca-certificates.crt:/ca.crt:ro
     # 71-113 minutes in December 2026 with the .deb and the AppImage one after the
-    # other, ~50 each on a slow runner (TASK-1036); 150 keeps 30 over the slowest
-    # even if the AppImage's compile beside the .deb (below) gains nothing.
+    # other, ~50 each on a slow runner; with the AppImage's compile beside the
+    # .deb (below), 65 and 81 (run 51508921864, the same four hashes; TASK-1036).
+    # 150 stays until five runs beside it show the slowest, then that plus 30.
     timeout-minutes: 150
     strategy:
       fail-fast: false
