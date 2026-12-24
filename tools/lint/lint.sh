@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 # OST's linters for everything but Rust (CONTRIBUTING.md "Code style"); CI
 # runs each part in ci.yml's "Lint" job, and `just lint` runs them all with
-# Clippy. Usage: tools/lint/lint.sh [qml|cpp|js|sh|py|cov|spdx|tasks|changelog|apt|all]...
+# Clippy. Usage: tools/lint/lint.sh [qml|cpp|js|sh|py|cov|spdx|tasks|qmltext|changelog|apt|all]...
 #
 #   qml  the harness's modes in files of their own (tools/harness/harness_modes.py
 #        check), the typed theme (tools/qml/type_theme.py --check), then qmllint
@@ -82,7 +82,14 @@ lint_qml() {
   # may only shrink (TASK-0731).
   echo "== sub-pixel lines"
   python3 -m unittest tools/lint/test_qml_hairlines.py || return 1
-  python3 tools/lint/qml_hairlines.py
+  python3 tools/lint/qml_hairlines.py || return 1
+  # A line starting with "(", "[" or a backtick joins the line before it:
+  # `copilotSent = true` then `(host.item as WebApp).send(...)` calls
+  # true(...), with no qmllint finding (Codex on #929; TASK-1106; tools/lint/asi_paren.py,
+  # its tests first).
+  echo "== no line joins the one before it"
+  python3 -m unittest tools/lint/test_asi_paren.py || return 1
+  python3 tools/lint/asi_paren.py desktop/qml
 }
 
 # The .cpp files clang-tidy checks: all of desktop/src/*.cpp, or those
@@ -210,6 +217,17 @@ lint_apt() {
   sh tools/lint/apt_installs.sh
 }
 
+lint_qmltext() {
+  echo "== QML strings the tests read"
+  # Rust and node tests read QML files as text; a rename that changes no
+  # behaviour fails them late, in harness-tests or the node tests (#929,
+  # lint round 3c; TASK-1106). Every string a test reads that a QML file it names had
+  # at the base and no longer has (tools/lint/qml_text_strings.py, its tests
+  # first). Needs the base's history: CI runs it in Changed files.
+  python3 -m unittest tools/lint/test_qml_text_strings.py || return 1
+  python3 tools/lint/qml_text_strings.py
+}
+
 lint_tasks() {
   echo "== Task files name no later task"
   # The checker's own tests first (tools/lint/test_task_refs.py).
@@ -222,9 +240,9 @@ mkdir -p target
 status=0
 for part in "$@"; do
   case $part in
-    all) for p in qml cpp js sh py cov spdx tasks changelog apt; do "lint_$p" || status=1; done ;;
-    qml|cpp|js|sh|py|cov|spdx|tasks|changelog|apt) "lint_$part" || status=1 ;;
-    *) echo "unknown part: $part (qml, cpp, js, sh, py, cov, spdx, tasks, changelog, apt or all)" >&2; exit 2 ;;
+    all) for p in qml cpp js sh py cov spdx tasks qmltext changelog apt; do "lint_$p" || status=1; done ;;
+    qml|cpp|js|sh|py|cov|spdx|tasks|qmltext|changelog|apt) "lint_$part" || status=1 ;;
+    *) echo "unknown part: $part (qml, cpp, js, sh, py, cov, spdx, tasks, qmltext, changelog, apt or all)" >&2; exit 2 ;;
   esac
 done
 exit $status
