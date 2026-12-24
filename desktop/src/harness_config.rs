@@ -58,18 +58,24 @@ fn watched(base: &Path) -> Vec<PathBuf> {
     ]
 }
 
-/// Every file under `paths` (folders walked, links not followed) with its
-/// stamp.
+/// Every file under `paths` with its stamp. A watched path that is itself a
+/// link (`~/.config/ost` linked to a folder elsewhere) is followed; links
+/// further down are not, so a link can't make a cycle.
 pub fn snapshot(paths: &[PathBuf]) -> BTreeMap<PathBuf, Stamp> {
     let mut out = BTreeMap::new();
-    let mut todo: Vec<PathBuf> = paths.to_vec();
-    while let Some(p) = todo.pop() {
-        let Ok(meta) = std::fs::symlink_metadata(&p) else {
+    let mut todo: Vec<(PathBuf, bool)> = paths.iter().map(|p| (p.clone(), true)).collect();
+    while let Some((p, root)) = todo.pop() {
+        let meta = if root {
+            std::fs::metadata(&p)
+        } else {
+            std::fs::symlink_metadata(&p)
+        };
+        let Ok(meta) = meta else {
             continue;
         };
         if meta.is_dir() {
             if let Ok(rd) = std::fs::read_dir(&p) {
-                todo.extend(rd.flatten().map(|e| e.path()));
+                todo.extend(rd.flatten().map(|e| (e.path(), false)));
             }
         } else if let Ok(bytes) = std::fs::read(&p) {
             use std::hash::{Hash, Hasher};
@@ -135,6 +141,31 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 pub fn own_path(name: &str) -> Option<PathBuf> {
     let dir = std::env::var_os("OST_HARNESS_CONFIG").filter(|v| !v.is_empty())?;
     Some(PathBuf::from(dir).join(name))
+}
+
+/// Set on another account's window that an isolated harness run starts (the
+/// account switcher, Add account): that window has no harness flags, but it is
+/// part of the run, so it gets a folder of its own too.
+pub const CHILD_MARK: &str = "OST_HARNESS_CHILD";
+
+/// The environment of another account's window started from this process:
+/// in an isolated run (`isolated`), not this run's folder (the run removes
+/// it at its end, while that window may still be running) but the mark, so
+/// that window makes, checks and removes a folder of its own. Unchanged
+/// otherwise.
+pub fn child_env(cmd: &mut std::process::Command, isolated: bool) {
+    if isolated {
+        cmd.env_remove("OST_HARNESS_CONFIG");
+        cmd.env_remove("OST_HARNESS_SETTINGS");
+        cmd.env(CHILD_MARK, "1");
+    }
+}
+
+/// Whether this process is isolated: a harness run, or a window such a run
+/// started ([`CHILD_MARK`]). (Test-harness builds only call this; a release
+/// build never isolates and ignores the mark.)
+pub fn wanted(harness: bool, mark: Option<std::ffi::OsString>) -> bool {
+    harness || mark.is_some_and(|m| m == "1")
 }
 
 /// Start a harness run in a folder of its own: called once in `main`,

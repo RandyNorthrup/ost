@@ -1263,14 +1263,16 @@ fn main() {
     // A harness run reads and writes settings in a folder of its own, never
     // the device's (TASK-1047); still the only thread.
     #[cfg(feature = "test-harness")]
-    let config_isolation =
-        match harness_config::isolate(teams_cli::api::harness_guard::harness_run()) {
-            Ok(i) => i,
-            Err(e) => {
-                eprintln!("ost-desktop: HARNESS: {e}");
-                std::process::exit(2);
-            }
-        };
+    let config_isolation = match harness_config::isolate(harness_config::wanted(
+        teams_cli::api::harness_guard::harness_run(),
+        std::env::var_os(harness_config::CHILD_MARK),
+    )) {
+        Ok(i) => i,
+        Err(e) => {
+            eprintln!("ost-desktop: HARNESS: {e}");
+            std::process::exit(2);
+        }
+    };
     let check_web = args.iter().any(|a| a == CHECK_WEB_FLAG);
     // Release builds: the test harness's flags aren't there to take.
     #[cfg(not(feature = "test-harness"))]
