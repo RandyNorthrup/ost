@@ -197,6 +197,9 @@ function framed() {
     class XMLHttpRequest {
         constructor() { this.events = []; }
         open(method, url) { this.m = method; this.u = url; }
+        // (As a native one, OPENED after open(), DONE only from its own send.)
+        get readyState() { return 1; }
+        get status() { return 0; }
         get withCredentials() { return !!this.wc; }
         set withCredentials(v) { this.wc = !!v; }
         setRequestHeader() {}
@@ -219,6 +222,7 @@ function framed() {
     };
     const sandbox = { window, URL, URLSearchParams, TextDecoder, TextEncoder, Uint8Array, Request, Blob,
         ProgressEvent: class { constructor(type) { this.type = type; } },
+        Event: class { constructor(type) { this.type = type; } },
         location: { href: "https://outlook.office.com/hosted/calendar/" }, console: { warn() {} } };
     vm.createContext(sandbox);
     vm.runInContext(SOURCE.replace("\"__OST_HARNESS_KEY__\"", JSON.stringify(KEY)), sandbox);
@@ -388,14 +392,19 @@ test("XMLHttpRequest waits for OST's answer; a synchronous one and a beacon can'
     f.answer({ ok: true });
     await until(() => f.sent.length > 0);
     assert.deepEqual(f.sent, [["xhr", "PATCH", EVENT, PATCH.body]]);
-    // A no: it fails as a network error does.
+    // A no: it fails as a network error does: DONE with status 0, then
+    // readystatechange, error, loadend (a page waiting for readyState 4
+    // hears of it); open() again starts afresh.
     const n = new f.window.XMLHttpRequest();
     n.open("PATCH", EVENT, true);
     n.send(PATCH.body);
     await settle();
     f.answer({ ok: false });
-    await until(() => n.events.length > 1);
-    assert.deepEqual(n.events, ["error", "loadend"]);
+    await until(() => n.events.length > 2);
+    assert.deepEqual(n.events, ["readystatechange", "error", "loadend"]);
+    assert.deepEqual([n.readyState, n.status, n.responseText], [4, 0, ""]);
+    n.open("PATCH", EVENT, true);
+    assert.equal(n.readyState, 1);
     assert.equal(f.sent.length, 1);
     const s = new f.window.XMLHttpRequest();
     s.open("PATCH", EVENT, false);

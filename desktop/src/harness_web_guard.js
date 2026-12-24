@@ -382,10 +382,29 @@
     if (typeof XHR === "function") {
         const open0 = XHR.prototype.open, header0 = XHR.prototype.setRequestHeader, send0 = XHR.prototype.send;
         const abort0 = XHR.prototype.abort;
+        // The state a refused request was left in (see failed below): an
+        // open() starts afresh.
+        const FAILED_STATE = ["readyState", "status", "statusText", "response", "responseText", "responseURL"];
         XHR.prototype.open = function (method, url, async) {
+            if (this.__ostHarness && this.__ostHarness.failed) for (const k of FAILED_STATE) delete this[k];
             this.__ostHarness = { method: method, url: url, action: "", postData: "", sync: arguments.length > 2 && !async };
             return open0.apply(this, arguments);
         };
+        // A refused request ends as a network error does: DONE (readyState
+        // 4, status 0), then readystatechange, error and loadend, so a page
+        // waiting for readyState 4 hears of it (Codex on #926). Native
+        // send() never ran, so the state is the guard's own.
+        function failed(xhr, h) {
+            h.failed = true;
+            const done = { readyState: 4, status: 0, statusText: "", response: "", responseText: "", responseURL: "" };
+            for (const k of FAILED_STATE) {
+                try { Object.defineProperty(xhr, k, { configurable: true, enumerable: false, get: () => done[k] }); } catch (e) { /* kept as it was */ }
+            }
+            const events = [() => new Event("readystatechange"), () => new ProgressEvent("error"), () => new ProgressEvent("loadend")];
+            for (const make of events) {
+                try { xhr.dispatchEvent(make()); } catch (e) { /* no events here */ }
+            }
+        }
         XHR.prototype.setRequestHeader = function (name, value) {
             // A header added while OST is asked would go unchecked: as a
             // sent request's would, it throws, and the request is dropped
@@ -458,9 +477,7 @@
                 if (xhr.__ostHarness !== h || h.dropped) return undefined;
                 if (ok) return send0.call(xhr, sent);
                 refused(h.method, h.url);
-                for (const type of ["error", "loadend"]) {
-                    try { xhr.dispatchEvent(new ProgressEvent(type)); } catch (e) { /* no events here */ }
-                }
+                failed(xhr, h);
             });
             return undefined;
         };
