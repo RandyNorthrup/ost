@@ -36,11 +36,16 @@ test("an answer goes to the calendar that asked, whatever order answers come in"
 // set is still said (in the main window's calendar, Main.qml); its other
 // answers go nowhere.
 test("a new meeting's options not set outlive its window", () => {
-    const failed = JSON.stringify({ id: "E", meetingOptions: { set: [], failed: ["AutoAdmittedUsers"], error: "500", subject: "Plan" } });
-    assert.equal(P.outlivesWindow("schedule", failed), true);
-    assert.equal(P.outlivesWindow("schedule", JSON.stringify({ id: "E", meetingOptions: { set: ["AutoAdmittedUsers"], failed: [] } })), false);
-    assert.equal(P.outlivesWindow("schedule", JSON.stringify({ id: "E" })), false);
+    const failed = JSON.stringify({ joinUrl: "J", subject: "Plan", set: [], failed: ["AutoAdmittedUsers"], error: "500", picks: { AutoAdmittedUsers: "OrganizerOnly" } });
+    assert.equal(P.outlivesWindow("newMeetingOptions", failed), true);
+    assert.equal(P.outlivesWindow("retryMeetingOptions", failed), true);
+    assert.equal(P.outlivesWindow("newMeetingOptions", JSON.stringify({ joinUrl: "J", set: ["AutoAdmittedUsers"], failed: [] })), false);
+    // (Gone or changed: said too, so its line doesn't wait for a Try again.)
+    assert.equal(P.outlivesWindow("newMeetingOptions", JSON.stringify({ joinUrl: "J", failed: [], gone: true })), true);
+    assert.equal(P.outlivesWindow("retryMeetingOptions", JSON.stringify({ joinUrl: "J", failed: [], changed: true })), true);
+    // The schedule answer itself no longer carries them: the form closed at once.
+    assert.equal(P.outlivesWindow("schedule", failed), false);
     assert.equal(P.outlivesWindow("update", failed), false);
-    assert.equal(P.outlivesWindow("schedule", "not json"), false);
-    assert.equal(P.outlivesWindow("schedule", ""), false);
+    assert.equal(P.outlivesWindow("newMeetingOptions", "not json"), false);
+    assert.equal(P.outlivesWindow("newMeetingOptions", ""), false);
 });

@@ -242,6 +242,52 @@ fn watch_calendar_pushes(qt: cxx_qt::CxxQtThread<qobject::CalendarBackend>) {
     });
 }
 
+/// Where a new meeting's picks wait to be set (TASK-1091): a file in this
+/// profile's own folder, kept from the meeting's create until an answer
+/// about them is given.
+fn pending_options_file() -> Option<std::path::PathBuf> {
+    teams_cli::private_fs::account_dir("meeting-options")
+        .ok()
+        .map(|d| d.join("pending.json"))
+}
+
+/// The picks still waiting are set once per run, at the first ask after
+/// sign-in (a meeting made just before OST was closed).
+static OPTIONS_RESUMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A new meeting's picks set in the background, then said to the
+/// calendar `from` as a `newMeetingOptions` answer (TASK-1091): the form
+/// has closed as soon as the meeting existed. `resumed`: picks left by a
+/// run that was closed before they were set.
+fn settle_options_later(
+    qt: cxx_qt::CxxQtThread<qobject::CalendarBackend>,
+    from: String,
+    p: api::meeting_options::PendingOptions,
+    resumed: bool,
+) {
+    runtime().spawn(async move {
+        let file = pending_options_file();
+        let (text, error) = match TeamsClient::new().await {
+            Ok(client) => {
+                let mut v = api::meeting_options::settle(&client, &p, file.as_deref()).await;
+                v["resumed"] = resumed.into();
+                (v.to_string(), String::new())
+            }
+            // (Still kept in the file: the next start sets them.)
+            Err(e) => (
+                json!({ "joinUrl": p.join_url, "subject": p.subject, "picks": p.picks, "failed": p.picks.keys().collect::<Vec<_>>(), "resumed": resumed }).to_string(),
+                short_error(&e),
+            ),
+        };
+        let _ = qt.queue(move |mut this| {
+            tracing::info!(ok = error.is_empty(), "new meeting's options");
+            this.as_mut().set_calendar_action_from(QString::from(from.as_str()));
+            this.as_mut().calendar_action_done(QString::from("newMeetingOptions"), QString::from(text.as_str()), QString::from(error.as_str()));
+            this.as_mut().set_calendar_action_from(QString::default());
+        });
+    });
+}
+
 impl qobject::CalendarBackend {
     pub fn watch_live_meetings(self: Pin<&mut Self>, meetings_json: &QString) {
         let wanted = calendar_logic::wanted_meetings(&meetings_json.to_string());
@@ -651,6 +697,9 @@ impl qobject::CalendarBackend {
             set_status(&busy);
         }
         let qt = self.qt_thread();
+        // (A new meeting's picks are set after its answer: TASK-1091.)
+        let qt_later = self.qt_thread();
+        let from_later = from.clone();
         let op2 = op.clone();
         // (For what the calendar shows after it: a new event's form, and
         // the event a change names, TASK-0768.)
@@ -743,18 +792,27 @@ impl qobject::CalendarBackend {
                             let on = api::meeting_options::set_facilitator(&client, &tenant, &organizer, &link.thread_id, &link.message_id, args["on"].as_bool().unwrap_or(true)).await?;
                             return Ok(json!({ "facilitator": on, "joinUrl": s("joinUrl") }));
                         }
-                        let o = if op == "setEventOptions" {
+                        let mut o = if op == "setEventOptions" {
                             let changes: Vec<(String, serde_json::Value)> = args["changes"].as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
                             let c: Vec<(&str, serde_json::Value)> = changes.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
                             api::meeting_options::set(&client, &tenant, &organizer, &link.thread_id, &link.message_id, &c).await?
                         } else {
                             api::meeting_options::get(&client, &tenant, &organizer, &link.thread_id, &link.message_id).await?
                         };
+                        // (A new meeting's picks still being set show as
+                        // picked, not as the values they replace: TASK-1091.)
+                        let mut being_set = Vec::new();
+                        if op == "eventOptions"
+                            && let Some(p) = pending_options_file().and_then(|f| api::meeting_options::pending_for(&f, &s("joinUrl")))
+                        {
+                            (o.options, being_set) = api::meeting_options::with_picks(&o.options, &p);
+                        }
                         let (people, organizer_person) = picker_people(&o, &tenant, &organizer).await;
                         let facilitator = o.options.iter().find(|x| x["name"] == "IsGroupCopilotEnabled").and_then(|x| x["currentValue"].as_bool());
                         Ok(json!({
                             "options": o.options, "invitees": o.invitees, "people": people, "organizer": organizer_person,
                             "tenantId": tenant, "translations": o.translations, "facilitator": facilitator, "joinUrl": s("joinUrl"),
+                            "beingSet": being_set,
                         }))
                     }
                     // Attach ▸ OneDrive (Share link) and Upload and share:
@@ -1039,10 +1097,7 @@ impl qobject::CalendarBackend {
                     }
                     "schedule" => {
                         let form: api::calendar::MeetingForm = serde_json::from_value(args["form"].clone())?;
-                        // (The Options pane's picks, set once it's made: TASK-1091.)
-                        let picked: Vec<(String, serde_json::Value)> = args["options"].as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
-                        let picked: Vec<(&str, serde_json::Value)> = picked.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
-                        let mut made = api::calendar::schedule_with_options(&client, &form, &me, &picked).await?;
+                        let mut made = api::calendar::schedule(&client, &form, &me).await?;
                         // (A work account's reads name events by Graph's
                         // immutable id: the copy shown at once takes it too,
                         // so opening or cancelling it works before a read.
@@ -1051,7 +1106,71 @@ impl qobject::CalendarBackend {
                         if !client.is_personal() && form.channel.is_none() && form.calendar_id.is_empty() {
                             api::calendar::with_immutable_id(&client, &mut made).await;
                         }
+                        // The Options pane's picks (TASK-1091): the form
+                        // closes now that the meeting exists; they're set
+                        // right after, kept in a file until that's answered
+                        // (OST closed meanwhile: set at its next start), and
+                        // the answer comes as "newMeetingOptions".
+                        let picks = args["options"].as_object().cloned().unwrap_or_default();
+                        match api::calendar::picks_for_new(&made, &form.subject, &picks, &me.mri) {
+                            None => {}
+                            Some(Ok(p)) => {
+                                if let Some(file) = pending_options_file()
+                                    && let Err(e) = api::meeting_options::pending_add(&file, &p)
+                                {
+                                    tracing::warn!("pending meeting options: {e:#}");
+                                }
+                                if made.is_object() {
+                                    made["meetingOptions"] = json!({ "pending": p.picks.keys().collect::<Vec<_>>(), "joinUrl": p.join_url, "subject": p.subject });
+                                }
+                                settle_options_later(qt_later, from_later, p, false);
+                            }
+                            Some(Err(answer)) => {
+                                let _ = qt_later.queue(move |mut this| {
+                                    this.as_mut().set_calendar_action_from(QString::from(from_later.as_str()));
+                                    this.as_mut().calendar_action_done(QString::from("newMeetingOptions"), QString::from(answer.to_string().as_str()), QString::default());
+                                    this.as_mut().set_calendar_action_from(QString::default());
+                                });
+                            }
+                        }
                         Ok(made)
+                    }
+                    // A new meeting's options that weren't set, the
+                    // notice's Try again (TASK-1091): the same picks, on
+                    // the same meeting, unless it's gone or its options
+                    // were changed since ({joinUrl, subject, picks, seen}).
+                    "retryMeetingOptions" => {
+                        let p = api::meeting_options::PendingOptions {
+                            join_url: s("joinUrl"),
+                            subject: s("subject"),
+                            picks: args["picks"].as_object().cloned().unwrap_or_default(),
+                            account: me.mri.clone(),
+                            seen: args["seen"].as_object().cloned().unwrap_or_default(),
+                        };
+                        anyhow::ensure!(!p.join_url.is_empty() && !p.picks.is_empty(), "No meeting options to set");
+                        let file = pending_options_file();
+                        if let Some(file) = &file
+                            && let Err(e) = api::meeting_options::pending_add(file, &p)
+                        {
+                            tracing::warn!("pending meeting options: {e:#}");
+                        }
+                        let mut v = api::meeting_options::settle(&client, &p, file.as_deref()).await;
+                        v["retry"] = true.into();
+                        Ok(v)
+                    }
+                    // Picks a run left unset when it was closed: each set
+                    // now and answered as "newMeetingOptions" (resumed).
+                    "resumeMeetingOptions" => {
+                        let mut n = 0;
+                        if !OPTIONS_RESUMED.swap(true, std::sync::atomic::Ordering::SeqCst)
+                            && let Some(file) = pending_options_file()
+                        {
+                            for p in api::meeting_options::pending_of(&file, &me.mri) {
+                                n += 1;
+                                settle_options_later(qt_later.clone(), String::new(), p, true);
+                            }
+                        }
+                        Ok(json!({ "resumed": n }))
                     }
                     "update" => {
                         let form: api::calendar::MeetingForm = serde_json::from_value(args["form"].clone())?;

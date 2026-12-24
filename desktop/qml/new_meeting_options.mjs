@@ -47,10 +47,43 @@ export function optionLabel(name, tr) {
     return name;
 }
 
-/// A schedule answer's notice: "" when every option picked was set (or none
-/// was picked), else the options not set, by their pane names.
-export function notSet(answer, tr) {
-    const r = answer && answer.meetingOptions;
-    const failed = r && Array.isArray(r.failed) ? r.failed : [];
-    return failed.map(n => "\u201c" + optionLabel(n, tr) + "\u201d").join(", ");
+/// The calendar's notice after a new meeting's options answer (its
+/// "newMeetingOptions" set or a "retryMeetingOptions" Try again;
+/// `error` the answer's error): one line per meeting, by its join link,
+/// in place. Every option set: the meeting's line goes. Some not set: a
+/// "failed" line naming them, with the picks a Try again sends again
+/// (only those) and the values the meeting had then. The meeting gone, or
+/// its options changed since: a "gone" or "changed" line, no Try again.
+/// An answer that names no meeting (a Try again refused outright): the
+/// lines being tried again are back to "failed".
+export function noticeAfter(lines, answer, error, tr) {
+    const a = answer || {};
+    const key = a.joinUrl || "";
+    const failed = Array.isArray(a.failed) ? a.failed : [];
+    if (!key && !failed.length) {
+        if (!error) return lines;
+        return lines.map(l => l.state === "retrying" ? Object.assign({}, l, { state: "failed" }) : l);
+    }
+    let line = null;
+    if (a.gone) line = { state: "gone" };
+    else if (a.changed) line = { state: "changed" };
+    else if (failed.length || error) {
+        const names = failed.length ? failed : Object.keys(a.picks || {});
+        const picks = {};
+        for (const n of names) if (a.picks && n in a.picks) picks[n] = a.picks[n];
+        line = { state: "failed", options: names.map(n => "\u201c" + optionLabel(n, tr) + "\u201d").join(", "), picks: picks, seen: a.seen || {} };
+    }
+    if (line) line = Object.assign({ joinUrl: key, subject: a.subject || "", options: "", picks: {}, seen: {} }, line);
+    const at = key ? lines.findIndex(l => l.joinUrl === key) : -1;
+    if (at < 0) return line ? lines.concat([line]) : lines;
+    const out = lines.slice();
+    if (line) out[at] = line; else out.splice(at, 1);
+    return out;
+}
+
+/// A line's Try again (its meeting's picks once more): the args of the
+/// calendar's "retryMeetingOptions"; null when the line has none to send.
+export function retryArgs(line) {
+    if (!line || line.state !== "failed" || !line.joinUrl || !Object.keys(line.picks || {}).length) return null;
+    return { joinUrl: line.joinUrl, subject: line.subject, picks: line.picks, seen: line.seen || {} };
 }

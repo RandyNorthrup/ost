@@ -837,10 +837,10 @@ Item {
             // window meanwhile keeps its draft.)
             if (op === "schedule" && form && form.poppedOut && formPopout) formPopout.close()
             loadExtraEvents()
-            // (A new meeting whose picked options weren't all set: said
-            // until it's closed.)
-            if (op === "schedule") noteOptionsNotSet(r)
         }
+        // A new meeting's picked options, set after its form closed, and
+        // the notice's Try again (TASK-1091).
+        else if (op === "newMeetingOptions" || op === "retryMeetingOptions") noteMeetingOptions(r, error)
         // A change made elsewhere (Teams' push): the other calendars shown
         // are read again with yours.
         else if (op === "pushed") loadExtraEvents()
@@ -5988,16 +5988,32 @@ Item {
         }
     }
 
-    // A new meeting's options that weren't confirmed as set (TASK-1091):
-    // the meeting exists; one line per meeting, each naming its options,
-    // kept until Close (a later answer only adds). The meeting's subject
-    // comes with its answer, so answers in any order name their own.
+    // A new meeting's options that weren't set (TASK-1091): the meeting
+    // exists; one line per meeting (by its join link), each naming its
+    // options, with Try again (the same picks, that meeting only), kept
+    // until Close. A meeting that's gone, or whose options were changed
+    // since, says so instead, without Try again, and its line goes by
+    // itself after a while: nothing is left to do about it.
     property var optionsNotSet: []
-    /// A schedule answer's options not set, noted (also for a Calendar
-    /// window closed before its answer came: Main.qml, calendar_place.mjs).
-    function noteOptionsNotSet(r) {
-        const names = PaneOptions.notSet(r, { lobby: qsTr("Who can bypass the lobby?"), record: qsTr("Record and transcribe automatically") })
-        if (names) optionsNotSet = optionsNotSet.concat([{ subject: (r.meetingOptions && r.meetingOptions.subject) || "", options: names }])
+    /// A "newMeetingOptions" or "retryMeetingOptions" answer, noted (also
+    /// for a Calendar window closed before its answer came: Main.qml,
+    /// calendar_place.mjs).
+    function noteMeetingOptions(r, error) {
+        optionsNotSet = PaneOptions.noticeAfter(optionsNotSet, r, error || "", { lobby: qsTr("Who can bypass the lobby?"), record: qsTr("Record and transcribe automatically") })
+        if (optionsNotSet.some(l => l.state === "gone" || l.state === "changed")) optionsNoticeExpiry.restart()
+    }
+    /// A line's Try again: its picks sent once more to its meeting.
+    function retryMeetingOptions(line) {
+        const args = PaneOptions.retryArgs(line)
+        if (!args) return
+        optionsNotSet = optionsNotSet.map(l => l.joinUrl === line.joinUrl ? Object.assign({}, l, { state: "retrying" }) : l)
+        root.calendarAction("retryMeetingOptions", JSON.stringify(args))
+    }
+    Timer {
+        id: optionsNoticeExpiry
+        objectName: "optionsNoticeExpiry"
+        interval: 12000
+        onTriggered: root.optionsNotSet = root.optionsNotSet.filter(l => l.state !== "gone" && l.state !== "changed")
     }
     Rectangle {
         id: optionsNotice
@@ -6015,14 +6031,41 @@ Item {
             spacing: 4
             Repeater {
                 model: root.optionsNotSet
-                Text {
+                Item {
+                    id: optionsLine
                     required property var modelData
+                    readonly property string subject: modelData.subject || qsTr("(No title)")
+                    readonly property bool canRetry: modelData.state === "failed" || modelData.state === "retrying"
                     width: parent.width
-                    wrapMode: Text.Wrap; textFormat: Text.PlainText
-                    text: qsTr("\u201c%1\u201d was created, but these options weren't confirmed as set: %2. Check them in the meeting's Meeting options.")
-                        .arg(modelData.subject || qsTr("(No title)")).arg(modelData.options)
-                    font.family: root.th.font; font.pixelSize: 14; color: root.th.text
-                    Accessible.role: Accessible.AlertMessage; Accessible.name: text
+                    height: Math.max(lineText.implicitHeight, canRetry ? 28 : 0)
+                    Text {
+                        id: lineText
+                        width: parent.width - (optionsLine.canRetry ? tryAgain.width + 12 : 0)
+                        anchors.verticalCenter: parent.verticalCenter
+                        wrapMode: Text.Wrap; textFormat: Text.PlainText
+                        text: optionsLine.modelData.state === "gone"
+                              ? qsTr("\u201c%1\u201d no longer exists or no longer has a Teams meeting, so its options can't be set.").arg(optionsLine.subject)
+                              : optionsLine.modelData.state === "changed"
+                              ? qsTr("The options of \u201c%1\u201d were changed since, so nothing was set. Check them in the meeting's Meeting options.").arg(optionsLine.subject)
+                              : qsTr("\u201c%1\u201d was created, but these options weren't set: %2.").arg(optionsLine.subject).arg(optionsLine.modelData.options)
+                        font.family: theme.font; font.pixelSize: 14; color: theme.text
+                        Accessible.role: Accessible.AlertMessage; Accessible.name: text
+                    }
+                    CardButton {
+                        id: tryAgain
+                        objectName: "optionsTryAgain"
+                        visible: optionsLine.canRetry
+                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        enabled: optionsLine.modelData.state === "failed"
+                        opacity: enabled ? 1 : 0.6
+                        label: optionsLine.modelData.state === "retrying" ? qsTr("Trying again\u2026") : qsTr("Try again")
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: clicked()
+                        Keys.onEnterPressed: clicked()
+                        Keys.onSpacePressed: clicked()
+                        Accessible.name: qsTr("Try again: set the options of %1").arg(optionsLine.subject)
+                        onClicked: root.retryMeetingOptions(optionsLine.modelData)
+                    }
                 }
             }
         }

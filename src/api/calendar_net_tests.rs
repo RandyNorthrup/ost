@@ -3479,14 +3479,30 @@ async fn a_new_meetings_picked_options_are_set_after_it_is_made() {
             json!("AutoRecordingAndTranscription"),
         ),
     ];
-    let v = schedule_with_options(&client, &f, &me(), &picked)
-        .await
-        .unwrap();
-    assert_eq!(v["objectId"], "OBJ");
-    assert_eq!(
-        v["meetingOptions"],
-        json!({"set": ["AutoAdmittedUsers", "AutoRecordAndTranscribeMode"], "failed": [], "error": "", "subject": "Plan"})
+    let picks = |p: &[(&str, serde_json::Value)]| -> serde_json::Map<String, serde_json::Value> {
+        p.iter().map(|(n, v)| (n.to_string(), v.clone())).collect()
+    };
+    // The backend's steps (desktop/src/backend_calendar.rs): made, its
+    // picks taken for its link, then set (the form has closed by then).
+    let made = schedule(&client, &f, &me()).await.unwrap();
+    assert_eq!(made["objectId"], "OBJ");
+    assert!(
+        server.requests_to(&options).is_empty(),
+        "nothing about the options before the meeting's answer"
     );
+    let p = picks_for_new(&made, " Plan ", &picks(&picked), "8:orgid:me")
+        .unwrap()
+        .unwrap();
+    assert_eq!(p.join_url, join);
+    assert_eq!(p.subject, "Plan");
+    let v = crate::api::meeting_options::settle(&client, &p, None).await;
+    assert_eq!(
+        v["set"],
+        json!(["AutoAdmittedUsers", "AutoRecordAndTranscribeMode"])
+    );
+    assert_eq!(v["failed"], json!([]));
+    assert_eq!(v["joinUrl"], join);
+    assert_eq!(v["subject"], "Plan");
     // Made, then set: the options' save comes after the event's create.
     let order: Vec<String> = server
         .requests()
@@ -3521,19 +3537,17 @@ async fn a_new_meetings_picked_options_are_set_after_it_is_made() {
         "AutoRecordingAndTranscription"
     );
 
-    // A refused save: the meeting stands, made once; the options are named.
+    // A refused save: the meeting stands, made once; the options are
+    // named, with the picks a Try again sends.
     server.on("POST", &options, |_| Reply::text(500, "down"));
-    let v = schedule_with_options(&client, &f, &me(), &picked[..1])
-        .await
+    let made = schedule(&client, &f, &me()).await.unwrap();
+    let p = picks_for_new(&made, "Plan", &picks(&picked[..1]), "8:orgid:me")
+        .unwrap()
         .unwrap();
-    assert_eq!(v["objectId"], "OBJ");
-    assert_eq!(v["meetingOptions"]["failed"], json!(["AutoAdmittedUsers"]));
-    assert!(
-        v["meetingOptions"]["error"]
-            .as_str()
-            .unwrap()
-            .contains("500")
-    );
+    let v = crate::api::meeting_options::settle(&client, &p, None).await;
+    assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]));
+    assert_eq!(v["picks"], json!({"AutoAdmittedUsers": "OrganizerOnly"}));
+    assert!(v["error"].as_str().unwrap().contains("500"));
     assert_eq!(
         server
             .requests_to(&format!("{MT}/v2.0/me/calendars/default/events"))
@@ -3542,24 +3556,20 @@ async fn a_new_meetings_picked_options_are_set_after_it_is_made() {
         "one create per save"
     );
 
-    // Nothing picked: no options asked, no meetingOptions.
-    let n = server.requests_to(&options).len();
-    let v = schedule_with_options(&client, &f, &me(), &[])
-        .await
-        .unwrap();
-    assert!(v.get("meetingOptions").is_none());
-    assert_eq!(server.requests_to(&options).len(), n);
+    // Nothing picked: nothing to set.
+    assert!(picks_for_new(&made, "Plan", &picks(&[]), "8:orgid:me").is_none());
 
-    // A made event without a Teams link: named, nothing asked.
-    server.json(
-        "POST",
-        &format!("{MT}/v2.0/me/calendars/default/events"),
-        200,
-        json!({"value": {"objectId": "OBJ2"}}),
-    );
-    let v = schedule_with_options(&client, &f, &me(), &picked[..1])
-        .await
-        .unwrap();
-    assert_eq!(v["meetingOptions"]["failed"], json!(["AutoAdmittedUsers"]));
+    // A made event without a Teams link: named at once, nothing asked.
+    let n = server.requests_to(&options).len();
+    let v = picks_for_new(
+        &json!({"objectId": "OBJ2"}),
+        "Plan",
+        &picks(&picked[..1]),
+        "8:orgid:me",
+    )
+    .unwrap()
+    .unwrap_err();
+    assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]));
+    assert_eq!(v["subject"], "Plan");
     assert_eq!(server.requests_to(&options).len(), n);
 }

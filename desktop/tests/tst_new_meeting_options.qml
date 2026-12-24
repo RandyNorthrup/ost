@@ -11,9 +11,12 @@ import "../qml" as Ost
 // transcribe automatically" reaches calendarAction("schedule") as the
 // meeting options to set, only what was picked; both lists open at
 // "Organization default", which sends nothing, and every real value picked
-// ("Off" too) is sent; a meeting without Teams offers none; the
-// schedule answer's options that weren't set are said until the notice is
-// closed. Offscreen (tools/ci/qml-tests.sh).
+// ("Off" too) is sent; a meeting without Teams offers none. The form
+// closes as soon as the meeting exists; the options' own answer that came
+// after ("newMeetingOptions") names those not set until the notice is
+// closed, with Try again for exactly those picks on that meeting; a
+// meeting gone or changed since says so; the options dialog says which
+// are still being set. Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: root
     width: 1200
@@ -122,45 +125,151 @@ Item {
             compare(scheduled(form).options, {})
         }
 
-        function failed(subject, names) {
-            return JSON.stringify({ id: subject, meetingOptions: { set: [], failed: names, error: "500", subject: subject } })
+        // A new meeting's options answer (its join link names the meeting).
+        function answer(subject, failed, extra) {
+            const picks = { AutoAdmittedUsers: "OrganizerOnly", AutoRecordAndTranscribeMode: "AutoRecordingAndTranscription" }
+            return JSON.stringify(Object.assign({ joinUrl: "https://teams.microsoft.com/l/meetup-join/" + subject, subject: subject, picks: picks,
+                                                  set: Object.keys(picks).filter(n => failed.indexOf(n) < 0), failed: failed, error: failed.length ? "500" : "",
+                                                  seen: { AutoAdmittedUsers: "EveryoneInCompany", AutoRecordAndTranscribeMode: "Off" }, gone: false, changed: false }, extra || {}))
         }
-        function fine(subject) {
-            return JSON.stringify({ id: subject, meetingOptions: { set: ["AutoAdmittedUsers"], failed: [], error: "", subject: subject } })
+        function link(subject) { return "https://teams.microsoft.com/l/meetup-join/" + subject }
+        function retries() {
+            const sent = []
+            for (let i = 0; i < actions.count; i++)
+                if (actions.signalArguments[i][0] === "retryMeetingOptions") sent.push(JSON.parse(actions.signalArguments[i][1]))
+            return sent
+        }
+        function tryAgainButton() {
+            const b = findChild(view, "optionsTryAgain")
+            verify(b, "Try again")
+            return b
+        }
+
+        // The schedule answer: the form closes at once, the picks still
+        // being set (nothing said yet).
+        function test_the_form_closes_when_the_meeting_exists() {
+            view.optionsNotSet = []
+            const form = newForm()
+            verify(form.visible)
+            view.actionDone("schedule", JSON.stringify({ id: "E", meetingOptions: { pending: ["AutoAdmittedUsers"], joinUrl: link("Plan"), subject: "Plan" } }), "")
+            verify(!form.visible, "closed before the options are set")
+            compare(view.optionsNotSet, [], "nothing said while they're being set")
         }
 
         function test_options_not_set_are_said_until_closed() {
             const notice = findChild(view, "optionsNotSetNotice")
             verify(notice, "the notice")
             view.optionsNotSet = []
-            view.actionDone("schedule", failed("Plan", ["AutoAdmittedUsers"]), "")
+            view.actionDone("newMeetingOptions", answer("Plan", ["AutoAdmittedUsers"]), "")
             verify(notice.visible, "said")
-            compare(view.optionsNotSet, [{ subject: "Plan", options: "\u201cWho can bypass the lobby?\u201d" }])
+            compare(view.optionsNotSet.length, 1)
+            compare(view.optionsNotSet[0].subject, "Plan")
+            compare(view.optionsNotSet[0].options, "\u201cWho can bypass the lobby?\u201d")
             wait(200)
             verify(notice.visible, "still said")
-            // Every pick set, or none picked: nothing more said, nothing taken back.
-            view.actionDone("schedule", fine("Other"), "")
-            view.actionDone("schedule", JSON.stringify({ id: "E" }), "")
+            // Another meeting's options all set: nothing more said, nothing taken back.
+            view.actionDone("newMeetingOptions", answer("Other", []), "")
             compare(view.optionsNotSet.length, 1)
             verify(notice.visible)
             view.optionsNotSet = []
             verify(!notice.visible, "closed")
         }
 
-        // Two saves close together, answered in reverse order: the first
-        // one's options not set, the second's all set. The notice names the
-        // first meeting, and stays.
-        function test_answers_in_any_order_name_their_own_meeting() {
+        // "Only organizers" not set: the meeting stays open to more people,
+        // so its line stays (no time limit) until Close.
+        function test_the_lobby_not_set_stays_until_closed() {
             view.optionsNotSet = []
-            view.actionDone("schedule", fine("Second"), "")
-            view.actionDone("schedule", failed("First", ["AutoRecordAndTranscribeMode"]), "")
-            compare(view.optionsNotSet, [{ subject: "First", options: "\u201cRecord and transcribe automatically\u201d" }])
-            view.actionDone("schedule", fine("Third"), "")
-            compare(view.optionsNotSet.length, 1, "kept after a later fine answer")
-            // Two failures: both lines.
-            view.actionDone("schedule", failed("Fourth", ["AutoAdmittedUsers"]), "")
-            compare(view.optionsNotSet.map(x => x.subject), ["First", "Fourth"])
+            view.actionDone("newMeetingOptions", answer("Board", ["AutoAdmittedUsers"]), "")
+            wait(1500)
+            compare(view.optionsNotSet.length, 1)
+            compare(view.optionsNotSet[0].state, "failed")
+            verify(tryAgainButton().visible)
             view.optionsNotSet = []
+        }
+
+        // Try again sends exactly the picks not set (the lobby's
+        // OrganizerOnly), to that meeting's link, with the values read then.
+        function test_try_again_sends_exactly_the_lobby_pick_to_that_meeting() {
+            view.optionsNotSet = []
+            view.actionDone("newMeetingOptions", answer("Other", ["AutoRecordAndTranscribeMode"]), "")
+            view.actionDone("newMeetingOptions", answer("Board", ["AutoAdmittedUsers"]), "")
+            actions.clear()
+            view.retryMeetingOptions(view.optionsNotSet[1])
+            compare(retries(), [{ joinUrl: link("Board"), subject: "Board", picks: { AutoAdmittedUsers: "OrganizerOnly" },
+                                  seen: { AutoAdmittedUsers: "EveryoneInCompany", AutoRecordAndTranscribeMode: "Off" } }])
+            compare(view.optionsNotSet.map(l => l.state), ["failed", "retrying"])
+            // (Not twice while it's being tried.)
+            view.retryMeetingOptions(view.optionsNotSet[1])
+            compare(retries().length, 1)
+            view.optionsNotSet = []
+        }
+
+        // Its button, as a click or the keyboard press it.
+        function test_the_try_again_button_sends_it() {
+            view.optionsNotSet = []
+            view.actionDone("newMeetingOptions", answer("Board", ["AutoAdmittedUsers"]), "")
+            actions.clear()
+            const b = tryAgainButton()
+            b.forceActiveFocus()
+            keyClick(Qt.Key_Space)
+            compare(retries().length, 1)
+            compare(retries()[0].picks, { AutoAdmittedUsers: "OrganizerOnly" })
+            verify(!b.enabled, "waiting for the answer")
+            view.optionsNotSet = []
+        }
+
+        // A second failure keeps the line (one, the same), ready again.
+        function test_a_second_failure_keeps_the_notice() {
+            view.optionsNotSet = []
+            view.actionDone("newMeetingOptions", answer("Board", ["AutoAdmittedUsers"]), "")
+            view.retryMeetingOptions(view.optionsNotSet[0])
+            view.actionDone("retryMeetingOptions", answer("Board", ["AutoAdmittedUsers"], { retry: true }), "")
+            compare(view.optionsNotSet.length, 1)
+            compare(view.optionsNotSet[0].state, "failed")
+            verify(tryAgainButton().enabled)
+            // Refused outright (no meeting named): back to failed, not stuck.
+            view.retryMeetingOptions(view.optionsNotSet[0])
+            compare(view.optionsNotSet[0].state, "retrying")
+            view.actionDone("retryMeetingOptions", "", "No meeting options to set")
+            compare(view.optionsNotSet[0].state, "failed")
+            // Set at last: the line goes.
+            view.actionDone("retryMeetingOptions", answer("Board", [], { retry: true }), "")
+            compare(view.optionsNotSet, [])
+        }
+
+        // The meeting deleted (or its Teams meeting removed), or its options
+        // changed since: said, no Try again, and the line goes by itself.
+        function test_a_meeting_gone_or_changed_says_so_and_goes() {
+            view.optionsNotSet = []
+            view.actionDone("newMeetingOptions", answer("Gone", ["AutoAdmittedUsers"]), "")
+            view.actionDone("newMeetingOptions", answer("Moved", ["AutoAdmittedUsers"]), "")
+            view.actionDone("retryMeetingOptions", answer("Gone", ["AutoAdmittedUsers"], { gone: true }), "")
+            view.actionDone("retryMeetingOptions", answer("Moved", ["AutoAdmittedUsers"], { changed: true }), "")
+            compare(view.optionsNotSet.map(l => l.state), ["gone", "changed"])
+            verify(!tryAgainButton().visible, "nothing to try again")
+            actions.clear()
+            view.retryMeetingOptions(view.optionsNotSet[0])
+            compare(retries().length, 0)
+            const expiry = findChild(view, "optionsNoticeExpiry")
+            verify(expiry && expiry.running, "going")
+            expiry.triggered()
+            compare(view.optionsNotSet, [])
+        }
+
+        // The options dialog opened while a new meeting's picks are being
+        // set: the backend gives the picks (not the old values) and names
+        // them; the dialog says so.
+        function test_the_options_dialog_says_what_is_being_set() {
+            const form = newForm()
+            form.optionsWanted = true
+            form.actionDone("eventOptions", { options: [{ name: "AutoAdmittedUsers", type: "List", currentValue: "OrganizerOnly" }],
+                                              beingSet: ["AutoAdmittedUsers"], translations: { meetingsOptions_AutoAdmittedUsers: "Who can bypass the lobby?" } }, "")
+            const said = findChild(view, "optionsBeingSet")
+            verify(said, "the line")
+            tryCompare(said, "visible", true)
+            compare(said.text, "Still being set: Who can bypass the lobby?")
+            form.actionDone("eventOptions", { options: [], beingSet: [] }, "")
+            verify(!said.visible)
         }
     }
 }
