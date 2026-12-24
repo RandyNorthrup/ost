@@ -208,6 +208,9 @@ pub fn isolate(harness: bool) -> Result<Option<Isolation>, String> {
             std::env::set_var("OST_HARNESS_SETTINGS", iso.dir.join("desktop.json"));
         }
     }
+    // (The library's files that follow the folder, ddv.json, ask this: a
+    // window a run started is no harness run but keeps its config here too.)
+    teams_cli::api::harness_guard::set_config_isolated(true);
     Ok(Some(iso))
 }
 
