@@ -3333,65 +3333,19 @@ Window {
     /// chat's compose box.
     function sendFirstMessages(json, people, topic) {
         const m = JSON.parse(json)
-        const list = Array.isArray(m) ? m : [m]
-        if (!list.length) return
-        const id = conversation.chatId
-        // (Whom they were written to: a refused Send gives them back.)
-        const from = Object.assign(Object.create(null), firstMessages.from)
-        from[id] = { people: people || [], topic: topic || "" }
-        firstMessages.from = from
-        // The first goes at once, as the form's message always has (the
-        // chat's box takes it); any more wait their turn, behind any still
-        // waiting for that chat.
-        // (Not while one waits for its clip there: adoptAndSend says no.)
-        if (!(firstMessages.queues[id] || []).length && conversation.adoptAndSend(list[0])) list.shift()
-        if (!list.length) return
-        const queues = Object.assign({}, firstMessages.queues)
-        queues[id] = (queues[id] || []).concat(list)
-        firstMessages.queues = queues
-        firstMessages.restart()
+        firstMessages.add(Array.isArray(m) ? m : [m], people, topic)
     }
-    // Each chat's kept first messages, sent one at a time: the next goes
-    // once the one before is on its way (a recorded clip uploads first)
-    // and you aren't writing in the box (one with a clip: once the box
-    // holds nothing of yours) (Conversation.sendKept), and only
-    // into the chat they were written for (they wait while another chat is
-    // open).
-    Timer {
+    // Each chat's kept first messages (FirstMessageQueue.qml).
+    FirstMessageQueue {
         id: firstMessages
-        interval: 200; repeat: true
-        triggeredOnStart: true
-        property var queues: Object.create(null)
-        // By chat: {people, topic} the messages were written to.
-        property var from: Object.create(null)
-        onTriggered: {
-            const id = conversation.chatId
-            const q = (queues[id] || []).slice()
-            if (q.length && conversation.sendKept(q[0])) {
-                q.shift()
-                const all = Object.assign({}, queues)
-                if (q.length) all[id] = q; else delete all[id]
-                queues = all
-            }
-            if (Object.keys(queues).length === 0) stop()
-        }
+        conversation: conversation
+        onGivenBack: (people, topic, json) => newChatMessages.givenBack(people, topic, json, true)
+        onRefusedWhy: why => window.showToast({ text: why, intent: "error", duration: 8000 })
     }
-
     /// A first message the chat's box refused at Send (Conversation's
     /// firstMessageRefused, `why`): back to the New chat form with the
     /// chat's kept ones after it, to send again; the chat's draft stays.
-    function firstMessageRefused(message, why) {
-        const id = conversation.chatId
-        const rest = firstMessages.queues[id] || []
-        const queues = Object.assign(Object.create(null), firstMessages.queues)
-        delete queues[id]
-        firstMessages.queues = queues
-        const from = firstMessages.from[id] || { people: [], topic: "" }
-        if (why) window.showToast({ text: why, intent: "error", duration: 8000 })
-        if (from.people.length) newChatMessages.givenBack(from.people, from.topic, JSON.stringify([message].concat(rest)), true)
-        // (No form to give them back to: in the chat's box, to send again.)
-        else [message].concat(rest).reverse().forEach(m => conversation.keepRefused(m))
-    }
+    function firstMessageRefused(message, why) { firstMessages.refused(message, why) }
 
     /// Activity's open item is a missed call or voicemail: Calls beside it.
     readonly property bool activityCalls: rail.current === "activity" && activityView.selectedId.length > 0
