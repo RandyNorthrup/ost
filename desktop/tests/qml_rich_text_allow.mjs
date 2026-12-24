@@ -117,11 +117,11 @@ export const RICH_TEXT_ALLOW = [
   { file: "EventsView.qml", id: "b38ef42e38", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("They'll be invited when the event is published. Customize your i
   { file: "EventsView.qml", id: "d29e795c12", why: "event description sanitized by the engine (events.rs safe_html -> html_safe::sanitize)" }, // eventPage.ev.description ? root.th.linkCss(root.th.link) + eventPage.ev.de
   { file: "EventsView.qml", id: "e5a2ab99a4", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // { const b = s => "<b>" + s + "</b> " switch (hlBar.k) { case "generati
-  { file: "EventsView.qml", id: "7d02982962", why: "the template sanitized by the engine, its tokens filled with escaped values, then sanitized again (TASK-0582)" }, // backend.safeRichHtml(emailEditor.sample(emailEditor.t ? emailEditor.t.body : ""))
+  { file: "EventsView.qml", id: "9b513a29eb", why: "the template sanitized by the engine, its tokens filled with escaped values, then sanitized again (TASK-0582)" }, // Backends.core.safeRichHtml(emailEditor.sample(emailEditor.t ? emailEdi
   { file: "EventsView.qml", id: "a926355c1e", why: "email template footer sanitized by the engine (events.rs safe_templates)" }, // emailEditor.t ? (emailEditor.t.footer || "") : ""
   // FeedbackWindow.qml
   { file: "FeedbackWindow.qml", id: "c6200adfe6", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // (win.compliment ? qsTr("What did you like?") : qsTr("What did you disl
-  { file: "FeedbackWindow.qml", id: "e13fbe8203", why: "every outside string in it is escaped in QML first" }, // (backend.userMail ? qsTr("Signed in as %1.").arg(win.th.esc(backend.use
+  { file: "FeedbackWindow.qml", id: "4f7d9acb20", why: "every outside string in it is escaped in QML first" }, // (Backends.core.userMail ? qsTr("Signed in as %1.").arg(win.th.esc(Back
   // FileActions.qml
   { file: "FileActions.qml", id: "2b256c245e", why: "the notice's title, always escaped with theme.esc (toast.th); an upload's file name between escaped parts in OST's own <b>" }, // toast.boldPart && toast.title.indexOf(toast.boldPart) >= 0 ? toast.th.esc(
   { file: "FileActions.qml", id: "f0bdf0c248", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // retry ? message + " <a href=\"retry\" style=\"color:" + root.th.brand + 
@@ -205,7 +205,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "ProfileCard.qml", id: "5845c4125e", why: "every outside string in it is escaped in QML first" }, // root.th.esc(rule.lead) + "<b>" + root.th.esc(rule.bold) + "</b>" + root.th.e
   { file: "ProfileCard.qml", id: "378fd82efc", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("If your contact is based in the European Economic Area or Switze
   // QuickListView.qml
-  { file: "QuickListView.qml", id: "5861712738", why: "every outside string in it is escaped in QML first" }, // row.dm && !row.rem && row.modelData.sender_mri !== backend.userMri ? t
+  { file: "QuickListView.qml", id: "c54354b894", why: "every outside string in it is escaped in QML first" }, // row.dm && !row.rem && row.modelData.sender_mri !== Backends.core.userM
   // ReasoningBlock.qml
   { file: "ReasoningBlock.qml", id: "f4bbf54262", why: "every outside string in it is escaped in QML first" }, // step.modelData.title
   // RecapTemplateEditor.qml

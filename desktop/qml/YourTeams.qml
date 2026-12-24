@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Your teams and channels (the chat list's "See all your teams"), in the
 // conversation's place as Teams shows it (measured on winpc 2026-11-09 and
@@ -43,7 +44,7 @@ Rectangle {
     signal openChannel(string channelId, string name)
     signal createTeam()
     signal joinTeam()
-    readonly property var allTeams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+    readonly property var allTeams: Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []
     onVisibleChanged: if (visible) { filter = ""; sort = "az"; search.text = ""; query = "" }
 
     readonly property var tabs: [["teams", qsTr("Teams")], ["pending", qsTr("Pending invites")], ["analytics", qsTr("Analytics")]]
@@ -391,18 +392,18 @@ Rectangle {
 
     // ---- Pending invites ----
     property var invitations: []
-    readonly property var peopleNames: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
+    readonly property var peopleNames: Backends.core.peopleNamesJson ? JSON.parse(Backends.core.peopleNamesJson) : ({})
     property bool invitationsLoaded: false
-    onTabChanged: if (tab === "pending") chatBackend.channelAction("invitations", "", "", "")
+    onTabChanged: if (tab === "pending") Backends.chat.channelAction("invitations", "", "", "")
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op !== "invitations") return
             page.invitationsLoaded = true
             page.invitations = r.ok ? r.data || [] : []
             const who = page.invitations.map(i => i.inviter_mri).filter(m => !!m)
-            if (who.length) backend.resolveNames(JSON.stringify(who))
+            if (who.length) Backends.core.resolveNames(JSON.stringify(who))
         }
     }
     Item {
@@ -474,7 +475,7 @@ Rectangle {
                                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: page.th.divider }
                                 Row {
                                     x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 16
-                                    Text { width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: inv.modelData.channel + (inv.modelData.channel_tenant && inv.modelData.channel_tenant !== backend.tenantId() ? qsTr(" (External)") : ""); font.family: page.th.font; font.pixelSize: 14; color: page.th.text }
+                                    Text { width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: inv.modelData.channel + (inv.modelData.channel_tenant && inv.modelData.channel_tenant !== Backends.core.tenantId() ? qsTr(" (External)") : ""); font.family: page.th.font; font.pixelSize: 14; color: page.th.text }
                                     Text { width: 180; elide: Text.ElideRight; textFormat: Text.PlainText; text: inv.modelData.inviter || page.peopleNames[inv.modelData.inviter_mri] || ""; font.family: page.th.font; font.pixelSize: 14; color: page.th.text }
                                     Text { width: 160; elide: Text.ElideRight; textFormat: Text.PlainText; text: inv.modelData.organization; font.family: page.th.font; font.pixelSize: 14; color: page.th.text }
                                     Text { width: 120; textFormat: Text.PlainText; text: page.expiresIn(inv.modelData.expires); font.family: page.th.font; font.pixelSize: 14; color: page.th.text }
@@ -485,7 +486,7 @@ Rectangle {
                                     visible: ["Validating", "Sent", "Revoked"].indexOf(inv.modelData.state) >= 0
                                     anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
                                     spacing: 8
-                                    InviteButton { text: qsTr("Decline"); onClicked: chatBackend.channelAction("invitation-answer", "", "", JSON.stringify({ id: inv.modelData.id })) }
+                                    InviteButton { text: qsTr("Decline"); onClicked: Backends.chat.channelAction("invitation-answer", "", "", JSON.stringify({ id: inv.modelData.id })) }
                                     InviteButton { text: qsTr("Accept"); primary: true; onClicked: acceptDialog.start(inv.modelData) }
                                 }
                             }
@@ -497,12 +498,12 @@ Rectangle {
     }
     // An invite's answer: the list read again.
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op !== "invitation-answer") return
             acceptDialog.close()
-            if (r.ok) chatBackend.channelAction("invitations", "", "", "")
+            if (r.ok) Backends.chat.channelAction("invitations", "", "", "")
             else page.inviteError = r.error || ""
         }
     }
@@ -555,7 +556,7 @@ Rectangle {
                 InviteButton { text: qsTr("Cancel"); onClicked: acceptDialog.close() }
                 InviteButton {
                     text: qsTr("Accept"); primary: true; enabled: acceptDialog.team.length > 0
-                    onClicked: chatBackend.channelAction("invitation-answer", "", "", JSON.stringify({ id: acceptDialog.invitation.id, thread: acceptDialog.team }))
+                    onClicked: Backends.chat.channelAction("invitation-answer", "", "", JSON.stringify({ id: acceptDialog.invitation.id, thread: acceptDialog.team }))
                 }
             }
         }

@@ -76,23 +76,23 @@ Popup {
         item = itemRef; fileName = name || ""; fileType = type || ""; objectUrl = url || ""
         info = null; picked = []; query = ""; suggestions = []; scope = 3; edit = true; expiration = ""; password = ""
         noAccess = []; sharing = false; error = ""; formatting = false
-        thumb = backend.fileThumbnail(objectUrl)
+        thumb = Backends.core.fileThumbnail(objectUrl)
         linkTouched = false
         // Teams starts from the file's default link (its driveItem/commands
         // description, as the compose card's): "Anyone with the link can
         // edit" once the file has one.
-        if (objectUrl) filesBackend.driveAction(defaultTag + "attach_prepare", JSON.stringify({ web_url: objectUrl, name: fileName }), "{}")
+        if (objectUrl) Backends.files.driveAction(defaultTag + "attach_prepare", JSON.stringify({ web_url: objectUrl, name: fileName }), "{}")
         open()
         pickerInput.text = ""; note.text = ""
         pickerInput.forceActiveFocus()
-        filesBackend.shareAction("sf:info", JSON.stringify(item), "{}")
+        Backends.files.shareAction("sf:info", JSON.stringify(item), "{}")
     }
     Connections {
-        target: backend
-        function onThumbnailReady(url) { if (url === root.objectUrl) root.thumb = backend.fileThumbnail(root.objectUrl) }
+        target: Backends.core
+        function onThumbnailReady(url) { if (url === root.objectUrl) root.thumb = Backends.core.fileThumbnail(root.objectUrl) }
     }
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onShareDone(op, result, error) {
             if (!root.opened || op.indexOf("sf:") !== 0) return
             const v = result ? JSON.parse(result) : null
@@ -101,7 +101,7 @@ Popup {
             else if (op === "sf:access") { if (v) root.noAccess = v.filter(a => !a.ok).map(a => a.upn.toLowerCase()) }
             else if (op === "sf:copy") {
                 if (error) { root.error = error; return }
-                backend.copyText(v.url); backend.statusText = qsTr("Link copied")
+                Backends.core.copyText(v.url); Backends.core.statusText = qsTr("Link copied")
             } else if (op === "sf:link") {
                 if (error) { root.error = error; root.sharing = false; return }
                 root.post(v.url, v.share_id)
@@ -124,7 +124,7 @@ Popup {
         else if (d.startsWith("People with existing access")) scope = 3
     }
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, error) {
             if (op !== root.defaultTag + "attach_prepare" || error || !result || !root.opened) return
             const v = JSON.parse(result)
@@ -141,7 +141,7 @@ Popup {
     function checkAccess() {
         const upns = picked.filter(p => p.kind === "person" && p.upn).map(p => p.upn)
         if (!upns.length) { noAccess = []; return }
-        filesBackend.shareAction("sf:access", JSON.stringify(item), JSON.stringify({ upns: upns }))
+        Backends.files.shareAction("sf:access", JSON.stringify(item), JSON.stringify({ upns: upns }))
     }
     readonly property bool blocked: picked.some(p => p.kind === "person" && p.upn && noAccess.indexOf(p.upn.toLowerCase()) >= 0)
     function org() { return info ? info.tenant : qsTr("your organization") }
@@ -153,17 +153,17 @@ Popup {
     }
     function copyLink() {
         error = ""
-        if (scope === 3) { if (info) { backend.copyText(info.direct_url); backend.statusText = qsTr("Link copied") } return }
-        filesBackend.shareAction("sf:copy", JSON.stringify(item), JSON.stringify({ scope: scope, edit: edit, expiration: expiration, password: password }))
+        if (scope === 3) { if (info) { Backends.core.copyText(info.direct_url); Backends.core.statusText = qsTr("Link copied") } return }
+        Backends.files.shareAction("sf:copy", JSON.stringify(item), JSON.stringify({ scope: scope, edit: edit, expiration: expiration, password: password }))
     }
     function share() {
         if (!picked.length || sharing) return
         error = ""; sharing = true
         if (scope === 3) post(info ? info.direct_url : objectUrl, "")
-        else filesBackend.shareAction("sf:link", JSON.stringify(item), JSON.stringify({ scope: scope, edit: edit, expiration: expiration, password: password }))
+        else Backends.files.shareAction("sf:link", JSON.stringify(item), JSON.stringify({ scope: scope, edit: edit, expiration: expiration, password: password }))
     }
     function post(url, shareId) {
-        filesBackend.shareAction("sf:post", JSON.stringify(item), JSON.stringify({
+        Backends.files.shareAction("sf:post", JSON.stringify(item), JSON.stringify({
             targets: picked, note: note.getText(0, note.length), note_html: note.length ? rich.exportHtml() : "",
             file: { name: fileName, object_url: objectUrl, share_url: url, share_id: shareId }
         }))
@@ -261,7 +261,7 @@ Popup {
                 clip: true
                 onTextChanged: {
                     root.query = text
-                    if (text.trim().length) filesBackend.shareAction("sf:recipients", "{}", JSON.stringify({ query: text.trim() }))
+                    if (text.trim().length) Backends.files.shareAction("sf:recipients", "{}", JSON.stringify({ query: text.trim() }))
                     else root.suggestions = []
                 }
                 Keys.onReturnPressed: if (root.suggestions.length) root.pick(root.suggestions[0])
