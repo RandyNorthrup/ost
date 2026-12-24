@@ -153,6 +153,12 @@ jobs:
       # build dependencies).
       - name: Task files name no later task
         run: sh tools/lint/lint.sh tasks
+      # Rust and node tests read QML files as text: a string one reads that a
+      # QML file it names had at the base and no longer has fails it, late
+      # (#929, lint round 3c; TASK-1106; tools/lint/qml_text_strings.py). Here for the
+      # base's history, as the task files' check.
+      - name: QML strings the tests read
+        run: sh tools/lint/lint.sh qmltext
       # Changelog entries are fragments (changelog.d/README.md): a pull
       # request into main that adds an entry to CHANGELOG.md's Unreleased
       # section, which every pull request used to edit at the same spot,
