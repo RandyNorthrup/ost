@@ -70,8 +70,8 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "RecapCard.qml", id: "fd99f26f46", why: "thumb_local: " + CACHE }, // root.recs[0].thumb_local
   { file: "SearchSuggest.qml", id: "fd783af570", why: "backend.cardImage inside the block" }, // { ... backend.cardImage(a...) }
   { file: "SearchSuggest.qml", id: "a12b2a5638", why: "it.src: " + CACHE }, // ic.it.src
-  { file: "SearchView.qml", id: "31d55db6f1", why: "backend.cardImage inside the block" }, // { ... backend.cardImage(a...) }
-  { file: "SearchView.qml", id: "11b9f3db23", why: "imageOf(): image_url, " + CACHE }, // root.imageOf(...)
+  { file: "SearchView.qml", id: "8d1c823560", why: "Backends.core.cardImage inside the block" }, // { ... Backends.core.cardImage(a...) }
+  { file: "SearchView.qml", id: "f4fef06fad", why: "imageOf(): image_url, " + CACHE }, // root.imageOf(...)
   { file: "SearchView.qml", id: "b0ca4b5391", why: THUMB }, // gcard.thumb
   { file: "ShareFileDialog.qml", id: "562c3ca134", why: THUMB }, // root.thumb
   { file: "TeamPictureDialog.qml", id: "a7db971546", why: PICKED }, // dlg.pending

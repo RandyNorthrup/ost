@@ -243,16 +243,18 @@ export const RICH_TEXT_ALLOW = [
   { file: "SearchCarousel.qml", id: "a9788698c0", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // cr.view.bold(ct.modelData.name)
   { file: "SearchCarousel.qml", id: "26ed157a0c", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // cr.view.bold(cht.modelData.name)
   // SearchView.qml
-  { file: "SearchView.qml", id: "05c9d71eca", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // mc.place ? root.bold(mc.place.team.name) + " &nbsp;›&nbsp; " + root.bo
+  { file: "SearchView.qml", id: "1b07c416c0", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // mc.place ? root.bold(mc.place.team.name) + " &nbsp;›&nbsp; " + root.bo
   { file: "SearchView.qml", id: "2fd8cc6152", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // (root.isMe(mc.h.sender_mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m8
   { file: "SearchView.qml", id: "83bcf2ce18", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.marked(mc.h.text || "")
-  { file: "SearchView.qml", id: "e79e1895ad", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(parent.parent.c.name)
-  { file: "SearchView.qml", id: "e15741641f", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(parent.parent.parent.parent.f.file_name)
-  { file: "SearchView.qml", id: "06939b491a", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.marked(parent.parent.parent.f.text)
-  { file: "SearchView.qml", id: "a1194392e4", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // (root.isMe(parent.parent.p.mri) ? ("%1 " + qsTr("(You)", "autosuggest:
-  { file: "SearchView.qml", id: "2df683def4", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(parent.parent.e.subject)
-  { file: "SearchView.qml", id: "62983acd71", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(root.chatName(parent.modelData.thread) || parent.modelData.f
-  { file: "SearchView.qml", id: "6ca9493412", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(parent.modelData.text || "")
+  { file: "SearchView.qml", id: "d30b3e59b2", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(chatCardItem.c.name)
+  { file: "SearchView.qml", id: "79ad94088a", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(communityCardItem.c.name)
+  { file: "SearchView.qml", id: "404f2dbf0f", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(channelCardItem.c.name)
+  { file: "SearchView.qml", id: "0f99ab8595", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(fileCardItem.f.file_name)
+  { file: "SearchView.qml", id: "b27a462147", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.marked(fileCardItem.f.text)
+  { file: "SearchView.qml", id: "d9b25001d0", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // (root.isMe(personCardItem.p.mri) ? ("%1 " + qsTr("(You)", "autosuggest
+  { file: "SearchView.qml", id: "37c27d7b64", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(eventCardItem.e.subject)
+  { file: "SearchView.qml", id: "4a0e54349c", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(root.chatName(gridTile.modelData.thread) || gridTile.modelDa
+  { file: "SearchView.qml", id: "5b953ac9a7", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(gridTile.modelData.text || "")
   { file: "SearchView.qml", id: "93a984acae", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(gcard.modelData.file_name || "")
   // SettingsParts.qml
   { file: "SettingsParts.qml", id: "3e040b89e1", why: "rich only for SettingsView's own subtitles (their link escaped)" }, // card.subtitle
