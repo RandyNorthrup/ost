@@ -16,6 +16,12 @@ name = "ost-mock-services"
 path = "tools/mock-services/main.rs"
 required-features = ["test-support"]
 
+# TASK-1084's measurement: frames showing the room after a camera starts
+# with a background chosen (the drawn test camera only).
+[[example]]
+name = "vfx_cover_measure"
+required-features = ["video"]
+
 [dependencies]
 # hidraw ioctls (headset call controls) and usbfs (their UCQ string)
 libc = "0.2"
