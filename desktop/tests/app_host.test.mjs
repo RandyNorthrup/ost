@@ -581,7 +581,7 @@ function wait(ms) {
 // (TASK-0844): the host passes the question to OST and posts the signed
 // answer back to the asking frame, only for frames of the app.
 test("the page guard's question goes to OST and its answer back, from the app's frames only", async () => {
-    const h = await host({ more: { harnessCheck: () => JSON.stringify({ id: "0123456789abcdef0123456789abcdef", ok: true, sig: "s1" }) } });
+    const h = await host({ cfg: { harnessGuard: true }, more: { harnessCheck: () => JSON.stringify({ id: "0123456789abcdef0123456789abcdef", ok: true, sig: "s1" }) } });
     const q = { id: "0123456789abcdef0123456789abcdef", method: "PATCH", url: "https://graph.microsoft.com/v1.0/me/events/AAMk1",
                 action: "", postData: "", body: "{}", extra: "dropped" };
     const nested = h.nestedWindow();
@@ -607,8 +607,21 @@ test("the page guard's question goes to OST and its answer back, from the app's 
     assert.equal(count(), n0);
 });
 
+test("without OST's harnessGuard (a release build, a normal run) the question goes nowhere and nothing is posted back", async () => {
+    for (const cfg of [{}, { harnessGuard: false }, { harnessGuard: "true" }]) {
+        const h = await host({ cfg, more: { harnessCheck: () => JSON.stringify({ id: "0123456789abcdef0123456789abcdef", ok: true, sig: "s1" }) } });
+        const q = { id: "0123456789abcdef0123456789abcdef", method: "PATCH", url: "https://graph.microsoft.com/v1.0/me/events/AAMk1", action: "", postData: "", body: "{}" };
+        const before = h.posted.length;
+        h.message({ ostHarnessCheck: q }, APP);
+        h.message({ ostHarnessCheck: q }, "https://outlook.office.com", h.nestedWindow());
+        await settle();
+        assert.equal(h.requests.filter(r => r.kind === "harnessCheck").length, 0, JSON.stringify(cfg));
+        assert.equal(h.posted.slice(before).filter(p => p.data && p.data.ostHarnessAnswer).length, 0, JSON.stringify(cfg));
+    }
+});
+
 test("an answer for another question is not posted", async () => {
-    const h = await host({ more: { harnessCheck: () => JSON.stringify({ id: "ffffffffffffffffffffffffffffffff", ok: true, sig: "s" }) } });
+    const h = await host({ cfg: { harnessGuard: true }, more: { harnessCheck: () => JSON.stringify({ id: "ffffffffffffffffffffffffffffffff", ok: true, sig: "s" }) } });
     const before = h.posted.length;
     h.message({ ostHarnessCheck: { id: "0123456789abcdef0123456789abcdef", method: "POST", url: "https://x.example/", body: "" } }, APP);
     await settle();

@@ -1294,6 +1294,32 @@ fn the_pages_harness_guard_is_for_harness_runs_only() {
     assert!(s.contains(r#"const KEY = "k\"1";"#), "{s}");
 }
 
+/// The page guard's question reaches OST in a test-harness build only
+/// (TASK-0844): the backend's "harnessCheck" request is compiled into
+/// that build alone, so in a release build the name is unknown, as any
+/// other; and WebApp tells the host to relay it only when OST says the
+/// guard is on.
+#[test]
+fn the_page_guards_question_is_known_to_test_harness_builds_only() {
+    let host = include_str!("backend_app_host.rs");
+    let arm = host
+        .find("\"harnessCheck\" => {")
+        .expect("the harnessCheck request");
+    let before: Vec<&str> = host[..arm].lines().rev().take(3).collect();
+    assert!(
+        before
+            .iter()
+            .any(|l| l.trim() == "#[cfg(feature = \"test-harness\")]"),
+        "{before:?}"
+    );
+    assert_eq!(host.matches("\"harnessCheck\" =>").count(), 1);
+    assert!(host.contains(
+        "cfg!(feature = \"test-harness\") && teams_cli::api::harness_guard::harness_run()"
+    ));
+    let web_app = include_str!("../qml/WebApp.qml");
+    assert!(web_app.contains("harnessGuard: appHostBackend.harnessGuardOn()"));
+}
+
 /// The media gate script carries its key, quoted, in place of the
 /// placeholder; the allow script calls it with the same key.
 #[test]

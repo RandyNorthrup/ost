@@ -322,7 +322,7 @@ Item {
                                              meetingBoard: root.meetingBoard ? { organizer: root.meetingBoard.organizer || "", message: root.meetingBoard.message || "" } : null,
                                              video: root.videoApp, extensibleAppContext: root.extensibleAppContext, cart: root.marketplaceCart, tabSettings: root.hostTabSettings,
                                              launchDomains: root.launchDomains, launchMicrosoftOwned: root.launchMicrosoftOwned,
-                                             validFirst: root.validFirst })
+                                             validFirst: root.validFirst, harnessGuard: appHostBackend.harnessGuardOn() })
         root.hostLoading = true
         // (A new page: it opts in to caching afresh.)
         root.hostCacheable = false; root.hostCacheState = ""; unloadTimer.stop()

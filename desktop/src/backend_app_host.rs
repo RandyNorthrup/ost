@@ -167,6 +167,11 @@ pub mod qobject {
         /// "" otherwise.
         #[qinvokable]
         fn harness_guard_script(self: &AppHostBackend) -> QString;
+        /// Whether an embedded page's guard may ask OST about a change
+        /// (TASK-0844): in a test-harness build's harness run only; the
+        /// host relays nothing otherwise.
+        #[qinvokable]
+        fn harness_guard_on(self: &AppHostBackend) -> bool;
         /// The script a view whose app has its Media permission on adds
         /// for its own frames: it opens the media gate for video, with
         /// this run's key, which the page never sees (review L-03), in
@@ -948,6 +953,10 @@ impl qobject::AppHostBackend {
         )
     }
 
+    pub fn harness_guard_on(&self) -> bool {
+        cfg!(feature = "test-harness") && teams_cli::api::harness_guard::harness_run()
+    }
+
     pub fn media_allow_script(self: Pin<&mut Self>, app_id: &QString) -> QString {
         // The pages OST's permission handler would let have the camera
         // (app_host::device_origin_allowed): none until the app's
@@ -1092,12 +1101,16 @@ impl qobject::AppHostBackend {
                 // same check as OST's own requests', answered for that
                 // question only and signed with this run's key, so only the
                 // guard that asked can take it. Nothing is sent from here.
+                // Only in a test-harness build: elsewhere the name is
+                // unknown, as any other.
+                #[cfg(feature = "test-harness")]
                 "harnessCheck" => {
                     let q = s("id");
                     use teams_cli::api::harness_guard as guard;
                     let r: guard::PageRequest = serde_json::from_value(p.clone()).unwrap_or_default();
-                    // (An id asked before is a no: one answer per question.)
-                    let ok = !q.is_empty() && q.len() <= 64 && guard::page_question_first(&q) && guard::check_page(&r).await.is_ok();
+                    // (Outside a harness run, a no at once, nothing kept; an
+                    // id asked before is a no: one answer per question.)
+                    let ok = guard::harness_run() && !q.is_empty() && q.len() <= 64 && guard::page_question_first(&q) && guard::check_page(&r).await.is_ok();
                     let sig = guard::page_answer_sig(guard::page_key(), &q, ok, &r);
                     json!({ "id": q, "ok": ok, "sig": sig }).to_string()
                 }

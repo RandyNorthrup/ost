@@ -787,8 +787,10 @@
             // existing event (harness_web_guard.js, TASK-0844): from the
             // app's frame or a frame in it only, passed to OST's check, and
             // its signed answer posted back to the asking frame. Nothing
-            // else is done with it.
-            if (d.ostHarnessCheck && typeof d.ostHarnessCheck === "object") {
+            // else is done with it. Only when OST says the guard is on (a
+            // test-harness build's harness run); otherwise the message is
+            // an unknown one, unanswered.
+            if (cfg.harnessGuard === true && d.ostHarnessCheck && typeof d.ostHarnessCheck === "object") {
                 let inApp = fromFrame;
                 if (!inApp) { try { inApp = !!e.source && e.source !== window && e.source.top === window } catch (x) { inApp = false } }
                 const q = d.ostHarnessCheck, src = e.source;

@@ -878,14 +878,24 @@ fn the_page_guards_answers_are_signed_for_their_question_verdict_and_request() {
 }
 
 #[test]
-fn a_question_id_is_answered_once() {
-    let id = format!("{}", uuid::Uuid::new_v4().simple());
+fn a_question_id_is_answered_once_and_only_in_a_harness_run() {
+    let fresh = || format!("{}", uuid::Uuid::new_v4().simple());
+    // Outside a harness run: a no, and nothing kept (the same id is still
+    // new in a run).
+    harness_run_in_tests(false);
+    let id = fresh();
+    assert!(!page_question_first(&id));
+    harness_run_in_tests(true);
     assert!(page_question_first(&id));
     assert!(!page_question_first(&id));
-    assert!(page_question_first(&format!(
-        "{}",
-        uuid::Uuid::new_v4().simple()
-    )));
+    assert!(page_question_first(&fresh()));
+    // Past the cap, every new id is a no.
+    for _ in 0..PAGE_QUESTIONS_MAX {
+        if !page_question_first(&fresh()) {
+            break;
+        }
+    }
+    assert!(!page_question_first(&fresh()));
 }
 
 #[test]

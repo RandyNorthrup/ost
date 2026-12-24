@@ -947,15 +947,23 @@ pub fn page_answer_sig(key: &str, id: &str, ok: bool, r: &PageRequest) -> String
         .collect()
 }
 
-/// Whether question `id` is asked for the first time this run: a second
-/// question under an id already asked is answered no (Codex on #926).
+/// How many page questions a run remembers (a test run asks a few dozen).
+const PAGE_QUESTIONS_MAX: usize = 4096;
+
+/// Whether question `id` is asked for the first time in this harness run:
+/// a second question under an id already asked is answered no (Codex on
+/// #926). Outside a harness run nothing is kept (every answer is no), and
+/// past [`PAGE_QUESTIONS_MAX`] ids every new one is a no as well, so a
+/// page posting questions can't grow OST's memory.
 pub fn page_question_first(id: &str) -> bool {
     static SEEN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
         std::sync::OnceLock::new();
-    SEEN.get_or_init(Default::default)
-        .lock()
-        .map(|mut seen| seen.insert(id.to_string()))
-        .unwrap_or(false)
+    harness_run()
+        && SEEN
+            .get_or_init(Default::default)
+            .lock()
+            .map(|mut seen| seen.len() < PAGE_QUESTIONS_MAX && seen.insert(id.to_string()))
+            .unwrap_or(false)
 }
 
 /// The page guard's question: the request as the page would send it.
