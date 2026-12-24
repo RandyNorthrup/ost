@@ -21,7 +21,7 @@ priority: high
 <!-- SECTION:DESCRIPTION:BEGIN -->
 From the moment blur, a picture or an animated background is chosen, no camera frame showing the real room may leave OST. Since v0.1.0 ost_vfx::Processor::own_effects() returns the frame unchanged while it has no segmentation mask (the model loading, before its first answer), when the model never starts or its worker dies, when an animated background has no frame yet, and while a chosen picture is still loading or cannot be loaded (the settings then say None). So the first frames after the camera turns on, and in the worst cases the whole call, show the room the person chose to hide. Found on 2026-12-24 while checking that Decorate turns the video on only once its background is in use.
 
-Soft focus or brightness alone, and presenter modes without a background, stay as they are. The still Decorate sends is meant to be the camera as it is.
+Soft focus or brightness alone stay as they are. Standout and Reporter without a background follow the same rule: without a mask everything is background (luma 0, colour neutral), never the picture as it is; the avatar's frames are left as they are. The still Decorate sends is meant to be the camera as it is.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
@@ -36,6 +36,7 @@ Soft focus or brightness alone, and presenter modes without a background, stay a
 - [ ] #8 Measured with the drawn camera on linuxlt: how many frames, and for how long, showed the marker before the fix, and 0 after
 - [ ] #9 A camera still sending while the avatar takes over is covered like any camera's frames: whether frames are the avatar's is decided by the device they come from, not by the avatar being on
 - [ ] #10 A video app's (Frames, Styles) result made from a frame before a background began to cover is never put over a covered frame, whether it came before the choice or late after it
+- [ ] #11 Standout and Reporter without a mask to trust (the first frames, a model that never loads or stops) send everything as background, never the camera's picture; the avatar's frames are left as they are
 <!-- AC:END -->
 
 ## Implementation Plan

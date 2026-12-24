@@ -771,7 +771,11 @@ fn soft_focus_and_the_presenter_mask_need_no_background() {
     let (mut p, _rx) = with_mask(half.clone());
     let mut f = skin.clone();
     p.presenter_effect(w as u32, h as u32, &mut f);
-    assert_eq!(f, skin, "no mask yet: nothing to cut");
+    assert!(
+        f[..w * h].iter().all(|&y| y == 0) && f[w * h..].iter().all(|&c| c == 128),
+        "no mask yet: all background (TASK-1084)"
+    );
+    let mut f = skin.clone();
     p.process(w as u32, h as u32, &mut f);
     assert_eq!(f, skin, "the effects themselves leave it");
     assert!(p.have_mask);

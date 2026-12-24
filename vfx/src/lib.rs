@@ -789,10 +789,19 @@ impl Processor {
 
     /// The Weatherperson effect, after [`Self::process`] (and after the
     /// self-view took its copy): the background cut out into the luma.
-    /// Nothing until the first mask is in.
+    /// Without a mask to trust (none yet, the model dead, one gone stale)
+    /// everything is background: luma 0, colour neutral, never the room
+    /// (TASK-1084). The avatar's frames are left as they are.
     pub fn presenter_effect(&mut self, width: u32, height: u32, data: &mut [u8]) {
-        if presenter_mask() && self.have_mask {
-            apply_implicit_mask(data, &self.mask, width as usize, height as usize);
+        let (w, h) = (width as usize, height as usize);
+        if !presenter_mask() || self.avatar_frames || data.len() < w * h * 3 / 2 {
+            return;
+        }
+        if self.have_mask {
+            apply_implicit_mask(data, &self.mask, w, h);
+        } else {
+            data[..w * h].fill(0);
+            data[w * h..w * h * 3 / 2].fill(128);
         }
     }
 
