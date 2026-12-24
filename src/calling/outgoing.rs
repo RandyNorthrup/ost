@@ -3557,6 +3557,12 @@ impl OutgoingCall {
         super::incoming::reoffer_hold(&self.media, event)
     }
 
+    /// The net, when the camera should go off now
+    /// ([`super::webrtc_audio::WebRtcAudioSession::reoffer_net_due`]).
+    pub fn reoffer_net_due(&self) -> Option<super::reoffer_pace::NetDue> {
+        self.media.as_ref().and_then(|s| s.reoffer_net_due())
+    }
+
     /// [`Self::answer_renegotiation`] as an operation: the answer is sent,
     /// and a new offer's media session connects, without the call.
     pub fn answer_renegotiation_op(&mut self, event: &serde_json::Value) -> Op<Self, bool> {
@@ -7320,7 +7326,7 @@ mod tests {
         let b = invite_body(
             &from,
             "19:cf0fbb1a40c54d228be1567bbf0b0bf2@thread.v2",
-            &[("4:+18056971662".into(), "pid-n".into())],
+            &[("4:+18055550100".into(), "pid-n".into())],
             None,
             |p| format!("cb/{p}"),
         );
@@ -7328,7 +7334,7 @@ mod tests {
             b,
             serde_json::json!({
                 "disableUnmute": false,
-                "participants": { "from": from, "to": [{ "id": "4:+18056971662", "participantId": "pid-n" }] },
+                "participants": { "from": from, "to": [{ "id": "4:+18055550100", "participantId": "pid-n" }] },
                 "participantInvitationData": {},
                 "replacementDetails": null,
                 "groupContext": null,

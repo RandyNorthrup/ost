@@ -1353,6 +1353,10 @@ pub mod qobject {
         /// side pane and private chats were the other call's).
         #[qsignal]
         fn call_switched(self: Pin<&mut CallBackend>);
+        /// Your camera went off to keep a 1:1 call from Teams' limit on
+        /// renegotiations (TASK-1007): the call window says so.
+        #[qsignal]
+        fn camera_off_for_call_limit(self: Pin<&mut CallBackend>);
         /// Going back to the main meeting: its lobby holds us, so we stay
         /// in the room (Teams) until let in (`breakout_returned`).
         #[qsignal]
@@ -1585,6 +1589,22 @@ use super::*;
 const INVITE_FAILED_SHOWN: std::time::Duration = std::time::Duration::from_secs(10);
 
 domain::domain_slot!(CALL, qobject::CallBackend);
+
+/// Teams' answer to joining a meeting (TASK-0894): on the call's first
+/// connected state, the meeting's chat unmuted as your settings have it
+/// and a declined meeting's chat listed again (autoEnableMeetingConversation
+/// Alerts; Teams skips a meeting with live chat, which callers check).
+pub(crate) fn wake_meeting_chat_on_join(thread: &str) {
+    if !thread.starts_with("19:meeting_") {
+        return;
+    }
+    let thread = thread.to_string();
+    runtime().spawn(async move {
+        if let Ok(client) = TeamsClient::new().await {
+            api::meeting_wake::wake(&client, &thread, api::meeting_wake::Act::Join).await;
+        }
+    });
+}
 
 // Plain accessors for code outside the domain (Qt thread).
 pub(crate) fn call_state() -> QString {
@@ -5976,6 +5996,13 @@ impl qobject::CallBackend {
         // force): Teams joins muted then.
         runtime().spawn(replay_early_rosters(self.qt_thread()));
         self.as_mut().adopt_meeting_chat(&v.thread);
+        // Connected for the first time (not held in the lobby, not coming
+        // back from hold): Teams unmutes and resurfaces the meeting's chat
+        // (TASK-0894), unless the meeting has live chat.
+        if !in_lobby && !v.resumed && !v.capability.live_chat {
+            let chat = calling::call_thread_id().to_string();
+            calling::wake_meeting_chat_on_join(if chat.is_empty() { &v.thread } else { &chat });
+        }
         calling::set_call_invite_url(QString::from(v.invite.as_str()));
         calling::set_call_meet_now(v.meet_now);
         self.as_mut().show_capability(v.capability, false);

@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-15T04:56:00Z'
+updated_date: '2026-12-24T03:09:00Z'
 labels:
   - parity
   - desktop
@@ -38,7 +38,7 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [x] #1 The pill choice is saved where Teams saves it (clientPreferences simpleCollabStickyFilter, on the device: Teams 26304 doesn't roam it between clients, measured 2026-12-09) and restored on the next start
 - [x] #2 A text filter with no match shows Teams' "We didn't find any matches." with Clear filters and announces "Filter active"
 - [x] #3 Ctrl+Alt+Q toggles Unmuted
-- [x] #4 The new-items dot and aria label follow Teams' first-run rule
+- [ ] #4 The new-items dot and aria label follow Teams' first-run rule
 - [x] #5 Adding people at once follows Teams 26304: it has no 200-at-once check or message, only the 250-member group limit, which OST already enforces (bundles and live config, 2026-12-09)
 - [x] #6 Compared side by side with Teams desktop on testpc1/testpc2
 - [x] #7 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: tags aren't searched (result kinds person/chat/channel/team/dl, NewChat.qml:691-699)
@@ -72,4 +72,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
   - Unread is kept on the device and restored (#1);
   - Ctrl+Alt+Q toggles Unmuted and back (#3).
   - The new-items dot (#4) was only logged: false for OST Test 2, which has visited Settings, as Teams' first-run rule says. The dot's first-run case wasn't seen, so the task stays In Progress until a fresh profile shows it.
+
+- 2026-12-24 (test-infra, closing check on main c086318e5): AC #4 unticked. The rule is built (ChatList.qml newItemsToTry: firstTimeOptedInAt within 7 days and Settings not visited gives the dot and "More list options. New items to try"), but no test exercises it and live only the no-dot case was seen (OST Test 2 has visited Settings), as the 2026-12-15 note says. It needs a fresh profile inside its first 7 days, or a QML test that sets firstTimeOptedInAt and hasUserVisitedSettings and checks the dot and the name. ACs #1-3 and #5-8 have their evidence above.
 <!-- SECTION:NOTES:END -->

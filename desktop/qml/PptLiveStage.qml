@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtWebChannel
+import com.ost.desktop
 
 // PowerPoint Live on the stage (docs/spec/content-sharing.md §3): PowerPoint
 // for the web's slide show (presenter view for the presenter, the slide for
@@ -22,7 +23,7 @@ Item {
     /// Cameo's picture (a video frame key: "self" or the presenter's).
     property string cameoKey: ""
     readonly property bool cameoOn: started && layout === "Cameo" && cameoKey !== ""
-    function updateCameo() { bridge.cameo(cameoOn ? JSON.stringify({ url: callBackend.cameoSocket(), key: cameoKey }) : "{}") }
+    function updateCameo() { bridge.cameo(cameoOn ? JSON.stringify({ url: Backends.call.cameoSocket(), key: cameoKey }) : "{}") }
     onCameoOnChanged: updateCameo()
     onCameoKeyChanged: if (cameoOn) updateCameo()
     readonly property bool mine: !!session && !!session.mine
@@ -59,7 +60,7 @@ Item {
     }
     // The presenter's pointer, from their LiveInking messages.
     Connections {
-        target: callBackend
+        target: Backends.call
         function onContentInking(from, data) {
             if (root.mine || from === bridge.participantId) return
             let a = null
@@ -93,7 +94,7 @@ Item {
                 slideIndex: p.slideIndex || 0, timeLineMappings: p.timeLineMappings || [], privateViewingEnabled: false,
                 newDryInkEvent: a, presentationUrlEvent: { presentationUrl: "" },
                 metadata: Object.assign({}, p.metadata || {}, { PresenterId: bridge.participantId, StateId: stateId }), mediaStates: [] }))
-        } else if (t >= 6 && t <= 9 || t === 12 || t === 13) callBackend.contentSendInking(json)
+        } else if (t >= 6 && t <= 9 || t === 12 || t === 13) Backends.call.contentSendInking(json)
     }
 
     QtObject {
@@ -135,13 +136,13 @@ Item {
     Loader {
         id: webLoader
         anchors.fill: parent
-        Component.onCompleted: setSource("PptLiveWeb.qml", { stage: root, channel: channel, webProfile: webAppsProfile, call: callBackend })
+        Component.onCompleted: setSource("PptLiveWeb.qml", { stage: root, channel: channel, webProfile: webAppsProfile, call: Backends.call })
     }
     /// The next slide or step (Teams' Next).
     function next() { bridge.command(JSON.stringify({ m_type: 5 })) }
     function start() {
         if (!session || !channelJs || !web) return
-        const cfg = callBackend.contentPptConfig(JSON.stringify(session), presenterName, attendees, root.th.dark)
+        const cfg = Backends.call.contentPptConfig(JSON.stringify(session), presenterName, attendees, root.th.dark)
         try { bridge.participantId = JSON.parse(cfg).participantId || "" } catch (e) {}
         bridge.config = cfg
         web.hostLoading = true

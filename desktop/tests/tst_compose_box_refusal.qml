@@ -82,12 +82,51 @@ Item {
             compare(r[1], root.channel)
             compare(box.plainText(), "")
         }
-        // A reply with files takes no schedule (as its send), so the check
-        // isn't asked about one.
-        function test_a_reply_with_files_is_checked_without_its_schedule() {
-            box.scheduleAt = Date.now() - 1000
-            box.sendAsReply(root.channel, "1797900000000", ["/tmp/a.txt"], false)
-            compare(chatBackend.asked[0][4], "")
+        // A reply with files can't take a schedule (its files would go at
+        // once): Send says so before anything goes, with a clip too, and
+        // the box keeps it all (0.6.4 sent it at once, without a word).
+        function test_a_scheduled_reply_with_files_is_refused_and_kept() {
+            const at = Date.now() + 3600000
+            const clip = { id: "0-wus-d10-0123", url: "https://us-api.asm.skype.com/v1/objects/0-wus-d10-0123/views/video", duration: 3000, width: 1280, height: 720 }
+            for (const c of [null, clip]) {
+                init()
+                box.videoClip = c
+                box.quote = root.quote; box.importance = "urgent"; box.scheduleAt = at
+                compare(box.sendAsReply(root.channel, "1797900000000", ["/tmp/a.txt"], false), false)
+                compare(chatBackend.calls, [])
+                compare(chatBackend.asked, [])
+                kept(at)
+                compare(box.videoClip, c)
+                compare(box.bannerText, "Files can't go with a scheduled message yet. Remove the files or the schedule, then send.")
+            }
+            box.videoClip = null
+            // Without files it goes at its time.
+            init()
+            box.scheduleAt = at
+            compare(box.sendAsReply(root.channel, "1797900000000", [], false), true)
+            compare(chatBackend.asked[0][4], String(Math.round(at)))
+            compare(chatBackend.calls.find(c => c[0] === "setNextSchedule"), ["setNextSchedule", String(Math.round(at))])
+            // Without the schedule the files go.
+            init()
+            compare(box.sendAsReply(root.channel, "1797900000000", ["/tmp/a.txt"], false), true)
+            verify(chatBackend.calls.some(c => c[0] === "sendThreadFilesHtml"))
+        }
+        // A box that can't schedule (a chat in its own window) still shows
+        // a schedule it was given (from the chat's draft) and lets you
+        // clear it: Send would refuse it.
+        function test_a_schedule_where_scheduling_isnt_offered_can_be_cleared() {
+            compare(box.scheduleAllowed, false)
+            // (Room on the left for the popup, which opens left of the row.)
+            box.width = 400; box.x = 400
+            box.scheduleAt = Date.now() + 3600000
+            const row = box.scheduleRowForTest()
+            verify(row.visible, "the schedule row shows")
+            mouseClick(row)
+            tryVerify(() => !!box.cancelScheduleForTest() && box.cancelScheduleForTest().visible, 2000, "the popup offers Cancel scheduled time")
+            const cancel = box.cancelScheduleForTest()
+            mouseClick(cancel)
+            compare(box.scheduleAt, 0)
+            box.x = 0; box.width = 600
         }
         // Teams' checks before Send: the backend's answer, in their place.
         function test_send_is_held_with_the_backends_reason() {

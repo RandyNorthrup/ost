@@ -1,11 +1,11 @@
 ---
 id: TASK-1006
 title: openSUSE rpm links LibreSSL instead of OpenSSL 3
-status: In Progress
+status: Done
 assignee:
   - '@test-infra'
 created_date: '2026-12-22T17:08:00Z'
-updated_date: '2026-12-22T22:42:00Z'
+updated_date: '2026-12-24T07:17:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -33,4 +33,12 @@ The Tumbleweed .rpm of every release since the first (0.2.1 to 0.6.2) links Libr
 - LibreSSL 4.4.1 (Mac mini, 21:14-21:44): 73/77 tls+calling tests pass; the 4 failures are the group report (SSL_ctrl 90/134 don't exist in LibreSSL). DTLS-SRTP calls work. reqwest refuses expired/self-signed/wrong-host/untrusted/incomplete-chain, TLS 1.0/1.1, RC4, 3DES, NULL; Cloudflare kex=X25519MLKEM768; dh1024 accepted; tls::probe fails every host (no CA bundle). Priority stays medium (calls and certificate checks work).
 
 - 22:40 UTC slot (testpc1, test2): the fixed-spec teams-cli rpm installed by zypper in a clean Tumbleweed, no LibreSSL package, maps libssl.so.3.5.3/libcrypto.so.3.5.3, test2 token refreshed (no device code), echo call recv 767 / sent 1251. PASS. OpenSSL 3.5.3 comparison in the same container: 77/77 tests, dh1024 refused, tls-check probes every host.
+
+Closing sweep 2026-12-24: on main since #886 (ca2ebf376; 29e2c082f). Proved by desktop/packaging/check-tls-library.sh, run for every package in ci.yml (packaging job) and release.yml (deb, rpm, AppImage, tarball, Flatpak), and by the 22:40 UTC testpc1 slot recorded above.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The openSUSE rpm links OpenSSL 3 instead of LibreSSL (#886). packaging/check-tls-library.sh checks every package in CI and in releases. A clean Tumbleweed install on testpc1 maps libssl 3.5.3, and an echo call works with TLS refusals as expected.
+<!-- SECTION:FINAL_SUMMARY:END -->

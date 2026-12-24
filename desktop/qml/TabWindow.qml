@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 import QtQuick.Controls
 
@@ -45,12 +46,12 @@ Window {
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
 
     function takeAbout() {
-        const r = appHostBackend.appAboutJson ? JSON.parse(appHostBackend.appAboutJson) : null
+        const r = Backends.appHost.appAboutJson ? JSON.parse(Backends.appHost.appAboutJson) : null
         if (r && r.app === win.tab.app_id && r.about) win.about = r.about
     }
-    Component.onCompleted: { takeAbout(); if (tab.app_id && !about) appHostBackend.appAboutLoad(tab.app_id) }
+    Component.onCompleted: { takeAbout(); if (tab.app_id && !about) Backends.appHost.appAboutLoad(tab.app_id) }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         enabled: !win.about
         function onAppAboutJsonChanged() { win.takeAbout() }
     }
@@ -61,8 +62,8 @@ Window {
     function act(key) {
         if (key === "conversation") win.conversationOpen = !win.conversationOpen
         else if (key === "reloadTab") win.reload()
-        else if (key === "goToWebsite") { if (tab.website_url) backend.openExternal(tab.website_url) }
-        else if (key === "copyLink") appHostBackend.copyTabLink(win.teamId, win.channelId, JSON.stringify(win.tab))
+        else if (key === "goToWebsite") { if (tab.website_url) Backends.core.openExternal(tab.website_url) }
+        else if (key === "copyLink") Backends.appHost.copyTabLink(win.teamId, win.channelId, JSON.stringify(win.tab))
         else if (key === "aboutTab") aboutDialog.start(win.tab)
         else if (key === "devicePermissions") appPermissions.show(win.tab.app_id)
     }
@@ -188,7 +189,7 @@ Window {
             item.teamId = Qt.binding(() => win.teamId)
             item.teamName = Qt.binding(() => win.teamName)
             item.channelId = Qt.binding(() => win.channelId)
-            item.myName = Qt.binding(() => backend.userName)
+            item.myName = Qt.binding(() => Backends.core.userName)
             item.channelTabs = Qt.binding(() => [win.tab])
             item.closed.connect(() => win.conversationOpen = false)
         }

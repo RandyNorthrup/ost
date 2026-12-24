@@ -31,11 +31,25 @@ def shot_timer():
 
 
 def left_out(running, flag):
-    """True when the timer doesn't run for a run with `flag` (either form the file uses)."""
-    return (
+    """True when the timer doesn't run for a run with `flag` (the forms the file uses: indexOf,
+    startsWith, or a /^--(a|b)-test/ pattern)."""
+    if (
         f'!Qt.application.arguments.some(a => a.startsWith("{flag}"))' in running
         or f'Qt.application.arguments.indexOf("{flag}") < 0' in running
-    )
+    ):
+        return True
+    pattern = r"!Qt\.application\.arguments\.some\(a => /\^--\(([a-z0-9|-]+)\)(-test)?/\.test\(a\)\)"
+    for names, tail in re.findall(pattern, running):
+        if any(flag == f"--{n}{tail}" or flag.startswith(f"--{n}{tail}=") for n in names.split("|")):
+            return True
+    return False
+
+
+def timer_text():
+    """The picture timer's block, from its id to the end of the file."""
+    with open(os.path.join(QML, "HarnessMode_see_more_test.qml"), encoding="utf-8") as f:
+        text = f.read()
+    return text[text.index("id: shotTimer") :]
 
 
 def run_length(mode_file):
@@ -59,6 +73,33 @@ class PictureTimer(unittest.TestCase):
             left_out(running, "--search-page-test"),
             "--search-page-test runs with a picture path; the picture timer must skip it",
         )
+
+    def test_the_slot_runs_modes_are_left_out(self):
+        # TASK-1046: each ran with a picture path in a live slot (2026-12-23) and was cut off
+        # about 30 s in: --slash-run-test and --hide-bots-test at 18:35 UTC, --search-box-test's
+        # Back step at 20:30 UTC.
+        _, running = shot_timer()
+        for flag in ("--slash-run-test", "--hide-bots-test", "--search-box-test"):
+            self.assertTrue(left_out(running, flag), f"{flag} runs with a picture path; the picture timer must skip it")
+
+    def test_a_test_run_the_timer_ends_says_so_and_fails(self):
+        # TASK-1046: every end the timer makes goes through endRun, which says so in the log and
+        # exits 3 when the run has a --*-test flag (its mode didn't end it), with the flags only.
+        block = timer_text()
+        self.assertNotIn(
+            "Qt.quit()", block.replace(block[block.index("function endRun()") : block.index("onTriggered:")], "")
+        )
+        self.assertEqual(block.count("r.saveToFile(window.shotPath); endRun() })"), 2)
+        end_run = block[block.index("function endRun()") : block.index("onTriggered:")]
+        self.assertIn("HARNESS-SHOT-TIMER", end_run)
+        self.assertIn("Qt.exit(3)", end_run)
+        self.assertIn('a.split("=")[0]', end_run)
+
+    def test_left_out_reads_the_pattern_form(self):
+        running = "!Qt.application.arguments.some(a => /^--(search-box|hide-bots)-test/.test(a))"
+        self.assertTrue(left_out(running, "--search-box-test"))
+        self.assertTrue(left_out(running, "--hide-bots-test=x"))
+        self.assertFalse(left_out(running, "--search-test"))
 
     def test_left_out_reads_both_forms(self):
         self.assertTrue(left_out('x && Qt.application.arguments.indexOf("--cal-test") < 0', "--cal-test"))

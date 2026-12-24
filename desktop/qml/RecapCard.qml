@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Teams' meeting recap card under a meeting's ended row (its recap
 // chiclet, meeting-recap-chiclet-app; measured on winpc 2026-11-20 in
@@ -62,7 +63,7 @@ Item {
         // Teams' dash_space_separated_format ("{{value1}} - {{value2}}").
         return qsTr("%1 - %2", "calendar:k6vk7q5v3").arg(first).arg(second)
     }
-    function durationText(s) { return backend.durationText("call", s) }
+    function durationText(s) { return Backends.core.durationText("call", s) }
     FluentSurface { anchors.fill: parent; depth: 4; radius: 8; color: root.th.surface }
     Text {
         x: 20.7; y: 14.7; width: root.narrow ? root.width - 41.4 : shareBtn.x - x - 8

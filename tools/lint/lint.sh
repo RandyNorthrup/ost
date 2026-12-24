@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 # OST's linters for everything but Rust (CONTRIBUTING.md "Code style"); CI
 # runs each part in ci.yml's "Lint" job, and `just lint` runs them all with
-# Clippy. Usage: tools/lint/lint.sh [qml|cpp|js|sh|py|cov|spdx|tasks|changelog|all]...
+# Clippy. Usage: tools/lint/lint.sh [qml|cpp|js|sh|py|cov|spdx|tasks|changelog|apt|all]...
 #
 #   qml  the harness's modes in files of their own (tools/harness/harness_modes.py
 #        check), the typed theme (tools/qml/type_theme.py --check), then qmllint
@@ -26,6 +26,9 @@
 #   changelog  changelog.d's fragments are well formed, and the change adds
 #        no entry to CHANGELOG.md's Unreleased section (tools/ci/changelog.py,
 #        against the PR's base or origin/main)
+#   apt  the workflows and CI scripts install packages only through
+#        tools/ci/apt-install.sh (tools/lint/apt_installs.sh; its tests and
+#        the wrapper's are tools/ci/test_apt_install.sh)
 #
 # Every part fails on any finding. Tools are found on PATH, or set
 # QMLLINT, CLANG_FORMAT, CLANG_TIDY, SHELLCHECK or RUFF.
@@ -183,11 +186,21 @@ lint_spdx() {
   python3 tools/ci/spdx_headers.py
 }
 
+lint_apt() {
+  echo "== apt installs"
+  sh tools/lint/apt_installs.sh
+}
+
 lint_changelog() {
   echo "== Changelog entries are fragments in changelog.d"
   # The assembler's own tests first (tools/ci/test_changelog.py).
   python3 -m unittest tools/ci/test_changelog.py || return 1
   python3 tools/ci/changelog.py check
+}
+
+lint_apt() {
+  echo "== apt installs"
+  sh tools/lint/apt_installs.sh
 }
 
 lint_tasks() {
@@ -202,9 +215,9 @@ mkdir -p target
 status=0
 for part in "$@"; do
   case $part in
-    all) for p in qml cpp js sh py cov spdx tasks changelog; do "lint_$p" || status=1; done ;;
-    qml|cpp|js|sh|py|cov|spdx|tasks|changelog) "lint_$part" || status=1 ;;
-    *) echo "unknown part: $part (qml, cpp, js, sh, py, cov, spdx, tasks, changelog or all)" >&2; exit 2 ;;
+    all) for p in qml cpp js sh py cov spdx tasks changelog apt; do "lint_$p" || status=1; done ;;
+    qml|cpp|js|sh|py|cov|spdx|tasks|changelog|apt) "lint_$part" || status=1 ;;
+    *) echo "unknown part: $part (qml, cpp, js, sh, py, cov, spdx, tasks, changelog, apt or all)" >&2; exit 2 ;;
   esac
 done
 exit $status

@@ -3,6 +3,7 @@
 
 import QtQuick
 
+import com.ost.desktop
 // Teams' CallHandoffScreen (components-calling-call-handoff-screen bundle,
 // Teams 26304; TASK-0408): what the meeting window shows when this
 // account's other device took the meeting over with "Transfer to this
@@ -25,7 +26,7 @@ Rectangle {
 
     // (Teams' default is on, and live it said "This device is no longer in
     // the meeting.".)
-    readonly property bool endOnUserEndpoints: backend.ecsSetting("calling", "enableEndCallOnUserEndpoints") !== "false"
+    readonly property bool endOnUserEndpoints: Backends.core.ecsSetting("calling", "enableEndCallOnUserEndpoints") !== "false"
     readonly property string text: endOnUserEndpoints
         ? (meeting ? qsTr("This device is no longer in the meeting.") : qsTr("This device is no longer in the call."))
         : (meeting ? qsTr("Meeting has been transferred") : qsTr("Call has been transferred"))

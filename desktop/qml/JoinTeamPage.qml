@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' Join a team page (Create team ▸ Join Team; measured on winpc
@@ -46,26 +47,26 @@ Rectangle {
 
     function load() {
         view = "suggested"; search.text = ""; searched = ""; results = []; joinState = ({})
-        chatBackend.channelAction("teams-suggested", "", "", "")
+        Backends.chat.channelAction("teams-suggested", "", "", "")
     }
     function runSearch() {
         const q = search.text.trim()
         if (!q) return
         searching = true; view = "results"
-        chatBackend.channelAction("teams-find", "", "", JSON.stringify({ q: q }))
+        Backends.chat.channelAction("teams-find", "", "", JSON.stringify({ q: q }))
     }
     function join(team) {
         const s = Object.assign({}, joinState); s[team.group_id] = "Joining"; joinState = s
-        chatBackend.channelAction("team-join", "", "", JSON.stringify({ groupId: team.group_id }))
+        Backends.chat.channelAction("team-join", "", "", JSON.stringify({ groupId: team.group_id }))
     }
     function joinByCode(code) {
         codeBusy = true
-        chatBackend.channelAction("team-join-code", "", "", JSON.stringify({ code: code }))
+        Backends.chat.channelAction("team-join-code", "", "", JSON.stringify({ code: code }))
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op === "teams-suggested") { page.suggestedLoaded = true; page.suggested = r.ok ? r.data || [] : [] }
             else if (r.op === "teams-find" && r.ok && r.data.q === search.text.trim()) { page.searching = false; page.searched = r.data.q; page.results = r.data.teams || [] }
             else if (r.op === "teams-find" && !r.ok) page.searching = false
@@ -279,7 +280,7 @@ Rectangle {
                 Text {
                     text: qsTr(" Watch this"); font.family: page.th.font; font.pixelSize: 14; font.underline: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.brandForeground1
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.openExternal("https://aka.ms/microsoftteams") }
+                    TapHandler { onTapped: Backends.core.openExternal("https://aka.ms/microsoftteams") }
                     Accessible.role: Accessible.Link; Accessible.name: qsTr(" Watch this").trim()
                 }
             }
@@ -302,7 +303,7 @@ Rectangle {
                 Text {
                     text: qsTr(" Watch this"); font.family: page.th.font; font.pixelSize: 14; font.underline: true; color: page.th.brandForeground1
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.openExternal("https://aka.ms/microsoftteams") }
+                    TapHandler { onTapped: Backends.core.openExternal("https://aka.ms/microsoftteams") }
                     Accessible.role: Accessible.Link; Accessible.name: qsTr(" Watch this").trim()
                 }
             }

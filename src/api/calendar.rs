@@ -3422,6 +3422,196 @@ impl OutlookBoot {
     }
 }
 
+/// What Teams' hosted calendar needs from Outlook's start-up before it
+/// shows the weather (its weather settings' `isSupported`, owa.94462
+/// module 862632 and the privacy modules under it, read 2026-12-14 and
+/// 2026-12-23), for a work account:
+/// - `flight`: the flight `cal-mf-calendarWeatherDetails`, in the
+///   answer's `Features`;
+/// - `roaming`: the flight `settings-privacySettingsRoaming`. With it on,
+///   Teams reads the privacy settings from elsewhere (local storage or
+///   Outlook's roaming service) and also checks an organization policy, so
+///   OST counts them as unknown;
+/// - `connected`: "optional connected experiences", PrimeSettings ▸
+///   `PrivacyConfiguration` ▸ `enableOptionalConnectedExperiences`. With
+///   roaming off, the organization-policy check (module 202333) passes in
+///   Teams.
+///
+/// "Experiences that download online content" matters only for a personal
+/// (consumer) account in Teams, so it isn't read. Only these three answers
+/// are kept, nothing else of the start-up's answer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WeatherGate {
+    pub flight: Option<bool>,
+    pub roaming: Option<bool>,
+    pub connected: Option<bool>,
+}
+
+const WEATHER_FLIGHT: &str = "cal-mf-calendarWeatherDetails";
+const PRIVACY_ROAMING_FLIGHT: &str = "settings-privacySettingsRoaming";
+
+impl WeatherGate {
+    /// The gate from StartupData's answer, and where its `Features` were
+    /// (key names only, for the log; empty when none were found).
+    pub(crate) fn from_startup(body: &serde_json::Value) -> (Self, String) {
+        let mut at = Vec::new();
+        let features = find_features(body, 2, &mut at);
+        let flag = |name: &str| features.map(|f| feature_on(f, name));
+        let connected = ["/owaUserConfig/PrimeSettings/Items", "/PrimeSettings/Items"]
+            .iter()
+            .find_map(|p| body.pointer(p).and_then(|v| v.as_array()))
+            .and_then(|items| {
+                items
+                    .iter()
+                    .find(|i| i["Id"].as_str() == Some("PrivacyConfiguration"))
+            })
+            .and_then(|i| i["Value"]["settings"]["enableOptionalConnectedExperiences"].as_bool());
+        (
+            Self {
+                flight: flag(WEATHER_FLIGHT),
+                roaming: flag(PRIVACY_ROAMING_FLIGHT),
+                connected,
+            },
+            at.join("/"),
+        )
+    }
+
+    /// Whether Teams would offer the weather: the flight on, privacy
+    /// settings not roaming, optional connected experiences on. Anything
+    /// unknown hides it.
+    pub(crate) fn allows(&self) -> bool {
+        self.flight == Some(true) && self.roaming == Some(false) && self.connected == Some(true)
+    }
+}
+
+/// The first `Features` (any case) within `depth` levels: an object of
+/// flight names to booleans, or a list of names. `at` gets its path.
+fn find_features<'a>(
+    v: &'a serde_json::Value,
+    depth: u8,
+    at: &mut Vec<String>,
+) -> Option<&'a serde_json::Value> {
+    let obj = v.as_object()?;
+    if let Some((k, f)) = obj
+        .iter()
+        .find(|(k, f)| k.eq_ignore_ascii_case("features") && (f.is_object() || f.is_array()))
+    {
+        at.push(k.clone());
+        return Some(f);
+    }
+    if depth == 0 {
+        return None;
+    }
+    for (k, x) in obj.iter().filter(|(_, x)| x.is_object()) {
+        at.push(k.clone());
+        if let Some(f) = find_features(x, depth - 1, at) {
+            return Some(f);
+        }
+        at.pop();
+    }
+    None
+}
+
+/// Whether a flight is on in `Features` (names in any case, as the hosted
+/// calendar lowercases them).
+fn feature_on(features: &serde_json::Value, name: &str) -> bool {
+    match features {
+        serde_json::Value::Object(m) => m
+            .iter()
+            .any(|(k, v)| k.eq_ignore_ascii_case(name) && v.as_bool() == Some(true)),
+        serde_json::Value::Array(a) => a
+            .iter()
+            .any(|v| v.as_str().is_some_and(|s| s.eq_ignore_ascii_case(name))),
+        _ => false,
+    }
+}
+
+/// Test builds: the start-up answer's names that sound like privacy or
+/// connected-experience settings or policies, with their value when it's a
+/// boolean (otherwise its kind), for the live check of where Teams' gate
+/// reads them. Names and booleans only.
+#[cfg(feature = "dev-hooks")]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn privacy_names(v: &serde_json::Value, path: &str, out: &mut Vec<String>) {
+    let named = |s: &str| {
+        let s = s.to_ascii_lowercase();
+        [
+            "privacy",
+            "connectedexperience",
+            "optionalconnected",
+            "experiencesdownloading",
+        ]
+        .iter()
+        .any(|w| s.contains(w))
+    };
+    let kind = |x: &serde_json::Value| match x {
+        serde_json::Value::Bool(b) => b.to_string(),
+        serde_json::Value::Null => "null".into(),
+        serde_json::Value::Number(_) => "number".into(),
+        serde_json::Value::String(_) => "string".into(),
+        serde_json::Value::Array(_) => "list".into(),
+        serde_json::Value::Object(_) => "object".into(),
+    };
+    if out.len() >= 60 || path.matches('/').count() > 7 {
+        return;
+    }
+    match v {
+        serde_json::Value::Object(m) => {
+            if let Some(id) = m.get("Id").and_then(|i| i.as_str()).filter(|i| named(i)) {
+                out.push(format!("{path} Id={id}"));
+            }
+            for (k, x) in m {
+                let p = format!("{path}/{k}");
+                if named(k) {
+                    out.push(format!("{p}={}", kind(x)));
+                }
+                privacy_names(x, &p, out);
+            }
+        }
+        serde_json::Value::Array(a) => {
+            for (i, x) in a.iter().enumerate().take(200) {
+                privacy_names(x, &format!("{path}/{i}"), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The weather's gate from this run's Outlook start-up (None: none made).
+#[cfg(not(test))]
+static WEATHER_GATE: std::sync::Mutex<Option<WeatherGate>> = std::sync::Mutex::new(None);
+
+fn set_weather_gate(g: WeatherGate) {
+    #[cfg(not(test))]
+    if let Ok(mut w) = WEATHER_GATE.lock() {
+        *w = Some(g);
+    }
+    #[cfg(test)]
+    test_boot::GATE.with(|w| w.set(Some(g)));
+}
+
+fn weather_gate() -> Option<WeatherGate> {
+    #[cfg(not(test))]
+    {
+        WEATHER_GATE.lock().ok().and_then(|w| *w)
+    }
+    #[cfg(test)]
+    {
+        test_boot::GATE.with(|w| w.get())
+    }
+}
+
+/// Calendar settings ▸ Weather (`WeatherEnabled`: 1 Disabled, 2 Enabled,
+/// 0 FirstRun, as the hosted calendar names them): on unless the user
+/// turned it off; unknown is off.
+fn weather_setting_on(v: &serde_json::Value) -> bool {
+    match v {
+        serde_json::Value::Number(n) => matches!(n.as_u64(), Some(0 | 2)),
+        serde_json::Value::String(s) => s == "Enabled" || s == "FirstRun",
+        _ => false,
+    }
+}
+
 /// The system's time zone as the page's Intl names it (IANA).
 fn system_zone() -> String {
     iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into())
@@ -3445,7 +3635,20 @@ async fn outlook_boot() -> Result<()> {
         let what = startup_answer(status, &err, &body);
         tracing::info!(try_n = n, status, error = %err, ?what, cookies = %cookie_names(&boot.jar), "Outlook start-up");
         match what {
-            StartupAnswer::Ready => return Ok(()),
+            StartupAnswer::Ready => {
+                // (Only the weather's gate is kept from the answer.)
+                let v: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+                let (gate, features_at) = WeatherGate::from_startup(&v);
+                tracing::info!(flight = ?gate.flight, roaming = ?gate.roaming, connected = ?gate.connected, features_at = %features_at, "Outlook start-up: the weather's gate");
+                #[cfg(feature = "dev-hooks")]
+                {
+                    let mut names = Vec::new();
+                    privacy_names(&v, "", &mut names);
+                    tracing::info!(names = %names.join(" | "), "Outlook start-up: privacy names");
+                }
+                set_weather_gate(gate);
+                return Ok(());
+            }
             StartupAnswer::LanguageAndTimeZone if !saved => {
                 let zone = system_zone();
                 // (As the page: saved unless Outlook names an error or
@@ -3597,6 +3800,7 @@ mod test_boot {
     thread_local! {
         pub static WANTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         pub static STATE: std::cell::RefCell<super::BootState> = const { std::cell::RefCell::new(super::NOT_BOOTED) };
+        pub static GATE: std::cell::Cell<Option<super::WeatherGate>> = const { std::cell::Cell::new(None) };
     }
 }
 
@@ -3606,6 +3810,7 @@ mod test_boot {
 pub(crate) fn boot_outlook_in_tests() {
     test_boot::WANTED.with(|w| w.set(true));
     test_boot::STATE.with(|s| *s.borrow_mut() = NOT_BOOTED);
+    test_boot::GATE.with(|g| g.set(None));
 }
 
 #[cfg(test)]
@@ -3711,6 +3916,148 @@ mod boot_tests {
         let mut odd = Vec::new();
         keep_cookies(&mut odd, &["nonsense".to_string(), "=x".to_string()]);
         assert!(odd.is_empty());
+    }
+
+    /// A start-up answer with the weather's flight, the privacy roaming
+    /// flight and optional connected experiences as given (None: left out).
+    fn startup_with(
+        flight: Option<bool>,
+        roaming: Option<bool>,
+        connected: Option<serde_json::Value>,
+    ) -> serde_json::Value {
+        let mut features = serde_json::Map::new();
+        features.insert("cal-other".into(), true.into());
+        if let Some(f) = flight {
+            features.insert(WEATHER_FLIGHT.into(), f.into());
+        }
+        if let Some(r) = roaming {
+            features.insert(PRIVACY_ROAMING_FLIGHT.into(), r.into());
+        }
+        let mut settings = serde_json::json!({"enableContentDownloadingExperiences": true});
+        if let Some(c) = connected {
+            settings["enableOptionalConnectedExperiences"] = c;
+        }
+        serde_json::json!({
+            "owaUserConfig": {"PrimeSettings": {"Items": [
+                {"Id": "AppBarTiles", "Value": []},
+                {"Id": "PrivacyConfiguration", "Value": {"settings": settings}},
+            ]}},
+            "applicationSettings": {"Features": features},
+        })
+    }
+
+    /// TASK-0799: the weather only where Teams' hosted calendar offers it.
+    #[test]
+    fn the_weathers_gate_is_read_from_the_start_up_as_teams_reads_it() {
+        let on = |b: &serde_json::Value| WeatherGate::from_startup(b);
+        let (g, at) = on(&startup_with(Some(true), None, Some(true.into())));
+        assert_eq!(
+            g,
+            WeatherGate {
+                flight: Some(true),
+                roaming: Some(false),
+                connected: Some(true)
+            }
+        );
+        assert_eq!(at, "applicationSettings/Features");
+        assert!(g.allows());
+        // Each condition off, or unknown, hides it.
+        for (body, why) in [
+            (startup_with(None, None, Some(true.into())), "no flight"),
+            (
+                startup_with(Some(false), None, Some(true.into())),
+                "flight off",
+            ),
+            (
+                startup_with(Some(true), Some(true), Some(true.into())),
+                "privacy roams",
+            ),
+            (
+                startup_with(Some(true), None, Some(false.into())),
+                "connected experiences off",
+            ),
+            (
+                startup_with(Some(true), None, None),
+                "connected experiences unknown",
+            ),
+            (
+                startup_with(Some(true), None, Some("yes".into())),
+                "not a boolean",
+            ),
+            (
+                serde_json::json!({"owaUserConfig": {}}),
+                "an empty start-up",
+            ),
+            (serde_json::Value::Null, "no start-up"),
+        ] {
+            assert!(!on(&body).0.allows(), "{why}");
+        }
+        // No Features at all: the flights are unknown, not off.
+        let (g, at) = on(&serde_json::json!({"owaUserConfig": {}}));
+        assert_eq!((g.flight, g.roaming, at.as_str()), (None, None, ""));
+        // Features at the top, as a list of names, in any case; and the
+        // privacy item at the top (GetOwaUserConfiguration's shape).
+        let b = serde_json::json!({"Features": ["CAL-MF-calendarWeatherDetails"],
+            "PrimeSettings": {"Items": [{"Id": "PrivacyConfiguration",
+                "Value": {"settings": {"enableOptionalConnectedExperiences": true}}}]}});
+        let (g, at) = on(&b);
+        assert!(g.allows());
+        assert_eq!(at, "Features");
+        // Features neither a map nor a list: no flight is on.
+        assert!(!feature_on(
+            &serde_json::json!("CAL-MF-calendarWeatherDetails"),
+            WEATHER_FLIGHT
+        ));
+        assert!(!feature_on(&serde_json::Value::Null, WEATHER_FLIGHT));
+        // Deeper than two levels down isn't looked for.
+        let b = serde_json::json!({"a": {"b": {"c": {"Features": {WEATHER_FLIGHT: true}}}}});
+        assert_eq!(on(&b).0.flight, None);
+    }
+
+    #[test]
+    fn the_weather_setting_is_on_unless_the_user_turned_it_off() {
+        for (v, on) in [
+            (serde_json::json!(0), true),
+            (serde_json::json!(2), true),
+            (serde_json::json!(1), false),
+            (serde_json::json!(3), false),
+            (serde_json::json!("Enabled"), true),
+            (serde_json::json!("FirstRun"), true),
+            (serde_json::json!("Disabled"), false),
+            (serde_json::Value::Null, false),
+            (serde_json::json!(true), false),
+        ] {
+            assert_eq!(weather_setting_on(&v), on, "{v}");
+        }
+    }
+
+    #[test]
+    fn the_week_offers_the_weather_only_through_the_gate() {
+        let open = WeatherGate {
+            flight: Some(true),
+            roaming: Some(false),
+            connected: Some(true),
+        };
+        let shut = WeatherGate {
+            connected: Some(false),
+            ..open
+        };
+        let config = |w: serde_json::Value| {
+            serde_json::json!({"UserOptions": {"WeatherEnabled": w, "WeatherUnit": 1,
+            "WeatherLocations": [{"Name": "Seattle"}]}})
+        };
+        let enabled = |c: &serde_json::Value, g| {
+            week_options(c, &serde_json::Value::Null, g)["weather"]["enabled"].as_bool()
+        };
+        assert_eq!(enabled(&config(2.into()), Some(open)), Some(true));
+        assert_eq!(enabled(&config(0.into()), Some(open)), Some(true));
+        // The user's "Disabled" always hides it.
+        assert_eq!(enabled(&config(1.into()), Some(open)), Some(false));
+        assert_eq!(enabled(&config(2.into()), Some(shut)), Some(false));
+        assert_eq!(enabled(&config(2.into()), None), Some(false));
+        let w = week_options(&config(2.into()), &serde_json::Value::Null, Some(open));
+        assert_eq!(w["weather"]["unit"], 1);
+        assert_eq!(w["weather"]["locations"][0]["Name"], "Seattle");
     }
 }
 
@@ -3852,6 +4199,38 @@ pub async fn owa_action(action: &str, body: &serde_json::Value) -> Result<serde_
     Ok(v)
 }
 
+/// Whether an Outlook action's answer confirms it (TASK-0836): its
+/// `ResponseCode` (in the first response message, or on the body itself as
+/// `CancelCalendarEvent` puts it, with or without the `Body` wrapper) is
+/// `NoError`, or it has none and its `ResponseClass` says `Success`. Any
+/// other code fails with that code; an answer with neither (empty, a page,
+/// another shape) fails too, as nothing says Outlook did it. `what` is what
+/// was asked ("cancel the event").
+pub(crate) fn owa_confirmed(v: &serde_json::Value, what: &str) -> Result<()> {
+    let first = |paths: &[&str]| {
+        paths
+            .iter()
+            .find_map(|p| v.pointer(p).and_then(|c| c.as_str()))
+    };
+    let code = first(&[
+        "/Body/ResponseMessages/Items/0/ResponseCode",
+        "/Body/ResponseCode",
+        "/ResponseMessages/Items/0/ResponseCode",
+        "/ResponseCode",
+    ]);
+    let class = first(&[
+        "/Body/ResponseMessages/Items/0/ResponseClass",
+        "/Body/ResponseClass",
+        "/ResponseMessages/Items/0/ResponseClass",
+        "/ResponseClass",
+    ]);
+    match (code, class) {
+        (Some("NoError"), _) | (None, Some("Success")) => Ok(()),
+        (Some(code), _) => bail!("Outlook didn't {what}: {code}"),
+        (None, _) => bail!("Outlook didn't confirm that it could {what}"),
+    }
+}
+
 /// One Outlook web service request (`https://outlook.office.com/<path>`) as
 /// Teams' hosted calendar sends it: its token (the hosted calendar's app,
 /// through Teams' broker), `x-anchormailbox`, the session id,
@@ -3959,6 +4338,22 @@ pub async fn calendar_prefs(client: &TeamsClient) -> Result<serde_json::Value> {
     .and_then(|v| v.as_u64())
     .filter(|n| *n == 1 || *n == 2)
     .unwrap_or(1);
+    // Outlook's "Add online meeting to all meetings" (Calendar settings,
+    // Events and invitations: the `onlinemeetings_enabledbydefault` cloud
+    // setting, its value "true" or "false"). Teams' New event form turns
+    // its Teams meeting on when someone is invited only while it's on
+    // (the hosted calendar's isOnlineMeetingByDefault, TASK-1016). Null
+    // when it can't be read or was never set: what Teams does then isn't
+    // measured yet, so the form keeps turning it on for people invited.
+    let online_by_default = ows(
+        reqwest::Method::GET,
+        "ows/v1/OutlookCloudSettings/settings/?settingname=onlinemeetings_enabledbydefault",
+        None,
+    )
+    .await
+    .map_err(|e| tracing::debug!("online meetings by default: {e:#}"))
+    .ok()
+    .and_then(|v| cloud_setting_on(&v, "onlinemeetings_enabledbydefault"));
     // Your working hours (where the calendar opens on a week without
     // today: the first working day's start).
     let working_hours = match client.graph_get("/me/mailboxSettings/workingHours").await {
@@ -3971,11 +4366,13 @@ pub async fn calendar_prefs(client: &TeamsClient) -> Result<serde_json::Value> {
     // Your calendar's week as Outlook keeps it (Calendar settings: "Show the
     // first day of the week as", Work hours and location, "Show week
     // numbers"): the hosted calendar boots with them in UserOptions.
+    // (The weather's gate comes from Outlook's start-up, made before this
+    // first Outlook request.)
     let week = match owa_action("GetOwaUserConfiguration", &serde_json::json!({})).await {
-        Ok(v) => week_options(&v, &working_hours),
+        Ok(v) => week_options(&v, &working_hours, weather_gate()),
         Err(e) => {
             tracing::debug!("calendar week options: {e:#}");
-            week_options(&serde_json::Value::Null, &working_hours)
+            week_options(&serde_json::Value::Null, &working_hours, weather_gate())
         }
     };
     let views = ows(reqwest::Method::GET, "ows/v1/SaveCalendarView", None)
@@ -4024,6 +4421,7 @@ pub async fn calendar_prefs(client: &TeamsClient) -> Result<serde_json::Value> {
         "savedViews": views,
         "categories": categories,
         "miniMonths": mini_months,
+        "onlineByDefault": online_by_default,
         "workingHours": {
             "days": working_hours["daysOfWeek"],
             "start": working_hours["startTime"],
@@ -4050,6 +4448,7 @@ pub async fn calendar_prefs(client: &TeamsClient) -> Result<serde_json::Value> {
 pub fn week_options(
     config: &serde_json::Value,
     graph_hours: &serde_json::Value,
+    gate: Option<WeatherGate>,
 ) -> serde_json::Value {
     let opts = &config["UserOptions"];
     let wh = &opts["WorkingHours"];
@@ -4111,9 +4510,10 @@ pub fn week_options(
         "workEnd": if end > start { end } else { 1440 },
         "weekNumbers": opts["ShowWeekNumbers"].as_bool().unwrap_or(false),
         "firstWeekOfYear": opts["FirstWeekOfYear"].as_u64().unwrap_or(0),
-        // Calendar settings ▸ Weather (0 off).
+        // Calendar settings ▸ Weather, where Teams would offer it (the
+        // start-up's gate); otherwise off, and no forecast is asked for.
         "weather": {
-            "enabled": opts["WeatherEnabled"].as_u64().unwrap_or(0) != 0,
+            "enabled": weather_setting_on(&opts["WeatherEnabled"]) && gate.is_some_and(|g| g.allows()),
             "unit": opts["WeatherUnit"].as_u64().unwrap_or(0),
             "locations": opts["WeatherLocations"].as_array().cloned().unwrap_or_default(),
         },
@@ -4124,6 +4524,26 @@ fn is_surface_options(o: &serde_json::Value) -> bool {
     o.get("feature")
         .is_some_and(|f| f.as_u64() == Some(15) || f.as_str() == Some("CalendarSurfaceOptions"))
         || o.get("timeScaleSetting").is_some()
+}
+
+/// An OutlookCloudSettings boolean as Outlook reads it (`"true" ===
+/// value.toLowerCase()`): on for "true" in any case or true, off for any
+/// other value; None when the setting isn't there.
+fn cloud_setting_on(v: &serde_json::Value, name: &str) -> Option<bool> {
+    let list = v
+        .as_array()
+        .or_else(|| v.get("value").and_then(|x| x.as_array()))?;
+    let s = list.iter().find(|s| {
+        s["name"]
+            .as_str()
+            .is_some_and(|n| n.eq_ignore_ascii_case(name))
+    })?;
+    Some(
+        s["value"].as_bool() == Some(true)
+            || s["value"]
+                .as_str()
+                .is_some_and(|t| t.trim().eq_ignore_ascii_case("true")),
+    )
 }
 
 /// One OutlookCloudSettings value by name (a JSON setting parsed).
@@ -4907,7 +5327,10 @@ fn mt_event_in(
     // timed event without the form's zone goes in UTC, as it always has.
     let zoned = form.recurrence.is_some() || form.all_day;
     let system_key = if form.time_zone.is_empty() && zoned {
-        system.iana_name().and_then(super::events_tz::teams_key)
+        // (By the zone given, not this box's tzdata for its name: TASK-1011.)
+        system
+            .iana_name()
+            .and_then(|n| super::events_tz::teams_key_of(n, system.clone(), jiff::Timestamp::now()))
     } else {
         None
     };
@@ -5627,14 +6050,7 @@ pub async fn send_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
     let tz = mailbox_time_zone().await;
     let body = update_event_request(&ews_id(&path_id), &cur, form, &tz)?;
     let v = owa_action("UpdateCalendarEvent", &body).await?;
-    let code = v
-        .pointer("/Body/ResponseMessages/Items/0/ResponseCode")
-        .and_then(|c| c.as_str())
-        .unwrap_or("NoError");
-    if code != "NoError" {
-        bail!("Outlook didn't update the event: {code}");
-    }
-    Ok(())
+    owa_confirmed(&v, "update the event")
 }
 
 /// The `UpdateCalendarEvent` request for [`send_event_update`]: the event as
@@ -6850,15 +7266,7 @@ pub async fn cancel_event(ev: &serde_json::Value, scope: &str, note: &str) -> Re
     let tz = mailbox_time_zone().await;
     let body = cancel_event_request(&ews_id(event_path_id(&id)?), scope, note, &tz);
     let v = owa_action("CancelCalendarEvent", &body).await?;
-    let code = v
-        .pointer("/Body/ResponseMessages/Items/0/ResponseCode")
-        .or_else(|| v.pointer("/Body/ResponseCode"))
-        .and_then(|c| c.as_str())
-        .unwrap_or("NoError");
-    if code != "NoError" {
-        bail!("Outlook didn't cancel the event: {code}");
-    }
-    Ok(())
+    owa_confirmed(&v, "cancel the event")
 }
 
 /// The `CancelCalendarEvent` request for [`cancel_event`]. The message goes
@@ -7021,7 +7429,7 @@ mod tests {
         let config = serde_json::json!({"UserOptions": {"WeekStartDay": 1, "ShowWeekNumbers": true, "FirstWeekOfYear": 0,
             "WorkingHours": {"WorkHoursStartTimeInMinutes": 480, "WorkHoursEndTimeInMinutes": 1020, "WorkDays": 43,
                 "WorkingHoursTimeZoneId": "Pacific Standard Time"}}});
-        let w = super::week_options(&config, &serde_json::Value::Null);
+        let w = super::week_options(&config, &serde_json::Value::Null, None);
         assert_eq!(
             w,
             serde_json::json!({"weekStart": 1, "workDays": [0, 1, 3, 5], "workStart": 480, "workEnd": 1020,
@@ -7289,14 +7697,14 @@ mod tests {
     fn without_outlook_the_week_is_graphs_working_hours_from_sunday() {
         let graph = serde_json::json!({"daysOfWeek": ["tuesday", "Saturday", "wednesday", "thursday", "friday"],
             "startTime": "09:30:00.0000000", "endTime": "18:00:00.0000000"});
-        let w = super::week_options(&serde_json::Value::Null, &graph);
+        let w = super::week_options(&serde_json::Value::Null, &graph, None);
         assert_eq!(
             w,
             serde_json::json!({"weekStart": 0, "workDays": [2, 3, 4, 5, 6], "workStart": 570, "workEnd": 1080,
             "weekNumbers": false, "firstWeekOfYear": 0, "weather": {"enabled": false, "unit": 0, "locations": []}})
         );
         // Nothing at all: Outlook's defaults.
-        let w = super::week_options(&serde_json::Value::Null, &serde_json::Value::Null);
+        let w = super::week_options(&serde_json::Value::Null, &serde_json::Value::Null, None);
         assert_eq!(w["workDays"], serde_json::json!([1, 2, 3, 4, 5]));
         assert_eq!(
             (w["workStart"].as_u64(), w["workEnd"].as_u64()),
@@ -7304,7 +7712,7 @@ mod tests {
         );
         // An end before the start runs to midnight.
         let bad = serde_json::json!({"UserOptions": {"WorkingHours": {"WorkHoursStartTimeInMinutes": 600, "WorkHoursEndTimeInMinutes": 300, "WorkDays": 0}}});
-        let w = super::week_options(&bad, &serde_json::Value::Null);
+        let w = super::week_options(&bad, &serde_json::Value::Null, None);
         assert_eq!(
             (w["workStart"].as_u64(), w["workEnd"].as_u64()),
             (Some(600), Some(1440))
@@ -9807,11 +10215,12 @@ pub(crate) fn people_of(
 /// `WeatherUnit` 1 Celsius / 2 Fahrenheit, `WeatherLocations`): Outlook's
 /// forecast service for the first location, five days (Teams on the web,
 /// 2026-12-09: `ows/beta/WeatherService/forecast` `{service: "summary",
-/// days: 5, units, ids, locale}`). `{now: {temp, cap, icon}, days: [{date,
+/// days: 5, units, ids, locale}`), when `enabled` (Teams' gate). `{now: {temp, cap, icon}, days: [{date,
 /// hi, lo, cap, icon, precip}], unit, place}`.
 pub async fn weather(weather: &serde_json::Value) -> Result<serde_json::Value> {
     let loc = &weather["locations"][0];
-    if loc.is_null() {
+    // (Only where Teams would offer it: no request, no place sent, otherwise.)
+    if weather["enabled"].as_bool() != Some(true) || loc.is_null() {
         return Ok(serde_json::Value::Null);
     }
     let units = if weather["unit"].as_u64() == Some(1) {

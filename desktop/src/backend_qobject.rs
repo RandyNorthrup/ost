@@ -1193,6 +1193,25 @@ impl qobject::Backend {
                 }
             });
         }
+        // A meeting chat that Teams' answer to a send, a join, a mention or
+        // the menu's unmute unmuted or listed again: shown at once, as
+        // Teams' own store has it (TASK-0894).
+        if let Some(qt) = CHAT.thread() {
+            let mut woken = api::meeting_wake::woken();
+            runtime().spawn(async move {
+                use tokio::sync::broadcast::error::RecvError;
+                loop {
+                    match woken.recv().await {
+                        Ok(w) => {
+                            let _ =
+                                qt.queue(move |mut this| this.as_mut().show_woken_meeting_chat(&w));
+                        }
+                        Err(RecvError::Lagged(_)) => continue,
+                        Err(RecvError::Closed) => return,
+                    }
+                }
+            });
+        }
         // The chat domain takes the chat pushes (the call domain the calls').
         let Some(qt) = CHAT.thread() else {
             return;

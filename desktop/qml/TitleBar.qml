@@ -67,6 +67,23 @@ Rectangle {
     signal askCopilot(string text)
     /// Put text in the search box (the results page's tab adds "is:…").
     function setSearchText(t) { field.text = t }
+    // Leaving the results page empties the box, as Teams 26334 does
+    // (TASK-0945: its box keeps the query only while the page it opened
+    // shows; Back to the page leaves it empty). Not while you type in it.
+    function leaveResults() {
+        if (field.activeFocus || root.slashCmd || root.slashDone || root.gotoOn) return
+        field.text = ""; root.kqlPicks = []; root.searchOpen = false
+    }
+    function boxForTest() { return field.text }
+    // The box and its popup in window coordinates, and the popup's pills
+    // (TASK-0687's side by side with Teams).
+    function searchGeoForTest() {
+        const b = search.mapToItem(null, 0, 0)
+        const pills = suggestions.pillsForTest ? suggestions.pillsForTest() : []
+        return { winW: root.Window.window ? root.Window.window.width : 0, x: b.x, y: b.y, w: search.width, h: search.height,
+                 focused: field.activeFocus, popup: suggestions.visible ? { w: suggestions.width, h: suggestions.height } : null, pills: pills }
+    }
+    function focusForTest() { root.searchOpen = true; field.forceActiveFocus(); root.askSuggestions() }
     function suggestionsForTest() { return suggestions.items }
     function placeholderForTest() { return root.copilotSearch ? (field.activeFocus ? "focused-copilot" : "copilot") : "plain" }
     function chooseForTest(i) { suggestions.choose(suggestions.items[i]) }
@@ -439,6 +456,7 @@ Rectangle {
         }
         TextInput {
             id: field
+            objectName: "searchField"
             // The input starts at 51 px with 8.5 px of padding, as in Teams.
             x: root.slashCmd ? gotoChip.width + 36 : root.gotoOn ? gotoChip.width + 10 : 60
             width: root.slashCmd === "chat" ? 104 : parent.width - x - (clearButton.visible ? 42 : 10)

@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-17T04:53:00Z'
+updated_date: '2026-12-23T20:03:00Z'
 labels:
   - parity
   - desktop
@@ -66,4 +66,18 @@ Teams 26304 (testpc2, OST Test 2, and its bundles):
 - Live side by side (2026-12-12): Teams 26304 on testpc2 as OST Test 2 (CDP, Ctrl+E then /): goto, available, chat, call, away, busy, dnd, brb, offline, Praise, Power BI, then in italics News, Weather, Stocks, AroundMe, Wikipedia Search, YouTube, each with its short description. OST as OST Test 2 (--title-nav-test, testpc1 WSL, build 20796667): the same rows in the same order, the same six in italics, then More apps. History menu (testpc1, Teams as OST Test 1 by CDP Ctrl+H, OST by --title-nav-test): the list drops under Back with each place's picture or app icon and its label (chats by name, Calendar, apps). AC #4 checked.
 
 Built so far (2026-12-17, #433): the search box's / list shows each app's short description and the apps your organization features in italic, as Teams 26304 lists them (AC #4 checked side by side). Open: AC #1 (the history list on hover and Ctrl+H), #3 (the remaining slash commands' actions), #6 (Hide app and bot messages sent with the query).
+
+Slot s0632a, testpc2, 2026-12-23 18:35–18:46 UTC (OST Test 2; harness build of dd489fcc1; own profile and XDG folders, no camera, browser or audio):
+- --slash-run-test=full: the command list has goto, available, chat, call, away, busy, dnd, brb, offline and More apps. /goto entered go-to mode. /busy, /available and /away were each read back from the presence service (Busy, Available, Away) with their lines ("Your status is being set to ..."). After /away the log had nothing more for the rest of the 240 s wait: /dnd, /brb, /offline, /chat and /call weren't read, and no test message is known to have been sent. The cleanup's Reset read back Available.
+- --hide-bots-test=OST: the Messages results for "OST" had 25 hits, all from people (OST Test 1, 2 and 3), none from apps or bots, with Hide apps & bots off and on alike; its "done" line wasn't logged within 120 s.
+- Teams 26334 (same account, CDP; keys only into the focused search box): the same search had 25 hits, all from people, with Hide apps & bots off and on. Its untick didn't click (More (1) stayed), but the search was closed and the box left empty on Chat, so nothing stays set.
+- So neither side had a bot hit for "OST": this account's search can't show the filter hiding anything. The next run needs a word that finds a bot's message.
+- Both OST modes stopped logging part way (slash after /away, hide-bots before its last step) and the logs went with the cleanup, so it's not known whether OST stopped or its log stopped. The next run keeps the logs and checks whether the process is still running at the end of each wait.
+- 0 QML errors in the logs. OST stopped, its tokens and folders removed. Teams' port off, Teams signed in as OST Test 2. testpc2 muted.
+
+The 18:35 "stall" explained, and the runs again (2026-12-23 19:50–20:02 UTC, testpc1, OST Test 1; a ghbuild debug test-harness build of 0.6.4 = 0dd4bd0df with these two modes ported into its HarnessTimers.qml, plus a QML heartbeat every 5 s and a Rust thread's that queues onto the Qt thread; sha256 4e67dff2606c422e):
+- Not a hang. The runner passed a screenshot path, and with one the harness's generic shot timer (HarnessTimers.qml shotTimer) opens a chat about 30 s after sign-in, saves its picture and calls Qt.quit(). Its exclusion list doesn't name --slash-run-test or --hide-bots-test (on main either). At 19:51 both heartbeats ran within 1–2 ms of being queued (window visible and exposed) up to "shot: signedIn …" and "quit: web views and profiles closed"; then the process was gone. 18:35 stopped at the same point. A task for the trap is to follow (the shot timer off whenever a test mode runs, or an error exit).
+- Without the screenshot path (20:00): /goto entered go-to mode; /busy, /available, /away, /dnd, /brb and /offline were each read back from the presence service as Busy, Available, Away, DoNotDisturb, BeRightBack and Offline, with Teams' lines ("Your status is being set to …"); Reset read back Available. /chat and /call weren't run (OST Test 2 and 3 weren't free): AC #3 still needs them.
+- --hide-bots-test=OST (20:01): 25 hits shown both ways, none from an app or bot; the service's total was 593 with Hide apps & bots off and 577 with it on, so the filter is sent with the query and the service applies it (AC #6's second half). A word whose first page has a bot hit is still needed to see one hidden.
+- OST stopped, its token and folders removed, testpc1 muted. The logs are kept (~/.cache/ost-agents/shell-logs/s0632rs-testpc1-keep.tgz).
 <!-- SECTION:NOTES:END -->

@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 import QtQuick.Controls
 import QtQuick.Effects
@@ -113,7 +114,7 @@ Window {
     readonly property string appName: "OST"
     /// Teams' toast names the account in its header, "<UPN> - <organization>"
     /// cut short (banner_header.mjs, TASK-0725); the app's name without one.
-    readonly property string accountLine: BannerHeader.accountLine(String(backend.userMail || ""), String(backend.orgName || ""))
+    readonly property string accountLine: BannerHeader.accountLine(String(Backends.core.userMail || ""), String(Backends.core.orgName || ""))
 
     signal openChat(string chatId, string chatName)
     /// A banner that opens a view rather than a chat ("reminders": Teams'
@@ -153,8 +154,8 @@ Window {
     /// Show a banner (Backend::banner_requested's JSON).
     function add(json) {
         const t = typeof json === "string" ? JSON.parse(json) : json
-        corner = ["BR", "TR", "BL", "TL"].indexOf(settingsBackend.setting("notificationCorner")) >= 0 ? settingsBackend.setting("notificationCorner") : "BR"
-        compact = settingsBackend.setting("notificationSize") === "COMPACT"
+        corner = ["BR", "TR", "BL", "TL"].indexOf(Backends.settings.setting("notificationCorner")) >= 0 ? Backends.settings.setting("notificationCorner") : "BR"
+        compact = Backends.settings.setting("notificationSize") === "COMPACT"
         const old = toasts[t.id]
         // An update to a card you're holding is dropped, as in Teams; not a
         // ringing call's end ("Call was answered by …": Teams' updatable
@@ -279,16 +280,16 @@ Window {
     }
     property bool prepared: false
     function reveal() {
-        if (!prepared) { prepared = true; backend.prepareBannerWindow() }
+        if (!prepared) { prepared = true; Backends.core.prepareBannerWindow() }
         place()
         visible = true
         place()
     }
-    function place() { backend.placeBannerWindow(corner) }
+    function place() { Backends.core.placeBannerWindow(corner) }
     onHeightChanged: if (visible) place()
     onCornerChanged: if (visible) place()
     // (Wayland: the layer surface takes the keyboard only while this holds.)
-    onTakesKeysChanged: backend.bannerWindowKeys(takesKeys)
+    onTakesKeysChanged: Backends.core.bannerWindowKeys(takesKeys)
 
     Timer {
         interval: 100; repeat: true
@@ -341,7 +342,7 @@ Window {
     function keepDevices() { root.outputList = root.outputs.audioOutputs; root.outputDefault = root.outputs.defaultAudioOutput }
     function speakerNow() {
         if (!root.outputs) return null
-        const want = settingsBackend.setting("speakerDevice")
+        const want = Backends.settings.setting("speakerDevice")
         return root.outputList.find(d => d.description === want || d.id == want) || root.outputDefault
     }
 
@@ -520,8 +521,8 @@ Window {
                     // With a skin tone set, Like goes in it (Teams' `oa`).
                     model: {
                         let q = ["yes", "heart", "laugh", "surprised"]
-                        try { if (backend.quickReactionsJson) q = JSON.parse(backend.quickReactionsJson) } catch (e) {}
-                        return q.map(k => k === "yes" && backend.skinTone > 0 ? "yes-tone" + backend.skinTone : k)
+                        try { if (Backends.core.quickReactionsJson) q = JSON.parse(Backends.core.quickReactionsJson) } catch (e) {}
+                        return q.map(k => k === "yes" && Backends.core.skinTone > 0 ? "yes-tone" + Backends.core.skinTone : k)
                     }
                     delegate: Rectangle {
                         required property var modelData
@@ -637,7 +638,7 @@ Window {
         }
         function send() {
             if (!toast || !field.text.trim().length) return
-            chatBackend.bannerReply(toast.chatId, field.text)
+            Backends.chat.bannerReply(toast.chatId, field.text)
             field.text = ""
             qr.sent()
         }
@@ -659,7 +660,7 @@ Window {
                 root.dismiss(toast.id)
             }
             function react(key) {
-                chatBackend.bannerReact(toast.chatId, toast.messageId, key)
+                Backends.chat.bannerReact(toast.chatId, toast.messageId, key)
                 reaction = key
             }
 

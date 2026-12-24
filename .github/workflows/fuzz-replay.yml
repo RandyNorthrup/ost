@@ -68,6 +68,7 @@ on:
       - src/api/loop_page.rs
       - src/api/me.rs
       - src/api/meeting_notes.rs
+      - src/api/meeting_wake.rs
       - src/api/messages.rs
       - src/api/missing.rs
       - src/api/mod.rs
@@ -287,6 +288,7 @@ on:
       - src/api/loop_page.rs
       - src/api/me.rs
       - src/api/meeting_notes.rs
+      - src/api/meeting_wake.rs
       - src/api/messages.rs
       - src/api/missing.rs
       - src/api/mod.rs
@@ -487,7 +489,7 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends python3
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends python3
       - name: This workflow's paths cover every file the fuzz targets reach
         run: python3 tools/ci/fuzz_replay_paths.py --check
       # Saved from main only: a pull request's cache can't be restored by any

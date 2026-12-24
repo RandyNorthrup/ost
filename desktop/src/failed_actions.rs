@@ -221,8 +221,6 @@ pub(crate) enum Refused<'a> {
     ChatRequest(&'a str),
     /// A scheduled message's Cancel.
     CancelScheduled,
-    /// Files sent in a chat.
-    SendFiles,
     /// A channel's Files tab: "upload", "folder" or "delete".
     ChannelFiles(&'a str),
     /// OneDrive's Favorite (`true`) or its removal.
@@ -259,7 +257,6 @@ impl Refused<'_> {
             Refused::ChatRequest("block") => "Couldn't block the message request",
             Refused::ChatRequest(_) => "Couldn't accept the message request",
             Refused::CancelScheduled => "Couldn't cancel the scheduled message",
-            Refused::SendFiles => "Couldn't send the files",
             Refused::ChannelFiles("upload") => "Couldn't upload the files",
             Refused::ChannelFiles("folder") | Refused::DriveNewFolder => {
                 "Couldn't create the folder"

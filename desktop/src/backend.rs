@@ -2154,6 +2154,12 @@ impl MediaCall<'_> {
         either!(self, c => c.reoffer_hold(event))
     }
 
+    /// The net, when the camera should go off now, once a call
+    /// (TASK-1007): spent on this call's own leg.
+    fn reoffer_net_due(&self) -> Option<teams_cli::calling::reoffer_pace::NetDue> {
+        either!(self, c => c.reoffer_net_due())
+    }
+
     /// A meeting's (or group call's) camera and screen go on and off by
     /// media descriptions, as Teams does, not re-offers.
     fn describes_media(&self) -> bool {
@@ -7608,6 +7614,27 @@ fn profile_card_shown(card: &str) -> Option<String> {
 /// go on in (Teams' chatsWithUsers searches its whole local store).
 static UNNAMED_GROUP_CHATS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
+/// A meeting chat's row once Teams' answer to what you did in it has been
+/// written (api::meeting_wake, TASK-0894): unmuted (its alerts say
+/// something now, so your settings no longer mute it), and listed again
+/// unless it's hidden for another reason. Whether a row changed.
+fn apply_woken(rows: &mut [serde_json::Value], w: &api::meeting_wake::Woken) -> bool {
+    let Some(c) = rows
+        .iter_mut()
+        .find(|c| c["id"].as_str() == Some(w.chat_id.as_str()))
+    else {
+        return false;
+    };
+    if w.wake.unmute {
+        c["muted"] = json!(false);
+        c["settingsMute"] = serde_json::Value::Null;
+    }
+    if w.wake.unhide {
+        c["hidden"] = json!(w.still_hidden);
+    }
+    w.wake.any()
+}
+
 async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
     let client = TeamsClient::new().await?;
     // (This account's kept ECS settings before the list is decided: its
@@ -7618,7 +7645,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
     // A personal account's window opens with its shell while its chats
     // aren't read yet (Teams free's chat list comes in TASK-0293).
     let personal = client.identity().is_some_and(|i| i.is_personal());
-    let chats = match api::list_chats_data(&client, CHAT_LIMIT).await {
+    let mut chats = match api::list_chats_data(&client, CHAT_LIMIT).await {
         Ok(c) => chat_logic::recover_cached_titles(c, client.self_mri()).await?,
         Err(e) if personal => {
             tracing::warn!("personal account's chats: {}", short_error(&e));
@@ -7626,6 +7653,13 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
         }
         Err(e) => return Err(e),
     };
+    // The feed's @mentions of you in meeting chats this list now knows:
+    // Teams lists a hidden declined meeting's chat again (TASK-0894).
+    for w in api::meeting_wake::wake_mentions(&client).await {
+        if let Some(c) = chats.iter_mut().find(|c| c.id == w.chat_id) {
+            c.hidden = w.still_hidden;
+        }
+    }
     if let Ok(mut g) = UNNAMED_GROUP_CHATS.lock() {
         *g = chats
             .iter()
@@ -7727,10 +7761,14 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "inviter": c.inviter,
                 "inviterName": c.inviter_name,
                 "external": c.external,
+                // A one-on-one chat with a phone number (Teams' "(SMS)").
                 "favorite": fav_rank(&c.id).is_some(),
                 "favoriteRank": fav_rank(&c.id),
             });
             row["nameUnresolved"] = Value::Bool(c.name_unresolved);
+            // A one-on-one with a phone number: "(SMS)" for "(External)"
+            // (Teams' isTFWSmsChat; apart, for json!'s recursion limit).
+            row["sms"] = Value::Bool(c.sms);
             // A meeting chat muted (or not) by your meeting-chat
             // notification settings: its mute follows them
             // (remute_by_settings, TASK-0924). (Set apart: one more key
@@ -11076,6 +11114,25 @@ struct NextPost {
 }
 
 impl NextPost {
+    /// The post composer's fields as the box gives them (postFields), for
+    /// a post that comes back to its box; None for a Threads-layout
+    /// channel's message, which has no post composer (TASK-1024).
+    pub(crate) fn to_json(&self) -> Option<serde_json::Value> {
+        if self.threads {
+            return None;
+        }
+        Some(serde_json::json!({
+            "subject": self.subject,
+            "title": self.title,
+            "theme": self.theme,
+            "image": self.image,
+            "imageWidth": self.image_w,
+            "imageHeight": self.image_h,
+            "replyPermission": self.reply_permission,
+            "crossPost": self.cross_post,
+        }))
+    }
+
     fn from_json(s: &str) -> Option<NextPost> {
         let v: serde_json::Value = serde_json::from_str(s).ok()?;
         let f = |k: &str| {
@@ -11993,7 +12050,11 @@ async fn answer_reoffer_event(
     // Its outcome is shown only while the call it was for is shown (a
     // waiting call may be taken while the re-answer is out).
     let generation = call_generation();
+    // The call this re-offer is for: the net is looked up on it, not on
+    // whatever call the slot shows later (TASK-1007).
+    let mut origin = None;
     let result = media_op_now(|slot, queue| {
+        origin = Some(queue.clone());
         Some(match media_by_queue(slot, queue)? {
             MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
                 Ok(auth) => call.answer_renegotiation_op(auth, event),
@@ -12016,6 +12077,15 @@ async fn answer_reoffer_event(
     match result {
         Ok(held) => {
             tracing::info!(held, moved, "re-offer answered");
+            // Near Teams' limit on the leg's renegotiations: our camera
+            // goes off, once, with a notice (TASK-1007).
+            let net = match &origin {
+                // Only while it's the call shown: the camera the net turns
+                // off is the shown call's.
+                Some(queue) => shown_media(&mut *call_slot().lock().await, queue)
+                    .and_then(|c| c.reoffer_net_due()),
+                None => None,
+            };
             let _ = qt.queue(move |mut this| {
                 if call_generation() != generation {
                     return;
@@ -12023,6 +12093,18 @@ async fn answer_reoffer_event(
                 calling::set_call_held_by_peer(held);
                 if moved && calling::call_meeting() {
                     this.as_mut().apply_roster(Vec::new());
+                }
+                // Only a camera that's on goes off (one still starting is
+                // left, and the next re-offer asks again); once per call:
+                // spent on this call's own leg as it goes off, so a later
+                // re-offer's turn, queued meanwhile, leaves it alone.
+                if let Some(net) = net
+                    && calling::call_camera_on()
+                    && net.spend()
+                {
+                    tracing::warn!("re-offer: near Teams' renegotiation limit; camera off");
+                    this.as_mut().toggle_camera();
+                    this.as_mut().camera_off_for_call_limit();
                 }
             });
         }
@@ -12784,6 +12866,15 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // Joined by the meeting's ID while the lobby held us: its
                 // chat is known now.
                 this.as_mut().adopt_meeting_chat(&thread);
+                // Connected now: Teams' answer to joining (TASK-0894).
+                if !cap.live_chat {
+                    let chat = calling::call_thread_id().to_string();
+                    calling::wake_meeting_chat_on_join(if chat.is_empty() {
+                        &thread
+                    } else {
+                        &chat
+                    });
+                }
                 this.as_mut().show_capability(cap, false);
                 calling::set_call_can_video(can_video);
                 calling::set_call_can_share(can_share);
@@ -15503,6 +15594,12 @@ struct Draft {
     schedule_ms: i64,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     importance: String,
+    /// A channel post's composer fields (the box's postFields form:
+    /// subject, headline, banner colour and picture, reply setting, other
+    /// channels), kept with a post that came back or was left unsent, so
+    /// the post composer opens again with them (TASK-1024).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    post: Option<serde_json::Value>,
 }
 
 fn is_zero_i64(v: &i64) -> bool {

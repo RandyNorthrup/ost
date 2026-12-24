@@ -1076,7 +1076,7 @@ const PEOPLE_SIGNALS: [&str; 10] = [
 ];
 
 /// Signals that name nobody (requests, results, ids, progress).
-const NO_PEOPLE_SIGNALS: [&str; 95] = [
+const NO_PEOPLE_SIGNALS: [&str; 96] = [
     "activate_requested",
     "activity_item_requested",
     "app_host_reply",
@@ -1092,6 +1092,7 @@ const NO_PEOPLE_SIGNALS: [&str; 95] = [
     "call_action_done",
     "call_notes_reply",
     "call_switched",
+    "camera_off_for_call_limit",
     "chat_left",
     "chat_opened",
     "chat_removed",

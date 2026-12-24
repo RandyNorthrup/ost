@@ -110,6 +110,10 @@ struct Pending {
     /// Added to a team's thread: the channel wording and the thread's
     /// name, should the thread be a private channel's.
     added_to_channel: Option<(String, String)>,
+    /// Made an owner, in a team's thread: Teams' private-channel wording
+    /// (PromotedToAdminPrivateChannel), should the thread be a private
+    /// channel's.
+    promoted_private: Option<String>,
 }
 
 /// The newest notifications, newest first.
@@ -177,7 +181,7 @@ pub async fn feed_page(
     if personal && let Some(id) = stream_of(&text) {
         note_personal_stream(&id);
     }
-    let mut items = parse_feed(&text);
+    let mut items = parse_feed_for(&text, client.self_mri().as_deref());
     let raw_count = serde_json::from_str::<serde_json::Value>(&text)
         .ok()
         .and_then(|v| v.get("messages").and_then(|m| m.as_array()).map(Vec::len))
@@ -583,7 +587,7 @@ async fn resolve(client: &TeamsClient, items: &mut Vec<ActivityItem>) {
                 app_ids.push(id.clone());
             }
         }
-        let thread = if p.app_subtype.is_some() {
+        let thread = if p.app_subtype.is_some() || p.promoted_private.is_some() {
             Some(&it.thread_id)
         } else {
             p.channel_thread.as_ref()
@@ -670,6 +674,11 @@ async fn resolve(client: &TeamsClient, items: &mut Vec<ActivityItem>) {
             && let Some(def) = defs.get(&p.source_app.to_lowercase())
         {
             it.icon = app_icon(def);
+        }
+        if let Some(words) = p.promoted_private
+            && thread.as_ref().is_some_and(|f| f.private_channel)
+        {
+            it.title = words;
         }
         let mut team = it.context.clone();
         if let Some((words, name)) = p.added_to_channel {
@@ -876,6 +885,12 @@ pub async fn mark_read(client: &TeamsClient, newest_id: &str) -> Result<()> {
 
 /// Parse a `48:notifications/messages` reply.
 pub fn parse_feed(json: &str) -> Vec<ActivityItem> {
+    parse_feed_for(json, None)
+}
+
+/// `parse_feed`, knowing whose feed it is (`me`, your MRI): what only
+/// concerns you is worded so only when it's about you (`dlp_mine`).
+pub fn parse_feed_for(json: &str, me: Option<&str>) -> Vec<ActivityItem> {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
         return Vec::new();
     };
@@ -884,13 +899,54 @@ pub fn parse_feed(json: &str) -> Vec<ActivityItem> {
         .and_then(|m| m.as_array())
         .into_iter()
         .flatten()
-        .filter_map(item_of)
+        .filter_map(|m| item_of(m, me))
         .collect();
     items.sort_by(|a, b| b.time.cmp(&a.time));
     items
 }
 
-fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
+/// Log, once per run, an activity type and subtype OST has no words
+/// for (ids only, never the item's text or names).
+fn note_unworded_type(kind: &str, sub: &str) {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let key: String = format!("{kind}_{sub}")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .take(80)
+        .collect();
+    let new = SEEN
+        .get_or_init(Default::default)
+        .lock()
+        .map(|mut s| s.insert(key.clone()))
+        .unwrap_or(false);
+    if new {
+        tracing::info!("activity: no words for type {key}; shown plain");
+    }
+}
+
+/// Whether an activity is by one of the two admin apps Teams words
+/// without a name (its e9p: a `28:app:…_<id>` source).
+fn aad_app(mri: &str) -> bool {
+    const APPS: [&str; 2] = [
+        "62b732f7-fc71-40bc-b27d-35efcb0509de",
+        "b55b276d-2b09-4ad2-8de5-f09cf24ffba9",
+    ];
+    mri.starts_with("28:app:") && APPS.iter().any(|a| mri.ends_with(&format!("_{a}")))
+}
+
+/// Whether a policy notice (dLP) is about a message of yours: its source
+/// is you, or names no person. One naming someone else (or a person when
+/// whose feed it is isn't known) isn't worded as "Your message".
+fn dlp_mine(source: &str, me: Option<&str>) -> bool {
+    if !crate::identity::is_person_mri(source) {
+        return true;
+    }
+    me.is_some_and(|me| me.eq_ignore_ascii_case(source))
+}
+
+fn item_of(m: &serde_json::Value, me: Option<&str>) -> Option<ActivityItem> {
     let props = m.get("properties")?;
     // A removed notification (its message deleted: the item's ··· Remove)
     // is gone from the feed, as Teams leaves out deleted messages.
@@ -968,6 +1024,12 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
         && !reply_chain.is_empty()
         && reply_chain != message_id;
     let channel = matches!(thread_type.as_str(), "space" | "topic");
+    // Teams words an addition by its admin apps without a name ("A team
+    // owner added you to …", "A channel owner added you to a channel"):
+    // for those two apps (its e9p); anyone else by name. (An app that
+    // came without a name keeps the nameless words, as read live
+    // 2026-11-05, rather than "Someone".)
+    let aad = aad_app(&actor_mri) || (is_app && actor.is_empty());
     use crate::i18n::{fill, tr_id};
     let who = if actor.is_empty() {
         "Someone".to_string()
@@ -981,7 +1043,7 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
         // the source thread is a channel), in Team > Channel.
         ("teamMembershipChange", "addedToTeam") if thread_type == "topic" => (
             "addedToTeam",
-            if is_app || actor.is_empty() {
+            if aad {
                 tr_id(
                     "A channel owner added you to a channel",
                     "activity:kah43o5g2",
@@ -996,7 +1058,7 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
         ),
         ("teamMembershipChange", "addedToTeam") => (
             "addedToTeam",
-            if is_app || actor.is_empty() {
+            if aad {
                 fill(
                     &tr_id("A team owner added you to %1", "activity:kblxnh5e8"),
                     &[&topic],
@@ -1011,19 +1073,29 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
         ),
         // Made an owner of a team (teamMembershipChange_promotedToTeamAdmin:
         // "{name} made you an owner of {team}").
-        ("teamMembershipChange", "promotedToTeamAdmin") => (
-            "addedToTeam",
-            fill(
-                &tr_id("%1 made you an owner of %2", "activity:k1l1ie1fd"),
-                &[&who, &topic],
-            ),
-            String::new(),
-        ),
+        ("teamMembershipChange", "promotedToTeamAdmin") => {
+            // (A private channel's own thread: Teams' wording for a
+            // channel, once the thread is read.)
+            if thread_type == "space" {
+                pending.promoted_private = Some(fill(
+                    &tr_id("%1 made you an owner of a channel", "activity:kdz7gu0zb"),
+                    &[&who],
+                ));
+            }
+            (
+                "addedToTeam",
+                fill(
+                    &tr_id("%1 made you an owner of %2", "activity:k1l1ie1fd"),
+                    &[&who, &topic],
+                ),
+                String::new(),
+            )
+        }
         // Added to a shared channel (AddedToChannelTitle, "A channel owner
         // added you to a channel" when an app or no one is named).
         ("teamMembershipChange", "addedToSharedChannel") => (
             "addedToTeam",
-            if is_app || actor.is_empty() {
+            if aad {
                 tr_id(
                     "A channel owner added you to a channel",
                     "activity:kah43o5g2",
@@ -1094,10 +1166,17 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
         // Tag mentions filter shows it).
         ("mention", "tag") => (
             "tagMention",
-            fill(
-                &tr_id("%1 mentioned %2", "activity:k20ny01cj"),
-                &[&who, &c("tagname")],
-            ),
+            if in_thread {
+                fill(
+                    &tr_id("%1 mentioned %2 in a thread", "activity:k11bvhxkm"),
+                    &[&who, &c("tagname")],
+                )
+            } else {
+                fill(
+                    &tr_id("%1 mentioned %2", "activity:k20ny01cj"),
+                    &[&who, &c("tagname")],
+                )
+            },
             in_where(&thread_type, &topic),
         ),
         // @team / @channel (Teams' mention_team / mention_channel
@@ -1123,6 +1202,12 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
                     &[&who],
                 )
             },
+            in_where(&thread_type, &topic),
+        ),
+        // @Nearby in a chat (mentionInChat_nearby).
+        ("mentionInChat", "nearby") => (
+            "mention",
+            fill(&tr_id("%1 mentioned Nearby", "activity:k18csqr3v"), &[&who]),
             in_where(&thread_type, &topic),
         ),
         ("mention" | "mentionInChat", _) => (
@@ -1173,12 +1258,49 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
             fill(&tr_id("Voicemail from %1", "activity:k8rphovyq"), &[&who]),
             String::new(),
         ),
+        // An urgent message (Teams' priority processor, UrgentTitle).
+        ("priority", _) => (
+            "priority",
+            fill(&tr_id("%1 - URGENT!", "activity:k7wb7ywo4"), &[&who]),
+            in_where(&thread_type, &topic),
+        ),
+        // Your message blocked or flagged by your organization's policy
+        // (DLPActivityProcessor: Warning flagged, NotifySender and the
+        // rest blocked), in its chat or channel. Only about a message of
+        // yours (`dlp_mine`); else it stays the plain fallback.
+        ("dLP", _) if dlp_mine(&actor_mri, me) && !s("sourceThreadId").is_empty() => (
+            "dlp",
+            if sub == "warning" {
+                tr_id("Your message has been flagged", "activity:kx7rbzqg")
+            } else {
+                tr_id("Your message has been blocked", "activity:k8okp7iux")
+            },
+            in_where(&thread_type, &topic),
+        ),
+        // Messages moved from a chat to a channel (threadActivity
+        // messageMoveCompleted; no preview).
+        ("threadActivity", "messageMoveCompleted") => (
+            "threadActivity",
+            fill(
+                &tr_id(
+                    "%1 moved messages from a chat to a channel",
+                    "activity:k5u5nnog",
+                ),
+                &[&who],
+            ),
+            in_where(&thread_type, &topic),
+        ),
         _ => {
             let k = if kind_raw.is_empty() {
                 "activity"
             } else {
                 kind_raw.as_str()
             };
+            // (Teams drops a type it has no processor for, but which
+            // types it has one for depends on its service's settings: its
+            // enabledGenericActivities adds any. So OST keeps the item, in
+            // plain words, and notes the type once.)
+            note_unworded_type(&kind_raw, &sub);
             (
                 k,
                 format!("{who}: {}", if sub.is_empty() { k } else { sub.as_str() }),
@@ -1201,7 +1323,7 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
     // a team's keeps its words and no place.
     if kind_raw == "teamMembershipChange" && sub == "addedToTeam" && thread_type == "space" {
         pending.channel_thread = Some(s("sourceThreadId"));
-        let words = if is_app || actor.is_empty() {
+        let words = if aad {
             tr_id(
                 "A channel owner added you to a channel",
                 "activity:kah43o5g2",
@@ -1245,6 +1367,11 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
         title,
         preview: if deleted {
             tr_id("This message has been deleted.", "activity:kcscpvgph")
+        } else if kind == "dlp" {
+            // (Teams' DLPMessagePreview template, not the message.)
+            tr_id("Message violates organization policy", "activity:k8sii2ck6")
+        } else if kind == "threadActivity" {
+            String::new()
         } else {
             s("messagePreview")
         },
@@ -1873,8 +2000,76 @@ mod tests {
     }
 
     #[test]
+    fn urgent_nearby_policy_and_moved_items_read_as_teams() {
+        let item =
+            |a: serde_json::Value, me: Option<&str>| item_of(&msg("1", a, false), me).unwrap();
+        let base = |kind: &str, sub: &str| {
+            serde_json::json!({"activityType": kind, "activitySubtype": sub,
+                "sourceUserId": "8:orgid:a", "sourceUserImDisplayName": "Ann",
+                "sourceThreadType": "chat", "sourceThreadId": "19:c@unq.gbl.spaces",
+                "sourceThreadTopic": "Design", "sourceMessageId": "5",
+                "messagePreview": "secret words"})
+        };
+        assert_eq!(item(base("priority", ""), None).title, "Ann - URGENT!");
+        assert_eq!(
+            item(base("mentionInChat", "nearby"), None).title,
+            "Ann mentioned Nearby"
+        );
+        let moved = item(base("threadActivity", "messageMoveCompleted"), None);
+        assert_eq!(
+            (moved.title.as_str(), moved.preview.as_str()),
+            ("Ann moved messages from a chat to a channel", "")
+        );
+        // A tag mentioned in a thread.
+        let mut tag = base("mention", "tag");
+        tag["sourceThreadType"] = "space".into();
+        tag["sourceReplyChainId"] = "4".into();
+        let ctx = serde_json::json!({"chatModalityType": "Conversational", "tagname": "Leads"});
+        tag["activityContext"] = ctx;
+        let t = item(tag, None);
+        assert!(t.title.ends_with(" in a thread"), "{}", t.title);
+        // A policy notice is "Your message" only about a message of yours,
+        // with Teams' preview in place of the message.
+        let mine = item(base("dLP", "notifySender"), Some("8:orgid:A"));
+        assert_eq!(
+            (
+                mine.kind.as_str(),
+                mine.title.as_str(),
+                mine.preview.as_str()
+            ),
+            (
+                "dlp",
+                "Your message has been blocked",
+                "Message violates organization policy"
+            )
+        );
+        assert_eq!(
+            item(base("dLP", "warning"), Some("8:orgid:a")).title,
+            "Your message has been flagged"
+        );
+        let mut system = base("dLP", "notifySender");
+        system["sourceUserId"] = "28:app:x".into();
+        assert_eq!(item(system, None).kind, "dlp");
+        // Someone else's (or whose feed isn't known): not "Your message".
+        let other = item(base("dLP", "notifySender"), Some("8:orgid:b"));
+        assert_ne!(other.kind, "dlp");
+        assert!(!other.title.contains("Your message"));
+        assert_ne!(item(base("dLP", "notifySender"), None).kind, "dlp");
+        // Made an owner in a private channel's thread: its words wait
+        // for the thread to say it is one.
+        let mut owner = base("teamMembershipChange", "promotedToTeamAdmin");
+        owner["sourceThreadType"] = "space".into();
+        let o = item(owner, None);
+        assert_eq!(
+            o.pending.as_ref().unwrap().promoted_private.as_deref(),
+            Some("Ann made you an owner of a channel")
+        );
+        assert_eq!(o.title, "Ann made you an owner of Design");
+    }
+
+    #[test]
     fn group_mentions_owners_shared_channels_and_followed_posts_read_as_teams() {
-        let item = |a: serde_json::Value| item_of(&msg("1", a, false)).unwrap();
+        let item = |a: serde_json::Value| item_of(&msg("1", a, false), None).unwrap();
         let base = |kind: &str, sub: &str| {
             serde_json::json!({"activityType": kind, "activitySubtype": sub,
                 "sourceUserId": "8:orgid:a", "sourceUserImDisplayName": "Ann",
@@ -1945,7 +2140,17 @@ mod tests {
         );
         let mut by_app = base("teamMembershipChange", "addedToSharedChannel");
         by_app["sourceUserId"] = "28:bot".into();
+        by_app["sourceUserImDisplayName"] = "".into();
         assert_eq!(item(by_app).title, "A channel owner added you to a channel");
+        // (A named app other than Teams' two admin apps: by name.)
+        let mut named = base("teamMembershipChange", "addedToSharedChannel");
+        named["sourceUserId"] = "28:app:x_00000000-0000-0000-0000-000000000001".into();
+        named["sourceUserImDisplayName"] = "Bot".into();
+        assert_eq!(item(named).title, "Bot added you to a channel");
+        let mut admin = base("teamMembershipChange", "addedToSharedChannel");
+        admin["sourceUserId"] = "28:app:x_62b732f7-fc71-40bc-b27d-35efcb0509de".into();
+        admin["sourceUserImDisplayName"] = "Bot".into();
+        assert_eq!(item(admin).title, "A channel owner added you to a channel");
         // A followed channel's new post, and its replies.
         assert_eq!(
             item(base("follow", "channelNewMessage")).title,

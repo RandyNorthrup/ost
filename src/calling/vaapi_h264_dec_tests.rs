@@ -931,3 +931,6 @@ fn an_oversized_pps_is_not_kept() {
     dec.decode_nals(&nal).ok();
     assert!(dec.pps[0].is_none());
 }
+
+#[path = "vaapi_h264_dec_slice_tests.rs"]
+mod slice_tests;

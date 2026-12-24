@@ -9,8 +9,10 @@ import com.ost.desktop
 import "local_date.mjs" as LocalDate
 import "html_attr.mjs" as HtmlAttr
 import "command_bar.mjs" as CommandBar
+import "online_default.mjs" as OnlineDefault
 import "rsvp_day.mjs" as RsvpDay
 import "series_start.mjs" as SeriesStart
+import "body_colors.mjs" as BodyColors
 import "meeting_join.mjs" as MeetingJoin
 import "activity_meeting.mjs" as ActivityMeeting
 
@@ -215,6 +217,23 @@ Item {
     /// with a remove x.
     readonly property var outlookRooms: outlookPage ? places.filter(p => p.room) : []
     property bool online: true
+    /// Outlook's "Add online meeting to all meetings" (true, false, or
+    /// null when unknown): a new event's Teams meeting follows the people
+    /// invited while it's on (online_default.mjs, TASK-1016).
+    property var onlineByDefault: null
+    /// The Teams meeting switch was changed by hand: it no longer follows
+    /// the people invited.
+    property bool onlineExplicit: false
+    readonly property int invitedCount: required.length + optional.length
+    // (The people invited, the channel taken off, or Outlook's setting read
+    // only after the form opened: online_default.mjs's follow.)
+    onInvitedCountChanged: followOnline("invites")
+    onChannelChanged: followOnline("channel")
+    onOnlineByDefaultChanged: followOnline("byDefault")
+    function followOnline(what) {
+        online = OnlineDefault.follow({ loading: loading, mode: mode, channel: channel, personal: root.personalAccount, virtualAppointment: virtualAppointment,
+            byDefault: onlineByDefault, explicit: onlineExplicit, invited: invitedCount, joinUrl: (event && event.join_url) || "", online: online }, what)
+    }
     property var channel: null         // {teamId, teamName, channelId, channelName}
     /// A new event's calendars (Outlook's form shows the picker with two or
     /// more calendars ticked: Teams, 2026-12-09): [{id, name, color}], the
@@ -223,6 +242,9 @@ Item {
     property string targetCalendar: ""
     property string mailbox: ""
     property bool personalInvites: false
+    /// Signed in with a personal (Microsoft) account: its events are
+    /// always online.
+    readonly property bool personalAccount: backend.personalAccount
     property bool facilitator: false
     property string showAs: "Busy"
     property string lobbyBypass: "People in my org and guests"
@@ -602,9 +624,19 @@ Item {
     readonly property color pageCard: theme.pick(theme.surface, "#292929", "#292929")
     readonly property color pageCardHcBlack: theme.pick(theme.surface, "#292929", "#000000")
     property string bodyLinkSet: ""
+    /// A read-only body as it came (its own colours), drawn again when the
+    /// theme changes.
+    property string bodyAsSent: ""
     function setBody(html) {
         bodyLinkSet = bodyLink.toString()
+        bodyAsSent = readOnly ? String(html || "") : ""
         html = keepBodyParts(String(html || ""))
+        // A body's own colours adapted as Teams adapts a received body: in
+        // Dark its text and backgrounds together (Teams' meeting template's
+        // #242424 lightened, a white paper with black text made dark with
+        // light text), in High contrast white on black with yellow links; a
+        // body you edit keeps its own (TASK-0829).
+        if (readOnly && (root.th.dark || root.th.highContrast)) html = BodyColors.adaptBody(html, root.th.highContrast ? "contrast" : "dark", root.th.text.toString())
         // (Qt imports only what lies between fragment markers, which would
         // leave the style sheet out; a browser ignores them.)
         editor.text = html ? "<style>a { color: " + bodyLinkSet + "; }</style>" + html.replace(/<!--(Start|End)Fragment-->/g, "") : ""
@@ -674,7 +706,9 @@ Item {
         return null
     }
     function regexEscape(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") }
-    onBodyLinkChanged: if (bodyLinkSet && editor.length > 0) { const was = loading; loading = true; setBody(bodyHtml()); loading = was }
+    onBodyLinkChanged: if (bodyLinkSet && editor.length > 0) { const was = loading; loading = true; setBody(readOnly && bodyAsSent ? bodyAsSent : bodyHtml()); loading = was }
+    // (Dark to High contrast keeps the links' colour but not the card's.)
+    onPageCardHcBlackChanged: if (readOnly && bodyAsSent && editor.length > 0) { const was = loading; loading = true; setBody(bodyAsSent); loading = was }
 
     // (and the rooms', whose chips show their free/busy)
     function allMails() { return required.concat(optional).concat(places.filter(p => p.room)).map(p => (p.address || "").toLowerCase()).filter(m => m) }
@@ -708,7 +742,7 @@ Item {
     function reset() {
         loading = true
         editingId = ""; required = []; optional = []; showOptional = false; targetCalendar = ""
-        allDay = false; recurrence = null; location = ""; online = true
+        allDay = false; recurrence = null; location = ""; online = true; onlineExplicit = false
         channel = null; personalInvites = false; facilitator = false; personalMeeting = null; personalDraft++; personalOptionsPending = false
         // (New ▸ Channel meeting's own window mustn't carry into the next
         // form, a Virtual appointment's, Codex.)
@@ -731,6 +765,10 @@ Item {
         startAt = s; endAt = new Date(s.getTime() + 30 * 60000)
         required = (attendees || []).filter(a => a && a.address).map(a => ({ address: a.address, name: a.name || a.address }))
         channel = chan || null
+        // (A channel's meeting and a personal account's are always online;
+        // a new event otherwise has a Teams meeting once someone is
+        // invited, as Teams' New event form: TASK-1016.)
+        online = channel || root.personalAccount ? true : OnlineDefault.atOpen({ byDefault: onlineByDefault, invited: invitedCount })
         loading = false
         if (required.length) availabilityWanted(allMails())
         titleInput.forceActiveFocus()
@@ -741,6 +779,7 @@ Item {
     function openVirtualAppointment(start) {
         openNew(start, [], null)
         virtualAppointment = true
+        online = true
         targetCalendar = ""; targetCalendars = []
         recordAuto = "Off"
     }
@@ -992,7 +1031,7 @@ Item {
             recurrenceKept: recurrenceEdited && !!(recurrence && recurrence.read),
             targetAudience: audience || 0,
             scope: seriesScoped ? scope : "",
-            online: channel || backend.personalAccount ? true : online,
+            online: channel || root.personalAccount ? true : online,
             channel: channel,
             recurrence: recurrence ? { patternType: recurrence.patternType, daily: recurrence.daily, weekly: recurrence.weekly, monthly: recurrence.monthly, yearly: recurrence.yearly, range: { startDate: recurrence.start, endDate: recurrence.end } } : null,
             showAs: showAs,
@@ -1041,7 +1080,7 @@ Item {
     /// Close as a tap on it, Discard event shown, and its OK.
     function stripCloseForTest() { obCloseTap.tapped(null, Qt.LeftButton) }
     function discardShownForTest() { return discardDialog.visible }
-    function discardOkForTest() { discardOk.clicked() }
+    function discardOkForTest() { discardDialog.ok() }
     /// Leave the form for something else (another Activity item while it
     /// shows there): "Discard event" first when it holds changes; on OK it
     /// closes, then `then` runs.
@@ -1050,35 +1089,13 @@ Item {
         if (!root.readOnly && (root.dirty || root.outlookChanged)) { discardThen = then; discardDialog.open() }
         else then()
     }
-    // Discard event (Teams on the web, 2026-12-09): 600 x 174, radius 8;
-    // "Discard event" 20/600 at 25,25; "Are you sure you want to discard
-    // this event?" (14/20) at 25,75; OK (brand) and Cancel (white, a
-    // #D1D1D1 line), 96 x 32, radius 4, 8 apart, at 117 from the right
-    // edge 25 in; OK has the focus.
-    Popup {
+    // Discard event (Outlook's, DiscardEventDialog): Cancel and Escape
+    // drop the deferred destination; OK closes the form, then takes it.
+    DiscardEventDialog {
         id: discardDialog
-        parent: Overlay.overlay
-        modal: true; dim: true; focus: true
-        x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
-        width: 600; height: 174; padding: 0
-        closePolicy: Popup.CloseOnEscape
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
-        onOpened: discardOk.forceActiveFocus()
-        // Cancel and Escape both drop the deferred destination (OK takes it first).
-        onClosed: root.discardThen = null
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-        contentItem: Item {
-            Text { x: 25; y: 25; text: qsTr("Discard event"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-            Text { x: 25; y: 75; width: 550; wrapMode: Text.Wrap; text: qsTr("Are you sure you want to discard this event?"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-            Row {
-                anchors.right: parent.right; anchors.rightMargin: 25; y: 117
-                spacing: 8
-                FormButton { id: discardOk; width: 96; tabbable: true; label: qsTr("OK"); primary: true; onClicked: { const then = root.discardThen; root.discardThen = null; discardDialog.close(); root.closed(); if (then) then() } }
-                FormButton { width: 96; tabbable: true; label: qsTr("Cancel"); onClicked: discardDialog.close() }
-            }
-            Accessible.role: Accessible.Dialog
-            Accessible.name: qsTr("Discard event")
-        }
+        th: theme
+        onDismissed: root.discardThen = null
+        onDiscarded: { const then = root.discardThen; root.discardThen = null; root.closed(); if (then) then() }
     }
 
     // ── people ──────────────────────────────────────────────────────
@@ -2733,7 +2750,7 @@ Item {
                         anchors.right: parent.right; anchors.rightMargin: 12; y: 25 - height / 2
                         spacing: 12
                         Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Online meeting"); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
-                        SwitchBox { anchors.verticalCenter: parent.verticalCenter; on: root.online; accessible: qsTr("Online meeting"); onToggled: { root.online = !root.online; root.markDirty() } }
+                        SwitchBox { anchors.verticalCenter: parent.verticalCenter; on: root.online; accessible: qsTr("Online meeting"); onToggled: { root.online = !root.online; root.onlineExplicit = true; root.markDirty() } }
                     }
                 }
             }
@@ -3382,7 +3399,7 @@ Item {
                         readonly property bool teams: !!root.event.join_url
                         readonly property bool live: root.outlookEdit && !teams
                         FluentIcon { x: 18; y: 10; name: "video-20"; size: 20; color: theme.textSecondary }
-                        OutlookSwitch { x: 64; y: 10; on: parent.teams || root.online && root.outlookEdit; enabledState: parent.live; onToggled: { root.online = !root.online; root.markDirty() } }
+                        OutlookSwitch { x: 64; y: 10; on: parent.teams || root.online && root.outlookEdit; enabledState: parent.live; onToggled: { root.online = !root.online; root.onlineExplicit = true; root.markDirty() } }
                         Text { id: teamsLabel; x: 116; height: 40; verticalAlignment: Text.AlignVCenter; text: qsTr("Microsoft Teams meeting"); font.family: theme.font; font.pixelSize: 14; color: parent.live ? theme.text : theme.disabled }
                         FluentIcon {
                             id: facIcon

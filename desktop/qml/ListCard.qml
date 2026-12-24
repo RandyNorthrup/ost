@@ -3,6 +3,7 @@
 
 import QtQuick
 
+import com.ost.desktop
 // Teams' list card (application/vnd.microsoft.teams.card.list), measured on
 // winpc 2026-11-12 ("OST TEST 115"): a white frame (0.67 #E0E0E0, radius
 // 4), 452 wide; the title 16/22 semibold NeutralForeground2 at 16.7, 26.7;
@@ -35,7 +36,7 @@ Rectangle {
     function act(b) {
         if (!b) return
         const t = String(b.type || "").toLowerCase()
-        if (t === "openurl" || t === "signin") backend.openExternal(b.value)
+        if (t === "openurl" || t === "signin") Backends.core.openExternal(b.value)
         else if (t === "imback") card.imBack(b)
     }
 
@@ -66,7 +67,7 @@ Rectangle {
                 Image {
                     visible: item.icon !== ""
                     y: 0.4; width: 32; height: 32
-                    source: { backend.emoticonsVersion; return item.icon ? backend.cardImage(item.icon) : "" }
+                    source: { Backends.core.emoticonsVersion; return item.icon ? Backends.core.cardImage(item.icon) : "" }
                     fillMode: Image.Stretch
                     asynchronous: true
                     Accessible.role: Accessible.Graphic

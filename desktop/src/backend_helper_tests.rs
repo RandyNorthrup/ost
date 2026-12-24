@@ -123,15 +123,15 @@ fn a_number_invited_into_a_call_is_a_chat_target_as_teams() {
         Some(json!({ "kind": "person", "oid": "9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5" }))
     );
     assert_eq!(
-        invitee_target("4:+18056971662"),
-        Some(json!({ "kind": "phone", "mri": "4:+18056971662" }))
+        invitee_target("4:+18055550100"),
+        Some(json!({ "kind": "phone", "mri": "4:+18055550100" }))
     );
     assert_eq!(invitee_target("4:"), None);
     assert_eq!(invitee_target("28:bot"), None);
-    assert!(is_phone_invitee("4:8056971662;ext=5"));
+    assert!(is_phone_invitee("4:8055550100;ext=5"));
     assert!(!is_phone_invitee("8:orgid:x"));
-    assert!(is_e164("+18056971662"));
-    assert!(!is_e164("8056971662;ext=5"));
+    assert!(is_e164("+18055550100"));
+    assert!(!is_e164("8055550100;ext=5"));
     assert!(!is_e164("+"));
     assert!(!is_e164("5646.363"));
     // What Teams' picker makes of text that isn't a number rings nobody
@@ -148,7 +148,7 @@ fn a_dialed_number_rings_its_work_user_but_not_you_or_the_peer() {
     let me = "8:orgid:aaaaaaaa-0000-4000-8000-000000000001";
     let peer = "8:orgid:bbbbbbbb-0000-4000-8000-000000000002";
     let other = "8:orgid:cccccccc-0000-4000-8000-000000000003";
-    let n = "4:+18056971662";
+    let n = "4:+18055550100";
     assert_eq!(dialed_number_invitee(n, None, me, peer).as_deref(), Some(n));
     assert_eq!(
         dialed_number_invitee(n, Some(other.into()), me, peer).as_deref(),
@@ -363,19 +363,17 @@ fn a_failed_chat_load_shows_its_cause_and_retries_when_it_can() {
     ] {
         assert!(!shown.contains(leak), "{leak} in {shown}");
     }
-    // As the gate opens, and a second more; never past its longest hold.
-    assert_eq!(
-        chat::messages_retry_wait(&refused(175), 1),
-        Duration::from_secs(145)
-    );
-    assert_eq!(
-        chat::messages_retry_wait(&refused(20), 1),
-        Duration::from_secs(21)
-    );
+    // As the gate opens, a second more and a spread of up to one more;
+    // never past its longest hold.
+    let within = |w: Option<Duration>, lo: u64| {
+        w.is_some_and(|w| w >= Duration::from_secs(lo) && w < Duration::from_secs(lo + 1))
+    };
+    assert!(within(chat::messages_retry_wait(&refused(175), 1), 145));
+    assert!(within(chat::messages_retry_wait(&refused(20), 1), 21));
     // A network error: 5, 15, 30, then every 60 s.
     let net = anyhow::anyhow!("connection reset").context(format!("Chat GET {url} failed"));
     let waits: Vec<u64> = (1..=5)
-        .map(|n| chat::messages_retry_wait(&net, n).as_secs())
+        .map(|n| chat::messages_retry_wait(&net, n).map_or(0, |w| w.as_secs()))
         .collect();
     assert_eq!(waits, [5, 15, 30, 60, 60]);
 }
@@ -1221,6 +1219,74 @@ fn presences_refresh_only_on_change() {
         None
     );
     assert_eq!(refreshed_presences("[]", std::iter::empty()), None);
+}
+
+/// TASK-1020: a clip's message is the clip's card, then the box's text as
+/// it goes without a clip: its inline code, quote and code block, its
+/// mention and custom emoji, and a picture in its place.
+#[test]
+fn a_clips_message_keeps_the_texts_formats() {
+    use teams_cli::api::messages::{ComposeMedia, compose_media_html, teams_html_with_media};
+    let url = "https://us-api.asm.skype.com/v1/objects/0-wus-d1-clip/views/video";
+    let clip =
+        json!({ "id": "0-wus-d1-clip", "url": url, "duration": 4.0, "width": 640, "height": 360 });
+    let party = ComposeMedia {
+        kind: "custom".into(),
+        src: "https://e/custom/party.png".into(),
+        id: "party;doc-1".into(),
+        title: "party".into(),
+        url: "https://e/custom/party/views/imgt2_anim".into(),
+        ..Default::default()
+    };
+    let pic = ComposeMedia {
+        kind: "pasted".into(),
+        src: "file:///tmp/ost1020-pic.png".into(),
+        id: "0-wus-d1-pic".into(),
+        url: "https://us-api.asm.skype.com/v1/objects/0-wus-d1-pic/views/imgo".into(),
+        width: 64,
+        height: 48,
+        ..Default::default()
+    };
+    let text = |at: &str| {
+        format!(
+            "<p>run <code>cargo test</code> with <a href=\"mention:8:orgid:ann#p1\">Ann</a>&nbsp;<img src=\"https://e/custom/party.png\" width=\"20\" height=\"20\">{at} now</p>\
+             <blockquote><p>quoted line</p></blockquote>\
+             <p itemtype=\"http://schema.skype.com/CodeBlockEditor\" id=\"codeBlockEditor-1\">&nbsp;</p><pre class=\"language-rust\" itemid=\"codeBlockEditor-1\"><code>fn main() {{\n    let x = 1;\n}}</code></pre>"
+        )
+    };
+    let (alone, alone_mentions) = teams_html_with_media(&text(""), std::slice::from_ref(&party));
+    // With a clip alone, and with a clip and a picture.
+    let (html, mentions, id) =
+        super::chat::clip_send_html(&clip, &text(""), std::slice::from_ref(&party))
+            .expect("a clip message");
+    assert_eq!(id, "0-wus-d1-clip");
+    // (The card first: its id is new each time.)
+    let video = format!("<video src=\"{url}\"");
+    assert!(
+        html.find(&video)
+            .is_some_and(|v| v < html.len() - alone.len()),
+        "{html}"
+    );
+    assert!(html.ends_with(&alone), "{html}");
+    assert_eq!(mentions, alone_mentions);
+    for part in [
+        "<code>cargo test</code>",
+        "<blockquote><p>quoted line</p></blockquote>",
+        "<pre class=\"language-rust\" itemid=\"codeBlockEditor-1\"><code>fn main() {\n    let x = 1;\n}</code></pre>",
+        "itemtype=\"http://schema.skype.com/Mention\"",
+        "itemtype=\"http://schema.skype.com/CustomEmoji\"",
+    ] {
+        assert!(html.contains(part), "{part} in {html}");
+    }
+    let at = "<img src=\"file:///tmp/ost1020-pic.png\" width=\"64\" height=\"48\">";
+    let (html, _, _) =
+        super::chat::clip_send_html(&clip, &text(at), &[party, pic.clone()]).unwrap();
+    let shown = compose_media_html(&pic);
+    assert!(
+        html.ends_with(&alone.replacen(" now", &format!("{shown} now"), 1)),
+        "{html}"
+    );
+    assert!(shown.contains("width=\"64\" height=\"48\""), "{shown}");
 }
 
 /// A recorded clip's message: only for a media store clip with a safe id,
@@ -2250,4 +2316,48 @@ fn meeting_chats_muted_by_your_settings_follow_them() {
     assert!(remute_by_settings(&mut rows, api::meeting_chat_muted_in));
     let muted: Vec<bool> = rows.iter().map(|c| c["muted"].as_bool().unwrap()).collect();
     assert_eq!(muted, [false, true, false, false, false, true, true, false]);
+}
+
+// TASK-0894: a meeting chat's row once Teams' answer to a send, a join, a
+// mention or the menu's unmute is written.
+#[test]
+fn a_woken_meeting_chat_is_shown_unmuted_and_listed_again() {
+    use api::meeting_wake::{Wake, Woken};
+    let mut rows = vec![
+        json!({"id": "19:meeting_a@thread.v2", "muted": true, "hidden": true,
+               "settingsMute": {"madeByYou": false, "rsvp": "Declined"}}),
+        json!({"id": "19:meeting_b@thread.v2", "muted": true, "hidden": true,
+               "settingsMute": {"madeByYou": false, "rsvp": "Declined"}}),
+    ];
+    let woken = |id: &str, unmute, unhide, still_hidden| Woken {
+        chat_id: id.into(),
+        wake: Wake { unmute, unhide },
+        still_hidden,
+    };
+    assert!(apply_woken(
+        &mut rows,
+        &woken("19:meeting_a@thread.v2", true, true, false)
+    ));
+    assert_eq!(rows[0]["muted"], json!(false));
+    assert_eq!(rows[0]["hidden"], json!(false));
+    assert_eq!(rows[0]["settingsMute"], serde_json::Value::Null);
+    // Listed again but hidden for another reason (Hide): still hidden;
+    // only the unhide written: its mute as it was.
+    assert!(apply_woken(
+        &mut rows,
+        &woken("19:meeting_b@thread.v2", false, true, true)
+    ));
+    assert_eq!(rows[1]["hidden"], json!(true));
+    assert_eq!(rows[1]["muted"], json!(true));
+    assert_eq!(rows[1]["settingsMute"]["rsvp"], json!("Declined"));
+    // A chat with no row, or nothing written: nothing changes.
+    assert!(!apply_woken(
+        &mut rows,
+        &woken("19:meeting_c@thread.v2", true, true, false)
+    ));
+    assert!(!apply_woken(
+        &mut rows,
+        &woken("19:meeting_b@thread.v2", false, false, false)
+    ));
+    assert_eq!(rows[1]["hidden"], json!(true));
 }

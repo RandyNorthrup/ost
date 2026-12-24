@@ -857,7 +857,7 @@ Item {
                 HoverHandler { id: rh }
                 Accessible.role: Accessible.ListItem
                 // (Teams' row label: a phone number's name with its trust
-                // level, "+1 805-697-1662 External unfamiliar, Outgoing, …")
+                // level, "+1 805-555-0100 External unfamiliar, Outgoing, …")
                 Accessible.name: [row.pstn ? row.label.display + " " + qsTr("External unfamiliar", "people:kgtydtx") : row.label.display, root.description(row.modelData), root.when(row.modelData.start_time), root.duration(row.modelData)].filter(s => s).join(", ")
             }
             Text {

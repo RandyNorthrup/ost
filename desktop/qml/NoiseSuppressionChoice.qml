@@ -3,6 +3,7 @@
 
 import QtQuick
 
+import com.ost.desktop
 // Teams' noise suppression choice in a call (358966 module 327752 `be`:
 // the Mic ▾ flyout and the Audio settings pane): under the Noise
 // suppression switch, where voice isolation is supported, a Fluent
@@ -29,7 +30,7 @@ Column {
     property bool showInfo: false
     /// Joined with Room audio (Teams' isRoomAudioSelected).
     property bool roomAudio: false
-    readonly property var vi: callBackend.voiceIsolationJson ? JSON.parse(callBackend.voiceIsolationJson) : ({})
+    readonly property var vi: Backends.call.voiceIsolationJson ? JSON.parse(Backends.call.voiceIsolationJson) : ({})
     readonly property bool hasProfile: vi.profile === true
     readonly property bool isolation: hasProfile && vi.mode === "Pns"
     // Teams' useEffect: with Room audio, Voice isolation is put back to
@@ -42,8 +43,8 @@ Column {
     }
     function pick(mode) {
         console.warn("NOISE pick", mode)
-        settingsBackend.setSetting("noiseSuppressionMode", mode)
-        backend.applyVoiceIsolation()
+        Backends.settings.setSetting("noiseSuppressionMode", mode)
+        Backends.core.applyVoiceIsolation()
     }
     // Set from outside (the flyout's and pane's own InfoButton component).
     property Component infoButton: null

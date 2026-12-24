@@ -83,6 +83,17 @@ impl TeamsClient {
         self.session
     }
 
+    /// Another handle on the same sign-in (its HTTP client and config are
+    /// shared, its session the same), for work that goes on in a task of
+    /// its own.
+    pub(crate) fn detached(&self) -> TeamsClient {
+        TeamsClient {
+            http: self.http.clone(),
+            config: self.config.clone(),
+            session: self.session,
+        }
+    }
+
     /// The signed-in user's display name, for message `imdisplayname`.
     pub fn display_name(&self) -> Option<String> {
         self.config.display_name()
@@ -1232,7 +1243,16 @@ pub mod chat_gate {
             }
             return;
         }
-        let refusals = gates.get(&k).map_or(0, |g| g.refusals) + 1;
+        // (One step of the backoff per hold: a 429 that answers a call
+        // sent before or during a wait still running (the other reads of
+        // the same burst) is that wait's refusal, not the next. A fresh
+        // sign-in's four names' reads refused together went 9 s, then
+        // 136-144 s.)
+        let refusals = match gates.get(&k) {
+            Some(g) if Instant::now() < g.until => g.refusals,
+            Some(g) => g.refusals + 1,
+            None => 1,
+        };
         let asked = retry_after.unwrap_or_else(|| backoff(refusals));
         if asked > MAX_HOLD {
             tracing::warn!(

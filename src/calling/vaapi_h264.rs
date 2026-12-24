@@ -429,123 +429,180 @@ impl Encoder {
 
     /// The parameter buffers of the next frame, made into `bufs`.
     fn parameters(&mut self, idr: bool, bufs: &mut Vec<u32>) -> Option<()> {
-        let (ctx, bps) = (self.context, self.kbps.saturating_mul(1000));
-        let (mbw, mbh) = (self.width.div_ceil(16), self.height.div_ceil(16));
-        if idr {
-            let mut seq = SequenceParameter::zeroed();
-            seq.level_idc = wire_level(self.level).0;
-            seq.intra_period = self.keyframe_every;
-            seq.intra_idr_period = self.keyframe_every;
-            seq.ip_period = 1;
-            seq.bits_per_second = bps;
-            seq.max_num_ref_frames = 1;
-            seq.width_in_mbs = mbw as u16;
-            seq.height_in_mbs = mbh as u16;
-            // chroma_format_idc 1 (4:2:0), frame_mbs_only, direct_8x8,
-            // log2_max_frame_num_minus4, pic_order_cnt_type 2.
-            seq.seq_fields = 1 | 1 << 2 | 1 << 5 | (LOG2_MAX_FRAME_NUM - 4) << 6 | 2 << 10;
-            if mbw * 16 != self.width || mbh * 16 != self.height {
-                seq.frame_cropping_flag = 1;
-                seq.crop = [
-                    0,
-                    (mbw * 16 - self.width) / 2,
-                    0,
-                    (mbh * 16 - self.height) / 2,
-                ];
-            }
-            bufs.push(self.dev.buffer(ctx, SEQUENCE_PARAMETER, &seq)?);
-            let rate = Misc {
-                kind: MISC_FRAME_RATE,
-                data: FrameRate {
-                    framerate: self.fps,
-                    flags: 0,
-                    reserved: [0; 4],
-                },
-            };
-            bufs.push(self.dev.buffer(ctx, MISC_PARAMETER, &rate)?);
-        }
-        if idr || self.rate_changed {
-            self.rate_changed = false;
-            let mut rc = RateControl::zeroed();
-            rc.bits_per_second = bps;
-            rc.target_percentage = 100;
-            rc.window_size = 1000;
-            rc.initial_qp = INITIAL_QP as u32;
-            rc.min_qp = 10;
-            rc.max_qp = 51;
-            // disable_frame_skip: every frame is sent.
-            rc.rc_flags = 1 << 1;
-            let rc = Misc {
-                kind: MISC_RATE_CONTROL,
-                data: rc,
-            };
-            bufs.push(self.dev.buffer(ctx, MISC_PARAMETER, &rc)?);
-            // A quarter second's bits of buffer: a keyframe can't burst
-            // far above the rate (and hold up the frames after it).
-            let hrd = Misc {
-                kind: MISC_HRD,
-                data: Hrd {
-                    initial_buffer_fullness: bps / 8,
-                    buffer_size: bps / 4,
-                    reserved: [0; 4],
-                },
-            };
-            bufs.push(self.dev.buffer(ctx, MISC_PARAMETER, &hrd)?);
-            let max = Misc {
-                kind: MISC_MAX_FRAME_SIZE,
-                data: MaxFrameSize {
-                    kind: MISC_MAX_FRAME_SIZE,
-                    max_frame_size: (bps / self.fps).saturating_mul(MAX_FRAME),
-                    reserved: [0; 4],
-                },
-            };
-            bufs.push(self.dev.buffer(ctx, MISC_PARAMETER, &max)?);
-        }
-
-        let frame_num = self.since_idr % (1 << LOG2_MAX_FRAME_NUM);
-        let order = (self.since_idr.wrapping_mul(2) & 0x7fff_ffff) as i32;
-        let reference = (!idr).then(|| Picture {
-            id: self.recon[self.current ^ 1],
-            frame_idx: frame_num.wrapping_sub(1) % (1 << LOG2_MAX_FRAME_NUM),
-            flags: PICTURE_SHORT_TERM_REFERENCE,
-            top_order: order.saturating_sub(2),
-            bottom_order: 0,
-            reserved: [0; 4],
-        });
-
-        let mut pic = PictureParameter::zeroed();
-        pic.current = Picture {
-            id: self.recon[self.current],
-            frame_idx: frame_num,
-            flags: 0,
-            top_order: order,
-            bottom_order: 0,
-            reserved: [0; 4],
+        let state = FrameState {
+            width: self.width,
+            height: self.height,
+            fps: self.fps,
+            kbps: self.kbps,
+            level: self.level,
+            keyframe_every: self.keyframe_every,
+            since_idr: self.since_idr,
+            idrs: self.idrs,
+            recon: self.recon[self.current],
+            reference: self.recon[self.current ^ 1],
+            coded: self.coded,
         };
-        pic.references = [Picture::NONE; 16];
-        if let Some(r) = reference {
-            pic.references[0] = r;
+        let p = frame_parameters(&state, idr, self.rate_changed);
+        let ctx = self.context;
+        if let Some((seq, rate)) = &p.sequence {
+            bufs.push(self.dev.buffer(ctx, SEQUENCE_PARAMETER, seq)?);
+            bufs.push(self.dev.buffer(ctx, MISC_PARAMETER, rate)?);
         }
-        pic.coded_buf = self.coded;
-        pic.frame_num = frame_num as u16;
-        pic.pic_init_qp = INITIAL_QP;
-        // idr_pic_flag, reference_pic_flag 1,
-        // deblocking_filter_control_present_flag.
-        pic.pic_fields = u32::from(idr) | 1 << 1 | 1 << 9;
-        bufs.push(self.dev.buffer(ctx, PICTURE_PARAMETER, &pic)?);
-
-        let mut slice = SliceParameter::zeroed();
-        slice.num_macroblocks = mbw * mbh;
-        slice.macroblock_info = INVALID_SURFACE;
-        slice.slice_type = if idr { SLICE_I } else { SLICE_P };
-        slice.idr_pic_id = self.idrs;
-        slice.ref_pic_list0 = [Picture::NONE; 32];
-        slice.ref_pic_list1 = [Picture::NONE; 32];
-        if let Some(r) = reference {
-            slice.ref_pic_list0[0] = r;
+        if let Some((rc, hrd, max)) = &p.rate {
+            self.rate_changed = false;
+            bufs.push(self.dev.buffer(ctx, MISC_PARAMETER, rc)?);
+            bufs.push(self.dev.buffer(ctx, MISC_PARAMETER, hrd)?);
+            bufs.push(self.dev.buffer(ctx, MISC_PARAMETER, max)?);
         }
-        bufs.push(self.dev.buffer(ctx, SLICE_PARAMETER, &slice)?);
+        bufs.push(self.dev.buffer(ctx, PICTURE_PARAMETER, &p.picture)?);
+        bufs.push(self.dev.buffer(ctx, SLICE_PARAMETER, &p.slice)?);
         Some(())
+    }
+}
+
+/// The stream's state a frame's parameters are made from.
+struct FrameState {
+    width: u32,
+    height: u32,
+    fps: u32,
+    kbps: u32,
+    level: u8,
+    keyframe_every: u32,
+    since_idr: u32,
+    idrs: u16,
+    /// The surface the frame is made in, the one its reference is in.
+    recon: u32,
+    reference: u32,
+    coded: u32,
+}
+
+/// The parameter buffers of a frame, in the order they are given to the
+/// driver: the sequence and frame rate (on an IDR picture), the rate
+/// control, its HRD buffer and largest frame (on an IDR picture or a new
+/// rate), then the picture and its one slice.
+struct FrameParameters {
+    sequence: Option<(SequenceParameter, Misc<FrameRate>)>,
+    rate: Option<(Misc<RateControl>, Misc<Hrd>, Misc<MaxFrameSize>)>,
+    picture: PictureParameter,
+    slice: SliceParameter,
+}
+
+/// What the next frame's parameter buffers hold (see [`FrameParameters`]),
+/// from the stream's state `s`: an IDR picture if `idr`, the rate control
+/// again if `idr` or `rate_changed`.
+fn frame_parameters(s: &FrameState, idr: bool, rate_changed: bool) -> FrameParameters {
+    let bps = s.kbps.saturating_mul(1000);
+    let (mbw, mbh) = (s.width.div_ceil(16), s.height.div_ceil(16));
+    let mut sequence = None;
+    if idr {
+        let mut seq = SequenceParameter::zeroed();
+        seq.level_idc = wire_level(s.level).0;
+        seq.intra_period = s.keyframe_every;
+        seq.intra_idr_period = s.keyframe_every;
+        seq.ip_period = 1;
+        seq.bits_per_second = bps;
+        seq.max_num_ref_frames = 1;
+        seq.width_in_mbs = mbw as u16;
+        seq.height_in_mbs = mbh as u16;
+        // chroma_format_idc 1 (4:2:0), frame_mbs_only, direct_8x8,
+        // log2_max_frame_num_minus4, pic_order_cnt_type 2.
+        seq.seq_fields = 1 | 1 << 2 | 1 << 5 | (LOG2_MAX_FRAME_NUM - 4) << 6 | 2 << 10;
+        if mbw * 16 != s.width || mbh * 16 != s.height {
+            seq.frame_cropping_flag = 1;
+            seq.crop = [0, (mbw * 16 - s.width) / 2, 0, (mbh * 16 - s.height) / 2];
+        }
+        let rate = Misc {
+            kind: MISC_FRAME_RATE,
+            data: FrameRate {
+                framerate: s.fps,
+                flags: 0,
+                reserved: [0; 4],
+            },
+        };
+        sequence = Some((seq, rate));
+    }
+    let mut rate = None;
+    if idr || rate_changed {
+        let mut rc = RateControl::zeroed();
+        rc.bits_per_second = bps;
+        rc.target_percentage = 100;
+        rc.window_size = 1000;
+        rc.initial_qp = INITIAL_QP as u32;
+        rc.min_qp = 10;
+        rc.max_qp = 51;
+        // disable_frame_skip: every frame is sent.
+        rc.rc_flags = 1 << 1;
+        let rc = Misc {
+            kind: MISC_RATE_CONTROL,
+            data: rc,
+        };
+        // A quarter second's bits of buffer: a keyframe can't burst
+        // far above the rate (and hold up the frames after it).
+        let hrd = Misc {
+            kind: MISC_HRD,
+            data: Hrd {
+                initial_buffer_fullness: bps / 8,
+                buffer_size: bps / 4,
+                reserved: [0; 4],
+            },
+        };
+        let max = Misc {
+            kind: MISC_MAX_FRAME_SIZE,
+            data: MaxFrameSize {
+                kind: MISC_MAX_FRAME_SIZE,
+                max_frame_size: (bps / s.fps).saturating_mul(MAX_FRAME),
+                reserved: [0; 4],
+            },
+        };
+        rate = Some((rc, hrd, max));
+    }
+
+    let frame_num = s.since_idr % (1 << LOG2_MAX_FRAME_NUM);
+    let order = (s.since_idr.wrapping_mul(2) & 0x7fff_ffff) as i32;
+    let reference = (!idr).then(|| Picture {
+        id: s.reference,
+        frame_idx: frame_num.wrapping_sub(1) % (1 << LOG2_MAX_FRAME_NUM),
+        flags: PICTURE_SHORT_TERM_REFERENCE,
+        top_order: order.saturating_sub(2),
+        bottom_order: 0,
+        reserved: [0; 4],
+    });
+
+    let mut pic = PictureParameter::zeroed();
+    pic.current = Picture {
+        id: s.recon,
+        frame_idx: frame_num,
+        flags: 0,
+        top_order: order,
+        bottom_order: 0,
+        reserved: [0; 4],
+    };
+    pic.references = [Picture::NONE; 16];
+    if let Some(r) = reference {
+        pic.references[0] = r;
+    }
+    pic.coded_buf = s.coded;
+    pic.frame_num = frame_num as u16;
+    pic.pic_init_qp = INITIAL_QP;
+    // idr_pic_flag, reference_pic_flag 1,
+    // deblocking_filter_control_present_flag.
+    pic.pic_fields = u32::from(idr) | 1 << 1 | 1 << 9;
+
+    let mut slice = SliceParameter::zeroed();
+    slice.num_macroblocks = mbw * mbh;
+    slice.macroblock_info = INVALID_SURFACE;
+    slice.slice_type = if idr { SLICE_I } else { SLICE_P };
+    slice.idr_pic_id = s.idrs;
+    slice.ref_pic_list0 = [Picture::NONE; 32];
+    slice.ref_pic_list1 = [Picture::NONE; 32];
+    if let Some(r) = reference {
+        slice.ref_pic_list0[0] = r;
+    }
+    FrameParameters {
+        sequence,
+        rate,
+        picture: pic,
+        slice,
     }
 }
 

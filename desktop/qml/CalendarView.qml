@@ -34,6 +34,8 @@ import "html_text.mjs" as HtmlText
 //   series), and the expand button for the event page (MeetingForm).
 Item {
     id: root
+    /// The window's theme, for the parts given one by name.
+    readonly property Theme th: theme
     property var events: []
     /// The first day shown (local midnight).
     property date start: CalLayout.workWeekStart(new Date(), 0)
@@ -150,6 +152,7 @@ Item {
         calendarId = r.calendarId || ""
         objectId = r.objectId || ""
         copilotEntries = !!r.copilot
+        onlineByDefault = r.onlineByDefault === true || r.onlineByDefault === false ? r.onlineByDefault : null
         tenantId = r.tenantId || ""
         const m = {}
         for (const e of r.filters || []) if (e && e.length === 2 && Array.isArray(e[1]) && e[1].length) m[e[0]] = e[1]
@@ -1246,6 +1249,11 @@ Item {
     // (Switching to the calendar puts the keyboard in its grid, on the slot
     // after now.)
     onVisibleChanged: if (visible) { nowCatchUp.restart(); Qt.callLater(() => { scrollToWorkingHours(); if (selCol < 0) defaultSelection(); if (!monthView && !formLayer.visible) gridKeys.forceActiveFocus() }) }
+    /// A +N chip's click: the grid scrolled to its nearest hidden event,
+    /// Teams' margin above it (TASK-1057).
+    function tapMoreChip(c) { grid.contentY = CalLayout.chipScrollY(c.near, hourHeight, grid.contentHeight, grid.height) }
+    /// Test hook: the top (or foot) chip clicked; the grid's scroll after.
+    function moreChipTapForTest(top) { const c = moreChips.find(x => x.top === top); if (!c) return "no chip"; tapMoreChip(c); return gridScrollForTest() }
     function gridScrollForTest() { return { contentY: grid.contentY, hourHeight: hourHeight, minutes: scrollMinutes(), height: grid.height } }
     // Leaving Month: the week of today when it's in the month shown, else
     // of the month's first day.
@@ -3078,7 +3086,7 @@ Item {
                     font.family: theme.font; font.pixelSize: 12; color: root.paneText
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: grid.contentY = Math.max(0, Math.min(grid.contentHeight - grid.height, moreChip.modelData.near / 60 * root.hourHeight - 8)) }
+                TapHandler { onTapped: root.tapMoreChip(moreChip.modelData) }
                 Accessible.role: Accessible.Button
                 Accessible.name: moreChip.modelData.n === 1 ? qsTr("+1 more event") : qsTr("+%1 more events").arg(moreChip.modelData.n)
             }
@@ -4480,6 +4488,9 @@ Item {
     /// Copilot's entry points show for a Copilot licence (Teams' calendar:
     /// the Copilot button, the card's room, prepare and prompt rows).
     property bool copilotEntries: false
+    /// Outlook's "Add online meeting to all meetings" (calendar_prefs
+    /// onlineByDefault: true, false or null), for New event's Teams meeting.
+    property var onlineByDefault: null
     function askCopilot(prompt) { details.close(); openCopilotWith(prompt, true) }
     // A suggestion or prompt goes to Copilot as Teams' calendar hands it
     // over: the pane's host sends updatePromptInputData {promptText,
@@ -5546,7 +5557,11 @@ Item {
         anchors.rightMargin: root.copilotWidth
         z: 11
         readonly property var win: CalLayout.pageWindow(width, height)
-        onVisibleChanged: if (!visible) { composeHost.active = false; root.refreshAfterCompose() }
+        onVisibleChanged: if (!visible) {
+            // (Closed another way, Save's stageViewClose: any Close in hand ends.)
+            composeGuard.reset()
+            composeHost.active = false; root.refreshAfterCompose()
+        }
         Loader {
             anchors.fill: parent
             active: composeLayer.visible
@@ -5574,9 +5589,9 @@ Item {
                 id: composeClose
                 anchors.right: parent.right; width: 48; height: 48
                 color: ccHover.hovered ? composeBar.hoverFill : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(composeClose, composeBar.glyph) }
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(composeClose, composeBar.glyph) }
                 HoverHandler { id: ccHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: composeLayer.visible = false }
+                TapHandler { onTapped: root.closeCompose() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
             }
         }
@@ -5589,6 +5604,7 @@ Item {
                 appName: "Calendar"; appId: "ef56c0de-36fc-4ef8-b417-3d82ba9d073c"
                 homeTemplate: root.composeUrl
                 hostContext: ({ entityId: "calendar", subEntityId: JSON.stringify({ type: "compose" }) })
+                asksBeforeClose: true
                 onHostEvent: (name, json) => {
                     console.warn("CALCOMPOSE host", name, (json || "").slice(0, 300))
                     if (name === "stageViewClose") composeLayer.visible = false
@@ -5599,6 +5615,19 @@ Item {
             }
         }
     }
+    // Close: as Teams 26334's New event, at once when nobody typed in it,
+    // else "Discard event" first (PageCloseGuard, TASK-0740).
+    PageCloseGuard {
+        id: composeGuard
+        th: root.th
+        page: composeHost.item
+        onClosed: composeLayer.visible = false
+    }
+    function closeCompose() { if (composeLayer.visible) composeGuard.requestClose() }
+    function composeDiscardShownForTest() { return composeGuard.asking }
+    function composeDiscardOkForTest() { composeGuard.okForTest() }
+    function composeDiscardCancelForTest() { composeGuard.cancelForTest() }
+    function composeOpenForTest() { return composeLayer.visible }
     Component {
         id: composeWindow
         Window {
@@ -5967,6 +5996,7 @@ Item {
                     charms: root.charms
                     charm: root.charmOf(event)
                     copilot: root.copilotEntries
+                    onlineByDefault: root.onlineByDefault
                     categories: root.categories
                     categoryTagOf: c => root.categoryTag(c)
                     onCommand: act => root.formAct(act)

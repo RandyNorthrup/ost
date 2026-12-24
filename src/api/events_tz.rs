@@ -970,32 +970,54 @@ const ALIASES: [(&str, &[&str]); 25] = [
 ];
 
 /// Teams' key for an IANA zone ("Europe/Berlin" -> "WEuropeSt"), always
-/// one of [`ZONES`]: the zone itself in the list, Windows' choice for it,
-/// else the first zone in the list that keeps the same time (preferring
-/// a "Coordinated Universal Time" one, as Windows does for zones without
-/// daylight saving), else one with the same standard offset, else "Utc".
+/// one of [`ZONES`]: the zone itself in the list, or Windows' choice for
+/// it, while that key's zone keeps the same time from now on; else the
+/// first zone in the list that keeps the same time (preferring a
+/// "Coordinated Universal Time" one, as Windows does for zones without
+/// daylight saving), else one with the same standard offset, else the
+/// named key, else "Utc". (America/Vancouver is Windows' "PacificSt", but
+/// British Columbia keeps UTC-7 all year from November 2026, tzdata 2026d:
+/// TASK-1011.)
 pub fn key_for_iana(iana: &str) -> &'static str {
     let iana = iana.trim();
-    if let Some(z) = ZONES.iter().find(|z| z.1 == iana) {
-        return z.0;
-    }
-    if let Some((k, _)) = ALIASES.iter().find(|(_, names)| names.contains(&iana)) {
-        return k;
-    }
-    if let Some(z) = ZONES.iter().find(|z| canonical(z.1) == iana) {
-        return z.0;
-    }
-    // (An old or merged name: the zone tzdata links it to, by that name.)
-    if let Some((_, now)) = OLD_NAMES.iter().find(|l| l.0 == iana) {
-        return key_for_iana(now);
-    }
-    if iana.starts_with("America/Argentina/") {
-        return "ArgentinaSt";
-    }
-    let Some(tz) = iana_zone(iana) else {
-        return "Utc";
+    key_for_iana_of(iana, iana_zone(iana), jiff::Timestamp::now())
+}
+
+/// [`key_for_iana`] with the zone the name means, as of `from`.
+fn key_for_iana_of(
+    iana: &str,
+    tz: Option<jiff::tz::TimeZone>,
+    from: jiff::Timestamp,
+) -> &'static str {
+    let named = || -> Option<&'static str> {
+        if let Some(z) = ZONES.iter().find(|z| z.1 == iana) {
+            return Some(z.0);
+        }
+        if let Some((k, _)) = ALIASES.iter().find(|(_, names)| names.contains(&iana)) {
+            return Some(k);
+        }
+        if let Some(z) = ZONES.iter().find(|z| canonical(z.1) == iana) {
+            return Some(z.0);
+        }
+        // (An old or merged name: the zone tzdata links it to, by that name.)
+        if let Some((_, now)) = OLD_NAMES.iter().find(|l| l.0 == iana) {
+            return Some(key_for_iana_of(now, tz.clone(), from));
+        }
+        iana.starts_with("America/Argentina/")
+            .then_some("ArgentinaSt")
     };
-    keeps_same_time(&tz).unwrap_or("Utc")
+    match (named(), tz) {
+        (Some(k), Some(tz)) => {
+            if zone_for_key(k).is_none_or(|z| same_offsets_from(&tz, &z, from)) {
+                k
+            } else {
+                keeps_same_time_from(&tz, from).unwrap_or(k)
+            }
+        }
+        (Some(k), None) => k,
+        (None, Some(tz)) => keeps_same_time_from(&tz, from).unwrap_or("Utc"),
+        (None, None) => "Utc",
+    }
 }
 
 /// The IANA name jiff knows for a zone of [`ZONES`].
@@ -1235,16 +1257,39 @@ pub fn windows_zone(id: &str) -> Option<jiff::tz::TimeZone> {
         .and_then(iana_zone)
 }
 
-/// Whether two zones keep the same offsets on the 15th of every third
-/// month, this year and next.
-fn same_offsets(a: &jiff::tz::TimeZone, b: &jiff::tz::TimeZone) -> bool {
-    let year = crate::clock::local_now().year();
-    (0..8i16).all(|q| {
-        jiff::civil::date(year + q / 4, (q % 4) as i8 * 3 + 1, 15)
+/// The 15th of each of the 24 months from `from`'s (noon UTC), those not
+/// before `from`: where two zones' offsets are compared.
+fn probes(from: jiff::Timestamp) -> impl Iterator<Item = jiff::Timestamp> {
+    let start = from.to_zoned_datetime(jiff::tz::TimeZone::UTC);
+    let (year, month) = (start.year(), start.month());
+    (0..25i16).filter_map(move |k| {
+        let m = i16::from(month) - 1 + k;
+        jiff::civil::date(year + m / 12, (m % 12) as i8 + 1, 15)
             .at(12, 0, 0, 0)
             .to_zoned_datetime(jiff::tz::TimeZone::UTC)
-            .is_ok_and(|t| a.to_offset(t.timestamp()) == b.to_offset(t.timestamp()))
+            .ok()
+            .map(|t| t.timestamp())
+            .filter(|t| *t >= from)
     })
+}
+
+/// Whether two zones keep the same offsets on the 15th of every month for
+/// two years from now: from now on, not from the start of the year, so a
+/// zone whose rules changed this year matches the zone it now keeps time
+/// with (TASK-1011). (The tests' check; the code passes its own `from`.)
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn same_offsets(a: &jiff::tz::TimeZone, b: &jiff::tz::TimeZone) -> bool {
+    same_offsets_from(a, b, jiff::Timestamp::now())
+}
+
+/// [`same_offsets`] from `from`.
+fn same_offsets_from(
+    a: &jiff::tz::TimeZone,
+    b: &jiff::tz::TimeZone,
+    from: jiff::Timestamp,
+) -> bool {
+    probes(from).all(|t| a.to_offset(t) == b.to_offset(t))
 }
 
 /// The Windows id Graph takes for a zone named any way [`zone_named`]
@@ -1268,13 +1313,24 @@ pub fn windows_id(name: &str) -> Option<&'static str> {
     {
         return windows_zone(w.0).map(|_| w.0);
     }
-    let tz = zone_named(name)?;
+    windows_id_of(name, zone_named(name)?, jiff::Timestamp::now())
+}
+
+/// [`windows_id`] for a name that isn't a Windows id, with the zone it
+/// means, as of `from` (TASK-1011: the time it keeps from then on).
+fn windows_id_of(
+    name: &str,
+    tz: jiff::tz::TimeZone,
+    from: jiff::Timestamp,
+) -> Option<&'static str> {
     // (Any other name zone_named reads is a Teams key or an IANA name,
     // with a slash or without: "Asia/Tokyo", "Japan", "CET", "GMT".)
-    let key = key_for_windows(name).unwrap_or_else(|| key_for_iana(name));
+    let key =
+        key_for_windows(name).unwrap_or_else(|| key_for_iana_of(name, Some(tz.clone()), from));
     // (Only ids of Teams' list: the ones Teams itself sends Exchange.)
     let keeps = |w: &&(&'static str, Option<&'static str>)| {
-        key_for_windows(w.0).is_some() && windows_zone(w.0).is_some_and(|z| same_offsets(&tz, &z))
+        key_for_windows(w.0).is_some()
+            && windows_zone(w.0).is_some_and(|z| same_offsets_from(&tz, &z, from))
     };
     let own = WINDOWS_IDS
         .iter()
@@ -1300,13 +1356,25 @@ pub fn windows_id(name: &str) -> Option<&'static str> {
 /// Teams' list gives that key keeps the same time: the middle tier's name
 /// for it.
 pub fn teams_key(name: &str) -> Option<&'static str> {
-    // (Teams' own key for the zone, by Teams' own list, as before: which
-    // zone the middle tier reads for "MountainStMexico", Teams' list's or
-    // Windows', is untried, so its key isn't moved to a neighbour's.)
-    let tz = zone_named(name.trim())?;
-    let key = key_for_windows(name.trim()).unwrap_or_else(|| key_for_iana(name.trim()));
+    teams_key_of(name, zone_named(name.trim())?, jiff::Timestamp::now())
+}
+
+/// [`teams_key`] with the zone the name means, as of `from`.
+pub fn teams_key_of(
+    name: &str,
+    tz: jiff::tz::TimeZone,
+    from: jiff::Timestamp,
+) -> Option<&'static str> {
+    // (Teams' own key for a key or a Windows name, by Teams' own list, as
+    // before: which zone the middle tier reads for "MountainStMexico",
+    // Teams' list's or Windows', is untried, so its key isn't moved to a
+    // neighbour's. An IANA name's key is the one that keeps its time from
+    // now on: [`key_for_iana`], TASK-1011.)
+    let name = name.trim();
+    let key =
+        key_for_windows(name).unwrap_or_else(|| key_for_iana_of(name, Some(tz.clone()), from));
     zone_for_key(key)
-        .filter(|z| same_offsets(&tz, z))
+        .filter(|z| same_offsets_from(&tz, z, from))
         .map(|_| key)
 }
 
@@ -1323,12 +1391,14 @@ fn listed() -> &'static [(&'static str, jiff::tz::TimeZone)] {
 }
 
 /// The first key of Teams' list whose zone keeps the same time as `tz`
-/// (the same offsets and changes from the start of last year for four
-/// years), preferring a "Coordinated Universal Time" one; else the first
-/// with this year's winter and summer offsets; else the first with the
-/// same standard (lower) offset this year.
-fn keeps_same_time(tz: &jiff::tz::TimeZone) -> Option<&'static str> {
-    let year = crate::clock::local_now().year();
+/// from now on (the same offsets and changes for four years from now),
+/// preferring a "Coordinated Universal Time" one; else the first with the
+/// same offsets in the coming January and July; else the first with the
+/// same standard (lower) offset then. From now, not from the start of the
+/// year: a zone whose rules changed this year (British Columbia's,
+/// Alberta's in 2026) keeps the time of its new rules (TASK-1011).
+fn keeps_same_time_from(tz: &jiff::tz::TimeZone, from: jiff::Timestamp) -> Option<&'static str> {
+    let year = from.to_zoned_datetime(jiff::tz::TimeZone::UTC).year();
     let at = |y: i16, m: i8, d: i8| {
         jiff::civil::date(y, m, d)
             .at(12, 0, 0, 0)
@@ -1336,8 +1406,14 @@ fn keeps_same_time(tz: &jiff::tz::TimeZone) -> Option<&'static str> {
             .ok()
             .map(|z| z.timestamp())
     };
-    let (jan, jul) = (at(year, 1, 15)?, at(year, 7, 15)?);
-    let (first, last) = (at(year - 1, 1, 1)?, at(year + 3, 1, 1)?);
+    // (The coming January 15 and July 15.)
+    let next = |m: i8| {
+        at(year, m, 15)
+            .filter(|t| *t >= from)
+            .or_else(|| at(year + 1, m, 15))
+    };
+    let (jan, jul) = (next(1)?, next(7)?);
+    let (first, last) = (from, at(year + 4, 1, 1)?);
     let probe = |z: &jiff::tz::TimeZone| (z.to_offset(jan), z.to_offset(jul));
     let mine = probe(tz);
     // The offset at `first` and each change of it until `last`.
@@ -1381,6 +1457,88 @@ fn keeps_same_time(tz: &jiff::tz::TimeZone) -> Option<&'static str> {
         .map(|(k, _)| *k)
 }
 
+/// British Columbia's and Alberta's zones as tzdata 2026d writes them,
+/// built here so tests don't depend on the box's tzdata (TASK-1011):
+/// daylight saving in 2025 and 2026, then from November 1, 2026 UTC-7
+/// (America/Vancouver) or UTC-6 (America/Edmonton) all year. With
+/// `rules_kept`, the zone as tzdata before 2026d has it: the old rules go
+/// on.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub(crate) fn bc_ab_zone(name: &str, rules_kept: bool) -> jiff::tz::TimeZone {
+    // (offset, is_dst, designation) and the US/Canada changes of 2025-2026
+    // at 02:00 local: March 9 and November 2, 2025; March 8 and November
+    // 1, 2026.
+    let (std, dst, after, footer, times): (i32, i32, &str, &str, [i64; 4]) = match name {
+        "America/Vancouver" => (
+            -8 * 3600,
+            -7 * 3600,
+            "MST",
+            if rules_kept {
+                "PST8PDT,M3.2.0,M11.1.0"
+            } else {
+                "MST7"
+            },
+            [1_741_514_400, 1_762_074_000, 1_772_964_000, 1_793_523_600],
+        ),
+        "America/Edmonton" => (
+            -7 * 3600,
+            -6 * 3600,
+            "-06",
+            if rules_kept {
+                "MST7MDT,M3.2.0,M11.1.0"
+            } else {
+                "<-06>6"
+            },
+            [1_741_510_800, 1_762_070_400, 1_772_960_400, 1_793_520_000],
+        ),
+        _ => panic!("{name}"),
+    };
+    let (s_name, d_name) = if std == -8 * 3600 {
+        ("PST", "PDT")
+    } else {
+        ("MST", "MDT")
+    };
+    // Types: 0 standard, 1 daylight, 2 the new all-year time (none with
+    // the old rules: the last change goes back to standard).
+    let chars = format!("{s_name}\0{d_name}\0{after}\0");
+    let types: Vec<(i32, u8, u8)> = vec![(std, 0, 0), (dst, 1, 4), (dst, 0, 8)];
+    let to = [1u8, 0, 1, if rules_kept { 0 } else { 2 }];
+    let block = |wide: bool| {
+        let mut b = Vec::new();
+        for t in times {
+            if wide {
+                b.extend_from_slice(&t.to_be_bytes());
+            } else {
+                b.extend_from_slice(&(t as i32).to_be_bytes());
+            }
+        }
+        b.extend_from_slice(&to);
+        for (off, isdst, idx) in &types {
+            b.extend_from_slice(&off.to_be_bytes());
+            b.push(*isdst);
+            b.push(*idx);
+        }
+        b.extend_from_slice(chars.as_bytes());
+        b
+    };
+    let header = || {
+        let mut h = b"TZif2".to_vec();
+        h.extend_from_slice(&[0; 15]);
+        // isutcnt, isstdcnt, leapcnt, timecnt, typecnt, charcnt
+        for n in [0u32, 0, 0, 4, 3, chars.len() as u32] {
+            h.extend_from_slice(&n.to_be_bytes());
+        }
+        h
+    };
+    let mut data = header();
+    data.extend(block(false));
+    data.extend(header());
+    data.extend(block(true));
+    data.extend_from_slice(format!("\n{footer}\n").as_bytes());
+    jiff::tz::TimeZone::tzif(name, &data).unwrap()
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
@@ -1398,10 +1556,8 @@ mod tests {
     fn known_zones_map_to_teams_keys() {
         for (iana, key) in [
             ("America/Los_Angeles", "PacificSt"),
-            ("America/Vancouver", "PacificSt"),
             ("America/Tijuana", "PacificStMexico"),
             ("America/Denver", "MountainSt"),
-            ("America/Edmonton", "MountainSt"),
             ("America/Boise", "MountainSt"),
             ("America/Phoenix", "UsMountainSt"),
             ("America/Chicago", "CentralSt"),
@@ -1451,8 +1607,27 @@ mod tests {
             ("UTC", "Utc"),
             ("Etc/UTC", "Utc"),
             ("Etc/GMT+5", "SaPacificSt"),
+            ("America/Vancouver", "PacificSt"),
+            ("America/Edmonton", "MountainSt"),
         ] {
-            assert_eq!(key_for_iana(iana), key, "{iana}");
+            let got = key_for_iana(iana);
+            if got == key {
+                continue;
+            }
+            // Another key only where the system's tzdata has the zone keep
+            // another time from now on than the listed key's zone does
+            // (British Columbia and Alberta from tzdata 2026d, TASK-1011;
+            // GitHub's runner also has Manitoba's), and then one whose zone
+            // keeps its time.
+            let zone = iana_zone(iana).unwrap();
+            assert!(
+                !same_offsets(&zone, &zone_for_key(key).unwrap()),
+                "{iana}: {got}, not {key}"
+            );
+            assert!(
+                same_offsets(&zone, &zone_for_key(got).unwrap()),
+                "{iana} -> {got}"
+            );
         }
     }
 
@@ -1701,5 +1876,110 @@ mod tests {
         // resort, a zone with the same standard offset).
         assert!(zone_named("Antarctica/Troll").is_some());
         assert_eq!(windows_id("Antarctica/Troll"), None);
+    }
+
+    /// November 2026, after British Columbia and Alberta stopped changing
+    /// their clocks (tzdata 2026d), when the zones below are compared.
+    fn after_change() -> jiff::Timestamp {
+        jiff::Timestamp::from_second(1_798_070_400).unwrap() // 2026-12-24 00:00 UTC
+    }
+
+    fn offsets(tz: &jiff::tz::TimeZone) -> (i32, i32) {
+        let at = |s: i64| {
+            tz.to_offset(jiff::Timestamp::from_second(s).unwrap())
+                .seconds()
+        };
+        // January 15 and July 15, 2027, noon UTC.
+        (at(1_800_014_400), at(1_815_652_800))
+    }
+
+    #[test]
+    fn the_built_zones_keep_tzdata_2026ds_times() {
+        let van = bc_ab_zone("America/Vancouver", false);
+        let edm = bc_ab_zone("America/Edmonton", false);
+        assert_eq!(offsets(&van), (-7 * 3600, -7 * 3600));
+        assert_eq!(offsets(&edm), (-6 * 3600, -6 * 3600));
+        // (Before November 2026: as before, -8 in January, -7 in June.)
+        let jun = jiff::Timestamp::from_second(1_780_272_000).unwrap();
+        assert_eq!(van.to_offset(jun).seconds(), -7 * 3600);
+        assert_eq!(
+            van.to_offset(jiff::Timestamp::from_second(1_735_603_200).unwrap())
+                .seconds(),
+            -8 * 3600
+        );
+        assert_eq!(
+            offsets(&bc_ab_zone("America/Vancouver", true)),
+            (-8 * 3600, -7 * 3600)
+        );
+        assert_eq!(van.iana_name(), Some("America/Vancouver"));
+    }
+
+    /// British Columbia and Alberta from November 2026: Teams' key, the
+    /// Windows id and the middle tier's name are of a zone that keeps
+    /// UTC-7 (UTC-6) all year, never Pacific (Mountain) Time, which still
+    /// changes its clocks. Red drill: before TASK-1011 the key was PacificSt
+    /// and MountainSt, and the Windows id and middle tier's name none.
+    #[test]
+    fn british_columbia_and_alberta_get_a_zone_that_keeps_their_time_from_now_on() {
+        let from = after_change();
+        for (name, off, was) in [
+            ("America/Vancouver", -7 * 3600, "PacificSt"),
+            ("America/Edmonton", -6 * 3600, "MountainSt"),
+        ] {
+            let tz = bc_ab_zone(name, false);
+            let key = key_for_iana_of(name, Some(tz.clone()), from);
+            assert_ne!(key, was, "{name}");
+            assert_eq!(
+                offsets(&zone_for_key(key).unwrap()),
+                (off, off),
+                "{name} -> {key}"
+            );
+            let id = windows_id_of(name, tz.clone(), from)
+                .unwrap_or_else(|| panic!("{name}: no Windows id"));
+            assert_eq!(
+                offsets(&windows_zone(id).unwrap()),
+                (off, off),
+                "{name} -> {id}"
+            );
+            assert!(key_for_windows(id).is_some(), "{id}: not of Teams' list");
+            let mt = teams_key_of(name, tz.clone(), from)
+                .unwrap_or_else(|| panic!("{name}: no Teams key"));
+            assert_eq!(
+                offsets(&zone_for_key(mt).unwrap()),
+                (off, off),
+                "{name} -> {mt}"
+            );
+            assert!(same_offsets_from(&tz, &zone_for_key(key).unwrap(), from));
+        }
+        // (With the old rules going on, as before.)
+        for (name, key, id) in [
+            ("America/Vancouver", "PacificSt", "Pacific Standard Time"),
+            ("America/Edmonton", "MountainSt", "Mountain Standard Time"),
+        ] {
+            let tz = bc_ab_zone(name, true);
+            assert_eq!(key_for_iana_of(name, Some(tz.clone()), from), key);
+            assert_eq!(windows_id_of(name, tz.clone(), from), Some(id));
+            assert_eq!(teams_key_of(name, tz, from), Some(key));
+        }
+    }
+
+    /// The same-offsets check looks from now on: a zone whose rules changed
+    /// this year matches the zone it keeps time with from now, and not the
+    /// one it kept time with in the spring.
+    #[test]
+    fn zones_are_compared_from_now_on_not_from_the_start_of_the_year() {
+        let van = bc_ab_zone("America/Vancouver", false);
+        let phoenix = bc_ab_zone_reference(-7);
+        assert!(same_offsets_from(&van, &phoenix, after_change()));
+        // (From January 2026 they differ: Vancouver was -8 then.)
+        let jan = jiff::Timestamp::from_second(1_767_268_800).unwrap(); // 2026-01-01 12:00 UTC
+        assert!(!same_offsets_from(&van, &phoenix, jan));
+        assert_eq!(probes(after_change()).count(), 24);
+        assert!(probes(after_change()).all(|t| t >= after_change()));
+    }
+
+    /// A zone at a fixed offset all year, without tzdata.
+    fn bc_ab_zone_reference(hours: i32) -> jiff::tz::TimeZone {
+        jiff::tz::TimeZone::posix(&format!("<{hours:+03}>{}", -hours)).unwrap()
     }
 }

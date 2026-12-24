@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-19T07:50:00Z'
+updated_date: '2026-12-24T06:25:00Z'
 labels:
   - parity
   - desktop
@@ -80,7 +80,7 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
   - A row's aside shows its time stamp only while it has no charm. An archived channel's Archive icon and a call's sound-wave are charms, so either one replaces the time stamp.
   - With enableBadgingVNextBrandColors (on in 26334: the unread dot is the brand dot, as measured), the row charms are only Followed and the meeting/huddle sound-wave. The Draft, Important, Urgent, Reactions and @ charms aren't drawn on rows. So #1's 'draft icon' is not drawn on a row in 26334; what remains of #1 is the draft chat (a new chat with a draft: isNewChat, shouldAutoDiscard, preview 'Draft' (lieChatDraftPreview) only with message previews on, and a menu with Discard).
   - The left rail passes no isFollowed for chats or channels. Only the thread list's items get it (isFollowed && showFollowUnfollowAction, chunk 122032), with a custom chat-bubbles-and-tick icon (module 841476) in BrandForeground1. So #3's Followed charm belongs to thread items, not chat list rows.
-  - The three left rail chunks read (140724, 25182, simple-collab-app) have no SMS label; '(SMS)' exists in the strings (k4m3uucnv). It is still to be seen live on an SMS chat's row (OST Test 2 has '+1 805-697-1662 and OST').
+  - The three left rail chunks read (140724, 25182, simple-collab-app) have no SMS label; '(SMS)' exists in the strings (k4m3uucnv). It is still to be seen live on an SMS chat's row (OST Test 2 has '+1 805-555-0100 and OST').
 
 - #4 live, 2026-12-14 00:05–00:13 UTC, Light:
   - Fixtures: ost-test1 made two channels in OST Test Team through OST (logged in review-fix-queue.md with undo steps). 'OST shared fixture' (19:vP0shgsG…) is shared, with OST Test 2 and OST Test 3 as members. 'OST archived fixture' (19:a483b2fd…) is standard, then archived.
@@ -96,4 +96,7 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 Built so far: shared and private channels carry Teams' icon after the name, with the measured gaps (2 after the name, New 10 after the icon, the small New badge), matched in Light, Dark and High contrast. Archived channels get the Archive icon from Teams' bundles, which can't be compared live because Teams 26334 doesn't list archived channels (new task).
 
 - Correction (2026-12-19): the harness's --chat-meeting-check=decline phase sent the RSVP word "decline", which api::calendar::respond has refused since before the phase was written (it takes "Accept", "Tentative", "Decline" or "Follow"; "Not a response: decline"). So a live decline from it would have failed even if the meeting chat had reached the list. No pass was recorded from it: the 2026-12-10 run above couldn't observe the decline, and AC #8 stays open. The phase now sends "Decline", and a desktop test holds every RSVP word the QML sends to respond's list (#767). Also, the declined rule as described above and in #369 (hidden unless shown again after its last activity, the RSVP read from the chat's own meetingInfo property) isn't Teams' condition: Teams 26334 hides a declined meeting's chat until its lastMeetingUnhideTime is later than its history-hidden time, and takes the RSVP from the CSA sync (userMeetingInfo), which the chat list's properties don't carry. #767 corrects OST's rule.
+
+(SMS), 2026-12-23: a one-on-one chat with a phone number (a 4: member and no consumer member: Teams 26334's isTFWSmsChat, module 417750) reads "(SMS)" after its preview where another external chat reads "(External)" (sms_external_tag_with_brackets). Unit test a_one_on_one_with_a_phone_number_is_an_sms_chat. Not checked live: the test tenant has no one-on-one SMS chat (the phone-number chat it has is a group, which Teams doesn't tag). "(SMS)" stays English, like "(External)" in the chat list.
+- (Here the test line's number is written as the reserved example 805-555-0100, digit for digit in each form; the real number stays out of the repository.)
 <!-- SECTION:NOTES:END -->

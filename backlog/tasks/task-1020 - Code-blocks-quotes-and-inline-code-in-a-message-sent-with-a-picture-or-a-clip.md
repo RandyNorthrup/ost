@@ -4,7 +4,7 @@ title: Code blocks, quotes and inline code in a message sent with a picture or a
 status: To Do
 assignee: []
 created_date: '2026-12-23T04:55:00Z'
-updated_date: '2026-12-23T11:14:00Z'
+updated_date: '2026-12-24T06:05:00Z'
 labels:
   - compose
 dependencies: []
@@ -39,4 +39,8 @@ Prepared 2026-12-23 (read of the send path on 0.6.3's #896 head, nothing run):
 Live check 2026-12-23 10:32 UTC (testpc1, test3, harness 301fda550 + live timer): with a picture, the message OST posted had <span style="background-color:#ffffff">cargo test</span> where the box had <code>cargo test</code>, and the box's code block (CodeBlockEditor paragraph + pre) was gone. The clip and quote cases weren't shown cleanly (the test typed the lines as one paragraph); the send path is the same. Read the server's edit_html in the next check.
 
 Fix (local-1020 c4a7e5c14, stacked on the post banner fixes): the picture and clip paths and a first message held for its clip send RichText's export (box.formatted), as without media; a message that comes back (rich_back, back_draft, the held clip message) is that export, read back by the importer (richExport). Tests: teams-cli formats_go_out_the_same_with_a_picture_as_without (pasted, uploaded, GIF, sticker: the same HTML apart from the picture, in its place and at its size; mention and custom emoji kept), desktop a_clips_message_keeps_the_texts_formats, tst_compose_send's each-format test, tst_compose_box_returned, tst_first_message_clip. QML red drills q1-q4 red locally; Rust drills e1-e5 in the box run. AC #1 for the clip and the fixed build: the 13:20 UTC slot (G0 without media, G1 picture, G2 clip; edit_html compared).
+
+- Live, 2026-12-23 15:36 UTC (0.6.4 build, test1 on testpc1): G0 plain, G1 with a pasted picture and G2 with a clip read back with the same code block, quote and inline code; G1's picture in its own paragraph as Teams sends it. All deleted.
+
+Closing sweep 2026-12-24: in v0.6.4 (release/0.6.4), main with the merge-back. #2 by ae641a9a8 (src/api/messages_compose_media_tests.rs::formats_go_out_the_same_with_a_picture_as_without, desktop/src/backend_helper_tests.rs::a_clips_message_keeps_the_texts_formats). Not proven: #1, no record of what Teams' own client shows; the 10:32 and 15:36 UTC runs read back from the service only.
 <!-- SECTION:NOTES:END -->

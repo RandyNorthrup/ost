@@ -88,7 +88,8 @@ Item {
         // the open chat).
         property var sentFromBox: []
         // ComposeBox's.
-        function editorHtml() { return (conv.text ? "<p>" + conv.text + "</p>" : "") + conv.media.map(m => "<img src=\"" + m.src + "\" />").join("") }
+        // (RichText's export, as the box sends it: TASK-1020.)
+        function formattedText() { return (conv.text ? "<p>" + conv.text + "</p>" : "") + conv.media.map(m => "<img src=\"" + m.src + "\" />").join("") }
         function mediaInUse() { return conv.media }
         function textOf(html) { const m = /<p>(.*?)<\/p>/.exec(html || ""); return m ? m[1] : "" }
         function adopt(chat, text, clip, media) { conv.chat = chat; conv.text = text; conv.media = media || []; conv.videoClip = clip; conv.sendAfterClip = true; first.started(chat) }
@@ -568,6 +569,8 @@ Item {
             compare(renderer.removed, ["/rec/clip1.mp4"])
             compare(first.heldFor(root.t1).clip.path, "/rec/r.mp4")
             compare(first.heldFor(root.t1).html, "<p>for test1</p>")
+            // (Read back by the importer: TASK-1020.)
+            compare(first.heldFor(root.t1).richExport, true)
         }
         function test_a_removed_clip_waits_for_nothing() {
             conv.adopt(root.t2, "hi test2", root.clip())

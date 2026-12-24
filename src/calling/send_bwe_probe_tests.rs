@@ -345,3 +345,81 @@ fn a_probe_does_not_lift_a_loss_cut() {
     assert_eq!(e.delay_bps, 2_000_000.0);
     assert_eq!(e.delay_bps.min(e.loss_bps), 300_000.0);
 }
+
+/// While the delay detector reads overuse nothing is probed: not the
+/// application-limited probe, not a drop's, not a higher one planned
+/// before; once it clears, probing goes on.
+#[test]
+fn no_probe_while_overusing() {
+    let t0 = Instant::now();
+    let now = t0 + Duration::from_millis(3000);
+    let mut s = raised(t0, 3000);
+    s.estimator.delay_bps = 240_000.0;
+    s.note_drop(3_600_000.0, 240_000.0, now);
+    s.prober.further = Some(2_000_000.0);
+    s.estimator.overusing = true;
+    assert_eq!(s.probe_due(now), None);
+    assert_eq!(
+        s.prober.further, None,
+        "the planned higher probe is dropped"
+    );
+    s.estimator.overusing = false;
+    let c = s.probe_due(now).expect("probing again once it clears");
+    assert!((c.bps - 0.85 * 3_600_000.0).abs() < 1.0, "{c:?}");
+}
+
+/// A probe answered as fast as it went, but its feedback reads overuse:
+/// the estimate stays and nothing higher is tried.
+#[test]
+fn a_probe_answered_while_overusing_does_not_count() {
+    let mut s = SendSide::default();
+    let t0 = Instant::now();
+    s.stamp(&mut media(), t0);
+    let c = s.probe_due(t0).unwrap();
+    let end = send_cluster(&mut s, &c, t0);
+    s.estimator.overusing = true;
+    let n = c.packets as u16;
+    s.on_rtcp(&received(2, n, 4, 5), end + Duration::from_millis(40));
+    assert!(
+        s.estimate_bps() < 700_000.0,
+        "estimate {}",
+        s.estimate_bps()
+    );
+    assert!(s.prober.pending.is_none(), "the probe is done with");
+    assert_eq!(s.prober.further, None);
+    s.estimator.overusing = false;
+    assert_eq!(s.probe_due(end + Duration::from_millis(50)), None);
+}
+
+/// The detector's reading: growing queues read overuse, and it stays after
+/// the episode's one cut (which puts `usage` back to Normal) until the
+/// queues stop growing.
+#[test]
+fn growing_queues_read_overuse_until_they_stop() {
+    let mut e = Estimator::new(START_BPS);
+    let t0 = Instant::now();
+    let mut arrival = 0i64;
+    let mut feed = |e: &mut Estimator, from: u64, to: u64, step: i64| {
+        for i in from..to {
+            let send = t0 + Duration::from_millis(i * 10);
+            arrival += step;
+            e.update(
+                &[PacketResult {
+                    send,
+                    size: 1200,
+                    arrival_us: arrival,
+                }],
+                send,
+            );
+        }
+    };
+    feed(&mut e, 0, 200, 10_000);
+    assert!(!e.overusing);
+    feed(&mut e, 200, 260, 13_000);
+    assert!(e.overusing);
+    assert_eq!(e.usage, Usage::Normal, "the cut has been made");
+    // Delivered as sent again (the queue drains, then holds): it clears.
+    feed(&mut e, 260, 400, 8_000);
+    feed(&mut e, 400, 700, 10_000);
+    assert!(!e.overusing);
+}

@@ -432,7 +432,6 @@ async fn the_busy_notice_says_which_action_it_refused() {
         Refused::ChatRequest("accept"),
         Refused::ChatRequest("block"),
         Refused::CancelScheduled,
-        Refused::SendFiles,
         Refused::ChannelFiles("upload"),
         Refused::ChannelFiles("folder"),
         Refused::ChannelFiles("delete"),

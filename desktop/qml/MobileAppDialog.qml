@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls
 
 // Teams' "Get the Teams mobile app" (Settings and more ▸ Get the mobile
@@ -74,10 +75,10 @@ Popup {
                 color: "transparent"
                 Image { anchors.fill: parent; source: "../assets/dialogs/" + parent.modelData.image; fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: backend.openExternal(parent.modelData.url) }
+                TapHandler { onTapped: Backends.core.openExternal(parent.modelData.url) }
                 Accessible.role: Accessible.Button
                 Accessible.name: modelData.label
-                Accessible.onPressAction: backend.openExternal(modelData.url)
+                Accessible.onPressAction: Backends.core.openExternal(modelData.url)
             }
         }
     }

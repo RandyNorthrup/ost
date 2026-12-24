@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-23T13:51:00Z'
+updated_date: '2026-12-24T06:05:00Z'
 labels:
   - compose
   - 0.6.4
@@ -21,8 +22,14 @@ On 0.6.3 a chat opened while the chat service throttles (a 429 seconds into a fi
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The open chat's failed load is asked for again by itself: after a throttle when the hold ends (Retry-After, a little spread), after an error that may pass 5, 15, 30 and 60 s on, then no more
+- [x] #1 The open chat's failed load is asked for again by itself: after a throttle when the hold ends (Retry-After, a little spread), after an error that may pass 5, 15, 30 and 60 s on, then no more
 - [ ] #2 Never for a chat no longer open, never two loads of one chat at once, never after a sign-out or under another sign-in, never for an error waiting won't change (403, 404)
-- [ ] #3 The status line clears once the load works
+- [x] #3 The status line clears once the load works
 - [ ] #4 Tests: throttled then fine, chat left while waiting, signed out while waiting, 403 not asked again; a red drill
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Closing sweep 2026-12-24: in v0.6.4 (release/0.6.4), main with the merge-back. #1 by 63b78b465 (desktop/src/backend_net_tests.rs::a_chat_opened_while_throttled_loads_when_the_hold_ends, ::a_chats_failed_load_is_asked_again_only_when_it_may_pass); #3 by ff4374e06 (::a_chats_load_clears_only_its_own_error_from_the_status_line). Not proven: #2, no test for two loads of one chat at once; #4, no red drill recorded.
+<!-- SECTION:NOTES:END -->
