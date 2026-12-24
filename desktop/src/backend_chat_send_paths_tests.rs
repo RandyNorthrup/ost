@@ -19,7 +19,6 @@ fn quote() -> api::messages::Quote {
         sender_mri: "8:orgid:00000000-0000-0000-0000-00000000000a".into(),
         sender_name: "Ay".into(),
         preview: "the question".into(),
-        ..Default::default()
     }
 }
 
