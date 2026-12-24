@@ -511,8 +511,8 @@ pub async fn set_for_new_meeting(
 /// options are no longer those (and not the picks either), someone
 /// changed them since: nothing is sent and the answer says `changed`. A
 /// meeting that's gone says `gone` ([`NewMeetingOptions::gone`]: one never
-/// read, `seen` None or empty, reads once more after a 404, then says
-/// `failed`). Whoever comes in with `seen` leaves with it, whatever the
+/// read, `seen` None, reads once more after a 404, then says `failed`;
+/// [`settle`] gives None for an empty `seen`). Whoever comes in with `seen` leaves with it, whatever the
 /// answer, so that a later Try again still checks for changes.
 pub async fn set_for_new_meeting_since(
     client: &TeamsClient,
@@ -540,7 +540,6 @@ pub async fn set_for_new_meeting_since(
         }
         (None, None) => bail!("The new meeting has no Teams meeting link"),
     };
-    let seen = seen.filter(|s| !s.is_empty());
     let never_read = seen.is_none();
     let mut before = read().await;
     if never_read && before.as_ref().err().and_then(status_of) == Some(404) {
