@@ -62,6 +62,9 @@ struct Kept {
 struct Slot {
     writes: AtomicU64,
     kept: tokio::sync::Mutex<Option<Kept>>,
+    /// The properties saved here this session, by name: what they are until
+    /// the next read.
+    saved: Mutex<HashMap<String, String>>,
 }
 
 static SLOTS: Mutex<Option<HashMap<String, Arc<Slot>>>> = Mutex::new(None);
@@ -111,8 +114,42 @@ fn keeping() -> bool {
 /// This test's reads keep their answers, as the app's do.
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
-fn keep_in_this_test() {
+pub(crate) fn keep_in_this_test() {
     KEEP_IN_TEST.with(|k| k.set(true));
+}
+
+/// The properties as last read, however long ago, with no request (None
+/// before the first read, after a write here, or while a read is on its way).
+pub fn last_known(client: &TeamsClient) -> Option<Arc<serde_json::Value>> {
+    let slot = slot(client);
+    let kept = slot.kept.try_lock().ok()?;
+    match kept.as_ref()? {
+        Kept {
+            writes,
+            answer: Answer::Props(v),
+            ..
+        } if *writes == slot.writes.load(Ordering::SeqCst) && keeping() => Some(v.clone()),
+        _ => None,
+    }
+}
+
+/// A property saved here (`value` as sent).
+pub fn note_saved(client: &TeamsClient, name: &str, value: &str) {
+    slot(client)
+        .saved
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(name.to_string(), value.to_string());
+}
+
+/// A property as last saved here this session, if it was.
+pub fn saved_here(client: &TeamsClient, name: &str) -> Option<String> {
+    slot(client)
+        .saved
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(name)
+        .cloned()
 }
 
 /// Whether `url` names the user's properties (any of them).

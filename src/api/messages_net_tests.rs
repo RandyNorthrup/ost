@@ -718,6 +718,98 @@ async fn a_member_without_a_horizon_means_no_seen() {
     assert!(peer_read_horizon(&client, &conv).await.is_err());
 }
 
+/// TASK-0916: Teams 26334 reads a chat's read horizons only for a chat of 2
+/// to 20 members, not a 1:1 with a bot, and only with your read receipts
+/// on (its membersConsumptionHorizon resolver); OST asks for no other.
+#[tokio::test]
+async fn read_horizons_are_read_only_where_teams_reads_them() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let horizons = |conv: &str| {
+        format!(
+            "{CHAT}/v1/threads/{}/consumptionhorizons",
+            crate::api::path_segment(conv)
+        )
+    };
+    let members = |n: usize| {
+        let mut m = vec![json!({ "id": me() })];
+        m.extend((1..n).map(|i| json!({ "id": format!("8:orgid:m{i}") })));
+        json!({ "members": m })
+    };
+    let group = |name: &str, n: usize| {
+        let conv = format!("19:{name}@thread.v2");
+        server.json(
+            "GET",
+            &format!("{CHAT}/v1/threads/{}?view", crate::api::path_segment(&conv)),
+            200,
+            members(n),
+        );
+        server.json(
+            "GET",
+            &horizons(&conv),
+            200,
+            json!({ "consumptionhorizons": [] }),
+        );
+        conv
+    };
+    let alone = group("alone-0916", 1);
+    let twenty = group("twenty-0916", 20);
+    let large = group("large-0916", 21);
+    let bot = "19:bot-0916@thread.v2";
+    server.json(
+        "GET",
+        &format!("{CHAT}/v1/threads/{}?view", crate::api::path_segment(bot)),
+        200,
+        json!({ "members": [{ "id": me() }, { "id": "28:bot-0916" }] }),
+    );
+    for conv in [&alone, &twenty, &large, &bot.to_string()] {
+        assert_eq!(peer_read_horizon(&client, conv).await.unwrap(), None);
+    }
+    assert_eq!(server.requests_to(&horizons(&twenty)).len(), 1);
+    for conv in [&alone, &large, &bot.to_string()] {
+        assert!(server.requests_to(&horizons(conv)).is_empty(), "{conv}");
+    }
+    assert_eq!(roster_size(&large), Some(21));
+
+    // Read receipts turned off: none is read, the chat of twenty neither.
+    crate::api::user_props::keep_in_this_test();
+    server.json(
+        "GET",
+        &format!("{CHAT}/v1/users/ME/properties"),
+        200,
+        json!({ "readReceiptsEnabled": "false" }),
+    );
+    assert!(!read_receipts_enabled(&client).await.unwrap());
+    assert_eq!(peer_read_horizon(&client, &twenty).await.unwrap(), None);
+    assert_eq!(server.requests_to(&horizons(&twenty)).len(), 1);
+    // (And no request to learn it: the preference as last read.)
+    let props = format!("{CHAT}/v1/users/ME/properties");
+    assert_eq!(server.requests_to(&props).len(), 1);
+    // Turned on here: read again, with no read of the preference.
+    server.json("PUT", &props, 200, json!({}));
+    set_read_receipts_enabled(&client, true).await.unwrap();
+    peer_read_horizon(&client, &twenty).await.unwrap();
+    assert_eq!(server.requests_to(&horizons(&twenty)).len(), 2);
+    assert_eq!(
+        server
+            .requests_to(&props)
+            .iter()
+            .filter(|r| r.method == "GET")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn teams_reads_no_read_horizons_for_notes_a_new_chat_or_a_preview() {
+    let two = ["8:orgid:a".to_string(), "8:orgid:b".to_string()];
+    assert!(reads_horizons("19:x@thread.v2", &two, true));
+    assert!(!reads_horizons("19:x@thread.v2", &two, false));
+    for id in ["48:notes", "newchat", "19:tflfed:preview-x@thread.v2"] {
+        assert!(!reads_horizons(id, &two, true), "{id}");
+    }
+}
+
 #[tokio::test]
 async fn a_threads_modality_and_a_conversations_facts_are_read() {
     let server = MockServer::start();
