@@ -83,6 +83,17 @@ impl TeamsClient {
         self.session
     }
 
+    /// Another handle on the same sign-in (its HTTP client and config are
+    /// shared, its session the same), for work that goes on in a task of
+    /// its own.
+    pub(crate) fn detached(&self) -> TeamsClient {
+        TeamsClient {
+            http: self.http.clone(),
+            config: self.config.clone(),
+            session: self.session,
+        }
+    }
+
     /// The signed-in user's display name, for message `imdisplayname`.
     pub fn display_name(&self) -> Option<String> {
         self.config.display_name()
