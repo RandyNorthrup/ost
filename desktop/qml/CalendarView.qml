@@ -5506,6 +5506,8 @@ Item {
                             editingId: f.editingId || "", sendPersonalInvites: !!f.sendPersonalInvites, timeZone: root.mtTimeZone,
                             templateId: f.templateId || "", guests: f.guests || [], bodyChanged: !!f.bodyChanged,
                             recurrenceChanged: !!f.recurrenceChanged, targetAudience: f.targetAudience || 0, scope: f.scope || "",
+                            // (A series' rule as read, and what of it changed; TASK-1065.)
+                            recurrenceKept: !!f.recurrenceKept, recurrenceRangeSet: !!f.recurrenceRangeSet, recurrenceIntervalSet: !!f.recurrenceIntervalSet,
                             outlook: f.outlook || {}, schedulingEvent: f.schedulingEvent || null,
                             // A new event's calendar (the form's picker), categories,
                             // reminder and Private.

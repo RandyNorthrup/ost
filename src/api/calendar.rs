@@ -611,6 +611,33 @@ fn personal_update_body(
                     o.insert(k.into(), v.clone());
                 }
             }
+        } else if form.recurrence_kept {
+            // Its own rule as read (TASK-1065): the pattern and the range's
+            // kind as they were, with the form's count, dates or end; without
+            // a repeat to keep, nothing is sent rather than the form's lossy
+            // reading.
+            let (Some(t), Some(p), Some(r)) = (
+                cur.get("eventType").filter(|v| !v.is_null()),
+                cur.get("eventRecurrencePattern").filter(|v| v.is_object()),
+                cur.get("eventRecurrenceRange").filter(|v| v.is_object()),
+            ) else {
+                bail!(KEPT_REPEAT_REFUSED);
+            };
+            let range = mt_kept_range(
+                r,
+                o.get("eventRecurrenceRange")
+                    .unwrap_or(&serde_json::Value::Null),
+                form.recurrence_range_set,
+            );
+            let pattern = mt_kept_pattern(
+                p,
+                o.get("eventRecurrencePattern")
+                    .unwrap_or(&serde_json::Value::Null),
+                form.recurrence_interval_set,
+            )?;
+            o.insert("eventType".into(), t.clone());
+            o.insert("eventRecurrencePattern".into(), pattern);
+            o.insert("eventRecurrenceRange".into(), range);
         }
         // The invitees: the form's once it holds the event's own (it was
         // filled from them); else the event's are kept beside any added,
@@ -4353,6 +4380,21 @@ pub struct MeetingForm {
     /// Whether the repeat changed since the form opened: an update then
     /// sends the series its new recurrence (Outlook's "Edit series").
     pub recurrence_changed: bool,
+    /// The series' own rule as read stays (TASK-1065): with
+    /// `recurrence_changed`, its pattern (a relative monthly or yearly one,
+    /// its first day of the week) and its range's kind and count go out as
+    /// the loaded event has them, which the form shows lossily ("the fourth
+    /// Thursday" as a day of the month, "12 times" as no end). MeetingForm
+    /// sets it while the rule's unit and weekdays are the ones read.
+    pub recurrence_kept: bool,
+    /// With `recurrence_kept`: an end date was set or removed, so the range
+    /// is the form's (an end date or none) under the kept pattern; without
+    /// it the range's kind stays (a numbered one keeps its count).
+    pub recurrence_range_set: bool,
+    /// With `recurrence_kept`: the count (Repeat every) was changed, so the
+    /// kept pattern takes the form's; without it the pattern's own count
+    /// stays.
+    pub recurrence_interval_set: bool,
     /// Who gets the update when only the attendees changed (Outlook's
     /// "Send update" prompt): 0 not asked, 1 all attendees, 2 only those
     /// added or removed.
@@ -5169,6 +5211,21 @@ pub async fn send_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
         path_id = event_path_id(master)?.to_string();
         cur = get(path_id.clone()).await?;
     }
+    // This and all following events, its rule kept as read: the series' own
+    // rule is its master's (Graph gives an occurrence no recurrence).
+    if form.recurrence_changed
+        && form.recurrence_kept
+        && cur.get("recurrence").is_none_or(|r| r.is_null())
+        && let Some(master) = cur
+            .get("seriesMasterId")
+            .and_then(|m| m.as_str())
+            .filter(|m| !m.is_empty())
+    {
+        let m = get(event_path_id(master)?.to_string()).await?;
+        if let Some(r) = m.get("recurrence").filter(|r| r.is_object()) {
+            cur["recurrence"] = r.clone();
+        }
+    }
     let tz = mailbox_time_zone().await;
     let body = update_event_request(&ews_id(&path_id), &cur, form, &tz)?;
     let v = owa_action("UpdateCalendarEvent", &body).await?;
@@ -5266,9 +5323,27 @@ fn update_event_request(
     // This and all following events (EventScope 2, captured 2026-11-23): a
     // new repeat starts on the occurrence's date.
     let following = form.scope == "following";
-    if form.recurrence_changed
-        && let Some(mut r) = form.recurrence.as_ref().and_then(ews_recurrence)
-    {
+    let kept = || {
+        let r = form.recurrence.as_ref()?;
+        let kept = Kept {
+            interval: r
+                .get("pattern")
+                .and_then(form_pattern_interval)
+                .filter(|_| form.recurrence_interval_set),
+            range_set: form.recurrence_range_set,
+        };
+        ews_kept_recurrence(cur.get("recurrence")?, r.get("range")?, kept)
+    };
+    // (Kept but not something Outlook's form can send as read: nothing is
+    // sent rather than the form's lossy reading of it; TASK-1065.)
+    let repeat = if !form.recurrence_changed {
+        None
+    } else if form.recurrence_kept {
+        Some(kept().ok_or_else(|| anyhow::anyhow!(KEPT_REPEAT_REFUSED))?)
+    } else {
+        form.recurrence.as_ref().and_then(ews_recurrence)
+    };
+    if let Some(mut r) = repeat {
         if following {
             r["RecurrenceRange"]["StartDate"] =
                 crate::clock::format(start.date(), "%Y-%m-%d").into();
@@ -5522,6 +5597,243 @@ fn ews_recurrence(r: &serde_json::Value) -> Option<serde_json::Value> {
     Some(
         serde_json::json!({ "__type": "RecurrenceType:#Exchange", "RecurrencePattern": pattern, "RecurrenceRange": range }),
     )
+}
+
+/// A series whose own rule stays while its count, dates or end change, but
+/// which can't be sent as it was read (TASK-1065): nothing is sent, and the
+/// form stays open with this.
+pub const KEPT_REPEAT_REFUSED: &str = "This series' repeat can't be changed here without changing its rule. Change it in Outlook. Nothing was sent.";
+
+/// A series' repeat as Graph read it (`{pattern: {type, interval, daysOfWeek,
+/// index, month, dayOfMonth, firstDayOfWeek}, range: {type, numberOfOccurrences,
+/// …}}`), kept while its count, dates or end change (TASK-1065): Outlook's
+/// `RecurrenceType` with the pattern and the range's kind as read (relative
+/// monthly and yearly with their index, the first day of the week, a count),
+/// the form's count when `kept` has one, and the form's range start, and its
+/// end for a range that has one (or the form's range kind when an end was set
+/// or removed). None for a pattern it can't send as read.
+fn ews_kept_recurrence(
+    read: &serde_json::Value,
+    form_range: &serde_json::Value,
+    kept: Kept,
+) -> Option<serde_json::Value> {
+    let p = read.get("pattern")?;
+    let rg = read.get("range").cloned().unwrap_or_default();
+    let s = |v: &serde_json::Value, k: &str| {
+        v.get(k)
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let n = |k: &str| p.get(k).and_then(|x| x.as_u64());
+    let upper = |t: &str| {
+        let mut c = t.chars();
+        c.next()
+            .map(|f| f.to_uppercase().chain(c).collect::<String>())
+            .unwrap_or_default()
+    };
+    let days: Vec<String> = p
+        .get("daysOfWeek")
+        .and_then(|d| d.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|d| d.as_str())
+                .map(|d| upper(&d.to_ascii_lowercase()))
+                .collect()
+        })
+        .unwrap_or_default();
+    // (A relative pattern names one day, or Outlook's Day, Weekday or
+    // WeekendDay for all seven, Monday to Friday, or Saturday and Sunday.)
+    let relative_day = || -> Option<String> {
+        let mut d = days.clone();
+        d.sort();
+        let weekdays = ["Friday", "Monday", "Thursday", "Tuesday", "Wednesday"];
+        match d.len() {
+            1 => Some(d[0].clone()),
+            7 => Some("Day".into()),
+            5 if d == weekdays => Some("Weekday".into()),
+            2 if d == ["Saturday", "Sunday"] => Some("WeekendDay".into()),
+            _ => None,
+        }
+    };
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    let month = || {
+        n("month")
+            .filter(|m| (1..=12).contains(m))
+            .map(|m| MONTHS[m as usize - 1])
+    };
+    let index = || {
+        Some(upper(&s(p, "index").to_ascii_lowercase()))
+            .filter(|i| !i.is_empty())
+            .unwrap_or_else(|| "First".into())
+    };
+    let interval = kept.interval.or_else(|| n("interval")).unwrap_or(1).max(1);
+    let kind = |t: &str| (format!("{t}:#Exchange"), t.to_string());
+    let pattern = match s(p, "type").to_ascii_lowercase().as_str() {
+        "daily" => {
+            let (ty, name) = kind("DailyRecurrence");
+            serde_json::json!({ "__type": ty, "__typename": name, "Interval": interval })
+        }
+        "weekly" if !days.is_empty() => {
+            let (ty, name) = kind("WeeklyRecurrence");
+            let first = Some(upper(&s(p, "firstDayOfWeek").to_ascii_lowercase()))
+                .filter(|f| !f.is_empty())
+                .unwrap_or_else(|| "Sunday".into());
+            serde_json::json!({ "__type": ty, "__typename": name, "DaysOfWeek": days.join(" "), "FirstDayOfWeek": first, "Interval": interval })
+        }
+        "absolutemonthly" => {
+            let (ty, name) = kind("AbsoluteMonthlyRecurrence");
+            serde_json::json!({ "__type": ty, "__typename": name, "DayOfMonth": n("dayOfMonth")?, "Interval": interval })
+        }
+        "relativemonthly" => {
+            let (ty, name) = kind("RelativeMonthlyRecurrence");
+            serde_json::json!({ "__type": ty, "__typename": name, "DaysOfWeek": relative_day()?, "DayOfWeekIndex": index(), "Interval": interval })
+        }
+        // (Outlook's yearly repeats have no count: one other than every
+        // year can't be sent as read.)
+        "absoluteyearly" | "relativeyearly" if interval != 1 => return None,
+        "absoluteyearly" => {
+            let (ty, name) = kind("AbsoluteYearlyRecurrence");
+            serde_json::json!({ "__type": ty, "__typename": name, "DayOfMonth": n("dayOfMonth")?, "Month": month()? })
+        }
+        "relativeyearly" => {
+            let (ty, name) = kind("RelativeYearlyRecurrence");
+            serde_json::json!({ "__type": ty, "__typename": name, "DaysOfWeek": relative_day()?, "DayOfWeekIndex": index(), "Month": month()? })
+        }
+        _ => return None,
+    };
+    let date = |v: &serde_json::Value, k: &str| {
+        v.get(k)
+            .and_then(|d| d.as_str())
+            .and_then(|d| d.get(..10))
+            .filter(|d| !d.starts_with("0001"))
+            .map(str::to_string)
+    };
+    let start = date(form_range, "startDate")?;
+    // (Until set or removed: the form's end, or none, over the kind read.)
+    let kind_read = if kept.range_set {
+        if date(form_range, "endDate").is_some() {
+            "enddate".to_string()
+        } else {
+            "noend".to_string()
+        }
+    } else {
+        s(&rg, "type").to_ascii_lowercase()
+    };
+    let range = match kind_read.as_str() {
+        "numbered" => {
+            let (ty, name) = kind("NumberedRecurrence");
+            let count = rg
+                .get("numberOfOccurrences")
+                .and_then(|c| c.as_u64())
+                .filter(|c| *c > 0)?;
+            serde_json::json!({ "__type": ty, "__typename": name, "NumberOfOccurrences": count, "StartDate": start })
+        }
+        "enddate" => {
+            let (ty, name) = kind("EndDateRecurrence");
+            let end = date(form_range, "endDate").or_else(|| date(&rg, "endDate"))?;
+            serde_json::json!({ "__type": ty, "__typename": name, "EndDate": end, "StartDate": start })
+        }
+        _ => {
+            let (ty, name) = kind("NoEndRecurrence");
+            serde_json::json!({ "__type": ty, "__typename": name, "StartDate": start })
+        }
+    };
+    Some(
+        serde_json::json!({ "__type": "RecurrenceType:#Exchange", "RecurrencePattern": pattern, "RecurrenceRange": range }),
+    )
+}
+
+/// What of the form's repeat goes into a kept one (TASK-1065): its count
+/// (Repeat every), and whether Until was set or removed.
+#[derive(Debug, Clone, Copy, Default)]
+struct Kept {
+    interval: Option<u64>,
+    range_set: bool,
+}
+
+/// The count (Repeat every) of the form's pattern (MeetingForm's
+/// makeRecurrence: `{patternType, daily|weekly|monthly|yearly: {interval}}`).
+fn form_pattern_interval(p: &serde_json::Value) -> Option<u64> {
+    ["daily", "weekly", "monthly", "yearly"]
+        .iter()
+        .find_map(|k| p.get(*k)?.get("interval")?.as_u64())
+        .filter(|n| *n > 0)
+}
+
+/// The middle tier's pattern as read, kept (TASK-1065): as it was, with the
+/// form's count when that was changed (`interval_set`), written where the
+/// read pattern holds its own: at the top (`{type, interval}`) and in each
+/// part that has one (`{patternType, relativeMonthly: {interval}}`). A
+/// pattern with no count of its own anywhere is refused rather than sent
+/// with the new count lost.
+fn mt_kept_pattern(
+    read: &serde_json::Value,
+    form: &serde_json::Value,
+    interval_set: bool,
+) -> Result<serde_json::Value> {
+    let mut p = read.clone();
+    if !interval_set {
+        return Ok(p);
+    }
+    let n = form_pattern_interval(form).ok_or_else(|| anyhow::anyhow!(KEPT_REPEAT_REFUSED))?;
+    let mut written = false;
+    if let Some(o) = p.as_object_mut() {
+        if o.contains_key("interval") {
+            o.insert("interval".into(), n.into());
+            written = true;
+        }
+        for part in o.values_mut() {
+            if let Some(inner) = part.as_object_mut()
+                && inner.contains_key("interval")
+            {
+                inner.insert("interval".into(), n.into());
+                written = true;
+            }
+        }
+    }
+    if !written {
+        bail!(KEPT_REPEAT_REFUSED);
+    }
+    Ok(p)
+}
+
+/// The middle tier's range as read, kept (TASK-1065): its kind and count as
+/// they were, the form's start, and the form's end for a range that ends on
+/// a date; `range_set` (an end set or removed): the form's range.
+fn mt_kept_range(
+    read: &serde_json::Value,
+    form_range: &serde_json::Value,
+    range_set: bool,
+) -> serde_json::Value {
+    if range_set && form_range.is_object() {
+        return form_range.clone();
+    }
+    let mut r = read.clone();
+    if let Some(s) = form_range.get("startDate").filter(|s| !s.is_null()) {
+        r["startDate"] = s.clone();
+    }
+    let ends = read
+        .get("type")
+        .and_then(|t| t.as_str())
+        .is_some_and(|t| t.eq_ignore_ascii_case("endDate"));
+    if ends && let Some(e) = form_range.get("endDate").filter(|e| !e.is_null()) {
+        r["endDate"] = e.clone();
+    }
+    r
 }
 
 /// Cancel a meeting you organise, with an optional note, for one event, this
@@ -5820,7 +6132,7 @@ pub async fn update_team_meeting(
         form
     };
     let changes = mt_event(form, me, Some(&mail))?;
-    team_event_changes(&mut ev, &changes, form, &mail);
+    team_event_changes(&mut ev, &changes, form, &mail)?;
     let kind = team_event_kind(event_type);
     let online = if form.online { "true" } else { "false" };
     let url = crate::auth::token_hosts::service_url(
@@ -5882,7 +6194,7 @@ fn team_event_changes(
     changes: &serde_json::Value,
     form: &MeetingForm,
     team_mail: &str,
-) {
+) -> Result<()> {
     for k in [
         "endTime",
         "eventTimeZone",
@@ -5901,9 +6213,38 @@ fn team_event_changes(
     // The repeat as loaded unless the form changed it (the form reads a
     // relative or numbered repeat lossily).
     if form.recurrence_changed {
-        for k in ["eventRecurrencePattern", "eventRecurrenceRange"] {
-            if let Some(v) = changes.get(k) {
-                ev[k] = v.clone();
+        // (Its own rule as read: the pattern and the range's kind as loaded,
+        // with the form's count, dates or end; TASK-1065.)
+        let read = (
+            ev.get("eventRecurrencePattern")
+                .filter(|p| p.is_object())
+                .cloned(),
+            ev.get("eventRecurrenceRange")
+                .filter(|r| r.is_object())
+                .cloned(),
+        );
+        match read {
+            (Some(p), Some(r)) if form.recurrence_kept => {
+                ev["eventRecurrenceRange"] = mt_kept_range(
+                    &r,
+                    &changes["eventRecurrenceRange"],
+                    form.recurrence_range_set,
+                );
+                ev["eventRecurrencePattern"] = mt_kept_pattern(
+                    &p,
+                    &changes["eventRecurrencePattern"],
+                    form.recurrence_interval_set,
+                )?;
+            }
+            // (Kept, but the loaded event has no repeat to keep: nothing is
+            // sent rather than the form's lossy reading.)
+            _ if form.recurrence_kept => bail!(KEPT_REPEAT_REFUSED),
+            _ => {
+                for k in ["eventRecurrencePattern", "eventRecurrenceRange"] {
+                    if let Some(v) = changes.get(k) {
+                        ev[k] = v.clone();
+                    }
+                }
             }
         }
     }
@@ -6005,6 +6346,7 @@ fn team_event_changes(
         }
     }
     ev["attendees"] = serde_json::Value::Array(people);
+    Ok(())
 }
 
 /// A team event's places as the form lists them (`names`, Teams' location
@@ -7778,7 +8120,8 @@ mod older_tests {
             mri: "8:orgid:4287e791-1b98-4963-8b94-281c50472683".into(),
         };
         let changes = super::mt_event(&form, &me, Some("OSTTestTeam@scnetsolutions.com")).unwrap();
-        super::team_event_changes(&mut ev, &changes, &form, "OSTTestTeam@scnetsolutions.com");
+        super::team_event_changes(&mut ev, &changes, &form, "OSTTestTeam@scnetsolutions.com")
+            .unwrap();
         assert_eq!(ev["subject"], "Design review (moved)");
         assert_eq!(ev["location"], "Microsoft Teams Meeting");
         assert_eq!(ev["eventRecurrencePattern"]["patternType"], 4);
@@ -7857,7 +8200,8 @@ mod older_tests {
             mri: "8:orgid:4287e791-1b98-4963-8b94-281c50472683".into(),
         };
         let changes = super::mt_event(&form, &me, Some("OSTTestTeam@scnetsolutions.com")).unwrap();
-        super::team_event_changes(&mut ev, &changes, &form, "OSTTestTeam@scnetsolutions.com");
+        super::team_event_changes(&mut ev, &changes, &form, "OSTTestTeam@scnetsolutions.com")
+            .unwrap();
         assert_eq!(ev["location"], "Microsoft Teams Meeting");
         assert_eq!(
             ev["meetingLocations"][0]["displayName"],
@@ -7915,7 +8259,8 @@ mod older_tests {
         let apply = |f: &super::MeetingForm| {
             let mut ev = loaded.clone();
             let changes = super::mt_event(f, &me, Some("OSTTestTeam@scnetsolutions.com")).unwrap();
-            super::team_event_changes(&mut ev, &changes, f, "OSTTestTeam@scnetsolutions.com");
+            super::team_event_changes(&mut ev, &changes, f, "OSTTestTeam@scnetsolutions.com")
+                .unwrap();
             ev
         };
         let addresses = |ev: &serde_json::Value| -> Vec<String> {
@@ -9016,6 +9361,10 @@ mod invitees_net_tests;
 #[cfg(test)]
 #[path = "calendar_team_event_tests.rs"]
 mod team_event_tests;
+
+#[cfg(test)]
+#[path = "calendar_kept_rule_tests.rs"]
+mod kept_rule_tests;
 
 #[cfg(test)]
 #[path = "calendar_other_calendar_tests.rs"]
