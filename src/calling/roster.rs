@@ -1449,7 +1449,8 @@ mod tests {
         // The list names only you: of the others only Bo, a tenant's own
         // person, is taken out.
         let list = vec![person(me)];
-        let gone: Vec<&str> = list_changes(&roster, &list, me)
+        let changes = list_changes(&roster, &list, me);
+        let gone: Vec<&str> = changes
             .iter()
             .filter(|p| !p.active)
             .map(|p| p.id.as_str())
