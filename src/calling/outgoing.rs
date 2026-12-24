@@ -106,6 +106,9 @@ pub struct OutgoingCall {
     links_at: (String, String),
     /// How many times the conversation took our callbacks at a new address.
     relinks: u64,
+    /// The call's roster pushes counted when the conversation last took
+    /// them at a new address: any after that count as pushes there.
+    pushes_at_relink: u64,
     /// The conversation's joinMeetingGroup and leaveMeetingGroup links
     /// (Interpreter's language groups).
     group_links: (Option<String>, Option<String>),
@@ -1741,14 +1744,23 @@ impl OutgoingCall {
 
     /// The conversation took our callbacks at `to` (it answered the
     /// [`LinksUpdate`] that moved them there): the call's pushes come to
-    /// that session now.
-    pub fn links_moved_to(&mut self, to: &(String, String)) {
+    /// that session now. `pushes` is the call's roster pushes counted as
+    /// the answer came ([`Self::pushes_at_relink`]).
+    pub fn links_moved_to(&mut self, to: &(String, String), pushes: u64) {
         // (Only where they were last asked to go: an older answer that
         // comes late doesn't take them back.)
         if self.links_at != *to && self.callbacks == *to {
             self.links_at = to.clone();
             self.relinks += 1;
+            self.pushes_at_relink = pushes;
         }
+    }
+
+    /// The call's roster pushes counted when the conversation last took
+    /// its callbacks at a new address ([`Self::links_moved_to`]): a push
+    /// after that is one there, however soon it came.
+    pub fn pushes_at_relink(&self) -> u64 {
+        self.pushes_at_relink
     }
 
     /// How many times the conversation took the call's callbacks at a new
@@ -6621,6 +6633,7 @@ impl Placed<'_> {
                 params.endpoint_id.to_string(),
             ),
             relinks: 0,
+            pushes_at_relink: 0,
             group_links: (
                 conversation_link(response, "joinMeetingGroup"),
                 conversation_link(response, "leaveMeetingGroup"),
