@@ -509,7 +509,9 @@ Item {
     property string previewUrl: ""
     /// Link previews are allowed here (the conversation decides).
     property bool previewsAllowed: true
-    readonly property bool previewShown: (!!urlPreview && urlPreview.enabled || appCardCollapsedShown) && previewsAllowed && !editing && cloudFiles.length === 0 && !videoClip
+    // (Not beside files, local ones too: a files message carries no
+    // preview, and 0.6.4 showed one it didn't send.)
+    readonly property bool previewShown: (!!urlPreview && urlPreview.enabled || appCardCollapsedShown) && previewsAllowed && !editing && cloudFiles.length === 0 && files.length === 0 && !videoClip
     // An app's link card (TASK-0168): a link to a site with a Teams app gets
     // that app's card (api::link_unfurl), which Collapse preview turns into
     // the plain preview (sent so) and X removes.
@@ -535,7 +537,10 @@ Item {
     /// The conversation the link's app is asked from.
     property string chatId: ""
     // (An app's compose action can put its card here too: `fromApp`.)
-    readonly property bool appCardShown: !!appCard && !appCard.removed && !appCard.collapsed && (previewsAllowed || appCard.fromApp === true) && !editing && cloudFiles.length === 0 && !videoClip
+    // (A link's card as its preview: not beside files or a clip. An app's
+    // own card shows whatever else the box holds: Send says when it can't
+    // go, with files.)
+    readonly property bool appCardShown: !!appCard && !appCard.removed && !appCard.collapsed && !editing && (appCard.fromApp === true || previewsAllowed && cloudFiles.length === 0 && files.length === 0 && !videoClip)
     readonly property bool appCardCollapsedShown: !!appCard && !appCard.removed && appCard.collapsed === true && !!appCard.preview
     readonly property var shownPreview: appCardCollapsedShown ? Object.assign({}, appCard.preview, { enabled: true }) : urlPreview
     /// A SharePoint or OneDrive file's address (its path, or a sharing
@@ -2743,6 +2748,11 @@ Item {
         const media = root.mediaInUse()
         const html = text || media.length ? root.formattedText() : ""
         const quote = root.quote ? JSON.stringify(root.quote) : ""
+        // Nor an app's card (its files message can't carry it).
+        if (files.length && root.appCard && root.appCard.fromApp && !root.appCard.removed) {
+            root.showBanner(qsTr("An app's card can't go with files yet. Remove the files or the card, then send."), false, 3000, false)
+            return false
+        }
         // Files can't go with a scheduled reply yet (with a clip too: its
         // files go after it, at once): said before anything goes, the box
         // keeps it all (0.6.4 sent it at once, without a word).
@@ -2757,7 +2767,9 @@ Item {
         const loopJson = root.loopForSend()
         const plain = !files.length && !root.videoClip
         chatBackend.setNextUrlPreview(plain ? root.previewForSend() : "")
-        chatBackend.setNextAppCard(plain ? root.appCardForSend() : "")
+        // (An app's own card goes with a clip too, as the main window's
+        // clip message carries it; with files it was refused above.)
+        chatBackend.setNextAppCard(plain || (!files.length && root.appCard && root.appCard.fromApp) ? root.appCardForSend() : "")
         chatBackend.setNextImportance(root.importance)
         // (Files with one were refused above.)
         chatBackend.setNextSchedule(root.scheduleAt > 0 ? String(Math.round(root.scheduleAt)) : "")

@@ -37,6 +37,14 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 - **An app's card sent on its own arrives.** A poll or another app's card
   sent with no text was never posted, and the box cleared. It now goes, as
   it already did in a reply (TASK-1073).
+- **A link preview or app card goes only with its own message.** Beside
+  files, the box showed a link's preview or card that the files message
+  didn't carry, and a later message could take it, a quick reply even in
+  another chat. The box no longer shows a link's preview or card beside
+  files, an app's own card with files gets "An app's card can't go with
+  files yet" at Send instead of being dropped, a reply's recorded clip
+  takes an app's card with it, and whatever a message didn't take is
+  cleared after it (TASK-1073).
 
 ## [0.6.4] - 2026-12-24
 

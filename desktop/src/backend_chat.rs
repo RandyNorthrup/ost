@@ -8867,7 +8867,7 @@ impl qobject::ChatBackend {
     /// video clip): the clip's card, then the text, as a chat's clip
     /// message, in the post's thread.
     pub fn send_thread_clip(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         channel_id: &QString,
         root_id: &QString,
         clip_json: &QString,
@@ -8891,7 +8891,10 @@ impl qobject::ChatBackend {
             also_channel,
             url_preview: None,
             url_preview_on_send: false,
-            app_card: None,
+            // (An app's own card, set just before, goes with the clip, as
+            // the main window's clip message carries it; a link's card or
+            // preview isn't shown beside a clip, and isn't set.)
+            app_card: self.as_mut().rust_mut().next_app_card.take(),
             importance: String::new(),
             loop_component: None,
             schedule_ms: None,

@@ -84,6 +84,9 @@ QtObject {
     /// Send, before anything goes; the box keeps it all (0.6.4: sent at
     /// once, without a word).
     readonly property string filesWithSchedule: qsTr("Files can't go with a scheduled message yet. Remove the files or the schedule, then send.")
+    /// An app's own card (a poll) can't go with files yet: the files
+    /// message can't carry it (0.6.4 showed it and dropped it).
+    readonly property string filesWithAppCard: qsTr("An app's card can't go with files yet. Remove the files or the card, then send.")
     readonly property string windowSchedule: qsTr("A chat in its own window can't schedule messages yet. Send it from the main window, or clear the schedule.")
 
     /// Why the backend would refuse `p` (Teams' words), or "".
@@ -126,6 +129,7 @@ QtObject {
         if (box.hasFiles && root.postFieldsSet(box.postKept)) return root.filesWithPost
         if (box.popout && box.scheduleAt > 0) return root.windowSchedule
         if (box.hasFiles && !box.clip && box.scheduleAt > 0) return root.filesWithSchedule
+        if (box.hasFiles && !box.clip && box.appCardFromApp && box.appCard) return root.filesWithAppCard
         const p = root.plan(box)
         const why = root.refusal(p)
         if (why) return why
@@ -152,10 +156,7 @@ QtObject {
                 // text, as Teams'; 0.6.4 sent nothing for a card alone.)
                 c.sendChatWindowMessage(box.chatId, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
             }
-            // (The component and the delivery option go with this message
-            // only.)
-            c.setNextLoop("")
-            c.setNextImportance("")
+            root.clearNext()
             return ""
         }
         c.setReplyQuote(box.quoting ? JSON.stringify(box.quoting) : "")
@@ -168,8 +169,10 @@ QtObject {
         if (p.path === "clip") {
             // (Refused at its send after all, its time passed since the
             // check: nothing went, and the box keeps it.)
-            if (!c.sendWithClip(JSON.stringify(box.clip), p.body, JSON.stringify(p.media)))
+            if (!c.sendWithClip(JSON.stringify(box.clip), p.body, JSON.stringify(p.media))) {
+                root.clearNext()
                 return root.refusal(p) || qsTr("This message was scheduled for a time in the past.")
+            }
         } else if (p.path === "filesHtml" || p.path === "files") {
             // Formatted text (or a mention) goes with the files as Teams
             // HTML, as without files.
@@ -184,6 +187,22 @@ QtObject {
         } else if (p.path === "message") {
             root.sendText(p.body)
         }
+        root.clearNext()
         return ""
+    }
+    /// What go() set for its message and the send didn't take (a files
+    /// message takes no link preview, app card, Loop component, schedule
+    /// or post fields, a Threads subject among them; a send refused at
+    /// its send takes nothing): cleared, so no later send takes it, in
+    /// this chat or another (0.6.4: a smart reply took a pop-out's).
+    function clearNext() {
+        const c = root.chats
+        c.setNextUrlPreview("")
+        c.setNextAppCard("")
+        c.setNextLoop("")
+        c.setReplyQuote("")
+        c.setNextImportance("")
+        c.setNextSchedule("")
+        c.setNextPost("")
     }
 }

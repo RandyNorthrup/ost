@@ -129,6 +129,17 @@ fn a_reply_with_files_whose_pictures_cant_upload_comes_back() {
     assert!(b.contains("chat: thread,"), "{b}");
 }
 
+/// A recorded clip's reply takes an app's own card set for it, as the
+/// main window's clip message does.
+#[test]
+fn a_clips_reply_takes_its_apps_card() {
+    let b = body_of("send_thread_clip");
+    assert!(
+        b.contains("app_card: self.as_mut().rust_mut().next_app_card.take(),"),
+        "{b}"
+    );
+}
+
 /// The bug a chat window had (F9): its message's HTML made straight from
 /// the box, the pasted picture not uploaded, goes as an empty picture.
 #[test]

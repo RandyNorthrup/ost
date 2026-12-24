@@ -7476,7 +7476,11 @@ Rectangle {
             text: root.plainText(), formatted: compose.formattedText(),
             media: compose.mediaInUse(), loop: !!compose.loop, loopJson: compose.loopForSend(),
             appCardFromApp: !!(compose.appCard && compose.appCard.fromApp),
-            preview: compose.previewForSend(), appCard: compose.appCardForSend(),
+            // (A files message carries no link preview or link card, and
+            // the box shows none beside files; an app's own card is
+            // refused at Send with files.)
+            preview: root.hasFiles ? "" : compose.previewForSend(),
+            appCard: root.hasFiles && !(compose.appCard && compose.appCard.fromApp) ? "" : compose.appCardForSend(),
             clip: c ? { id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" } : null,
             quoting: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt, postKept: root.postKept(),
             post: compose.post && !root.hasFiles ? compose.postFields() : root.threadsLayout ? JSON.stringify({ threads: true, subject: compose.formatting ? compose.subject : "" }) : ""
