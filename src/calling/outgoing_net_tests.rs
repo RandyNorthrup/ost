@@ -86,6 +86,16 @@ fn call() -> OutgoingCall {
         properties_link: Some(l("updateParticipantProperties")),
         role_link: Some(l("updateParticipantRole")),
         settings_link: Some(l("updateMeetingSettings")),
+        notification_link: Some(l("notificationLinks")),
+        registered: json!({
+            "roster": { "type": "Delta", "rosterUpdate": cb("conversation/rosterUpdate/") },
+            "links": {
+                "conversationEnd": cb("conversation/conversationEnd/"),
+                "conversationUpdate": cb("conversation/conversationUpdate/"),
+            },
+        }),
+        links_at: (SURL.into(), EP.into()),
+        relinks: 0,
         group_links: (Some(l("joinMeetingGroup")), Some(l("leaveMeetingGroup"))),
         interpretation: Default::default(),
         capability: Default::default(),
@@ -2847,4 +2857,191 @@ fn an_ongoing_call_is_joined_only_at_a_teams_address() {
     let plain = live(CONV, None);
     assert_eq!(ongoing_join(&plain), Some((CONV, None)));
     assert_eq!(ongoing_join(&live(NOT_TEAMS, Some(data))), None);
+}
+
+// --- The callbacks moved to a new Trouter address (TASK-0914) ------------
+
+/// A newer Trouter session than the call's (the socket reconnected): its
+/// surl (without a call's tag) and endpoint id.
+const NEW_SESSION: &str = "https://pub-ent-usea-02-t.trouter.teams.microsoft.com/v4/f/def/";
+const NEW_EP: &str = "ep-2";
+
+/// The call's callback base at [`NEW_SESSION`]: its tag kept.
+fn new_base() -> (String, String) {
+    (format!("{NEW_SESSION}x1234/"), NEW_EP.into())
+}
+
+fn new_cb(path: &str) -> String {
+    signaling::trouter_callback(&new_base().0, NEW_EP, path)
+}
+
+#[tokio::test]
+async fn a_new_trouter_address_registers_the_conversations_callbacks_there_as_teams_does() {
+    let server = server();
+    let mut c = call();
+    let update = c.links_update_for(NEW_SESSION, NEW_EP).expect("an update");
+    assert_eq!(update.to(), &new_base());
+    update.send().await.unwrap();
+    let req = only(&server, &l("notificationLinks"));
+    assert_ic3(&req);
+    // Teams 26334's sendToUpdateConversationLinks(true): our participant,
+    // the roster's callback and the conversation's, built at the new URL.
+    assert_eq!(
+        req.json(),
+        json!({
+            "participants": { "from": me() },
+            "roster": { "type": "Delta", "rosterUpdate": new_cb("conversation/rosterUpdate/") },
+            "links": {
+                "conversationEnd": new_cb("conversation/conversationEnd/"),
+                "conversationUpdate": new_cb("conversation/conversationUpdate/"),
+            },
+        })
+    );
+    // Our participant is the one that joined: its endpoint id stays.
+    assert_eq!(req.json()["participants"]["from"]["endpointId"], EP);
+    // Nothing else was sent.
+    assert_eq!(server.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn the_calls_new_requests_name_the_new_address_at_once() {
+    let server = server();
+    let mut c = call();
+    let _ = c.links_update_for(NEW_SESSION, NEW_EP).expect("an update");
+    // (Before the conversation answered: the old address is gone anyway.)
+    c.admit_request("8:orgid:x", "X", false).await.unwrap();
+    let body = only(&server, &l("admit")).json().to_string();
+    assert!(
+        body.contains(&new_cb("conversation/admitParticipantFailure/")),
+        "{body}"
+    );
+    assert!(!body.contains(SURL), "{body}");
+    // Re-offers are acknowledged at the new address too.
+    assert_eq!(c.me.1, new_cb("call/mediaAcknowledgement/"));
+}
+
+#[test]
+fn the_callbacks_move_once_per_address() {
+    let _server = server();
+    let mut c = call();
+    // The address they're at already: nothing to send.
+    assert!(
+        c.links_update_for(
+            "https://pub-ent-usea-01-t.trouter.teams.microsoft.com/v4/f/abc/",
+            EP
+        )
+        .is_none()
+    );
+    assert!(c.links_update_for(NEW_SESSION, NEW_EP).is_some());
+    assert!(c.links_update_for(NEW_SESSION, NEW_EP).is_none());
+    // A third session: they move again, from the second.
+    let third = "https://pub-ent-usea-03-t.trouter.teams.microsoft.com/v4/f/ghi/";
+    let update = c.links_update_for(third, "ep-3").expect("an update");
+    let body = update.body().to_string();
+    assert!(
+        body.contains(&format!("{third}x1234/callAgent/ep-3/")),
+        "{body}"
+    );
+    assert!(
+        !body.contains("/v4/f/def/") && !body.contains("/v4/f/abc/"),
+        "{body}"
+    );
+}
+
+#[test]
+fn without_a_notification_link_the_callbacks_move_and_nothing_is_sent() {
+    let _server = server();
+    let mut c = call();
+    c.notification_link = None;
+    crate::trouter::test_endpoint::set(Some((NEW_SESSION.into(), NEW_EP.into())));
+    assert!(c.callbacks_behind_live_session());
+    assert!(c.links_update_for(NEW_SESSION, NEW_EP).is_none());
+    assert_eq!(c.callbacks, new_base());
+    // Not behind any more: the call slot doesn't nudge for it again.
+    assert!(!c.callbacks_behind_live_session());
+    crate::trouter::test_endpoint::set(None);
+}
+
+#[test]
+fn without_the_joins_roster_callback_one_is_built_at_the_new_address() {
+    let _server = server();
+    let mut c = call();
+    c.registered = Value::Null;
+    let update = c.links_update_for(NEW_SESSION, NEW_EP).expect("an update");
+    assert_eq!(
+        update.body()["roster"],
+        json!({ "type": "Delta", "rosterUpdate": new_cb("conversation/rosterUpdate/") })
+    );
+}
+
+#[tokio::test]
+async fn a_refused_links_update_names_its_status() {
+    let server = server();
+    server.on("POST", &l("notificationLinks"), |_| {
+        Reply::text(500, "secret detail")
+    });
+    let mut c = call();
+    let update = c.links_update_for(NEW_SESSION, NEW_EP).unwrap();
+    let e = err_text(update.send().await);
+    assert!(
+        e.contains("UpdateConversationLinks failed: HTTP 500"),
+        "{e}"
+    );
+    assert!(!e.contains("secret detail"), "{e}");
+}
+
+#[test]
+fn pushes_reach_the_new_session_only_once_the_conversation_took_the_callbacks_there() {
+    let _server = server();
+    let mut c = call();
+    crate::trouter::test_endpoint::set(Some((NEW_SESSION.into(), NEW_EP.into())));
+    assert!(!c.pushes_reach_live_session());
+    let update = c.links_update_for(NEW_SESSION, NEW_EP).unwrap();
+    // Asked, not answered yet: still the old address.
+    assert!(!c.pushes_reach_live_session());
+    assert_eq!(c.relinks(), 0);
+    c.links_moved_to(update.to());
+    assert!(c.pushes_reach_live_session());
+    assert_eq!(c.relinks(), 1);
+    // Told again: no second move.
+    c.links_moved_to(update.to());
+    assert_eq!(c.relinks(), 1);
+    crate::trouter::test_endpoint::set(None);
+}
+
+/// A session that registered while the call was being joined: the call
+/// lands with callbacks at the older address, and says so until it moved.
+#[test]
+fn a_call_that_lands_behind_the_live_session_says_so_until_it_moved() {
+    let _server = server();
+    let mut c = call();
+    crate::trouter::test_endpoint::set(Some((
+        "https://pub-ent-usea-01-t.trouter.teams.microsoft.com/v4/f/abc/".into(),
+        EP.into(),
+    )));
+    assert!(!c.callbacks_behind_live_session());
+    crate::trouter::test_endpoint::set(Some((NEW_SESSION.into(), NEW_EP.into())));
+    assert!(c.callbacks_behind_live_session());
+    let _update = c.links_update_for(NEW_SESSION, NEW_EP).unwrap();
+    // Asked: not behind any more (once per address), though the
+    // conversation hasn't answered yet.
+    assert!(!c.callbacks_behind_live_session());
+    crate::trouter::test_endpoint::set(None);
+    assert!(!c.callbacks_behind_live_session());
+}
+
+/// An older move's answer that comes after a newer move was asked doesn't
+/// take the callbacks back.
+#[test]
+fn a_late_answer_for_an_older_address_doesnt_take_the_callbacks_back() {
+    let _server = server();
+    let mut c = call();
+    let first = c.links_update_for(NEW_SESSION, NEW_EP).unwrap();
+    let third = "https://pub-ent-usea-03-t.trouter.teams.microsoft.com/v4/f/ghi/";
+    let second = c.links_update_for(third, "ep-3").unwrap();
+    c.links_moved_to(first.to());
+    assert_eq!(c.relinks(), 0);
+    c.links_moved_to(second.to());
+    assert_eq!(c.relinks(), 1);
+    assert_eq!(c.links_at, *second.to());
 }

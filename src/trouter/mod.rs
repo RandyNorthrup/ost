@@ -71,6 +71,28 @@ static ENDPOINT_PUBLISHED: tokio::sync::Notify = tokio::sync::Notify::const_new(
 pub const ENDPOINT_WAIT: Duration = Duration::from_secs(30);
 const _: () = assert!(ENDPOINT_WAIT.as_secs() > websocket::CONNECT_TIMEOUT.as_secs());
 
+/// Each call endpoint published, newest last (TASK-0914): a call joined
+/// before a new session registered still names the old one's address, so
+/// its conversation's callbacks are registered again with the new one.
+fn endpoint_changes_tx() -> &'static tokio::sync::watch::Sender<Option<(String, String)>> {
+    static TX: std::sync::OnceLock<tokio::sync::watch::Sender<Option<(String, String)>>> =
+        std::sync::OnceLock::new();
+    TX.get_or_init(|| tokio::sync::watch::Sender::new(None))
+}
+
+/// The call endpoints published from now on: (`surl`, `epid`) of each
+/// session once it is registered (a withdrawn one isn't sent).
+pub fn endpoint_changes() -> tokio::sync::watch::Receiver<Option<(String, String)>> {
+    endpoint_changes_tx().subscribe()
+}
+
+/// Tests: as if a session registered with `endpoint` ([`endpoint_changes`]).
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub fn announce_endpoint_for_test(endpoint: (String, String)) {
+    endpoint_changes_tx().send_replace(Some(endpoint));
+}
+
 /// The connected Trouter endpoint, if any: (`surl`, `epid`).
 pub fn current_endpoint() -> Option<(String, String)> {
     #[cfg(any(test, feature = "test-support"))]
@@ -192,6 +214,8 @@ impl PublishedEndpoints {
             *CURRENT_ENDPOINT.lock().unwrap_or_else(|e| e.into_inner()) = Some(c.clone());
             // A call waiting for the push channel goes on now.
             ENDPOINT_PUBLISHED.notify_waiters();
+            // Calls joined on an older session move their links here.
+            endpoint_changes_tx().send_replace(Some(c.clone()));
             // Calls can come now: the media relays' token is fetched (if
             // not kept already), so the first call doesn't wait for it.
             crate::calling::relays::prefetch();

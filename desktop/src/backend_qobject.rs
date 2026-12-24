@@ -1140,6 +1140,10 @@ impl qobject::Backend {
                 tracing::warn!("push channel stopped: {}", short_error(&e));
             }
         });
+        // A new push address moves the calls' callbacks there (TASK-0914).
+        if let Some(call) = CALL.thread() {
+            start_links_update(call);
+        }
         // The chat domain takes the chat pushes (the call domain the calls').
         let Some(qt) = CHAT.thread() else {
             return;

@@ -84,6 +84,20 @@ pub struct OutgoingCall {
     /// The conversation's updateMeetingSettings link (Lock the meeting,
     /// attendee mic and camera).
     settings_link: Option<String>,
+    /// The conversation's notificationLinks link, and the callbacks the
+    /// join registered (its `roster` and `links`): where and what Teams'
+    /// UpdateConversationLinks registers again when its Trouter address
+    /// changes (TASK-0914).
+    notification_link: Option<String>,
+    registered: serde_json::Value,
+    /// Where the conversation sends this call's pushes: the Trouter
+    /// callback base (surl with our tag, endpoint id) it last took our
+    /// callbacks at (the join's, then each UpdateConversationLinks' it
+    /// answered). `callbacks` is where new requests' callbacks go: the live
+    /// session's, as soon as a newer one registered.
+    links_at: (String, String),
+    /// How many times the conversation took our callbacks at a new address.
+    relinks: u64,
     /// The conversation's joinMeetingGroup and leaveMeetingGroup links
     /// (Interpreter's language groups).
     group_links: (Option<String>, Option<String>),
@@ -1276,6 +1290,9 @@ impl OutgoingCall {
         self.properties_link = link("updateParticipantProperties");
         self.role_link = link("updateParticipantRole");
         self.settings_link = link("updateMeetingSettings");
+        // (Where UpdateConversationLinks registers the callbacks: the
+        // meeting's now, not the lobby's.)
+        self.notification_link = link("notificationLinks").or(self.notification_link.take());
         self.group_links = (
             link("joinMeetingGroup").or(self.group_links.0.take()),
             link("leaveMeetingGroup").or(self.group_links.1.take()),
@@ -1569,14 +1586,84 @@ impl OutgoingCall {
         &self.call_tag
     }
 
-    /// Whether this call's pushes can still reach OST: its callbacks name
-    /// the Trouter session connected now. A new session (the socket
-    /// reconnected) has a new address, and a call's callbacks aren't
-    /// registered again with it (TASK-0914), so its updates (roster, mutes,
-    /// recording) stop reaching OST until it ends.
+    /// Whether this call's pushes can still reach OST: the conversation
+    /// has its callbacks at the Trouter session connected now. A new
+    /// session (the socket reconnected) has a new address: the call's
+    /// updates (roster, mutes, recording) stop reaching OST until the
+    /// conversation takes its callbacks there ([`Self::links_update_for`]).
     pub fn pushes_reach_live_session(&self) -> bool {
         crate::trouter::current_endpoint()
-            .is_some_and(|(surl, epid)| callbacks_name_endpoint(&self.callbacks, &surl, &epid))
+            .is_some_and(|(surl, epid)| callbacks_name_endpoint(&self.links_at, &surl, &epid))
+    }
+
+    /// The request that moves the conversation's callbacks to the Trouter
+    /// session (`surl`, `epid`) registered since the call's were, as Teams
+    /// does when its Trouter URL changes (calling-pluginless
+    /// updateLinksToTrouter → updateConversationLinks →
+    /// sendToUpdateConversationLinks, Teams 26304 and 26334): our
+    /// participant, the roster's callback and the conversation's, built at
+    /// the new address, POSTed to the conversation's notificationLinks
+    /// link. From here on the call's new requests name the new address.
+    /// None when its callbacks are there already (so it's asked once per
+    /// address) or the conversation gave no notificationLinks link.
+    pub fn links_update_for(&mut self, surl: &str, epid: &str) -> Option<LinksUpdate> {
+        let to = (
+            format!("{}/x{}/", surl.trim_end_matches('/'), self.call_tag),
+            epid.to_string(),
+        );
+        if self.callbacks == to {
+            return None;
+        }
+        let from = std::mem::replace(&mut self.callbacks, to.clone());
+        self.registered = rebase_callbacks(&self.registered, &from, &to);
+        self.me.1 = rebase_callback(&self.me.1, &from, &to);
+        let link = self.notification_link.clone()?;
+        let cb = self.callback_fn();
+        let roster = match &self.registered["roster"] {
+            serde_json::Value::Null => serde_json::json!({
+                "type": "Delta",
+                "rosterUpdate": cb("conversation/rosterUpdate/"),
+            }),
+            r => r.clone(),
+        };
+        let body = serde_json::json!({
+            "participants": { "from": self.me.0 },
+            "roster": roster,
+            "links": self.registered["links"],
+        });
+        Some(LinksUpdate {
+            link,
+            body,
+            http: self.http.clone(),
+            token: self.skype_token(),
+            to,
+        })
+    }
+
+    /// Whether a Trouter session newer than the call's callbacks is live:
+    /// one that registered while the call was being joined (or moved), so
+    /// [`Self::links_update_for`] has the conversation take them there.
+    pub fn callbacks_behind_live_session(&self) -> bool {
+        crate::trouter::current_endpoint()
+            .is_some_and(|(surl, epid)| !callbacks_name_endpoint(&self.callbacks, &surl, &epid))
+    }
+
+    /// The conversation took our callbacks at `to` (it answered the
+    /// [`LinksUpdate`] that moved them there): the call's pushes come to
+    /// that session now.
+    pub fn links_moved_to(&mut self, to: &(String, String)) {
+        // (Only where they were last asked to go: an older answer that
+        // comes late doesn't take them back.)
+        if self.links_at != *to && self.callbacks == *to {
+            self.links_at = to.clone();
+            self.relinks += 1;
+        }
+    }
+
+    /// How many times the conversation took the call's callbacks at a new
+    /// Trouter address ([`Self::links_moved_to`]).
+    pub fn relinks(&self) -> u64 {
+        self.relinks
     }
 
     /// The meeting conversation's own URL: its controller, else its leave
@@ -4368,6 +4455,72 @@ fn mute_body(
     })
 }
 
+/// Teams' UpdateConversationLinks for one call, at one new Trouter address
+/// ([`OutgoingCall::links_update_for`]): sent without the call slot held,
+/// and again as it is after a failure.
+#[derive(Debug, Clone)]
+pub struct LinksUpdate {
+    link: String,
+    body: serde_json::Value,
+    http: reqwest::Client,
+    token: String,
+    to: (String, String),
+}
+
+impl LinksUpdate {
+    /// Where it moves the callbacks: (callback base, endpoint id), for
+    /// [`OutgoingCall::links_moved_to`] once the conversation answered.
+    pub fn to(&self) -> &(String, String) {
+        &self.to
+    }
+
+    /// What it sends.
+    pub fn body(&self) -> &serde_json::Value {
+        &self.body
+    }
+
+    /// POSTs it to the conversation's notificationLinks link: the
+    /// conversation's answer (Teams reads it as a conversation response).
+    pub async fn send(&self) -> Result<serde_json::Value> {
+        cc_post(
+            &self.http,
+            &self.token,
+            &self.link,
+            &self.body,
+            "UpdateConversationLinks",
+        )
+        .await
+    }
+}
+
+/// A callback URL of ours at `from` (`…/callAgent/<endpoint>/<hash>/<path>`
+/// under its callback base), built again at `to`; any other text as it is.
+fn rebase_callback(url: &str, from: &(String, String), to: &(String, String)) -> String {
+    let head = format!("{}callAgent/{}/", from.0, from.1);
+    url.strip_prefix(&head)
+        .and_then(|rest| rest.split_once('/'))
+        .map(|(_hash, path)| signaling::trouter_callback(&to.0, &to.1, path))
+        .unwrap_or_else(|| url.to_string())
+}
+
+/// Every callback URL of ours at `from` in `v`, built again at `to`.
+fn rebase_callbacks(
+    v: &serde_json::Value,
+    from: &(String, String),
+    to: &(String, String),
+) -> serde_json::Value {
+    match v {
+        serde_json::Value::String(s) => serde_json::Value::String(rebase_callback(s, from, to)),
+        serde_json::Value::Object(o) => o
+            .iter()
+            .map(|(k, x)| (k.clone(), rebase_callbacks(x, from, to)))
+            .collect::<serde_json::Map<_, _>>()
+            .into(),
+        serde_json::Value::Array(a) => a.iter().map(|x| rebase_callbacks(x, from, to)).collect(),
+        other => other.clone(),
+    }
+}
+
 /// Whether a call's callbacks (`callbacks`: its callback base, the session's
 /// `surl` with the call's `/x<tag>/` added, and the endpoint id) name the
 /// Trouter session `surl`, `epid`.
@@ -6477,6 +6630,13 @@ async fn start_tagged(
         properties_link,
         role_link,
         settings_link,
+        notification_link: conversation_link(&created.response_body, "notificationLinks"),
+        registered: created.registered.clone(),
+        links_at: (
+            params.trouter_surl.to_string(),
+            params.endpoint_id.to_string(),
+        ),
+        relinks: 0,
         group_links: (
             conversation_link(&created.response_body, "joinMeetingGroup"),
             conversation_link(&created.response_body, "leaveMeetingGroup"),
