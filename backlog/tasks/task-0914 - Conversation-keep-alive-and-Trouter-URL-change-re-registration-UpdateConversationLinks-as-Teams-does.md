@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-19T12:04:00Z'
-updated_date: '2026-12-24T02:48:00Z'
+updated_date: '2026-12-24T06:20:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -45,4 +45,6 @@ The coordinator's order (2026-12-23): the Trouter-URL-change part first (0.6.5 o
 <!-- SECTION:NOTES:BEGIN -->
 - Teams 26334 (calling-pluginless-51af409c0ef21766.js, testpc1's install), read 2026-12-23: onTrouterUrlChanged / onTrouterStateChanged(2) -> updateLinksToTrouter(tag): if previousTrouterUrl != currentTrouterUrl, updateConversationLinks() + updateKeepAliveUrl() (+ content sharing and broadcast callbacks). sendToUpdateConversationLinks(true) POSTs {participants:{from:{id,displayName,endpointId,participantId,languageId}}, roster:{type:Delta, rosterUpdate}, links: every conversation callback path} to links.notificationLinks withoutTrouter, each URL built at the current Trouter URL; the answer goes through processConversationServiceResponse. On failure: retryable -> scheduleConversationKeepAlive (the next keep-alive), else notificationLinks dropped. The keep-alive itself (shouldUpdateUrl false) sends {} to the same link. Same as 26304.
 - OST keeps the participant (endpointId as joined) and re-sends the callbacks its join registered, rebuilt at the new address; Teams sends its full conversation path set.
+
+Live, 2026-12-24 05:45-06:17 UTC (testpc1 OST as test4, winpc Teams web as test1; build task-0914-064 1a1726b82 plus a live-only debug line): five meetings, each exit 0. Normal (m1, m5): recording start and stop and test1 leaving seen by push. Cut (m2, m4) and cut while recording (m3): after the Trouter cut a new session in 0.0-0.38 s, connected in 2.2-2.8 s, the three registrations by about 2 s, then 'the push address changed; registering the call's callbacks there (UpdateConversationLinks)' with HTTP 200 OK. After it, test1's recording start and stop and test1 leaving came by push in every cut leg, and the recorder stayed right through the cut in m3. callRosterPushesMissing: never true in m2 and m3; in m4 true from 14 s after the reconnect until the recording-stop push cleared it (it clears only after a push). Logs and shots: calls agent's t0914live/out/r-20261224T054511Z.
 <!-- SECTION:NOTES:END -->
