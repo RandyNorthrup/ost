@@ -1893,13 +1893,14 @@ impl qobject::AppHostBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
-                // A chat's tabs (no team) are its thread properties.
+                // A chat's tabs (no team) are its thread properties, or
+                // the middle tier's (TASK-1092).
                 if team.is_empty() {
                     return match op.as_str() {
                         "rename" => api::tab_add::rename_property(&client, &channel, &tab, &arg)
                             .await
                             .map(|_| String::new()),
-                        "remove" => api::tab_add::remove_property(&client, &channel, &tab)
+                        "remove" => api::tab_add::remove_chat_tab(&client, &channel, &tab)
                             .await
                             .map(|_| String::new()),
                         _ => Err(anyhow::anyhow!("Unknown tab change")),
