@@ -153,3 +153,51 @@ fn formats_go_out_the_same_with_a_picture_as_without() {
     let (with, _) = teams_html_with_media(&formatted_box(at), &[party(), pic]);
     assert!(with.contains("width=\"64\" height=\"48\""), "{with}");
 }
+
+/// A pasted picture as the box holds it (not uploaded yet).
+fn pasted_at(src: &str) -> ComposeMedia {
+    ComposeMedia {
+        kind: "pasted".into(),
+        src: src.into(),
+        path: src.into(),
+        title: "image".into(),
+        width: 64,
+        height: 48,
+        ..Default::default()
+    }
+}
+
+/// A picture the box's HTML shows that wouldn't go: an `<img>` no item
+/// names (teams_html_with_media leaves it out), or its place left as text.
+#[test]
+fn a_picture_that_wouldnt_go_is_counted_lost() {
+    let p = "file:///home/u/.cache/ost/accounts/a/pasted/p1.png";
+    let html =
+        format!("<p><strong>hi</strong> bold<img src=\"{p}\" width=\"64\" height=\"48\"></p>");
+    // Named: it goes.
+    assert_eq!(lost_pictures(&html, &[pasted_at(p)]), 0);
+    let (sent, _) = teams_html_with_media(&html, &[pasted_at(p)]);
+    assert!(sent.contains("<img "), "{sent}");
+    // Named by no item: it would go without it.
+    assert_eq!(lost_pictures(&html, &[]), 1);
+    assert_eq!(
+        lost_pictures(&html, &[pasted_at("file:///elsewhere.png")]),
+        1
+    );
+    let (sent, _) = teams_html_with_media(&html, &[]);
+    assert!(!sent.contains("<img"), "{sent}");
+    // Two pictures, one named.
+    let two = format!("{html}<p><IMG width=\"1\" src=\"file:///b.png\"></p>");
+    assert_eq!(lost_pictures(&two, &[pasted_at(p)]), 1);
+    // Its place left as text, however written.
+    for gone in [
+        "<p>hi \u{fffc}</p>",
+        "<p>hi &#65532;</p>",
+        "<p>hi &#xFFFC;</p>",
+    ] {
+        assert_eq!(lost_pictures(gone, &[]), 1, "{gone}");
+    }
+    // No picture: nothing lost.
+    assert_eq!(lost_pictures("<p><b>hi</b> &lt;img src=x&gt;</p>", &[]), 0);
+    assert_eq!(lost_pictures("", &[]), 0);
+}

@@ -7345,6 +7345,32 @@ mod compose_media_tests {
     }
 }
 
+/// The pictures a compose box's HTML (`qt`: RichText's export or Qt's)
+/// holds that wouldn't go with it: an `<img>` no picked or pasted item of
+/// `media` names (teams_html_with_media leaves it out), and a picture's
+/// place left as text (U+FFFC, the picture gone from its character). Every
+/// send refuses a message with any: it would go without them and say
+/// nothing (0.6.5's live check, 2026-12-24).
+pub fn lost_pictures(qt: &str, media: &[ComposeMedia]) -> usize {
+    let lower = qt.to_ascii_lowercase();
+    let mut lost = 0;
+    let mut at = 0;
+    while let Some(i) = lower[at..].find("<img").map(|i| at + i) {
+        let end = lower[i..].find('>').map_or(qt.len(), |e| i + e);
+        let tag = &qt[i + 1..end];
+        let named = editor_attr(tag, "src").is_some_and(|src| media.iter().any(|m| m.src == src));
+        if !named {
+            lost += 1;
+        }
+        at = end.max(i + 4);
+    }
+    lost + qt.matches('\u{fffc}').count()
+        + ["&#65532;", "&#xfffc;"]
+            .iter()
+            .map(|e| lower.matches(e).count())
+            .sum::<usize>()
+}
+
 /// An attribute's value from a tag's text (`name="value"`).
 fn editor_attr(tag: &str, name: &str) -> Option<String> {
     let lower = tag.to_ascii_lowercase();

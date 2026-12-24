@@ -24,9 +24,11 @@ Item {
         // clip, when there is one).
         property var asked: []
         function rec(name, args) { calls = calls.concat([[name].concat(Array.from(args))]) }
+        // (kind, body) -> reason or "": a refusal by what is asked.
+        property var refuseIf: null
         function sendRefusal(kind, body, media, quote, schedule, clip) {
             asked = asked.concat([clip ? [kind, body, media, quote, schedule, clip] : [kind, body, media, quote, schedule]])
-            return refuse["*"] || refuse[kind] || ""
+            return refuse["*"] || refuse[kind] || (refuseIf ? refuseIf(kind, body) : "")
         }
         function setNextUrlPreview() { rec("setNextUrlPreview", arguments) }
         function setNextAppCard() { rec("setNextAppCard", arguments) }
@@ -83,7 +85,7 @@ Item {
 
     TestCase {
         name: "ComposeSend"
-        function init() { chats.refuse = ({}); chats.clipGoes = true; chats.calls = []; chats.asked = []; chats.kept = []; chats.hasDraft = true; sender.texts = []; box.emptied = 0; box.paths = [] }
+        function init() { chats.refuse = ({}); chats.refuseIf = null; chats.clipGoes = true; chats.calls = []; chats.asked = []; chats.kept = []; chats.hasDraft = true; sender.texts = []; box.emptied = 0; box.paths = [] }
 
         // Refused: nothing sent or staged, the reason given back.
         function refusedKeepsAll(st, kind, why) {
@@ -239,8 +241,8 @@ Item {
         function test_a_chat_window_message_is_checked_and_kept_when_refused() {
             const st = boxState({ popout: true, quoting: root.quote, importance: "urgent" })
             refusedKeepsAll(st, "window", root.tooLarge)
-            // (Its quote isn't measured.)
-            compare(chats.asked, [["window", "<p>hello</p>", "[]", "", ""]])
+            // (Its quote is measured and checked, as it goes with it.)
+            compare(chats.asked, [["window", "<p>hello</p>", "[]", JSON.stringify(root.quote), ""]])
             chats.refuse = ({})
             compare(sender.sendFrom(box), "")
             compare(chats.calls.find(c => c[0] === "sendChatWindowMessage"), ["sendChatWindowMessage", "19:c@thread.v2", "<p>hello</p>", "[]", JSON.stringify(root.quote)])
@@ -514,6 +516,33 @@ Item {
                 if (tk === "importance") verify(set("setNextImportance", "urgent"), where + " " + JSON.stringify(chats.calls))
                 if (tk === "picture") verify(has(JSON.stringify(st.media)) && has(st.formatted), where + " " + JSON.stringify(send))
                 if (tk === "formatting") verify(has(st.formatted), where + " " + JSON.stringify(send))
+            }
+        }
+        // A picture the box shows that its HTML lost (its place left as
+        // U+FFFC, the box's pictures empty: 0.6.5's live check, where such
+        // a message went without it, unsaid) is in what the check is asked
+        // on every path, so the backend's check (compose_loss) refuses it
+        // and the box keeps it all.
+        function test_a_lost_picture_is_in_the_check_on_every_path() {
+            const clip = { id: "c1", url: "u", duration: 3, width: 1, height: 1 }
+            const paths = {
+                message: {}, rich: { formatted: "<p><b>hello</b> \ufffc</p>" },
+                files: { hasFiles: true, fileLines: "/tmp/a.txt" }, clip: { clip: clip },
+                window: { popout: true }, windowFiles: { popout: true, hasFiles: true, fileLines: "/tmp/a.txt" }
+            }
+            for (const pk in paths) {
+                init()
+                const st = boxState(Object.assign({ text: "hello \ufffc", formatted: "<p>hello \ufffc</p>", media: [] }, paths[pk]))
+                box.st = st
+                // (The fake refuses what carries a lost picture, as compose_loss does.)
+                chats.refuseIf = (kind, body) => body.indexOf("\ufffc") >= 0 ? "lost" : ""
+                const why = sender.sendFrom(box)
+                const seen = chats.asked.length ? chats.asked[0][1] : ""
+                verify(seen.indexOf("\ufffc") >= 0, pk + ": " + JSON.stringify(chats.asked))
+                compare(why, "lost", pk)
+                compare(chats.calls, [], pk)
+                compare(sender.texts, [], pk)
+                compare(box.emptied, 0, pk)
             }
         }
         // F1: an app's card alone (a poll, no text) goes, from the main

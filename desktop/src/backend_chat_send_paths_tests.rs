@@ -526,3 +526,127 @@ fn a_channel_reply_goes_back_rather_than_nowhere() {
         "an upload with no failure path is back"
     );
 }
+
+/// What a box shows goes, or the message is refused whole: a picture its
+/// HTML shows that wouldn't go, and a quote that can't be read, refuse
+/// it; plain text's typed `<img` is text (0.6.5's live check, 2026-12-24).
+#[test]
+fn a_lost_picture_or_an_unreadable_quote_refuses_the_message() {
+    let q = serde_json::to_string(&quote()).unwrap();
+    assert_eq!(
+        super::compose_loss(BOX_HTML, false, &[pasted(false)], &q),
+        None
+    );
+    assert_eq!(
+        super::compose_loss(BOX_HTML, false, &[pasted(true)], ""),
+        None
+    );
+    let lost = Some(super::picture_lost_text());
+    assert_eq!(super::compose_loss(BOX_HTML, false, &[], ""), lost);
+    assert_eq!(
+        super::compose_loss("<p>see \u{fffc}</p>", false, &[], ""),
+        lost
+    );
+    assert_eq!(super::compose_loss("see \u{fffc}", true, &[], ""), lost);
+    assert_eq!(super::compose_loss("see <img src=x>", true, &[], ""), None);
+    // A quote in another shape (a message's view) can't be read: refused.
+    let view =
+        serde_json::json!({ "id": "1797900000001", "sender": "Ay", "text": "q" }).to_string();
+    assert!(super::compose_loss(BOX_HTML, false, &[pasted(false)], &view).is_some());
+    assert!(super::compose_loss("<p>hi</p>", false, &[], "{").is_some());
+}
+
+/// Every way a box's message goes checks it as it had it at Send: through
+/// the pictures' upload step (which refuses a lost picture before
+/// anything, and gives the message back) or the check itself. A new way
+/// building Teams HTML from a box must be listed here, checked or not.
+#[test]
+fn every_send_way_checks_for_a_lost_picture() {
+    let up = body_of("upload_compose_pictures_or");
+    let check = up
+        .find("        if api::messages::lost_pictures(html, &media) > 0 {")
+        .unwrap();
+    assert!(
+        check < up.find("if !pictures_to_upload(&media)").unwrap(),
+        "{up}"
+    );
+    assert!(up[check..].contains("failed(this);"), "{up}");
+    // (Given back after the box let go, never before: queued.)
+    assert!(up[check..].contains("qt.queue("), "{up}");
+    for (name, html) in [
+        ("send_rich_as", "&send.html,"),
+        ("send_chat_files_html_as", "&text.html,"),
+        ("send_thread_files_html_as", "&html_in,"),
+        ("send_thread_reply_as", "&reply.html,"),
+        ("send_clip", "&checked,"),
+    ] {
+        let b = body_of(name);
+        assert!(b.contains(html), "{name}");
+        assert!(b.contains("upload_compose_pictures_or("), "{name}");
+    }
+    // (A clip's message goes to the upload step with a lost picture too.)
+    assert!(body_of("send_clip").contains(
+        "if pictures_to_upload(&media) || api::messages::lost_pictures(&checked, &media) > 0 {"
+    ));
+    let post = body_of("send_channel_post_as");
+    assert!(post.find("compose_loss(").unwrap() < post.find("teams_html_with_media(").unwrap());
+    assert!(body_of("send_refusal").contains("compose_loss("));
+    // Each function of backend_chat.rs building Teams HTML from a box:
+    // a send way above, or one that sends nothing new.
+    let src = include_str!("backend_chat.rs");
+    let checked = [
+        "finish_rich", // send_rich_as, after the check
+        "send_channel_post_as",
+        "send_thread_reply_as",
+        "send_files_in",  // send_chat_files_html_as / send_thread_files_html_as
+        "clip_send_html", // send_clip
+        "sent_len",
+        "compose_too_large",
+        // Edits of a sent or scheduled message (their edit form, not a
+        // box's new message).
+        "edit_message_rich",
+        "edit_message_with",
+        "edit_scheduled",
+    ];
+    let mut fn_name = "";
+    for line in src.lines() {
+        let t = line.trim_start();
+        for p in ["pub fn ", "pub(super) fn ", "fn "] {
+            if let Some(rest) = t.strip_prefix(p) {
+                fn_name = rest.split(['(', '<']).next().unwrap_or("");
+            }
+        }
+        if line.contains("teams_html_with_media(") && !t.starts_with("//") {
+            assert!(
+                checked.contains(&fn_name),
+                "{fn_name} builds Teams HTML unlisted"
+            );
+        }
+    }
+}
+
+/// A picture named from outside this profile's own folder for them (the
+/// person's own file) stays when its message has gone, or when it goes
+/// nowhere after a sign-in change: only OST's own copies are deleted.
+#[test]
+fn a_picture_file_outside_the_profiles_folder_is_never_deleted() {
+    let dir = std::env::temp_dir().join(format!("ost-pic-keep-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("mine.png");
+    std::fs::write(&file, b"png").unwrap();
+    let src = format!("file://{}", file.display());
+    let mine = api::messages::ComposeMedia {
+        src: src.clone(),
+        path: src,
+        ..pasted(true)
+    };
+    super::remove_picture_files(std::slice::from_ref(&mine));
+    assert!(file.exists());
+    assert!(super::session_changed(
+        teams_cli::auth::session().wrapping_add(1),
+        std::slice::from_ref(&mine)
+    ));
+    assert!(file.exists());
+    std::fs::remove_file(&file).unwrap();
+    std::fs::remove_dir(&dir).unwrap();
+}

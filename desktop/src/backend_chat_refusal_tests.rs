@@ -81,10 +81,16 @@ fn the_check_measures_what_each_path_measures() {
             sent_len("rich", &b, &[], None, None),
             rich_path_len(&b, &[], None)
         );
-        for kind in ["reply", "post", "window", "html"] {
+        // (A chat window's message goes as a rich one, its quote with it,
+        // 0.6.5.)
+        let b = body_of("window", len, Some(&q));
+        assert_eq!(
+            sent_len("window", &b, &[], Some(&q), None),
+            rich_path_len(&b, &[], Some(q.clone()))
+        );
+        for kind in ["reply", "post", "html"] {
             let b = body_of(kind, len, None);
-            // (A reply's, a post's and a window's quote isn't in what they
-            // measure.)
+            // (A reply's and a post's quote isn't in what they measure.)
             assert_eq!(
                 sent_len(kind, &b, &[], Some(&q), None),
                 html_path_len(&b, &[])
@@ -97,13 +103,13 @@ fn the_check_measures_what_each_path_measures() {
 fn the_check_allows_exactly_what_each_path_takes_at_the_size_limit() {
     let q = quote();
     for kind in ["message", "rich", "reply", "post", "window", "html"] {
-        let quote = (kind == "rich").then_some(&q);
+        let quote = matches!(kind, "rich" | "window").then_some(&q);
         for (len, goes) in [(MAX - 1, true), (MAX, true), (MAX + 1, false)] {
             let b = body_of(kind, len, quote);
             let checked = refusal(sent_len(kind, &b, &[], quote, None), None, NOW);
             let path = match kind {
                 "message" => message_path_len(&b),
-                "rich" => rich_path_len(&b, &[], quote.cloned()),
+                "rich" | "window" => rich_path_len(&b, &[], quote.cloned()),
                 _ => html_path_len(&b, &[]),
             };
             assert_eq!(checked.is_none(), goes, "{kind} at {len}");

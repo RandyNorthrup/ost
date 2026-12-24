@@ -37,7 +37,9 @@ QtObject {
         // those at once, without a word).
         const scheduleAt = box.scheduleAt > 0 ? box.scheduleAt : 0
         if (box.popout)
-            return { path: "window", kind: "window", body: text || media.length > 0 ? box.formatted : "", media: media, quote: null, scheduleAt: scheduleAt }
+            // (Its quote goes with it, measured and checked as the main
+            // window's: one that can't be read is refused, never dropped.)
+            return { path: "window", kind: "window", body: text || media.length > 0 ? box.formatted : "", media: media, quote: box.quoting || null, scheduleAt: scheduleAt }
         const p = (path, kind, body, m) => ({ path: path, kind: kind, body: body, media: m, quote: box.quoting || null, scheduleAt: scheduleAt, clip: null })
         // (Its card counts: the clip's message is its card, then the text.)
         // With a clip or pictures, the text goes in RichText's export as
