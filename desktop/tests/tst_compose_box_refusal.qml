@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtTest
+import com.ost.desktop
 import "../qml" as Ost
 
 // A compose box asks the backend's check (ChatBackend::send_refusal) before
@@ -15,6 +16,9 @@ import "../qml" as Ost
 Item {
     id: root
     width: 800; height: 600
+    // The box reads its backends through the Backends registry (TASK-0846):
+    // its members are these stand-ins.
+    Component.onCompleted: { Backends.chat = chatBackend }
 
     Ost.Theme { id: theme }
     QtObject {

@@ -1575,8 +1575,9 @@ mod tests {
             assert!(!src.contains("StandardPaths.CacheLocation"), "{f}");
         }
         assert!(
-            include_str!("../qml/ComposeBox.qml")
-                .contains("onPathWanted: bannerImageDialog.outPath = chatBackend.newPicturePath()")
+            include_str!("../qml/ComposeBox.qml").contains(
+                "onPathWanted: bannerImageDialog.outPath = Backends.chat.newPicturePath()"
+            )
         );
         let _ = std::fs::remove_dir_all(&root);
     }
