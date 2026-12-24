@@ -27,7 +27,7 @@ function group(names, more = {}) {
     g.items = names.map(n => item(n, g));
     return g;
 }
-const key = (k, modifiers = 0) => ({ key: Q[k], modifiers });
+const key = (k, modifiers = 0, isAutoRepeat = false) => ({ key: Q[k], modifiers, isAutoRepeat });
 const press = [];
 const pressAction = it => press.push(it.name);
 
@@ -100,6 +100,23 @@ test("Enter and Space press the focused item; arrows leave a Tab stop beside the
     keyPressed(g, key("Key_Enter"), control, false, false, pressAction);
     assert.equal(clicked, 1, "a Control's button is clicked");
     assert.equal(keyPressed(g, key("Key_Return"), item("elsewhere", null), false, false, pressAction), false);
+});
+
+test("a held Enter or Space presses once: its repeats are taken, not pressed; a held arrow still moves", () => {
+    const g = group(["bold", "italic", "under"]);
+    press.length = 0;
+    assert.equal(keyPressed(g, key("Key_Return"), g.items[0], false, false, pressAction), true);
+    for (const k of ["Key_Return", "Key_Return", "Key_Enter", "Key_Space"])
+        assert.equal(keyPressed(g, key(k, 0, true), g.items[0], false, false, pressAction), true, `${k} repeat taken`);
+    assert.deepEqual(press, ["bold"], "pressed once, not on, off, on");
+    let clicked = 0;
+    const control = item("link", g, { click: () => clicked++ });
+    keyPressed(g, key("Key_Space", 0, true), control, false, false, pressAction);
+    assert.equal(clicked, 0, "a Control's button isn't clicked by a repeat either");
+    focus = g.items[0];
+    keyPressed(g, key("Key_Right", 0, true), focus, false, false, pressAction);
+    keyPressed(g, key("Key_Right", 0, true), focus, false, false, pressAction);
+    assert.equal(focus.name, "under", "arrows repeat");
 });
 
 test("entering: the current item, the item in a remade one's place, else the first", () => {
