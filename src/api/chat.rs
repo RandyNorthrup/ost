@@ -3772,8 +3772,9 @@ pub async fn send_message_with_client(
     chat_id: &str,
     message: &str,
 ) -> Result<()> {
-    // (Teams' answer to a send in a meeting chat first: TASK-0894.)
-    super::meeting_wake::wake(client, chat_id, super::meeting_wake::Act::Send).await;
+    // (Teams' answer to a send in a meeting chat: its time taken now, its
+    // writes once the message has gone, never in its way; TASK-0894.)
+    let wake = super::meeting_wake::SendWake::before(chat_id);
     let base = client.chat_service_url();
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages",
@@ -3795,7 +3796,11 @@ pub async fn send_message_with_client(
     }
 
     tracing::debug!("Sending message to {}", url);
-    client.chat_post(&url, &body).await?;
+    let sent = client.chat_post(&url, &body).await;
+    if let Some(w) = wake {
+        w.start(client);
+    }
+    sent?;
     Ok(())
 }
 
@@ -3810,8 +3815,9 @@ pub async fn send_html_with_client(
     if html.trim().is_empty() {
         return Ok(());
     }
-    // (Teams' answer to a send in a meeting chat first: TASK-0894.)
-    super::meeting_wake::wake(client, chat_id, super::meeting_wake::Act::Send).await;
+    // (Teams' answer to a send in a meeting chat: its time taken now, its
+    // writes once the message has gone, never in its way; TASK-0894.)
+    let wake = super::meeting_wake::SendWake::before(chat_id);
     let base = client.chat_service_url();
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages",
@@ -3826,7 +3832,11 @@ pub async fn send_html_with_client(
     if let Some(name) = client.display_name() {
         body["imdisplayname"] = serde_json::Value::String(name);
     }
-    client.chat_post(&url, &body).await?;
+    let sent = client.chat_post(&url, &body).await;
+    if let Some(w) = wake {
+        w.start(client);
+    }
+    sent?;
     Ok(())
 }
 

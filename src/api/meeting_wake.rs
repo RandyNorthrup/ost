@@ -355,6 +355,75 @@ pub async fn wake(client: &TeamsClient, chat_id: &str, act: Act) -> Wake {
     .await
 }
 
+/// Teams' answer to a send in a meeting chat, kept off the message's way:
+/// [`SendWake::before`] takes the time (the unhide time Teams writes, from
+/// before the post) and the settings; [`SendWake::start`], once the message
+/// request is done, makes the writes in a task of their own. A property
+/// write that hangs or is throttled never holds a message (and a 429 on it
+/// can't close the chat service's gate in front of the post); Teams writes
+/// first, but the result is the same: the time is the one before the send,
+/// and the chat's hidden state comes from the same store either way.
+pub struct SendWake {
+    chat_id: String,
+    at: i64,
+    flags: RsvpSettings,
+    settings: MeetingChatSettings,
+}
+
+impl SendWake {
+    /// None when Teams wouldn't answer a send in `chat_id` at all.
+    pub fn before(chat_id: &str) -> Option<Self> {
+        if !chat_id.starts_with("19:meeting_") || !enabled(Act::Send) {
+            return None;
+        }
+        Some(Self {
+            chat_id: chat_id.to_string(),
+            at: crate::clock::now_ms(),
+            flags: super::chat::rsvp_settings(),
+            settings: super::chat::meeting_chat_settings(),
+        })
+    }
+
+    /// The writes, in their own task with their own handle on the client;
+    /// the task's handle, for tests.
+    pub fn start(self, client: &TeamsClient) -> tokio::task::JoinHandle<Wake> {
+        let client = client.detached();
+        tokio::spawn(async move {
+            wake_with_at(
+                &client,
+                &self.chat_id,
+                Act::Send,
+                &self.flags,
+                &self.settings,
+                self.at,
+            )
+            .await
+        })
+    }
+}
+
+/// A [`SendWake`] that starts when this is dropped: at every way out of a
+/// send that returns from several places (the outbox's retries).
+pub struct StartOnDrop(Option<(SendWake, TeamsClient)>);
+
+impl SendWake {
+    /// Started when the returned guard goes, with a handle on `client` as
+    /// it is now.
+    pub fn start_when_dropped(self, client: &TeamsClient) -> StartOnDrop {
+        StartOnDrop(Some((self, client.detached())))
+    }
+}
+
+impl Drop for StartOnDrop {
+    fn drop(&mut self) {
+        if let Some((w, client)) = self.0.take()
+            && tokio::runtime::Handle::try_current().is_ok()
+        {
+            w.start(&client);
+        }
+    }
+}
+
 /// [`wake`] with Teams' RSVP flags `flags` and your settings `s`.
 async fn wake_with(
     client: &TeamsClient,
@@ -362,6 +431,18 @@ async fn wake_with(
     act: Act,
     flags: &RsvpSettings,
     s: &MeetingChatSettings,
+) -> Wake {
+    wake_with_at(client, chat_id, act, flags, s, crate::clock::now_ms()).await
+}
+
+/// [`wake_with`] with the unhide time `now` (the moment of the act).
+async fn wake_with_at(
+    client: &TeamsClient,
+    chat_id: &str,
+    act: Act,
+    flags: &RsvpSettings,
+    s: &MeetingChatSettings,
+    now: i64,
 ) -> Wake {
     if !chat_id.starts_with("19:meeting_") {
         return Wake::default();
@@ -382,7 +463,6 @@ async fn wake_with(
         mode.name()
     );
     let mut done = Wake::default();
-    let now = crate::clock::now_ms();
     if w.unmute {
         match super::channels::set_property(client, chat_id, "alerts", "true").await {
             Ok(()) => done.unmute = true,
@@ -459,3 +539,7 @@ pub fn woken_since(session: u64, since_ms: i64) -> Vec<Woken> {
 #[cfg(test)]
 #[path = "meeting_wake_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "meeting_wake_send_tests.rs"]
+mod send_tests;
