@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-12T07:09:00Z'
-updated_date: '2026-12-24T03:19:00Z'
+updated_date: '2026-12-24T09:06:00Z'
 labels:
   - calendar
   - event-form
@@ -25,7 +25,7 @@ Teams 26334's New (and New ▾ ▸ Event) opens "New event" in the same 1122 x 7
 <!-- AC:BEGIN -->
 - [x] #1 New and New ▸ Event open Teams' New event window with its toolbar, fields and day calendar
 - [ ] #2 Series, the time panel (repeat, days, until, Time suggestions) and the time zone pickers work as in Teams and save the same event
-- [ ] #3 Close asks Discard event as Teams when something changed
+- [x] #3 Close asks Discard event as Teams when something changed
 - [ ] #4 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
 - [x] #5 A slot's double click opens the New event window at that slot's time, as Teams 26334's (Mon 12/14/2026 10:00 AM - 10:30 AM from a 10 AM slot)
 - [ ] #6 Close with nothing changed closes at once, as Teams
@@ -56,4 +56,6 @@ cal58b (03:13-03:18 UTC, same build), evidence for B, not yet the criterion:
 - The runner's verdict line reads NOT PROVEN only because its separate read-back looked at aria-label alone, while the title field carries 'Add title' as its placeholder.
 
 #3 and #6 are ticked only after cal60 (08:20 UTC), which runs the whole flow with a proper read-back as its first, stopping leg.
+
+2026-12-24 cal60 (testpc2, OST as test2, the build of PR B's code before the rebase; Teams' side is cal58b's: a typed title asks Discard event). Three legs, each typing into the hosted New event form and reading the text back before Close: G (the typing check), B (a title, 'OST TEST cal60 title') and C (the description, 'OST TEST cal60 body'). Each leg went the same way. Close asked Discard event (asking=true, the guard in phase question, the page's own leave question taken). Cancel kept the form open. Close asked again, and OK closed it (open=false). #6 (Close with nothing changed closes at once) wasn't in cal60 and stays open.
 <!-- SECTION:NOTES:END -->
