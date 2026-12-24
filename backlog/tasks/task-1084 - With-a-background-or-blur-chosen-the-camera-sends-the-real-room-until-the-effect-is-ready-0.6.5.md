@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-24T07:26:00Z'
-updated_date: '2026-12-24T12:43:00Z'
+updated_date: '2026-12-24T15:46:00Z'
 labels:
   - privacy
   - calling
@@ -32,7 +32,7 @@ Soft focus or brightness alone, and presenter modes without a background, stay a
 - [x] #5 Switching from none to blur or between pictures during a call, changing the camera and a new frame size never let an uncovered frame through
 - [x] #6 Every path a camera frame leaves by (call, meeting, pre-join into the call, recorded clip) is covered; Green Screen with a set colour keeps its own path
 - [x] #7 Unit tests for each case with a drawn frame whose marker colour never appears in an output frame, each with a red drill
-- [ ] #8 Measured with the drawn camera on linuxlt: how many frames, and for how long, showed the marker before the fix, and 0 after
+- [x] #8 Measured with the drawn camera on linuxlt: how many frames, and for how long, showed the marker before the fix, and 0 after
 - [x] #9 A camera still sending while the avatar takes over is covered like any camera's frames: whether frames are the avatar's is decided by the device they come from, not by the avatar being on
 - [x] #10 A video app's (Frames, Styles) result made from a frame before a background began to cover is never put over a covered frame, whether it came before the choice or late after it
 - [x] #11 Standout and Reporter without a mask to trust (the first frames, a model that never loads or stops) send everything as background, never the camera's picture; the avatar's frames are left as they are
@@ -67,4 +67,9 @@ Port to main (2026-12-24, branch task-1084-main-cover):
   - The banner's node test, its line removed: "✖ Banners: ..." (1 fail; drill-verdict doesn't read node output).
 - #2: the log line "ost-vfx: person segmentation stopped: ...", and on main the video effects pane's banner "Background effects stopped working, so your background covers your whole video, you included. Turn your camera off and on to try again." while a background applies; it goes away once a worker delivers a mask again (each camera start loads the model again). 0.6.5 has the log line only.
 - #8 on main: to measure (examples/vfx_cover_measure, before = feb83d181).
+
+#8 on main, measured 2026-12-24 15:42-15:46 UTC on linuxlt with the drawn marker room as the only camera (pwcam ost-meetxcam, picture sha256 3425df8239b7c74a checked), examples/vfx_cover_measure, 5 camera starts of 6 s each per background, frames taken as the call's sender takes them (processed, then sealed):
+- before (feb83d181, binary 6e39b5e006f5a29e): blur 19 of 909 frames showed the marker, the last 59 ms after the camera's first frame; picture 21 of 909, the last 69 ms after.
+- after (this branch, binary 163921852565e591): blur 0 of 909, picture 0 of 909.
+The camera was stopped after; nothing was saved or sent. Output: ~/.cache/ost-agents/meetx/vfxcover/meas-main-1224.txt and meas-mainafter-1224.txt.
 <!-- SECTION:NOTES:END -->
