@@ -5,5 +5,4 @@
 desktop/qml/CalendarView.qml
 desktop/qml/MeetingForm.qml
 desktop/qml/PostBody.qml
-desktop/qml/PostThread.qml
 desktop/qml/QuickViewsTest.qml

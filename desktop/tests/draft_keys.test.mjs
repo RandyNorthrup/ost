@@ -116,7 +116,7 @@ test("ChannelPosts' and PostThread's reply boxes take it; ComposeBox clears it o
     assert.ok(open.indexOf('DraftKeys.takeKept(root.chatApi, box, root.channelId + ";messageid=" + id)') > 0);
     const post = readFileSync(new URL("../qml/PostThread.qml", import.meta.url), "utf8");
     const reopen = post.slice(post.indexOf("function reopen() {"));
-    assert.ok(reopen.indexOf("if (openedKey && !win.chatThread) DraftKeys.takeKept(chatBackend, compose, openedKey)") > 0);
+    assert.ok(reopen.indexOf("if (openedKey && !win.chatThread) DraftKeys.takeKept(Backends.chat, compose, openedKey)") > 0);
     // Another post in the view: the last one's draft stays kept.
     const reset = post.slice(post.indexOf("function resetCompose() {"));
     const forget = reset.indexOf('compose.keptDraftKey = ""');
@@ -187,6 +187,6 @@ test("another post in a view that keeps its reply box gets it empty of all a rep
     const reset = body(post, "    function resetCompose() {");
     assert.ok(reset.indexOf('compose.keptDraftKey = ""') < reset.indexOf("emptyReply()"));
     assert.ok(post.includes("onThreadKeyChanged: { resetCompose(); reopenLater.restart() }"));
-    assert.ok(body(post, "    function reopen() {").includes("DraftKeys.takeKept(chatBackend, compose, openedKey)"));
+    assert.ok(body(post, "    function reopen() {").includes("DraftKeys.takeKept(Backends.chat, compose, openedKey)"));
 });
 
