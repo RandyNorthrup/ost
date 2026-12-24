@@ -94,7 +94,7 @@ Popup {
             if (!root.opened || op.indexOf("sf:") !== 0) return
             const v = result ? JSON.parse(result) : null
             if (op === "sf:info") { if (!error) root.info = v }
-            else if (op === "sf:recipients") { if (v && v.query === root.query.trim()) root.suggestions = v.items.filter(s => !root.picked.some(p => root.same(p, s))) }
+            else if (op === "sf:recipients") { if (v && v.query === root.query.trim()) root.suggestions = v.items.filter(s => !root.picked.some(p => root.same(p, s)) && root.canPick(s)) }
             else if (op === "sf:access") { if (v) root.noAccess = v.filter(a => !a.ok).map(a => a.upn.toLowerCase()) }
             else if (op === "sf:copy") {
                 if (error) { root.error = error; return }
@@ -129,7 +129,13 @@ Popup {
         }
     }
     function same(a, b) { return a.kind === b.kind && (a.kind === "person" ? a.oid === b.oid : a.id === b.id) }
+    // Teams' share dialog sends to one conversation (chat-app's quick
+    // share): a chat or channel is a pick of its own, offered only while
+    // nothing is picked; people add up and go together to their chat.
+    readonly property bool single: picked.some(p => p.kind === "chat")
+    function canPick(s) { return !single && (s.kind !== "chat" || picked.length === 0) }
     function pick(s) {
+        if (!canPick(s)) return
         picked = picked.concat([s]); query = ""; suggestions = []; pickerInput.text = ""
         pickerInput.forceActiveFocus()
         checkAccess()
@@ -252,6 +258,8 @@ Popup {
             }
             TextInput {
                 id: pickerInput
+                // (Nothing more once a chat or channel is picked.)
+                readOnly: root.single
                 width: Math.max(120, pillFlow.width - (root.picked.length ? 140 : 0)); height: root.picked.length ? 25.33 : 21.33
                 verticalAlignment: TextInput.AlignVCenter
                 font.family: root.th.font; font.pixelSize: 14; color: root.th.text
