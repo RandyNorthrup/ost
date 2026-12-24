@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-17T00:49:00Z'
-updated_date: '2026-12-24T03:26:00Z'
+updated_date: '2026-12-24T03:52:00Z'
 labels:
   - calls
   - linux
@@ -58,7 +58,7 @@ Field report (Randy's own device, Arch, OST 0.6.0): teams_cli::calling::hid_tele
   - Everything undone by the EXIT trap, with a root systemd backstop timer armed: no rule, no gadget, modules unloaded, the device settings' mic restored.
 - AC #5 stays open: no real headset on any test machine (coordinator, 2026-12-17). The gadget is a real USB device to udev, so the run certifies the rule and the hint.
 
-- 2026-12-24 (test-infra, coordinator): AC #5 ("Checked on a real headset (a Jabra or similar) on a test machine: without the rule the hint shows; with it, mute, answer and hang up work") is split off as TASK-1052, unchanged in substance: no test machine has a USB Telephony headset (checked 2026-12-24: the laptop, linuxlt, testpc1 and winpc by lsusb / Get-PnpDevice). #1-#4 rest on the code on main and the 2026-12-17 USB-gadget run above (the gadget is a real USB device to udev).
+- 2026-12-24 (test-infra, coordinator): AC #5 ("Checked on a real headset (a Jabra or similar) on a test machine: without the rule the hint shows; with it, mute, answer and hang up work") is split off into a low task of its own (a real USB Telephony headset on a test machine), unchanged in substance: no test machine has a USB Telephony headset (checked 2026-12-24: the laptop, linuxlt, testpc1 and winpc by lsusb / Get-PnpDevice). #1-#4 rest on the code on main and the 2026-12-17 USB-gadget run above (the gadget is a real USB device to udev).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -70,5 +70,5 @@ Headset call controls on Linux: a narrow udev rule lets the logged-in user open 
 - The .deb, .rpm and AUR packages install both; the AppImage and tarball have install-hid-uaccess.sh (--uninstall too); the docs give the Flatpak's device override.
 - Security note, assurance case (CWE-269), hardening and threat model updated: the active session's user reads and writes that headset's HID reports, as WebHID and FIDO rules allow, and nothing else.
 - A headset that can't be opened (EACCES) gets a hint in Settings > Devices and one plain log line naming the rule.
-- Checked on linuxlt with a USB gadget headset (2026-12-17): the hint without the rule; rw for the session user and the device opened with it. A physical headset's buttons: TASK-1052.
+- Checked on linuxlt with a USB gadget headset (2026-12-17): the hint without the rule; rw for the session user and the device opened with it. A physical headset's buttons: a task of its own, waiting for a USB Telephony headset on a test machine.
 <!-- SECTION:FINAL_SUMMARY:END -->

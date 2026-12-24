@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-12T02:18:00Z'
-updated_date: '2026-12-24T03:10:00Z'
+updated_date: '2026-12-24T03:52:00Z'
 labels:
   - parity
   - desktop
@@ -64,5 +64,5 @@ OST's notification banners use the monitor Teams desktop uses with two monitors,
 - Teams 26304 measured on testpc2: its toasts use the primary monitor whatever the main window does, and stay when it moves; they show above a full-screen window.
 - X11: the banner goes to RandR's primary. Wayland: the layer surface is named the primary output (KDE: kde_output_order_v1; compositors without one: the leftmost output), on the overlay layer so it shows above a full-screen window. OST logs the output and the rule once.
 - Live: testpc2 WSLg X11 (two screens), linuxlt KDE Plasma 6 Wayland and XWayland (two monitors, both directions), headless sway and Hyprland sandboxes; --banner-screen-test and --banner-keys-test.
-- Follow-ups filed: TASK-0801 (XWayland's gap above the panel) and TASK-0802 (sway/Hyprland keyboard to the banner).
+- Follow-ups filed as tasks of their own: X11 and XWayland's gap above the panel, and sway/Hyprland giving the banner the keyboard.
 <!-- SECTION:FINAL_SUMMARY:END -->
