@@ -666,25 +666,15 @@ Window {
     Shortcut { sequence: "Ctrl+Shift+R"; context: Qt.ApplicationShortcut; onActivated: window.callKey("chat-from-toast") }
     // Teams' global call keys (TASK-0620): the same keys bound with the
     // desktop (GlobalShortcuts portal) so they work while another app has
-    // the keyboard. A key the desktop also hands to OST's own shortcut
-    // runs once (callKey drops a repeat within 400 ms).
-    property var callKeyAt: Object.create(null)
-    function callKey(id) {
-        const now = Date.now()
-        if (now - (callKeyAt[id] || 0) < 400) return
-        callKeyAt[id] = now
-        const ringing = callBackend.callState === "ringing"
-        if (id === "accept-audio") { if (ringing) callBackend.acceptCall(false) }
-        // (with video only where the call's toast allows it)
-        else if (id === "accept-video") { if (ringing) callBackend.acceptCall(callBackend.callVideoOffered && (!window.ringingToast || window.ringingToast.videoAllowed !== false)) }
-        else if (id === "decline") { if (ringing) callBackend.declineCall() }
-        else if (id === "sharing-toolbar") { if (callBackend.callSharing) needCallWindow().goToSharingToolbar() }
-        // The in-app card, else one the system shows (GNOME, or without
-        // in-app banners).
-        // (A system one's chat opens in Chat, whatever view is showing.)
-        else if (id === "join-from-toast") { if (!banners.meetingToastAction("join") && chatBackend.meetingToastAction("join")) window.showChatView() }
-        else if (id === "chat-from-toast") { if (!banners.meetingToastAction("chat") && chatBackend.meetingToastAction("chat")) window.showChatView() }
+    // the keyboard. What each does is CallKeys.qml's (a key the desktop
+    // also hands to OST's own shortcut runs once).
+    CallKeys {
+        id: callKeys
+        inAppToast: kind => banners.meetingToastAction(kind)
+        onSharingToolbar: window.needCallWindow().goToSharingToolbar()
+        onShowChat: window.showChatView()
     }
+    function callKey(id) { callKeys.press(id) }
     /// Chat with its conversation showing, from whatever view or Chat
     /// subview (New chat, Drafts, Copilot, a quick view, a team page) was
     /// up, as picking a chat in the list.
