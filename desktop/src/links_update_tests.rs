@@ -233,3 +233,48 @@ async fn a_nudge_hands_over_the_live_address_even_while_the_watch_trails_it() {
     assert_eq!(*handled.borrow(), ["https://t/1/", "https://t/2/"]);
     assert_eq!(*callbacks.borrow(), addr(2));
 }
+
+fn found(shown: Option<&mut String>, held: Option<&mut String>) -> Option<(bool, String)> {
+    call_now(shown, held, "main", |c: &String| c.as_str()).map(|(s, c)| (s, c.clone()))
+}
+
+/// The main meeting went under a breakout room (held) while its request
+/// was out: the answer still counts for it, as a held call (no catch-up).
+#[test]
+fn an_answer_for_a_meeting_that_went_under_a_breakout_room_finds_it_held() {
+    let (mut main, mut room) = ("main".to_string(), "room".to_string());
+    assert_eq!(found(Some(&mut main), None), Some((true, "main".into())));
+    assert_eq!(
+        found(Some(&mut room), Some(&mut main)),
+        Some((false, "main".into()))
+    );
+}
+
+/// The way back: the request went for the held meeting, the user left the
+/// room before the answer came. It's the call shown now, so the answer
+/// catches it up (recorder state, participant list).
+#[test]
+fn an_answer_for_a_meeting_back_from_its_breakout_room_finds_it_shown() {
+    let (mut main, mut room) = ("main".to_string(), "room".to_string());
+    // Sent while held under the room...
+    assert_eq!(
+        found(Some(&mut room), Some(&mut main)),
+        Some((false, "main".into()))
+    );
+    // ...answered after the user left it (another call held, or none).
+    let mut other = "other".to_string();
+    assert_eq!(found(Some(&mut main), None), Some((true, "main".into())));
+    assert_eq!(
+        found(Some(&mut main), Some(&mut other)),
+        Some((true, "main".into()))
+    );
+}
+
+/// A call that ended meanwhile is nowhere: the answer changes nothing.
+#[test]
+fn an_answer_for_a_call_that_ended_finds_nothing() {
+    let (mut room, mut other) = ("room".to_string(), "other".to_string());
+    assert_eq!(found(Some(&mut room), Some(&mut other)), None);
+    assert_eq!(found(Some(&mut room), None), None);
+    assert_eq!(found(None, None), None);
+}
