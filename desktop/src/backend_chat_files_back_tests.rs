@@ -503,6 +503,25 @@ fn kept_files_go_to_their_chat_once_under_the_same_sign_in() {
     );
 }
 
+/// A chat in its own window sends its message and its files with the
+/// delivery option its box set just before (ComposeSend's "window" path);
+/// 0.6.4 sent them without their Important or Urgent mark.
+#[test]
+fn a_chat_windows_sends_take_its_delivery_option() {
+    let src = include_str!("backend_chat.rs");
+    for name in ["send_chat_window_message", "send_chat_window_files"] {
+        let at = src.find(&format!("    pub fn {name}(")).unwrap();
+        let b = &src[at..];
+        let body = &b[..b.find("\n    }\n").unwrap()];
+        assert!(
+            body.contains("std::mem::take(&mut ") && body.contains(".rust_mut().next_importance)"),
+            "{name}"
+        );
+        assert!(!body.contains("String::new(),\n        );"), "{name}");
+        assert!(!body.contains("None, String::new())"), "{name}");
+    }
+}
+
 /// Every way a message with files goes (a chat's box, its formatted
 /// text, a chat window and the Shared tab, a thread's reply with or
 /// without formatting) ends in send_files_in, whose failure hands the

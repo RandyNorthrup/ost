@@ -8495,13 +8495,15 @@ impl qobject::ChatBackend {
         };
         let quote: Option<api::messages::Quote> =
             serde_json::from_str(&quote_json.to_string()).ok();
+        // (The window's delivery option, set just before.)
+        let importance = std::mem::take(&mut this.as_mut().rust_mut().next_importance);
         let mut o = new_outgoing(
             &format!("win:{chat}"),
             chat.clone(),
             html,
             mentions,
             quote,
-            String::new(),
+            importance,
         );
         o.loop_component = loop_component;
         // (The window's link preview and app card, set just before: taken
@@ -8516,7 +8518,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn send_chat_window_files(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         chat_id: &QString,
         paths: &QString,
         text: &QString,
@@ -8525,8 +8527,10 @@ impl qobject::ChatBackend {
         if !is_chat_id(&chat) {
             return;
         }
-        // (A chat window's files take nothing the main window's box set.)
-        self.send_files_in(chat.clone(), chat, paths, text, None, String::new());
+        // (A chat window's files take nothing the main window's box set,
+        // but the window's own delivery option, set just before.)
+        let importance = std::mem::take(&mut self.as_mut().rust_mut().next_importance);
+        self.send_files_in(chat.clone(), chat, paths, text, None, importance);
     }
 
     pub fn close_channel_window(mut self: Pin<&mut Self>, channel_id: &QString) {

@@ -7792,8 +7792,10 @@ Rectangle {
         threadSubject: root.threadsLayout
         tierWidth: root.width
         // Teams offers it in chats and channels and a Threads channel's
-        // thread pane (TASK-0420), not in your own chat.
-        scheduleAllowed: !root.isSelf && (root.threadPane || (!root.threadRoot && !root.pane))
+        // thread pane (TASK-0420), not in your own chat. Not in a chat's
+        // own window yet: its sends take no schedule (one from the chat's
+        // draft still shows there, to clear; Send refuses it).
+        scheduleAllowed: !root.isSelf && !root.popout && (root.threadPane || (!root.threadRoot && !root.pane))
         placeholder: root.composeDisabled ? root.composeDisabledText : root.threadRoot ? qsTr("Reply in thread") : root.threadsLayout ? qsTr("Message in %1").arg(root.chatName) : qsTr("Type a message")
         // Teams' "Replying to external participants." over the box of a
         // chat with someone on Teams free (dismissible), and no files there.

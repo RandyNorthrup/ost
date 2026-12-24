@@ -207,22 +207,96 @@ Item {
         // measure are ChatBackend's (backend_chat_refusal_tests.rs). A chat
         // window's message:
         function test_a_chat_window_message_is_checked_and_kept_when_refused() {
-            const st = boxState({ popout: true, quoting: root.quote, scheduleAt: 5 })
+            const st = boxState({ popout: true, quoting: root.quote, importance: "urgent" })
             refusedKeepsAll(st, "window", root.tooLarge)
-            // (A window's message takes no schedule; its quote isn't measured.)
+            // (Its quote isn't measured.)
             compare(chats.asked, [["window", "<p>hello</p>", "[]", "", ""]])
             chats.refuse = ({})
             compare(sender.sendFrom(box), "")
             compare(chats.calls.find(c => c[0] === "sendChatWindowMessage"), ["sendChatWindowMessage", "19:c@thread.v2", "<p>hello</p>", "[]", JSON.stringify(root.quote)])
+            // Its delivery option goes with it, set just before its send.
+            compare(chats.calls.find(c => c[0] === "setNextImportance"), ["setNextImportance", "urgent"])
+            verify(names().indexOf("setNextImportance") < names().indexOf("sendChatWindowMessage"), JSON.stringify(names()))
+            // The window's files too.
+            chats.calls = []
+            box.st = boxState({ popout: true, hasFiles: true, fileLines: "/tmp/a.txt", importance: "high" })
+            compare(sender.sendFrom(box), "")
+            compare(chats.calls.find(c => c[0] === "setNextImportance"), ["setNextImportance", "high"])
+            verify(names().indexOf("setNextImportance") < names().indexOf("sendChatWindowFiles"), JSON.stringify(names()))
         }
-        function test_files_are_checked_without_a_schedule_and_kept_when_refused() {
-            const st = boxState({ hasFiles: true, fileLines: "/tmp/a.txt", scheduleAt: 5 })
+        function test_files_are_checked_and_kept_when_refused() {
+            const st = boxState({ hasFiles: true, fileLines: "/tmp/a.txt" })
             refusedKeepsAll(st, "html", root.tooLarge)
             compare(chats.asked, [["html", "<p>hello</p>", "[]", "", ""]])
             chats.refuse = ({})
             compare(sender.sendFrom(box), "")
             compare(chats.calls.find(c => c[0] === "sendFiles"), ["sendFiles", "/tmp/a.txt", "hello"])
             compare(chats.calls.find(c => c[0] === "setNextSchedule"), ["setNextSchedule", ""])
+        }
+        // 0.6.4: a schedule a send can't take (files without a clip, a
+        // chat's own window, one from the chat's draft there too) went at
+        // once, without a word. Now Send says so, nothing goes or is staged,
+        // and the box keeps it all.
+        function test_a_schedule_files_or_a_window_cant_take_is_refused_and_kept() {
+            const at = Date.now() + 3600000
+            const clip = { id: "c1", url: "u", duration: 3, width: 1, height: 1 }
+            const cases = [[boxState({ hasFiles: true, fileLines: "/tmp/a.txt", scheduleAt: at }), sender.filesWithSchedule],
+                           [boxState({ hasFiles: true, fileLines: "/tmp/a.txt", formatted: "<p><b>hello</b></p>", scheduleAt: at }), sender.filesWithSchedule],
+                           [boxState({ popout: true, scheduleAt: at }), sender.windowSchedule],
+                           [boxState({ popout: true, hasFiles: true, fileLines: "/tmp/a.txt", scheduleAt: at }), sender.windowSchedule],
+                           [boxState({ popout: true, clip: clip, scheduleAt: at }), sender.windowSchedule]]
+            verify(sender.filesWithSchedule.length > 0 && sender.windowSchedule.length > 0)
+            for (const [st, why] of cases) {
+                init()
+                box.st = st
+                compare(sender.sendFrom(box), why, JSON.stringify(st))
+                compare(chats.calls, [], JSON.stringify(st))
+                compare(chats.asked, [], JSON.stringify(st))
+                compare(box.emptied, 0)
+                compare(box.st, st)
+            }
+            // Without the schedule, the same boxes go.
+            init()
+            box.st = boxState({ hasFiles: true, fileLines: "/tmp/a.txt" })
+            compare(sender.sendFrom(box), "")
+            compare(chats.calls.find(c => c[0] === "sendFiles"), ["sendFiles", "/tmp/a.txt", "hello"])
+            box.st = boxState({ popout: true })
+            compare(sender.sendFrom(box), "")
+            verify(names().indexOf("sendChatWindowMessage") >= 0)
+        }
+        // plan() never turns a set schedule into "now": on every path it is
+        // carried to the check and the send, or Send refuses it.
+        function test_every_path_carries_a_set_schedule_or_refuses_it() {
+            const at = Date.now() + 3600000
+            const clip = { id: "c1", url: "u", duration: 3, width: 1, height: 1 }
+            const boxes = {
+                window: boxState({ popout: true }),
+                files: boxState({ hasFiles: true, fileLines: "/tmp/a.txt" }),
+                filesHtml: boxState({ hasFiles: true, fileLines: "/tmp/a.txt", formatted: "<p><b>hello</b></p>" }),
+                clip: boxState({ clip: clip }),
+                clipFiles: boxState({ clip: clip, hasFiles: true, fileLines: "/tmp/a.txt" }),
+                rich: boxState({ formatted: "<p><b>hello</b></p>" }),
+                richMedia: boxState({ media: [root.picture] }),
+                loop: boxState({ text: "", formatted: "", loop: true, loopJson: "{}" }),
+                message: boxState({})
+            }
+            const go = ["clip", "clipFiles", "rich", "richMedia", "loop", "message"]
+            for (const k in boxes) {
+                const st = Object.assign({}, boxes[k], { scheduleAt: at })
+                compare(sender.plan(st).scheduleAt, at, k + " plan")
+                init()
+                box.st = st
+                const why = sender.sendFrom(box)
+                compare(!why, go.indexOf(k) >= 0, k + ": " + why)
+                if (why) {
+                    compare(chats.calls, [], k)
+                    compare(box.emptied, 0, k)
+                } else {
+                    compare(chats.asked.length, 1, k)
+                    compare(chats.asked[0][4], String(Math.round(at)), k + " check")
+                    compare(chats.calls.find(c => c[0] === "setNextSchedule"), ["setNextSchedule", String(Math.round(at))], k + " send")
+                }
+            }
         }
         // Its schedule passed between the check and the send: the send
         // refuses it, and the box keeps it all with the reason.

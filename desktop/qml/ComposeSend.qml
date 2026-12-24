@@ -31,12 +31,13 @@ QtObject {
     function plan(box) {
         const media = box.media || []
         const text = String(box.text || "").trim().length > 0
+        // A set schedule is carried on every path, never turned into "now"
+        // here: one a path can't take is refused in go() before anything
+        // goes (files without a clip, a chat's own window: 0.6.4 sent
+        // those at once, without a word).
+        const scheduleAt = box.scheduleAt > 0 ? box.scheduleAt : 0
         if (box.popout)
-            return { path: "window", kind: "window", body: text || media.length > 0 ? box.formatted : "", media: media, quote: null, scheduleAt: 0 }
-        // (A scheduled message goes to Teams' drafts; not with files. A
-        // clip's message carries none, so it keeps its time: the box keeps
-        // the files.)
-        const scheduleAt = box.hasFiles && !box.clip ? 0 : (box.scheduleAt || 0)
+            return { path: "window", kind: "window", body: text || media.length > 0 ? box.formatted : "", media: media, quote: null, scheduleAt: scheduleAt }
         const p = (path, kind, body, m) => ({ path: path, kind: kind, body: body, media: m, quote: box.quoting || null, scheduleAt: scheduleAt, clip: null })
         // (Its card counts: the clip's message is its card, then the text.)
         // With a clip or pictures, the text goes in RichText's export as
@@ -69,6 +70,13 @@ QtObject {
     /// goes, so a post doesn't go without them unannounced (0.6.4); the box
     /// keeps it all.
     readonly property string filesWithPost: qsTr("Files can't go with a post's subject, headline, banner or reply setting yet. Remove the files or clear those, then send.")
+    /// A scheduled message can't carry files yet (a clip's message carries
+    /// none: it keeps its time, and the box keeps the files), and a chat's
+    /// own window can't schedule (its sends take no schedule): said at
+    /// Send, before anything goes; the box keeps it all (0.6.4: sent at
+    /// once, without a word).
+    readonly property string filesWithSchedule: qsTr("Files can't go with a scheduled message yet. Remove the files or the schedule, then send.")
+    readonly property string windowSchedule: qsTr("A chat in its own window can't schedule messages yet. Send it from the main window, or clear the schedule.")
 
     /// Why the backend would refuse `p` (Teams' words), or "".
     function refusal(p) {
@@ -108,6 +116,8 @@ QtObject {
     /// refuses it: "" when it went, else why (nothing sent or staged).
     function go(box) {
         if (box.hasFiles && root.postFieldsSet(box.postKept)) return root.filesWithPost
+        if (box.popout && box.scheduleAt > 0) return root.windowSchedule
+        if (box.hasFiles && !box.clip && box.scheduleAt > 0) return root.filesWithSchedule
         const p = root.plan(box)
         const why = root.refusal(p)
         if (why) return why
@@ -118,7 +128,9 @@ QtObject {
         c.setNextAppCard(box.appCard || "")
         c.setNextLoop(box.loopJson || "")
         if (p.path === "window") {
-            // A chat window sends to its own chat.
+            // A chat window sends to its own chat, with its delivery option
+            // (taken by the window's send).
+            c.setNextImportance(box.importance || "")
             if (box.hasFiles) {
                 c.sendChatWindowFiles(box.chatId, box.fileLines, box.text)
                 // (The file message can't carry it: a Loop component in
@@ -128,13 +140,16 @@ QtObject {
                 // (A Loop component goes even with no text, as Teams'.)
                 c.sendChatWindowMessage(box.chatId, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
             }
-            // (The component goes with this message only.)
+            // (The component and the delivery option go with this message
+            // only.)
             c.setNextLoop("")
+            c.setNextImportance("")
             return ""
         }
         c.setReplyQuote(box.quoting ? JSON.stringify(box.quoting) : "")
         c.setNextImportance(box.importance || "")
-        // A scheduled message goes to Teams' drafts instead (not with files).
+        // A scheduled message goes to Teams' drafts instead (files with one
+        // were refused above; a clip's message keeps it).
         c.setNextSchedule(p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "")
         // A new channel post: Teams' subject, headline and banner colour.
         c.setNextPost(box.post || "")

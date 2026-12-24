@@ -15,8 +15,10 @@ headline, banner and reply setting, instead of being lost. A message with
 a picture or a clip keeps its code blocks, quotes and inline code, and a
 scheduled announcement keeps its banner picture. A channel post with both
 files and a subject, headline, banner or reply setting can't be sent yet;
-OST now says so and keeps it, instead of sending it without them. A first
-sign-in no longer waits minutes when Teams asks for a short pause, and a
+OST now says so and keeps it, instead of sending it without them. A
+scheduled message with files, or from a chat in its own window, no longer
+goes out at once: OST says it can't schedule it yet and keeps it in the
+box. A first sign-in no longer waits minutes when Teams asks for a short pause, and a
 chat opened during such a pause loads by itself once it ends. If Teams on
 the desktop keeps asking to change your video in a one-to-one call, OST
 turns your camera off once before Teams would end the call, and says so. A
@@ -42,6 +44,13 @@ post's time or Important mark.
   setting isn't sent.** OST can't send those with files yet. Send says so,
   and the box keeps everything: remove the files or clear those fields
   (TASK-1024).
+- **A scheduled message with files, or from a chat in its own window, no
+  longer goes out at once.** OST can't schedule those yet, and it sent them
+  straight away without a word, a reply in a thread with files too. Send
+  now says so, and the box keeps everything: remove the files or the
+  schedule, or send it from the main window. A chat in its own window no
+  longer offers Schedule message, and its messages keep their Important or
+  Urgent mark.
 - **A chat opened while Teams asks OST to slow down now loads by itself**
   once Teams allows it again, often in the first minute after signing in.
   It stayed empty until you opened another chat (TASK-1029).

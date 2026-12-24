@@ -2743,17 +2743,24 @@ Item {
         const media = root.mediaInUse()
         const html = text || media.length ? root.formattedText() : ""
         const quote = root.quote ? JSON.stringify(root.quote) : ""
+        // Files can't go with a scheduled reply yet (with a clip too: its
+        // files go after it, at once): said before anything goes, the box
+        // keeps it all (0.6.4 sent it at once, without a word).
+        if (files.length && root.scheduleAt > 0) {
+            root.showBanner(qsTr("Files can't go with a scheduled message yet. Remove the files or the schedule, then send."), false, 3000, false)
+            return false
+        }
         // Asked before anything goes (0.6.2): refused, the box keeps it all,
-        // with why. (A reply measures its HTML; files take no schedule.)
-        const refused = root.sendRefusal({ kind: "reply", body: html, media: media, quote: null, scheduleAt: files.length ? 0 : root.scheduleAt, clip: root.clipForCheck() })
+        // with why. (A reply measures its HTML.)
+        const refused = root.sendRefusal({ kind: "reply", body: html, media: media, quote: null, scheduleAt: root.scheduleAt, clip: root.clipForCheck() })
         if (refused) { root.showBanner(refused, false, 3000, false); return false }
         const loopJson = root.loopForSend()
         const plain = !files.length && !root.videoClip
         chatBackend.setNextUrlPreview(plain ? root.previewForSend() : "")
         chatBackend.setNextAppCard(plain ? root.appCardForSend() : "")
         chatBackend.setNextImportance(root.importance)
-        // (Not with files, as the channel's own box.)
-        chatBackend.setNextSchedule(root.scheduleAt > 0 && !files.length ? String(Math.round(root.scheduleAt)) : "")
+        // (Files with one were refused above.)
+        chatBackend.setNextSchedule(root.scheduleAt > 0 ? String(Math.round(root.scheduleAt)) : "")
         if (root.videoClip) {
             const c = root.videoClip
             chatBackend.setNextLoop(loopJson)
@@ -3369,6 +3376,7 @@ Item {
             sourceComponent: Component {
                 Item {
                     width: schedulePopup.availableWidth; height: schedulePopup.availableHeight
+                    Component.onCompleted: root.scheduleCancelItem = hcFill10
                 Text { x: 12; y: 16.7; text: qsTr("Send this message on"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                 DatePickerField {
                     x: 12; y: 52; width: 220; height: 31.3
@@ -3413,6 +3421,12 @@ Item {
         }
     }
     function openScheduleForTest(anchor) { schedulePopup.openFor(anchor, root.scheduleAt > 0) }
+    /// Test hooks: the "Select Send to deliver on…" row; the open
+    /// schedule popup's "Cancel scheduled time".
+    function scheduleRowForTest() { return scheduleRow }
+    function cancelScheduleForTest() { return root.scheduleCancelItem }
+    // (Its "Cancel scheduled time", made with the popup's inside.)
+    property Item scheduleCancelItem: null
     // Delivery options (measured): 317.3 x 161.3; 48 px options with a 16 px
     // icon at (16, 18.3), the title 14/18.7 and description 12/16 at 40.7,
     // the selected one NeutralBackground1Hover with a checkmark at 284.
