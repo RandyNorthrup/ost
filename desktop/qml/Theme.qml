@@ -267,6 +267,11 @@ QtObject {
     /// entities, so text from other people never becomes markup (an <img>
     /// in it would load). The one escaper QML uses (html_text.mjs).
     function esc(t) { return HtmlText.escape(t) }
+    /// Markup as the plain text a screen reader reads: every
+    /// Accessible.name taken from text shown as markup (rich or styled)
+    /// goes through it (TASK-1109, html_text.mjs plainText). Never plain
+    /// text: its "<" and "&" are its own.
+    function plain(html) { return HtmlText.plainText(html) }
     /// Plain text as HTML (esc) with `re`'s matches (a global pattern, on
     /// the text as typed) written as `replacement` ($1…$9: the groups,
     /// escaped): a search term's bold, a typed name's highlight.

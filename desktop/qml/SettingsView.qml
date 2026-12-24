@@ -384,7 +384,7 @@ Rectangle {
             : "https://myaccount.microsoft.com/settingsandprivacy/privacy")
         HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         Accessible.role: Accessible.StaticText
-        Accessible.name: lead.replace(/<[^>]+>/g, "") + " " + privacyName
+        Accessible.name: root.th.plain(lead) + " " + privacyName
     }
     // Recognition's 12/16 secondary text.
     component RecognitionSmall: Text {

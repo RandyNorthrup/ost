@@ -521,7 +521,7 @@ Rectangle {
                                     ToolTip.delay: 500
                                 }
                                 Accessible.role: Accessible.ListItem
-                                Accessible.name: parent.modelData.text.replace(/<[^>]+>/g, "") + " " + parent.modelData.time
+                                Accessible.name: root.th.plain(parent.modelData.text) + " " + parent.modelData.time
                             }
                             Item { width: 1; height: 8 }
                         }

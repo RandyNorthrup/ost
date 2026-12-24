@@ -536,6 +536,7 @@ Rectangle {
                 color: root.th.onFill(search, root.th.textTertiary)
                 font: field.font
             }
+            Accessible.role: Accessible.EditableText
             Accessible.name: qsTr("Search")
         }
         // Teams' Clear query (Clear command in go-to mode).

@@ -172,7 +172,7 @@ Column {
                                 onTapped: { const o = Object.assign({}, root.openSteps); o[step.index] = !step.stepOpen; root.openSteps = o }
                             }
                             Accessible.role: step.hasSubs ? Accessible.Button : Accessible.StaticText
-                            Accessible.name: stepText.text
+                            Accessible.name: step.modelData.rich ? root.th.plain(stepText.text) : stepText.text
                         }
                         Column {
                             visible: step.stepOpen

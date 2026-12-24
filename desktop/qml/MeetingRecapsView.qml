@@ -791,7 +791,7 @@ Rectangle {
                                    text: chipPop.mode === "task" ? root.taskLine(clip.modelData) : root.mentionLine(clip.modelData) }
                             HoverHandler { id: cph; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { const md = chipPop.mode, mt = chipPop.m; chipPop.close(); root.openRecapOf(mt, md === "mention" ? "mentions" : "") } }
-                            Accessible.role: Accessible.Button; Accessible.name: clipText.text.replace(/<[^>]*>/g, "") }
+                            Accessible.role: Accessible.Button; Accessible.name: root.th.plain(clipText.text) }
                         Rectangle { width: 312; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
                     }
                 }
