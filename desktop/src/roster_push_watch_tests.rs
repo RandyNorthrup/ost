@@ -527,3 +527,30 @@ fn two_moves_between_two_looks_wait_for_a_push_after_the_second() {
     );
     assert_eq!(w.look(t0 + S * 30, relinked(5, 2, 4)), None);
 }
+
+/// The join's push on the old session, then the reconnect and the move,
+/// all before a new watch's first look (Codex): a join's call starts with
+/// no move, so this one is new, and only a push after it counts.
+#[test]
+fn a_move_before_a_joins_first_look_still_waits_for_a_push() {
+    let mut w = PushWatch::default();
+    let t0 = Instant::now();
+    // Codex's case word for word: pushes = pushes_at_relink = 1, relinks
+    // = 1 on the first look, then nothing.
+    assert_eq!(w.look(t0, relinked(1, 1, 1)), None);
+    assert_eq!(w.look(t0 + ADDRESS_GRACE - S, relinked(1, 1, 1)), None);
+    for s in 0..600 {
+        assert_eq!(
+            w.look(t0 + ADDRESS_GRACE + S * s, relinked(1, 1, 1)),
+            Some(Missing::AddressGone)
+        );
+    }
+    // A push there: off.
+    assert_eq!(w.look(t0 + S * 700, relinked(2, 1, 1)), None);
+    // Teams' push right after the move, before that first look: off from
+    // the start.
+    let mut w = PushWatch::default();
+    for s in 0..600 {
+        assert_eq!(w.look(t0 + S * s, relinked(2, 1, 1)), None);
+    }
+}

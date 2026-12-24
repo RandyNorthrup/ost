@@ -3246,6 +3246,25 @@ fn an_answer_while_the_call_is_in_no_slot_is_kept_with_it() {
     crate::trouter::test_endpoint::set(None);
 }
 
+/// TASK-0876's resend after a move's tries failed (Codex): the call's
+/// callbacks are asked at the new address already, so the resend's answer
+/// is where the conversation now pushes, a relink like a move's.
+#[test]
+fn a_resend_answered_after_a_failed_move_takes_the_callbacks_there() {
+    let _server = server();
+    let mut c = call();
+    crate::trouter::test_endpoint::set(Some((NEW_SESSION.into(), NEW_EP.into())));
+    // The move asked, never answered (both tries failed).
+    let failed = c.links_update_for(NEW_SESSION, NEW_EP).unwrap();
+    assert!(!c.pushes_reach_live_session());
+    let resend = c.links_update_here().unwrap();
+    assert_eq!(resend.to(), failed.to());
+    resend.answered(5);
+    assert!(c.pushes_reach_live_session());
+    assert_eq!((c.relinks(), c.pushes_at_relink()), (1, 5));
+    crate::trouter::test_endpoint::set(None);
+}
+
 /// A session that registered while the call was being joined: the call
 /// lands with callbacks at the older address, and says so until it moved.
 #[test]

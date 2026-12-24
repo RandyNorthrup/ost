@@ -76,8 +76,10 @@ pub(super) struct PushWatch {
     /// When the call's address stopped being the live one, and the pushes
     /// counted then.
     lost: Option<(Instant, u64)>,
-    /// The re-registrations seen so far (from the first look: a resumed
-    /// meeting's earlier ones aren't new).
+    /// The re-registrations seen so far: none before a join's first look
+    /// (a call starts with none, so one done before that look is new,
+    /// Codex), and for a resumed meeting from its first look (its earlier
+    /// ones aren't new).
     relinks: Option<u64>,
     /// The callbacks moved to a new address since they were lost: only a
     /// push there brings them back.
@@ -105,9 +107,9 @@ impl PushWatch {
         if !self.resumed && !self.pushed && now.duration_since(since) >= FIRST_PUSH_WAIT {
             return Some(Missing::NoFirstPush);
         }
-        if self
-            .relinks
-            .replace(seen.relinks)
+        let before = self.relinks.replace(seen.relinks);
+        if before
+            .or((!self.resumed).then_some(0))
             .is_some_and(|r| r != seen.relinks)
         {
             // At a new address: lost (from now, if it wasn't yet) until a
