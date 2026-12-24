@@ -6291,3 +6291,75 @@ fn a_preheat_whose_capability_comes_in_the_second_update_masks_its_chat() {
         Some(PrejoinMaskStep::Forget(THREAD.into(), "0".into()))
     );
 }
+
+fn channel_shows(text: &str) -> String {
+    let msg = json!([{ "sender_mri": PRESENTER, "chat_id": CHANNEL, "text": text }]).to_string();
+    serde_json::from_str::<Value>(&scrub_chat_json(CHANNEL, &msg)).unwrap()[0]["text"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// TASK-0901: a joined channel meeting's masking written before the call
+/// slot named its post (the roster can come first) is kept for the whole
+/// channel only until the post is known: then it moves under the post, and
+/// the channel's own entry is as it was. A call that ended before its post
+/// came leaves what it kept for the whole channel (the safe side).
+#[test]
+fn a_channel_calls_masking_written_before_its_post_moves_under_it() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    // What an older OST kept for the channel: Gail hidden.
+    let gail = mask_of(
+        true,
+        &[
+            json!({ "id": ME, "name": "Me Self", "role": "attendee" }),
+            json!({ "id": GONE, "name": "Gail Gone", "role": "attendee", "identity_masked": true }),
+        ],
+        ME,
+        CHANNEL,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    assert!(keep_prejoin(gail.clone()));
+    // The call's roster before its post: kept for the whole channel.
+    assert!(set(channel_mask("")));
+    assert_eq!(channel_shows("Hi Ann Lee"), "Hi Attendee");
+    note_call_post(Some((CHANNEL, POST_A)));
+    assert_eq!(current().post, POST_A);
+    {
+        let s = state();
+        assert_eq!(
+            s.kept.get(CHANNEL),
+            Some(&gail),
+            "the channel's own entry as it was"
+        );
+        assert!(s.kept.contains_key(&format!("{CHANNEL}#{POST_A}")));
+    }
+    // The call over, its own word lets its masking go; Gail stays hidden.
+    assert!(set(mask_of(
+        false,
+        &[],
+        ME,
+        "",
+        "Attendee",
+        "Attendee (%1)"
+    )));
+    assert!(unkeep(CHANNEL, Some(POST_A)));
+    assert_eq!(channel_shows("Hi Ann Lee"), "Hi Ann Lee");
+    assert_eq!(channel_shows("Hi Gail Gone"), "Hi Attendee");
+    // A call that ended before its post came: what it kept stays.
+    assert!(set(channel_mask("")));
+    assert!(set(mask_of(
+        false,
+        &[],
+        ME,
+        "",
+        "Attendee",
+        "Attendee (%1)"
+    )));
+    note_call_post(Some((CHANNEL, POST_B)));
+    assert_eq!(channel_shows("Hi Ann Lee"), "Hi Attendee");
+    assert!(!unkeep(CHANNEL, Some(POST_B)));
+    forget();
+}

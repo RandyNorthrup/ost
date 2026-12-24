@@ -1335,6 +1335,12 @@ pub(crate) fn meeting_key(thread: &str, post: &str) -> String {
     }
 }
 
+/// A team channel's thread: its meetings share it, each by its post.
+fn is_channel(thread: &str) -> bool {
+    let t = thread.to_ascii_lowercase();
+    t.ends_with("@thread.tacv2") || t.ends_with("@thread.skype")
+}
+
 /// The thread a kept mask's key is for.
 fn key_thread(key: &str) -> &str {
     key.split('#').next().unwrap_or(key)
@@ -1418,10 +1424,45 @@ fn bound_thread(kept: &mut HashMap<String, Mask>, thread: &str) {
 /// with a chat of its own), as the call slot last had it (TASK-0901).
 static CALL_POST: Mutex<Option<(String, String)>> = Mutex::new(None);
 
-/// Note the call shown's thread and post (None: no call).
+/// Note the call shown's thread and post (None: no call). A channel
+/// meeting's masking kept for the whole channel while its post wasn't
+/// known yet (the roster can come before the call slot names the post) is
+/// kept under its post from now on, and the channel's own entry is as it
+/// was before (TASK-0901).
 pub(crate) fn note_call_post(call: Option<(&str, &str)>) {
     let now = call.map(|(t, p)| (t.to_ascii_lowercase(), p.to_string()));
-    *CALL_POST.lock().unwrap_or_else(|e| e.into_inner()) = now;
+    *CALL_POST.lock().unwrap_or_else(|e| e.into_inner()) = now.clone();
+    let Some((thread, post)) = now.filter(|(_, p)| real_post(p)) else {
+        return;
+    };
+    let mut s = state();
+    let ours = s.bare_before.as_ref().is_some_and(|(k, _)| *k == thread)
+        && s.call.as_ref().is_some_and(|m| {
+            m.active && m.thread.eq_ignore_ascii_case(&thread) && !real_post(&m.post)
+        });
+    if !ours {
+        return;
+    }
+    let Some((key, before)) = s.bare_before.take() else {
+        return;
+    };
+    match before {
+        Some(b) => s.kept.insert(key, b),
+        None => s.kept.remove(&key),
+    };
+    let Some(call) = s.call.as_mut() else {
+        return;
+    };
+    call.post = post;
+    let call = call.clone();
+    s.kept
+        .insert(meeting_key(&call.thread, &call.post), call.clone());
+    bound_thread(&mut s.kept, &call.thread);
+    if !s.owner.is_empty()
+        && let Some(path) = kept_path()
+    {
+        save_kept(&path, &s.owner, &s.kept);
+    }
 }
 
 /// The post of the call shown in chat `thread`, when the call slot named
@@ -1446,6 +1487,10 @@ struct State {
     /// Whose masks `kept` holds (canonical; empty until the account is
     /// known and its kept masks read).
     owner: String,
+    /// A channel call's masking kept for the whole channel because its
+    /// post wasn't known yet: the channel's key and what was kept there
+    /// before, put back once the post is known ([`note_call_post`]).
+    bare_before: Option<(String, Option<Mask>)>,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
@@ -1453,6 +1498,7 @@ static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
         call: None,
         kept: HashMap::new(),
         owner: String::new(),
+        bare_before: None,
     })
 });
 
@@ -2035,6 +2081,11 @@ fn tightens(before: Option<&Mask>, now: &Mask) -> bool {
 /// change); whether it changed.
 pub(crate) fn set(mut mask: Mask) -> bool {
     let mut s = state();
+    // (A call that ended without its post: what it kept for the whole
+    // channel stays so.)
+    if !mask.active {
+        s.bare_before = None;
+    }
     // What the meeting taught before: the call's masking for it, else the
     // one kept for its chat.
     if mask.active && !mask.thread.is_empty() {
@@ -2067,6 +2118,16 @@ pub(crate) fn set(mut mask: Mask) -> bool {
     // nothing about the meeting: nothing is kept from it. Yourself alone
     // is a roster: that meeting's chat stays masked.)
     if mask.active && !mask.thread.is_empty() && (mask.from_roster || !mask.people.is_empty()) {
+        // (A channel meeting whose post isn't known yet: kept for the whole
+        // channel until it is, what was there before noted.)
+        if is_channel(&mask.thread) && !real_post(&mask.post) {
+            if s.bare_before.as_ref().is_none_or(|(k, _)| *k != key) {
+                let before = s.kept.get(&key).cloned();
+                s.bare_before = Some((key.clone(), before));
+            }
+        } else {
+            s.bare_before = None;
+        }
         s.kept.insert(key, mask.clone());
         bound_thread(&mut s.kept, &mask.thread);
         if !s.owner.is_empty()
@@ -2161,6 +2222,7 @@ pub(crate) fn forget() {
     s.call = None;
     s.kept.clear();
     s.owner.clear();
+    s.bare_before = None;
     note_call_post(None);
 }
 
