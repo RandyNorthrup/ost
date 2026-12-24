@@ -107,6 +107,7 @@ fn main() {
         "qml/DraftsView.qml",
         "qml/ActivityView.qml",
         "qml/SettingsView.qml",
+        "qml/TokenStoreCard.qml",
         "qml/EmojiPicker.qml",
         "qml/PresenceBadge.qml",
         "qml/MenuPopup.qml",
