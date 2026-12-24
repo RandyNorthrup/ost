@@ -5806,18 +5806,23 @@ pub fn join_url_of(made: &serde_json::Value) -> Option<String> {
 /// The picks of a new meeting's Options pane (TASK-1091), to be set on it
 /// once it's made ([`super::meeting_options::settle`]): on the made
 /// event's Teams link, under the form's subject (answers can come in any
-/// order), for `account`. None when nothing was picked; `Err` the
-/// calendar's answer when the event has no Teams link to set them on.
+/// order), for `account`, kept for a later start until the meeting's
+/// `end` (at most a day after `now`). None when nothing was picked; `Err`
+/// the calendar's answer when the event has no Teams link to set them on.
 pub fn picks_for_new(
     made: &serde_json::Value,
-    subject: &str,
+    form: &MeetingForm,
     picks: &serde_json::Map<String, serde_json::Value>,
     account: &str,
+    now: i64,
 ) -> Option<std::result::Result<super::meeting_options::PendingOptions, serde_json::Value>> {
     if picks.is_empty() {
         return None;
     }
-    let subject = subject.trim().to_string();
+    let subject = form.subject.trim().to_string();
+    let cap = now + super::meeting_options::KEEP_PICKS_MS;
+    let expires =
+        crate::clock::parse_instant(&form.end).map_or(cap, |e| e.as_millisecond().min(cap));
     Some(match join_url_of(made) {
         Some(join_url) => Ok(super::meeting_options::PendingOptions {
             join_url,
@@ -5825,6 +5830,8 @@ pub fn picks_for_new(
             picks: picks.clone(),
             account: account.to_string(),
             seen: Default::default(),
+            expires,
+            claimed: 0,
         }),
         None => {
             let got = super::meeting_options::NewMeetingOptions {

@@ -3490,11 +3490,23 @@ async fn a_new_meetings_picked_options_are_set_after_it_is_made() {
         server.requests_to(&options).is_empty(),
         "nothing about the options before the meeting's answer"
     );
-    let p = picks_for_new(&made, " Plan ", &picks(&picked), "8:orgid:me")
+    let now = crate::clock::parse_instant("2026-12-01T09:00:00-08:00")
+        .unwrap()
+        .as_millisecond();
+    let p = picks_for_new(&made, &f, &picks(&picked), "8:orgid:me", now)
         .unwrap()
         .unwrap();
     assert_eq!(p.join_url, join);
     assert_eq!(p.subject, "Plan");
+    // Kept for a later start until the meeting's end (10:30, before a day).
+    assert_eq!(p.expires, now + 90 * 60 * 1000);
+    // A meeting days away: a day at most.
+    let mut far = f.clone();
+    far.end = "2026-12-20T10:30:00-08:00".into();
+    let q = picks_for_new(&made, &far, &picks(&picked), "8:orgid:me", now)
+        .unwrap()
+        .unwrap();
+    assert_eq!(q.expires, now + crate::api::meeting_options::KEEP_PICKS_MS);
     let v = crate::api::meeting_options::settle(&client, &p, None).await;
     assert_eq!(
         v["set"],
@@ -3541,7 +3553,7 @@ async fn a_new_meetings_picked_options_are_set_after_it_is_made() {
     // named, with the picks a Try again sends.
     server.on("POST", &options, |_| Reply::text(500, "down"));
     let made = schedule(&client, &f, &me()).await.unwrap();
-    let p = picks_for_new(&made, "Plan", &picks(&picked[..1]), "8:orgid:me")
+    let p = picks_for_new(&made, &f, &picks(&picked[..1]), "8:orgid:me", now)
         .unwrap()
         .unwrap();
     let v = crate::api::meeting_options::settle(&client, &p, None).await;
@@ -3557,15 +3569,16 @@ async fn a_new_meetings_picked_options_are_set_after_it_is_made() {
     );
 
     // Nothing picked: nothing to set.
-    assert!(picks_for_new(&made, "Plan", &picks(&[]), "8:orgid:me").is_none());
+    assert!(picks_for_new(&made, &f, &picks(&[]), "8:orgid:me", now).is_none());
 
     // A made event without a Teams link: named at once, nothing asked.
     let n = server.requests_to(&options).len();
     let v = picks_for_new(
         &json!({"objectId": "OBJ2"}),
-        "Plan",
+        &f,
         &picks(&picked[..1]),
         "8:orgid:me",
+        now,
     )
     .unwrap()
     .unwrap_err();

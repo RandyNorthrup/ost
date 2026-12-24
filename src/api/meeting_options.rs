@@ -625,7 +625,22 @@ pub struct PendingOptions {
     /// A Try again's: the values the first try read.
     #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub seen: serde_json::Map<String, Value>,
+    /// When they stop being set at a later start (ms since the epoch): the
+    /// meeting's end, at most [`KEEP_PICKS_MS`] after it was made. A start
+    /// days later sets nothing; 0 (unknown) is past.
+    #[serde(default)]
+    pub expires: i64,
+    /// When a run took them to set (ms since the epoch; 0: nobody):
+    /// another run (a second OST of the same account) leaves them alone
+    /// until [`CLAIM_STALE_MS`] have passed (a run that died meanwhile).
+    #[serde(default)]
+    pub claimed: i64,
 }
+
+/// How long a new meeting's picks are kept for a later start at most.
+pub const KEEP_PICKS_MS: i64 = 24 * 3600 * 1000;
+/// How long a run's claim on picks holds against another run's.
+pub const CLAIM_STALE_MS: i64 = 2 * 60 * 1000;
 
 impl PendingOptions {
     fn changes(&self) -> Vec<(&str, Value)> {
@@ -649,8 +664,51 @@ pub fn link_key(join_url: &str) -> String {
     }
 }
 
-/// (One change of the file at a time.)
+/// (One change of the file at a time in this run.)
 static PENDING_FILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// One change of the file at a time across runs too (two OST of the same
+/// profile): `<file>.lock`, made exclusively, removed after; one older
+/// than a few seconds was left by a run that died and is taken over.
+struct FileLock(std::path::PathBuf);
+
+impl FileLock {
+    fn take(file: &std::path::Path) -> Result<FileLock> {
+        let lock = file.with_extension("lock");
+        if let Some(dir) = file.parent() {
+            crate::private_fs::create_private_dir(dir)?;
+        }
+        for _ in 0..200 {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&lock)
+            {
+                Ok(_) => return Ok(FileLock(lock)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let old = std::fs::metadata(&lock)
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.elapsed().ok())
+                        .is_some_and(|age| age > std::time::Duration::from_secs(10));
+                    if old {
+                        let _ = std::fs::remove_file(&lock);
+                    } else {
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        bail!("Pending meeting options are locked")
+    }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
 
 fn pending_read(file: &std::path::Path) -> Vec<PendingOptions> {
     std::fs::read(file)
@@ -666,6 +724,7 @@ fn pending_change(
     let _one = PENDING_FILE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _all = FileLock::take(file)?;
     let mut all = pending_read(file);
     change(&mut all);
     if all.is_empty() {
@@ -680,12 +739,16 @@ fn pending_change(
     Ok(())
 }
 
-/// Keep `p` until [`pending_remove`] (one entry per meeting).
-pub fn pending_add(file: &std::path::Path, p: &PendingOptions) -> Result<()> {
+/// Keep `p` until [`pending_remove`] (one entry per meeting), claimed by
+/// this run at `now` (it sets them now).
+pub fn pending_add(file: &std::path::Path, p: &PendingOptions, now: i64) -> Result<()> {
     let key = link_key(&p.join_url);
     pending_change(file, |all| {
         all.retain(|o| link_key(&o.join_url) != key);
-        all.push(p.clone());
+        all.push(PendingOptions {
+            claimed: now,
+            ..p.clone()
+        });
     })
 }
 
@@ -695,26 +758,37 @@ pub fn pending_remove(file: &std::path::Path, join_url: &str) -> Result<()> {
     pending_change(file, |all| all.retain(|o| link_key(&o.join_url) != key))
 }
 
-/// The picks still waiting for `account`'s meetings.
-pub fn pending_of(file: &std::path::Path, account: &str) -> Vec<PendingOptions> {
-    let _one = PENDING_FILE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    pending_read(file)
-        .into_iter()
-        .filter(|p| p.account == account)
-        .collect()
+/// The picks still waiting for `account`'s meetings that no other run is
+/// setting, claimed for this run at `now`; picks past their time are
+/// dropped from the file, never set.
+pub fn pending_claim(file: &std::path::Path, account: &str, now: i64) -> Vec<PendingOptions> {
+    let mut got = Vec::new();
+    let done = pending_change(file, |all| {
+        all.retain(|p| p.expires > now);
+        for p in all.iter_mut() {
+            if p.account == account && (p.claimed == 0 || now - p.claimed > CLAIM_STALE_MS) {
+                p.claimed = now;
+                got.push(p.clone());
+            }
+        }
+    });
+    if let Err(e) = done {
+        tracing::warn!("pending meeting options: {e:#}");
+        return Vec::new();
+    }
+    got
 }
 
-/// The picks still waiting for the meeting at `join_url`, if any.
-pub fn pending_for(file: &std::path::Path, join_url: &str) -> Option<PendingOptions> {
+/// The picks still waiting for the meeting at `join_url` (not past their
+/// time at `now`), if any.
+pub fn pending_for(file: &std::path::Path, join_url: &str, now: i64) -> Option<PendingOptions> {
     let key = link_key(join_url);
     let _one = PENDING_FILE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     pending_read(file)
         .into_iter()
-        .find(|p| link_key(&p.join_url) == key)
+        .find(|p| link_key(&p.join_url) == key && p.expires > now)
 }
 
 /// A meeting's options as read while its picks are still being set: each

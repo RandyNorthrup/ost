@@ -517,8 +517,12 @@ fn pending(join_url: &str, account: &str) -> PendingOptions {
             .clone(),
         account: account.into(),
         seen: Default::default(),
+        expires: NOW + KEEP_PICKS_MS,
+        claimed: 0,
     }
 }
+
+const NOW: i64 = 1_798_000_000_000;
 
 // TASK-1091: picks kept until answered, one entry per meeting (its link
 // in either spelling), each account's own.
@@ -526,28 +530,78 @@ fn pending(join_url: &str, account: &str) -> PendingOptions {
 fn pending_picks_are_kept_per_meeting_and_account() {
     let file = pending_file("keep");
     let a = pending(&join_link(), "8:orgid:me");
-    pending_add(&file, &a).unwrap();
+    pending_add(&file, &a, NOW).unwrap();
     // The same meeting's link spelled another way: still one entry.
     let other_spelling = join_link().replace("%3a", "%3A");
-    pending_add(&file, &pending(&other_spelling, "8:orgid:me")).unwrap();
-    assert_eq!(pending_of(&file, "8:orgid:me").len(), 1);
-    pending_add(&file, &pending("https://teams.microsoft.com/l/meetup-join/19%3ameeting_TWO%40thread.v2/0?context=%7b%7d", "8:orgid:other")).unwrap();
-    assert_eq!(pending_of(&file, "8:orgid:me").len(), 1);
-    assert_eq!(pending_of(&file, "8:orgid:other").len(), 1);
-    assert!(pending_for(&file, &join_link()).is_some());
+    pending_add(&file, &pending(&other_spelling, "8:orgid:me"), NOW).unwrap();
+    let two =
+        "https://teams.microsoft.com/l/meetup-join/19%3ameeting_TWO%40thread.v2/0?context=%7b%7d";
+    pending_add(&file, &pending(two, "8:orgid:other"), NOW).unwrap();
+    assert!(pending_for(&file, &join_link(), NOW).is_some());
+    // (Claimed by the run that added them: not another's yet.)
+    assert!(pending_claim(&file, "8:orgid:me", NOW + 1000).is_empty());
+    let later = NOW + CLAIM_STALE_MS + 1;
+    assert_eq!(pending_claim(&file, "8:orgid:me", later).len(), 1);
+    assert_eq!(pending_claim(&file, "8:orgid:other", later).len(), 1);
     pending_remove(&file, &other_spelling).unwrap();
-    assert!(pending_for(&file, &join_link()).is_none());
-    assert!(pending_of(&file, "8:orgid:me").is_empty());
-    pending_remove(
-        &file,
-        "https://teams.microsoft.com/l/meetup-join/19%3ameeting_TWO%40thread.v2/0?context=%7b%7d",
-    )
-    .unwrap();
+    assert!(pending_for(&file, &join_link(), NOW).is_none());
+    pending_remove(&file, two).unwrap();
     assert!(!file.exists(), "no file once nothing waits");
+    assert!(!file.with_extension("lock").exists(), "no lock left");
     // A file that isn't ours to read: nothing waits.
-    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, b"not json").unwrap();
-    assert!(pending_of(&file, "8:orgid:me").is_empty());
+    assert!(pending_claim(&file, "8:orgid:me", later).is_empty());
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+// TASK-1091: two runs of the same account at the next start: the first to
+// claim the picks sets them, the other leaves them, unless the first died
+// (its claim goes stale).
+#[test]
+fn only_one_run_takes_the_picks_left_over() {
+    let file = pending_file("claim");
+    pending_add(&file, &pending(&join_link(), "8:orgid:me"), NOW).unwrap();
+    let t = NOW + CLAIM_STALE_MS + 1;
+    let first = pending_claim(&file, "8:orgid:me", t);
+    let second = pending_claim(&file, "8:orgid:me", t + 5);
+    assert_eq!(first.len(), 1);
+    assert!(second.is_empty(), "the second run leaves them to the first");
+    // The first died before answering: taken again once its claim is stale.
+    assert_eq!(
+        pending_claim(&file, "8:orgid:me", t + CLAIM_STALE_MS + 1).len(),
+        1
+    );
+    // A lock a dead run left behind doesn't block for good.
+    std::fs::write(file.with_extension("lock"), b"").unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    std::fs::File::options()
+        .write(true)
+        .open(file.with_extension("lock"))
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    pending_remove(&file, &join_link()).unwrap();
+    assert!(!file.exists());
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+// TASK-1091: picks are kept until their meeting's end, at most a day: a
+// start after that sets nothing and lets them go.
+#[test]
+fn picks_past_their_time_are_never_set() {
+    let file = pending_file("expiry");
+    let mut p = pending(&join_link(), "8:orgid:me");
+    p.expires = NOW + 3600 * 1000;
+    pending_add(&file, &p, NOW).unwrap();
+    let after = NOW + 3600 * 1000 + CLAIM_STALE_MS;
+    assert!(pending_for(&file, &join_link(), after).is_none());
+    assert!(pending_claim(&file, "8:orgid:me", after).is_empty());
+    assert!(!file.exists(), "dropped, not kept");
+    // An entry with no time at all is past.
+    let mut old = pending(&join_link(), "8:orgid:me");
+    old.expires = 0;
+    pending_add(&file, &old, NOW).unwrap();
+    assert!(pending_claim(&file, "8:orgid:me", NOW + CLAIM_STALE_MS + 1).is_empty());
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }
 
@@ -593,10 +647,11 @@ async fn picks_left_by_a_closed_run_are_set_at_the_next_start() {
     let file = pending_file("resume");
     // The meeting was made and its picks kept; then OST was closed before
     // the set (no settle, nothing sent).
-    pending_add(&file, &pending(&join_link(), "8:orgid:me")).unwrap();
+    pending_add(&file, &pending(&join_link(), "8:orgid:me"), NOW).unwrap();
     assert!(posts(&server).is_empty());
-    // The next start.
-    let left = pending_of(&file, "8:orgid:me");
+    // The next start (minutes later: the closed run's claim is stale).
+    let start = NOW + CLAIM_STALE_MS + 1;
+    let left = pending_claim(&file, "8:orgid:me", start);
     assert_eq!(left.len(), 1);
     let v = settle(&client, &left[0], Some(&file)).await;
     assert_eq!(v["set"], json!(["AutoAdmittedUsers"]));
@@ -604,16 +659,16 @@ async fn picks_left_by_a_closed_run_are_set_at_the_next_start() {
     assert_eq!(v["subject"], "Plan");
     assert_eq!(posts(&server).len(), 1);
     assert!(
-        pending_of(&file, "8:orgid:me").is_empty(),
+        pending_for(&file, &join_link(), start).is_none(),
         "answered: not kept"
     );
 
     // A set that fails is answered too (the notice says it), not kept.
     server.on("POST", &options_url(), |_| Reply::text(500, "down"));
-    pending_add(&file, &pending(&join_link(), "8:orgid:me")).unwrap();
+    pending_add(&file, &pending(&join_link(), "8:orgid:me"), start).unwrap();
     let v = settle(&client, &left[0], Some(&file)).await;
     assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]));
     assert_eq!(v["picks"], json!({"AutoAdmittedUsers": "OrganizerOnly"}));
-    assert!(pending_of(&file, "8:orgid:me").is_empty());
+    assert!(pending_for(&file, &join_link(), start).is_none());
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }
