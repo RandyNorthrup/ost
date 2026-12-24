@@ -9774,6 +9774,10 @@ impl qobject::ChatBackend {
             // (Yours now, not your meeting-chat settings'.)
             c["settingsMute"] = serde_json::Value::Null;
         }
+        // (Yours from now: a meeting chat's wake of an act before this
+        // doesn't undo it on the next list read; Codex on #835.)
+        let (session, at) = (teams_cli::auth::session(), teams_cli::clock::now_ms());
+        api::meeting_wake::own_act(session, &chat_id, api::meeting_wake::Field::Alerts, at);
         self.as_mut().publish_chats();
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -9782,6 +9786,14 @@ impl qobject::ChatBackend {
                 api::msgactions::set_chat_muted(&client, &chat_id, muted).await
             }
             .await;
+            if result.is_err() {
+                api::meeting_wake::own_act_failed(
+                    session,
+                    &chat_id,
+                    api::meeting_wake::Field::Alerts,
+                    at,
+                );
+            }
             let _ = qt.queue(move |mut this| {
                 if let Err(e) = &result {
                     let refused = crate::failed_actions::Refused::ChatMute(muted);
@@ -11798,6 +11810,9 @@ impl qobject::ChatBackend {
         {
             c["hidden"] = json!(hidden);
         }
+        // (As Mute's: yours from now, against earlier wakes.)
+        let (session, at) = (teams_cli::auth::session(), teams_cli::clock::now_ms());
+        api::meeting_wake::own_act(session, &id, api::meeting_wake::Field::Hidden, at);
         self.as_mut().publish_chats();
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -11806,6 +11821,14 @@ impl qobject::ChatBackend {
                 api::msgactions::set_chat_hidden(&client, &id, hidden).await
             }
             .await;
+            if result.is_err() {
+                api::meeting_wake::own_act_failed(
+                    session,
+                    &id,
+                    api::meeting_wake::Field::Hidden,
+                    at,
+                );
+            }
             let _ = qt.queue(move |mut this| {
                 if let Err(e) = &result {
                     tracing::warn!("hide chat failed: {}", short_error(e));
