@@ -1657,7 +1657,19 @@ async fn a_meeting_chats_tabs_include_the_ones_teams_added_in_the_middle_tier() 
             {"id": "site-in-mt", "appId": WEB_APP, "name": "Site again", "order": 1, "directive": "webpage-tab"},
         ]}),
     );
-    let tabs = chat_tabs(&client, thread).await.unwrap();
+    // The thread's tab is given first; the answer has both, in Teams'
+    // order (Polls' is the lower).
+    let early = std::sync::Arc::new(std::sync::Mutex::new(None::<Vec<String>>));
+    let seen = early.clone();
+    let tabs = chat_tabs_then(&client, thread, move |t| {
+        *seen.lock().unwrap() = Some(t.iter().map(|t| t.name.clone()).collect());
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        early.lock().unwrap().clone(),
+        Some(vec!["Site".to_string()])
+    );
     let names: Vec<&str> = tabs.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["Polls", "Site"]);
     let p = &tabs[0];
@@ -1717,14 +1729,30 @@ async fn a_middle_tier_that_fails_leaves_the_threads_tabs_and_a_plain_chat_doesn
     serve_meeting_chat(&server, thread, &[tab_json(&web, "Site", 120000)]);
     let tabs_url = format!("{MT}/beta/chats/{}/tabs", enc(thread));
     server.json("GET", &tabs_url, 500, json!({}));
-    let tabs = chat_tabs(&client, thread).await.unwrap();
+    // The thread's tab, shown first, stays, and no error comes.
+    let early = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = early.clone();
+    let tabs = chat_tabs_then(&client, thread, move |t| {
+        seen.lock().unwrap().extend(t.into_iter().map(|t| t.id));
+    })
+    .await
+    .unwrap();
+    assert_eq!(*early.lock().unwrap(), std::slice::from_ref(&web));
     assert_eq!(tabs.len(), 1);
     assert_eq!(tabs[0].id, web);
     assert_eq!(server.requests_to(&tabs_url).len(), 1);
 
+    // A plain chat's come in one answer: nothing first.
     let plain = "19:plain1092@thread.v2";
     serve_tabs(&server, plain, &[tab_json(&web, "Site", 120000)]);
-    let tabs = chat_tabs(&client, plain).await.unwrap();
+    let called = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let c = called.clone();
+    let tabs = chat_tabs_then(&client, plain, move |_| {
+        c.store(true, std::sync::atomic::Ordering::SeqCst)
+    })
+    .await
+    .unwrap();
+    assert!(!called.load(std::sync::atomic::Ordering::SeqCst));
     assert_eq!(tabs.len(), 1);
     assert!(
         server

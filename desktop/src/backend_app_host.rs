@@ -416,6 +416,35 @@ use super::*;
 
 domain::domain_slot!(APP_HOST, qobject::AppHostBackend);
 
+/// Where a conversation's tabs are answered: the conversation's strip
+/// (channel_tabs_json) or the call window's (meeting_tabs_json).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum TabSlot {
+    Conversation = 0,
+    Meeting = 1,
+}
+
+/// The latest load asked for in each tab slot (TASK-1092): an answer to an
+/// earlier one, which comes after a later one's (a meeting chat's middle
+/// tier is slow), mustn't replace it.
+#[derive(Default, Debug)]
+pub(crate) struct TabAnswers {
+    asked: [u64; 2],
+}
+
+impl TabAnswers {
+    /// A new load into `slot`: its ticket.
+    pub(crate) fn ask(&mut self, slot: TabSlot) -> u64 {
+        self.asked[slot as usize] += 1;
+        self.asked[slot as usize]
+    }
+    /// `ticket`'s answer `text`, if it still goes into `slot` (else None:
+    /// a later load's answer is there or coming).
+    pub(crate) fn take(&self, slot: TabSlot, ticket: u64, text: String) -> Option<String> {
+        (self.asked[slot as usize] == ticket).then_some(text)
+    }
+}
+
 #[derive(Default)]
 pub struct AppHostRust {
     store_json: QString,
@@ -428,6 +457,9 @@ pub struct AppHostRust {
     /// a tab picker's kind): an answer to an older one of that kind is
     /// dropped (each picker searches its own kind).
     tab_search_latest: std::collections::HashMap<String, String>,
+    /// The latest tabs load of each answer slot: an older one's answers
+    /// (a meeting chat's come twice, the middle tier's late) are dropped.
+    tab_answers: TabAnswers,
     channel_tab_result: QString,
     page_link_json: QString,
     app_about_json: QString,
@@ -876,13 +908,20 @@ impl qobject::AppHostBackend {
             return;
         }
         self.as_mut().rust_mut().channel_tabs_name = name.clone();
+        // (A chat's answer still to come mustn't replace the channel's, nor
+        // this one a later load's.)
+        let ticket = self
+            .as_mut()
+            .rust_mut()
+            .tab_answers
+            .ask(TabSlot::Conversation);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
                 api::tabs::channel_tabs(&TeamsClient::new().await?, &team, &channel, &name).await
             }
             .await;
-            let _ = qt.queue(move |mut this| {
+            let _ = qt.queue(move |this| {
                 let text = match result {
                     Ok(tabs) => {
                         json!({ "channel": channel, "kind": "channel", "tabs": allowed_tabs(tabs) })
@@ -893,8 +932,7 @@ impl qobject::AppHostBackend {
                             .to_string()
                     }
                 };
-                this.as_mut()
-                    .set_channel_tabs_json(QString::from(text.as_str()));
+                this.put_tabs(TabSlot::Conversation, ticket, text);
             });
         });
     }
@@ -1971,6 +2009,22 @@ impl qobject::AppHostBackend {
         self.tabs_load_into(chat_id, true);
     }
 
+    /// Every tabs answer is written here: into its slot's property, only if
+    /// its load is still that slot's latest (TabAnswers::take).
+    fn put_tabs(mut self: Pin<&mut Self>, slot: TabSlot, ticket: u64, text: String) {
+        let Some(text) = self.rust().tab_answers.take(slot, ticket, text) else {
+            return;
+        };
+        match slot {
+            TabSlot::Meeting => self
+                .as_mut()
+                .set_meeting_tabs_json(QString::from(text.as_str())),
+            TabSlot::Conversation => self
+                .as_mut()
+                .set_channel_tabs_json(QString::from(text.as_str())),
+        }
+    }
+
     fn tabs_load_into(mut self: Pin<&mut Self>, chat_id: &QString, meeting: bool) {
         let chat = chat_id.to_string();
         // (The call window's answer changes with each load, the same tabs
@@ -1988,19 +2042,30 @@ impl qobject::AppHostBackend {
         if chat.ends_with("@thread.tacv2") {
             return;
         }
+        let slot = if meeting {
+            TabSlot::Meeting
+        } else {
+            TabSlot::Conversation
+        };
+        let ticket = self.as_mut().rust_mut().tab_answers.ask(slot);
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = async { api::tab_add::chat_tabs(&TeamsClient::new().await?, &chat).await }.await;
-            let _ = qt.queue(move |mut this| {
+            // The thread's own tabs as soon as they're read, where the
+            // middle tier's come later (TASK-1092).
+            let early = {
+                let (qt, chat) = (qt.clone(), chat.clone());
+                move |tabs: Vec<api::tabs::Tab>| {
+                    let text = json!({ "channel": chat, "kind": "chat", "tabs": allowed_tabs(tabs) }).to_string();
+                    let _ = qt.queue(move |this| this.put_tabs(slot, ticket, text));
+                }
+            };
+            let result = async { api::tab_add::chat_tabs_then(&TeamsClient::new().await?, &chat, early).await }.await;
+            let _ = qt.queue(move |this| {
                 let text = match result {
                     Ok(tabs) => json!({ "channel": chat, "kind": "chat", "tabs": allowed_tabs(tabs) }).to_string(),
                     Err(e) => json!({ "channel": chat, "kind": "chat", "tabs": [], "error": short_error(&e) }).to_string(),
                 };
-                if meeting {
-                    this.as_mut().set_meeting_tabs_json(QString::from(text.as_str()));
-                } else {
-                    this.as_mut().set_channel_tabs_json(QString::from(text.as_str()));
-                }
+                this.put_tabs(slot, ticket, text);
             });
         });
     }
