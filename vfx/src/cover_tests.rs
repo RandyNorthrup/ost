@@ -486,11 +486,22 @@ fn masked_with_an_answer_waiting(p: &mut Processor) {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(p.have_mask);
-    let mut f = room(W, H, true);
-    p.process(W as u32, H as u32, &mut f);
-    while p.newest.lock().unwrap().is_none() {
+    // One more picture for the model, and its answer left lying: a fresh
+    // one (well within MASK_STALE), or the test would pass because the
+    // answer is too old rather than because it is forgotten.
+    loop {
         assert!(Instant::now() < deadline, "the model's answer didn't come");
-        std::thread::sleep(Duration::from_millis(2));
+        let mut f = room(W, H, true);
+        p.process(W as u32, H as u32, &mut f);
+        let asked = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < asked {
+            if let Some((_, at, _)) = p.newest.lock().unwrap().as_ref()
+                && at.elapsed() < MASK_STALE / 4
+            {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
     }
 }
 
