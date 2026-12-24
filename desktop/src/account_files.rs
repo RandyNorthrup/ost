@@ -1558,7 +1558,7 @@ mod tests {
             (
                 "FunPicker.qml",
                 include_str!("../qml/FunPicker.qml"),
-                "const path = chatBackend.newPicturePath()",
+                "const path = Backends.chat.newPicturePath()",
             ),
             (
                 "BannerImageDialog.qml",
@@ -1568,7 +1568,7 @@ mod tests {
             (
                 "CustomEmojiAdd.qml",
                 include_str!("../qml/CustomEmojiAdd.qml"),
-                "const out = chatBackend.newPicturePath()",
+                "const out = Backends.chat.newPicturePath()",
             ),
         ] {
             assert!(src.contains(asks), "{f}");
