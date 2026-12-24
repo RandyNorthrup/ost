@@ -164,7 +164,7 @@ Popup {
                 readonly property bool sep: !!modelData.sep
                 readonly property bool off: !!modelData.off
                 width: root.itemWidth; height: sep ? 8.67 : 32
-                Rectangle { visible: mi.sep; y: 4; width: parent.width; height: 0.67; color: root.th.divider }
+                Rectangle { visible: mi.sep; y: 4; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
                 Rectangle {
                     id: fill
                     visible: !mi.sep

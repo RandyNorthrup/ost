@@ -124,7 +124,7 @@ Popup {
                     x: 16; y: 60; width: 308; height: 32
                     topLeftRadius: 4; topRightRadius: 4; bottomLeftRadius: 2; bottomRightRadius: 2
                     color: root.th.pick("#F5F5F5", "#1F1F1F", "#000000")
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: query.activeFocus ? 2 : 0.67; color: query.activeFocus ? root.th.brand : root.th.textSecondary }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: query.activeFocus ? 2 : root.th.tableBorder; color: query.activeFocus ? root.th.brand : root.th.textSecondary }
                     TextInput {
                         id: query
                         x: 12; width: parent.width - 48; anchors.verticalCenter: parent.verticalCenter

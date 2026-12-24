@@ -96,7 +96,7 @@ Rectangle {
                 }
             }
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
     }
 
     // The page.
@@ -333,7 +333,7 @@ Rectangle {
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 }
                 Item { width: 1; height: 32 }
-                Rectangle { width: parent.width; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                Rectangle { width: parent.width; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
                 Item { width: 1; height: 20 }
                 Row {
                     spacing: 12

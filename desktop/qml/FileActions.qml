@@ -772,7 +772,7 @@ Item {
                         Rectangle {
                             width: parent.width; height: 32; radius: 4
                             color: root.th.surface; border.width: 0.67; border.color: root.line
-                            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: frName.activeFocus ? 2 : 0.67; color: frName.activeFocus ? root.accent : root.strong }
+                            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: frName.activeFocus ? 2 : root.th.tableBorder; color: frName.activeFocus ? root.accent : root.strong }
                             TextInput {
                                 id: frName
                                 x: 8; width: parent.width - 16; anchors.verticalCenter: parent.verticalCenter
@@ -836,7 +836,7 @@ Item {
                         // To: picked people as pills, then the search box.
                         Rectangle {
                             width: parent.width; height: Math.max(32.67, toFlow.height + 4); color: "transparent"
-                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.accent }
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.accent }
                             Flow {
                                 id: toFlow
                                 width: parent.width; y: 2; spacing: 6
@@ -1048,7 +1048,7 @@ Item {
             y: 33.67; width: parent.width - extText.width; height: 32; radius: 4
             color: root.th.pick("#FFFFFF", "#292929", "#000000")
             border.width: 0.67; border.color: root.line
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: nameInput.activeFocus ? 2 : 0.67; radius: 1; color: nameInput.activeFocus ? root.accent : root.strong }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: nameInput.activeFocus ? 2 : root.th.tableBorder; radius: 1; color: nameInput.activeFocus ? root.accent : root.strong }
             TextInput {
                 id: nameInput
                 x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
@@ -1375,7 +1375,7 @@ Item {
             Rectangle {
                 width: 358.05; height: 32; radius: 4
                 color: copyLink.th.pick("#FFFFFF", "#292929", "#000000"); border.width: 0.67; border.color: root.line
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.strong }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.strong }
                 // The link from its start, cut with "..." as OneDrive's box shows it.
                 Text {
                     x: 8; width: parent.width - 16; anchors.verticalCenter: parent.verticalCenter
@@ -2030,7 +2030,7 @@ Item {
                     PickHead { visible: pk.view === "compact"; width: 170; label: qsTr("Sharing") }
                     PickHead { visible: pk.view === "list" && !pk.searching; width: 200; label: qsTr("Activity") }
                 }
-                Rectangle { visible: pkHead.visible; y: 48.67; width: parent.width; height: 0.67; color: root.th.pick("#F0F0F0", "#333333", "#000000") }
+                Rectangle { visible: pkHead.visible; y: 48.67; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#333333", "#000000") }
                 // New folder: a name row at the top (Enter creates it, Esc drops it).
                 Rectangle {
                     id: nfRowItem
@@ -2147,7 +2147,7 @@ Item {
                             }
                         }
                     }
-                    Rectangle { y: 48.67; width: parent.width; height: 0.67; color: root.th.pick("#F0F0F0", "#333333", "#000000") }
+                    Rectangle { y: 48.67; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#333333", "#000000") }
                     ListView {
                         anchors { top: foundHead.bottom; topMargin: 1.67; left: parent.left; right: parent.right; bottom: parent.bottom }
                         clip: true

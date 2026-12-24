@@ -80,7 +80,7 @@ Column {
         border.color: root.th.pick("#B3B3B3", "#666666", "#FFFFFF")
         clip: true
         Rectangle {
-            anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33; height: 0.67
+            anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33; height: root.th.tableBorder
             color: input.activeFocus ? "transparent" : root.th.pick("#4D4D4D", "#ADADAD", "#000000")
         }
         Rectangle {

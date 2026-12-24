@@ -130,7 +130,7 @@ Popup {
         }
         // "More options" with "Choose what to record".
         Item { visible: root.withLanguage && root.withRecordMode; width: 1; height: 16.67 }
-        Rectangle { visible: root.withLanguage && root.withRecordMode; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { visible: root.withLanguage && root.withRecordMode; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
         Item {
             visible: root.withLanguage && root.withRecordMode
             width: parent.width; height: 44

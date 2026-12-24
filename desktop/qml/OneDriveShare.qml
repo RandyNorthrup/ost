@@ -561,7 +561,7 @@ Popup {
                                 required property int index
                                 readonly property bool on: root.pendScope === modelData.scope
                                 width: 432; spacing: 12
-                                Rectangle { visible: srow.index > 0; width: 432; height: 0.67; color: "transparent" }
+                                Rectangle { visible: srow.index > 0; width: 432; height: root.th.tableBorder; color: "transparent" }
                                 Item {
                                     width: 432; height: srow.on && srow.modelData.line ? Math.max(24, scopeLine.y + scopeLine.height) : 24
                                     ScopeBadge { scope: srow.modelData.scope }
@@ -668,7 +668,7 @@ Popup {
                             FluentIcon { y: 8.33; size: 16; name: "calendar-20"; color: root.ink }
                             Rectangle {
                                 x: 28; width: 404; height: 32.67; color: "transparent"
-                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.rule }
+                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.rule }
                                 Text {
                                     x: 12.67; anchors.verticalCenter: parent.verticalCenter
                                     textFormat: Text.PlainText
@@ -704,7 +704,7 @@ Popup {
                             FluentIcon { y: 9.33; size: 14; name: "lock-closed-20"; color: root.ink }
                             Rectangle {
                                 x: 26; width: 406; height: 32.67; color: "transparent"
-                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.rule }
+                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.rule }
                                 TextInput {
                                     id: passwordInput
                                     x: 0; y: 2; width: parent.width; height: 28; verticalAlignment: TextInput.AlignVCenter
@@ -867,7 +867,7 @@ Popup {
                                     Accessible.role: Accessible.Button
                                     Accessible.name: root.roleWord(prow.modelData.role)
                                 }
-                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.rule }
+                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.rule }
                             }
                         }
                     }
@@ -938,7 +938,7 @@ Popup {
                                         : parent.modelData.edit ? qsTr("Only the people you specified can edit") : qsTr("Only the people you specified can view")
                                     font.family: root.th.font; font.pixelSize: 14; color: root.ink
                                 }
-                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.rule }
+                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.rule }
                             }
                         }
                     }

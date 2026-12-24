@@ -201,7 +201,7 @@ Rectangle {
         Item {
             visible: card.hasFooter
             width: parent.width; height: visible ? footerText.height + 20.67 : 0
-            Rectangle { y: 10; width: parent.width; height: 0.67; color: card.th.pick("#FAFAFA", "#292929", "#FFFFFF") }
+            Rectangle { y: 10; width: parent.width; height: card.th.tableBorder; color: card.th.pick("#FAFAFA", "#292929", "#FFFFFF") }
             Text {
                 id: footerText
                 y: 20.67; width: parent.width - 32

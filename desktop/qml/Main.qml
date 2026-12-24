@@ -2955,7 +2955,7 @@ Window {
         // (Offline: Teams' Severe intent, Fluent's warning message bar.)
         color: kind === "live" ? theme.pick("#E8EBFA", "#2F2F4A", "#000000") : kind === "offline" ? theme.pick("#FDF6F3", "#4A1E04", "#000000") : theme.pick("#F5F5F5", "#292929", "#000000")
         z: 9
-        Rectangle { visible: appBanner.kind === "live"; anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#C5CBFA", "#3D3E78", "#FFFFFF") }
+        Rectangle { visible: appBanner.kind === "live"; anchors.bottom: parent.bottom; width: parent.width; height: theme.tableBorder; color: theme.pick("#C5CBFA", "#3D3E78", "#FFFFFF") }
         FluentIcon { visible: appBanner.kind !== "device"; x: 12; anchors.verticalCenter: parent.verticalCenter; name: appBanner.kind === "live" ? "video-20-filled" : appBanner.kind === "wl" ? "location-live-20-filled" : appBanner.kind === "offline" ? "warning-20-filled" : "info-20-filled"; size: 20; color: appBanner.kind === "live" ? theme.brandForeground1 : appBanner.kind === "offline" ? theme.hc("#DA3B01", "#FFFFFF") : theme.textSecondary }
         Text {
             id: bannerText

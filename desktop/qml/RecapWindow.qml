@@ -508,7 +508,7 @@ Window {
                     MenuItem { required property var modelData; text: modelData.t; onTriggered: win.rightPill = modelData.k }
                 }
             }
-            Rectangle { y: 52.7; width: parent.width; height: 0.67; color: win.th.divider }
+            Rectangle { y: 52.7; width: parent.width; height: win.th.tableBorder; color: win.th.divider }
             // AI summary (Teams 26304's AI notes and tasks panels, measured on
             // winpc 2026-11-21 with OST TEST 240 recap meeting): under the
             // line, "AI-generated content may be incorrect" with Copy all at
@@ -1031,7 +1031,7 @@ Window {
             FluentIcon { x: 16; y: 12; size: 20; name: "copilot-color-48"; color: win.th.text }
             Text { x: 44; y: 12; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Copilot"); font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.th.text }
             IconBtn { x: parent.width - 44; y: 6; width: 32; height: 31.3; icon: "dismiss-20"; tip: qsTr("Close Copilot"); onClicked: win.copilotOpen = false }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: win.th.divider }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: win.th.tableBorder; color: win.th.divider }
         }
         BusyIndicator { anchors.centerIn: parent; running: win.copilotOpen && !win.copilotLaunch; visible: running }
         Loader {

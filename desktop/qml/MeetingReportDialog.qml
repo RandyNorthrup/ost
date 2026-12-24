@@ -158,7 +158,7 @@ Popup {
         x: 24.67; y: root.counterTop + 60.67; width: 550.67; height: 32; radius: 4
         color: root.th.surface
         border.color: root.th.stroke; border.width: 0.67
-        Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 0.67; color: root.th.textSecondary }
+        Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: root.th.tableBorder; color: root.th.textSecondary }
         Row {
             x: 12.67; anchors.verticalCenter: parent.verticalCenter
             spacing: 2

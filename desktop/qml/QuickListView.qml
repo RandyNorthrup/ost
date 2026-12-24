@@ -168,7 +168,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Return to list")
         }
-        Rectangle { visible: root.compact; x: 4; y: 60; width: parent.width - 4; height: 0.67; color: root.th.divider }
+        Rectangle { visible: root.compact; x: 4; y: 60; width: parent.width - 4; height: root.th.tableBorder; color: root.th.divider }
         Text {
             x: root.compact ? 64 : 32; y: 19
             text: root.followed ? qsTr("Followed threads") : root.reminders ? qsTr("Reminders") : qsTr("Saved")

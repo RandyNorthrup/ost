@@ -126,7 +126,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close video effects and settings pane")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
     }
 
     // Fluent's TabList: 44 px tabs, 10 px padding, the chosen one's text

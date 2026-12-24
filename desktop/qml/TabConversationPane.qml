@@ -69,7 +69,7 @@ Rectangle {
     function startForTest() { start() }
     function conversationForTest() { return thread }
 
-    Rectangle { width: 0.67; height: parent.height; color: tabConversation.th.divider; z: 5 }
+    Rectangle { width: tabConversation.th.tableBorder; height: parent.height; color: tabConversation.th.divider; z: 5 }
 
     // Before the conversation starts.
     Item {
@@ -96,7 +96,7 @@ Rectangle {
                 TapHandler { onTapped: tabConversation.closed() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: tabConversation.th.divider }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: tabConversation.th.tableBorder; color: tabConversation.th.divider }
         }
         Column {
             anchors.horizontalCenter: parent.horizontalCenter

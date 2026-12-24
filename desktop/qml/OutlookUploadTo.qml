@@ -160,7 +160,7 @@ Popup {
                 }
             }
         }
-        Rectangle { x: 26.67; y: 114.67; width: 328; height: 0.67; color: dlg.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
+        Rectangle { x: 26.67; y: 114.67; width: 328; height: dlg.th.tableBorder; color: dlg.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
         readonly property var list: dlg.here ? (dlg.folders[dlg.here.id] || []) : []
         ListView {
             id: folderList
@@ -196,7 +196,7 @@ Popup {
                 text: qsTr("Upload to your %1 folder").arg(dlg.here ? dlg.here.name : ""); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.pick("#8A8A8A", "#ADADAD", "#FFFFFF")
             }
         }
-        Rectangle { x: 26.67; y: 406; width: 328; height: 0.67; color: dlg.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
+        Rectangle { x: 26.67; y: 406; width: 328; height: dlg.th.tableBorder; color: dlg.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
         // Create new folder.
         Item {
             x: 26.67; y: 410.67; width: 329.33; height: 35.33

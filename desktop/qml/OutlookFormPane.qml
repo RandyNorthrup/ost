@@ -141,7 +141,7 @@ FluentSurface {
         return out
     }
 
-    Rectangle { visible: pane.mode === "graphics"; x: 0; y: 52; width: pane.width; height: 0.67; color: pane.th.pick("#DBDBDB", "#3D3D3D", "#FFFFFF") }
+    Rectangle { visible: pane.mode === "graphics"; x: 0; y: 52; width: pane.width; height: pane.th.tableBorder; color: pane.th.pick("#DBDBDB", "#3D3D3D", "#FFFFFF") }
     Item {
         visible: pane.mode === "graphics"
         anchors.fill: parent
@@ -184,7 +184,7 @@ FluentSurface {
             id: catBar
             visible: pane.tab === 1 && !pane.q
             x: 20; y: 160.67; width: 311; height: 32.67
-            Rectangle { y: 32; width: 311; height: 0.67; color: pane.th.stroke }
+            Rectangle { y: 32; width: 311; height: pane.th.tableBorder; color: pane.th.stroke }
             Repeater {
                 model: pane.categories
                 Item {

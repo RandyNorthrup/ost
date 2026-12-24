@@ -163,7 +163,7 @@ Item {
                             font.family: view.th.font; font.pixelSize: 12
                             color: view.th.onFill(row, view.th.text)
                         }
-                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: view.th.pick("#EBEBEB", "#333333", "#000000") }
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: view.th.tableBorder; color: view.th.pick("#EBEBEB", "#333333", "#000000") }
                     }
                 }
             }

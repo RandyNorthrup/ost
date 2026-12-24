@@ -1837,7 +1837,7 @@ Item {
         y: root.bannerText || root.draftConflict ? root.noticeH : 0
         width: parent.width; height: root.noteH + 6; radius: 6
         color: root.th.pick("#F0F0F0", "#2E2E2E", "#000000")
-        Rectangle { width: parent.width; height: 0.67; color: root.th.divider; radius: 6 }
+        Rectangle { width: parent.width; height: root.th.tableBorder; color: root.th.divider; radius: 6 }
         Text {
             id: noteLabel
             x: 16; y: 8; width: parent.width - 32 - (root.noteDismissible ? 28 : 0)
@@ -2131,7 +2131,7 @@ Item {
                 }
                 Rectangle {
                     anchors.bottom: parent.bottom; width: parent.width
-                    height: subjectField.activeFocus ? 2 : 0.67
+                    height: subjectField.activeFocus ? 2 : root.th.tableBorder
                     color: subjectField.activeFocus ? root.th.brand : root.th.textSecondary
                 }
             }
@@ -2203,7 +2203,7 @@ Item {
             }
             Rectangle {
                 anchors.bottom: parent.bottom; width: parent.width
-                height: threadSubjectField.activeFocus ? 2 : 0.67
+                height: threadSubjectField.activeFocus ? 2 : root.th.tableBorder
                 color: threadSubjectField.activeFocus ? root.th.brand : root.th.pick("#4D4D4D", "#ADADAD", "#000000")
             }
         }
@@ -2390,7 +2390,7 @@ Item {
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { langMenu.region = region.modelData; const p = region.mapToItem(Overlay.overlay, 36.7, 32); langMenu.x = p.x; langMenu.y = p.y; langMenu.open() } }
                             }
-                            Rectangle { y: 31.3; width: parent.width; height: 0.67; color: root.th.pick("#D1D1D1", "#666666", "#000000") }
+                            Rectangle { y: 31.3; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#D1D1D1", "#666666", "#000000") }
                             Rectangle {
                                 id: hcFill6
                                 x: parent.width - 3.7 - 32; y: 0; width: 32; height: 31.3; radius: 4
@@ -3753,7 +3753,7 @@ Item {
                     x: 14.7; y: 17.3; width: 310; height: 30.7; radius: 4
                     color: root.th.surface
                     border.color: search.activeFocus ? root.th.brand : root.th.stroke; border.width: 0.67
-                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: search.activeFocus ? 2 : 0.67; color: search.activeFocus ? root.th.brand : root.th.textSecondary }
+                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: search.activeFocus ? 2 : root.th.tableBorder; color: search.activeFocus ? root.th.brand : root.th.textSecondary }
                     FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 20; color: root.th.textSecondary }
                     TextInput {
                         id: search
@@ -3806,7 +3806,7 @@ Item {
                 }
                 Rectangle {
                     visible: appsCol.visible
-                    x: 14.7; y: itemsCol.height + 5; width: 310; height: 0.67
+                    x: 14.7; y: itemsCol.height + 5; width: 310; height: root.th.tableBorder
                     color: root.th.divider
                 }
                 Column {
@@ -3850,8 +3850,8 @@ Item {
                     visible: !plusFlyout.plain && plusFlyout.suggested.length > 0
                     x: 0; y: itemsCol.height + (appsCol.visible ? 10.7 + appsCol.height : 0)
                     width: plusFlyout.width; height: 58 + 90 * plusFlyout.suggested.length
-                    Rectangle { x: 14.7; y: 10; width: (parent.width - 29.4 - heading.implicitWidth) / 2 - 12; height: 0.67; color: root.th.divider }
-                    Rectangle { x: parent.width - 14.7 - width; y: 10; width: (parent.width - 29.4 - heading.implicitWidth) / 2 - 12; height: 0.67; color: root.th.divider }
+                    Rectangle { x: 14.7; y: 10; width: (parent.width - 29.4 - heading.implicitWidth) / 2 - 12; height: root.th.tableBorder; color: root.th.divider }
+                    Rectangle { x: parent.width - 14.7 - width; y: 10; width: (parent.width - 29.4 - heading.implicitWidth) / 2 - 12; height: root.th.tableBorder; color: root.th.divider }
                     Text {
                         id: heading
                         anchors.horizontalCenter: parent.horizontalCenter; y: 0

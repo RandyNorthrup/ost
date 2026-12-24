@@ -505,8 +505,8 @@ Item {
         id: divider
         /// The window's theme, typed: read it as divider.th.<token> (TASK-0666).
         readonly property Theme th: theme
-        width: parent ? parent.width : 0; height: 0.67
-        Rectangle { width: parent.width - 27.3; height: 0.67; color: divider.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+        width: parent ? parent.width : 0; height: divider.th.tableBorder
+        Rectangle { width: parent.width - 27.3; height: divider.th.tableBorder; color: divider.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
     }
 
     /// A row with a title (14/20), an optional subtitle (12/16) and a

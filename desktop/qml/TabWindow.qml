@@ -130,7 +130,7 @@ Window {
                 }
             }
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: win.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: win.th.tableBorder; color: win.th.divider }
     }
 
     // The tab's content: a Page is OST's web view of it; an app tab OST

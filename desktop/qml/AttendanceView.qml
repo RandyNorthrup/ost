@@ -270,7 +270,7 @@ Rectangle {
                         color: root.th.textSecondary
                     }
                 }
-                Rectangle { x: 0.67; y: 48; width: parent.width - 1.33; height: 0.67; color: root.th.divider }
+                Rectangle { x: 0.67; y: 48; width: parent.width - 1.33; height: root.th.tableBorder; color: root.th.divider }
                 Column {
                     id: rows
                     x: 0.67; y: 48.67
@@ -282,7 +282,7 @@ Rectangle {
                             required property var modelData
                             width: rows.width; height: 50
                             color: rowH.hovered ? root.th.menuHover : "transparent"
-                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
                             Avatar {
                                 x: table.colX(0) - 0.67; y: 7.7
                                 size: 32; name: prow.modelData.displayName || ""
@@ -338,7 +338,7 @@ Rectangle {
                 required property var modelData
                 width: ListView.view.width
                 height: modelData.kind === "line" ? 2.7 : modelData.kind === "day" ? 34 : 34
-                Rectangle { visible: prow2.modelData.kind === "line"; y: 1; width: parent.width; height: 0.67; color: root.th.divider }
+                Rectangle { visible: prow2.modelData.kind === "line"; y: 1; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
                 Text {
                     visible: prow2.modelData.kind === "day"
                     x: 6; y: 8

@@ -545,7 +545,7 @@ Popup {
             x: 501.6; icon: "dismiss-20"; label: qsTr("Remove %1").arg(row.item.name || row.item.email || "")
             onClicked: dlg.staged = dlg.staged.filter(s => s.key !== row.item.key)
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: dlg.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: dlg.th.tableBorder; color: dlg.th.divider }
     }
     component IconButton: Rectangle {
         id: ib

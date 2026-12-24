@@ -76,8 +76,8 @@ Rectangle {
     visible: shown
     height: shown ? 36 : 0
     color: root.th.pick("#E8EBFA", "#2F2F4A", "#000000")
-    Rectangle { width: parent.width; height: 0.67; color: root.th.pick("#C5CBFA", "#3D3E78", "#FFFFFF") }
-    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.pick("#C5CBFA", "#3D3E78", "#FFFFFF") }
+    Rectangle { width: parent.width; height: root.th.tableBorder; color: root.th.pick("#C5CBFA", "#3D3E78", "#FFFFFF") }
+    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#C5CBFA", "#3D3E78", "#FFFFFF") }
     FluentIcon {
         x: 12; anchors.verticalCenter: parent.verticalCenter
         name: "phone-desktop-add-20"; size: 20

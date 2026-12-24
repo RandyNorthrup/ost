@@ -299,7 +299,18 @@ QtObject {
             return tag
         })
     }
-    readonly property real tableBorder: Math.max(0.67, 1 / ((screens[0] || { devicePixelRatio: 1 }).devicePixelRatio || 1))
+    /// The app's hairline (dividers, an input's line at rest, tables'
+    /// borders): one device pixel on every screen, never less (TASK-0731).
+    /// Teams' lines were measured at 150 %, where 0.67 is one pixel; at
+    /// 100 % a 0.67 line between two pixel centres isn't drawn at all. With
+    /// screens of different scales it is one pixel on the lowest.
+    readonly property real tableBorder: hairlineFor(screens.map(s => s.devicePixelRatio || 1))
+    /// The hairline for screens of these scales: 1 / the lowest, and 0.67
+    /// (Teams' measured line) from 150 % up.
+    function hairlineFor(scales) {
+        const low = scales.length ? Math.min(...scales) : 1
+        return Math.max(0.67, 1 / low)
+    }
 
     // Find in chat's highlight (Teams' mark: #F9E2AE behind #242424, light
     // and dark alike).

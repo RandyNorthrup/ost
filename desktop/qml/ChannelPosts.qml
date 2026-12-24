@@ -1154,7 +1154,7 @@ Item {
                 Item {
                     visible: card.meeting && !card.live && card.modelData.events.length > 0 && card.replies.length === 0 && !root.selecting
                     width: card.width; height: visible ? 40.7 : 0
-                    Rectangle { width: parent.width; height: 0.67; color: theme.quoteBorder }
+                    Rectangle { width: parent.width; height: root.th.tableBorder; color: theme.quoteBorder }
                     Text {
                         x: 21.7; y: 12.7
                         text: qsTr("See details")
@@ -1238,7 +1238,7 @@ Item {
                     height: visible ? 8.7 + replyCol.height - 16 + 8 : 0
                     Rectangle {
                         visible: card.replies.length === card.shown.length
-                        width: parent.width; height: 0.67; color: theme.quoteBorder
+                        width: parent.width; height: root.th.tableBorder; color: theme.quoteBorder
                     }
                     Column {
                         id: replyCol

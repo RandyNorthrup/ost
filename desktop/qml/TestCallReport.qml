@@ -110,7 +110,7 @@ Rectangle {
                         // The row's hairline, 16 under its content.
                         Rectangle {
                             y: row.height - 10 - 0.67
-                            width: row.width; height: 0.67
+                            width: row.width; height: root.th.tableBorder
                             color: root.th.stroke
                         }
                     }

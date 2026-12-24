@@ -137,7 +137,7 @@ Rectangle {
     Shortcut { sequences: ["Ctrl+=", "Ctrl++"]; onActivated: root.zoomAction("in") }
     Shortcut { sequence: "Ctrl+-"; onActivated: root.zoomAction("out") }
     Shortcut { sequence: "Ctrl+0"; onActivated: root.zoomAction("reset") }
-    Rectangle { y: 31.33; width: parent.width; height: 0.67; color: Qt.rgba(0, 0, 0, 0.06) }
+    Rectangle { y: 31.33; width: parent.width; height: root.th.tableBorder; color: Qt.rgba(0, 0, 0, 0.06) }
     readonly property Item otherDeviceBanner: otherDevice
     OtherDeviceBanner { id: otherDevice; y: 32; width: parent.width }
 }

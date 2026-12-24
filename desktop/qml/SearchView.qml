@@ -300,7 +300,7 @@ Rectangle {
             }
         }
     }
-    Rectangle { y: 60.7; width: root.resultsWidth; height: 0.67; color: root.th.pick("#EBEBEB", "#3D3D3D", "#000000") }
+    Rectangle { y: 60.7; width: root.resultsWidth; height: root.th.tableBorder; color: root.th.pick("#EBEBEB", "#3D3D3D", "#000000") }
 
     // Filters.
     Item {
@@ -381,7 +381,7 @@ Rectangle {
                 Accessible.name: qsTr("Clear all")
             }
         }
-        Rectangle { y: 40.7; x: -column.x; width: root.resultsWidth; height: 0.67; color: root.th.pick("#EBEBEB", "#3D3D3D", "#000000") }
+        Rectangle { y: 40.7; x: -column.x; width: root.resultsWidth; height: root.th.tableBorder; color: root.th.pick("#EBEBEB", "#3D3D3D", "#000000") }
         // Files' Grid view / List view (Teams: 30.67 + 32 x 31.33 outline
         // buttons sharing a #D1D1D1 edge, radius 4 outside, 52.5 in from
         // the list's right; the chosen one's icon filled in brand colour).
@@ -404,7 +404,7 @@ Rectangle {
                         border.width: 0.67; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                     }
                     clip: true
-                    Rectangle { visible: lb.index === 1; width: 0.67; height: parent.height; color: root.th.pick("#D1D1D1", "#666666", "#000000") }
+                    Rectangle { visible: lb.index === 1; width: root.th.tableBorder; height: parent.height; color: root.th.pick("#D1D1D1", "#666666", "#000000") }
                     FluentIcon {
                         anchors.centerIn: parent; size: 16
                         name: lb.modelData.icon + (lb.on ? "-filled" : "")
@@ -464,7 +464,7 @@ Rectangle {
         Rectangle {
             x: 12.7; y: 16.7; width: parent.width - 25.4; height: 33.3; radius: 4
             color: root.th.pick("#F5F5F5", "#141414", "#000000")
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: inField.activeFocus ? 2 : 0.67; color: inField.activeFocus ? root.th.brand : root.th.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: inField.activeFocus ? 2 : root.th.tableBorder; color: inField.activeFocus ? root.th.brand : root.th.textSecondary }
             TextInput {
                 id: inField
                 x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
@@ -522,7 +522,7 @@ Rectangle {
         Rectangle {
             x: 12.7; y: 16.7; width: parent.width - 25.4; height: 33.3; radius: 4
             color: root.th.pick("#F5F5F5", "#141414", "#000000")
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: pField.activeFocus ? 2 : 0.67; color: pField.activeFocus ? root.th.brand : root.th.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: pField.activeFocus ? 2 : root.th.tableBorder; color: pField.activeFocus ? root.th.brand : root.th.textSecondary }
             Rectangle {
                 id: pickedChip
                 visible: !!personPop.picked
@@ -629,7 +629,7 @@ Rectangle {
                 }
             }
         }
-        Rectangle { x: 1; y: 176; width: parent.width - 2; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+        Rectangle { x: 1; y: 176; width: parent.width - 2; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
         Text { x: 16; y: 190; text: qsTr("From"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
         DatePickerField {
             x: 16; y: 210; width: parent.width - 32
@@ -835,7 +835,7 @@ Rectangle {
         anchors { top: parent.top; bottom: parent.bottom; right: parent.right }
         width: root.previewWidth
         color: root.th.surface
-        Rectangle { width: 0.67; height: parent.height; color: root.th.divider }
+        Rectangle { width: root.th.tableBorder; height: parent.height; color: root.th.divider }
         Item {
             id: copilotHead
             width: parent.width; height: 60.7
@@ -852,7 +852,7 @@ Rectangle {
                 onClicked: root.copilotOpen = false
                 Accessible.name: qsTr("Close")
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
         }
         BusyIndicator { anchors.centerIn: parent; running: copilotPane.visible && !root.copilotLaunch; visible: running }
         Loader {
@@ -1056,7 +1056,7 @@ Rectangle {
                         onClicked: root.openChatWindow(mc.h.thread, mc.place ? mc.place.channel.name : root.chatName(mc.h.thread))
                     }
                 }
-                Rectangle { x: 16; y: 52; width: parent.width - 32; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                Rectangle { x: 16; y: 52; width: parent.width - 32; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
                 Avatar {
                     x: 16; y: 56
                     size: 28

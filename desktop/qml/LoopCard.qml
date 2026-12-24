@@ -164,7 +164,7 @@ Rectangle {
         // Compose: the link's description after a line.
         Rectangle {
             visible: root.composeHeader && (root.description || root.linking)
-            x: nameButton.x + nameButton.width + 8; y: 16; width: 0.67; height: 20
+            x: nameButton.x + nameButton.width + 8; y: 16; width: root.th.tableBorder; height: 20
             color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
         }
         Text {

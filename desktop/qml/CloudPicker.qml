@@ -469,7 +469,7 @@ Popup {
                 x: 0.7; y: 0.7; width: parent.width - 1.4; height: 43.7
                 topLeftRadius: 12; topRightRadius: 12
                 color: dlg.th.pick("#F5F5F5", "#292929", "#000000")
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: dlg.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: dlg.th.tableBorder; color: dlg.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
                 HoverHandler { id: tableHead }
                 PickCircle { x: 23; anchors.verticalCenter: parent.verticalCenter; shown: tableHead.hovered; on: dlg.allPicked(); TapHandler { onTapped: dlg.pickAll() } }
                 FluentIcon { x: 64; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "document-16"; color: dlg.faint }
@@ -497,7 +497,7 @@ Popup {
                     readonly property bool compact: table.compact
                     width: ListView.view.width; height: compact ? 32 : 59
                     color: sel ? dlg.th.pick("#CFE4FA", "#0C3B5E", "#000000") : frHover.hovered ? dlg.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: fr.sel ? "transparent" : dlg.th.pick("#F5F5F5", "#2E2E2E", "#000000") }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: dlg.th.tableBorder; color: fr.sel ? "transparent" : dlg.th.pick("#F5F5F5", "#2E2E2E", "#000000") }
                     PickCircle { visible: !fr.modelData.is_folder; x: 23; y: fr.compact ? 7 : 20.5; on: fr.sel; shown: frHover.hovered || fr.sel }
                     SiteTile { visible: !!fr.modelData.library; x: 58; y: 13.5; size: 32; acronym: fr.modelData.library ? dlg.acronymOf(fr.modelData.library.site || fr.modelData.name) : "" }
                     FluentIcon {
@@ -637,7 +637,7 @@ Popup {
             CmdItem { id: uploadItem; icon: "arrow-upload-16"; label: qsTr("Upload"); w: 100.8; chevron: true; onClicked: uploadMenu.open() }
             Item {
                 width: 4.7; height: 44
-                Rectangle { x: 2; y: 10; width: 0.67; height: 20; color: dlg.th.pick("#D2D0CE", "#605E5C", "#FFFFFF") }
+                Rectangle { x: 2; y: 10; width: dlg.th.tableBorder; height: 20; color: dlg.th.pick("#D2D0CE", "#605E5C", "#FFFFFF") }
             }
             CmdItem { id: viewItem; icon: dlg.view === "tiles" ? "grid-16" : dlg.view === "compact" ? "text-align-left-16" : "list-16"; label: ""; tip: qsTr("View options"); w: 48; chevron: true; onClicked: viewMenu.open() }
         }
@@ -768,7 +768,7 @@ Popup {
             x: 714.7; y: 29.3; spacing: 8
             MediaBtn { id: layoutItem; icon: dlg.mediaLayout === "masonry" ? "glance-20" : dlg.mediaLayout === "grid" ? "grid-20" : "glance-horizontal-20"; tip: qsTr("Select layout"); onClicked: layoutMenu.open() }
             MediaBtn { icon: dlg.mediaCompact ? "arrow-maximize-vertical-20" : "arrow-minimize-vertical-20"; tip: qsTr("Toggle Compact View"); onClicked: dlg.mediaCompact = !dlg.mediaCompact }
-            Item { width: 8.6; height: 31.3; Rectangle { x: 4; y: 5.6; width: 0.67; height: 20; color: dlg.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") } }
+            Item { width: 8.6; height: 31.3; Rectangle { x: 4; y: 5.6; width: dlg.th.tableBorder; height: 20; color: dlg.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") } }
             MediaBtn { id: zoomItem; icon: "add-subtract-circle-20"; tip: qsTr("Zoom controls"); onClicked: zoomPop.open() }
         }
         MenuPopup {
@@ -1220,7 +1220,7 @@ Popup {
             Rectangle {
                 width: 390.7; height: 32; radius: 4; color: dlg.th.surface
                 border.width: 0.67; border.color: dlg.th.pick("#B3B3B3", "#757575", "#FFFFFF")
-                Rectangle { anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33; height: newFolderName.activeFocus ? 2 : 0.67; color: newFolderName.activeFocus ? dlg.th.pick("#0F6CBD", "#479EF5", "#FFFFFF") : dlg.th.pick("#4D4D4D", "#ADADAD", "#FFFFFF") }
+                Rectangle { anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33; height: newFolderName.activeFocus ? 2 : dlg.th.tableBorder; color: newFolderName.activeFocus ? dlg.th.pick("#0F6CBD", "#479EF5", "#FFFFFF") : dlg.th.pick("#4D4D4D", "#ADADAD", "#FFFFFF") }
                 TextInput {
                     id: newFolderName
                     x: 8.7; width: parent.width - 17.4; anchors.verticalCenter: parent.verticalCenter

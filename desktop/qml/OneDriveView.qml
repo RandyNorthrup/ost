@@ -794,7 +794,7 @@ Item {
                     required property var modelData
                     required property int index
                     width: ListView.view.width; height: 65
-                    Rectangle { visible: prow.index > 0; width: parent.width; height: 0.67; color: root.th.pick("#0D000000", "#0DFFFFFF", "#FFFFFF") }
+                    Rectangle { visible: prow.index > 0; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#0D000000", "#0DFFFFFF", "#FFFFFF") }
                     Rectangle { anchors.fill: parent; color: pph.hovered ? root.th.rowHover : "transparent"; radius: 4 }
                     Avatar { x: 23; y: 12.33; size: 40; name: prow.modelData.name; photoId: prow.modelData.id || "" }
                     Text {
@@ -1755,7 +1755,7 @@ Item {
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.openSharedFile(fc.it) }
         }
-        Rectangle { x: 16.67; y: 52.67; width: parent.width - 33.33; height: 0.67; color: root.th.pick("#EBEBEB", "#3D3D3D", "#FFFFFF") }
+        Rectangle { x: 16.67; y: 52.67; width: parent.width - 33.33; height: root.th.tableBorder; color: root.th.pick("#EBEBEB", "#3D3D3D", "#FFFFFF") }
         // The badge: a person's picture, else the reason's glyph.
         Avatar {
             visible: !!fc.modelData.actor_upn
@@ -1897,7 +1897,7 @@ Item {
             id: slHead
             x: -slList.contentX; width: Math.max(sl.width, sl.gridWidth); height: sl.headHeight
             visible: !sl.headHidden
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.hairline }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.hairline }
             Repeater {
                 model: sl.heads
                 Item {
@@ -2004,7 +2004,7 @@ Item {
                 readonly property string glyph: sl.extended && modelData.activity ? Od.metaGlyph(modelData.activity.kind) : ""
                 width: Math.max(slList.width, sl.gridWidth); height: sl.rowHeight
                 Rectangle { anchors.fill: parent; anchors.bottomMargin: 0.67; color: sr.sel ? root.selectedFill : sr.hot ? root.th.rowHover : "transparent" }
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.hairline }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.hairline }
                 Rectangle {
                     id: srCircle
                     visible: sr.hot || sr.sel

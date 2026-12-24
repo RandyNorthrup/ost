@@ -363,7 +363,7 @@ Popup {
         Text { x: 106; y: 21; height: 22; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.name; font.family: root.ui.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.ui.text }
         Text { x: 106; y: 43; textFormat: Text.PlainText; text: vh.subtitle; font.family: root.ui.font; font.pixelSize: 12; color: root.ui.textStrong }
         IconButton { x: 811; y: 24; icon: "dismiss-20"; tip: qsTr("Close"); onClicked: root.close() }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.ui.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.ui.tableBorder; color: root.ui.divider }
     }
     // "Powered by Microsoft AppSource | View Terms".
     // Teams' one sentence (app_details_reviews_powered_by), split at its
@@ -733,7 +733,7 @@ Popup {
                     TapHandler { onTapped: root.addOrOpen() }
                 }
                 IconButton { x: 811; y: 24; icon: "dismiss-20"; tip: qsTr("Close"); onClicked: root.close() }
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.ui.divider }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.ui.tableBorder; color: root.ui.divider }
                 // Teams' scroll progress.
                 Rectangle {
                     y: 77; height: 2; color: root.ui.brand
@@ -745,7 +745,7 @@ Popup {
             Rectangle {
                 anchors.bottom: parent.bottom; width: parent.width; height: 60
                 color: root.ui.surface
-                Rectangle { width: parent.width; height: 0.67; color: root.ui.divider }
+                Rectangle { width: parent.width; height: root.ui.tableBorder; color: root.ui.divider }
                 Text {
                     x: 56; y: 20; width: parent.width - 112
                     textFormat: Text.StyledText
@@ -836,7 +836,7 @@ Popup {
             Rectangle {
                 anchors.bottom: parent.bottom; width: parent.width; height: 61
                 color: root.ui.surface
-                Rectangle { width: parent.width; height: 0.67; color: root.ui.divider }
+                Rectangle { width: parent.width; height: root.ui.tableBorder; color: root.ui.divider }
                 PoweredBy { x: 32; y: 21 }
             }
         }
@@ -897,7 +897,7 @@ Popup {
             Rectangle {
                 anchors.bottom: parent.bottom; width: parent.width; height: 60
                 color: root.ui.surface
-                Rectangle { width: parent.width; height: 0.67; color: root.ui.divider }
+                Rectangle { width: parent.width; height: root.ui.tableBorder; color: root.ui.divider }
                 Text {
                     x: 56; y: 20
                     textFormat: Text.StyledText; linkColor: root.ui.brandLink
@@ -975,7 +975,7 @@ Popup {
             Rectangle {
                 anchors.bottom: parent.bottom; width: parent.width; height: 61
                 color: root.ui.surface
-                Rectangle { width: parent.width; height: 0.67; color: root.ui.divider }
+                Rectangle { width: parent.width; height: root.ui.tableBorder; color: root.ui.divider }
                 PoweredBy { x: 56; y: 21 }
             }
         }
@@ -1154,7 +1154,7 @@ Popup {
             Rectangle {
                 anchors.bottom: parent.bottom; width: parent.width; height: 61
                 color: root.ui.surface
-                Rectangle { width: parent.width; height: 0.67; color: root.ui.divider }
+                Rectangle { width: parent.width; height: root.ui.tableBorder; color: root.ui.divider }
                 PoweredBy { x: 56; y: 21 }
             }
         }

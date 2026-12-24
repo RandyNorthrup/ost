@@ -128,7 +128,7 @@ Popup {
             Rectangle {
                 x: 42; width: parent.width - 42; height: 32; radius: 4
                 color: root.ui.inputFilled; border.color: root.ui.transparentStroke
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: field.activeFocus ? 2 : 0.67; color: field.activeFocus ? root.ui.brand : root.ui.textSecondary }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: field.activeFocus ? 2 : root.ui.tableBorder; color: field.activeFocus ? root.ui.brand : root.ui.textSecondary }
                 TextField {
                     id: field
                     anchors.fill: parent; leftPadding: 10

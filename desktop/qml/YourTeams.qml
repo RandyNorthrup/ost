@@ -251,7 +251,7 @@ Rectangle {
             x: parent.width - 48 - width; y: 24; width: 280; height: 32; radius: 4
             color: page.th.surface
             border.color: page.th.stroke; border.width: 0.67
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: search.activeFocus ? 2 : 0.67; color: search.activeFocus ? page.th.brand : page.th.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: search.activeFocus ? 2 : page.th.tableBorder; color: search.activeFocus ? page.th.brand : page.th.textSecondary }
             TextInput {
                 id: search
                 x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
@@ -299,7 +299,7 @@ Rectangle {
                 readonly property bool hidden: !page.anyShown(row.modelData)
                 width: teamList.width; height: 60.7
                 color: hot ? page.th.pick("#F5F5F5", "#2E2E2E", "#000000") : "transparent"
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: page.th.pick("#F0F0F0", "#333333", "#000000") }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: page.th.tableBorder; color: page.th.pick("#F0F0F0", "#333333", "#000000") }
                 HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: page.manageTeam(row.modelData.id) }
                 Accessible.role: Accessible.Row
@@ -331,7 +331,7 @@ Rectangle {
                         font.family: page.th.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
                         color: page.th.onFill(row, page.th.text)
                     }
-                    component Bar: Rectangle { width: 0.67; height: 20; color: page.th.divider }
+                    component Bar: Rectangle { width: page.th.tableBorder; height: 20; color: page.th.divider }
                     Fact { text: row.modelData["public"] ? qsTr("Public") : qsTr("Private") }
                     Bar {}
                     Fact { textFormat: Text.PlainText; text: qsTr("%1 people").arg(row.modelData.people || 0) }
@@ -351,7 +351,7 @@ Rectangle {
                     visible: row.hidden && !row.hot
                     x: role.x - 8 - width; y: 20; spacing: 8
                     FluentIcon { name: "eye-off-20"; size: 20; color: page.th.onFill(row, page.th.text) }
-                    Rectangle { width: 0.67; height: 20; color: page.th.divider }
+                    Rectangle { width: page.th.tableBorder; height: 20; color: page.th.divider }
                     Accessible.role: Accessible.StaticText
                     Accessible.name: qsTr("All channels are hidden")
                 }
@@ -457,7 +457,7 @@ Rectangle {
                         }
                         Item {
                             width: sectionCol.width; height: 32
-                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: page.th.divider }
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: page.th.tableBorder; color: page.th.divider }
                             Row {
                                 x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 16
                                 Repeater {
@@ -472,7 +472,7 @@ Rectangle {
                                 id: inv
                                 required property var modelData
                                 width: sectionCol.width; height: 44
-                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: page.th.divider }
+                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: page.th.tableBorder; color: page.th.divider }
                                 Row {
                                     x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 16
                                     Text { width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: inv.modelData.channel + (inv.modelData.channel_tenant && inv.modelData.channel_tenant !== Backends.core.tenantId() ? qsTr(" (External)") : ""); font.family: page.th.font; font.pixelSize: 14; color: page.th.text }

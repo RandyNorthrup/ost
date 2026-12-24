@@ -469,7 +469,7 @@ Rectangle {
                         width: 12; height: 12; anchors.verticalCenter: parent.verticalCenter
                         Repeater {
                             model: [[0, 1.71, 8.57], [2.86, 4.29, 3.43], [5.71, 0, 12], [8.57, 3.43, 5.14]]
-                            delegate: Rectangle { required property var modelData; x: modelData[0]; y: modelData[1]; width: 0.95; height: modelData[2]; radius: 0.48; color: root.th.brandFill }
+                            delegate: Rectangle { required property var modelData; x: modelData[0]; y: modelData[1]; width: 0.95; height: modelData[2]; radius: 0.48; color: root.th.brandFill }  // hairline: a bar of the sound-wave glyph, not a line
                         }
                     }
                     Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rc.badge; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.textSecondary }
@@ -1525,7 +1525,7 @@ Rectangle {
                                 MenuItem { text: qsTr("Remove"); onTriggered: spellManage.setLanguages(spellManage.st.languages.filter(x => x !== langRow.modelData)) }
                             }
                         }
-                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
                     }
                 }
                 SettingsParts.Gap { size: spellManage.st.languages.length ? 23.7 : 15 }
@@ -2233,7 +2233,7 @@ Rectangle {
                     Rectangle {
                         width: 371; height: 41
                         color: root.th.inputFilled; border.color: root.th.transparentStroke; radius: 4
-                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: addPeople.activeFocus ? 2 : 0.67; color: addPeople.activeFocus ? root.th.brand : root.th.textSecondary }
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: addPeople.activeFocus ? 2 : root.th.tableBorder; color: addPeople.activeFocus ? root.th.brand : root.th.textSecondary }
                         TextInput {
                             id: addPeople
                             x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
@@ -2435,7 +2435,7 @@ Rectangle {
                             Item {
                                 visible: appItem.index < appNotif.apps.length - 1
                                 width: parent.width; height: 9.7
-                                Rectangle { x: 16; width: parent.width - 32; height: 0.67; anchors.verticalCenter: parent.verticalCenter; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+                                Rectangle { x: 16; width: parent.width - 32; height: root.th.tableBorder; anchors.verticalCenter: parent.verticalCenter; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
                             }
                             // api::app_notifications' level / level_patch /
                             // switch_patch, as Teams' worker does them.
@@ -2629,7 +2629,7 @@ Rectangle {
                     Accessible.role: Accessible.Link
                     Accessible.name: qsTr("Manage Account for %1 (opens in new tab)").arg(Backends.core.userName)
                 }
-                Rectangle { y: 72; width: parent.width; height: 0.67; color: root.th.pick("#D1D1D1", "#3D3D3D", "#000000") }
+                Rectangle { y: 72; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#D1D1D1", "#3D3D3D", "#000000") }
                 Rectangle {
                     x: 0.67; y: 72.67; width: parent.width - 1.33; height: 47.3
                     color: root.th.pick("#FAFAFA", "#242424", "#000000")
@@ -2909,7 +2909,7 @@ Rectangle {
                         width: 300; height: 32; radius: 4
                         color: root.th.surface
                         border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                        Rectangle { anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33; height: buildingField.activeFocus ? 2 : 0.67; radius: 1; color: buildingField.activeFocus ? root.th.brand : root.th.pick("#575757", "#ADADAD", "#000000") }
+                        Rectangle { anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33; height: buildingField.activeFocus ? 2 : root.th.tableBorder; radius: 1; color: buildingField.activeFocus ? root.th.brand : root.th.pick("#575757", "#ADADAD", "#000000") }
                         TextInput {
                             id: buildingField
                             x: 8.67; width: 264.7 - 8; anchors.verticalCenter: parent.verticalCenter
@@ -3752,7 +3752,7 @@ Rectangle {
                     onClicked: Backends.call.makeTestCall()
                 }
                 SettingsParts.Gap { size: 30 }
-                Rectangle { x: -44.3; width: devices.width - 25.4; height: 0.67; color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000") }
+                Rectangle { x: -44.3; width: devices.width - 25.4; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000") }
                 // Teams' headset call controls (HID telephony; measured on
                 // winpc 2026-11-17): "Audio device button controls" with
                 // its headset glyph, 30.6 under the divider, and "Transfer
@@ -3823,7 +3823,7 @@ Rectangle {
                     onToggled: v => { Backends.settings.setSetting("audioDeviceSyncEnabled", v ? "true" : "false"); syncRow.on = v }
                 }
                 SettingsParts.Gap { size: 23 }
-                Rectangle { x: -44.3; width: devices.width - 25.4; height: 0.67; color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000") }
+                Rectangle { x: -44.3; width: devices.width - 25.4; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000") }
                 // Noise suppression: its title 38.7 under the divider (winpc 2026-11-17).
                 SettingsParts.Gap { size: 30 }
                 SettingsParts.SwitchRow {
@@ -3853,7 +3853,7 @@ Rectangle {
                     onPicked: { Backends.settings.setSetting("noiseSuppressionMode", "Pns"); Backends.core.applyVoiceIsolation() }
                 }
                 SettingsParts.Gap { size: 24 }
-                Rectangle { x: -44.3; width: devices.width - 25.4; height: 0.67; color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000") }
+                Rectangle { x: -44.3; width: devices.width - 25.4; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000") }
                 // Teams' Spatial audio (measured on winpc 2026-11-14: 30.7
                 // under the divider, the switch centred on the title and its
                 // two lines, 30 over the next divider). Off unless turned on
@@ -3888,7 +3888,7 @@ Rectangle {
                     }
                 }
                 SettingsParts.Gap { size: 22.6 }
-                Rectangle { x: -44.3; width: devices.width - 25.4; height: 0.67; color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000") }
+                Rectangle { x: -44.3; width: devices.width - 25.4; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000") }
                 SettingsParts.Gap { size: 30 }
                 SettingsParts.SubHeading { text: qsTr("Secondary Ringer") }
                 SettingsParts.Gap { size: 16.7 }
@@ -5831,7 +5831,7 @@ Rectangle {
                             height: expanded ? 94.6 + permCol.height + 2.5 + 13 : 65.33
                             Rectangle {
                                 visible: permAppRow.index > 0
-                                x: 18.6; y: -5.3; width: parent.width - 37.2; height: 0.67
+                                x: 18.6; y: -5.3; width: parent.width - 37.2; height: root.th.tableBorder
                                 color: root.th.pick("#EBEBEB", "#3D3D3D", "#000000")
                             }
                             Item {
@@ -6221,7 +6221,7 @@ Rectangle {
             Accessible.role: Accessible.Link
             Accessible.name: qsTr("Manage Account for %1 (opens in new tab)").arg(oac.modelData.name || oac.modelData.upn)
         }
-        Rectangle { y: 72; width: parent.width; height: 0.67; color: root.th.pick("#D1D1D1", "#3D3D3D", "#000000") }
+        Rectangle { y: 72; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#D1D1D1", "#3D3D3D", "#000000") }
         Rectangle {
             x: 0.67; y: 72.67; width: parent.width - 1.33; height: 47.3
             color: root.th.pick("#FAFAFA", "#242424", "#000000")

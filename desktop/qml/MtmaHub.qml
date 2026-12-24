@@ -284,7 +284,7 @@ Item {
                         width: parent.width; height: 54
                         Text { x: 16.67; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Activity in other accounts and orgs"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                     }
-                    Rectangle { width: parent.width; height: 0.67; color: root.th.divider }
+                    Rectangle { width: parent.width; height: root.th.tableBorder; color: root.th.divider }
                     Repeater {
                         model: root.hubAccounts
                         Column {
@@ -445,7 +445,7 @@ Item {
                             onClicked: tenantMenu.opened ? tenantMenu.close() : tenantMenu.open()
                         }
                     }
-                    Rectangle { y: flyout.top; width: parent.width; height: 0.67; color: flyout.tenant ? root.th.stroke : root.th.divider }
+                    Rectangle { y: flyout.top; width: parent.width; height: root.th.tableBorder; color: flyout.tenant ? root.th.stroke : root.th.divider }
                     // The pills and Filter.
                     Row {
                         x: 16.67; y: flyout.top + 16.67
@@ -557,7 +557,7 @@ Item {
                         id: footer
                         visible: flyout.scrolls
                         y: parent.height - 36.67; width: parent.width; height: 36.67
-                        Rectangle { width: parent.width; height: 0.67; color: root.th.divider }
+                        Rectangle { width: parent.width; height: root.th.tableBorder; color: root.th.divider }
                         Row {
                             visible: !list.atYEnd
                             x: 16; anchors.verticalCenter: parent.verticalCenter

@@ -107,7 +107,7 @@ Item {
             // Header.
             Item {
                 width: view.tableWidth; height: 32.7
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: view.th.divider }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: view.th.tableBorder; color: view.th.divider }
                 Row {
                     Repeater {
                         model: view.columns
@@ -129,7 +129,7 @@ Item {
                     readonly property var team: view.teamOf(modelData.id)
                     y: 32.7 + index * 44.7
                     width: view.tableWidth; height: 44.7
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: view.th.divider }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: view.th.tableBorder; color: view.th.divider }
                     Accessible.role: Accessible.Row
                     Accessible.name: row.modelData.name
                     // Name.

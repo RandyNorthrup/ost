@@ -83,9 +83,9 @@ Item {
                 height: 16
                 spacing: 4
                 Text { text: qsTr("image"); font.family: root.th.font; font.pixelSize: 12; color: "#D6D6D6"; height: 16; verticalAlignment: Text.AlignVCenter }
-                Rectangle { y: 2; width: 0.67; height: 12; color: "#525252" }
+                Rectangle { y: 2; width: root.th.tableBorder; height: 12; color: "#525252" }
                 Text { textFormat: Text.PlainText; text: root.when; font.family: root.th.font; font.pixelSize: 12; color: "#D6D6D6"; height: 16; verticalAlignment: Text.AlignVCenter }
-                Rectangle { y: 2; width: 0.67; height: 12; color: "#525252" }
+                Rectangle { y: 2; width: root.th.tableBorder; height: 12; color: "#525252" }
                 Text {
                     text: qsTr("Show message")
                     height: 16; verticalAlignment: Text.AlignVCenter
@@ -107,7 +107,7 @@ Item {
                 BarButton { icon: "zoom-out-20"; tip: qsTr("Zoom out"); onClicked: root.zoom = Math.max(1, root.zoom / 1.5) }
                 BarButton { icon: "zoom-in-20"; tip: qsTr("Zoom in"); onClicked: root.zoom = Math.min(8, root.zoom * 1.5) }
             }
-            Item { width: 8.7; height: 31.3; Rectangle { x: 0; y: 5.67; width: 0.67; height: 20; color: "#525252" } }
+            Item { width: 8.7; height: 31.3; Rectangle { x: 0; y: 5.67; width: root.th.tableBorder; height: 20; color: "#525252" } }
             BarButton { icon: "arrow-download-20"; tip: qsTr("Download"); onClicked: if (root.current) Backends.chat.imageDownload(root.current.local_path || "", "image") }
         }
     }

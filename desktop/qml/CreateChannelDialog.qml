@@ -336,7 +336,7 @@ Popup {
                 width: parent.width; height: 31.3; radius: 4
                 color: dlg.th.surface
                 border.color: dlg.th.stroke; border.width: 0.67
-                Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: typeList.opened ? 2 : 0.67; color: typeList.opened ? dlg.th.brand : dlg.th.textSecondary }
+                Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: typeList.opened ? 2 : dlg.th.tableBorder; color: typeList.opened ? dlg.th.brand : dlg.th.textSecondary }
                 Text {
                     x: 12; anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - 52; elide: Text.ElideRight

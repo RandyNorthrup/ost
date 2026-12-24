@@ -180,7 +180,7 @@ Popup {
                         border.width: 0.67; border.color: customField.activeFocus ? pop.th.pick("#B3B3B3", "#757575", "#FFFFFF") : pop.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                         Rectangle {
                             anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33
-                            height: customField.activeFocus ? 2 : 0.67; radius: 1
+                            height: customField.activeFocus ? 2 : pop.th.tableBorder; radius: 1
                             color: customField.activeFocus ? pop.th.brand : pop.th.pick("#616161", "#ADADAD", "#FFFFFF")
                         }
                         TextInput {

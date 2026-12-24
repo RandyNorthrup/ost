@@ -92,7 +92,7 @@ Popup {
                     text: qsTr("%1 groups giving access").arg(pop.access ? pop.access.groups.length : 0)
                     font.family: pop.th.font; font.pixelSize: 12; color: pop.th.textSecondary
                 }
-                Rectangle { width: pop.availableWidth; height: 0.67; color: pop.th.divider }
+                Rectangle { width: pop.availableWidth; height: pop.th.tableBorder; color: pop.th.divider }
                 Text {
                     width: pop.availableWidth; wrapMode: Text.Wrap
                     visible: pop.access !== null
