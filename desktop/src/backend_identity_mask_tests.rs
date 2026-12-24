@@ -6066,9 +6066,11 @@ fn a_hidden_name_meetings_chat_is_masked_before_joining() {
     let forget_it = body(calling, "pub(crate) fn forget_prejoin_mask(");
     assert!(forget_it.contains("if call.active && call.thread.eq_ignore_ascii_case(thread) {"));
     assert!(forget_it.contains("if identity_mask::unkeep(thread) {"));
+    assert!(keep.contains("if identity_mask::keep_prejoin(mask) {"));
     assert!(keep.contains("crate::backend::republish_people_views();"));
     let backend = include_str!("backend.rs");
     assert!(backend.contains("let thread = call.thread().to_string();"));
+    assert!(backend.contains("calling::keep_prejoin_mask(&thread, roster)"));
     assert!(backend.contains("calling::forget_prejoin_mask(&thread)"));
     // Only an answer that names the masking either way changes what was
     // kept (Codex).
