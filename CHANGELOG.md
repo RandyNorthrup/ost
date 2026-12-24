@@ -15,7 +15,9 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   sharing, and kept it until you clicked elsewhere. The bar, the compact
   call window, the suggestion to move a call to another screen and the
   annotation window now appear without the keyboard; they take it when you
-  point at them and click, as before.
+  point at them and click, as before, and give it back as the pointer
+  leaves them. On Hyprland and sway they still take the keyboard while the
+  pointer moves over them.
 
 ## [0.6.5] - 2026-12-24
 

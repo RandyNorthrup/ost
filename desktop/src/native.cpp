@@ -825,11 +825,13 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
 // The keyboard for OST's layer-shell windows other than the banners
 // (TASK-1085): none as they appear, on-demand only while the pointer is over
 // them, for a moment after a touch or pen press on them (they bring no
-// pointer), and while one holds the keyboard. A compositor focuses an
-// on-demand layer surface as it maps (KWin; Hyprland, which kept it until a
-// click elsewhere: the sharing control bar took what you typed in another
-// window at every share start), and wlroots compositors give one the
-// keyboard for a click on it, so a click or tap in it still types there.
+// pointer), and while one holds the keyboard until the pointer leaves it. A
+// compositor focuses an on-demand layer surface as it maps (KWin; Hyprland,
+// which kept it until a click elsewhere: the sharing control bar took what
+// you typed in another window at every share start), and wlroots compositors
+// give one the keyboard for a click on it, so a click or tap in it still
+// types there. Known limit: Hyprland and sway also give it the keyboard as
+// the pointer moves over it, so letters typed elsewhere meanwhile go to it.
 //
 // The rule, as a function of its state (bits) and an event, so a unit test
 // can run it without a compositor (window_tool.rs).
@@ -853,7 +855,12 @@ extern "C" unsigned ost_layer_keys_step(unsigned state, int event) noexcept
     case LayerKeysEnter:
         return state | LayerKeysOver;
     case LayerKeysLeave:
-        return state & ~unsigned(LayerKeysOver);
+        // None as the pointer goes, also while it holds the keyboard: none
+        // gives the keyboard back to the window that had it (sway,
+        // Hyprland), where a click there may not (Hyprland with
+        // follow_mouse 2 keeps an on-demand layer surface's keyboard
+        // through clicks in other windows; 2026-12-24).
+        return 0;
     case LayerKeysActivated:
         return (state | LayerKeysActive) & ~unsigned(LayerKeysPressed);
     case LayerKeysDeactivated:

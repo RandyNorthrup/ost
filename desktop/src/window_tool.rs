@@ -196,10 +196,19 @@ mod tests {
         let shown = unsafe { ost_layer_keys_mode(0) };
         assert_eq!(shown, NONE, "shown without the keyboard");
         assert_eq!(modes(&[ENTER, LEAVE]), [ON_DEMAND, NONE]);
-        // Clicked, then the pointer goes: it keeps the keyboard until it
-        // loses it.
+    }
+
+    #[test]
+    fn the_pointer_leaving_gives_the_keyboard_back_even_while_it_holds_it() {
+        // Hovered (Hyprland and sway give an on-demand layer surface the
+        // keyboard on motion) or clicked, then the pointer goes: none at
+        // once, so the window that had the keyboard gets it back.
         assert_eq!(
             modes(&[ENTER, ACTIVATED, LEAVE, DEACTIVATED]),
+            [ON_DEMAND, ON_DEMAND, NONE, NONE]
+        );
+        assert_eq!(
+            modes(&[TOUCH_OR_PEN, ENTER, ACTIVATED, LEAVE]),
             [ON_DEMAND, ON_DEMAND, ON_DEMAND, NONE]
         );
     }
