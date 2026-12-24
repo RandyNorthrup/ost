@@ -6048,8 +6048,20 @@ fn mt_kept_pattern(
         else {
             return Err(refused());
         };
-        o.insert("daysOfWeek".into(), serde_json::json!([day]));
-        o.insert("index".into(), place.into());
+        // (In the read pattern's own spelling: "thursday" stays lower case
+        // where it was read so, as the interval is written where it was read.)
+        let spelled =
+            |read: Option<&serde_json::Value>, word: &str| match read.and_then(|v| v.as_str()) {
+                Some(r) if r.chars().next().is_some_and(char::is_lowercase) => word.to_lowercase(),
+                _ => word.to_string(),
+            };
+        let read_day = o.get("daysOfWeek").and_then(|d| d.get(0)).cloned();
+        let read_place = o.get("index").cloned();
+        o.insert(
+            "daysOfWeek".into(),
+            serde_json::json!([spelled(read_day.as_ref(), day)]),
+        );
+        o.insert("index".into(), spelled(read_place.as_ref(), place).into());
         if yearly {
             if !o.contains_key("month") {
                 return Err(refused());

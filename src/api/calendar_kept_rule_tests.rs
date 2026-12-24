@@ -663,6 +663,15 @@ fn a_middle_tier_series_by_date_takes_its_new_starts_day() {
         ev["eventRecurrencePattern"],
         json!({"type": "RelativeMonthly", "interval": 1, "daysOfWeek": ["Saturday"], "index": "Last", "dayOfMonth": 0})
     );
+    // Read in lower case, written in lower case.
+    let mut ev = series(
+        json!({"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["monday"], "index": "first", "dayOfMonth": 0}),
+    );
+    team_event_changes(&mut ev, &changes(to26.clone()), &form, "team@example.test").unwrap();
+    assert_eq!(
+        ev["eventRecurrencePattern"],
+        json!({"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["saturday"], "index": "last", "dayOfMonth": 0})
+    );
     let mut ev = series(
         json!({"patternType": 4, "relativeMonthly": {"interval": 1, "daysOfTheWeek": [1], "weekOfMonth": 1}}),
     );
