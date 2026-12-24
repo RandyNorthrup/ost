@@ -15111,17 +15111,15 @@ async fn move_call_links(
     let _turn = links_update::turn().lock().await;
     let (shown, held) = {
         let mut slot = call_slot().lock().await;
-        let shown = slot.outgoing.as_mut().and_then(|c| {
-            let id = c.call_id().to_string();
-            c.links_update_for(&surl, &epid).map(|u| (id, u))
-        });
-        let held = slot.held_main.as_mut().and_then(|(c, _, _)| {
-            let id = c.call_id().to_string();
-            c.links_update_for(&surl, &epid).map(|u| (id, u))
-        });
+        let ask = |c: &mut outgoing::OutgoingCall| {
+            let (id, tag) = (c.call_id().to_string(), c.call_tag().to_string());
+            c.links_update_for(&surl, &epid).map(|u| ((id, tag), u))
+        };
+        let shown = slot.outgoing.as_mut().and_then(&ask);
+        let held = slot.held_main.as_mut().and_then(|(c, _, _)| ask(c));
         (shown, held)
     };
-    for (shown, (call_id, update)) in [(true, shown), (false, held)]
+    for (shown, ((call_id, tag), update)) in [(true, shown), (false, held)]
         .into_iter()
         .filter_map(|(s, u)| u.map(|u| (s, u)))
     {
@@ -15150,6 +15148,11 @@ async fn move_call_links(
             roster = roster.is_some(),
             "calls: the conversation took the call's callbacks at the new push address"
         );
+        // Recorded with the call wherever it is now, even in neither slot
+        // (a breakout room being left: resume_roster reads its list then).
+        // The pushes counted now: one after this is one at the new address
+        // (roster_push_watch.rs).
+        update.answered(roster_pushes_of(&tag));
         let (shown, processing) = {
             let mut slot = call_slot().lock().await;
             let slot = &mut *slot;
@@ -15163,10 +15166,6 @@ async fn move_call_links(
             ) else {
                 continue;
             };
-            // (The pushes counted now: one after this is one at the new
-            // address, roster_push_watch.rs.)
-            let pushes = roster_pushes_of(call.call_tag());
-            call.links_moved_to(update.to(), pushes);
             let processing = roster
                 .as_ref()
                 .and_then(|r| call.apply_processing(r).then(|| call.processing()));

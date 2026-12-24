@@ -97,9 +97,7 @@ fn call() -> OutgoingCall {
                 "conversationUpdate": cb("conversation/conversationUpdate/"),
             },
         }),
-        links_at: (SURL.into(), EP.into()),
-        relinks: 0,
-        pushes_at_relink: 0,
+        relinked: Relinked::at((SURL.into(), EP.into())),
         group_links: (Some(l("joinMeetingGroup")), Some(l("leaveMeetingGroup"))),
         interpretation: Default::default(),
         capability: Default::default(),
@@ -3213,12 +3211,38 @@ fn pushes_reach_the_new_session_only_once_the_conversation_took_the_callbacks_th
     // Asked, not answered yet: still the old address.
     assert!(!c.pushes_reach_live_session());
     assert_eq!(c.relinks(), 0);
-    c.links_moved_to(update.to(), 3);
+    update.answered(3);
     assert!(c.pushes_reach_live_session());
     assert_eq!((c.relinks(), c.pushes_at_relink()), (1, 3));
     // Told again: no second move (nor a newer push count).
-    c.links_moved_to(update.to(), 5);
+    update.answered(5);
     assert_eq!((c.relinks(), c.pushes_at_relink()), (1, 3));
+    crate::trouter::test_endpoint::set(None);
+}
+
+/// The answer comes while the call is in no slot (a breakout room being
+/// left: the main meeting is out of the held slot and not shown yet). It's
+/// recorded with the call all the same: landing, its pushes reach the live
+/// session, with the push count as the answer came.
+#[test]
+fn an_answer_while_the_call_is_in_no_slot_is_kept_with_it() {
+    let _server = server();
+    let mut c = call();
+    crate::trouter::test_endpoint::set(Some((NEW_SESSION.into(), NEW_EP.into())));
+    let update = c.links_update_for(NEW_SESSION, NEW_EP).unwrap();
+    // Out of both slots while the room is hung up and the list read.
+    let between: Vec<OutgoingCall> = vec![c];
+    update.answered(4);
+    let c = between.into_iter().next().unwrap();
+    assert!(c.pushes_reach_live_session());
+    assert!(!c.callbacks_behind_live_session(), "no second request");
+    assert_eq!((c.relinks(), c.pushes_at_relink()), (1, 4));
+    // A call that ended before its answer came: nothing to record it on,
+    // and nothing happens.
+    let mut ended = call();
+    let late = ended.links_update_for(NEW_SESSION, NEW_EP).unwrap();
+    drop(ended);
+    late.answered(9);
     crate::trouter::test_endpoint::set(None);
 }
 
@@ -3252,11 +3276,11 @@ fn a_late_answer_for_an_older_address_doesnt_take_the_callbacks_back() {
     let first = c.links_update_for(NEW_SESSION, NEW_EP).unwrap();
     let third = "https://pub-ent-usea-03-t.trouter.teams.microsoft.com/v4/f/ghi/";
     let second = c.links_update_for(third, "ep-3").unwrap();
-    c.links_moved_to(first.to(), 0);
+    first.answered(0);
     assert_eq!(c.relinks(), 0);
-    c.links_moved_to(second.to(), 0);
+    second.answered(0);
     assert_eq!(c.relinks(), 1);
-    assert_eq!(c.links_at, *second.to());
+    assert_eq!(c.relinked().at, *second.to());
 }
 
 /// TASK-0876's case (a): a meeting whose first roster push never came has

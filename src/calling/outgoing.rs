@@ -98,17 +98,10 @@ pub struct OutgoingCall {
     /// changes (TASK-0914).
     notification_link: Option<String>,
     registered: serde_json::Value,
-    /// Where the conversation sends this call's pushes: the Trouter
-    /// callback base (surl with our tag, endpoint id) it last took our
-    /// callbacks at (the join's, then each UpdateConversationLinks' it
-    /// answered). `callbacks` is where new requests' callbacks go: the live
-    /// session's, as soon as a newer one registered.
-    links_at: (String, String),
-    /// How many times the conversation took our callbacks at a new address.
-    relinks: u64,
-    /// The call's roster pushes counted when the conversation last took
-    /// them at a new address: any after that count as pushes there.
-    pushes_at_relink: u64,
+    /// Where the conversation sends this call's pushes ([`Relinked`]),
+    /// shared with each [`LinksUpdate`]. `callbacks` is where new requests'
+    /// callbacks go: the live session's, as soon as a newer one registered.
+    relinked: std::sync::Arc<std::sync::Mutex<Relinked>>,
     /// The conversation's joinMeetingGroup and leaveMeetingGroup links
     /// (Interpreter's language groups).
     group_links: (Option<String>, Option<String>),
@@ -1677,7 +1670,7 @@ impl OutgoingCall {
     /// conversation takes its callbacks there ([`Self::links_update_for`]).
     pub fn pushes_reach_live_session(&self) -> bool {
         crate::trouter::current_endpoint()
-            .is_some_and(|(surl, epid)| callbacks_name_endpoint(&self.links_at, &surl, &epid))
+            .is_some_and(|(surl, epid)| callbacks_name_endpoint(&self.relinked().at, &surl, &epid))
     }
 
     /// The request that moves the conversation's callbacks to the Trouter
@@ -1699,6 +1692,7 @@ impl OutgoingCall {
             return None;
         }
         let from = std::mem::replace(&mut self.callbacks, to.clone());
+        self.relinked().asked = to.clone();
         self.registered = rebase_callbacks(&self.registered, &from, &to);
         self.me.1 = rebase_callback(&self.me.1, &from, &to);
         self.links_update_here()
@@ -1731,6 +1725,7 @@ impl OutgoingCall {
             http: self.http.clone(),
             token: self.skype_token(),
             to: self.callbacks.clone(),
+            relinked: self.relinked.clone(),
         })
     }
 
@@ -1742,31 +1737,21 @@ impl OutgoingCall {
             .is_some_and(|(surl, epid)| !callbacks_name_endpoint(&self.callbacks, &surl, &epid))
     }
 
-    /// The conversation took our callbacks at `to` (it answered the
-    /// [`LinksUpdate`] that moved them there): the call's pushes come to
-    /// that session now. `pushes` is the call's roster pushes counted as
-    /// the answer came ([`Self::pushes_at_relink`]).
-    pub fn links_moved_to(&mut self, to: &(String, String), pushes: u64) {
-        // (Only where they were last asked to go: an older answer that
-        // comes late doesn't take them back.)
-        if self.links_at != *to && self.callbacks == *to {
-            self.links_at = to.clone();
-            self.relinks += 1;
-            self.pushes_at_relink = pushes;
-        }
+    fn relinked(&self) -> std::sync::MutexGuard<'_, Relinked> {
+        self.relinked.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// The call's roster pushes counted when the conversation last took
-    /// its callbacks at a new address ([`Self::links_moved_to`]): a push
+    /// its callbacks at a new address ([`LinksUpdate::answered`]): a push
     /// after that is one there, however soon it came.
     pub fn pushes_at_relink(&self) -> u64 {
-        self.pushes_at_relink
+        self.relinked().pushes
     }
 
     /// How many times the conversation took the call's callbacks at a new
-    /// Trouter address ([`Self::links_moved_to`]).
+    /// Trouter address ([`LinksUpdate::answered`]).
     pub fn relinks(&self) -> u64 {
-        self.relinks
+        self.relinked().count
     }
 
     /// The meeting conversation's own URL: its controller, else its leave
@@ -4598,11 +4583,52 @@ pub struct LinksUpdate {
     http: reqwest::Client,
     token: String,
     to: (String, String),
+    relinked: std::sync::Arc<std::sync::Mutex<Relinked>>,
+}
+
+/// Where a call's conversation sends its pushes, kept with the call and
+/// each [`LinksUpdate`] it made: the answer is recorded wherever the call
+/// is when it comes (shown, held, or out of both a moment while a breakout
+/// room is left).
+#[derive(Debug, Default)]
+pub(crate) struct Relinked {
+    /// The callback base (surl with our tag, endpoint id) the conversation
+    /// last took our callbacks at (the join's, then each answer's).
+    at: (String, String),
+    /// Where they were last asked to go (the call's `callbacks`).
+    asked: (String, String),
+    /// How many times the conversation took them at a new address.
+    count: u64,
+    /// The call's roster pushes counted when it last did: any after that
+    /// count as pushes there.
+    pushes: u64,
+}
+
+impl Relinked {
+    pub(crate) fn at(at: (String, String)) -> std::sync::Arc<std::sync::Mutex<Self>> {
+        std::sync::Arc::new(std::sync::Mutex::new(Self {
+            asked: at.clone(),
+            at,
+            ..Self::default()
+        }))
+    }
 }
 
 impl LinksUpdate {
-    /// Where it moves the callbacks: (callback base, endpoint id), for
-    /// [`OutgoingCall::links_moved_to`] once the conversation answered.
+    /// The conversation took the callbacks at [`Self::to`] (it answered):
+    /// the call's pushes come to that session now. `pushes` is the call's
+    /// roster pushes counted as the answer came. Only where they were last
+    /// asked to go: an older answer that comes late doesn't take them back.
+    pub fn answered(&self, pushes: u64) {
+        let mut r = self.relinked.lock().unwrap_or_else(|e| e.into_inner());
+        if r.at != self.to && r.asked == self.to {
+            r.at = self.to.clone();
+            r.count += 1;
+            r.pushes = pushes;
+        }
+    }
+
+    /// Where it moves the callbacks: (callback base, endpoint id).
     pub fn to(&self) -> &(String, String) {
         &self.to
     }
@@ -6628,12 +6654,10 @@ impl Placed<'_> {
             settings_link,
             notification_link: conversation_link(response, "notificationLinks"),
             registered,
-            links_at: (
+            relinked: Relinked::at((
                 params.trouter_surl.to_string(),
                 params.endpoint_id.to_string(),
-            ),
-            relinks: 0,
-            pushes_at_relink: 0,
+            )),
             group_links: (
                 conversation_link(response, "joinMeetingGroup"),
                 conversation_link(response, "leaveMeetingGroup"),
