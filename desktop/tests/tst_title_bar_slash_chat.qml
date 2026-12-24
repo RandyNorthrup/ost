@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtTest
+import com.ost.desktop
 import "../qml" as Ost
 
 // The title bar's "/chat <person>" message (TitleBar.qml, TASK-1012): it
@@ -15,15 +16,20 @@ Item {
     width: 1400
     height: 200
 
-    // What TitleBar reads from Main.qml's context.
+    // What TitleBar reads: the theme from Main.qml's context, the
+    // backends through the Backends registry (their stand-ins record the
+    // calls: no chat may be opened).
     Ost.Theme { id: theme }
-    QtObject {
-        id: backend
-        property bool personalAccount: false
-        property string userMri: "8:orgid:me"
+    Backend { id: backend; userMri: "8:orgid:me" }  // (Avatar still reads it by name.)
+    ChatBackend { id: chatMock; currentChatId: "19:open@thread.v2" }
+    AppHostBackend { id: hostMock }
+    Component.onCompleted: {
+        Backends.core = backend
+        Backends.chat = chatMock
+        Backends.appHost = hostMock
     }
-    QtObject { id: appHostBackend }
-    // ChatBackend: the quick sends, each answered by the test.
+    // The cards' sender's chat backend: the quick sends, each answered by
+    // the test.
     QtObject {
         id: chatBackend
         property string currentChatId: "19:open@thread.v2"
@@ -50,7 +56,9 @@ Item {
     TestCase {
         name: "TitleBarSlashChat"
         when: windowShown
-        function init() { chatBackend.sent = []; chatBackend.opened = []; sender.sending = []; sender.unsent = []; sender.told = [] }
+        function init() { chatBackend.sent = []; chatBackend.opened = []; chatMock.mockCalls = []; sender.sending = []; sender.unsent = []; sender.told = [] }
+        // Chats the title bar opened (through the registry's chat backend).
+        function opened() { return chatMock.mockCalls.filter(c => c[0] === "openChatWith" || c[0] === "selectChat").map(c => c[1]) }
 
         function slashTo(mri, name, text) {
             bar.slashPerson = { mri: mri, name: name }
@@ -67,6 +75,7 @@ Item {
             compare(box.text, "")
             // (Not opened, as before.)
             compare(chatBackend.opened, [])
+            compare(opened(), [])
             // The chat service refused it (429) or there was no network.
             chatBackend.quickMessageDone("8:orgid:t2", "hello", false)
             compare(sender.unsent.length, 1)
@@ -77,6 +86,7 @@ Item {
             sender.retry(sender.unsent[0])
             compare(chatBackend.sent, [["8:orgid:t2", "hello"], ["8:orgid:t2", "hello"]])
             compare(chatBackend.opened, [])
+            compare(opened(), [])
             chatBackend.quickMessageDone("8:orgid:t2", "hello", true)
             compare(sender.unsent, [])
             compare(sender.sending, [])

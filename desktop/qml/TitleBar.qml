@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
+import com.ost.desktop
 import "mention_query.mjs" as MentionQuery
 import "title_nav.mjs" as TitleNav
 
@@ -118,13 +119,13 @@ Rectangle {
     property bool pinned: false
     // (The theme and backends through these, for the search box's parts.)
     readonly property Theme th: theme
-    readonly property var be: backend
-    readonly property var cb: chatBackend
+    readonly property Backend be: Backends.core
+    readonly property ChatBackend cb: Backends.chat
     // Main.qml's QuickMessageSender: the "/chat <person>" message goes
     // through it, so one that fails is kept (TASK-1012). Required: without
     // it a failed message would be dropped with nothing said.
     required property var quickSender
-    readonly property var ahb: appHostBackend
+    readonly property AppHostBackend ahb: Backends.appHost
     signal togglePin()
     // (Out of a slash command first: its rows hide the field, and a hidden
     // field can't take the focus.)
@@ -631,13 +632,13 @@ Rectangle {
         if (root.gotoOn) {
             // Teams' own list first; the service only when nothing matches
             // (your top people come with the empty box's suggestions).
-            if (!field.text.trim()) { if (!root.topPeople.length) chatBackend.searchSuggest(""); return }
-            if (!root.gotoLocal.length) chatBackend.searchSuggestKql(JSON.stringify({ key: suggestKey, goto: true, words: field.text.trim() }))
+            if (!field.text.trim()) { if (!root.topPeople.length) Backends.chat.searchSuggest(""); return }
+            if (!root.gotoLocal.length) Backends.chat.searchSuggestKql(JSON.stringify({ key: suggestKey, goto: true, words: field.text.trim() }))
             return
         }
-        if (!kqlMode) { chatBackend.searchSuggest(root.searchWords); return }
+        if (!kqlMode) { Backends.chat.searchSuggest(root.searchWords); return }
         if (box.picker && box.picker.kw === "filetype") return
-        chatBackend.searchSuggestKql(JSON.stringify(kqlSpec()))
+        Backends.chat.searchSuggestKql(JSON.stringify(kqlSpec()))
     }
     Timer { id: peopleDebounce; interval: 150; onTriggered: root.askSuggestions() }
 
@@ -649,7 +650,7 @@ Rectangle {
     function personPill(p, chosen) {
         return { kind: chosen ? "chosen" : "pcs", chosen: chosen, label: "from:" + (p.plain_name || p.name || p.title || ""), name: p.plain_name || p.name || p.title || "", photo: p.mri || "", person: p }
     }
-    readonly property var reply: chatBackend.suggestJson ? JSON.parse(chatBackend.suggestJson) : ({})
+    readonly property var reply: Backends.chat.suggestJson ? JSON.parse(Backends.chat.suggestJson) : ({})
     // The from:<person> pill Teams offers for a person in the words.
     readonly property var pcsPerson: {
         if (suggestMode === "plain" && searchWords) {
@@ -862,13 +863,13 @@ Rectangle {
     // roster title, chatTitle.longTitle: every member, you included), and a
     // named one shows its members under its topic. Your top people are
     // Teams' stored top-N (its people store, in ItemRank order; see
-    // chatBackend.loadGotoPeople).
+    // Backends.chat.loadGotoPeople).
     property bool gotoOn: false
     property var teams: []
     property var topPeople: []
-    readonly property var gotoPeople: { try { return JSON.parse(chatBackend.gotoPeopleJson || "[]") } catch (e) { return [] } }
+    readonly property var gotoPeople: { try { return JSON.parse(Backends.chat.gotoPeopleJson || "[]") } catch (e) { return [] } }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onSuggestJsonChanged() {
             const r = root.reply
             if (String(r.query || "") !== "") return
@@ -876,7 +877,7 @@ Rectangle {
             if (g) root.topPeople = g.items
         }
     }
-    readonly property var gotoAffinity: { try { return JSON.parse(chatBackend.gotoAffinityJson || "{}") } catch (e) { return {} } }
+    readonly property var gotoAffinity: { try { return JSON.parse(Backends.chat.gotoAffinityJson || "{}") } catch (e) { return {} } }
     readonly property var gotoLocal: gotoOn ? gotoRowsFor(field.text) : []
     /// The go-to list for `text` (also the compose box's /goto list).
     function gotoRowsFor(text) {
@@ -913,7 +914,7 @@ Rectangle {
             if (c.isSelf) {
                 const b = bucket([c.plain_name || c.name])
                 if (b < 0) continue
-                cands.push({ id: c.id, b: b, horizon: c.horizon || 0, aff: 1, row: { kind: "person", oid: String(c.peerMri).split(":").pop(), mri: c.peerMri, name: c.name, plain_name: c.plain_name || c.name, you: true, sub: backend.userMail || "", chat: c.id } })
+                cands.push({ id: c.id, b: b, horizon: c.horizon || 0, aff: 1, row: { kind: "person", oid: String(c.peerMri).split(":").pop(), mri: c.peerMri, name: c.name, plain_name: c.plain_name || c.name, you: true, sub: Backends.core.userMail || "", chat: c.id } })
             } else if (!c.isGroup && !c.meeting && c.peerMri) {
                 if (!words.length || shown[key(c.peerMri)] || c.unlisted) continue
                 const b = bucket([c.plain_name || c.name])
@@ -968,8 +969,8 @@ Rectangle {
     }
     function gotoMode() {
         if (root.slashCmd || root.slashDone || root.slashPerson) root.leaveSlash()
-        chatBackend.loadGotoAffinity()
-        chatBackend.loadGotoPeople()
+        Backends.chat.loadGotoAffinity()
+        Backends.chat.loadGotoPeople()
         root.gotoOn = true
         field.text = ""; root.kqlPicks = []
         root.searchOpen = true
@@ -1150,8 +1151,8 @@ Rectangle {
             root.searchPerson({ name: item.plain_name || item.name, mail: item.mail || item.upn || "", mri: item.mri || "", from: false })
             return
         case "copylink":
-            if (item.kind === "file") backend.copyText(item.url)
-            else backend.copyText("https://teams.microsoft.com/l/channel/" + encodeURIComponent(item.thread) + "/" + encodeURIComponent(item.title) + "?groupId=" + (item.group || ""))
+            if (item.kind === "file") Backends.core.copyText(item.url)
+            else Backends.core.copyText("https://teams.microsoft.com/l/channel/" + encodeURIComponent(item.thread) + "/" + encodeURIComponent(item.title) + "?groupId=" + (item.group || ""))
             return
         case "meetingchat": root.openChat(item.thread, item.title); break
         case "join": root.joinMeeting(item.join, item.title); break
@@ -1178,8 +1179,8 @@ Rectangle {
         case "person": if (item.chat) root.openChat(item.chat, item.plain_name || item.name); else root.openPerson(item.oid, item.plain_name || item.name); break
         case "chat": root.openChat(item.thread, suggestions.chatName(item)); break
         case "team": case "channel": root.openChat(item.thread, item.title); break
-        case "file": filesBackend.openFile(item.url, item.title, ""); break
-        case "community": backend.openExternal("https://web.yammer.com/main/groups/" + encodeURIComponent(item.id)); break
+        case "file": Backends.files.openFile(item.url, item.title, ""); break
+        case "community": Backends.core.openExternal("https://web.yammer.com/main/groups/" + encodeURIComponent(item.id)); break
         case "event": root.openMeeting(item.join || "", item.uid || "", item.start || ""); break
         case "message": case "image": root.openMessage(item.thread, item.id, item.parent || "", !!item.channel, terms); break
         // A recent or suggested search keeps a chosen scope ("is:Files").
@@ -1419,17 +1420,17 @@ Rectangle {
                 // this one, started by restarting.
                 MenuRow { id: updateRow; visible: moreMenu.updateStaged; icon: "arrow-sync-20"; label: qsTr("Update and restart OST"); onPicked: root.be.restartApp() }
                 MenuDivider { visible: updateRow.visible }
-                        MenuRow { visible: backend.personalAccount; icon: "premium-24"; label: qsTr("Upgrade"); onPicked: root.openUpgrade() }
-                        MenuDivider { visible: backend.personalAccount }
-                        MenuRow { visible: root.premiumMenu === "unlock" && !backend.personalAccount; icon: "premium-20"; label: qsTr("Unlock Teams Premium"); onPicked: root.openPremium("offer") }
-                        MenuRow { visible: root.premiumMenu === "get" && !backend.personalAccount; icon: "premium-20"; label: qsTr("Get Teams Premium"); onPicked: root.openPremium("get") }
-                        MenuRow { visible: root.premiumMenu === "benefits" && !backend.personalAccount; icon: "premium-20"; label: qsTr("Teams Premium benefits"); onPicked: root.openPremium("home") }
-                        MenuRow { visible: root.premiumBenefitsRow && !backend.personalAccount; icon: "premium-20"; label: qsTr("Teams Premium benefits"); onPicked: root.openPremium("home") }
-                        MenuDivider { visible: (root.premiumMenu !== "" || root.premiumBenefitsRow) && !backend.personalAccount }
+                        MenuRow { visible: Backends.core.personalAccount; icon: "premium-24"; label: qsTr("Upgrade"); onPicked: root.openUpgrade() }
+                        MenuDivider { visible: Backends.core.personalAccount }
+                        MenuRow { visible: root.premiumMenu === "unlock" && !Backends.core.personalAccount; icon: "premium-20"; label: qsTr("Unlock Teams Premium"); onPicked: root.openPremium("offer") }
+                        MenuRow { visible: root.premiumMenu === "get" && !Backends.core.personalAccount; icon: "premium-20"; label: qsTr("Get Teams Premium"); onPicked: root.openPremium("get") }
+                        MenuRow { visible: root.premiumMenu === "benefits" && !Backends.core.personalAccount; icon: "premium-20"; label: qsTr("Teams Premium benefits"); onPicked: root.openPremium("home") }
+                        MenuRow { visible: root.premiumBenefitsRow && !Backends.core.personalAccount; icon: "premium-20"; label: qsTr("Teams Premium benefits"); onPicked: root.openPremium("home") }
+                        MenuDivider { visible: (root.premiumMenu !== "" || root.premiumBenefitsRow) && !Backends.core.personalAccount }
                         MenuRow { icon: "pin-20"; label: root.pinned ? qsTr("Unpin window") : qsTr("Pin window on top"); keys: "Ctrl+Shift+T"; checked: root.pinned; onPicked: root.togglePin() }
                         MenuRow { icon: "settings-20"; label: qsTr("Settings"); keys: "Ctrl+,"; onPicked: root.openSettings() }
-                        MenuRow { visible: !backend.personalAccount; icon: "cast-20"; label: qsTr("Cast"); onPicked: root.openCast() }
-                        MenuRow { visible: !backend.personalAccount; icon: "arrow-download-20"; label: qsTr("Downloads"); onPicked: root.openDownloads() }
+                        MenuRow { visible: !Backends.core.personalAccount; icon: "cast-20"; label: qsTr("Cast"); onPicked: root.openCast() }
+                        MenuRow { visible: !Backends.core.personalAccount; icon: "arrow-download-20"; label: qsTr("Downloads"); onPicked: root.openDownloads() }
                         MenuDivider {}
                         Item {
                             width: moreCol.width; height: 27.33
@@ -1455,10 +1456,10 @@ Rectangle {
                         MenuRow { id: feedbackRow; icon: "person-feedback-20"; label: qsTr("Feedback"); submenu: true }
                         MenuRow { icon: "keyboard-20"; label: qsTr("Keyboard shortcuts"); keys: "Ctrl+."; onPicked: root.openShortcuts() }
                         MenuRow { icon: "phone-20"; label: qsTr("Get the mobile app"); labelX: 32; pill: true; onPicked: root.openMobileApp() }
-                        MenuDivider { visible: backend.personalAccount }
-                        MenuRow { visible: backend.personalAccount; icon: "person-heart-20"; label: qsTr("Teams Insider"); pill: true; onPicked: root.openInsider() }
-                        MenuDivider { visible: backend.personalAccount }
-                        MenuRow { visible: backend.personalAccount; icon: "sparkle-20"; label: qsTr("What's new"); onPicked: root.openWhatsNew() }
+                        MenuDivider { visible: Backends.core.personalAccount }
+                        MenuRow { visible: Backends.core.personalAccount; icon: "person-heart-20"; label: qsTr("Teams Insider"); pill: true; onPicked: root.openInsider() }
+                        MenuDivider { visible: Backends.core.personalAccount }
+                        MenuRow { visible: Backends.core.personalAccount; icon: "sparkle-20"; label: qsTr("What's new"); onPicked: root.openWhatsNew() }
                     }
                 }
             }
@@ -1534,10 +1535,10 @@ Rectangle {
     // TASK-0492.)
     property string accountsStamp: ""
     function refreshAccounts() {
-        const st = backend.hubStamp()
+        const st = Backends.core.hubStamp()
         if (st === accountsStamp) return
         accountsStamp = st
-        otherAccounts = JSON.parse(backend.otherAccountsJson())
+        otherAccounts = JSON.parse(Backends.core.otherAccountsJson())
     }
     Timer { interval: 30000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.refreshAccounts() }
     // Profile: a 40 px round button around the 28 px avatar. With more
@@ -1833,7 +1834,7 @@ Rectangle {
                                     Text { textFormat: Text.PlainText; text: parent.label; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textStrong }
                                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "open-16"; size: 12; color: root.th.textStrong }
                                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: { menu.visible = false; backend.openExternal(root.personal ? "https://account.microsoft.com/" : "https://myaccount.microsoft.com/") } }
+                                    TapHandler { onTapped: { menu.visible = false; Backends.core.openExternal(root.personal ? "https://account.microsoft.com/" : "https://myaccount.microsoft.com/") } }
                                     Accessible.role: Accessible.Link
                                     Accessible.name: label
                                 }
@@ -2095,7 +2096,7 @@ Rectangle {
                                     Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: acctRow.modelData.upn; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.onFill(acctRow, root.th.text) }
                                 }
                                 HoverHandler { id: acctHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: { menu.visible = false; backend.switchAccount(acctRow.modelData.profile) } }
+                                TapHandler { onTapped: { menu.visible = false; Backends.core.switchAccount(acctRow.modelData.profile) } }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: qsTr("Switch to account %1,  Status %2").arg(acctRow.modelData.upn).arg(root.statusLabel(acctRow.modelData.availability || "Offline"))
                             }
@@ -2119,7 +2120,7 @@ Rectangle {
                             }
                             Text { x: 76; y: 1.3 + (65 - 20) / 2; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Add another account"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(addAcct, root.th.text) }
                             HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { menu.visible = false; backend.addAccount() } }
+                            TapHandler { onTapped: { menu.visible = false; Backends.core.addAccount() } }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Add another account")
                         }
@@ -2399,7 +2400,7 @@ Rectangle {
                                     // it gives, in its order.
                                     readonly property var people: {
                                         let v = null
-                                        try { v = JSON.parse(backend.notePeopleJson || "null") } catch (e) {}
+                                        try { v = JSON.parse(Backends.core.notePeopleJson || "null") } catch (e) {}
                                         if (!v || !asked[v.query]) return []
                                         return (v.people || []).map(p => ({ mri: p.mri, name: p.name || "", mail: p.mail || "" }))
                                     }
@@ -2508,7 +2509,7 @@ Rectangle {
                                                 // the first no-break space a space; TASK-0439).
                                                 const q = ("@" + found.query).replace(" ", " ")
                                                 const a = Object.assign({}, notePicker.asked); a[q] = true; notePicker.asked = a
-                                                backend.noteMentionPeople(q)
+                                                Backends.core.noteMentionPeople(q)
                                                 if (notePicker.people.length && !notePicker.opened) notePicker.open()
                                             } else { mentionAt = -1; if (notePicker.opened) notePicker.close() }
                                         }
@@ -2547,7 +2548,7 @@ Rectangle {
                                 Item {
                                     x: 16; y: 341; width: 238; height: 39
                                     // Teams free has no "Show when people message me".
-                                    visible: !backend.personalAccount
+                                    visible: !Backends.core.personalAccount
                                     Rectangle {
                                         id: pinBox
                                         property bool checked: false
@@ -2564,7 +2565,7 @@ Rectangle {
                                 }
                                 Rectangle {
                                     x: 254; y: 349; width: 24; height: 24; radius: 4
-                                    visible: !backend.personalAccount
+                                    visible: !Backends.core.personalAccount
                                     color: "transparent"
                                     FluentIcon { x: 2; y: 2; name: "info-20"; size: 20; color: root.th.textStrong }
                                     HoverHandler { id: infoHover }
@@ -2592,7 +2593,7 @@ Rectangle {
                                     x: 191; y: 474
                                     label: notePage.saving ? qsTr("Saving...") : qsTr("Done")
                                     enabled: !notePage.saving && (noteText.getText(0, noteText.length).trim().length > 0 || root.statusNote.length > 0)
-                                    onClicked: { notePage.saving = true; root.setStatusNote(noteText.getText(0, noteText.length).trim().length ? noteText.text : "", pinBox.checked && !backend.personalAccount, notePage.clearAfter[clearPick.current].key) }
+                                    onClicked: { notePage.saving = true; root.setStatusNote(noteText.getText(0, noteText.length).trim().length ? noteText.text : "", pinBox.checked && !Backends.core.personalAccount, notePage.clearAfter[clearPick.current].key) }
                                 }
                             }
                         }
