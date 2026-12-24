@@ -1611,3 +1611,124 @@ async fn a_channel_calendar_tab_is_saved_as_teams_own_dialog_saves_it() {
         .is_err()
     );
 }
+
+/// A meeting's chat whose thread holds `tabs` (TASK-1092).
+fn serve_meeting_chat(server: &MockServer, thread: &str, tabs: &[Value]) {
+    let mut props = serde_json::Map::new();
+    for t in tabs {
+        props.insert(
+            t["id"].as_str().unwrap().to_string(),
+            Value::String(t.to_string()),
+        );
+    }
+    props.insert("threadType".into(), json!("meeting"));
+    server.json(
+        "GET",
+        &format!("{}?view=msnp24Equivalent", thread_url(thread)),
+        200,
+        json!({ "id": thread, "properties": props }),
+    );
+}
+
+#[tokio::test]
+async fn a_meeting_chats_tabs_include_the_ones_teams_added_in_the_middle_tier() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let polls = "polls-app-1092";
+    server.json(
+        "GET",
+        &format!("{MT}/beta/users/apps/definitions/{polls}"),
+        200,
+        json!({"staticTabs": [], "galleryTabs": [{"context": ["meetingSidePanel"], "scopes": ["groupchat"]}]}),
+    );
+    let thread = "19:meeting_mt1092@thread.v2";
+    let web = new_tab_id();
+    serve_meeting_chat(&server, thread, &[tab_json(&web, "Site", 120000)]);
+    let mt_tab = "024acb4f-0000-4000-8000-000000001092";
+    let tabs_url = format!("{MT}/beta/chats/{}/tabs", enc(thread));
+    server.json(
+        "GET",
+        &tabs_url,
+        200,
+        json!({"value": [
+            {"id": mt_tab, "appId": polls, "name": "Polls", "order": 110000, "directive": "extension-tab",
+             "configuration": {"entityId": "e", "contentUrl": "https://polls.example.test/tab"}},
+            {"id": "site-in-mt", "appId": WEB_APP, "name": "Site again", "order": 1, "directive": "webpage-tab"},
+        ]}),
+    );
+    let tabs = chat_tabs(&client, thread).await.unwrap();
+    let names: Vec<&str> = tabs.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["Polls", "Site"]);
+    let p = &tabs[0];
+    assert_eq!(p.id, mt_tab);
+    assert_eq!(p.app_id, polls);
+    assert_eq!(p.content_url, "https://polls.example.test/tab");
+    // Its meeting side panel (the call bar's button).
+    assert!(p.meeting_side_panel);
+    // Rename isn't offered for it; Remove is.
+    let keys = |m: &[tabs::MenuItem]| m.iter().map(|i| i.key).collect::<Vec<_>>();
+    assert!(!keys(&p.menu).contains(&"renameTab"), "{:?}", keys(&p.menu));
+    assert!(keys(&p.menu).contains(&"removeTab"), "{:?}", keys(&p.menu));
+    assert!(keys(&tabs[1].menu).contains(&"renameTab"));
+    let sent = server.requests_to(&tabs_url);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0].header("authorization"),
+        Some(format!("Bearer {}", crate::test_support::MINTED_TOKEN).as_str())
+    );
+
+    // Removing it deletes it there; the thread's own tab is cleared in the
+    // thread.
+    server.on("DELETE", &format!("{tabs_url}/"), |_| Reply::status(204));
+    accept_puts(&server);
+    remove_chat_tab(&client, thread, mt_tab).await.unwrap();
+    let deletes: Vec<Request> = server
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "DELETE")
+        .collect();
+    assert_eq!(deletes.len(), 1);
+    assert_eq!(deletes[0].url, format!("{tabs_url}/{mt_tab}"));
+    assert!(puts(&server).is_empty());
+    remove_chat_tab(&client, thread, &web).await.unwrap();
+    let put = puts(&server);
+    assert_eq!(put.len(), 1);
+    assert_eq!(put_property_value(&put[0]), (web.clone(), Value::Null));
+    assert_eq!(
+        server
+            .requests()
+            .iter()
+            .filter(|r| r.method == "DELETE")
+            .count(),
+        1
+    );
+    // A tab id that isn't one never reaches the URL.
+    assert!(remove_chat_tab(&client, thread, "../x").await.is_err());
+}
+
+#[tokio::test]
+async fn a_middle_tier_that_fails_leaves_the_threads_tabs_and_a_plain_chat_doesnt_ask_it() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let thread = "19:meeting_mtfail@thread.v2";
+    let web = new_tab_id();
+    serve_meeting_chat(&server, thread, &[tab_json(&web, "Site", 120000)]);
+    let tabs_url = format!("{MT}/beta/chats/{}/tabs", enc(thread));
+    server.json("GET", &tabs_url, 500, json!({}));
+    let tabs = chat_tabs(&client, thread).await.unwrap();
+    assert_eq!(tabs.len(), 1);
+    assert_eq!(tabs[0].id, web);
+    assert_eq!(server.requests_to(&tabs_url).len(), 1);
+
+    let plain = "19:plain1092@thread.v2";
+    serve_tabs(&server, plain, &[tab_json(&web, "Site", 120000)]);
+    let tabs = chat_tabs(&client, plain).await.unwrap();
+    assert_eq!(tabs.len(), 1);
+    assert!(
+        server
+            .requests_to(&format!("{MT}/beta/chats/{}/tabs", enc(plain)))
+            .is_empty()
+    );
+}
