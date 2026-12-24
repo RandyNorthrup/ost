@@ -1317,7 +1317,7 @@ fn the_page_guards_question_is_known_to_test_harness_builds_only() {
         "cfg!(feature = \"test-harness\") && teams_cli::api::harness_guard::harness_run()"
     ));
     let web_app = include_str!("../qml/WebApp.qml");
-    assert!(web_app.contains("harnessGuard: appHostBackend.harnessGuardOn()"));
+    assert!(web_app.contains("harnessGuard: Backends.appHost.harnessGuardOn()"));
 }
 
 /// The media gate script carries its key, quoted, in place of the
