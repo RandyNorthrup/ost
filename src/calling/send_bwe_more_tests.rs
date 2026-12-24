@@ -153,31 +153,55 @@ fn an_estimate_without_feedback_is_none() {
 }
 
 /// A REMB holds (a 1:1 sender may follow it below its own rate) once it
-/// has bounded the estimate without rising for REMB_STEADY, and only
-/// while it bounds it: next to transport-wide feedback still at its start
-/// rate, a higher REMB says nothing about the link.
+/// has bounded the estimate without rising for REMB_STEADY of our sending
+/// at least REMB_PUSH of it, and only while it bounds it: next to
+/// transport-wide feedback still at its start rate, a higher REMB says
+/// nothing about the link.
 #[test]
 fn a_remb_holds_while_it_bounds_the_estimate_and_doesnt_rise() {
     let remb = |bps| crate::calling::remb::build(5, bps, &[9]);
+    let secs = |s: f64| Duration::from_secs_f64(s);
     let t0 = Instant::now();
+    let mut seq = 0u16;
+    // Sending over [from, to): a 1000-byte packet every `every` ms.
+    let mut send = |s: &mut SendSide, from: f64, to: f64, every: u64| {
+        let mut t = secs(from);
+        while t < secs(to) {
+            let mut p = crate::calling::rtp::encode(96, seq, 0, 1, &[0; 988]);
+            seq = seq.wrapping_add(1);
+            s.stamp(&mut p, t0 + t);
+            t += Duration::from_millis(every);
+        }
+    };
     let mut s = SendSide::with(None, Some(1), true);
-    s.on_rtcp(&remb(500_000), t0);
-    assert!(!s.remb_holds(t0 + REMB_STEADY - Duration::from_millis(1)));
-    assert!(s.remb_holds(t0 + REMB_STEADY));
+    // 800 kbit/s from a second before the REMB.
+    send(&mut s, 0.0, 1.0, 10);
+    s.on_rtcp(&remb(500_000), t0 + secs(1.0));
+    send(&mut s, 1.0, 4.0, 10);
+    assert!(!s.remb_holds(t0 + secs(1.0) + REMB_STEADY - Duration::from_millis(1)));
+    assert!(s.remb_holds(t0 + secs(4.0)));
     // A rise past REMB_RISE starts over; one under it doesn't.
-    let at = t0 + REMB_STEADY;
-    s.on_rtcp(&remb(540_000), at);
-    assert!(s.remb_holds(at), "under REMB_RISE");
-    s.on_rtcp(&remb(620_000), at);
-    assert!(!s.remb_holds(at + REMB_STEADY - Duration::from_millis(1)));
-    assert!(s.remb_holds(at + REMB_STEADY));
+    s.on_rtcp(&remb(540_000), t0 + secs(4.0));
+    assert!(s.remb_holds(t0 + secs(4.0)), "under REMB_RISE");
+    s.on_rtcp(&remb(620_000), t0 + secs(4.0));
+    send(&mut s, 4.0, 7.0, 10);
+    assert!(!s.remb_holds(t0 + secs(4.0) + REMB_STEADY - Duration::from_millis(1)));
+    assert!(s.remb_holds(t0 + secs(7.0)));
+    // Sending under REMB_PUSH of it (400 kbit/s): it doesn't, and 3 s of
+    // pushing again count from the start.
+    send(&mut s, 7.0, 9.0, 20);
+    assert!(!s.remb_holds(t0 + secs(9.0)));
+    send(&mut s, 9.0, 13.0, 10);
+    assert!(!s.remb_holds(t0 + secs(12.0)));
+    assert!(s.remb_holds(t0 + secs(13.0)));
     // With transport-wide feedback at its start rate (600 kbit/s), a REMB
     // above it doesn't bound the estimate.
     let mut s = SendSide::with(Some(3), Some(1), true);
     s.on_rtcp(&remb(700_000), t0);
-    assert!(!s.remb_holds(t0 + REMB_STEADY * 2));
-    s.on_rtcp(&remb(500_000), t0 + REMB_STEADY * 2);
-    assert!(s.remb_holds(t0 + REMB_STEADY * 3));
+    send(&mut s, 0.0, 6.0, 10);
+    assert!(!s.remb_holds(t0 + secs(6.0)));
+    s.on_rtcp(&remb(500_000), t0 + secs(6.0));
+    assert!(s.remb_holds(t0 + secs(6.0)));
 }
 
 /// Four packets sent and reported on, then the same report 10,000 times

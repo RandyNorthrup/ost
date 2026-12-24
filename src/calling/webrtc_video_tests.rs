@@ -485,28 +485,57 @@ fn meeting_camera_follows_the_estimate_from_the_start() {
     assert_eq!(cap.apply(SEND_KBPS, 0), SEND_KBPS);
 }
 
-/// A 1:1 call that reads REMB (Teams desktop's) fed one REMB a second from
-/// `rembs` (bit/s): the camera's cap every 100 ms, from the first REMB.
-fn remb_caps(rembs: &[u64]) -> Vec<u32> {
+/// A 1:1 call that reads REMB (Teams desktop's), fed one REMB a second
+/// from `rembs` (bit/s), with 40 kbit/s of audio throughout. From tick
+/// `on` (100 ms each) a sender whose own rate is `own` sends what its cap
+/// leaves, up to what its pictures take at that tick (`takes`, kbit/s).
+/// Its cap at every tick from `on`.
+fn remb_caps_of(rembs: &[u64], on: usize, own: u32, takes: impl Fn(usize) -> u32) -> Vec<u32> {
+    use super::super::rtp;
     let mut s = super::super::send_bwe::SendSide::with(None, Some(1), true);
     let mut cap = EstimateCap::new(true);
     let t0 = Instant::now();
-    (0..rembs.len() * 10)
-        .map(|tick| {
-            let at = t0 + Duration::from_millis(tick as u64 * 100);
-            if tick % 10 == 0 {
-                let remb = super::super::remb::build(5, rembs[tick / 10], &[9]);
-                s.on_rtcp(&remb, at).expect("an estimate");
-            }
-            let (bps, _) = s.estimate(at).expect("the REMB");
-            cap.apply_remb(SEND_KBPS, bps, s.remb_holds(at))
-        })
-        .collect()
+    let mut seq = 0u16;
+    let mut send = |s: &mut super::super::send_bwe::SendSide, bytes: usize, at| {
+        let mut p = rtp::encode(96, seq, 0, 1, &vec![0; bytes - 12]);
+        seq = seq.wrapping_add(1);
+        s.stamp(&mut p, at);
+    };
+    let mut caps = Vec::new();
+    for tick in 0..rembs.len() * 10 {
+        let at = t0 + Duration::from_millis(tick as u64 * 100);
+        if tick % 10 == 0 {
+            let remb = super::super::remb::build(5, rembs[tick / 10], &[9]);
+            s.on_rtcp(&remb, at).expect("an estimate");
+        }
+        // 100-byte audio packets every 20 ms.
+        for _ in 0..5 {
+            send(&mut s, 100, at);
+        }
+        if tick < on {
+            continue;
+        }
+        let (bps, _) = s.estimate(at).expect("the REMB");
+        let kbps = cap.apply_remb(own, bps, s.remb_holds(at));
+        caps.push(kbps);
+        // 100 ms at that rate, in packets of up to 1000 bytes.
+        let bytes = kbps.min(takes(tick)) as usize * 125 / 10;
+        let n = bytes.div_ceil(1000);
+        for _ in 0..n {
+            send(&mut s, bytes / n, at);
+        }
+    }
+    caps
+}
+
+/// `remb_caps_of` for the camera on from the first REMB, sending its cap.
+fn remb_caps(rembs: &[u64]) -> Vec<u32> {
+    remb_caps_of(rembs, 0, SEND_KBPS, |_| u32::MAX)
 }
 
 /// An uplink too slow for the camera's own rate, in a 1:1 call whose
 /// peer sends REMB: a REMB that stays low, steady or not, bounds the
-/// camera within 3 s of the first. A REMB of 0 is the estimate's floor,
+/// camera within 4 s of the first (3 s of sending against it). A REMB of 0 is the estimate's floor,
 /// not "no estimate".
 #[test]
 fn a_one_to_one_camera_follows_a_remb_that_stays_low() {
@@ -525,9 +554,34 @@ fn a_one_to_one_camera_follows_a_remb_that_stays_low() {
             caps[..30].iter().all(|&k| k == SEND_KBPS),
             "{rembs:?}: {caps:?}"
         );
-        assert!(caps[30] < SEND_KBPS, "{rembs:?}: {caps:?}");
+        assert!(caps[40] < SEND_KBPS, "{rembs:?}: {caps:?}");
         assert_eq!(caps.last(), Some(&last), "{rembs:?}");
     }
+}
+
+/// A REMB is no measurement of a link we didn't push against. A 1:1 call
+/// with the camera off for 30 s: 40 kbit/s of audio hold a libwebrtc-style
+/// peer's REMB at about 70 kbit/s (1.5 times what arrives and 10). The
+/// camera then starts at its own rate, and only 3 s of sending against a
+/// REMB still that low make it one.
+#[test]
+fn a_remb_held_low_by_audio_alone_doesnt_cap_the_camera_coming_on() {
+    let caps = remb_caps_of(&[70_000; 40], 300, SEND_KBPS, |_| u32::MAX);
+    assert!(caps[..30].iter().all(|&k| k == SEND_KBPS), "{caps:?}");
+    assert!(caps[40] < SEND_KBPS, "{caps:?}");
+}
+
+/// A still shared screen sending 50 kbit/s, with audio, holds the peer's
+/// REMB at 1.5 times that and 10 (145 kbit/s): the share keeps its own
+/// rate however long it stays. Once it moves and sends more than the
+/// REMB, 3 s of that make the REMB its cap.
+#[test]
+fn a_still_share_isnt_held_to_the_remb_it_sends_under() {
+    let caps = remb_caps_of(&[145_000; 20], 0, 1500, |tick| {
+        if tick < 100 { 50 } else { u32::MAX }
+    });
+    assert!(caps[..130].iter().all(|&k| k == 1500), "{caps:?}");
+    assert!(caps[140] < 1500, "{caps:?}");
 }
 
 /// A peer's receive-side estimator ramping up from its start (8 % a
