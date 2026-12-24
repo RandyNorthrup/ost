@@ -43,7 +43,8 @@ test("the form opens a new event with the rule, not always on", () => {
     assert.match(qml, /onInvitedCountChanged: followOnline\("invites"\)/);
     assert.match(qml, /onChannelChanged: followOnline\("channel"\)/);
     assert.match(qml, /onOnlineByDefaultChanged: followOnline\("byDefault"\)/);
-    assert.match(qml, /OnlineDefault\.follow\(\{ loading: loading, mode: mode, channel: channel, personal: backend\.personalAccount, virtualAppointment: virtualAppointment,/);
+    assert.match(qml, /OnlineDefault\.follow\(\{ loading: loading, mode: mode, channel: channel, personal: root\.personalAccount, virtualAppointment: virtualAppointment,/);
+    assert.match(qml, /readonly property bool personalAccount: backend\.personalAccount\n/);
 });
 
 // A new event's form, open, as openNew leaves it.
