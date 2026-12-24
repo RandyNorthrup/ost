@@ -529,9 +529,9 @@ async fn a_new_meeting_known_at_the_second_read_is_set() {
     let got = set_for_new_meeting(&client, &join_link(), std::slice::from_ref(&lobby)).await;
     assert_eq!(got.set, ["AutoAdmittedUsers"]);
     assert!(got.failed.is_empty() && !got.gone);
-    // The 404, the second read that finds it, and the save's own read
-    // before it posts.
-    assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 3);
+    // The 404 and the second read that finds it: the save posts over that
+    // one, never reading again.
+    assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 2);
 }
 
 // TASK-1091: 410 says the meeting is gone, on a first try too; a 404 does
@@ -663,6 +663,83 @@ async fn a_try_again_sends_nothing_over_a_change_made_since() {
     assert!(!got.changed);
     assert_eq!(got.set, ["AutoAdmittedUsers"]);
     assert_eq!(posts(&server).len(), 1);
+}
+
+// TASK-1091: a Try again posts over exactly the values it checked for
+// changes: the one read, never a later one that could hold a change made
+// meanwhile and overwrite it unchecked. Work and personal meetings alike.
+#[tokio::test]
+async fn a_try_again_posts_over_the_values_it_checked() {
+    posts_over_the_values_checked(false).await;
+}
+
+#[tokio::test]
+async fn a_personal_meetings_try_again_posts_over_the_values_it_checked() {
+    posts_over_the_values_checked(true).await;
+}
+
+async fn posts_over_the_values_checked(personal_account: bool) {
+    let server = MockServer::start();
+    let (client, url, link) = if personal_account {
+        (
+            personal(&server),
+            format!("{MT}/beta/meetings/v2/options/9345427998231"),
+            "https://teams.live.com/meet/9345427998231?p=x".to_string(),
+        )
+    } else {
+        let client = server.sign_in();
+        server.mint_tokens();
+        (client, options_url(), join_link())
+    };
+    // The first read as it was seen; any read after it a change made
+    // in Teams meanwhile (the lobby, and the chat).
+    let reads = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let n = reads.clone();
+    server.on("GET", &url, move |_| {
+        let mut v = listed();
+        if n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
+            v["options"][0]["currentValue"] = json!("EveryoneInCompany");
+            v["options"][1]["currentValue"] = json!("Disabled");
+        }
+        Reply::json(200, v)
+    });
+    server.json(
+        "POST",
+        &url,
+        200,
+        json!({"success": true, "options": [{"name": "AutoAdmittedUsers", "currentValue": "OrganizerOnly", "success": true}]}),
+    );
+    let lobby = [("AutoAdmittedUsers", json!("OrganizerOnly"))];
+    let seen = json!({"AutoAdmittedUsers": "Everyone"});
+    let got = set_for_new_meeting_since(&client, &link, &lobby, seen.as_object()).await;
+    assert_eq!(
+        got.set,
+        ["AutoAdmittedUsers"],
+        "personal: {personal_account}"
+    );
+    assert_eq!(
+        reads.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "only the read checked, personal: {personal_account}"
+    );
+    let posted: Vec<Value> = server
+        .requests_to(&url)
+        .into_iter()
+        .filter(|r| r.method == "POST")
+        .map(|r| r.json())
+        .collect();
+    assert_eq!(posted.len(), 1);
+    let chat = posted[0]["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["name"] == "AllowMeetingChat")
+        .map(|o| o["currentValue"].clone());
+    assert_eq!(
+        chat,
+        Some(json!("Enabled")),
+        "the checked read's values posted"
+    );
 }
 
 fn pending_file(name: &str) -> std::path::PathBuf {
@@ -862,6 +939,11 @@ fn each_account_in_a_run_looks_once() {
     assert!(first_ask(&asked, "8:orgid:a"));
     assert!(!first_ask(&asked, "8:orgid:a"));
     assert!(first_ask(&asked, "8:orgid:b"), "the second account's own");
+    // No account known yet (asked before the sign-in named it): no look,
+    // and nothing marked, so the account's own ask still looks.
+    assert!(!first_ask(&asked, ""));
+    assert!(!first_ask(&asked, ""));
+    assert!(first_ask(&asked, "8:orgid:c"));
 }
 
 // TASK-1091: picks are kept until their meeting's end, at most a day: a

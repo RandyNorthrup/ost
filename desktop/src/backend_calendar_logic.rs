@@ -339,6 +339,18 @@ pub fn kept_repeat_text(args_json: &str, tz: &jiff::tz::TimeZone) -> String {
     }
 }
 
+/// The account whose kept meeting options a start sets (TASK-1091): the
+/// signed-in client's own, as the new meeting's picks were kept under it.
+/// The backend's copy (`mine`) only when the client names none: at a
+/// start it's set after the sign-in is said, so it may still be empty, or
+/// another account's. None when neither names one: nothing is resumed.
+pub(crate) fn options_account(client: Option<String>, mine: &str) -> Option<String> {
+    client
+        .map(|m| m.to_ascii_lowercase())
+        .filter(|m| !m.is_empty())
+        .or_else(|| Some(mine.to_string()).filter(|m| !m.is_empty()))
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
@@ -366,6 +378,27 @@ mod tests {
         let mut none = args.clone();
         none["start"] = json!("");
         assert_eq!(kept_repeat_text(&none.to_string(), &pst), "");
+    }
+
+    /// TASK-1091: a start resumes the picks under the signed-in client's
+    /// account, also before the backend has its copy (or has another
+    /// account's), and nothing at all when no account is known.
+    #[test]
+    fn kept_picks_resume_under_the_signed_in_account() {
+        assert_eq!(
+            options_account(Some("8:orgid:AB-1".into()), ""),
+            Some("8:orgid:ab-1".to_string())
+        );
+        assert_eq!(
+            options_account(Some("8:orgid:ab-1".into()), "8:orgid:old-2"),
+            Some("8:orgid:ab-1".to_string())
+        );
+        assert_eq!(
+            options_account(None, "8:orgid:ab-1"),
+            Some("8:orgid:ab-1".to_string())
+        );
+        assert_eq!(options_account(Some(String::new()), ""), None);
+        assert_eq!(options_account(None, ""), None);
     }
 
     #[test]
