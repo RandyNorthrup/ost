@@ -527,36 +527,65 @@ async fn your_own_later_mute_or_hide_ends_an_earlier_wakes_claim() {
 }
 
 // The reverse order: you mute first, then send: the send's wake wins, as
-// in Teams. A wake of an act before yours whose write lands after it isn't
-// shown as it lands either.
+// in Teams. A wake of an act before your mute or hide whose writes would
+// go after it (the deferred wake starts once the post is over) doesn't
+// write that field at all, nor is it shown.
 #[tokio::test]
 async fn a_send_after_your_mute_still_unmutes() {
     let server = MockServer::start();
     let client = server.sign_in();
     server.json("PUT", CHAT, 200, json!({}));
     let session = client.session();
-    let (later, earlier) = (
+    let (later, earlier, hid) = (
         "19:meeting_mutefirst@thread.v2",
         "19:meeting_inflight@thread.v2",
+        "19:meeting_hidfirst@thread.v2",
     );
     note(session, later, chat(Some("Tentative")));
     note(session, earlier, chat(Some("Tentative")));
+    note(session, hid, chat(Some("Declined")));
+    let writes = |id: &str, name: &str| {
+        server
+            .requests_to(&format!(
+                "{CHAT}/v1/users/ME/conversations/{}/properties?name={name}",
+                super::super::path_segment(id)
+            ))
+            .len()
+    };
     let read = crate::clock::now_ms();
     own_act(session, later, Field::Alerts, read + 5);
     let mut live = woken();
     assert_eq!(send_at(&client, later, read + 10).await, w(true, false));
+    assert_eq!(writes(later, "alerts"), 1);
     assert_eq!(replayed(session, read, later), vec![w(true, false)]);
-    // An act at read + 20, you mute at read + 30, its write lands now.
+    // An act at read + 20, you mute at read + 30, its writes go now.
     own_act(session, earlier, Field::Alerts, read + 30);
-    assert_eq!(send_at(&client, earlier, read + 20).await, w(true, false));
+    assert_eq!(send_at(&client, earlier, read + 20).await, Wake::default());
+    assert_eq!(writes(earlier, "alerts"), 0, "unmuted after your mute");
     assert_eq!(replayed(session, read, earlier), Vec::<Wake>::new());
+    // The same for a hide: no unhide time after it.
+    own_act(session, hid, Field::Hidden, read + 30);
+    assert!(!send_at(&client, hid, read + 20).await.unhide);
+    assert_eq!(
+        writes(hid, "lastMeetingUnhideTime"),
+        0,
+        "listed again after your hide"
+    );
     let mut shown = Vec::new();
     loop {
         match live.try_recv() {
-            Ok(x) if x.chat_id == later || x.chat_id == earlier => shown.push(x.chat_id),
+            Ok(x) if [later, earlier, hid].contains(&x.chat_id.as_str()) => {
+                if x.chat_id == earlier {
+                    assert!(!x.wake.unmute, "{x:?}");
+                } else if x.chat_id == hid {
+                    assert!(!x.wake.unhide, "{x:?}");
+                }
+                shown.push(x.chat_id)
+            }
             Ok(_) | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {}
             Err(_) => break,
         }
     }
-    assert_eq!(shown, vec![later.to_string()]);
+    assert!(shown.contains(&later.to_string()), "{shown:?}");
+    assert!(!shown.contains(&earlier.to_string()), "{shown:?}");
 }
