@@ -122,6 +122,10 @@ struct Sent {
     size: usize,
     /// The probe cluster it belongs to.
     probe: Option<u32>,
+    /// A feedback has reported on it (arrived or lost): its loss counted.
+    reported: bool,
+    /// A feedback has said it arrived: its arrival counted.
+    acked: bool,
 }
 
 /// A probe to send now: `packets` padding packets of `PROBE_PADDING`
@@ -279,6 +283,8 @@ impl SendSide {
                     at: now,
                     size: rtp.len(),
                     probe,
+                    reported: false,
+                    acked: false,
                 },
             );
         }
@@ -458,20 +464,40 @@ impl SendSide {
     /// when it held transport-wide feedback.
     pub fn on_rtcp(&mut self, rtcp: &[u8], now: Instant) -> Option<f64> {
         let before = self.estimate_bps();
-        let (got, want) = feedback_counts(rtcp);
-        if want > 0 {
+        let latest = self.next_seq.saturating_sub(1);
+        let reports = feedback_reports(rtcp);
+        // Each packet's loss counts at its first report only (a report
+        // repeated, or one on a packet an earlier one called lost).
+        let (mut got, mut want) = (0, 0);
+        for report in &reports {
+            for (i, arrived) in report.statuses().enumerate() {
+                let seq = unwrap_seq(report.base.wrapping_add(i as u16), latest);
+                if let Some(s) = self.history.get_mut(&seq)
+                    && !s.reported
+                {
+                    s.reported = true;
+                    want += 1;
+                    got += usize::from(arrived);
+                }
+            }
+        }
+        if reports.iter().any(|r| r.count > 0) {
             self.estimator.loss(got, want, now);
             // Feedback, even of losses only.
             self.first_feedback.get_or_insert(now);
             CURRENT.store(self.estimate_bps() as u64, Ordering::Relaxed);
         }
         let mut updated = None;
-        for fb in feedback_packets(rtcp) {
-            let latest = self.next_seq.saturating_sub(1);
+        for arrived in reports.into_iter().filter_map(|r| r.arrived) {
             let mut results = Vec::new();
-            for (seq16, arrival) in fb {
+            // Each packet's arrival counts once: a report repeated adds
+            // nothing.
+            for (seq16, arrival) in arrived {
                 let seq = unwrap_seq(seq16, latest);
-                if let Some(s) = self.history.get(&seq) {
+                if let Some(s) = self.history.get_mut(&seq)
+                    && !s.acked
+                {
+                    s.acked = true;
                     results.push(PacketResult {
                         send: s.at,
                         size: s.size,
@@ -568,9 +594,36 @@ pub fn add_extension(rtp: &mut Vec<u8>, id: u8, seq: u16) -> bool {
     true
 }
 
+/// One transport-wide feedback: the `count` packets from `base` it
+/// reports on, and of those the ones it says arrived (sequence, arrival in
+/// µs on the receiver's clock); None when its statuses can't be read (all
+/// its packets count as lost).
+pub struct Report {
+    pub base: u16,
+    pub count: usize,
+    pub arrived: Option<Vec<(u16, i64)>>,
+}
+
+impl Report {
+    /// Whether each packet it reports on arrived, from `base` on.
+    fn statuses(&self) -> impl Iterator<Item = bool> + '_ {
+        let got: std::collections::BTreeSet<u16> =
+            self.arrived.iter().flatten().map(|a| a.0).collect();
+        (0..self.count).map(move |i| got.contains(&self.base.wrapping_add(i as u16)))
+    }
+}
+
 /// Each transport-wide feedback in a compound packet: (sequence, arrival
 /// in µs on the receiver's clock) for every packet it says arrived.
 pub fn feedback_packets(rtcp: &[u8]) -> Vec<Vec<(u16, i64)>> {
+    feedback_reports(rtcp)
+        .into_iter()
+        .filter_map(|r| r.arrived)
+        .collect()
+}
+
+/// Each transport-wide feedback in a compound packet ([`Report`]).
+pub fn feedback_reports(rtcp: &[u8]) -> Vec<Report> {
     let mut out = Vec::new();
     let mut at = 0;
     while at + 4 <= rtcp.len() {
@@ -580,11 +633,13 @@ pub fn feedback_packets(rtcp: &[u8]) -> Vec<Vec<(u16, i64)>> {
         if at + len > rtcp.len() {
             break;
         }
-        if pt == 205
-            && fmt == 15
-            && let Some(fb) = parse_feedback(&rtcp[at..at + len])
-        {
-            out.push(fb);
+        if pt == 205 && fmt == 15 && len >= 20 {
+            let p = &rtcp[at..at + len];
+            out.push(Report {
+                base: u16::from_be_bytes([p[12], p[13]]),
+                count: usize::from(u16::from_be_bytes([p[14], p[15]])),
+                arrived: parse_feedback(p),
+            });
         }
         at += len;
     }
@@ -769,6 +824,10 @@ impl Estimator {
                 break;
             }
         }
+        // By our own clock too (the arrivals are the peer's): nothing sent
+        // longer ago than the send history is kept.
+        self.acked
+            .retain(|a| now.saturating_duration_since(a.2) <= HISTORY);
         self.rate_control(now);
         self.delay_bps.min(self.loss_bps).clamp(MIN_BPS, MAX_BPS)
     }
@@ -930,28 +989,6 @@ impl Estimator {
     }
 }
 
-/// Expected and received packet counts in a compound packet's feedback.
-pub fn feedback_counts(rtcp: &[u8]) -> (usize, usize) {
-    let mut at = 0;
-    let (mut got, mut want) = (0, 0);
-    while at + 4 <= rtcp.len() {
-        let fmt = rtcp[at] & 0x1f;
-        let pt = rtcp[at + 1];
-        let len = (usize::from(u16::from_be_bytes([rtcp[at + 2], rtcp[at + 3]])) + 1) * 4;
-        if at + len > rtcp.len() {
-            break;
-        }
-        if pt == 205 && fmt == 15 && len >= 20 {
-            want += usize::from(u16::from_be_bytes([rtcp[at + 14], rtcp[at + 15]]));
-            if let Some(fb) = parse_feedback(&rtcp[at..at + len]) {
-                got += fb.len();
-            }
-        }
-        at += len;
-    }
-    (got, want)
-}
-
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
@@ -1004,7 +1041,13 @@ mod tests {
     fn feedback_is_read() {
         let fb = feedback_packets(&sample());
         assert_eq!(fb, vec![vec![(100, 65_000), (101, 67_000), (103, 66_000)]]);
-        assert_eq!(feedback_counts(&sample()), (3, 4));
+        let r = feedback_reports(&sample());
+        assert_eq!(r.len(), 1);
+        assert_eq!((r[0].base, r[0].count), (100, 4));
+        assert_eq!(
+            r[0].statuses().collect::<Vec<_>>(),
+            vec![true, true, false, true]
+        );
     }
 
     #[test]
