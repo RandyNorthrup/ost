@@ -3,11 +3,11 @@ id: TASK-0836
 title: >-
   cancel_event: a CancelCalendarEvent reply with no ResponseCode is a failure,
   not NoError
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-15T15:40:00Z'
-updated_date: '2026-12-23T19:57:00Z'
+updated_date: '2026-12-24T06:19:00Z'
 labels:
   - calendar
   - outlook
@@ -42,4 +42,6 @@ cancel_event reads the reply's ResponseCode at /Body/ResponseMessages/Items/0/Re
 - ghbuild harness-tests "net_tests" (run 51281252884): 1421 passed, 0 failed. Red drill (no code taken as success again, run 51285801763): exactly the five tests failed (a_cancel_outlook_doesnt_confirm_is_a_failure, an_event_update_goes_to_outlook_as_its_form_sends_it, a_file_is_attached_with_outlooks_upload, an_attachment_is_removed_and_read, save_now_sends_one_update_without_telling_attendees).
 
 cal56 (2026-12-23 19:19 UTC, Teams desktop 26334.1708.5530.6563, test2, New event, nobody invited): attaching a file saves the event at once, before any Save. Outlook sent CreateCalendarEvent with IsDraft true, SendMeetingInvitations SendToNone, the typed subject, and a SavedItemFolderId, then CreateAttachmentFromLocalFile. It follows that a form someone discards after attaching may leave a draft event in their calendar, unless Teams removes it on Discard. cal56 didn't measure that, because its Close met a prompt it didn't name. cal59 (2026-12-24 03:31 UTC) leg A reads the requests sent on Discard and whether the draft is still in the calendar afterwards. If Teams removes the draft on Discard, OST must do the same.
+
+#918 merged into main (9953e13df, 2026-12-24 06:18 UTC); every criterion holds there.
 <!-- SECTION:NOTES:END -->
