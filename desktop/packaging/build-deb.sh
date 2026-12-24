@@ -71,11 +71,17 @@ mkdir -p "$B"
 # workflow use ./out): leave it out, or tar would read the copy it is
 # writing (as build-rpm.sh does). The archive goes through a file outside
 # the tree so a failing tar fails the build (sh has no pipefail).
+# ./appimage too: reproducible.yml builds the AppImage there beside this
+# build (build-appimage.sh's work folder: Qt, FFmpeg, a cargo target still
+# being written). It keeps that folder in the checkout because
+# reproducible.sh's path remap turns the source folder, and so the Qt
+# headers' paths in the binary, into /build/ost; elsewhere they'd stay as
+# they are on the runner.
 skip_w=./target
 case "$W" in "$SRC"/*) skip_w="./${W#"$SRC"/}" ;; esac
 tmp=$(mktemp -d)
 (cd "$SRC" && tar --exclude=./target --exclude=./.git --exclude=./.claude \
-  --exclude="$skip_w" -cf "$tmp/src.tar" .)
+  --exclude=./appimage --exclude="$skip_w" -cf "$tmp/src.tar" .)
 tar -xf "$tmp/src.tar" -C "$B"
 rm -f "$tmp/src.tar" && rmdir "$tmp"
 cp -r "$SRC/desktop/packaging/debian" "$B/debian"

@@ -176,7 +176,7 @@ jobs:
       # together on a 16 GB runner). If the background compile fails, the step
       # running beside it fails at once with its log. (appimage-beside.sh, TASK-1036)
       - name: AppImage's compile (in the background, beside the .deb)
-        run: sh desktop/packaging/appimage-beside.sh start "$V" "$RUNNER_TEMP/appimage"
+        run: sh desktop/packaging/appimage-beside.sh start "$V" "$PWD/appimage"
       # No cache: each build compiles every crate itself.
       - name: .deb
         run: sh desktop/packaging/appimage-beside.sh watch sh desktop/packaging/build-deb.sh "$V" out
@@ -190,8 +190,8 @@ jobs:
         run: |
           sh desktop/packaging/appimage-beside.sh wait
           eval "$(sh desktop/packaging/appimage-beside.sh env)"
-          sh desktop/packaging/build-appimage.sh "$V" "$RUNNER_TEMP/appimage"
-          mv "$RUNNER_TEMP/appimage/OST-$V-x86_64.AppImage" out/
+          sh desktop/packaging/build-appimage.sh "$V" "$PWD/appimage"
+          mv appimage/OST-"$V"-x86_64.AppImage out/
       - name: Tarball
         run: sh desktop/packaging/build-tarball.sh "$V" out/OST-"$V"-x86_64.AppImage out
       - run: sha256sum out/*
