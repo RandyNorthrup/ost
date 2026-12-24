@@ -169,6 +169,16 @@ fn the_status_says_why_a_message_with_files_didnt_go() {
         !said.contains("https://") && !said.contains("sig="),
         "{said}"
     );
+    // A reason that passes with time (a throttle): the sentence isn't one
+    // the next request that works clears (clear_status_after_success), so
+    // "It's back in its box" and "Attach … again" stay.
+    let busy = http(429);
+    assert!(api::client::is_passing_error(&api::client::display_error(
+        &busy, 200
+    )));
+    let said = files_not_sent_text(Returned::Kept, true, false, &names, false, Some(&busy));
+    assert!(said.contains("Attach report.docx again."), "{said}");
+    assert!(!api::client::is_passing_error(&said), "{said}");
     // Maybe sent: no reason, the same words as before.
     assert_eq!(
         files_not_sent_text(Returned::Box, false, true, &names, true, Some(&e)),
