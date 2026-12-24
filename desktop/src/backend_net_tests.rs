@@ -1250,6 +1250,151 @@ async fn a_chat_open_doesnt_wait_for_the_roster_to_ask_for_read_horizons() {
     assert_eq!(asked(&format!("{thread}/consumptionhorizons")), 1);
 }
 
+/// The mocks a group chat's open reads (TASK-0916): no messages, three
+/// members (you, a, b) and their read horizons (a read to 300, b to 200).
+fn open_chat_mocks(server: &MockServer, seg: &str, chat: &str) -> String {
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    server.json(
+        "GET",
+        &format!("{conv}/messages"),
+        200,
+        json!({ "messages": [], "_metadata": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}?"),
+        200,
+        json!({ "id": chat, "properties": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}/rcmetadata"),
+        200,
+        json!({ "rcMetadataList": [] }),
+    );
+    server.json(
+        "GET",
+        &format!("{thread}?"),
+        200,
+        json!({ "members": [
+            { "id": format!("8:orgid:{ME_OID}") }, { "id": "8:orgid:a" }, { "id": "8:orgid:b" },
+        ], "properties": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        200,
+        json!({ "consumptionhorizons": [
+            { "id": "8:orgid:a", "consumptionhorizon": "300;1;x", "messageVisibilityTime": 10 },
+            { "id": "8:orgid:b", "consumptionhorizon": "200;1;x", "messageVisibilityTime": 20 },
+        ]}),
+    );
+    thread
+}
+
+/// TASK-0916: read receipts switched off after a chat's horizons were
+/// read: as Teams (its query answers null from the next open on), the next
+/// open shows no Seen, not the earlier open's, and a pushed receipt brings
+/// none back; switched on again, the next open reads them and receipts move
+/// Seen again. (The chat left open keeps what it shows until then, as
+/// Teams' open query isn't asked again when the setting changes.)
+#[tokio::test]
+async fn an_old_seen_doesnt_outlive_read_receipts_switched_off() {
+    use teams_cli::api::messages::SeenRule;
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    let chat = "19:receipts-off-net0916@thread.v2";
+    let thread = open_chat_mocks(&server, "19%3Areceipts-off-net0916%40thread.v2", chat);
+    let horizons_asked = || {
+        server
+            .requests_to(&format!("{thread}/consumptionhorizons"))
+            .len()
+    };
+    let props = format!("{CHAT_SVC}/v1/users/ME/properties");
+    server.json("PUT", &props, 200, json!({}));
+    let receipt = |user: &str, horizon: &str, at: u64| teams_cli::event_hub::Receipt {
+        user: user.to_string(),
+        horizon: horizon.to_string(),
+        visibility_time: Some(at),
+    };
+    let rule = SeenRule {
+        read_to: 200,
+        visible_from: 20,
+    };
+    let open = || async {
+        let (page, _, read, ..) = open_reads(&client, chat).await;
+        assert!(page.is_ok());
+        load_seen_rule(chat, read).unwrap()
+    };
+    assert_eq!(open().await, Some(rule));
+    assert_eq!(horizons_asked(), 1);
+
+    api::messages::set_read_receipts_enabled(&client, false)
+        .await
+        .unwrap();
+    // (Left open: as it was, until the next open.)
+    assert_eq!(api::messages::kept_seen_rule(chat), Some(Some(rule)));
+    assert_eq!(open().await, None);
+    assert_eq!(horizons_asked(), 1);
+    let pushed = chat::prepare_push(chat, vec![], &[receipt("8:orgid:b", "250;2;x", 25)]).await;
+    assert_eq!(pushed.seen, Some(None));
+    assert_eq!(api::messages::kept_seen_rule(chat), None);
+    assert_eq!(horizons_asked(), 1);
+    // The load after that push: still none.
+    assert_eq!(open().await, None);
+
+    api::messages::set_read_receipts_enabled(&client, true)
+        .await
+        .unwrap();
+    assert_eq!(open().await, Some(rule));
+    assert_eq!(horizons_asked(), 2);
+    let pushed = chat::prepare_push(chat, vec![], &[receipt("8:orgid:b", "250;2;x", 25)]).await;
+    assert_eq!(
+        pushed.seen,
+        Some(Some(SeenRule {
+            read_to: 250,
+            visible_from: 25
+        }))
+    );
+}
+
+/// TASK-0916: a pushed AddMember (or DeleteMember) doesn't hold its push's
+/// messages back for the chat's roster: they are made ready with no roster
+/// read, which comes after (here it would hang for 3 s).
+#[tokio::test]
+async fn a_pushed_roster_change_doesnt_hold_its_messages_back() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let _client = server.sign_in();
+    let chat = "19:push-roster-net0916@thread.v2";
+    let thread = format!("{CHAT_SVC}/v1/threads/19%3Apush-roster-net0916%40thread.v2");
+    server.on("GET", &format!("{thread}?"), |_| {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        Reply::json(200, json!({ "members": [], "properties": {} }))
+    });
+    let at = "2026-12-24T04:34:17.720Z";
+    let added = json!({ "id": "1797309257720", "messagetype": "ThreadActivity/AddMember",
+        "content": "<addmember><initiator>8:orgid:someone</initiator></addmember>",
+        "from": format!("x/contacts/{chat}"), "originalarrivaltime": at, "composetime": at });
+    let hello = json!({ "id": "1797309257721", "messagetype": "RichText/Html",
+        "content": "<p>hello</p>", "imdisplayname": "Pat",
+        "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:pat",
+        "originalarrivaltime": at, "composetime": at });
+    let started = std::time::Instant::now();
+    let batch = chat::prepare_push(chat, vec![added, hello], &[]).await;
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    let views = batch.views.expect("the push's messages, ready");
+    assert!(views.iter().any(|v| v.id == "1797309257721"), "{views:?}");
+    assert!(batch.roster_changed && batch.new_messages);
+    assert!(server.requests_to(&format!("{thread}?")).is_empty());
+}
+
 /// A chat's open reads its thread once (TASK-0881, TASK-0849 AC #3): the
 /// open round (its pins, and a group chat's members for its read
 /// receipts), the members pane, the layout, the meeting and the chat's tabs

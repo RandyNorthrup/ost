@@ -2468,6 +2468,15 @@ pub(crate) fn note_roster_versions<'a>(chats: impl IntoIterator<Item = (&'a str,
 
 /// A chat's members as last read (opening the chat, naming it, its call),
 /// without asking the chat service.
+pub fn known_member_ids(thread: &str) -> Option<Vec<String>> {
+    KNOWN_MEMBERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()?
+        .get(thread)
+        .cloned()
+}
+
 /// Forget a chat's roster as last read: something changed it (a thread
 /// update), and its next reader reads it again (TASK-0916).
 pub fn forget_members(thread: &str) {
@@ -2478,15 +2487,6 @@ pub fn forget_members(thread: &str) {
     {
         m.remove(thread);
     }
-}
-
-pub fn known_member_ids(thread: &str) -> Option<Vec<String>> {
-    KNOWN_MEMBERS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_ref()?
-        .get(thread)
-        .cloned()
 }
 
 /// A chat member as Teams lists people (the mention picker, the roster).

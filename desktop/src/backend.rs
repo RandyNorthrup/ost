@@ -12085,6 +12085,21 @@ pub(crate) async fn open_reads(client: &TeamsClient, chat_id: &str) -> OpenReads
     )
 }
 
+/// The Seen rule a chat's load applies: from its horizons as kept, with
+/// the read receipts pushed since (the open round's read kept them), else
+/// the round's answer. An open that didn't read them (Teams wouldn't:
+/// receipts off, over 20 members) kept none, so an earlier open's Seen
+/// doesn't come back (TASK-0916).
+fn load_seen_rule(
+    chat_id: &str,
+    read: anyhow::Result<Option<api::messages::SeenRule>>,
+) -> anyhow::Result<Option<api::messages::SeenRule>> {
+    match api::messages::kept_seen_rule(chat_id) {
+        Some(rule) => Ok(rule),
+        None => read,
+    }
+}
+
 /// A chat's timeline: the newest page, under the older pages already
 /// loaded; with the newest message's ids and whether older ones remain.
 /// `tombstones`: a posts channel keeps everyone's deleted messages (Teams'
@@ -12198,11 +12213,7 @@ async fn load_messages(
         }
     }
     let (saved, follow, horizons, reminders) = rc.unwrap_or_default();
-    // (Read receipts pushed since the horizons were read moved them.)
-    let horizon = match api::messages::kept_seen_rule(&chat_id) {
-        Some(rule) => Ok(rule),
-        None => horizon,
-    };
+    let horizon = load_seen_rule(&chat_id, horizon);
     match horizon {
         Ok(h) => api::messages::apply_seen(&mut timeline, h),
         Err(e) => tracing::debug!("read horizons unavailable: {}", short_error(&e)),

@@ -3639,6 +3639,101 @@ fn body_of(html: &str) -> &str {
     &html[start..end]
 }
 
+/// A push's batch for the open chat, ready to apply (TASK-0849).
+pub(super) struct PushBatch {
+    /// The messages as a page shows them (None: one a page doesn't show as
+    /// it came; the page is read again).
+    pub(super) views: Option<Vec<api::messages::MessageView>>,
+    pub(super) versions: Vec<Option<u64>>,
+    /// The Seen rule the receipts moved (None: no receipt).
+    pub(super) seen: Option<Option<api::messages::SeenRule>>,
+    /// Someone added or removed: the Seen rule is taken again from the new
+    /// roster, once it's read ([`seen_from_new_roster`]), as Teams does
+    /// (TASK-0916).
+    pub(super) roster_changed: bool,
+    pub(super) new_messages: bool,
+}
+
+/// What a push says of the open chat, made ready without its roster: a
+/// slow or throttled roster read never holds its messages back (TASK-0916).
+/// Read receipts move the Seen rule from the chat's horizons as last read
+/// (read now when they weren't).
+pub(super) async fn prepare_push(
+    chat_id: &str,
+    messages: Vec<serde_json::Value>,
+    receipts: &[teams_cli::event_hub::Receipt],
+) -> PushBatch {
+    let versions: Vec<Option<u64>> = messages.iter().map(message_version).collect();
+    let new_messages = !messages.is_empty();
+    let roster_changed = messages.iter().any(|m| {
+        matches!(
+            m.get("messagetype").and_then(|t| t.as_str()),
+            Some("ThreadActivity/AddMember" | "ThreadActivity/DeleteMember")
+        )
+    });
+    let views = if messages.is_empty() {
+        Some(Vec::new())
+    } else {
+        pushed_views(chat_id, messages).await
+    };
+    let mut seen = None;
+    for r in receipts {
+        seen = api::messages::seen_after_receipt(chat_id, &r.user, &r.horizon, r.visibility_time);
+        if seen.is_none() {
+            break;
+        }
+    }
+    if !receipts.is_empty() && seen.is_none() {
+        note_unapplied(&["read receipt before the horizons were read".to_string()]);
+        if let Ok(client) = TeamsClient::new().await {
+            seen = retry_throttled(|| api::messages::peer_read_horizon(&client, chat_id))
+                .await
+                .ok();
+        }
+    }
+    PushBatch {
+        views,
+        versions,
+        seen,
+        roster_changed,
+        new_messages,
+    }
+}
+
+/// After an AddMember or a DeleteMember pushed into the open chat: its
+/// roster read again, then the Seen rule taken from the kept horizons and
+/// that roster (TASK-0916). Applied after the push's messages, which don't
+/// wait for the roster; only while the chat is still the open one, and from
+/// the kept horizons as they stand when it's applied, so a receipt pushed
+/// meanwhile isn't undone; nothing when an open since didn't read them.
+async fn seen_from_new_roster(qt: cxx_qt::CxxQtThread<qobject::ChatBackend>, chat_id: String) {
+    let Ok(client) = TeamsClient::new().await else {
+        return;
+    };
+    let Ok(members) = retry_throttled(|| api::thread_member_ids(&client, &chat_id)).await else {
+        return;
+    };
+    if api::messages::seen_after_roster(&chat_id, members).is_none() {
+        return;
+    }
+    let _ = qt.queue(move |mut this| {
+        if this.rust().current_chat_id.to_string() != chat_id {
+            return;
+        }
+        let Some(rule) = api::messages::kept_seen_rule(&chat_id) else {
+            return;
+        };
+        if let Some(x) = open_extras().lock().unwrap().get_mut(&chat_id) {
+            x.seen = rule;
+        }
+        if let Some((true, _)) =
+            apply_pushed_to_open(&chat_id, &[], Some(rule), std::time::Instant::now())
+        {
+            this.as_mut().publish_open_timeline();
+        }
+    });
+}
+
 impl qobject::ChatBackend {
     pub fn search_suggest(mut self: Pin<&mut Self>, query: &QString) {
         let q = query.to_string();
@@ -8300,56 +8395,20 @@ impl qobject::ChatBackend {
     ) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let versions: Vec<Option<u64>> = messages.iter().map(message_version).collect();
-            let new_messages = !messages.is_empty();
-            // (Someone added or removed: the Seen rule is taken again from
-            // the new roster, as Teams does; TASK-0916.)
-            let roster_changed = messages.iter().any(|m| {
-                matches!(
-                    m.get("messagetype").and_then(|t| t.as_str()),
-                    Some("ThreadActivity/AddMember" | "ThreadActivity/DeleteMember")
-                )
-            });
-            let views = if messages.is_empty() {
-                Some(Vec::new())
-            } else {
-                pushed_views(&chat_id, messages).await
-            };
-            // The Seen rule the receipts moved, from the chat's horizons as
-            // last read (read now when they weren't).
-            let mut seen = None;
-            for r in &receipts {
-                seen = api::messages::seen_after_receipt(
-                    &chat_id,
-                    &r.user,
-                    &r.horizon,
-                    r.visibility_time,
-                );
-                if seen.is_none() {
-                    break;
-                }
-            }
-            if !receipts.is_empty() && seen.is_none() {
-                note_unapplied(&["read receipt before the horizons were read".to_string()]);
-                if let Ok(client) = TeamsClient::new().await {
-                    seen = retry_throttled(|| api::messages::peer_read_horizon(&client, &chat_id))
-                        .await
-                        .ok();
-                }
-            }
-            if roster_changed
-                && let Ok(client) = TeamsClient::new().await
-                && let Ok(members) =
-                    retry_throttled(|| api::thread_member_ids(&client, &chat_id)).await
-                && let Some(rule) = api::messages::seen_after_roster(&chat_id, members)
-            {
-                seen = Some(rule);
-            }
+            let PushBatch {
+                views,
+                versions,
+                seen,
+                roster_changed,
+                new_messages,
+            } = prepare_push(&chat_id, messages, &receipts).await;
             if let Some(rule) = seen
                 && let Some(x) = open_extras().lock().unwrap().get_mut(&chat_id)
             {
                 x.seen = rule;
             }
+            let roster_chat = chat_id.clone();
+            let qt_roster = qt.clone();
             let _ = qt.queue(move |mut this| {
                 if this.rust().current_chat_id.to_string() != chat_id {
                     return;
@@ -8388,6 +8447,9 @@ impl qobject::ChatBackend {
                     "applied from the push"
                 );
             });
+            if roster_changed {
+                seen_from_new_roster(qt_roster, roster_chat).await;
+            }
         });
     }
 
