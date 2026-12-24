@@ -2645,45 +2645,7 @@ Rectangle {
                 model: root.page === "accounts" ? root.otherAccounts.filter(a => !a.before) : []
                 Item { required property var modelData; width: pageCol.width; height: 136.7; OtherAccountCard { y: 16; modelData: parent.modelData } }
             }
-            // Where your sign-in is kept (OST's own card: Teams always has
-            // the OS's credential store). Shown only when it isn't the
-            // system keyring: without one OST keeps the sign-in until it
-            // quits, or in a file readable only by you if you opt in.
-            Item {
-                id: tokenStore
-                visible: root.page === "accounts" && st.storage !== undefined && st.storage !== "keyring"
-                width: pageCol.width; height: visible ? tokenCard.height + 16 : 0
-                property var st: ({})
-                function refresh() { try { st = JSON.parse(Backends.core.tokenStorageJson()) } catch (e) { st = ({}) } }
-                Connections { target: root; function onPageChanged() { if (root.page === "accounts") tokenStore.refresh() } }
-                Component.onCompleted: refresh()
-                Component {
-                    id: toggleComp
-                    SettingsParts.Toggle {
-                        on: tokenStore.st.optIn === true
-                        accessibleName: qsTr("Stay signed in without a keyring")
-                        onToggled: v => { Backends.core.setAllowTokenFile(v); on = v; tokenStore.refresh() }
-                    }
-                }
-                SettingsParts.Card {
-                    id: tokenCard
-                    y: 16; width: parent.width
-                    icon: "lock-closed-20"
-                    title: tokenStore.st.storage === "memory" ? qsTr("Your sign-in isn't saved")
-                         : tokenStore.st.storage === "keyringLocked" ? qsTr("Your latest sign-in isn't saved")
-                         : qsTr("Your sign-in is saved in a file")
-                    // (Locked: the keyring keeps the earlier sign-in, which
-                    // the next start uses; TASK-1027.)
-                    subtitle: tokenStore.st.forced
-                        ? qsTr("OST_NO_KEYRING is set, so OST keeps your sign-in in a file readable only by you instead of the system keyring. A keyring protects it better.")
-                        : tokenStore.st.storage === "keyringLocked"
-                          ? qsTr("Your keyring is locked, so OST couldn't save your latest sign-in. Unlock it, and OST saves it the next time it renews.")
-                        : tokenStore.st.storage === "memory"
-                          ? qsTr("OST couldn't use a system keyring (Secret Service), so you'll sign in again the next time OST starts. To stay signed in, start and unlock a keyring such as GNOME Keyring or KWallet, then restart OST. Or turn this on to keep your sign-in in a file readable only by you, which is less secure than a keyring.")
-                          : qsTr("You chose to keep your sign-in in a file readable only by you because there's no system keyring. A keyring such as GNOME Keyring or KWallet protects it better; OST moves your sign-in there once one is available.")
-                    trailing: tokenStore.st.forced || tokenStore.st.storage === "keyringLocked" ? null : toggleComp
-                }
-            }
+            TokenStoreCard { width: pageCol.width; shown: root.page === "accounts"; store: Backends.core }
 
             // ---- Privacy ----
             // Manage my work location (Teams' presence-location card). With
