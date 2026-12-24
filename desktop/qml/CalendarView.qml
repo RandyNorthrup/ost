@@ -6048,7 +6048,7 @@ Item {
                               : optionsLine.modelData.state === "changed"
                               ? qsTr("The options of \u201c%1\u201d were changed since, so nothing was set. Check them in the meeting's Meeting options.").arg(optionsLine.subject)
                               : qsTr("\u201c%1\u201d was created, but these options weren't set: %2.").arg(optionsLine.subject).arg(optionsLine.modelData.options)
-                        font.family: theme.font; font.pixelSize: 14; color: theme.text
+                        font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                         Accessible.role: Accessible.AlertMessage; Accessible.name: text
                     }
                     CardButton {
