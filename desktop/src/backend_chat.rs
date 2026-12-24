@@ -14940,15 +14940,20 @@ impl qobject::ChatBackend {
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            // (Where it stopped, for the log line if it does.)
+            let mut stage = "sign-in";
             let result = async {
                 let client = TeamsClient::new().await?;
+                stage = "media store";
                 let base = client.ams_url().context("No media store address")?;
                 let mut hashes = Vec::new();
                 for m in media.iter_mut().filter(|m| pending(m)) {
+                    stage = "read";
                     let path = crate::link_gate::file_url_to_path_string(&m.path);
                     let bytes = std::fs::read(&path).context("Reading the picture")?;
                     m.file_size = bytes.len() as u64;
                     let pasted = m.kind == "pasted";
+                    stage = "upload";
                     let id = client
                         .ams_upload_image(
                             &chat_id,
@@ -14983,6 +14988,13 @@ impl qobject::ChatBackend {
                     then(this, media);
                 }
                 Err(e) => {
+                    // Its stage and code only: never the picture's file or
+                    // an address (the status bar says the reason).
+                    tracing::warn!(
+                        stage,
+                        code = %picture_upload_failure_code(&e),
+                        "picture upload failed"
+                    );
                     core_status(QString::from(
                         tr("Couldn't send the picture: %1")
                             .replace("%1", &short_error(&e))
@@ -15790,6 +15802,35 @@ mod reach_tests;
 #[cfg(test)]
 #[path = "backend_chat_upload_tests.rs"]
 mod upload_tests;
+
+/// A compose picture's failed upload as its log line names it: the
+/// service's HTTP status, a file error's kind, or how the connection
+/// failed. Never the error's text, which can carry the picture's path or
+/// the service's address.
+pub(super) fn picture_upload_failure_code(e: &anyhow::Error) -> String {
+    if let Some(h) = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<api::client::HttpError>())
+    {
+        return format!("http {}", h.status);
+    }
+    // (A connection's error first: a refused or reset one carries an
+    // io::Error too, and isn't the file's.)
+    if let Some(r) = e.chain().find_map(|c| c.downcast_ref::<reqwest::Error>()) {
+        return if r.is_timeout() {
+            "timeout"
+        } else if r.is_connect() {
+            "connect"
+        } else {
+            "network"
+        }
+        .into();
+    }
+    if let Some(io) = e.chain().find_map(|c| c.downcast_ref::<std::io::Error>()) {
+        return format!("io {:?}", io.kind());
+    }
+    "other".into()
+}
 
 /// Every card action and value in a stored message (`raw`) with its masked
 /// view (`masked`, the same message as the view masked it): (shown, sent)
