@@ -35,6 +35,7 @@ const TEST_CFG: SendConfig = SendConfig {
     repeat: Some(Duration::from_millis(300)),
     health: super::super::call_health::Kind::VideoSend,
     effects: false,
+    avatar: false,
 };
 
 /// The sender's loop on its own thread, as the camera's sender runs it.

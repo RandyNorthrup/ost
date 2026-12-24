@@ -322,3 +322,23 @@ fn green_screen_with_its_colour_set_needs_no_mask() {
     assert_eq!(f, keyed);
     choose(Background::None);
 }
+
+#[test]
+fn a_camera_still_sending_while_the_avatar_takes_over_shows_no_room() {
+    let _g = fresh();
+    choose(Background::Blur(Blur::Standard));
+    // The avatar is on, but these frames are still the camera's.
+    avatar::set_active(true);
+    let mut p = Processor::with_segmenter(silent);
+    let (shown, n) = run(&mut p, &room(W, H, true), W, H, Duration::from_millis(100));
+    avatar::set_active(false);
+    assert!(n > 3);
+    assert_eq!(shown, 0);
+    // The avatar's own frames keep their picture.
+    let mut a = Processor::with_segmenter(silent).avatar_frames(true);
+    let mut f = room(W, H, true);
+    a.process(W as u32, H as u32, &mut f);
+    a.seal(W as u32, H as u32, &mut f);
+    assert_eq!(f, room(W, H, true));
+    choose(Background::None);
+}
