@@ -379,16 +379,15 @@ pub fn ecs_flag(key: &str, default: bool) -> bool {
     })
 }
 
-/// Style my room (Teams' "Decorate" tile, TASK-0778) generates
-/// backgrounds (style_my_room.rs) but can't save one yet. Until it can,
-/// the tile stays off whatever ECS and the licence say, so a newer ECS
-/// answer can't offer a pane whose pictures can't be used. Turn this on in
-/// the change that makes "Apply and save background" work.
-pub const STYLE_MY_ROOM_BUILT: bool = false;
+/// Style my room (Teams' "Decorate" tile, TASK-0778) is built: it
+/// generates backgrounds and saves the one you pick (style_my_room.rs).
+/// The tile then shows under Teams' own gate ([`style_my_room_rule`]): ECS
+/// and, where the tenant checks it, the Teams Premium licence.
+pub const STYLE_MY_ROOM_BUILT: bool = true;
 
 /// The test harness's `--style-my-room-preview`: the tile under its usual
-/// gates while [`STYLE_MY_ROOM_BUILT`] is off (release builds refuse the
-/// flag).
+/// gates even with [`STYLE_MY_ROOM_BUILT`] off (release builds refuse the
+/// flag; a no-op while it's on).
 static STYLE_MY_ROOM_PREVIEW: AtomicBool = AtomicBool::new(false);
 
 /// The harness flag that shows the unfinished Style my room tile.
@@ -1935,11 +1934,11 @@ mod tests {
         assert!(!style_my_room_rule(true, true, true, false));
     }
 
-    /// Generation isn't built: the tile stays pinned off outside the
-    /// harness's preview (the ECS identity task counts on this pin).
+    /// Built, the tile still needs Teams' gate: with no ECS answer (as
+    /// here) it isn't offered.
     #[test]
-    fn style_my_room_is_pinned_off_until_saving_is_built() {
-        assert!(!std::hint::black_box(STYLE_MY_ROOM_BUILT));
+    fn style_my_room_is_built_and_still_needs_teams_gate() {
+        assert!(std::hint::black_box(STYLE_MY_ROOM_BUILT));
         assert!(!style_my_room_offered());
     }
 }
