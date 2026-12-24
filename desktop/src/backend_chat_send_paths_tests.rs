@@ -543,11 +543,11 @@ fn a_lost_picture_or_an_unreadable_quote_refuses_the_message() {
     );
     let lost = Some(super::picture_lost_text());
     assert_eq!(super::compose_loss(BOX_HTML, false, &[], ""), lost);
+    // (A picture's place left as text is the box's check, picturesLost.)
     assert_eq!(
         super::compose_loss("<p>see \u{fffc}</p>", false, &[], ""),
-        lost
+        None
     );
-    assert_eq!(super::compose_loss("see \u{fffc}", true, &[], ""), lost);
     assert_eq!(super::compose_loss("see <img src=x>", true, &[], ""), None);
     // A quote in another shape (a message's view) can't be read: refused.
     let view =
@@ -591,38 +591,53 @@ fn every_send_way_checks_for_a_lost_picture() {
     let post = body_of("send_channel_post_as");
     assert!(post.find("compose_loss(").unwrap() < post.find("teams_html_with_media(").unwrap());
     assert!(body_of("send_refusal").contains("compose_loss("));
-    // Each function of backend_chat.rs building Teams HTML from a box:
-    // a send way above, or one that sends nothing new.
-    let src = include_str!("backend_chat.rs");
+    // Each function of desktop/src building Teams HTML from a box: a send
+    // way above, or one that sends nothing new, each with its reason. A
+    // new one fails here until it is listed.
     let checked = [
-        "finish_rich", // send_rich_as, after the check
-        "send_channel_post_as",
-        "send_thread_reply_as",
-        "send_files_in",  // send_chat_files_html_as / send_thread_files_html_as
-        "clip_send_html", // send_clip
-        "sent_len",
-        "compose_too_large",
-        // Edits of a sent or scheduled message (their edit form, not a
-        // box's new message).
-        "edit_message_rich",
-        "edit_message_with",
-        "edit_scheduled",
+        ("backend_chat.rs", "finish_rich"), // send_rich_as, after the check
+        ("backend_chat.rs", "send_channel_post_as"), // checks itself
+        ("backend_chat.rs", "send_thread_reply_as"), // after its upload step
+        ("backend_chat.rs", "send_files_in"), // after the files ways' upload step
+        ("backend_chat.rs", "clip_send_html"), // send_clip, after its upload step
+        ("backend_chat.rs", "sent_len"),    // a size, nothing sent
+        ("backend_chat.rs", "compose_too_large"), // a size, nothing sent
+        // Edits of a sent or scheduled message: their edit form, not a
+        // box's new message.
+        ("backend_chat.rs", "edit_message_rich"),
+        ("backend_chat.rs", "edit_message_with"),
+        ("backend_chat.rs", "edit_scheduled"),
+        // A kept draft's roamed form (Teams' drafts resource): nothing sent.
+        ("backend.rs", "draft_teams_form"),
+        // The share dialog's note: a text box with no pictures.
+        ("backend_files.rs", "share_action"),
     ];
-    let mut fn_name = "";
-    for line in src.lines() {
-        let t = line.trim_start();
-        for p in ["pub fn ", "pub(super) fn ", "fn "] {
-            if let Some(rest) = t.strip_prefix(p) {
-                fn_name = rest.split(['(', '<']).next().unwrap_or("");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut seen = 0;
+    for e in std::fs::read_dir(&dir).unwrap().flatten() {
+        let file = e.file_name().to_string_lossy().to_string();
+        if !file.ends_with(".rs") || file.ends_with("_tests.rs") {
+            continue;
+        }
+        let src = std::fs::read_to_string(e.path()).unwrap();
+        let mut fn_name = String::new();
+        for line in src.lines() {
+            let t = line.trim_start();
+            for p in ["pub fn ", "pub(super) fn ", "pub(crate) fn ", "fn "] {
+                if let Some(rest) = t.strip_prefix(p) {
+                    fn_name = rest.split(['(', '<']).next().unwrap_or("").to_string();
+                }
+            }
+            if line.contains("teams_html_with_media(") && !t.starts_with("//") {
+                seen += 1;
+                assert!(
+                    checked.contains(&(file.as_str(), fn_name.as_str())),
+                    "{file}: {fn_name} builds Teams HTML unlisted"
+                );
             }
         }
-        if line.contains("teams_html_with_media(") && !t.starts_with("//") {
-            assert!(
-                checked.contains(&fn_name),
-                "{fn_name} builds Teams HTML unlisted"
-            );
-        }
     }
+    assert!(seen >= checked.len(), "{seen}");
 }
 
 /// A picture named from outside this profile's own folder for them (the

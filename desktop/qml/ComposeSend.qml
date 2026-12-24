@@ -95,6 +95,7 @@ QtObject {
     /// anything goes and the box keeps it all.
     readonly property string filesWithSubject: qsTr("Files can't go with a subject yet. Remove the files or the subject, then send.")
     function threadsSubject(post) { try { const o = JSON.parse(post || "{}"); return !!o.threads && String(o.subject || "").trim().length > 0 } catch (e) { return false } }
+    readonly property string pictureLost: qsTr("A picture in this message can't be sent. Remove it and add it again.")
     readonly property string windowSchedule: qsTr("A chat in its own window can't schedule messages yet. Send it from the main window, or clear the schedule.")
     /// A post for other channels too can't be scheduled, as in Teams 26334
     /// (no schedule once other channels are picked; a scheduled post would
@@ -140,6 +141,9 @@ QtObject {
     /// Send the box's message (`box`: its state) unless the backend
     /// refuses it: "" when it went, else why (nothing sent or staged).
     function go(box) {
+        // A picture the box shows that lost its picture (Conversation's
+        // composeState, ComposeBox.picturesLost): nothing goes.
+        if (box.picturesLost) return root.pictureLost
         if (box.hasFiles && root.postFieldsSet(box.postKept)) return root.filesWithPost
         if (box.popout && box.scheduleAt > 0) return root.windowSchedule
         if (box.hasFiles && !box.clip && box.scheduleAt > 0) return root.filesWithSchedule

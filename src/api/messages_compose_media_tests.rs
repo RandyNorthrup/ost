@@ -189,15 +189,67 @@ fn a_picture_that_wouldnt_go_is_counted_lost() {
     // Two pictures, one named.
     let two = format!("{html}<p><IMG width=\"1\" src=\"file:///b.png\"></p>");
     assert_eq!(lost_pictures(&two, &[pasted_at(p)]), 1);
-    // Its place left as text, however written.
-    for gone in [
-        "<p>hi \u{fffc}</p>",
-        "<p>hi &#65532;</p>",
-        "<p>hi &#xFFFC;</p>",
-    ] {
-        assert_eq!(lost_pictures(gone, &[]), 1, "{gone}");
-    }
+    // A picture's place left as text is the box's to judge (only it knows
+    // its pictures no longer in use): not counted here.
+    assert_eq!(lost_pictures("<p>hi \u{fffc}</p>", &[]), 0);
     // No picture: nothing lost.
     assert_eq!(lost_pictures("<p><b>hi</b> &lt;img src=x&gt;</p>", &[]), 0);
     assert_eq!(lost_pictures("", &[]), 0);
+}
+
+/// An address with `&` is escaped in the box's HTML (`&amp;`) and raw in
+/// its item: still the same picture, counted and sent (a GIF placed with
+/// its web address, a file whose path has `&`).
+#[test]
+fn a_picture_whose_address_has_an_ampersand_is_named_and_sent() {
+    let raw = "https://media.giphy.com/media/abc/200.gif?cid=1&rid=200.gif&ct=g";
+    let gif = ComposeMedia {
+        kind: "gif".into(),
+        src: raw.into(),
+        url: raw.into(),
+        width: 200,
+        height: 100,
+        title: "cat".into(),
+        ..Default::default()
+    };
+    let html = "<p>see <img src=\"https://media.giphy.com/media/abc/200.gif?cid=1&amp;rid=200.gif&amp;ct=g\" width=\"200\" height=\"100\"></p>";
+    assert_eq!(lost_pictures(html, std::slice::from_ref(&gif)), 0);
+    let (sent, _) = teams_html_with_media(html, std::slice::from_ref(&gif));
+    assert!(
+        sent.contains(
+            "<img src=\"https://media.giphy.com/media/abc/200.gif?cid=1&amp;rid=200.gif&amp;ct=g\""
+        ),
+        "{sent}"
+    );
+    let file = pasted_at("file:///tmp/a&b.png");
+    let html = "<p><img src=\"file:///tmp/a&amp;b.png\" width=\"64\" height=\"48\"></p>";
+    assert_eq!(lost_pictures(html, std::slice::from_ref(&file)), 0);
+    assert!(teams_html_with_media(html, &[file]).0.contains("<img "));
+    // (Decoded once: an escaped entity stays one.)
+    assert_eq!(attr_unescaped("a&amp;lt;b&quot;&#39;&x"), "a&lt;b\"'&x");
+}
+
+/// A shared contact's card icon is OST's own (sent as the contact's
+/// mention), never a lost picture: by its exact file only.
+#[test]
+fn a_shared_contacts_icon_is_not_a_lost_picture() {
+    for src in [
+        "qrc:/qt/qml/com/ost/desktop/assets/icons/contact-card-inline-light.svg",
+        "qrc:/qt/qml/com/ost/desktop/assets/icons/contact-card-inline-dark.svg",
+        "file:///opt/ost/assets/icons/contact-card-inline-dark.svg",
+        CONTACT_CARD_SRC,
+    ] {
+        let html = format!(
+            "<p><img src=\"{src}\" width=\"20\" height=\"20\"><a href=\"mention-contact:8:orgid:1\">Ada</a>&nbsp;</p>"
+        );
+        assert_eq!(lost_pictures(&html, &[]), 0, "{src}");
+    }
+    for src in [
+        "file:///tmp/contact-card-inline-dark.svg",
+        "https://e.com/assets/icons/contact-card-inline-dark.svg",
+        "qrc:/qt/qml/com/ost/desktop/assets/icons/other.svg",
+    ] {
+        let html = format!("<p><img src=\"{src}\" width=\"20\" height=\"20\"></p>");
+        assert_eq!(lost_pictures(&html, &[]), 1, "{src}");
+    }
 }

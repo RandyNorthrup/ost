@@ -1118,10 +1118,22 @@ Item {
     }
     /// The box's own document (QTextDocument HTML), as Send reads it.
     function editorHtml() { return input.getFormattedText(0, input.length) }
-    // The picked items still in the text.
+    // The picked items still in the text (Qt's HTML escapes an address's
+    // "&" as "&amp;").
     function mediaInUse() {
         const html = input.getFormattedText(0, input.length)
-        return media.filter(m => html.indexOf(m.src) >= 0)
+        return media.filter(m => html.indexOf(m.src) >= 0 || html.indexOf(theme.esc(m.src)) >= 0)
+    }
+    // A picture the box shows that lost its picture: more picture
+    // characters (U+FFFC) in the text than pictures in it, while one of
+    // the box's pictures is no longer in the text. Send refuses it (0.6.5's
+    // live check: such a message went without its picture, unsaid). The
+    // same character pasted as text, with no picture gone, is only text.
+    function picturesLost() {
+        const chars = (input.getText(0, input.length).match(/\ufffc/g) || []).length
+        if (!chars) return false
+        const pictures = (input.getFormattedText(0, input.length).match(/<img\b/gi) || []).length
+        return chars > pictures && mediaInUse().length < media.length
     }
     function focusEditor() { input.forceActiveFocus() }
     // Teams opens the post composer in its subject.
@@ -2853,6 +2865,7 @@ Item {
     /// backend's own check, the one its send paths make, asked before the
     /// box lets go of anything (0.6.2: a refusal after it cleared lost it).
     function sendRefusal(plan) {
+        if (root.picturesLost()) return root.pictureLostText
         const p = plan || (root.sendPlan ? root.sendPlan() : root.replyPlan())
         return chatBackend.sendRefusal(p.kind, p.body || "", JSON.stringify(p.media || []), p.quote ? JSON.stringify(p.quote) : "", p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "", p.clip ? JSON.stringify(p.clip) : "")
     }
@@ -2877,6 +2890,9 @@ Item {
         root.insertMedia({ kind: "pasted", src: p.path, path: p.path, title: "image", width: p.width, height: p.height })
         return true
     }
+    /// What a refused Send says of a picture that wouldn't go (the
+    /// backend's compose_loss says the same).
+    readonly property string pictureLostText: qsTr("A picture in this message can't be sent. Remove it and add it again.")
     function pictureForTest(path, w, h) { root.insertMedia({ kind: "pasted", src: path, path: path, title: "image", width: w, height: h }) }
     function preSendCheck() {
         const text = root.plainText().replace(/[\u00a0\ufffc\ufdd0\ufdd1]/g, " ")

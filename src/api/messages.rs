@@ -7233,7 +7233,7 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
             }
             ("img", false) => {
                 if let Some(src) = editor_attr(tag, "src")
-                    && let Some(m) = media.iter().find(|m| m.src == src)
+                    && let Some(m) = named_media(&src, media)
                 {
                     out.push_str(&compose_media_html(m));
                 }
@@ -7345,12 +7345,65 @@ mod compose_media_tests {
     }
 }
 
+/// The picked or pasted item (`media`) an `<img>`'s `src` (as the box's
+/// HTML has it, escaped: `&amp;`) names; its own `src` is unescaped.
+fn named_media<'a>(src: &str, media: &'a [ComposeMedia]) -> Option<&'a ComposeMedia> {
+    let plain = attr_unescaped(src);
+    media.iter().find(|m| m.src == src || m.src == plain)
+}
+
+/// An attribute's value as it was before the export escaped it (`&amp;`,
+/// `&lt;`, `&gt;`, `&quot;`, `&#39;`), in one pass.
+fn attr_unescaped(v: &str) -> String {
+    let mut out = String::with_capacity(v.len());
+    let mut rest = v;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let (c, n) = [
+            ("&amp;", '&'),
+            ("&lt;", '<'),
+            ("&gt;", '>'),
+            ("&quot;", '"'),
+            ("&#39;", '\''),
+        ]
+        .iter()
+        .find(|(e, _)| rest.starts_with(e))
+        .map_or(('&', 1), |(e, c)| (*c, e.len()));
+        out.push(c);
+        rest = &rest[n..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// OST's own icons in a box that carry no picture of their own: a shared
+/// contact's card icon (ComposeBox's contact-card-inline file, or the
+/// message view's [`CONTACT_CARD_SRC`] in an edit), sent as the contact's
+/// mention. By its exact file, never by its kind.
+fn ost_own_icon(src: &str) -> bool {
+    src == CONTACT_CARD_SRC
+        || [
+            "contact-card-inline-dark.svg",
+            "contact-card-inline-light.svg",
+        ]
+        .iter()
+        .any(|f| {
+            src.strip_suffix(f).is_some_and(|dir| {
+                dir.ends_with("/assets/icons/")
+                    && (dir.starts_with("qrc:/") || dir.starts_with("file:///"))
+            })
+        })
+}
+
 /// The pictures a compose box's HTML (`qt`: RichText's export or Qt's)
-/// holds that wouldn't go with it: an `<img>` no picked or pasted item of
-/// `media` names (teams_html_with_media leaves it out), and a picture's
-/// place left as text (U+FFFC, the picture gone from its character). Every
-/// send refuses a message with any: it would go without them and say
-/// nothing (0.6.5's live check, 2026-12-24).
+/// shows that wouldn't go with it: an `<img>` that no picked or pasted
+/// item of `media` names (teams_html_with_media leaves it out), but OST's
+/// own icons ([`ost_own_icon`]). Every send refuses a message with any: it
+/// would go without them and say nothing (0.6.5's live check,
+/// 2026-12-24). (A picture's place left as text, U+FFFC, is the box's to
+/// judge: only it knows its pictures no longer in use, ComposeBox's
+/// picturesLost.)
 pub fn lost_pictures(qt: &str, media: &[ComposeMedia]) -> usize {
     let lower = qt.to_ascii_lowercase();
     let mut lost = 0;
@@ -7358,17 +7411,15 @@ pub fn lost_pictures(qt: &str, media: &[ComposeMedia]) -> usize {
     while let Some(i) = lower[at..].find("<img").map(|i| at + i) {
         let end = lower[i..].find('>').map_or(qt.len(), |e| i + e);
         let tag = &qt[i + 1..end];
-        let named = editor_attr(tag, "src").is_some_and(|src| media.iter().any(|m| m.src == src));
-        if !named {
+        let kept = editor_attr(tag, "src").is_some_and(|src| {
+            named_media(&src, media).is_some() || ost_own_icon(&attr_unescaped(&src))
+        });
+        if !kept {
             lost += 1;
         }
         at = end.max(i + 4);
     }
-    lost + qt.matches('\u{fffc}').count()
-        + ["&#65532;", "&#xfffc;"]
-            .iter()
-            .map(|e| lower.matches(e).count())
-            .sum::<usize>()
+    lost
 }
 
 /// An attribute's value from a tag's text (`name="value"`).

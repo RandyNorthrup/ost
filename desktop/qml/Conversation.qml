@@ -7593,7 +7593,7 @@ Rectangle {
             popout: root.popout, chatId: root.chatId,
             hasFiles: root.hasFiles, fileLines: root.hasFiles ? root.fileLines() : "",
             text: root.plainText(), formatted: compose.formattedText(),
-            media: compose.mediaInUse(), loop: !!compose.loop, loopJson: compose.loopForSend(),
+            media: compose.mediaInUse(), picturesLost: compose.picturesLost(), loop: !!compose.loop, loopJson: compose.loopForSend(),
             appCardFromApp: !!(compose.appCard && compose.appCard.fromApp),
             // (A files message carries no link preview or link card, and
             // the box shows none beside files; an app's own card is

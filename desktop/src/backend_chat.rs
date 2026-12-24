@@ -2096,26 +2096,20 @@ pub(super) fn compose_outgoing(
 
 /// Why a box's message (`body`: its HTML, or with `plain` its text; its
 /// pictures `media`; its quote as the box holds it, `quote_json`) can't go
-/// as it stands: a picture it shows that
-/// wouldn't go with it ([`api::messages::lost_pictures`]), or a quote that
-/// can't be read (it went without it). None when it can. Every send asks
-/// (`send_refusal` before the box lets go; each send again, as the box
-/// had it at Send) and keeps the message whole when refused (0.6.5's live
-/// check, 2026-12-24: such a message went without them, unsaid).
+/// as it stands: a picture its HTML shows that wouldn't go with it
+/// ([`api::messages::lost_pictures`]), or a quote that can't be read (it
+/// went without it). None when it can. Every send asks (`send_refusal`
+/// before the box lets go; each send again, as the box had it at Send)
+/// and keeps the message whole when refused (0.6.5's live check,
+/// 2026-12-24: such a message went without them, unsaid). (Plain text has
+/// no pictures: an `<img` there is typed text.)
 pub(super) fn compose_loss(
     body: &str,
     plain: bool,
     media: &[api::messages::ComposeMedia],
     quote_json: &str,
 ) -> Option<String> {
-    // (Plain text has no tags: an `<img` there is typed text. A picture's
-    // place left in it is the same lost picture.)
-    let lost = if plain {
-        body.contains('\u{fffc}')
-    } else {
-        api::messages::lost_pictures(body, media) > 0
-    };
-    if lost {
+    if !plain && api::messages::lost_pictures(body, media) > 0 {
         return Some(picture_lost_text());
     }
     if !quote_json.trim().is_empty()

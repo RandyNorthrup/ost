@@ -75,6 +75,44 @@ Item {
             compare(chatBackend.asked[0][1], box.formattedText())
             compare(chatBackend.asked[0][4], String(Math.round(at)))
         }
+        // A picture the box shows that lost its picture (its character left
+        // as text while the box's picture is no longer in the text, as a
+        // message given back in Qt's HTML can be) is refused before the
+        // backend is asked, and the box keeps it (0.6.5's live check). The
+        // same character pasted as text, with no picture gone, goes.
+        function test_a_picture_that_lost_its_picture_is_refused_and_kept() {
+            const pic = { kind: "pasted", src: "file:///tmp/ost-test-p1.png", path: "file:///tmp/ost-test-p1.png", title: "image", width: 64, height: 48 }
+            box.setDraftState({ qtHtml: true, html: "<p>my reply \ufffc</p>", media: [pic] })
+            verify(box.picturesLost())
+            compare(box.sendAsReply(root.channel, "1797900000000", [], false), false)
+            compare(chatBackend.calls, [])
+            compare(chatBackend.asked, [])
+            compare(box.bannerText, box.pictureLostText)
+            compare(box.plainText(), "my reply \ufffc")
+            compare(box.media, [pic])
+            // Only text: it goes.
+            init()
+            box.setDraftState({ qtHtml: true, html: "<p>my reply \ufffc</p>", media: [] })
+            verify(!box.picturesLost())
+            compare(box.sendAsReply(root.channel, "1797900000000", [], false), true)
+            // A picture in the text, and one deleted from it: none lost.
+            init()
+            box.pictureForTest(pic.src, 64, 48)
+            verify(!box.picturesLost())
+            box.setDraftState({ text: "my reply", media: [pic] })
+            verify(!box.picturesLost())
+            // One of two pictures deleted, the other in the text: none lost.
+            const other = Object.assign({}, pic, { src: "file:///tmp/ost-test-p2.png", path: "file:///tmp/ost-test-p2.png" })
+            box.setDraftState({ qtHtml: true, html: "<p>my reply <img src=\"" + pic.src + "\" width=\"64\" height=\"48\"></p>", media: [pic, other] })
+            compare(box.mediaInUse().length, 1)
+            verify(!box.picturesLost())
+        }
+        // An address with "&" (Qt's HTML has "&amp;"): still in use.
+        function test_a_picture_whose_address_has_an_ampersand_is_in_use() {
+            box.pictureForTest("file:///tmp/ost-test-a&b.png", 64, 48)
+            compare(box.mediaInUse().length, 1)
+            verify(!box.picturesLost())
+        }
         function test_an_allowed_reply_goes_and_the_box_empties() {
             compare(box.sendAsReply(root.channel, "1797900000000", [], false), true)
             const r = chatBackend.calls.find(c => c[0] === "sendThreadReply")
