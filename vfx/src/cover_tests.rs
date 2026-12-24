@@ -600,3 +600,44 @@ fn a_mask_of_a_picture_older_than_the_limit_is_never_trusted() {
     assert!(!p.have_mask);
     choose(Background::None);
 }
+
+/// A video app's result: the frame it was handed, as it is (a filter that
+/// changes nothing shows what it was given).
+fn app_answer(f: &filter::Frame) -> filter::Frame {
+    f.clone()
+}
+
+#[test]
+fn a_video_apps_frame_made_before_the_choice_never_comes_back() {
+    let _g = fresh();
+    filter::set_active(true);
+    let mut p = Processor::with_segmenter(silent);
+    // No background: the app is handed the room.
+    choose(Background::None);
+    let mut f = room(W, H, true);
+    p.process(W as u32, H as u32, &mut f);
+    let first = filter::next_frame(0, Duration::from_millis(10)).unwrap();
+    let mut f = room(W, H, true);
+    p.process(W as u32, H as u32, &mut f);
+    let second = filter::next_frame(first.seq, Duration::from_millis(10)).unwrap();
+    // Its answer to the first comes before the choice ...
+    filter::put_processed(app_answer(&first));
+    choose(Background::Blur(Blur::Standard));
+    let (shown, _) = run(&mut p, &room(W, H, true), W, H, Duration::from_millis(50));
+    assert_eq!(shown, 0, "an answer from before isn't used");
+    // ... and its answer to the second after it (late).
+    filter::put_processed(app_answer(&second));
+    let (shown, _) = run(&mut p, &room(W, H, true), W, H, Duration::from_millis(50));
+    assert_eq!(shown, 0, "nor one that comes after");
+    // Answers to frames handed over since are used.
+    let newer = filter::next_frame(second.seq, Duration::from_millis(10)).unwrap();
+    let mut marked = app_answer(&newer);
+    marked.data[0] = 1;
+    filter::put_processed(marked);
+    let mut f = room(W, H, true);
+    p.process(W as u32, H as u32, &mut f);
+    assert_eq!(f[0], 1, "the app's newest answer is shown");
+    assert!(!shows_marker(&f, W, H));
+    filter::set_active(false);
+    choose(Background::None);
+}

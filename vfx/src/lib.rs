@@ -993,7 +993,7 @@ impl Processor {
             return;
         }
         self.own_effects(width, height, data);
-        filter::apply(width, height, data);
+        filter::apply(width, height, data, self.hidden);
     }
 
     fn own_effects(&mut self, width: u32, height: u32, data: &mut [u8]) {
@@ -1321,6 +1321,11 @@ pub mod filter {
         inbound: Option<Frame>,
         /// The app's newest result, and when it came.
         outbound: Option<(Frame, Instant)>,
+        /// Whether the last frame handed to the app had the room hidden.
+        last_hidden: bool,
+        /// Only results made from this frame on are used: the first with
+        /// the room hidden after one showing it (TASK-1084).
+        accept_from: u64,
     }
 
     fn state() -> &'static (Mutex<State>, Condvar) {
@@ -1336,6 +1341,8 @@ pub mod filter {
         if !on {
             s.inbound = None;
             s.outbound = None;
+            // On again, the first frame with the room hidden starts anew.
+            s.last_hidden = false;
         }
         cv.notify_all();
     }
@@ -1349,8 +1356,13 @@ pub mod filter {
     const FRESH: Duration = Duration::from_millis(400);
 
     /// The camera side: hand this frame to the app and replace it with the
-    /// app's newest result.
-    pub fn apply(width: u32, height: u32, i420: &mut [u8]) {
+    /// app's newest result. `room_hidden`: the frame shows nothing of the
+    /// room (a background is chosen and covers it). From the first such
+    /// frame after one that showed the room, the app's results made from
+    /// earlier frames (it may still be working on one, or send one late)
+    /// are no longer used, so they can't put the room back over the
+    /// background (TASK-1084).
+    pub fn apply(width: u32, height: u32, i420: &mut [u8], room_hidden: bool) {
         let (m, cv) = state();
         let mut s = m.lock().unwrap();
         if !s.active {
@@ -1358,6 +1370,11 @@ pub mod filter {
         }
         s.next_seq += 1;
         let seq = s.next_seq;
+        if room_hidden && !s.last_hidden {
+            s.accept_from = seq;
+            s.outbound = None;
+        }
+        s.last_hidden = room_hidden;
         s.inbound = Some(Frame {
             width,
             height,
@@ -1368,6 +1385,7 @@ pub mod filter {
         if let Some((f, at)) = &s.outbound
             && f.width == width
             && f.height == height
+            && f.seq >= s.accept_from
             && at.elapsed() < FRESH
         {
             nv12_to_i420(&f.data, width as usize, height as usize, i420);
@@ -1394,11 +1412,15 @@ pub mod filter {
         }
     }
 
-    /// The app side: a processed frame (NV12).
+    /// The app side: a processed frame (NV12); its `seq` is the camera
+    /// frame it was made from.
     pub fn put_processed(f: Frame) {
         let (m, _) = state();
         let mut s = m.lock().unwrap();
-        if s.active && crate::yuv420_len(f.width, f.height).is_some_and(|n| f.data.len() >= n) {
+        if s.active
+            && f.seq >= s.accept_from
+            && crate::yuv420_len(f.width, f.height).is_some_and(|n| f.data.len() >= n)
+        {
             s.outbound = Some((f, Instant::now()));
         }
     }
@@ -2040,7 +2062,7 @@ mod tests {
 
         filter::set_active(true);
         let mut frame = i420.clone();
-        filter::apply(w as u32, h as u32, &mut frame);
+        filter::apply(w as u32, h as u32, &mut frame, false);
         assert_eq!(frame, i420, "no result yet: the frame is unchanged");
         let f = filter::next_frame(0, std::time::Duration::from_millis(10))
             .expect("a frame for the app");
@@ -2048,7 +2070,7 @@ mod tests {
             data: vec![200; f.data.len()],
             ..f
         });
-        filter::apply(w as u32, h as u32, &mut frame);
+        filter::apply(w as u32, h as u32, &mut frame, false);
         assert!(frame.iter().all(|&v| v == 200));
         filter::set_active(false);
         assert!(filter::next_frame(0, std::time::Duration::from_millis(5)).is_none());
