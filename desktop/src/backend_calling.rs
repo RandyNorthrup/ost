@@ -1687,14 +1687,20 @@ pub(crate) fn remask_call_views() {
     let roster = raw(&RAW_ROSTER).clone();
     let list = serde_json::from_str::<Vec<serde_json::Value>>(&roster).unwrap_or_default();
     // (Only a meeting hides names: never a 1:1 or group call's view.)
-    let mask = identity_mask::mask_of(
+    let thread = call_thread_id().to_string();
+    let mut mask = identity_mask::mask_of(
         call_identities_masked() && call_meeting(),
         &list,
         &crate::backend::core_user_mri(),
-        &call_thread_id().to_string(),
+        &thread,
         &tr("Attendee"),
         &tr("Attendee (%1)"),
     );
+    // (Kept under the meeting's post when it has one: a channel's meetings
+    // share its thread. Not known: kept for the whole thread.)
+    if mask.active {
+        mask.post = identity_mask::call_post(&thread).unwrap_or_default();
+    }
     if identity_mask::set(mask) {
         // (Every view that names people, this one's too: the one list.)
         crate::backend::republish_people_views();
@@ -1704,14 +1710,15 @@ pub(crate) fn remask_call_views() {
 }
 
 /// A meeting the pre-join preheated, whose capability hides names
-/// (TASK-0901): its chat's masking from the preheat's people (`roster`,
+/// (TASK-0901): its chat's masking (chat `thread`, the meeting's `post`
+/// there: a channel's meetings share its thread) from the preheat's people (`roster`,
 /// as the backend makes a roster) and your role there, kept as a joined
 /// call's is (identity_mask::keep_prejoin), so its chat opened before
 /// joining is masked; every view that names people goes out again when it
 /// changes. Only when the preheat names you, as an attendee, explicitly: an
 /// organizer or presenter sees names, and a role not yet known (you not in
 /// it, or no role) masks nothing (Codex).
-pub(crate) fn keep_prejoin_mask(thread: &str, roster: serde_json::Value) {
+pub(crate) fn keep_prejoin_mask(thread: &str, post: &str, roster: serde_json::Value) {
     let list = roster.as_array().cloned().unwrap_or_default();
     let me = crate::backend::core_user_mri();
     let attendee = list.iter().any(|p| {
@@ -1725,7 +1732,7 @@ pub(crate) fn keep_prejoin_mask(thread: &str, roster: serde_json::Value) {
     if !attendee {
         return;
     }
-    let mask = identity_mask::mask_of(
+    let mut mask = identity_mask::mask_of(
         true,
         &list,
         &me,
@@ -1733,22 +1740,122 @@ pub(crate) fn keep_prejoin_mask(thread: &str, roster: serde_json::Value) {
         &tr("Attendee"),
         &tr("Attendee (%1)"),
     );
+    mask.post = post.to_string();
     if identity_mask::keep_prejoin(mask) {
         tracing::info!("pre-join: the meeting hides names; its chat is masked before joining");
         crate::backend::republish_people_views();
     }
 }
 
+/// A preheated meeting's masking as the pre-join learns it (TASK-0901):
+/// its chat thread and post, whether it hides names (the join answer's
+/// word, then each update that names it), and its people (the join's
+/// roster with each update applied: your role may come only later; Codex).
+pub(crate) struct PrejoinMasking {
+    thread: String,
+    post: String,
+    named: Option<bool>,
+    roster: Vec<teams_cli::calling::roster::Participant>,
+}
+
+/// What [`PrejoinMasking`] asks for now.
+#[derive(Debug, PartialEq)]
+pub(crate) enum PrejoinMaskStep {
+    /// Mask the chat (`thread`, `post`) by these people
+    /// ([`keep_prejoin_mask`]).
+    Keep(String, String, serde_json::Value),
+    /// The meeting says it doesn't hide names ([`forget_prejoin_mask`]).
+    Forget(String, String),
+}
+
+impl PrejoinMasking {
+    /// From the preheated call as it was answered. (The chat thread as the
+    /// preheat resolved it: a short /meet/ link names none; Codex.)
+    pub(crate) fn of(call: &teams_cli::calling::outgoing::OutgoingCall) -> Self {
+        Self::new(
+            call.thread(),
+            call.message_id(),
+            call.masking_named(),
+            call.joined_roster(),
+        )
+    }
+
+    pub(crate) fn new(
+        thread: &str,
+        post: &str,
+        named: Option<bool>,
+        roster: Vec<teams_cli::calling::roster::Participant>,
+    ) -> Self {
+        Self {
+            thread: thread.to_string(),
+            post: post.to_string(),
+            named,
+            roster,
+        }
+    }
+
+    /// A call event of the preheated meeting (`v`, its text `json`): true
+    /// when it named the masking anew or changed the roster.
+    pub(crate) fn note(&mut self, v: &serde_json::Value, json: &str) -> bool {
+        let mut changed = false;
+        if let Some(named) = teams_cli::calling::meeting_options::masking_named(v)
+            && self.named != Some(named)
+        {
+            self.named = Some(named);
+            changed = true;
+        }
+        if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
+            teams_cli::calling::roster::apply(&mut self.roster, delta);
+            changed = true;
+        }
+        changed
+    }
+
+    /// What to do now. (Only a word on the masking either way changes what
+    /// was kept: silence keeps it; Codex. No thread: nothing.)
+    pub(crate) fn step(&self) -> Option<PrejoinMaskStep> {
+        if self.thread.is_empty() {
+            return None;
+        }
+        let (t, p) = (self.thread.clone(), self.post.clone());
+        match self.named? {
+            true => Some(PrejoinMaskStep::Keep(
+                t,
+                p,
+                serde_json::to_value(&self.roster).unwrap_or_default(),
+            )),
+            false => Some(PrejoinMaskStep::Forget(t, p)),
+        }
+    }
+
+    /// [`Self::step`], done on the Qt thread.
+    pub(crate) fn apply(&self, qt: &cxx_qt::CxxQtThread<qobject::CallBackend>) {
+        match self.step() {
+            Some(PrejoinMaskStep::Keep(t, p, roster)) => {
+                let _ = qt.queue(move |_| keep_prejoin_mask(&t, &p, roster));
+            }
+            Some(PrejoinMaskStep::Forget(t, p)) => {
+                let _ = qt.queue(move |_| forget_prejoin_mask(&t, &p));
+            }
+            None => {}
+        }
+    }
+}
+
 /// A meeting the pre-join preheated whose capability says it doesn't hide
-/// names (TASK-0901, Codex): the masking kept for its chat goes (a meeting
-/// that stopped hiding them), unless its call's own masking is up, and
-/// every view that names people goes out again without it.
-pub(crate) fn forget_prejoin_mask(thread: &str) {
+/// names (TASK-0901, Codex): the masking kept for that meeting goes (one
+/// that stopped hiding them; only that meeting's, by its `post` in chat
+/// `thread`: identity_mask::unkeep), unless its call's own masking is up,
+/// and every view that names people goes out again without it.
+pub(crate) fn forget_prejoin_mask(thread: &str, post: &str) {
     let call = identity_mask::current();
-    if call.active && call.thread.eq_ignore_ascii_case(thread) {
+    if call.active
+        && identity_mask::meeting_key(&call.thread, &call.post)
+            == identity_mask::meeting_key(thread, post)
+    {
         return;
     }
-    if identity_mask::unkeep(thread) {
+    if identity_mask::unkeep(thread, Some(post)) {
         tracing::info!("pre-join: the meeting no longer hides names; its chat's masking goes");
         crate::backend::republish_people_views();
     }
@@ -6119,9 +6226,12 @@ impl qobject::CallBackend {
         // The meeting's own capability says it doesn't hide names: what was
         // kept for its chat goes (a meeting that stopped hiding them), and
         // every view is published again without it (Codex).
+        // Only that meeting's: a channel's meetings share its thread, and
+        // a post not known removes nothing (TASK-0901, Codex).
+        let thread = calling::call_thread_id().to_string();
         if !cap.mask_identities
             && calling::call_meeting()
-            && identity_mask::unkeep(&calling::call_thread_id().to_string())
+            && identity_mask::unkeep(&thread, identity_mask::call_post(&thread).as_deref())
         {
             crate::backend::republish_people_views();
         }

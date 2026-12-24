@@ -3960,6 +3960,10 @@ async fn preheat_for_prejoin(
     let mut decided = false;
     let mut latest: Option<serde_json::Value> = None;
     let mut expires: Option<tokio::time::Instant> = None;
+    // The meeting's masking as the preheat learns it (TASK-0901): from the
+    // join answer, then each update that names the masking or changes the
+    // roster (your role among them; Codex).
+    let mut masking: Option<calling::PrejoinMasking> = None;
     let fallback_at = opened + PSTN_CAPABILITIES_TIMEOUT;
     loop {
         tokio::select! {
@@ -4074,25 +4078,12 @@ async fn preheat_for_prejoin(
                         };
                         let _ = qt.queue(move |_| calling::set_prejoin_event_json(QString::from(ev.as_str())));
                         // A meeting that hides names: its chat is masked
-                        // from here, before joining (TASK-0901).
-                        // (The chat thread as the preheat resolved it: a short
-                        // /meet/ link names none; Codex. One that stopped
-                        // hiding names lets go of what was kept.)
-                        let thread = call.thread().to_string();
-                        // (Only an answer that names the masking either way
-                        // changes what was kept: silence keeps it; Codex.)
-                        if !thread.is_empty() {
-                            match call.masking_named() {
-                                Some(true) => {
-                                    let roster = serde_json::to_value(call.joined_roster()).unwrap_or_default();
-                                    let _ = qt.queue(move |_| calling::keep_prejoin_mask(&thread, roster));
-                                }
-                                Some(false) => {
-                                    let _ = qt.queue(move |_| calling::forget_prejoin_mask(&thread));
-                                }
-                                None => {}
-                            }
-                        }
+                        // from here, before joining (TASK-0901), and again as
+                        // later updates name the masking or change the
+                        // roster (calling::PrejoinMasking).
+                        let m = calling::PrejoinMasking::of(&call);
+                        m.apply(&qt);
+                        masking = Some(m);
                         if let Some(p) = slot.preheat.as_mut() {
                             p.cancel = None;
                             // What came while it was being placed (the
@@ -4145,6 +4136,13 @@ async fn preheat_for_prejoin(
                 let Ok(v) = serde_json::from_str::<serde_json::Value>(&ev.json) else { continue };
                 if v["callTag"].as_str() != Some(tag.as_str()) {
                     continue;
+                }
+                // (A capability or your role that the join answer left out
+                // and an update brings: the chat is masked from then on.)
+                if let Some(m) = masking.as_mut()
+                    && m.note(&v, &ev.json)
+                {
+                    m.apply(&qt);
                 }
                 if teams_cli::calling::incoming::is_call_end_event(&ev.json) && placed {
                     // The meeting ended it (or we left): nothing to keep.
@@ -4510,6 +4508,14 @@ impl std::ops::DerefMut for CallSlotGuard<'_> {
 impl Drop for CallSlotGuard<'_> {
     fn drop(&mut self) {
         publish_call_ids(CallIds::of(&self.0));
+        // The call shown's post in its chat: what the meeting's masking is
+        // kept under (TASK-0901).
+        identity_mask::note_call_post(
+            self.0
+                .outgoing
+                .as_ref()
+                .map(|c| (c.thread(), c.message_id())),
+        );
         let held = self.2.elapsed();
         if held >= SLOT_SLOW {
             tracing::info!(at = %self.1, held_ms = held.as_millis() as u64, "call slot: held long");

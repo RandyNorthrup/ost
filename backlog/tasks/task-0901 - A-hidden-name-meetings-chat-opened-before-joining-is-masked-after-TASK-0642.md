@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-19T05:54:00Z'
-updated_date: '2026-12-24T03:52:00Z'
+updated_date: '2026-12-24T04:21:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -44,4 +44,10 @@ AC #1 reworded (2026-12-24, coordinator's decision). It read: "OST learns the me
   - the workers' type maps;
   - a fake test object (632426).
 The open half, what the service itself gives an attendee before joining and that OST shows no more than Teams then, is the split-off live task.
+
+Codex's two open findings on #803 (2026-12-21), fixed 2026-12-24:
+- Channel meetings share their channel's thread, and masks were kept by thread alone. So in a channel, meeting B's word that it doesn't hide names took away what hidden-name meeting A had left. Masks are now kept under the thread and the meeting's post (message id) when it has one, and only that meeting's own word removes its entry. A meeting whose post isn't known removes nothing, unless its chat is its own (19:meeting_). A chat shows every kept meeting's masking at once, as strict as either. Entries kept before posts (the thread alone, also on disk) keep masking the whole thread. A channel keeps at most 32 meetings apart; the oldest are folded into the thread's entry, so they stay masked, and the newest stay apart. Signing out clears them all (identity_mask::forget). Clearing a chat's history never touched the masks and still doesn't: removing a mask would unmask.
+  The same hole was in the joined call's path on main, since ca3218826 (TASK-0642, #425): the capability shown for a joined meeting that doesn't hide names removed the channel thread's kept mask. 0.6.x (v0.6.3, release/0.6.4) has none of this code.
+- The pre-join decided the masking once, from the join answer. A capability or role that only a later update brought left the chat unmasked until the join. The preheat's watcher now re-evaluates on each update that names the masking or changes the roster (PrejoinMasking).
+Tests: a_channel_meeting_that_shows_names_leaves_another_meetings_masking_alone, a_mask_kept_before_posts_keeps_masking_its_channel, a_channels_kept_masks_stay_bounded_and_go_at_sign_out, two_meetings_masks_for_one_chat_hide_what_either_hides, a_preheat_whose_capability_comes_in_the_second_update_masks_its_chat.
 <!-- SECTION:NOTES:END -->
