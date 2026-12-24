@@ -485,6 +485,79 @@ fn meeting_camera_follows_the_estimate_from_the_start() {
     assert_eq!(cap.apply(SEND_KBPS, 0), SEND_KBPS);
 }
 
+/// A 1:1 call that reads REMB (Teams desktop's) fed one REMB a second from
+/// `rembs` (bit/s): the camera's cap every 100 ms, from the first REMB.
+fn remb_caps(rembs: &[u64]) -> Vec<u32> {
+    let mut s = super::super::send_bwe::SendSide::with(None, Some(1), true);
+    let mut cap = EstimateCap::new(true);
+    let t0 = Instant::now();
+    (0..rembs.len() * 10)
+        .map(|tick| {
+            let at = t0 + Duration::from_millis(tick as u64 * 100);
+            if tick % 10 == 0 {
+                let remb = super::super::remb::build(5, rembs[tick / 10], &[9]);
+                s.on_rtcp(&remb, at).expect("an estimate");
+            }
+            let (bps, _) = s.estimate(at).expect("the REMB");
+            cap.apply_remb(SEND_KBPS, bps, s.remb_holds(at))
+        })
+        .collect()
+}
+
+/// An uplink too slow for the camera's own rate, in a 1:1 call whose
+/// peer sends REMB: a REMB that stays low, steady or not, bounds the
+/// camera within 3 s of the first. A REMB of 0 is the estimate's floor,
+/// not "no estimate".
+#[test]
+fn a_one_to_one_camera_follows_a_remb_that_stays_low() {
+    // Around 500 kbit/s as Teams desktop's REMB read behind a 500 kbit/s
+    // uplink cap (240 to 640).
+    let noisy = [
+        640_000, 310_000, 520_000, 240_000, 600_000, 380_000, 450_000, 300_000,
+    ];
+    for (rembs, last) in [
+        ([300_000; 8], video_kbps_of(300_000)),
+        (noisy, video_kbps_of(300_000)),
+        ([0; 8], 50),
+    ] {
+        let caps = remb_caps(&rembs);
+        assert!(
+            caps[..30].iter().all(|&k| k == SEND_KBPS),
+            "{rembs:?}: {caps:?}"
+        );
+        assert!(caps[30] < SEND_KBPS, "{rembs:?}: {caps:?}");
+        assert_eq!(caps.last(), Some(&last), "{rembs:?}");
+    }
+}
+
+/// A peer's receive-side estimator ramping up from its start (8 % a
+/// second, from what it got) is no measurement of the link: the camera
+/// isn't held to it, which would keep it too low for the REMB to rise,
+/// and goes by it once it has risen above the camera's own rate.
+#[test]
+fn a_one_to_one_camera_isnt_held_to_a_remb_still_ramping_up() {
+    let rembs: Vec<u64> = (0..14)
+        .map(|i| (400_000.0 * 1.08f64.powi(i)) as u64)
+        .collect();
+    assert!(video_kbps_of(rembs[8]) < SEND_KBPS, "low for over 3 s");
+    let caps = remb_caps(&rembs);
+    assert!(caps.iter().all(|&k| k == SEND_KBPS), "{caps:?}");
+    // Above it now: followed from here on, down as well.
+    let mut s = super::super::send_bwe::SendSide::with(None, Some(1), true);
+    let mut cap = EstimateCap::new(true);
+    let t0 = Instant::now();
+    for (i, r) in rembs.iter().enumerate() {
+        let at = t0 + Duration::from_secs(i as u64);
+        s.on_rtcp(&super::super::remb::build(5, *r, &[9]), at);
+        let (bps, _) = s.estimate(at).unwrap();
+        cap.apply_remb(SEND_KBPS, bps, s.remb_holds(at));
+    }
+    assert_eq!(
+        cap.apply_remb(SEND_KBPS, 400_000, false),
+        video_kbps_of(400_000)
+    );
+}
+
 /// MS-H264PF's frame rate table (7.5, 12.5, 15, 25, 30, 50, 60): each
 /// rate goes to the index of the nearest entry.
 #[test]

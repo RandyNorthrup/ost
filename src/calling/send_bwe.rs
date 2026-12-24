@@ -59,6 +59,12 @@ const HISTORY: Duration = Duration::from_secs(5);
 /// How long after the first feedback the estimate is taken as settled
 /// (from its start rate towards what the uplink takes).
 const SETTLE: Duration = Duration::from_secs(5);
+/// A peer's REMBs that haven't risen over REMB_RISE times where they
+/// stood for REMB_STEADY are its measurement of the link (`remb_holds`).
+/// A receive-side estimator still ramping up from its start rises about
+/// 8 % a second, so its REMBs start a new run within two.
+const REMB_STEADY: Duration = Duration::from_secs(3);
+const REMB_RISE: f64 = 1.1;
 /// Probing: the first cluster's rate (times the start), a cluster's least
 /// packets and length, the padding each packet carries (RTP padding is at
 /// most 255 bytes), how long to wait for its feedback, when an answer is
@@ -230,6 +236,9 @@ pub struct SendSide {
     /// The peer's REMB and receiver reports bound the estimate.
     remb: bool,
     latest_remb: Option<f64>,
+    /// When the current run of REMBs not rising started, and the REMB it
+    /// started at (`remb_holds`).
+    remb_run: Option<(Instant, f64)>,
     /// A cap from the loss in the peer's receiver reports, used without
     /// transport-wide feedback (which counts loss itself): None until a
     /// report first cuts it, and kept from then on (grown back to MAX_BPS
@@ -272,6 +281,7 @@ impl SendSide {
             epoch: Instant::now(),
             remb,
             latest_remb: None,
+            remb_run: None,
             report_loss_cap: None,
             last_report_loss: None,
             report_loss_worst: 0.0,
@@ -321,6 +331,28 @@ impl SendSide {
     /// losses counts at once too.
     pub fn bps(&self) -> u64 {
         self.estimate_bps() as u64
+    }
+
+    /// Whether the estimate is the peer's measurement of a slow link, for
+    /// a 1:1 sender to follow below its own rate (`EstimateCap`): the
+    /// peer's REMB bounds it, and its REMBs haven't risen for REMB_STEADY.
+    /// A REMB still ramping up from the peer's start isn't one: a sender
+    /// held to it would send too little for it to ever rise.
+    pub fn remb_holds(&self, now: Instant) -> bool {
+        let (Some(remb), Some((since, _))) = (self.latest_remb, self.remb_run) else {
+            return false;
+        };
+        remb.clamp(MIN_BPS, MAX_BPS) <= self.estimate_bps()
+            && now.saturating_duration_since(since) >= REMB_STEADY
+    }
+
+    /// A REMB of `bps` came: one over REMB_RISE times the REMB the run
+    /// started at starts a new run (`remb_holds`).
+    fn note_remb(&mut self, bps: f64, now: Instant) {
+        match self.remb_run {
+            Some((_, from)) if bps <= from * REMB_RISE => {}
+            _ => self.remb_run = Some((now, bps)),
+        }
     }
 
     /// Whether the estimate has had SETTLE of feedback to move from its
@@ -685,6 +717,7 @@ impl SendSide {
             // (A compound packet with more than one: the lowest counts.)
             if let Some(r) = super::remb::parse(rtcp).iter().map(|r| r.bitrate_bps).min() {
                 self.latest_remb = Some(r as f64);
+                self.note_remb(r as f64, now);
                 heard = true;
             }
             if !self.twcc {

@@ -1823,7 +1823,10 @@ fn video_kbps_of(bps: u64) -> u32 {
 /// sender sending below its target never lifts (so the cap would be about
 /// 463 kbit/s): there a sender keeps its own rate, as on main, until the
 /// estimate has been above that rate, and from then on the cap follows
-/// the estimate, down as well.
+/// the estimate, down as well. A peer's REMB that has held below that rate
+/// (`SendSide::remb_holds`, a measurement, unlike the start value) is
+/// followed too: with Teams desktop it is all a 1:1 call learns of its
+/// uplink.
 pub(crate) struct EstimateCap {
     /// Waiting for the estimate to rise above the sender's own rate (1:1
     /// calls).
@@ -1845,10 +1848,11 @@ impl EstimateCap {
 
     /// Whether a sender whose own rate is `kbps` goes by the call's
     /// estimate (`bps`; 0: none) yet: in a meeting whenever there is one,
-    /// in a 1:1 call once the estimate has left more than `kbps` for video,
-    /// and from then on (down as well).
-    pub(crate) fn follows(&mut self, kbps: u32, bps: u64) -> bool {
-        if bps == 0 || (self.floored && video_kbps_of(bps) <= kbps) {
+    /// in a 1:1 call once the estimate has left more than `kbps` for video
+    /// or is a peer's REMB that holds (`remb`), and from then on (down as
+    /// well).
+    pub(crate) fn follows(&mut self, kbps: u32, bps: u64, remb: bool) -> bool {
+        if bps == 0 || (self.floored && !remb && video_kbps_of(bps) <= kbps) {
             return false;
         }
         self.floored = false;
@@ -1859,7 +1863,14 @@ impl EstimateCap {
     #[cfg(test)]
     #[cfg_attr(ost_coverage, coverage(off))]
     pub(crate) fn apply(&mut self, kbps: u32, bps: u64) -> u32 {
-        if self.follows(kbps, bps) {
+        self.apply_remb(kbps, bps, false)
+    }
+
+    /// `apply` with whether the estimate is a REMB that holds.
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub(crate) fn apply_remb(&mut self, kbps: u32, bps: u64, remb: bool) -> u32 {
+        if self.follows(kbps, bps, remb) {
             kbps.min(video_kbps_of(bps))
         } else {
             kbps
@@ -3194,12 +3205,13 @@ fn send_loop(
     // The camera's frame size as it comes ((0, 0) until its first frame).
     let mut capture_size = (0u32, 0u32);
     let mut cadence = Cadence::default();
-    // This call's estimate (bit/s, settled), if it has one.
+    // This call's estimate (bit/s, settled), if it has one, and whether
+    // it is a peer's REMB that holds (EstimateCap).
     let estimate_now = || {
         bwe.as_ref().and_then(|b| {
-            b.lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .estimate(std::time::Instant::now())
+            let b = b.lock().unwrap_or_else(|e| e.into_inner());
+            let now = std::time::Instant::now();
+            b.estimate(now).map(|e| (e, b.remb_holds(now)))
         })
     };
     // A 1:1 call goes by its estimate only once it has been above this
@@ -3209,9 +3221,15 @@ fn send_loop(
     let level_kbps = control.as_ref().map_or(u32::MAX, |c| c.level_kbps());
     // Without an estimate the size the configured rate suits from the
     // start (no extra encoder a moment into the call).
-    let first = estimate_now().filter(|(bps, _)| {
-        estimate_cap.follows(rates(&cfg, false, None, None, level_kbps, &[]).kbps, *bps)
-    });
+    let first = estimate_now()
+        .filter(|((bps, _), remb)| {
+            estimate_cap.follows(
+                rates(&cfg, false, None, None, level_kbps, &[]).kbps,
+                *bps,
+                *remb,
+            )
+        })
+        .map(|(e, _)| e);
     let start = rates(&cfg, false, first, None, level_kbps, &others_now());
     let mut scaler = BitrateScaler::starting_at(start.scaler_kbps, start.fps);
     let mut stats = SendStats::default();
@@ -3244,11 +3262,13 @@ fn send_loop(
         // it is sent under (efficiency mode's, Teams' rate for its size):
         // until then the camera keeps main's rate, and the scaler sizes it
         // to that.
-        let estimate = estimate_now().filter(|(bps, _)| {
-            let own = rates(&cfg, motion, None, limits, level_kbps, &[]).kbps;
-            let own = own_kbps(own, efficient, capture_size, held, one_to_one);
-            estimate_cap.follows(own, *bps)
-        });
+        let estimate = estimate_now()
+            .filter(|((bps, _), remb)| {
+                let own = rates(&cfg, motion, None, limits, level_kbps, &[]).kbps;
+                let own = own_kbps(own, efficient, capture_size, held, one_to_one);
+                estimate_cap.follows(own, *bps, *remb)
+            })
+            .map(|(e, _)| e);
         let Rates {
             fps,
             kbps,
@@ -5019,8 +5039,8 @@ mod bitrate_tests {
         let bps = 758_200;
         assert_eq!(video_kbps_of(bps), 590);
         let own = own_kbps(600, false, (1280, 720), 920, true);
-        assert!(EstimateCap::new(true).follows(own, bps));
-        assert!(!EstimateCap::new(true).follows(600, bps));
+        assert!(EstimateCap::new(true).follows(own, bps, false));
+        assert!(!EstimateCap::new(true).follows(600, bps, false));
     }
 
     #[test]
