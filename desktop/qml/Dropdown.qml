@@ -22,7 +22,7 @@ Rectangle {
     height: 30; radius: 4
     color: dd.th.surface
     border.color: dd.th.stroke; border.width: 0.67
-    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 0.67; color: dd.th.textSecondary }
+    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: dd.th.tableBorder; color: dd.th.textSecondary }
     Text {
         x: 12; anchors.verticalCenter: parent.verticalCenter
         width: parent.width - 52; elide: Text.ElideRight

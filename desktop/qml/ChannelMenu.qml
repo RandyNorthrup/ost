@@ -406,7 +406,7 @@ Item {
                     }
                     Item {
                         width: 290; height: 5
-                        Rectangle { anchors.verticalCenter: parent.verticalCenter; x: -5; width: 300; height: 0.67; color: root.th.divider }
+                        Rectangle { anchors.verticalCenter: parent.verticalCenter; x: -5; width: 300; height: root.th.tableBorder; color: root.th.divider }
                     }
                     Rectangle {
                         id: hcFill1

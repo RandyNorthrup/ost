@@ -63,7 +63,7 @@ Popup {
         TapHandler { onTapped: root.close() }
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
     }
-    Rectangle { visible: root.items.length > 0; x: 0; y: 63; width: parent.width; height: 0.67; color: root.th.divider }
+    Rectangle { visible: root.items.length > 0; x: 0; y: 63; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
 
     // The table.
     Item {
@@ -73,7 +73,7 @@ Popup {
         Text { x: 307.3; y: 16; width: 72.7; horizontalAlignment: Text.AlignRight; text: qsTr("Item Price"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
         Text { x: 400; y: 16; text: qsTr("Quantity"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
         Text { anchors.right: parent.right; y: 16; text: qsTr("Price"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
-        Rectangle { y: 48; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { y: 48; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
         Column {
             y: 48.7; width: parent.width
             Repeater {
@@ -101,7 +101,7 @@ Popup {
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("delete button")
                     }
                     Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.money(row.modelData.price * row.modelData.quantity); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.text }
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
                 }
             }
         }

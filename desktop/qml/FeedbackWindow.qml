@@ -164,7 +164,7 @@ Window {
                     x: 26.7; y: 30.7; width: Math.min(669.3, col.width - 40); height: 112; radius: 4
                     color: win.th.surface
                     border.color: win.th.stroke; border.width: 0.67
-                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: text.activeFocus ? 2 : 0.67; color: text.activeFocus ? win.th.brand : win.th.textSecondary }
+                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: text.activeFocus ? 2 : win.th.tableBorder; color: text.activeFocus ? win.th.brand : win.th.textSecondary }
                     ScrollView {
                         anchors.fill: parent; anchors.margins: 1
                         TextArea {

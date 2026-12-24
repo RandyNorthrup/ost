@@ -189,7 +189,7 @@ Item {
             IconButton { icon: "person-add-20"; label: qsTr("Add people"); onClicked: dialog.startAdd(view.open, view.people) }
             IconButton { icon: "edit-20"; label: qsTr("Edit tag details"); onClicked: dialog.startEdit(view.open) }
             IconButton { icon: "copy-20"; label: qsTr("Create a copy"); onClicked: dialog.startCopy(view.open, view.people) }
-            Rectangle { width: 0.67; height: 32; color: view.th.divider }
+            Rectangle { width: view.th.tableBorder; height: 32; color: view.th.divider }
             IconButton { icon: "delete-20"; label: qsTr("Delete tag"); onClicked: dialog.startDelete(view.open) }
         }
         Badge { x: 76; y: 100.3; size: 42 }
@@ -276,7 +276,7 @@ Item {
                                 icon: "dismiss-20"; label: qsTr("Remove %1").arg(personRow.modelData.name || "")
                                 onClicked: view.act("tag-remove-members", { id: view.open.id, name: view.open.name, members: [personRow.modelData.mri] })
                             }
-                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: view.th.pick("#FAFAFA", "#2E2E2E", "#000000") }
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: view.th.tableBorder; color: view.th.pick("#FAFAFA", "#2E2E2E", "#000000") }
                         }
                     }
                 }
@@ -420,7 +420,7 @@ Item {
                         icon: "more-horizontal-20"; label: qsTr("More options")
                         onClicked: { rowMenu.tag = tagRow.modelData; rowMenu.parent = more; rowMenu.x = more.width - rowMenu.implicitWidth; rowMenu.y = more.height + 4; rowMenu.open() }
                     }
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: view.th.pick("#FAFAFA", "#2E2E2E", "#000000") }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: view.th.tableBorder; color: view.th.pick("#FAFAFA", "#2E2E2E", "#000000") }
                 }
             }
         }

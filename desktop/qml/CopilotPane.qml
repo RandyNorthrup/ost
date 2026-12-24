@@ -107,7 +107,7 @@ Rectangle {
         }
     }
 
-    Rectangle { z: 3; width: 0.67; height: parent.height; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+    Rectangle { z: 3; width: pane.th.tableBorder; height: parent.height; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
     Rectangle {
         id: header
         visible: pane.headerShown
@@ -131,7 +131,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close Copilot")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: pane.th.tableBorder; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
     }
     BusyIndicator { anchors.centerIn: parent; running: pane.open && !pane.launch; visible: running }
     Loader {

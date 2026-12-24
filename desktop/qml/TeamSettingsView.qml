@@ -336,7 +336,7 @@ Item {
             Accessible.name: sec.title + ", " + sec.hint
         }
         Column { id: bodyCol; visible: sec.expanded; width: parent.width }
-        Rectangle { width: parent.width; height: 0.67; color: view.th.divider }
+        Rectangle { width: parent.width; height: view.th.tableBorder; color: view.th.divider }
     }
     // Checkbox rows: [label, checked, set(bool), indent].
     component Checks: Column {

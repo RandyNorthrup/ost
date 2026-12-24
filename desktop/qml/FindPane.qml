@@ -201,7 +201,7 @@ Rectangle {
     FontMetrics { id: chipMetrics; font.family: pane.th.font; font.pixelSize: 12; font.weight: Font.DemiBold }
     FontMetrics { id: plainChip; font.family: pane.th.font; font.pixelSize: 12 }
 
-    Rectangle { z: 3; width: 0.67; height: parent.height; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+    Rectangle { z: 3; width: pane.th.tableBorder; height: parent.height; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
 
     // A header button.
     component PaneAction: Rectangle {
@@ -242,7 +242,7 @@ Rectangle {
         HoverHandler { id: boxHover; cursorShape: Qt.IBeamCursor }
         Rectangle {
             anchors.bottom: parent.bottom; x: 1; width: parent.width - 2
-            height: field.activeFocus ? 2 : 0.67
+            height: field.activeFocus ? 2 : pane.th.tableBorder
             color: field.activeFocus ? pane.th.brand : pane.th.textSecondary
         }
         TextInput {
@@ -464,7 +464,7 @@ Rectangle {
     // shows (Teams desktop 26304/26334: 1 px at 153, #F0F0F0, Dark #3D3D3D,
     // High contrast white; TASK-0704).
     Rectangle { z: 2; x: 0.67; y: Math.round(pane.listY); width: parent.width - 0.67; height: 1; color: pane.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
-    Rectangle { visible: pane.windowed; x: 0.67; y: pane.headerHeight; width: parent.width - 0.67; height: 0.67; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+    Rectangle { visible: pane.windowed; x: 0.67; y: pane.headerHeight; width: parent.width - 0.67; height: pane.th.tableBorder; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
 
     // Date ▾ (254 x 336.7, under the pill, its right edge on the pill's):
     // Today, Yesterday, This week, This month (32 tall, 16 in), a line,
@@ -509,7 +509,7 @@ Rectangle {
                         }
                     }
                 }
-                Rectangle { x: 0.67; y: 144.7; width: parent.width - 1.33; height: 0.67; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                Rectangle { x: 0.67; y: 144.7; width: parent.width - 1.33; height: pane.th.tableBorder; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
                 Text { x: 15.7; y: 161.7; text: qsTr("From"); font.family: pane.th.font; font.pixelSize: 12; color: pane.th.text }
                 DatePickerField {
                     x: 15.7; y: 181.7; width: 222.7
@@ -583,7 +583,7 @@ Rectangle {
         Rectangle {
             x: 12.7; y: 16.7; width: 230; height: 33.3; radius: 4
             color: pane.th.pick("#F5F5F5", "#141414", "#000000")
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: who.activeFocus ? 2 : 0.67; color: who.activeFocus ? pane.th.brand : pane.th.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: who.activeFocus ? 2 : pane.th.tableBorder; color: who.activeFocus ? pane.th.brand : pane.th.textSecondary }
             TextInput {
                 id: who
                 x: 14.6; width: parent.width - 26
@@ -735,7 +735,7 @@ Rectangle {
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
                         font.family: pane.th.font; font.pixelSize: 14; color: pane.th.onFill(hcFill4, pane.th.text)
                     }
-                    Rectangle { y: parent.height - 0.67; width: parent.width; height: 0.67; color: pane.th.pick("#D1D1D1", "#525252", "#000000") }
+                    Rectangle { y: parent.height - 0.67; width: parent.width; height: pane.th.tableBorder; color: pane.th.pick("#D1D1D1", "#525252", "#000000") }
                 }
 
                 // A file.

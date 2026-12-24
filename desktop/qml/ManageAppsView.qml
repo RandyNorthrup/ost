@@ -86,7 +86,7 @@ Item {
         Rectangle { anchors.bottom: parent.bottom; x: 8; width: parent.width - 16; height: 3; radius: 1.5; color: root.th.brand }
         Accessible.role: Accessible.PageTab; Accessible.name: qsTr("Apps"); Accessible.selected: true
     }
-    Rectangle { y: 60.3; width: parent.width; height: 0.67; color: root.th.divider }
+    Rectangle { y: 60.3; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
 
     // Toolbar.
     StoreButton { x: 20; y: 73.7; height: 32; label: qsTr("Get more apps"); icon: "add-20"; onClicked: root.getMoreApps() }
@@ -145,7 +145,7 @@ Item {
             Item {
                 id: rowItem
                 width: parent.width; height: 65
-                Rectangle { x: 1; width: parent.width; height: 0.67; color: root.th.stroke }
+                Rectangle { x: 1; width: parent.width; height: root.th.tableBorder; color: root.th.stroke }
                 Rectangle { anchors.fill: parent; anchors.leftMargin: 1; color: rowHover.hovered ? root.th.rowHover : "transparent" }
                 FluentIcon { x: 41; y: 25; name: entry.open ? "caret-down-12-filled" : "caret-right-12-filled"; size: 14; color: root.th.textStrong }
                 Item {
@@ -183,7 +183,7 @@ Item {
             Column {
                 visible: entry.open
                 width: parent.width
-                Rectangle { x: 1; width: parent.width; height: 0.67; color: root.th.stroke }
+                Rectangle { x: 1; width: parent.width; height: root.th.tableBorder; color: root.th.stroke }
                 Item {
                     width: parent.width; height: 52
                     Row {

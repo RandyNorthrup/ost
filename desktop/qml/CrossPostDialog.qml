@@ -106,7 +106,7 @@ Popup {
                     FluentIcon { x: 508.6; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "search-20"; color: root.th.textSecondary }
                     Rectangle {
                         anchors.bottom: parent.bottom; width: parent.width
-                        height: search.activeFocus ? 2 : 0.67
+                        height: search.activeFocus ? 2 : root.th.tableBorder
                         color: search.activeFocus ? root.th.brand : root.th.textSecondary
                     }
                 }

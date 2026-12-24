@@ -12,11 +12,19 @@ scale (`Math.max(0.67, 1 / devicePixelRatio)`).
 
 A finding is a size property (`width`, `height`, `implicitWidth`,
 `implicitHeight`, not `border.width`) given a bare literal between 0 and 1
-(`height: 0.67`, not `height: 0.67 + 8`). A size that is meant to be sub-pixel
+(`height: 0.67`, not `height: 0.67 + 8`), or given one as a branch of a
+choice (`height: field.activeFocus ? 2 : 0.67`, an input's line at rest). A size that is meant to be sub-pixel
 (a spacer, a drawn glyph) is exempt with a comment on its line or the line
 above it:
 
     // hairline: <why it isn't a line>
+
+A few 0.67 lines stay for now (the baseline's): all of PostThread.qml's
+and SearchSuggest.qml's, and one each in ChatList.qml and MeetingForm.qml.
+They sit in delegates that still read the theme unqualified, so a
+tableBorder read there would add a qmllint finding. Each file's qmllint
+round (typed, Bound delegates) moves them to tableBorder and lowers this
+baseline.
 
 The count per file may only shrink: tools/lint/qml-hairlines-baseline.json
 holds each file's count, and a file above it (or a file not in it with any)
@@ -49,6 +57,12 @@ BASELINE = os.path.join(ROOT, "tools", "lint", "qml-hairlines-baseline.json")
 
 # `height: 0.67` and the like: a bare literal under 1, not part of a sum.
 SIZE = re.compile(r"(?<![\w.])(implicitHeight|implicitWidth|height|width)(\s*:\s*)(0?\.\d+)(?![\d.])(?!\s*[-+*/%?])")
+# `height: field.activeFocus ? 2 : 0.67`: a literal under 1 as a branch of a
+# choice in a size property (after its `?` or `:`, in the same statement).
+CHOICE = re.compile(
+    r"(?<![\w.])(implicitHeight|implicitWidth|height|width)(\s*:[^;{}]*?[?:]\s*\(?\s*)"
+    r"(0?\.\d+)(?![\d.])(?!\s*[-+*/%?])"
+)
 EXEMPT = re.compile(r"//\s*hairline:\s*(\S.*)?$")
 INLINE = re.compile(r"^(\s*)component\s+\w+\s*:\s*[A-Z][\w.]*\s*\{\s*$")
 THEME_DECL = re.compile(r"\bproperty\s+Theme\s+(\w+)\b")
@@ -86,12 +100,16 @@ def findings(lines):
     out = []
     for i, ln in enumerate(lines):
         code = code_part(ln)
-        for m in SIZE.finditer(code):
-            if not 0 < float(m.group(3)) < 1:
+        seen = set()
+        for m in [*SIZE.finditer(code), *CHOICE.finditer(code)]:
+            if not 0 < float(m.group(3)) < 1 or m.start(3) in seen:
                 continue
+            seen.add(m.start(3))
             above = lines[i - 1].strip() if i > 0 else ""
             ex = EXEMPT.search(ln) or (EXEMPT.search(above) if above.startswith("//") else None)
             out.append((i, m, ex.group(1) if ex and ex.group(1) else ("" if ex else None)))
+    # In the line's order, so --fix can rewrite from the end of each line.
+    out.sort(key=lambda f: (f[0], f[1].start(3)))
     return out
 
 

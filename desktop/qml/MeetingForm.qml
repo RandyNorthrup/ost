@@ -1217,7 +1217,7 @@ Item {
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Close")
             }
-            Rectangle { visible: !root.windowed; anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.stroke }
+            Rectangle { visible: !root.windowed; anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: theme.stroke }
         }
         Rectangle {
             id: hcFill1
@@ -3806,7 +3806,7 @@ Item {
         // (Outlook's Tracking pane: a white card, radius 8; "Tracking"
         // 16/600 15 in, a #F0F0F0 line 52 down.)
         FluentSurface { visible: root.outlookPage && root.paneShown; anchors.fill: parent; depth: 2; radius: 8; color: root.pageCardHcBlack; borderColor: "transparent" }
-        Rectangle { visible: root.outlookPage && root.paneShown; y: 52; width: parent.width; height: 0.67; color: theme.pick("#F0F0F0", "#141414", "#5C5C5C") }
+        Rectangle { visible: root.outlookPage && root.paneShown; y: 52; width: parent.width; height: root.th.tableBorder; color: theme.pick("#F0F0F0", "#141414", "#5C5C5C") }
         Rectangle { visible: !root.outlookPage; width: 1; height: parent.height; color: theme.dividerSoft }
         Text {
             visible: root.paneShown
@@ -3951,7 +3951,7 @@ Item {
                         text: root.sentAt ? qsTr("Sent on %1 at %2").arg(theme.fmtDate(root.sentAt, "dddd, M/d/yyyy")).arg(root.fmtTime(root.sentAt)) : ""
                         font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
                     }
-                    Rectangle { y: 47; width: parent.width; height: 0.67; color: theme.pick("#F0F0F0", "#141414", "#5C5C5C") }
+                    Rectangle { y: 47; width: parent.width; height: root.th.tableBorder; color: theme.pick("#F0F0F0", "#141414", "#5C5C5C") }
                 }
                 Item {
                     width: parent.width; height: 30.67
@@ -4045,7 +4045,7 @@ Item {
                     Accessible.role: Accessible.StaticText
                     Accessible.name: root.organizerName + ", " + qsTr("Organizer")
                 }
-                Rectangle { x: 13; width: parent.width - 26; height: 0.67; color: theme.pick("#F0F0F0", "#141414", "#5C5C5C") }
+                Rectangle { x: 13; width: parent.width - 26; height: root.th.tableBorder; color: theme.pick("#F0F0F0", "#141414", "#5C5C5C") }
                 Repeater {
                     model: [
                         { title: "", people: root.trackSorted(root.trackPeople.filter(p => p.kind !== "optional")) },

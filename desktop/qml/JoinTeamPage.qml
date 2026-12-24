@@ -123,7 +123,7 @@ Rectangle {
             id: hcFill3
             x: 4; y: 59.3; width: 368; height: 32; radius: 4
             color: search.activeFocus ? page.th.surface : page.th.pick("#F5F5F5", "#333333", "#000000")
-            Rectangle { visible: !search.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: page.th.divider }
+            Rectangle { visible: !search.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: page.th.tableBorder; color: page.th.divider }
             TextInput {
                 id: search
                 x: 12; width: parent.width - 52; anchors.verticalCenter: parent.verticalCenter
@@ -191,7 +191,7 @@ Rectangle {
             x: 25; y: 144.7; width: 188; height: 32; radius: 4
             color: page.th.surface
             border.color: page.th.stroke; border.width: 0.67
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: codeField.activeFocus ? 2 : 0.67; color: codeField.activeFocus ? page.th.brand : page.th.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: codeField.activeFocus ? 2 : page.th.tableBorder; color: codeField.activeFocus ? page.th.brand : page.th.textSecondary }
             TextInput {
                 id: codeField
                 x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter

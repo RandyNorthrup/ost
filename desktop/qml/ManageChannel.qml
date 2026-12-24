@@ -167,7 +167,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("More options")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: page.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: page.th.tableBorder; color: page.th.divider }
     }
     ChannelMenu {
         id: channelMenu
@@ -395,7 +395,7 @@ Rectangle {
                                 text: mrow.modelData.team ? (mrow.modelData.host ? qsTr("Host team") : qsTr("Member team")) : mrow.modelData.owner ? qsTr("Owner") : mrow.modelData.guest ? qsTr("Guest") : qsTr("Member")
                                 font.family: page.th.font; font.pixelSize: 14; color: page.th.text
                             }
-                            Rectangle { anchors.bottom: parent.bottom; x: 16; width: parent.width - 32; height: 0.67; color: page.th.divider }
+                            Rectangle { anchors.bottom: parent.bottom; x: 16; width: parent.width - 32; height: page.th.tableBorder; color: page.th.divider }
                         }
                     }
                 }
@@ -460,7 +460,7 @@ Rectangle {
                             }
                         }
                     }
-                    Rectangle { anchors.bottom: parent.bottom; x: 16; width: parent.width - 32; height: 0.67; color: page.th.divider }
+                    Rectangle { anchors.bottom: parent.bottom; x: 16; width: parent.width - 32; height: page.th.tableBorder; color: page.th.divider }
                 }
             }
         }

@@ -304,11 +304,11 @@ Item {
             anchors { fill: parent; topMargin: 107 }
             readonly property color rule: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
             readonly property color link: root.th.pick("#4F52B2", "#7F85F5", "#FFFF00")
-            Rectangle { width: parent.width; height: 0.67; color: table.rule }
+            Rectangle { width: parent.width; height: root.th.tableBorder; color: table.rule }
             Item {
                 id: head
                 y: 1; width: parent.width; height: 44.67
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: table.rule }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: table.rule }
                 Repeater {
                     model: root.columns
                     Rectangle {
@@ -402,7 +402,7 @@ Item {
                     readonly property var nameCol: root.columns[0]
                     width: ListView.view.width - 20; height: 69
                     color: crow.hot ? root.th.rowHover : "transparent"
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: table.rule }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: table.rule }
                     // Favorite: the star at 16 (on hover; always when it is one).
                     Rectangle {
                         id: starButton
@@ -676,7 +676,7 @@ Item {
                     visible: !addDialog.picked
                     width: 431; height: 33; radius: 4
                     color: root.th.pick("#F0F0F0", "#1F1F1F", "#000000")
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: pickInput.activeFocus ? 2 : 0.67; color: pickInput.activeFocus ? root.th.brand : root.th.textSecondary }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: pickInput.activeFocus ? 2 : root.th.tableBorder; color: pickInput.activeFocus ? root.th.brand : root.th.textSecondary }
                     TextInput {
                         id: pickInput
                         x: 12; width: parent.width - 44; anchors.verticalCenter: parent.verticalCenter
@@ -999,7 +999,7 @@ Item {
             color: ff.fixed ? "transparent" : root.th.pick("#F5F5F5", "#1F1F1F", "#000000")
             border.width: ff.fixed || !fin.activeFocus ? 0.67 : 0
             border.color: ff.fixed ? root.th.pick("#D1D1D1", "#666666", "#FFFFFF") : fin.activeFocus ? "transparent" : root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
-            Rectangle { visible: !ff.fixed; anchors.bottom: parent.bottom; width: parent.width; height: fin.activeFocus ? 2 : 0.67; color: fin.activeFocus ? root.th.brand : root.th.pick("#616161", "#ADADAD", "#FFFFFF") }
+            Rectangle { visible: !ff.fixed; anchors.bottom: parent.bottom; width: parent.width; height: fin.activeFocus ? 2 : root.th.tableBorder; color: fin.activeFocus ? root.th.brand : root.th.pick("#616161", "#ADADAD", "#FFFFFF") }
             TextInput {
                 id: fin
                 x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter

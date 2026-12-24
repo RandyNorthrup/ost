@@ -232,7 +232,7 @@ Column {
                                     x: taskTitle.x; y: taskTitle.y + taskTitle.height + 4
                                     due: taskRow.modelData.t.due
                                 }
-                                Rectangle { y: parent.height - 0.67; width: parent.width; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+                                Rectangle { y: parent.height - 0.67; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
                             }
                         }
                     }

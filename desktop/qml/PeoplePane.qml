@@ -111,7 +111,7 @@ Rectangle {
     signal denyEach(var list)
 
     color: root.th.pane
-    Rectangle { width: 0.67; height: parent.height; color: root.th.divider }
+    Rectangle { width: root.th.tableBorder; height: parent.height; color: root.th.divider }
 
     property string query: ""
     /// Collapsed sections, by key.
@@ -383,7 +383,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close participants pane")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
     }
 
     // "Type a name" (a meeting's search box). In a 1:1 call Teams' people
@@ -1146,7 +1146,7 @@ Rectangle {
                     readonly property bool sep: !!modelData.sep
                     readonly property bool off: !!modelData.off
                     width: 177.88; height: sep ? 8.67 : 32
-                    Rectangle { visible: mi.sep; y: 4; width: parent.width; height: 0.67; color: root.th.divider }
+                    Rectangle { visible: mi.sep; y: 4; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
                     Rectangle {
                         id: hcFill3
                         visible: !mi.sep

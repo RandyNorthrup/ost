@@ -111,7 +111,7 @@ Popup {
             x: 0.7; y: 52.7; width: 546; height: 32; radius: 4
             color: dlg.th.surface
             border.color: dlg.th.stroke; border.width: 0.67
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 0.67; color: dlg.th.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: dlg.th.tableBorder; color: dlg.th.textSecondary }
             Rectangle {
                 visible: search.activeFocus
                 anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1
@@ -296,7 +296,7 @@ Popup {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Remove %1").arg(row.header)
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: dlg.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: dlg.th.tableBorder; color: dlg.th.divider }
     }
     component DialogButton: Rectangle {
         id: btn

@@ -120,7 +120,7 @@ Window {
             id: row
             x: 68.6; y: 3
             spacing: 15.7
-            Item { width: 0.1; height: 1 }
+            Item { width: 0.1; height: 1 }  // hairline: a spacer that starts the row
             BarItem {
                 th: bar.th
                 // Teams' presenter toolbar: without audio it shows the

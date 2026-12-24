@@ -252,8 +252,8 @@ Popup {
                                 text: root.found && root.found.results ? qsTr("Search results for \"%1\" %2").arg(root.query).arg("(" + root.found.results.length + ")") : qsTr("Search results for \"%1\"").arg(root.query)
                                 font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.textSecondary
                             }
-                            Rectangle { y: 9; x: 0; width: resultsTitle.x - 12; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
-                            Rectangle { y: 9; x: resultsTitle.x + resultsTitle.width + 12; width: parent.width - x; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                            Rectangle { y: 9; x: 0; width: resultsTitle.x - 12; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                            Rectangle { y: 9; x: resultsTitle.x + resultsTitle.width + 12; width: parent.width - x; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
                         }
                         Repeater {
                             model: root.found && root.found.results ? root.found.results : []
@@ -330,8 +330,8 @@ Popup {
                         Item {
                             width: parent.width - 18; height: 18
                             Text { id: addNew; anchors.centerIn: parent; text: root.tabs ? qsTr("Add a new app") : qsTr("Add a new agent or bot"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.textSecondary }
-                            Rectangle { anchors.verticalCenter: parent.verticalCenter; x: 0; width: addNew.x - 12; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
-                            Rectangle { anchors.verticalCenter: parent.verticalCenter; x: addNew.x + addNew.width + 12; width: parent.width - x; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; x: 0; width: addNew.x - 12; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; x: addNew.x + addNew.width + 12; width: parent.width - x; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
                         }
                         Text {
                             visible: !!root.store && !!root.store.loading
@@ -390,7 +390,7 @@ Popup {
 
             // Footer: a 0.67 px rule at 574.7, then (outside See all) Manage your
             // apps at the left (in-context-store-manage-apps-btn, 32 x 31.3).
-            Rectangle { x: 0; y: root.height - 72.6; width: root.width; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+            Rectangle { x: 0; y: root.height - 72.6; width: root.width; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
             Rectangle {
                 id: hcFill6
                 visible: !root.seeAll

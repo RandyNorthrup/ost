@@ -211,7 +211,7 @@ Item {
                     // Column skips spacing around a 0-tall item, hence 0.01).
                     Item {
                         width: parent.width
-                        height: sec.hasActivity ? Math.max(sec.modelData.activityImage ? 52 : 0, actCol.height) : 0.01
+                        height: sec.hasActivity ? Math.max(sec.modelData.activityImage ? 52 : 0, actCol.height) : 0.01  // hairline: a section with no activity, all but folded away
                         Image {
                             visible: !!sec.modelData.activityImage
                             width: 52; height: 52

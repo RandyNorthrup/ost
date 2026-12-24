@@ -203,7 +203,7 @@ Popup {
                 Accessible.role: Accessible.ComboBox
                 Accessible.name: qsTr("Enter name of a member")
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: picker.activeFocus ? 2 : 0.67; color: picker.activeFocus ? dlg.th.brand : dlg.th.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: picker.activeFocus ? 2 : dlg.th.tableBorder; color: picker.activeFocus ? dlg.th.brand : dlg.th.textSecondary }
         }
         Flickable {
             visible: dlg.hasPicker

@@ -46,7 +46,7 @@ Window {
     Rectangle {
         x: parent.width - 360; width: 360; height: parent.height
         color: room.th.pane
-        Rectangle { width: 0.67; height: parent.height; color: room.th.hc("#E0E0E0", "#000000") }
+        Rectangle { width: room.th.tableBorder; height: parent.height; color: room.th.hc("#E0E0E0", "#000000") }
         PeoplePane {
             anchors.fill: parent
             display: true

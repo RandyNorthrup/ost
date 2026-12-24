@@ -600,7 +600,7 @@ Item {
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Clear")
                 }
             }
-            Rectangle { width: filterPop.width - 25.4; height: 0.67; color: root.th.divider }
+            Rectangle { width: filterPop.width - 25.4; height: root.th.tableBorder; color: root.th.divider }
             Row {
                 Repeater {
                     model: [0, 1]
@@ -617,7 +617,7 @@ Item {
                                 required property var modelData
                                 required property int index
                                 width: 212; x: 4
-                                Rectangle { visible: optGrp.index > 0; width: parent.width; height: 0.67; color: root.th.divider }
+                                Rectangle { visible: optGrp.index > 0; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
                                 FilterRow {
                                     label: optGrp.modelData.title; bold: true
                                     checked: filterPop.devices ? filterPop.emptyGroupOn : optGrp.modelData.options.length > 0 && optGrp.modelData.options.every(o => root.picked.indexOf(o) >= 0)

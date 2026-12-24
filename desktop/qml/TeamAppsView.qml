@@ -133,7 +133,7 @@ Item {
         Column {
             id: list
             width: parent.width
-            Rectangle { width: parent.width; height: 0.67; color: view.ui.divider }
+            Rectangle { width: parent.width; height: view.ui.tableBorder; color: view.ui.divider }
             Repeater {
                 model: view.shown
                 Rectangle {
@@ -172,7 +172,7 @@ Item {
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("More options")
                     }
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: view.ui.divider }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: view.ui.tableBorder; color: view.ui.divider }
                 }
             }
         }

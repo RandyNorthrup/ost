@@ -25,7 +25,7 @@ Rectangle {
     readonly property Theme th: theme
     signal closed()
     color: root.th.surface
-    Rectangle { width: 0.67; height: parent.height; color: root.th.divider }
+    Rectangle { width: root.th.tableBorder; height: parent.height; color: root.th.divider }
     readonly property string learnMoreUrl: "https://support.microsoft.com/en-us/office/use-copilot-in-microsoft-teams-chat-and-channels-cccccca2-9dc8-49a9-ab76-b1a8ee21486c"
     Item {
         id: header
@@ -67,7 +67,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
     }
     Item {
         id: body

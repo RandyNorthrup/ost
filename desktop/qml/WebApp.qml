@@ -544,7 +544,7 @@ Item {
         }
         Rectangle {
             anchors.bottom: parent.bottom; width: parent.width
-            height: root.appId.length > 0 ? 0.67 : 1
+            height: root.appId.length > 0 ? root.th.tableBorder : 1
             color: root.appId.length > 0 ? root.th.pick("#E0E0E0", "#3D3D3D", "#000000") : root.th.dividerSoft
         }
     }

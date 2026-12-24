@@ -556,7 +556,7 @@ Popup {
                     Accessible.role: Accessible.EditableText
                     Accessible.name: chRow.modelData
                 }
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: chInput.activeFocus ? 2 : 0.67; color: chInput.activeFocus ? dlg.th.brand : chRow.general ? dlg.th.divider : dlg.th.textSecondary }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: chInput.activeFocus ? 2 : dlg.th.tableBorder; color: chInput.activeFocus ? dlg.th.brand : chRow.general ? dlg.th.divider : dlg.th.textSecondary }
             }
         }
         Row {

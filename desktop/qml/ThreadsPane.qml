@@ -131,7 +131,7 @@ Rectangle {
         title = m ? (m.text || "").split("\n")[0] : ""
         rootId = id
     }
-    Rectangle { z: 3; visible: !threadsPane.copilotOpen; width: 0.67; height: parent.height; color: threadsPane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+    Rectangle { z: 3; visible: !threadsPane.copilotOpen; width: threadsPane.th.tableBorder; height: parent.height; color: threadsPane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
 
     // The thread's conversation, made the first time a thread opens (a
     // Conversation is thousands of objects; TASK-0484).
@@ -307,7 +307,7 @@ Rectangle {
                 onClicked: threadsPane.closed()
             }
         }
-        Rectangle { visible: threadsPane.copilotOpen; anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: threadsPane.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+        Rectangle { visible: threadsPane.copilotOpen; anchors.bottom: parent.bottom; width: parent.width; height: threadsPane.th.tableBorder; color: threadsPane.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
     }
     CopilotPane {
         id: copilot

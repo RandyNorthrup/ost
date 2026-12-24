@@ -76,7 +76,7 @@ Item {
         id: header
         width: parent.width; height: 61
         color: root.th.surface
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
         FluentIcon { x: 20; y: 20; size: 20; name: root.file ? root.typeIcon(root.file.file_type) : "" }
         Text {
             x: 60; y: 17.5

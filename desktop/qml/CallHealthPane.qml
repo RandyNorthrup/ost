@@ -154,7 +154,7 @@ Rectangle {
             icon: "dismiss-16"; glyph: 16; tip: qsTr("Close call health pane")
             onClicked: root.closed()
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
     }
 
     Flickable {

@@ -115,7 +115,7 @@ Popup {
         color: pop.th.pick("#F5F5F5", "#1F1F1F", "#000000")
         Rectangle {
             anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33
-            height: field.activeFocus ? 2 : 0.67; radius: 1
+            height: field.activeFocus ? 2 : pop.th.tableBorder; radius: 1
             color: field.activeFocus ? pop.th.brand : pop.th.textSecondary
         }
         FluentIcon { x: 10.7; y: 6; name: "search-20"; size: 20; color: pop.th.textSecondary }

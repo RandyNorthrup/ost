@@ -215,10 +215,10 @@ Item {
                 Item {
                     visible: !slot.firstShown
                     width: list.width
-                    height: card.spacingOf(slot.modelData) + (slot.modelData.separator === true ? 0.67 : 0)
+                    height: card.spacingOf(slot.modelData) + (slot.modelData.separator === true ? card.th.tableBorder : 0)
                     Rectangle {
                         visible: slot.modelData.separator === true
-                        y: card.spacingOf(slot.modelData) / 2; width: parent.width; height: 0.67
+                        y: card.spacingOf(slot.modelData) / 2; width: parent.width; height: card.th.tableBorder
                         color: card.th.stroke
                     }
                 }
@@ -633,7 +633,7 @@ Item {
                         Item {
                             visible: colSlot.index > 0
                             width: card.spacingOf(colSlot.modelData); height: colBox.height
-                            Rectangle { visible: colSlot.modelData.separator === true; x: parent.width / 2; width: 0.67; height: parent.height; color: card.th.stroke }
+                            Rectangle { visible: colSlot.modelData.separator === true; x: parent.width / 2; width: card.th.tableBorder; height: parent.height; color: card.th.stroke }
                         }
                         Rectangle {
                             id: colBox
@@ -750,11 +750,11 @@ Item {
                         required property var modelData
                         required property int index
                         readonly property bool header: tbl.e.firstRowAsHeader !== false && index === 0
-                        width: tbl.inner; height: cellsRow.height + (index > 0 && tbl.grid ? 0.67 : 0)
-                        Rectangle { visible: trow.index > 0 && tbl.grid; width: parent.width; height: 0.67; color: card.th.divider }
+                        width: tbl.inner; height: cellsRow.height + (index > 0 && tbl.grid ? card.th.tableBorder : 0)
+                        Rectangle { visible: trow.index > 0 && tbl.grid; width: parent.width; height: card.th.tableBorder; color: card.th.divider }
                         Row {
                             id: cellsRow
-                            y: trow.index > 0 && tbl.grid ? 0.67 : 0
+                            y: trow.index > 0 && tbl.grid ? card.th.tableBorder : 0
                             Repeater {
                                 model: trow.modelData.cells || []
                                 Item {
@@ -792,7 +792,7 @@ Item {
                 width: ti.width; height: ti.e.isMultiline ? 90 : 32; radius: 4
                 color: card.th.surface
                 border.color: field.activeFocus ? card.th.brand : card.th.stroke; border.width: 0.67
-                Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: field.activeFocus ? 2 : 0.67; color: field.activeFocus ? card.th.brand : card.th.textSecondary }
+                Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: field.activeFocus ? 2 : card.th.tableBorder; color: field.activeFocus ? card.th.brand : card.th.textSecondary }
                 TextEdit {
                     id: field
                     x: 12; y: ti.e.isMultiline ? 6.7 : (parent.height - contentHeight) / 2
@@ -863,7 +863,7 @@ Item {
                 width: ch.width; height: 32; radius: 4
                 color: card.th.surface
                 border.color: card.th.stroke; border.width: 0.67
-                Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 0.67; color: card.th.textSecondary }
+                Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: card.th.tableBorder; color: card.th.textSecondary }
                 readonly property var current: (ch.e.choices || []).find(c => String(c.value) === ch.picked[0])
                 Text {
                     x: 12; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44; elide: Text.ElideRight

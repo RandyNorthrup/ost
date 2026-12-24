@@ -60,7 +60,7 @@ Rectangle {
     Component.onDestruction: release()
     onMessagesChanged: if (!marked && messages.length && hit) { marked = true; Qt.callLater(() => { if (conv) conv.showFound(hit.id, terms, "") }) }
 
-    Rectangle { z: 3; width: 0.67; height: parent.height; color: searchPreview.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+    Rectangle { z: 3; width: searchPreview.th.tableBorder; height: parent.height; color: searchPreview.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
 
     // (Made the first time a result is previewed: a Conversation is
     // thousands of objects; TASK-0484.)
@@ -102,7 +102,7 @@ Rectangle {
         z: 2
         x: 0.67; width: parent.width - 0.67; height: searchPreview.th.headerHeight
         color: searchPreview.th.surface
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: searchPreview.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: searchPreview.th.tableBorder; color: searchPreview.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
         Avatar {
             x: 20.7 - 0.67; anchors.verticalCenter: parent.verticalCenter; size: 32
             name: searchPreview.channel ? (searchPreview.place ? searchPreview.place.team.name : "") : searchPreview.chatName

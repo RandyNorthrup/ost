@@ -3389,7 +3389,7 @@ Window {
                            color: liveIndicator.ink }
                     // Fluent's vertical divider: a 0.67 line, 9 tall, in a 10.67 slot.
                     Item { visible: !liveIndicator.attendeeView; width: 10.67; height: 22
-                        Rectangle { anchors.centerIn: parent; width: 0.67; height: 9; color: liveIndicator.ink } }
+                        Rectangle { anchors.centerIn: parent; width: theme.tableBorder; height: 9; color: liveIndicator.ink } }
                     FluentIcon { visible: !liveIndicator.attendeeView; anchors.verticalCenter: parent.verticalCenter; name: "eye-20"; size: 22
                                  color: liveIndicator.ink }
                     Text { visible: !liveIndicator.attendeeView; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: win.attendeeCount; font.family: theme.font; font.pointSize: 8.75 // 11.67 px
@@ -3572,7 +3572,7 @@ Window {
                 }
             }
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: theme.tableBorder; color: theme.divider }
     }
 
     // Where the stage's notices start: under the bar, or the meeting
@@ -5446,7 +5446,7 @@ Window {
                     onClicked: win.side = ""
                     Accessible.name: qsTr("Close Copilot")
                 }
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: theme.tableBorder; color: theme.divider }
             }
             Loader {
                 id: copilotLoader
@@ -6422,14 +6422,14 @@ Window {
                         CallBarButton { icon: "call-notes"; label: qsTr("Notes"); enabled: false }
                         CallBarButton { icon: "call-rooms"; label: qsTr("Rooms"); tip: qsTr("Breakout rooms"); checked: heldWindow.roomsShown; onClicked: heldWindow.roomsShown = !heldWindow.roomsShown }
                         CallBarButton { icon: "call-apps"; label: qsTr("Apps"); enabled: false }
-                        Rectangle { width: 17; height: 60; color: "transparent"; Rectangle { anchors.centerIn: parent; width: 0.67; height: 32; color: theme.divider } }
+                        Rectangle { width: 17; height: 60; color: "transparent"; Rectangle { anchors.centerIn: parent; width: theme.tableBorder; height: 32; color: theme.divider } }
                         CallBarButton { icon: "call-camera-off-filled"; label: qsTr("Camera"); strong: true; split: true; enabled: false }
                         CallBarButton { icon: "call-mic-off-filled"; label: qsTr("Mic"); strong: true; split: true; enabled: false }
                         CallBarButton { icon: "call-share-filled"; label: qsTr("Share"); strong: true; enabled: false }
-                        Rectangle { width: 17; height: 60; color: "transparent"; Rectangle { anchors.centerIn: parent; width: 0.67; height: 32; color: theme.divider } }
+                        Rectangle { width: 17; height: 60; color: "transparent"; Rectangle { anchors.centerIn: parent; width: theme.tableBorder; height: 32; color: theme.divider } }
                         CallBarButton { icon: "call-leave-filled"; label: qsTr("Leave"); strong: true; iconColor: theme.hc("#B10E1C", "#FFFFFF"); tip: qsTr("Leave"); onClicked: callBackend.leaveHeldMeeting() }
                     }
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: theme.tableBorder; color: theme.divider }
                 }
                 Item {
                     y: heldBar.height; width: parent.width - (heldWindow.roomsShown ? 360 : 0); height: parent.height - y
@@ -6994,7 +6994,7 @@ Window {
 
     component Divider: Item {
         width: 17; height: 60
-        Rectangle { x: 8; y: 13.5; width: 0.67; height: 33; color: theme.stroke }
+        Rectangle { x: 8; y: 13.5; width: theme.tableBorder; height: 33; color: theme.stroke }
     }
 
     // View: Teams' layout menu (measured on winpc): 230 px list in a
@@ -8027,7 +8027,7 @@ Window {
     // The bar's controls (see barComponent), with Teams' labels and
     // tooltips (titles and shortcuts as Teams shows them).
     // Compact: 9 wide, the line 4 in and 21.6 tall.
-    Component { id: barDivider; Item { width: win.ubarDivider; height: bar.height; Rectangle { x: win.compactBar ? 4 : 8; y: win.compactBar ? 8.9 : 13.5; width: 0.67; height: win.compactBar ? 21.6 : 33; color: theme.stroke } } }
+    Component { id: barDivider; Item { width: win.ubarDivider; height: bar.height; Rectangle { x: win.compactBar ? 4 : 8; y: win.compactBar ? 8.9 : 13.5; width: theme.tableBorder; height: win.compactBar ? 21.6 : 33; color: theme.stroke } } }
     Component { id: cPopout; CallBarButton { icon: "call-popout"; label: qsTr("Pop out"); tip: qsTr("Pop out"); onClicked: win.runControl("PopoutContentButton") } }
     // Presenting a Whiteboard: Teams' whiteboard-sharing-controls, "Stop
     // sharing" (62 wide, measured 2026-11-18).

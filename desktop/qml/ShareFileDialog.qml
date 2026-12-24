@@ -327,7 +327,7 @@ Popup {
                 Accessible.role: Accessible.Button
                 Accessible.name: text
             }
-            Rectangle { y: 56.67; width: parent.width; height: 0.67; color: root.th.divider }
+            Rectangle { y: 56.67; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
             // A recipient can't open it.
             Rectangle {
                 id: warn

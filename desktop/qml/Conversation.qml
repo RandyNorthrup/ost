@@ -2103,7 +2103,7 @@ Rectangle {
             visible: root.liveBand
             anchors.fill: parent
             color: root.th.hc("#2F2F4A", "#000000")
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
         }
         // Where the toolbar starts (its leftmost shown item, less Teams'
         // 4 px toolbar padding): the tabs fit before it.
@@ -2443,7 +2443,7 @@ Rectangle {
                     x: 16; y: 40; width: parent.width - 32; height: 32; radius: 4
                     color: root.th.surface
                     border.color: nameField.activeFocus ? root.th.brand : root.th.stroke; border.width: 0.67
-                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: nameField.activeFocus ? 2 : 0.67; color: nameField.activeFocus ? root.th.brand : root.th.textSecondary }
+                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: nameField.activeFocus ? 2 : root.th.tableBorder; color: nameField.activeFocus ? root.th.brand : root.th.textSecondary }
                     TextInput {
                         id: nameField
                         x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
@@ -2977,7 +2977,7 @@ Rectangle {
                         onRing: people => { if (!root.inThisCall) return; for (var i = 0; i < people.length; i++) root.callApi.inviteToCall(people[i].id, people[i].name) }
                     }
                 }
-                Rectangle { visible: !root.inThisCall; width: 0.67; height: 32; color: root.th.stroke }
+                Rectangle { visible: !root.inThisCall; width: root.th.tableBorder; height: 32; color: root.th.stroke }
                 Rectangle {
                     id: hcFill4
                     visible: !root.inThisCall
@@ -6578,7 +6578,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Collapse tab")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
     }
     // Open tab in new window: the tab in a window of its own.
     Component { id: tabWindowComponent; TabWindow {} }
@@ -7197,7 +7197,7 @@ Rectangle {
         }
         Rectangle {
             visible: participants.canAdd
-            x: 16.7; y: rows.y + rows.height + 7; width: 218; height: 0.67
+            x: 16.7; y: rows.y + rows.height + 7; width: 218; height: root.th.tableBorder
             color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000")
         }
         // Add people (chat-add-members): person-add at 24.3, the label at 60.3.
@@ -7872,8 +7872,8 @@ Rectangle {
         // (Teams free's longer text wraps onto a second line.)
         height: visible ? Math.max(40, extText.implicitHeight + 16) : 0
         color: root.th.pick("#F0F0F0", "#2E2E2E", "#000000")
-        Rectangle { width: parent.width; height: 0.67; color: root.th.divider }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { width: parent.width; height: root.th.tableBorder; color: root.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
         Text {
             id: extText
             x: 16; width: parent.width - 16 - 44; anchors.verticalCenter: parent.verticalCenter

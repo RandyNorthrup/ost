@@ -71,7 +71,7 @@ Item {
         x: parent.width - 20 - width; y: 20.6; width: 280; height: 32; radius: 4
         color: view.th.surface
         border.color: view.th.stroke; border.width: 0.67
-        Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: search.activeFocus ? 2 : 0.67; color: search.activeFocus ? view.th.brand : view.th.textSecondary }
+        Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: search.activeFocus ? 2 : view.th.tableBorder; color: search.activeFocus ? view.th.brand : view.th.textSecondary }
         TextInput {
             id: search
             x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
@@ -264,7 +264,7 @@ Item {
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Remove from team")
                     }
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: view.th.pick("#EBEBEB", "#333333", "#000000") }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: view.th.tableBorder; color: view.th.pick("#EBEBEB", "#333333", "#000000") }
                 }
             }
         }

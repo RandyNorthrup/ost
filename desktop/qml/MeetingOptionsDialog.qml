@@ -524,7 +524,7 @@ Popup {
                                 // (Under the label: a dropdown 8.7, Pattern's
                                 // cards 8, the Transparency level's slider row
                                 // at once; Teams 26334, s45.)
-                                Item { visible: !field.isSwitch; width: 1; height: field.modelData.kind === "pattern" ? 8 : field.modelData.kind === "range" ? 0.5 : 8.7 }
+                                Item { visible: !field.isSwitch; width: 1; height: field.modelData.kind === "pattern" ? 8 : field.modelData.kind === "range" ? 0.5 : 8.7 }  // hairline: a spacer: Teams' gap before the slider row
                                 Dropdown {
                                     visible: field.modelData.kind === "list"
                                     x: 0.67; width: 497.3

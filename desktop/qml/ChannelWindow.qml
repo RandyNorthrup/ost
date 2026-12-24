@@ -215,7 +215,7 @@ Window {
             ink: channelMenu.menu.opened ? win.th.brand : win.th.textStrong
             onClicked: channelMenu.show(moreButton, moreButton.width + 6.3 - channelMenu.menu.implicitWidth, moreButton.height + 4.9)
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: win.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: win.th.tableBorder; color: win.th.divider }
     }
     ChannelMenu {
         id: channelMenu

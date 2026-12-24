@@ -29,6 +29,15 @@ class Findings(unittest.TestCase):
                   'text: "height: 0.67"'):
             self.assertEqual(found(t), [], t)
 
+    def test_a_sub_pixel_branch_of_a_choice_is_one(self):
+        self.assertEqual(found("Rectangle { height: field.activeFocus ? 2 : 0.67; radius: 1 }"),
+                         [(0, "height", "0.67", None)])
+        self.assertEqual(found("height: rename ? 0 : (focused ? 2 : 0.67)"), [(0, "height", "0.67", None)])
+        self.assertEqual(found("height: header + (grid ? 0.67 : 0)"), [(0, "height", "0.67", None)])
+        for t in ("x: (row.checked ? 20.67 : 0.67) + 9", "height: wide ? 33 : 32", "border.width: hc ? 0.67 : 0",
+                  "height: a ? 2 : 0.67 * dpr", "width: open ? 1 : 0; opacity: busy ? 1 : 0.5"):
+            self.assertEqual(found(t), [], t)
+
     def test_an_exemption_needs_its_reason(self):
         self.assertEqual(found("Item { width: 0.1; height: 1 } // hairline: a spacer, not a line"),
                          [(0, "width", "0.1", "a spacer, not a line")])
@@ -56,6 +65,13 @@ class Fix(unittest.TestCase):
         self.assertEqual((n, left), (2, []))
         self.assertIn("Rectangle { height: root.th.tableBorder; color: root.th.divider }", out)
         self.assertIn("Rectangle { width: row.th.tableBorder; color: row.th.stroke }", out)
+
+    def test_it_fixes_a_choice_and_a_bare_size_on_one_line(self):
+        src = ("Item {\n    id: root\n    readonly property Theme th: theme\n"
+               "    Rectangle { width: 0.67; height: f.activeFocus ? 2 : 0.67; color: root.th.stroke }\n}\n")
+        out, n, left = self.run_fix(src)
+        self.assertEqual((n, left), (2, []))
+        self.assertIn("Rectangle { width: root.th.tableBorder; height: f.activeFocus ? 2 : root.th.tableBorder;", out)
 
     def test_an_untyped_file_reads_the_bare_theme(self):
         out, n, _ = self.run_fix("Item {\n    Rectangle { height: 0.67; color: theme.divider }\n}\n")

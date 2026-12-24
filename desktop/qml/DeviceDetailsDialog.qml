@@ -86,7 +86,7 @@ Popup {
                 Accessible.role: Accessible.Graphic
                 Accessible.name: qsTr("%1 image of %2").arg(0).arg(root.d ? root.d.name : "")
             }
-            Rectangle { x: 374; y: 48.7; width: 0.67; height: 288; color: root.th.divider }
+            Rectangle { x: 374; y: 48.7; width: root.th.tableBorder; height: 288; color: root.th.divider }
             Column {
                 x: 407.3; y: 48.7; width: 258
                 Text { width: parent.width; wrapMode: Text.Wrap; lineHeight: 24; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; text: root.d ? root.d.name : ""; font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
@@ -164,7 +164,7 @@ Popup {
                     }
                 }
             }
-            Rectangle { x: 32.7; y: 412.7; width: 654.7; height: 0.67; color: root.th.divider }
+            Rectangle { x: 32.7; y: 412.7; width: 654.7; height: root.th.tableBorder; color: root.th.divider }
             Column {
                 id: sections
                 x: 44.7; y: 437.3; width: 636.7
@@ -180,7 +180,7 @@ Popup {
                         Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: root.info ? root.info.full_description : ""; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                     }
                 }
-                Rectangle { width: parent.width; height: 0.67; color: root.th.divider }
+                Rectangle { width: parent.width; height: root.th.tableBorder; color: root.th.divider }
                 Item {
                     id: highlightsSec
                     width: parent.width; height: hiCol.height + 60
@@ -199,7 +199,7 @@ Popup {
                         }
                     }
                 }
-                Rectangle { width: parent.width; height: 0.67; color: root.th.divider }
+                Rectangle { width: parent.width; height: root.th.tableBorder; color: root.th.divider }
                 Item {
                     id: specsSec
                     width: parent.width; height: spCol.height + 30
@@ -216,7 +216,7 @@ Popup {
                                     required property int index
                                     width: spCol.width; height: Math.max(keyText.height, valText.height) + 24
                                     color: root.th.pick("#FAFAFA", "#1F1F1F", "#000000")
-                                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+                                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
                                     Text { id: keyText; x: 16; width: 130; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.key; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                                     Text { id: valText; x: 162; width: parent.width - 162; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.value; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                                 }
@@ -273,7 +273,7 @@ Popup {
                 }
             }
         }
-        Rectangle { x: 32.7; y: 128.3; width: 654.7; height: 0.67; color: root.th.divider }
+        Rectangle { x: 32.7; y: 128.3; width: 654.7; height: root.th.tableBorder; color: root.th.divider }
     }
 
     // Close.
@@ -289,7 +289,7 @@ Popup {
     // Footer.
     Rectangle {
         x: 0.7; y: parent.height - 72; width: parent.width - 1.4; height: 72; color: root.th.surface; radius: 8
-        Rectangle { width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { width: parent.width; height: root.th.tableBorder; color: root.th.divider }
         Row {
             x: 30; anchors.verticalCenter: parent.verticalCenter; spacing: 5
             Text { text: qsTr("Powered by"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }

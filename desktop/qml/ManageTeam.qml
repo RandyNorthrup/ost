@@ -111,7 +111,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("More options")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: page.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: page.th.tableBorder; color: page.th.divider }
     }
     TeamMenu {
         id: teamMenu
@@ -289,7 +289,7 @@ Rectangle {
                 width: channelList.width; height: 60.7
                 color: rowHover.hovered ? page.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
                 readonly property bool menuOpen: rowMenu.menu.opened && rowMenu.channel.id === row.modelData.id
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: page.th.pick("#F0F0F0", "#333333", "#000000") }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: page.th.tableBorder; color: page.th.pick("#F0F0F0", "#333333", "#000000") }
                 HoverHandler { id: rowHover }
                 Row {
                     x: 20; y: 12; spacing: 14
