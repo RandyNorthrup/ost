@@ -17,11 +17,17 @@ Item {
     width: 420
     height: 700
 
-    // What ChatList reads from Main.qml's context.
+    // What ChatList reads: the theme from Main.qml's context, the backends
+    // through the Backends registry.
     Ost.Theme { id: theme }
     Backend { id: backend }
     ChatBackend { id: chatBackend }
     SettingsBackend { id: settingsBackend }
+    Component.onCompleted: {
+        Backends.core = backend
+        Backends.chat = chatBackend
+        Backends.settings = settingsBackend
+    }
 
     Ost.ChatList {
         id: list
