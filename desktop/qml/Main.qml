@@ -2501,7 +2501,7 @@ Window {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Dismiss")
         }
-        // (Its time runs only while the window is shown: TASK-1022.)
+        // (Until the window is first shown, its time waits: TASK-1022.)
         ToastTimer {
             id: toastTimer
             shown: window.visible && window.visibility !== Window.Minimized && window.visibility !== Window.Hidden
