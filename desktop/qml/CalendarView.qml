@@ -6011,6 +6011,7 @@ Item {
         const args = PaneOptions.retryArgs(line)
         if (!args) return
         optionsNotSet = optionsNotSet.map(l => l.joinUrl === line.joinUrl ? Object.assign({}, l, { state: "retrying" }) : l)
+        if (form) form.optionsRetrying(line.joinUrl)
         root.calendarAction("retryMeetingOptions", JSON.stringify(args))
     }
     Timer {

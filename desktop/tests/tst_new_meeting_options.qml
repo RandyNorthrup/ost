@@ -272,96 +272,250 @@ Item {
             verify(!said.visible)
         }
 
-        // The dialog still open when the picks are answered: it reads the
-        // meeting's options again and shows them as they are now. Only for
-        // that meeting, only while it's open (never opened again), and what
-        // the person changed and hasn't applied stays.
+        // The dialog and a new meeting's picks answered (TASK-1091): the
+        // answer is kept for the form's meeting, so every read of it after
+        // the answer, in whatever order the reads come, shows nothing as
+        // still being set and says what wasn't set, as picked while a read
+        // lays the picks over. An open dialog (or one on its way) reads the
+        // meeting again. What the person changed and hasn't applied stays;
+        // another meeting's answers touch nothing.
         readonly property string dlgLink: "https://teams.microsoft.com/l/meetup-join/19%3ameeting_DLG%40thread.v2/0"
+        readonly property string otherLink: "https://teams.microsoft.com/l/meetup-join/19%3ameeting_OTHER%40thread.v2/0"
         readonly property var lobbyName: ({ meetingsOptions_AutoAdmittedUsers: "Who can bypass the lobby?" })
+        readonly property var lobbyPick: ({ AutoAdmittedUsers: "OrganizerOnly" })
         function lobbyOption(v) { return [{ name: "AutoAdmittedUsers", type: "List", currentValue: v }, { name: "AllowMeetingChat", type: "List", currentValue: "Enabled" }] }
-        function openBeingSet() {
+        // A read of the meeting: `v` the lobby shown, `being` laid over.
+        function read(v, being, link) { return { options: lobbyOption(v), beingSet: being || [], translations: lobbyName, joinUrl: link === undefined ? dlgLink : link } }
+        function saved(failed) { return JSON.stringify({ joinUrl: dlgLink, subject: "Plan", picks: lobbyPick, failed: failed }) }
+        function dlgForm() {
             const form = newForm()
             form.event = Object.assign({}, form.event, { join_url: dlgLink })
-            const dialog = findChild(view, "meetingOptionsDialog")
+            return form
+        }
+        function parts() { return [findChild(view, "meetingOptionsDialog"), findChild(view, "optionsBeingSet")] }
+        function openBeingSet() {
+            const form = dlgForm()
+            const [dialog, said] = parts()
             verify(dialog, "the dialog")
             form.optionsWanted = true
-            form.actionDone("eventOptions", { options: lobbyOption("OrganizerOnly"), beingSet: ["AutoAdmittedUsers"], translations: lobbyName }, "")
+            form.actionDone("eventOptions", read("OrganizerOnly", ["AutoAdmittedUsers"]), "")
             tryCompare(dialog, "visible", true)
-            tryCompare(findChild(view, "optionsBeingSet"), "visible", true)
-            return [form, dialog, findChild(view, "optionsBeingSet")]
+            compare(said.text, "Still being set: Who can bypass the lobby?")
+            return [form, dialog, said]
         }
-        function asked() {
+        function asked(op) {
             const out = []
             for (let i = 0; i < actions.count; i++)
-                if (actions.signalArguments[i][0] === "eventOptions") out.push(JSON.parse(actions.signalArguments[i][1]).joinUrl)
+                if (actions.signalArguments[i][0] === (op || "eventOptions")) out.push(JSON.parse(actions.signalArguments[i][1]))
             return out
         }
+        readonly property string notSetLine: "Not set: \u201cWho can bypass the lobby?\u201d. Try again is in the calendar's notice."
+        readonly property string pickedLine: "Not set (shown as picked): \u201cWho can bypass the lobby?\u201d. Try again is in the calendar's notice."
         function closeDialog(dialog) { dialog.changes = ({}); dialog.close(); tryCompare(dialog, "visible", false) }
         // (Each test starts with the dialog closed, also after one failed
         // halfway: none sees another's unsaved changes.)
         function cleanup() {
             const dialog = view.form ? findChild(view, "meetingOptionsDialog") : null
             if (dialog && dialog.visible) closeDialog(dialog)
+            if (view.form) { view.form.optionsWanted = false; view.form.optionsSaved = null }
         }
 
         function test_an_open_options_dialog_shows_the_set_picks() {
             const [form, dialog, said] = openBeingSet()
             actions.clear()
-            view.actionDone("newMeetingOptions", JSON.stringify({ joinUrl: dlgLink, subject: "Plan", picks: { AutoAdmittedUsers: "OrganizerOnly" }, failed: [] }), "")
-            compare(asked(), [dlgLink], "read again")
-            form.actionDone("eventOptions", { options: lobbyOption("OrganizerOnly"), beingSet: [], translations: lobbyName }, "")
+            view.actionDone("newMeetingOptions", saved([]), "")
+            compare(asked().map(a => a.joinUrl), [dlgLink], "read again")
+            verify(!said.visible, "nothing being set once answered")
+            form.actionDone("eventOptions", read("OrganizerOnly"), "")
             verify(!said.visible, "nothing being set, nothing not set")
             compare(dialog.value("AutoAdmittedUsers"), "OrganizerOnly")
             verify(dialog.visible)
-            closeDialog(dialog)
         }
 
         function test_an_open_options_dialog_says_the_picks_not_set() {
             const [form, dialog, said] = openBeingSet()
             actions.clear()
-            view.actionDone("newMeetingOptions", JSON.stringify({ joinUrl: dlgLink, subject: "Plan", picks: { AutoAdmittedUsers: "OrganizerOnly" }, failed: ["AutoAdmittedUsers"] }), "")
-            compare(asked(), [dlgLink])
-            form.actionDone("eventOptions", { options: lobbyOption("Everyone"), beingSet: [], translations: lobbyName }, "")
+            view.actionDone("newMeetingOptions", saved(["AutoAdmittedUsers"]), "")
+            compare(asked().map(a => a.joinUrl), [dlgLink])
+            form.actionDone("eventOptions", read("Everyone"), "")
             compare(dialog.value("AutoAdmittedUsers"), "Everyone", "the meeting's value, not the pick")
-            compare(said.text, "Not set: Who can bypass the lobby?. Try again is in the calendar's notice.")
+            compare(said.text, notSetLine)
             verify(dialog.visible)
-            // The answer an error, and the read again failing too: still
-            // shown as picked, and said so.
-            form.optionsWanted = true
-            form.actionDone("eventOptions", { options: lobbyOption("OrganizerOnly"), beingSet: ["AutoAdmittedUsers"], translations: lobbyName }, "")
-            actions.clear()
-            view.actionDone("retryMeetingOptions", JSON.stringify({ joinUrl: dlgLink, picks: { AutoAdmittedUsers: "OrganizerOnly" } }), "Meeting options: 503")
-            compare(asked(), [dlgLink])
+        }
+
+        // The answer an error and the read again failing too: the dialog
+        // still shows the picks, and says so.
+        function test_a_failed_read_after_a_failed_save_says_shown_as_picked() {
+            const [form, dialog, said] = openBeingSet()
+            view.actionDone("newMeetingOptions", JSON.stringify({ joinUrl: dlgLink, picks: lobbyPick }), "Meeting options: 503")
             form.actionDone("eventOptions", {}, "Meeting options: 500")
-            compare(said.text, "Not set (shown as picked): Who can bypass the lobby?. Try again is in the calendar's notice.")
-            closeDialog(dialog)
+            compare(said.text, pickedLine)
+            compare(dialog.value("AutoAdmittedUsers"), "OrganizerOnly")
         }
 
         function test_an_open_options_dialog_keeps_its_unsaved_change() {
             const [form, dialog, said] = openBeingSet()
             dialog.change("AllowMeetingChat", "Disabled")
             dialog.change("AutoAdmittedUsers", "EveryoneInCompany")
-            view.actionDone("newMeetingOptions", JSON.stringify({ joinUrl: dlgLink, picks: { AutoAdmittedUsers: "OrganizerOnly" }, failed: ["AutoAdmittedUsers"] }), "")
-            form.actionDone("eventOptions", { options: lobbyOption("Everyone"), beingSet: [], translations: lobbyName }, "")
+            view.actionDone("newMeetingOptions", saved(["AutoAdmittedUsers"]), "")
+            form.actionDone("eventOptions", read("Everyone"), "")
             compare(dialog.value("AllowMeetingChat"), "Disabled", "unsaved, kept")
             compare(dialog.value("AutoAdmittedUsers"), "EveryoneInCompany", "unsaved, kept over the meeting's value")
             compare(dialog.options.AutoAdmittedUsers.currentValue, "Everyone", "the meeting's value under it")
-            verify(said.text.indexOf("Not set: Who can bypass the lobby?") === 0)
-            closeDialog(dialog)
+            compare(said.text, notSetLine)
         }
 
         function test_another_meeting_or_a_closed_dialog_is_left_alone() {
             const [form, dialog, said] = openBeingSet()
             actions.clear()
-            view.actionDone("newMeetingOptions", JSON.stringify({ joinUrl: dlgLink + "x", picks: { AutoAdmittedUsers: "OrganizerOnly" }, failed: ["AutoAdmittedUsers"] }), "")
+            view.actionDone("newMeetingOptions", JSON.stringify({ joinUrl: otherLink, picks: lobbyPick, failed: ["AutoAdmittedUsers"] }), "")
             compare(asked(), [], "another meeting's: nothing read")
             compare(said.text, "Still being set: Who can bypass the lobby?")
             closeDialog(dialog)
-            view.actionDone("newMeetingOptions", JSON.stringify({ joinUrl: dlgLink, picks: { AutoAdmittedUsers: "OrganizerOnly" }, failed: [] }), "")
+            view.actionDone("newMeetingOptions", saved([]), "")
             compare(asked(), [], "closed: nothing read")
             wait(50)
             verify(!dialog.visible, "not opened again")
         }
 
+        // Options clicked just before the save ends: the save's answer comes
+        // before the opening read's, which still lays the picks over.
+        function test_the_saves_answer_before_the_opening_read_set() {
+            const form = dlgForm()
+            const [dialog, said] = parts()
+            form.optionsWanted = true
+            actions.clear()
+            view.actionDone("newMeetingOptions", saved([]), "")
+            compare(asked().map(a => a.joinUrl), [dlgLink], "read again: the dialog is on its way")
+            form.actionDone("eventOptions", read("OrganizerOnly", ["AutoAdmittedUsers"]), "")
+            tryCompare(dialog, "visible", true)
+            verify(!said.visible, "set: nothing still being set")
+            form.actionDone("eventOptions", read("OrganizerOnly"), "")
+            verify(!said.visible)
+            compare(dialog.value("AutoAdmittedUsers"), "OrganizerOnly")
+        }
+        function test_the_saves_answer_before_the_opening_read_not_set() {
+            const form = dlgForm()
+            const [dialog, said] = parts()
+            form.optionsWanted = true
+            view.actionDone("newMeetingOptions", saved(["AutoAdmittedUsers"]), "")
+            form.actionDone("eventOptions", read("OrganizerOnly", ["AutoAdmittedUsers"]), "")
+            tryCompare(dialog, "visible", true)
+            compare(said.text, pickedLine, "the old read: shown as picked, not being set")
+            form.actionDone("eventOptions", read("Everyone"), "")
+            compare(said.text, notSetLine)
+            compare(dialog.value("AutoAdmittedUsers"), "Everyone")
+        }
+
+        // The event page's own read (CalendarView's openEvent) answered
+        // between the save's answer and the read again: both are shown.
+        function test_the_pages_own_read_between_the_answer_and_the_read_again() {
+            const [form, dialog, said] = openBeingSet()
+            view.actionDone("newMeetingOptions", saved(["AutoAdmittedUsers"]), "")
+            form.actionDone("eventOptions", read("OrganizerOnly", ["AutoAdmittedUsers"]), "")
+            compare(said.text, pickedLine)
+            form.actionDone("eventOptions", read("Everyone"), "")
+            compare(dialog.options.AutoAdmittedUsers.currentValue, "Everyone", "the read again still shown")
+            compare(said.text, notSetLine)
+        }
+
+        // Apply of the option not set, there in the dialog: set, it's no
+        // longer said; a failed Apply leaves it said.
+        function test_applying_the_option_not_set() {
+            const [form, dialog, said] = openBeingSet()
+            view.actionDone("newMeetingOptions", saved(["AutoAdmittedUsers"]), "")
+            form.actionDone("eventOptions", read("Everyone"), "")
+            dialog.change("AutoAdmittedUsers", "OrganizerOnly")
+            actions.clear()
+            dialog.tryApply()
+            compare(asked("setEventOptions").map(a => [a.joinUrl, Object.keys(a.changes)]), [[dlgLink, ["AutoAdmittedUsers"]]])
+            form.actionDone("setEventOptions", {}, "Meeting options: 500")
+            compare(said.text, notSetLine, "a failed Apply: still said")
+            dialog.change("AutoAdmittedUsers", "OrganizerOnly")
+            dialog.tryApply()
+            form.actionDone("setEventOptions", read("OrganizerOnly"), "")
+            verify(!said.visible, "applied: no longer said")
+            compare(dialog.value("AutoAdmittedUsers"), "OrganizerOnly")
+        }
+        // (Another option applied: the one not set is still said.)
+        function test_applying_another_option_keeps_the_one_not_set() {
+            const [form, dialog, said] = openBeingSet()
+            view.actionDone("newMeetingOptions", saved(["AutoAdmittedUsers"]), "")
+            form.actionDone("eventOptions", read("Everyone"), "")
+            dialog.change("AllowMeetingChat", "Disabled")
+            dialog.tryApply()
+            form.actionDone("setEventOptions", read("Everyone"), "")
+            compare(said.text, notSetLine)
+        }
+
+        // Try again started, then Options opened: being set again, and said so.
+        function test_try_again_started_then_options_opened() {
+            const form = dlgForm()
+            const [dialog, said] = parts()
+            view.actionDone("newMeetingOptions", saved(["AutoAdmittedUsers"]), "")
+            const line = view.optionsNotSet.find(l => l.joinUrl === dlgLink)
+            verify(line, "the notice's line")
+            view.retryMeetingOptions(line)
+            form.optionsWanted = true
+            form.actionDone("eventOptions", read("OrganizerOnly", ["AutoAdmittedUsers"]), "")
+            tryCompare(dialog, "visible", true)
+            compare(said.text, "Still being set: Who can bypass the lobby?")
+            view.actionDone("retryMeetingOptions", saved([]), "")
+            form.actionDone("eventOptions", read("OrganizerOnly"), "")
+            verify(!said.visible)
+        }
+
+        // The answer is kept for its meeting only: another meeting opened
+        // in the form shows its own state; the first one, opened again, still
+        // says what wasn't set.
+        function test_the_answer_is_kept_for_its_meeting_only() {
+            const form = dlgForm()
+            const [dialog, said] = parts()
+            view.actionDone("newMeetingOptions", saved(["AutoAdmittedUsers"]), "")
+            form.event = Object.assign({}, form.event, { join_url: otherLink })
+            form.optionsWanted = true
+            form.actionDone("eventOptions", read("OrganizerOnly", ["AutoAdmittedUsers"], otherLink), "")
+            tryCompare(dialog, "visible", true)
+            compare(said.text, "Still being set: Who can bypass the lobby?", "the other meeting's own")
+            closeDialog(dialog)
+            form.event = Object.assign({}, form.event, { join_url: dlgLink })
+            form.optionsWanted = true
+            form.actionDone("eventOptions", read("Everyone"), "")
+            tryCompare(dialog, "visible", true)
+            compare(said.text, notSetLine)
+        }
+
+        // Three long names at the dialog's width: the line is cut off, and
+        // its whole text is the tooltip and the accessible name.
+        function test_a_long_not_set_line_is_whole_in_its_tooltip() {
+            const [form, dialog, said] = openBeingSet()
+            view.actionDone("newMeetingOptions", JSON.stringify({ joinUrl: dlgLink, picks: { AutoAdmittedUsers: "OrganizerOnly", AutoRecordAndTranscribeMode: "AutoRecordingAndTranscription", AllowedPresenters: "OrganizerOnly" },
+                                                                failed: ["AutoAdmittedUsers", "AutoRecordAndTranscribeMode", "AllowedPresenters"] }), "")
+            form.actionDone("eventOptions", Object.assign(read("Everyone"), { translations: Object.assign({ meetingsOptions_AutoRecordAndTranscribeMode: "Record and transcribe automatically",
+                                                                                                       meetingsOptions_AllowedPresenters: "Who can present?" }, lobbyName) }), "")
+            const whole = "Not set: \u201cWho can bypass the lobby?\u201d, \u201cRecord and transcribe automatically\u201d, \u201cWho can present?\u201d. Try again is in the calendar's notice."
+            compare(said.text, whole)
+            verify(said.truncated, "cut off at " + said.width + " (" + said.implicitWidth + " wide)")
+            const tip = findChild(view, "optionsBeingSetTip")
+            verify(tip, "the tooltip")
+            compare(tip.text, whole)
+            compare(said.Accessible.name, whole)
+        }
+
+        // Another meeting's answer while Options is on its way here: not
+        // opened with its values (nor its Apply sent here).
+        function test_another_meetings_answer_while_options_is_wanted() {
+            const form = dlgForm()
+            const [dialog, said] = parts()
+            const before = form.facilitatorOn
+            form.optionsWanted = true
+            form.actionDone("eventOptions", Object.assign(read("Everyone", [], otherLink), { facilitator: true }), "")
+            wait(50)
+            verify(!dialog.visible, "not opened with another meeting's values")
+            compare(form.facilitatorOn, before, "nor its Facilitator taken")
+            form.actionDone("eventOptions", read("OrganizerOnly"), "")
+            tryCompare(dialog, "visible", true)
+            compare(dialog.value("AutoAdmittedUsers"), "OrganizerOnly")
+        }
     }
 }

@@ -767,6 +767,9 @@ Item {
     // ── opening ─────────────────────────────────────────────────────
     function reset() {
         loading = true
+        // (What a meeting's picks answered is kept: it's checked against
+        // the meeting shown, so another meeting's form ignores it.)
+        optionsApplying = []
         editingId = ""; required = []; optional = []; showOptional = false; targetCalendar = ""
         allDay = false; recurrence = null; location = ""; online = true; onlineExplicit = false
         channel = null; personalInvites = false; facilitator = false; personalMeeting = null; personalDraft++; personalOptionsPending = false
@@ -5615,34 +5618,28 @@ Item {
         else if (op === "attachmentFile" && !error && r.path) { if (!r.download) backend.openLocalPath(r.path) }
         // (Preview of a kind it won't open, a program or a page: why.)
         else if (op === "attachmentFile" && error) backend.statusText = error
+        // (Another meeting's answer, one opened before this: neither its
+        // values nor its Facilitator are this meeting's, and its Apply
+        // would write here. A failed read or Apply changes nothing: what
+        // the dialog shows and says stays.)
+        else if ((op === "eventOptions" || op === "setEventOptions") && (r.joinUrl || "") !== (event.join_url || "")) return
         else if ((op === "eventOptions" || op === "setEventOptions") && !error) {
             if (r.facilitator !== undefined && r.facilitator !== null) facilitatorOn = r.facilitator
             // (The dialog takes the options by name.)
             const byName = {}
             for (const o of r.options || []) byName[o.name] = o
-            // (A new meeting's picks still being set: TASK-1091.)
-            if (op === "eventOptions" && optionsRefresh) {
-                // (Read again once the picks were answered: what wasn't set
-                // is said, and isn't "being set" even if a later start will
-                // try it; shown as picked when the read still lays it over.)
-                const not = optionsNotSet
-                const being = r.beingSet || []
-                meetingOptions.beingSet = being.filter(n => not.indexOf(n) < 0)
-                meetingOptions.notSet = not
-                meetingOptions.notSetPicked = not.some(n => being.indexOf(n) >= 0)
-            } else if (op === "eventOptions") { meetingOptions.beingSet = r.beingSet || []; meetingOptions.notSet = []; meetingOptions.notSetPicked = false }
+            // (Applied: the names applied are set now, whatever the picks'
+            // answer said of them.)
+            if (op === "setEventOptions" && optionsSaved) {
+                const applied = optionsApplying
+                optionsSaved = Object.assign({}, optionsSaved, { notSet: optionsSaved.notSet.filter(n => applied.indexOf(n) < 0) })
+            }
+            // (An Apply's answer lays nothing over: the meeting's values.)
+            showPicksState(op === "eventOptions" ? (r.beingSet || []) : optionsSaved ? [] : null)
             if (optionsWanted) { optionsWanted = false; meetingOptions.options = byName; meetingOptions.people = r; meetingOptions.open() }
-            // (The dialog's unsaved changes stay: they're shown over these.)
-            else if (op === "setEventOptions" || optionsRefresh) { optionsRefresh = false; meetingOptions.options = byName; meetingOptions.people = r }
-        }
-        // (Read again once the picks were answered, and that read failed:
-        // nothing is still being set; what wasn't is said, still shown as
-        // picked, as it was being set.)
-        else if (op === "eventOptions" && error && optionsRefresh) {
-            optionsRefresh = false
-            meetingOptions.notSetPicked = optionsNotSet.some(n => meetingOptions.beingSet.indexOf(n) >= 0)
-            meetingOptions.beingSet = []
-            meetingOptions.notSet = optionsNotSet
+            // (Open: any answer for its meeting shows the values as they are
+            // now. The dialog's unsaved changes stay: they're shown over these.)
+            else if (op === "setEventOptions" || meetingOptions.visible) { meetingOptions.options = byName; meetingOptions.people = r }
         }
         else if ((op === "personalMeetingOptions" || op === "setPersonalMeetingOptions") && r.draft !== undefined && r.draft !== personalDraft) return
         else if ((op === "personalMeetingOptions" || op === "setPersonalMeetingOptions") && !error) {
@@ -5665,22 +5662,47 @@ Item {
         else if (op === "editorOptions" || op === "setEditorOptions") editorSettings.answer(op, r, error)
     }
     property bool optionsWanted: false
-    /// The open options dialog is being read again (TASK-1091: its meeting's
-    /// picks were answered meanwhile), and the picks that answer said
-    /// weren't set.
-    property bool optionsRefresh: false
-    property var optionsNotSet: []
+    /// This meeting's picks, answered (TASK-1091): { joinUrl, notSet: the
+    /// names not set }, kept from the answer on, the dialog open or not, so
+    /// that every later read of the meeting is taken by it, in whatever
+    /// order the answers come; kept when another meeting is opened and this
+    /// one again. null: not answered (or being set again).
+    property var optionsSaved: null
+    /// The names an Apply on its way sends.
+    property var optionsApplying: []
     /// A new meeting's picks answered (a "newMeetingOptions" or Try again
-    /// answer and its error): an options dialog open on that meeting reads
-    /// the meeting's options again and says which picks weren't set (the
-    /// calendar's notice has Try again). Its unsaved changes stay; another
-    /// meeting's dialog, or a closed one, is left alone.
+    /// answer and its error). For this form's meeting it's kept, and an
+    /// options dialog open or on its way reads the meeting again; another
+    /// meeting's answer is left alone.
     function optionsAnswered(answer, error) {
         const joinUrl = (answer || {}).joinUrl || ""
-        if (!joinUrl || !meetingOptions.visible || !event || event.join_url !== joinUrl) return
-        optionsNotSet = PaneOptions.notSetNames(answer, error)
-        optionsRefresh = true
-        calendarCall("eventOptions", { joinUrl: joinUrl })
+        if (!joinUrl || !event || event.join_url !== joinUrl) return
+        optionsSaved = { joinUrl: joinUrl, notSet: PaneOptions.notSetNames(answer, error) }
+        // (Open: said at once, until the read comes.)
+        if (meetingOptions.visible) showPicksState(null)
+        if (meetingOptions.visible || optionsWanted) calendarCall("eventOptions", { joinUrl: joinUrl })
+    }
+    /// A Try again started for that meeting: its picks are being set again
+    /// (the next read says so), so what was answered is forgotten.
+    function optionsRetrying(joinUrl) {
+        if (optionsSaved && optionsSaved.joinUrl === joinUrl) optionsSaved = null
+    }
+    /// The dialog's "being set" and "not set" lines for an answer: `being`
+    /// the names a read laid over the values (null: no new read). Once the
+    /// picks were answered nothing is being set; the names not set are
+    /// said, as picked if a read still lays them over (or did, and no read
+    /// has come since).
+    function showPicksState(being) {
+        const saved = optionsSaved && optionsSaved.joinUrl === event.join_url ? optionsSaved : null
+        if (!saved) {
+            if (being !== null) { meetingOptions.beingSet = being; meetingOptions.notSet = []; meetingOptions.notSetPicked = false }
+            return
+        }
+        const shown = being !== null ? being : meetingOptions.beingSet
+        const picked = saved.notSet.some(n => shown.indexOf(n) >= 0)
+        meetingOptions.notSetPicked = being !== null ? picked : (picked || (meetingOptions.notSetPicked && saved.notSet.length > 0))
+        meetingOptions.beingSet = []
+        meetingOptions.notSet = saved.notSet
     }
     /// A OneDrive file's link at the cursor, as Outlook's Share link and
     /// Upload and share put it (captured 2026-11-24): its read-only link
@@ -5807,7 +5829,7 @@ Item {
         objectName: "meetingOptionsDialog"
         onApply: changes => {
             if (root.personalMeeting && !root.existing) root.calendarCall("setPersonalMeetingOptions", { meeting: root.personalMeeting, changes: changes, draft: root.personalDraft })
-            else root.calendarCall("setEventOptions", { joinUrl: root.event.join_url, changes: changes })
+            else { root.optionsApplying = Object.keys(changes); root.calendarCall("setEventOptions", { joinUrl: root.event.join_url, changes: changes }) }
         }
         onUpgrade: root.upgradeRequested()
     }
