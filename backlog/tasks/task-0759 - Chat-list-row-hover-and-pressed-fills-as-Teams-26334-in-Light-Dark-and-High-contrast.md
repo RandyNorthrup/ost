@@ -3,10 +3,10 @@ id: TASK-0759
 title: >-
   Chat list row hover and pressed fills as Teams 26334 in Light, Dark and High
   contrast
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-12T08:47:00Z'
-updated_date: '2026-12-23T18:28:00Z'
+updated_date: '2026-12-24T07:17:00Z'
 labels:
   - parity
   - desktop
@@ -97,4 +97,12 @@ Fourth slot, testpc2, 2026-12-23 18:15–18:25 UTC (s0759e; OST Test 2; this bra
 - Team row hovered again: #FCFCFC / #232323 / #1AEBFF, 32 tall. See all your teams hovered: no fill in any theme (the pane's colour).
 - Teams 26334's Teams view (CDP, hover only, Light): a team row's hover fill is 32 tall (rgba(255,255,255,0.7)), and See all your teams has no hover fill (transparent). OST draws both the same way. Section headers (Quick views, Teams and channels, Communities) hover rgba(255,255,255,0.7), 28 tall, as OST's do.
 - 0 QML errors in OST's logs. OST test channel was already hidden (nothing changed). Teams' debugging port off again and Teams signed in as OST Test 2; OST stopped, its tokens and folders removed; testpc2 muted.
+
+Closing sweep 2026-12-24: on main (887add489, 185e86071, 69b75aa47, d7d524bae, 850169afe). Proved by desktop/tests/tst_chat_list_hover.qml (test_a_section_header_hovers_and_presses_as_a_row, test_a_quick_views_text_darkens_hovered) and the testpc2 side-by-side slots recorded above (Light, Dark, High contrast).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Chat list rows hover and press with Teams 26334's fills in Light, Dark and High contrast: team rows, section headers and See all your teams, as measured over CDP. On main (887add489 and follow-ups). Proved by tst_chat_list_hover.qml and the testpc2 side-by-side slots.
+<!-- SECTION:FINAL_SUMMARY:END -->

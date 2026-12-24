@@ -3,10 +3,10 @@ id: TASK-1046
 title: >-
   Harness: the screenshot timer ends test-mode runs after about 30 s without
   saying so
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-24T01:57:00Z'
-updated_date: '2026-12-24T02:53:00Z'
+updated_date: '2026-12-24T07:17:00Z'
 labels:
   - harness
   - desktop
@@ -36,4 +36,12 @@ Which unskipped modes rely on the timer (2026-12-24 02:55 UTC; the timer's runni
 - End the run themselves (the timer only matters if it fires first): --activity-test, --agenda-strip-test, --agent-answers-test, --agent-welcome-test, --cal-watch, --join-notes (call_notes_test), --calls-lines-test, --cqf-setting-test, --cqf-test, --draft-test, --find-test, --help-test, --open-channel, --call-out, --call-person, --reply-test (the timer returns early for it), --app-details, --stamp-test.
 - Never end it, so the timer's picture and quit are their end. With a --*-test flag, now exit 3 with HARNESS-SHOT-TIMER: --agenda-test (calendar agent), --breakout-test (meetx), --hold-test (calls), --tile-menu-test (meetx, HarnessMode_tile_attendee.qml). Each owner either adds the flag to the timer's running and ends the run in the mode, or leaves it and reads exit 3 as the end.
 - Never end it but have no -test flag, so they quit 0 as before: --breakout-watch, --consult-call, --hangup-after, --join-frames, --join-interpreter, --join-lobby-chat, --join-notes (join_notes), --join-recording-consent, --join-pages, --join-view (meetx and calls).
+
+Closing sweep 2026-12-24: on main (76f643ddf). Proved by tools/harness/test_picture_timer.py (test_a_test_run_the_timer_ends_says_so_and_fails, test_the_slot_runs_modes_are_left_out, test_left_out_reads_both_forms).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The harness's screenshot timer now says when it ends a test-mode run (HARNESS-SHOT-TIMER) and exits 3 instead of 0 (76f643ddf). Modes run by the slot runners are left out. Proved by tools/harness/test_picture_timer.py.
+<!-- SECTION:FINAL_SUMMARY:END -->

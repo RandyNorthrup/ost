@@ -3,11 +3,11 @@ id: TASK-1012
 title: >-
   What a person typed survives a failed send: the chat message, Meet now's
   title, an edit
-status: In Progress
+status: Done
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-22T23:24:00Z'
-updated_date: '2026-12-23T03:53:00Z'
+updated_date: '2026-12-24T07:17:00Z'
 labels:
   - messaging
   - bug
@@ -51,4 +51,12 @@ Built so far (part 3, the edit draft): a failed edit of a chat message, channel 
 - The title bar's quickSender is now required and its silent fallback to ChatBackend is gone (tst_title_bar_slash_chat.qml makes one without it: none is made).
 
 Codex on #892: the edit draft now puts back the whole edit state as Done left it (importance, the clip and removed clips, removed Loop components, removed files, local files, a post's subject and who may reply; a rich edit's text through RichText's importHtml). tst_compose_edit_draft.qml's round-trip test compares a second Done with the first, field by field; still chosen again by hand: cloud files, a new Loop component, other channels.
+
+Closing sweep 2026-12-24: on main since #890 (152bba02d, fcff69bb4) and #892 (e0f8e2461, f3cc5791f, b79bca095, a2d5bd257), with the 0.6.3 merge-back b766517c5. Proved by desktop/tests/tst_title_bar_slash_chat.qml (test_a_failed_message_is_kept_in_their_card_and_you_are_told, test_one_refused_before_it_went_is_kept_with_why, test_the_sender_is_required), tst_meet_now_title.qml (test_a_title_not_saved_is_given_back_to_tell_the_person), src/api/chat_net_tests.rs and msgactions_net_tests.rs (429 and no network), tst_compose_edit_draft.qml and desktop/src/edit_drafts_tests.rs.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+What a person typed survives a failed send: the chat message, Meet now's title, an edit (field by field) and files with a message are kept or given back with why (#890, #892, merged back from 0.6.3). Proved by the QML tests for the title bar's slash chat, Meet now's title and edit drafts, and by the chat and message-action net tests.
+<!-- SECTION:FINAL_SUMMARY:END -->
