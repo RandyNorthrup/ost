@@ -129,10 +129,11 @@ Item {
     property date endAt: new Date()
     property bool allDay: false
     property var recurrence: null      // {unit, interval, days, start, end, patternType, …}
-    /// The words for a series' kept repeat, as its save would send it
-    /// (CalendarView: the calendar backend's keptRepeatText; TASK-1065):
-    /// (kept, recurrence as the form sends it, start) => text, "" for none.
-    property var keptRepeatText: null
+    /// What says a series' kept repeat as its save would send it
+    /// (CalendarView, through the calendar backend; TASK-1065): an object
+    /// whose keptRepeatText(kept, recurrence as the form sends it, start)
+    /// gives the words, "" for none.
+    property var keptRepeatSource: null
     property string location: ""
     /// Teams' location chips (a channel meeting's page lists each place,
     /// its own "Microsoft Teams Meeting" too): [{name, address, room}],
@@ -807,8 +808,8 @@ Item {
         if (!r) return qsTr("Does not repeat")
         // (A series' rule as read: Teams' words for the rule a save sends,
         // not the form's lossy reading of it; TASK-1065.)
-        const kept = keptRepeatText ? SeriesKept.keptArgs(r) : null
-        const said = kept ? keptRepeatText(kept, sentRecurrence(r), startAt) : ""
+        const kept = keptRepeatSource ? SeriesKept.keptArgs(r) : null
+        const said = kept ? keptRepeatSource.keptRepeatText(kept, sentRecurrence(r), startAt) : ""
         if (said) return said
         const n = r.interval, s = fmtDate(r.start), e = r.end ? fmtDate(r.end) : ""
         const d = r.days.slice().sort()

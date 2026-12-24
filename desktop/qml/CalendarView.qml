@@ -460,9 +460,10 @@ Item {
     signal updateEvent(string id, string subject, string startUtc, string endUtc)
     /// calendarBackend.calendarAction(op, argsJson).
     signal calendarAction(string op, string argsJson)
-    /// calendarBackend.keptRepeatText(argsJson): the form's words for a
-    /// series' kept repeat (TASK-1065).
-    property var keptRepeatWords: null
+    /// The calendar backend (Main's calendarBackend): its
+    /// keptRepeatText(argsJson) gives the form's words for a series' kept
+    /// repeat (TASK-1065).
+    property var keptRepeatSource: null
     /// A channel meeting's "+" (Add a tab): its tabs' home
     /// ("<channel>;messageid=<post>") and its team.
     signal addMeetingTab(string home, string teamId)
@@ -1124,6 +1125,13 @@ Item {
     /// The form's repeat ({patternType, daily|weekly|monthly|yearly, range})
     /// as the calendar backend takes it: {pattern, range} with local
     /// midnights, from `start` without a range start.
+    /// The form's words for a series' kept repeat (MeetingForm's
+    /// keptRepeatSource): the rule `kept` read, the form's recurrence `r`
+    /// as its save sends it, the series' `start`; "" for none (TASK-1065).
+    function keptRepeatText(kept, r, start) {
+        return keptRepeatSource ? keptRepeatSource.keptRepeatText(JSON.stringify({
+            read: kept.read, marks: kept.marks, recurrence: root.sentRecurrence(r, start), start: start.toISOString() })) : ""
+    }
     function sentRecurrence(r, start) {
         const pattern = { patternType: r.patternType }
         for (const k of ["daily", "weekly", "monthly", "yearly"]) if (r[k]) pattern[k] = r[k]
@@ -5501,8 +5509,7 @@ Item {
                     categoryTagOf: c => root.categoryTag(c)
                     // (The words for a kept repeat come from the very rule a save
                     // sends; TASK-1065.)
-                    keptRepeatText: (kept, r, start) => root.keptRepeatWords ? root.keptRepeatWords(JSON.stringify({
-                        read: kept.read, marks: kept.marks, recurrence: root.sentRecurrence(r, start), start: start.toISOString() })) : ""
+                    keptRepeatSource: root
                     onCommand: act => root.formAct(act)
                     onCalendarCall: (op, args) => root.calendarAction(op, JSON.stringify(Object.assign({ id: form.event.id || "" }, args || {})))
                     onCopilotPrompt: label => { if (label) root.openCopilotWith(label, true); else root.copilotOpen = !root.copilotOpen }

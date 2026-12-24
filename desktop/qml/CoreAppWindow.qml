@@ -55,9 +55,9 @@ Window {
     /// The chat shown beside the list or the feed.
     property string chatId: ""
     property string chatName: ""
-    /// calendarBackend.keptRepeatText (Main's): the event form's words for a
-    /// series' kept repeat (TASK-1065).
-    property var keptRepeatWords: null
+    /// Main's calendarBackend: its keptRepeatText gives the event form's
+    /// words for a series' kept repeat (TASK-1065).
+    property var keptRepeatSource: null
     signal openInMain(string kind, var data)
     readonly property string key: "win:" + chatId
     readonly property var messages: {
@@ -284,7 +284,7 @@ Window {
                 // Its actions are marked as this window's, so their answers
                 // come back here (calendar_place.mjs).
                 onCalendarAction: (op, args) => calendarBackend.calendarAction(op, CalPlace.tag(args, win.calendarKey))
-                keptRepeatWords: win.keptRepeatWords
+                keptRepeatSource: win.keptRepeatSource
                 onJoinWithId: (id, pass) => calendarBackend.calendarAction("joinById", CalPlace.tag(JSON.stringify({ meetingId: id, passcode: pass }), win.calendarKey))
                 onRangeChanged: (s, e) => calendarBackend.loadCalendarWindow(win.calendarKey, s, e)
                 onSearchPeople: q => chatBackend.searchPeople(q)
