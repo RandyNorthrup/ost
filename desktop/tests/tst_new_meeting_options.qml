@@ -502,6 +502,55 @@ Item {
             compare(said.Accessible.name, whole)
         }
 
+        // Two meetings: A's kept answer is A's. Applying the lobby in B
+        // leaves A's "Not set"; an Apply in B keeps B's own "being set".
+        function test_another_meetings_apply_leaves_the_kept_answer() {
+            const form = dlgForm()
+            const [dialog, said] = parts()
+            view.actionDone("newMeetingOptions", saved(["AutoAdmittedUsers"]), "")
+            form.event = Object.assign({}, form.event, { join_url: otherLink })
+            form.optionsWanted = true
+            form.actionDone("eventOptions", read("OrganizerOnly", ["AutoAdmittedUsers"], otherLink), "")
+            tryCompare(dialog, "visible", true)
+            dialog.change("AllowMeetingChat", "Disabled")
+            dialog.tryApply()
+            form.actionDone("setEventOptions", read("OrganizerOnly", [], otherLink), "")
+            compare(said.text, "Still being set: Who can bypass the lobby?", "B's own, kept")
+            dialog.change("AutoAdmittedUsers", "Everyone")
+            dialog.tryApply()
+            form.actionDone("setEventOptions", read("Everyone", [], otherLink), "")
+            closeDialog(dialog)
+            form.event = Object.assign({}, form.event, { join_url: dlgLink })
+            form.optionsWanted = true
+            form.actionDone("eventOptions", read("Everyone"), "")
+            tryCompare(dialog, "visible", true)
+            compare(said.text, notSetLine, "A's still said")
+        }
+
+        // Options asked for and then not wanted any more: another meeting
+        // opened (its page's own read), or the read failed. A later read
+        // opens nothing.
+        function test_options_asked_for_then_another_meeting_opened() {
+            const form = dlgForm()
+            const [dialog, said] = parts()
+            form.optionsWanted = true
+            view.openPage({ id: "B", subject: "B", join_url: otherLink, is_organizer: true, start: "2027-01-11T09:00:00", end: "2027-01-11T09:30:00" }, "")
+            verify(view.form === form, "the same form")
+            compare(form.event.join_url, otherLink, "B open")
+            form.actionDone("eventOptions", read("OrganizerOnly", [], otherLink), "")
+            wait(50)
+            verify(!dialog.visible, "B's page read opens nothing")
+        }
+        function test_options_asked_for_then_the_read_failed() {
+            const form = dlgForm()
+            const [dialog, said] = parts()
+            form.optionsWanted = true
+            form.actionDone("eventOptions", {}, "Meeting options: 500")
+            form.actionDone("eventOptions", read("OrganizerOnly"), "")
+            wait(50)
+            verify(!dialog.visible, "a later read opens nothing")
+        }
+
         // Another meeting's answer while Options is on its way here: not
         // opened with its values (nor its Apply sent here).
         function test_another_meetings_answer_while_options_is_wanted() {

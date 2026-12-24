@@ -768,8 +768,9 @@ Item {
     function reset() {
         loading = true
         // (What a meeting's picks answered is kept: it's checked against
-        // the meeting shown, so another meeting's form ignores it.)
-        optionsApplying = []
+        // the meeting shown, so another meeting's form ignores it. Options
+        // asked for on the meeting before isn't opened on this one.)
+        optionsApplying = []; optionsWanted = false
         editingId = ""; required = []; optional = []; showOptional = false; targetCalendar = ""
         allDay = false; recurrence = null; location = ""; online = true; onlineExplicit = false
         channel = null; personalInvites = false; facilitator = false; personalMeeting = null; personalDraft++; personalOptionsPending = false
@@ -5622,6 +5623,9 @@ Item {
         // values nor its Facilitator are this meeting's, and its Apply
         // would write here. A failed read or Apply changes nothing: what
         // the dialog shows and says stays.)
+        // (A failed read: Options, if asked for, isn't opened by a later
+        // answer nobody asked for.)
+        else if (op === "eventOptions" && error) optionsWanted = false
         else if ((op === "eventOptions" || op === "setEventOptions") && (r.joinUrl || "") !== (event.join_url || "")) return
         else if ((op === "eventOptions" || op === "setEventOptions") && !error) {
             if (r.facilitator !== undefined && r.facilitator !== null) facilitatorOn = r.facilitator
@@ -5630,12 +5634,12 @@ Item {
             for (const o of r.options || []) byName[o.name] = o
             // (Applied: the names applied are set now, whatever the picks'
             // answer said of them.)
-            if (op === "setEventOptions" && optionsSaved) {
+            if (op === "setEventOptions" && optionsSavedHere) {
                 const applied = optionsApplying
                 optionsSaved = Object.assign({}, optionsSaved, { notSet: optionsSaved.notSet.filter(n => applied.indexOf(n) < 0) })
             }
             // (An Apply's answer lays nothing over: the meeting's values.)
-            showPicksState(op === "eventOptions" ? (r.beingSet || []) : optionsSaved ? [] : null)
+            showPicksState(op === "eventOptions" ? (r.beingSet || []) : optionsSavedHere ? [] : null)
             if (optionsWanted) { optionsWanted = false; meetingOptions.options = byName; meetingOptions.people = r; meetingOptions.open() }
             // (Open: any answer for its meeting shows the values as they are
             // now. The dialog's unsaved changes stay: they're shown over these.)
@@ -5668,6 +5672,8 @@ Item {
     /// order the answers come; kept when another meeting is opened and this
     /// one again. null: not answered (or being set again).
     property var optionsSaved: null
+    /// optionsSaved when it's this form's meeting's, else null.
+    readonly property var optionsSavedHere: optionsSaved && event && optionsSaved.joinUrl === event.join_url ? optionsSaved : null
     /// The names an Apply on its way sends.
     property var optionsApplying: []
     /// A new meeting's picks answered (a "newMeetingOptions" or Try again
@@ -5693,7 +5699,7 @@ Item {
     /// said, as picked if a read still lays them over (or did, and no read
     /// has come since).
     function showPicksState(being) {
-        const saved = optionsSaved && optionsSaved.joinUrl === event.join_url ? optionsSaved : null
+        const saved = optionsSavedHere
         if (!saved) {
             if (being !== null) { meetingOptions.beingSet = being; meetingOptions.notSet = []; meetingOptions.notSetPicked = false }
             return
