@@ -18,24 +18,31 @@ pub(super) const RETRY_AFTER: Duration = Duration::from_secs(3);
 /// Follows the call endpoints as sessions publish them: each address
 /// (`surl`, `epid`) is handed to `moved`, and the next waits until that's
 /// done (never two at once). Of addresses published meanwhile, only the
-/// newest is handled. `nudged` hands the live one over again: a call that
-/// was being joined as a session registered lands with the older address.
+/// newest is handled. `nudged` hands over the live one (`live`, the one a
+/// call's callbacks are checked against; none: nothing): a call that was
+/// being joined as a session registered lands with the older address. (The
+/// watch's value can trail `live` for a moment as a session publishes:
+/// handing that over would leave the call behind and nudging again.)
 pub(super) async fn follow<F: Future<Output = ()>>(
     mut changes: tokio::sync::watch::Receiver<Option<(String, String)>>,
     nudged: &tokio::sync::Notify,
+    live: impl Fn() -> Option<(String, String)>,
     mut moved: impl FnMut(String, String) -> F,
 ) {
+    let mut now = changes.borrow_and_update().clone();
     loop {
-        let now = changes.borrow_and_update().clone();
         if let Some((surl, epid)) = now {
             moved(surl, epid).await;
         }
-        tokio::select! {
-            changed = changes.changed() => if changed.is_err() {
-                return;
-            },
-            () = nudged.notified() => {}
-        }
+        now = tokio::select! {
+            changed = changes.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                changes.borrow_and_update().clone()
+            }
+            () = nudged.notified() => live(),
+        };
     }
 }
 

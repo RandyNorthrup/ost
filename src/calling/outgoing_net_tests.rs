@@ -3157,8 +3157,13 @@ fn without_a_notification_link_the_callbacks_move_and_nothing_is_sent() {
     let _server = server();
     let mut c = call();
     c.notification_link = None;
+    crate::trouter::test_endpoint::set(Some((NEW_SESSION.into(), NEW_EP.into())));
+    assert!(c.callbacks_behind_live_session());
     assert!(c.links_update_for(NEW_SESSION, NEW_EP).is_none());
     assert_eq!(c.callbacks, new_base());
+    // Not behind any more: the call slot doesn't nudge for it again.
+    assert!(!c.callbacks_behind_live_session());
+    crate::trouter::test_endpoint::set(None);
 }
 
 #[test]
