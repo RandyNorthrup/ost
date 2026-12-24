@@ -3,7 +3,6 @@
 # does, and on a listed file that no longer does. The list only shrinks: type
 # a file with tools/qml/type_theme.py <file> and take it off.
 desktop/qml/CalendarView.qml
-desktop/qml/ChannelPosts.qml
 desktop/qml/MeetingForm.qml
 desktop/qml/PostBody.qml
 desktop/qml/PostThread.qml

@@ -70,7 +70,7 @@ export const RICH_TEXT_ALLOW = [
   // ChannelNotifyDialog.qml
   { file: "ChannelNotifyDialog.qml", id: "e7d79279f6", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // (dlg.chat ? ((dlg.loaded && dlg.loaded.desktop_off) ? qsTr("Desktop no
   // ChannelPosts.qml
-  { file: "ChannelPosts.qml", id: "0a9a084db5", why: "every outside string in it is escaped in QML first" }, // card.subjectText ? theme.markText(card.subjectText, root.markFor(card.
+  { file: "ChannelPosts.qml", id: "d139197ecf", why: "every outside string in it is escaped in QML first" }, // card.subjectText ? root.th.markText(card.subjectText, root.markFor(card.
   // ChatRequestView.qml
   { file: "ChatRequestView.qml", id: "2199380fc6", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // (root.mailPrivate ? "<b>" + qsTr("Note: ", "messaging:k6f4shg5b").trim
   { file: "ChatRequestView.qml", id: "e1ccb85883", why: "every outside string in it is escaped in QML first" }, // root.th.linkCss(root.th.brandForeground1, true) + root.th.esc(qsTr("By selec
