@@ -591,6 +591,10 @@ impl Drop for ClipFramesRust {
 }
 
 #[cfg(test)]
+#[path = "clip_frames_item_tests.rs"]
+mod item_tests;
+
+#[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
