@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-12T07:09:00Z'
-updated_date: '2026-12-23T19:57:00Z'
+updated_date: '2026-12-24T03:19:00Z'
 labels:
   - calendar
   - event-form
@@ -45,4 +45,15 @@ Close (AC #3, #6), read in Teams desktop 26334.1708.5530.6563 on testpc2 as OST 
 Built (64a38b62b, local): the New event bar's Close asks the hosted page as a closing tab does (RequestClose, its beforeunload). It closes when the page may go, shows Outlook's Discard event when the page asks, and closes after 5 s if the page doesn't answer. tst_page_close_guard.qml: 8 tests pass; the red drill fails 5. Still to read live: that Outlook's compose page asks in its beforeunload once it holds changes.
 
 Taken over by the calendar agent (2026-12-23, after cal56). Next: the New event list (AC #7), from cal54/cal56/cal57's dumps of Teams 26334's form and from OST's entry points in the code; then #3 and #6 after cal58's legs B and C (OST's Close, 2026-12-24 03:00 UTC).
+
+cal58 (2026-12-24 03:00 UTC, OST cal55 build sha256 8975d0b89054, test2 on testpc2): legs B and C INVALID, nothing typed. Two causes, both ours: a second, older typer() further down the runner replaced the new one, and OST's New event compose frame isn't listed in /json/list, so a target id can't reach it. The second is now handled by cdpframe.mjs, which goes through the page's own session to in-process and out-of-process frames alike.
+
+cal58b (03:13-03:18 UTC, same build), evidence for B, not yet the criterion:
+- cdpframe reached Outlook's compose frame (fields: Add title; Invite required attendees; Add a room or location; Event body; ...).
+- It typed 'OST TEST cal58b proof' into Add title, and the type call's own read-back held that text. OST's picture shows the title.
+- cv.closeCompose() then gave open=true, asking=true, phase=question, pageAsked=true, with Outlook's 'Discard event: Are you sure you want to discard this event? OK / Cancel'.
+- OK closed it (open=false), and nothing was saved.
+- The runner's verdict line reads NOT PROVEN only because its separate read-back looked at aria-label alone, while the title field carries 'Add title' as its placeholder.
+
+#3 and #6 are ticked only after cal60 (08:20 UTC), which runs the whole flow with a proper read-back as its first, stopping leg.
 <!-- SECTION:NOTES:END -->
