@@ -123,15 +123,15 @@ fn a_number_invited_into_a_call_is_a_chat_target_as_teams() {
         Some(json!({ "kind": "person", "oid": "9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5" }))
     );
     assert_eq!(
-        invitee_target("4:+18056971662"),
-        Some(json!({ "kind": "phone", "mri": "4:+18056971662" }))
+        invitee_target("4:+18055550100"),
+        Some(json!({ "kind": "phone", "mri": "4:+18055550100" }))
     );
     assert_eq!(invitee_target("4:"), None);
     assert_eq!(invitee_target("28:bot"), None);
-    assert!(is_phone_invitee("4:8056971662;ext=5"));
+    assert!(is_phone_invitee("4:8055550100;ext=5"));
     assert!(!is_phone_invitee("8:orgid:x"));
-    assert!(is_e164("+18056971662"));
-    assert!(!is_e164("8056971662;ext=5"));
+    assert!(is_e164("+18055550100"));
+    assert!(!is_e164("8055550100;ext=5"));
     assert!(!is_e164("+"));
     assert!(!is_e164("5646.363"));
     // What Teams' picker makes of text that isn't a number rings nobody
@@ -148,7 +148,7 @@ fn a_dialed_number_rings_its_work_user_but_not_you_or_the_peer() {
     let me = "8:orgid:aaaaaaaa-0000-4000-8000-000000000001";
     let peer = "8:orgid:bbbbbbbb-0000-4000-8000-000000000002";
     let other = "8:orgid:cccccccc-0000-4000-8000-000000000003";
-    let n = "4:+18056971662";
+    let n = "4:+18055550100";
     assert_eq!(dialed_number_invitee(n, None, me, peer).as_deref(), Some(n));
     assert_eq!(
         dialed_number_invitee(n, Some(other.into()), me, peer).as_deref(),

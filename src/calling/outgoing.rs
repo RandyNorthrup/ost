@@ -7320,7 +7320,7 @@ mod tests {
         let b = invite_body(
             &from,
             "19:cf0fbb1a40c54d228be1567bbf0b0bf2@thread.v2",
-            &[("4:+18056971662".into(), "pid-n".into())],
+            &[("4:+18055550100".into(), "pid-n".into())],
             None,
             |p| format!("cb/{p}"),
         );
@@ -7328,7 +7328,7 @@ mod tests {
             b,
             serde_json::json!({
                 "disableUnmute": false,
-                "participants": { "from": from, "to": [{ "id": "4:+18056971662", "participantId": "pid-n" }] },
+                "participants": { "from": from, "to": [{ "id": "4:+18055550100", "participantId": "pid-n" }] },
                 "participantInvitationData": {},
                 "replacementDetails": null,
                 "groupContext": null,

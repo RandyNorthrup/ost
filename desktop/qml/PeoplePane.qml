@@ -644,7 +644,7 @@ Rectangle {
                 HoverHandler { id: optHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: picker.choose(opt.modelData) }
                 Accessible.role: Accessible.ListItem
-                // (Teams: "+1 805-697-1662 External unfamiliar".)
+                // (Teams: "+1 805-555-0100 External unfamiliar".)
                 Accessible.name: opt.phone ? (opt.modelData.name || "") + " " + qsTr("External unfamiliar", "people:kgtydtx")
                                            : (opt.modelData.name || "") + ", " + (opt.modelData.detail || "")
             }
@@ -654,7 +654,7 @@ Rectangle {
     // the suggestions.
     function typeForTest(t) { picker.forTest = true; field.forceActiveFocus(); field.text = t }
     function inviteOptionsForTest() { return picker.options.map(o => o.name) }
-    /// The suggestions with their ids ("phone 4:+18056971662 +1 805-697-1662").
+    /// The suggestions with their ids ("phone 4:+18055550100 +1 805-555-0100").
     function inviteRowsForTest() { return picker.options.map(o => (o.kind || "person") + " " + o.mri + " " + o.name) }
     function placeholderForTest() { return root.invitePlaceholder }
     function pickForTest(i) { picker.choose(picker.options[i]) }
