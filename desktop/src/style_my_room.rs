@@ -49,9 +49,13 @@ pub const GENERATION_LIMIT: u64 = 100;
 pub const STORAGE_LIMIT: u64 = 200;
 /// ECS `styleMyRoomGenerationInParallel`'s default.
 pub const PARALLEL: u64 = 2;
-/// The still's size: the size Teams' service answers with (its returned
-/// pictures were 896 x 512), the camera picture scaled to cover it.
-pub const STILL_SIZE: (i32, i32) = (896, 512);
+/// The size Teams' service answers with (its returned pictures were
+/// 896 x 512).
+pub const ANSWER_SIZE: (i32, i32) = (896, 512);
+/// The still's size, the camera picture scaled to cover it: Teams sent
+/// 1280 x 720 (2026-12-24, testpc2; 61,736 bytes, its JPEG quality not
+/// known).
+pub const STILL_SIZE: (i32, i32) = (1280, 720);
 /// How long the camera may take to give the still (it may be opening:
 /// the pane starts its preview when your camera is off).
 const STILL_WAIT: Duration = Duration::from_secs(5);
@@ -87,7 +91,10 @@ pub fn new_tag() -> String {
 
 /// An Apply and save's tag, unique in the process (`eventsReply`'s id).
 pub fn new_save_tag() -> String {
-    format!("styleMyRoomSave:{}", NEXT_SAVE.fetch_add(1, Ordering::SeqCst))
+    format!(
+        "styleMyRoomSave:{}",
+        NEXT_SAVE.fetch_add(1, Ordering::SeqCst)
+    )
 }
 
 /// The view that sent `tag` closed: its answer's pictures are dropped as
@@ -251,28 +258,79 @@ fn take_still() -> anyhow::Result<Vec<u8>> {
         std::thread::sleep(Duration::from_millis(20));
     };
     STILLS.fetch_add(1, Ordering::SeqCst);
-    jpeg_of(&frame, STILL_SIZE.0, STILL_SIZE.1)
-        .ok_or_else(|| anyhow::anyhow!("the picture couldn't be made"))
+    still_jpeg(&frame).ok_or_else(|| anyhow::anyhow!("the picture couldn't be made"))
 }
 
-/// A returned PNG as RGBA.
-fn decode_png(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+/// The JPEG a still goes out as.
+fn still_jpeg(frame: &frames::Frame) -> Option<Vec<u8>> {
+    jpeg_of(frame, STILL_SIZE.0, STILL_SIZE.1)
+}
+
+/// A returned PNG as RGBA, whatever colour type the service sends (grey,
+/// grey with alpha, a palette, RGB, RGBA; 1 to 16 bits), or why it can't
+/// be read: its colour type, bit depth and size, never its content.
+fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
     dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = dec.read_info().ok()?;
-    let mut buf = vec![0; reader.output_buffer_size()?];
-    let info = reader.next_frame(&mut buf).ok()?;
-    let (w, h) = (info.width, info.height);
-    let px = match info.color_type {
-        png::ColorType::Rgba => buf.get(..(w * h * 4) as usize)?.to_vec(),
-        png::ColorType::Rgb => buf
-            .get(..(w * h * 3) as usize)?
-            .chunks(3)
-            .flat_map(|c| [c[0], c[1], c[2], 255])
-            .collect(),
-        _ => return None,
+    let mut reader = dec
+        .read_info()
+        .map_err(|e| format!("{} bytes: {e}", bytes.len()))?;
+    let (color, depth, w, h) = {
+        let i = reader.info();
+        (i.color_type, i.bit_depth, i.width, i.height)
     };
-    Some((w, h, px))
+    let what = format!(
+        "{color:?} {}-bit, {w} x {h}, {} bytes",
+        depth as u8,
+        bytes.len()
+    );
+    let size = reader
+        .output_buffer_size()
+        .ok_or_else(|| format!("{what}: too large"))?;
+    let mut buf = vec![0; size];
+    let info = reader
+        .next_frame(&mut buf)
+        .map_err(|e| format!("{what}: {e}"))?;
+    let (w, h) = (info.width as usize, info.height as usize);
+    let channels = match info.color_type {
+        png::ColorType::Grayscale => 1,
+        png::ColorType::GrayscaleAlpha => 2,
+        png::ColorType::Rgb => 3,
+        png::ColorType::Rgba => 4,
+        other => return Err(format!("{what}: {other:?} after expanding")),
+    };
+    let line = info.line_size;
+    if line < w * channels || buf.len() < line * h {
+        return Err(format!("{what}: short picture data"));
+    }
+    let mut px = Vec::with_capacity(w * h * 4);
+    for row in buf.chunks(line).take(h) {
+        for c in row[..w * channels].chunks(channels) {
+            px.extend_from_slice(&match channels {
+                1 => [c[0], c[0], c[0], 255],
+                2 => [c[0], c[0], c[0], c[1]],
+                3 => [c[0], c[1], c[2], 255],
+                _ => [c[0], c[1], c[2], c[3]],
+            });
+        }
+    }
+    Ok((info.width, info.height, px))
+}
+
+/// One call's answer: its picture, or the log's line for why there is
+/// none. Each outcome is its own line: the call failed (and how: its HTTP
+/// status, or why it wasn't made or didn't complete), the answer wasn't a
+/// picture (its type and size), or the picture couldn't be read (its
+/// colour type, depth and size). Never the answer's body or a token.
+fn read_answer(answer: Result<Vec<u8>, api::ScoreError>) -> Result<(u32, u32, Vec<u8>), String> {
+    match answer {
+        Err(e @ api::ScoreError::NotPicture { .. }) => {
+            Err(format!("Style my room: the answer was {e}"))
+        }
+        Err(e) => Err(format!("Style my room: a call gave no picture: {e}")),
+        Ok(png) => decode_png(&png)
+            .map_err(|why| format!("Style my room: couldn't read the picture: {why}")),
+    }
 }
 
 /// Why a generation gave nothing, as the view says it.
@@ -306,6 +364,23 @@ pub async fn generate(key: &str) -> Result<Vec<String>, Failure> {
     if generated_today() + n > generation_limit() {
         return Err(Failure::Limit);
     }
+    let client = teams_cli::api::client::TeamsClient::new()
+        .await
+        .map_err(|_| Failure::Service)?;
+    // The mood's themes, one per call (Teams' list; nothing is sent if it
+    // can't be read or hasn't the mood: never the mood's own id).
+    let list_path = teams_cli::api::ecs::setting("calling", "styleMyRoomThemesCdnUrl")
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default();
+    let list = api::themes(&client, &list_path).await.map_err(|e| {
+        tracing::warn!("Style my room: the themes list couldn't be read: {e}");
+        Failure::Service
+    })?;
+    let chosen = api::pick_themes(&api::mood_themes(&list, &mood), n as usize);
+    if chosen.is_empty() {
+        tracing::warn!("Style my room: the themes list has no themes for the mood {mood}");
+        return Err(Failure::Service);
+    }
     let jpeg = tokio::task::spawn_blocking(take_still)
         .await
         .map_err(|_| Failure::Camera)?
@@ -313,14 +388,13 @@ pub async fn generate(key: &str) -> Result<Vec<String>, Failure> {
             tracing::warn!("Style my room: {e}");
             Failure::Camera
         })?;
-    let client = teams_cli::api::client::TeamsClient::new()
-        .await
-        .map_err(|_| Failure::Service)?;
     let path = teams_cli::api::ecs::setting("calling", "styleMyRoomURL")
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_default();
-    REQUESTS.fetch_add(n as u32, Ordering::SeqCst);
-    let calls = (0..n).map(|_| api::score(&client, &path, &jpeg, &mood, false));
+    REQUESTS.fetch_add(chosen.len() as u32, Ordering::SeqCst);
+    let calls = chosen
+        .iter()
+        .map(|theme| api::score(&client, &path, &jpeg, theme, false));
     let answers = tokio::time::timeout(
         api::TIMEOUT + Duration::from_secs(5),
         futures::future::join_all(calls),
@@ -330,13 +404,13 @@ pub async fn generate(key: &str) -> Result<Vec<String>, Failure> {
     drop(jpeg);
     let mut keys = Vec::new();
     for a in answers {
-        match a.ok().as_deref().and_then(decode_png) {
-            Some((w, h, px)) => {
+        match read_answer(a) {
+            Ok((w, h, px)) => {
                 let k = format!("style-my-room-{}", NEXT.fetch_add(1, Ordering::SeqCst));
                 frames::publish(&k, w, h, px);
                 keys.push(k);
             }
-            None => tracing::warn!("Style my room: a call gave no picture"),
+            Err(line) => tracing::warn!("{line}"),
         }
     }
     if keys.is_empty() {
@@ -502,13 +576,17 @@ pub const HARNESS_RESULTS: [&str; 2] = ["style-my-room-harness-1", "style-my-roo
 /// with no names, faces or logos (test-harness builds only).
 #[cfg(feature = "test-harness")]
 pub fn publish_harness_results() {
-    let (w, h) = (STILL_SIZE.0 as u32, STILL_SIZE.1 as u32);
+    let (w, h) = (ANSWER_SIZE.0 as u32, ANSWER_SIZE.1 as u32);
     for (i, key) in HARNESS_RESULTS.iter().enumerate() {
         let mut px = Vec::with_capacity((w * h * 4) as usize);
         for y in 0..h {
             for x in 0..w {
                 let (a, b) = ((x * 255 / w) as u8, (y * 255 / h) as u8);
-                px.extend_from_slice(&if i == 0 { [a, 128, b, 255] } else { [b, a, 160, 255] });
+                px.extend_from_slice(&if i == 0 {
+                    [a, 128, b, 255]
+                } else {
+                    [b, a, 160, 255]
+                });
             }
         }
         frames::publish(key, w, h, px);
@@ -524,7 +602,189 @@ pub fn clear(keys: &[String]) {
 
 #[cfg(test)]
 mod tests {
+    /// A JPEG's size (its SOF) and the IJG quality its luminance table
+    /// was made with.
+    fn jpeg_facts(j: &[u8]) -> ((u16, u16), u32) {
+        let (mut size, mut q) = ((0, 0), 0);
+        let mut i = 2;
+        while i + 4 <= j.len() && j[i] == 0xFF {
+            let m = j[i + 1];
+            let len = u16::from_be_bytes([j[i + 2], j[i + 3]]) as usize;
+            let seg = &j[i + 4..i + 2 + len];
+            if m == 0xDB && seg[0] == 0 {
+                // (Table 0, 8-bit, against the standard luminance table
+                // scaled as libjpeg does for each quality: the one it is.)
+                const STD: [u32; 64] = [
+                    16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24,
+                    40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103,
+                    77, 24, 35, 55, 64, 81, 104, 113, 92, 49, 64, 78, 87, 103, 121, 120, 101, 72,
+                    92, 95, 98, 112, 100, 103, 99,
+                ];
+                let mut got: Vec<u32> = seg[1..65].iter().map(|v| *v as u32).collect();
+                got.sort_unstable();
+                q = (1..=100)
+                    .find(|quality| {
+                        let scale = if *quality < 50 {
+                            5000 / quality
+                        } else {
+                            200 - 2 * quality
+                        };
+                        let mut t: Vec<u32> = STD
+                            .iter()
+                            .map(|v| ((v * scale + 50) / 100).clamp(1, 255))
+                            .collect();
+                        t.sort_unstable();
+                        t == got
+                    })
+                    .unwrap_or(0);
+            }
+            if m == 0xC0 || m == 0xC2 {
+                size = (
+                    u16::from_be_bytes([seg[3], seg[4]]),
+                    u16::from_be_bytes([seg[1], seg[2]]),
+                );
+            }
+            if m == 0xDA {
+                break;
+            }
+            i += 2 + len;
+        }
+        (size, q)
+    }
+
+    /// What a still from a 1280 x 720 camera goes out as (TASK-0778's
+    /// comparison with Teams' request: Teams sent 1280 x 720).
+    #[test]
+    fn a_still_goes_out_at_this_size_and_quality() {
+        let (w, h) = (1280u32, 720u32);
+        let mut px = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                px.extend_from_slice(&[(x % 256) as u8, (y % 256) as u8, 128, 255]);
+            }
+        }
+        let j = still_jpeg(&frames::Frame::from_rgba(w, h, px)).unwrap();
+        assert_eq!(&j[..2], b"\xFF\xD8");
+        assert_eq!(jpeg_facts(&j), ((1280, 720), 90), "{} bytes", j.len());
+    }
     use super::*;
+
+    /// A 2 x 1 PNG of this colour type and depth, from its raw rows.
+    fn png_of(
+        color: png::ColorType,
+        depth: png::BitDepth,
+        data: &[u8],
+        palette: Option<&[u8]>,
+    ) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut e = png::Encoder::new(&mut out, 2, 1);
+        e.set_color(color);
+        e.set_depth(depth);
+        if let Some(p) = palette {
+            e.set_palette(p.to_vec());
+        }
+        e.write_header().unwrap().write_image_data(data).unwrap();
+        out
+    }
+
+    #[test]
+    fn every_colour_type_the_service_could_send_is_read_as_rgba() {
+        use png::{BitDepth as B, ColorType as C};
+        let want = |a: [u8; 4], b: [u8; 4]| Ok((2, 1, [a, b].concat()));
+        let cases: [(&str, Vec<u8>, _); 7] = [
+            (
+                "rgb",
+                png_of(C::Rgb, B::Eight, &[10, 20, 30, 40, 50, 60], None),
+                want([10, 20, 30, 255], [40, 50, 60, 255]),
+            ),
+            (
+                "rgba",
+                png_of(C::Rgba, B::Eight, &[10, 20, 30, 40, 50, 60, 70, 80], None),
+                want([10, 20, 30, 40], [50, 60, 70, 80]),
+            ),
+            (
+                "grey",
+                png_of(C::Grayscale, B::Eight, &[7, 200], None),
+                want([7, 7, 7, 255], [200, 200, 200, 255]),
+            ),
+            (
+                "grey and alpha",
+                png_of(C::GrayscaleAlpha, B::Eight, &[7, 100, 200, 50], None),
+                want([7, 7, 7, 100], [200, 200, 200, 50]),
+            ),
+            (
+                "a palette",
+                png_of(C::Indexed, B::Eight, &[1, 0], Some(&[1, 2, 3, 4, 5, 6])),
+                want([4, 5, 6, 255], [1, 2, 3, 255]),
+            ),
+            (
+                "16-bit rgb",
+                png_of(
+                    C::Rgb,
+                    B::Sixteen,
+                    &[10, 0, 20, 0, 30, 0, 40, 0, 50, 0, 60, 0],
+                    None,
+                ),
+                want([10, 20, 30, 255], [40, 50, 60, 255]),
+            ),
+            (
+                "1-bit grey",
+                png_of(C::Grayscale, B::One, &[0b0100_0000], None),
+                want([0, 0, 0, 255], [255, 255, 255, 255]),
+            ),
+        ];
+        for (name, bytes, expected) in cases {
+            assert_eq!(decode_png(&bytes), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_call_that_failed_is_logged_with_its_status() {
+        let line = read_answer(Err(api::ScoreError::Http(403))).unwrap_err();
+        assert_eq!(line, "Style my room: a call gave no picture: HTTP 403");
+        let line = read_answer(Err(api::ScoreError::Call(
+            "no middle-tier token: expired".into(),
+        )))
+        .unwrap_err();
+        assert_eq!(
+            line,
+            "Style my room: a call gave no picture: the call failed: no middle-tier token: expired"
+        );
+    }
+
+    #[test]
+    fn an_answer_that_isnt_a_picture_is_logged_with_its_type_and_size() {
+        let line = read_answer(Err(api::ScoreError::NotPicture {
+            content_type: "application/json".into(),
+            len: 42,
+        }))
+        .unwrap_err();
+        assert_eq!(
+            line,
+            "Style my room: the answer was not a picture (application/json, 42 bytes)"
+        );
+    }
+
+    #[test]
+    fn a_picture_that_cant_be_read_is_logged_with_its_colour_type_and_size() {
+        let good = png_of(
+            png::ColorType::Rgb,
+            png::BitDepth::Eight,
+            &[1, 2, 3, 4, 5, 6],
+            None,
+        );
+        assert!(read_answer(Ok(good.clone())).is_ok());
+        // Its picture data cut short: the header still reads.
+        let cut = good[..good.len() - 20].to_vec();
+        let line = read_answer(Ok(cut.clone())).unwrap_err();
+        assert!(
+            line.starts_with(&format!(
+                "Style my room: couldn't read the picture: Rgb 8-bit, 2 x 1, {} bytes: ",
+                cut.len()
+            )),
+            "{line}"
+        );
+    }
 
     #[test]
     fn the_chips_are_teams_five_with_its_mood_ids() {
@@ -590,17 +850,29 @@ mod tests {
         let write = |p: &std::path::Path, b: &[u8]| teams_cli::private_fs::write_private(p, b);
         let id = save_in(&dir, "fancy", b"full", b"thumb", &write).unwrap();
         assert!(uuid::Uuid::parse_str(&id).is_ok());
-        let mode = |p: std::path::PathBuf| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let mode =
+            |p: std::path::PathBuf| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(dir.clone()), 0o700);
-        for f in [format!("{id}.jpeg"), format!("{id}_thumb.jpeg"), format!("{id}.json")] {
+        for f in [
+            format!("{id}.jpeg"),
+            format!("{id}_thumb.jpeg"),
+            format!("{id}.json"),
+        ] {
             assert_eq!(mode(dir.join(&f)), 0o600, "{f}");
         }
-        assert_eq!(std::fs::read(dir.join(format!("{id}.jpeg"))).unwrap(), b"full");
+        assert_eq!(
+            std::fs::read(dir.join(format!("{id}.jpeg"))).unwrap(),
+            b"full"
+        );
         assert_eq!(
             std::fs::read_to_string(dir.join(format!("{id}.json"))).unwrap(),
             r#"{"mood":"fancy"}"#
         );
-        let names: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
         assert_eq!(names.len(), 3, "no temporary files left: {names:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -627,7 +899,11 @@ mod tests {
                 Err(SaveError::DiskFull),
                 "failing write {fail_at}"
             );
-            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "failing write {fail_at}");
+            assert_eq!(
+                std::fs::read_dir(&dir).unwrap().count(),
+                0,
+                "failing write {fail_at}"
+            );
         }
         assert_eq!(
             SaveError::of(&std::io::Error::from_raw_os_error(libc::EACCES)),
@@ -654,9 +930,15 @@ mod tests {
     #[test]
     fn only_a_generated_picture_with_a_theme_is_saved() {
         assert_eq!(save("self", "fancy"), Err(SaveError::Gone));
-        assert_eq!(save("style-my-room-test-none", "fancy"), Err(SaveError::Gone));
+        assert_eq!(
+            save("style-my-room-test-none", "fancy"),
+            Err(SaveError::Gone)
+        );
         frames::publish("style-my-room-test-mood", 1, 1, vec![0, 0, 0, 255]);
-        assert_eq!(save("style-my-room-test-mood", "../x"), Err(SaveError::Gone));
+        assert_eq!(
+            save("style-my-room-test-mood", "../x"),
+            Err(SaveError::Gone)
+        );
         frames::clear("style-my-room-test-mood");
         assert!(is_mood("fancy") && !is_mood("hearts"));
     }

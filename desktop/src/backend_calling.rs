@@ -418,6 +418,11 @@ pub mod qobject {
         /// Your own backgrounds ([{id, thumb (file URL)}], oldest first).
         #[qinvokable]
         fn video_uploads(self: Pin<&mut CallBackend>) -> QString;
+        /// Whether the background `id` is in use and shown: "ready",
+        /// "failed" (it couldn't be loaded) or "loading" (Style my room's
+        /// in-meeting Apply turns your video on only once it's ready).
+        #[qinvokable]
+        fn video_background_state(self: Pin<&mut CallBackend>, id: &QString) -> QString;
         /// Your organization's backgrounds ({loaded, images: [{id, name,
         /// isRequired, thumb (file URL)}]}, in the policy's order;
         /// TASK-0641) as loaded; until they have, a call loads them and
@@ -3008,6 +3013,10 @@ impl qobject::CallBackend {
             .map(|u| serde_json::json!({ "id": u.id, "thumb": format!("file://{}", u.thumb.display()), "mood": u.mood }))
             .collect();
         QString::from(serde_json::Value::Array(list).to_string().as_str())
+    }
+
+    pub fn video_background_state(self: Pin<&mut Self>, id: &QString) -> QString {
+        QString::from(crate::video_effects::background_state(&id.to_string()))
     }
 
     pub fn add_video_background(self: Pin<&mut Self>, url: &QString, tag: &QString) {

@@ -16,7 +16,10 @@ import "../qml" as Ost
 // forgotten; another view's answer isn't touched. Apply and save keeps the
 // selected picture with its theme, then goes back and forgets the others;
 // a save that fails says why (a full disk, a folder OST can't write) and
-// keeps the pictures. Offscreen (tools/ci/qml-tests.sh).
+// keeps the pictures. In a meeting Apply is "Apply and turn on video": the
+// saved background is chosen first and the video goes on only once it is
+// in use; if it can't be loaded the video stays off and the view says so.
+// Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: root
     width: 360
@@ -38,6 +41,10 @@ Item {
     property int cameraOns: 0
     property var savedIds: []
     property int backs: 0
+    /// What the view asked of the pane, in order: "saved:<id>", "on".
+    property var order: []
+    /// The background's state as the backend gives it.
+    property string bgState: "loading"
 
     Ost.StyleMyRoomView {
         id: view
@@ -46,7 +53,8 @@ Item {
         visible: false
         onVideoOff: root.cameraOn = false
         onWantCamera: if (root.cameraOn) root.cameraOns++
-        onSaved: id => root.savedIds = root.savedIds.concat([id])
+        onSaved: id => { root.savedIds = root.savedIds.concat([id]); root.order = root.order.concat(["saved:" + id]) }
+        onTurnOnVideo: { root.cameraOn = true; root.order = root.order.concat(["on"]) }
         onBack: root.backs++
     }
 
@@ -99,6 +107,12 @@ Item {
             root.cameraOns = 0
             root.savedIds = []
             root.backs = 0
+            root.order = []
+            root.bgState = "loading"
+            view.activating = ""
+            view.savedKey = ""
+            view.savedId = ""
+            view.activeWaitTicks = 100
             view.saving = ""
             view.error = ""
             view.mood = "fancy"
@@ -106,7 +120,8 @@ Item {
             call.mockReturns = ({
                 styleMyRoomInfo: JSON.stringify({ generationLimit: 100, generatedToday: 0, parallel: 2 }),
                 styleMyRoomGenerate: () => "styleMyRoom:" + (++n),
-                styleMyRoomSave: () => "styleMyRoomSave:" + (++m)
+                styleMyRoomSave: () => "styleMyRoomSave:" + (++m),
+                videoBackgroundState: () => root.bgState
             })
             call.mockCalls = []
         }
@@ -147,6 +162,8 @@ Item {
         function test_apply_and_save_keeps_the_selected_and_forgets_the_rest() {
             twoResults()
             const apply = shown("styleMyRoomApply")
+            // Not in a meeting: it saves; the video is left as it is.
+            compare(apply.label, "Apply and save background")
             verify(apply.enabledButton)
             mouseClick(apply)
             compare(calls("styleMyRoomSave"), [["styleMyRoomSave", "style-my-room-2", "fancy"]])
@@ -164,6 +181,88 @@ Item {
             compare(view.results.length, 0)
             // Nothing more was generated or sent for it.
             compare(calls("styleMyRoomGenerate").length, 1)
+            compare(calls("videoBackgroundState").length, 0)
+            verify(root.order.indexOf("on") < 0)
+        }
+
+        readonly property string savedId: "1b7136b3-71e1-4b1c-bf86-70fc7a066e42"
+        /// In a meeting, after Start: two pictures, the second selected.
+        function meetingResults() {
+            open(true)
+            mouseClick(find("styleMyRoomStart"))
+            waitForRendering(view)
+            mouseClick(find("styleMyRoomGenerate"))
+            core.eventsReply("styleMyRoom:1", JSON.stringify({ frames: ["style-my-room-1", "style-my-room-2"] }))
+            view.selected = "style-my-room-2"
+            waitForRendering(view)
+            verify(!root.cameraOn)
+        }
+
+        function test_in_a_meeting_apply_turns_the_video_on_only_once_the_background_is_in_use() {
+            meetingResults()
+            const apply = shown("styleMyRoomApply")
+            compare(apply.label, "Apply and turn on video")
+            mouseClick(apply)
+            compare(calls("styleMyRoomSave"), [["styleMyRoomSave", "style-my-room-2", "fancy"]])
+            core.eventsReply("styleMyRoomSave:1", JSON.stringify({ id: savedId }))
+            // Chosen at once; while it loads the video stays off.
+            compare(root.order, ["saved:" + savedId])
+            wait(400)
+            verify(calls("videoBackgroundState").length >= 2)
+            compare(calls("videoBackgroundState")[0], ["videoBackgroundState", savedId])
+            verify(!root.cameraOn, "no video while the background loads")
+            verify(!apply.enabledButton, "Apply isn't pressed twice meanwhile")
+            compare(root.backs, 0)
+            // In use: now the video goes on, then the view goes back.
+            root.bgState = "ready"
+            tryVerify(() => root.cameraOn)
+            compare(root.order, ["saved:" + savedId, "on"])
+            compare(root.backs, 1)
+            compare(view.results.length, 0)
+        }
+
+        function test_in_a_meeting_a_background_that_cant_load_leaves_the_video_off() {
+            meetingResults()
+            root.bgState = "failed"
+            mouseClick(shown("styleMyRoomApply"))
+            core.eventsReply("styleMyRoomSave:1", JSON.stringify({ id: savedId }))
+            tryCompare(view, "error", "apply-load")
+            waitForRendering(view)
+            verify(!root.cameraOn)
+            compare(root.order, ["saved:" + savedId])
+            compare(view.results.length, 2)
+            compare(root.backs, 0)
+            verify(shown("styleMyRoomError").text.indexOf("your video is still off") >= 0, shown("styleMyRoomError").text)
+            // Again: the saved background is chosen again, not saved again.
+            root.bgState = "ready"
+            mouseClick(shown("styleMyRoomApply"))
+            tryVerify(() => root.cameraOn)
+            compare(calls("styleMyRoomSave").length, 1)
+            compare(root.order, ["saved:" + savedId, "saved:" + savedId, "on"])
+        }
+
+        function test_in_a_meeting_a_background_that_takes_too_long_leaves_the_video_off() {
+            meetingResults()
+            view.activeWaitTicks = 3
+            mouseClick(shown("styleMyRoomApply"))
+            core.eventsReply("styleMyRoomSave:1", JSON.stringify({ id: savedId }))
+            tryCompare(view, "error", "apply-load")
+            verify(!root.cameraOn)
+            // In use too late: the video stays off all the same.
+            root.bgState = "ready"
+            wait(300)
+            verify(!root.cameraOn)
+        }
+
+        function test_closing_the_view_while_the_background_loads_leaves_the_video_off() {
+            meetingResults()
+            mouseClick(shown("styleMyRoomApply"))
+            core.eventsReply("styleMyRoomSave:1", JSON.stringify({ id: savedId }))
+            view.visible = false
+            root.bgState = "ready"
+            wait(300)
+            verify(!root.cameraOn)
+            compare(root.order, ["saved:" + savedId])
         }
 
         function test_a_failed_save_says_why_and_keeps_the_pictures() {

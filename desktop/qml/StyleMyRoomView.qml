@@ -14,10 +14,13 @@
 // nothing is sent; the selected picture becomes one of your backgrounds
 // on this device (src/style_my_room.rs save), the others are forgotten,
 // and Teams goes back to the backgrounds with it chosen, so it shows in
-// your preview at once (the pane's saved(id)). In a meeting your video
-// stays off after Apply (Start turned it off): OST never turns your camera
-// on by itself; the pane's "Apply and turn on video" does it when you
-// choose (what Teams does there isn't measured yet).
+// your preview at once (the pane's saved(id)). In a meeting the button is
+// "Apply and turn on video" (measured 2026-12-24: Teams saves the picture
+// the same way, chooses it and turns your video on, which Start turned
+// off). OST turns your video on only once the chosen background is loaded
+// and in use (video_effects::background_state), not while it loads; if it
+// can't be loaded, your video stays off and the view says so, with the
+// pictures kept to try again.
 //
 // OST's own, where Teams has nothing (deliberate differences): the line
 // saying a still picture is sent to Microsoft, always shown directly above
@@ -45,12 +48,15 @@ Column {
     /// In a meeting, Start: your meeting video goes off, as Teams'
     /// confirmation says, before anything else (the pane turns your camera
     /// off; Generate then uses the pane's own preview). Leaving the view
-    /// doesn't turn it back on: OST never switches your camera on by
-    /// itself, and whether Teams does there isn't measured yet.
+    /// doesn't turn it back on (only Apply and turn on video does; whether
+    /// Teams does on leaving isn't measured yet).
     signal videoOff()
     /// Apply and save: the picture is your background `id` now (the pane
     /// lists and chooses it).
     signal saved(string id)
+    /// In a meeting, Apply and turn on video: the background is shown now,
+    /// so your video goes on (the pane turns the camera on).
+    signal turnOnVideo()
     width: 341.3
     spacing: 0
 
@@ -74,6 +80,15 @@ Column {
     property var sent: []
     /// Apply and save's request waiting ("" none): its tag.
     property string saving: ""
+    /// The picture that request saves.
+    property string savingKey: ""
+    /// In a meeting, the picture saved last ("" none) and the background
+    /// it became: Apply again after a failed load uses it, not a copy.
+    property string savedKey: ""
+    property string savedId: ""
+    /// In a meeting, the saved background ("" none) waited for until it's
+    /// shown, before your video goes on.
+    property string activating: ""
     /// The backgrounds folder a failed save names.
     property string saveFolder: ""
     readonly property int contentX: 3
@@ -108,19 +123,58 @@ Column {
         Backends.call.styleMyRoomClear(JSON.stringify(results.map(r => r.key)))
         results = []
         selected = ""
+        savedKey = ""
+        savedId = ""
         phase = "choose"
     }
     /// Apply and save background: the selected picture, with the theme it
     /// was made with. Nothing is sent.
     function save() {
-        if (saving !== "" || selected === "") return
+        if (saving !== "" || activating !== "" || selected === "") return
         const r = results.find(x => x.key === selected)
         if (!r) return
         error = ""
+        // Saved already and its load failed: chosen again, not saved again.
+        if (inCall && savedKey === selected && savedId !== "") { activate(savedId); return }
+        savingKey = selected
         saving = Backends.call.styleMyRoomSave(selected, r.mood)
     }
+    /// In a meeting: choose the saved background `id`, and turn your video
+    /// on once it's shown (activeWait).
+    function activate(id) {
+        error = ""
+        saved(id)
+        activating = id
+        activeWait.ticks = 0
+        activeWait.restart()
+    }
+    /// Apply's label: in a meeting it turns your video on too.
+    readonly property string applyText: inCall ? qsTr("Apply and turn on video", "calling:kdxdj0u9e")
+        : qsTr("Apply and save background", "calling:k9todnuuq")
+    /// How long a chosen background may take to be shown (10 s).
+    property int activeWaitTicks: 100
+    Timer {
+        id: activeWait
+        interval: 100; repeat: true
+        property int ticks: 0
+        onTriggered: {
+            const state = Backends.call.videoBackgroundState(view.activating)
+            if (state === "ready") {
+                stop()
+                view.activating = ""
+                view.turnOnVideo()
+                if (view.visible) { view.clearAll(); view.back() }
+            } else if (state === "failed" || ++ticks >= view.activeWaitTicks) {
+                // Your video stays off; the pictures stay to try again.
+                stop()
+                view.activating = ""
+                view.error = "apply-load"
+            }
+        }
+    }
     function errorText(e) {
-        return e === "save-limit" ? qsTr("Max of %1 images has been saved.", "calling:k72i7yl13").arg(info.storageLimit || 200)
+        return e === "apply-load" ? qsTr("Couldn't load this background, so your video is still off. Please try again.")
+            : e === "save-limit" ? qsTr("Max of %1 images has been saved.", "calling:k72i7yl13").arg(info.storageLimit || 200)
             : e === "save-disk" ? qsTr("Failed to save background: the disk is full. Free up some space, then try again.")
             : e === "save-folder" ? qsTr("Failed to save background: OST can't write to %1.").arg(saveFolder)
             : e.indexOf("save-") === 0 ? qsTr("Failed to save background. Please try again.", "calling:k7q9ek4e8")
@@ -128,7 +182,8 @@ Column {
             : e === "camera" ? qsTr("There was a problem generating options. Let's try again.", "calling:kcjdyduva")
             : qsTr("There was a problem generating options. Try again in a few minutes.", "calling:kaqwe2s2w")
     }
-    onVisibleChanged: if (visible) refresh(); else { abandon(); if (results.length) clearAll(); phase = inCall ? "confirm" : "choose"; error = "" }
+    // Closed while a background loads: your video stays off.
+    onVisibleChanged: if (visible) refresh(); else { activeWait.stop(); activating = ""; abandon(); if (results.length) clearAll(); phase = inCall ? "confirm" : "choose"; error = "" }
     Component.onDestruction: { abandon(); if (results.length) Backends.call.styleMyRoomClear(JSON.stringify(results.map(r => r.key))) }
     Connections {
         target: Backends.core
@@ -137,7 +192,12 @@ Column {
                 view.saving = ""
                 let s = {}
                 try { s = JSON.parse(json) } catch (e) { s = { error: "failed" } }
-                if (s.id) {
+                if (s.id && view.inCall) {
+                    // Chosen; your video goes on once it's shown.
+                    view.savedKey = view.savingKey
+                    view.savedId = s.id
+                    view.activate(s.id)
+                } else if (s.id) {
                     // Chosen and shown; the other pictures are forgotten.
                     view.saved(s.id)
                     if (view.visible) { view.clearAll(); view.back() }
@@ -189,6 +249,7 @@ Column {
         Text {
             anchors.centerIn: parent
             text: btn.label
+            textFormat: Text.PlainText
             font.family: btn.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: btn.primary ? btn.th.onFill(btn, btn.th.textOnBrand) : btn.th.onFill(btn, btn.th.text)
         }
@@ -327,6 +388,7 @@ Column {
                         id: chipText
                         anchors.centerIn: parent
                         text: view.themeName(chip.modelData)
+                        textFormat: Text.PlainText
                         font.family: view.th.font; font.pixelSize: 12
                         lineHeight: 16; lineHeightMode: Text.FixedHeight
                         color: chip.on ? view.th.onFill(chip, view.th.textOnBrand) : view.th.onFill(chip, view.th.text)
@@ -504,9 +566,9 @@ Column {
                 // Its label's width: the longer label keeps its words.
                 Layout.preferredWidth: applyLabel.advanceWidth + 24
                 primary: true
-                TextMetrics { id: applyLabel; font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; text: qsTr("Apply and save background", "calling:k9todnuuq") }
-                enabledButton: view.selected !== "" && view.saving === ""
-                label: qsTr("Apply and save background", "calling:k9todnuuq")
+                TextMetrics { id: applyLabel; font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; text: view.applyText }
+                enabledButton: view.selected !== "" && view.saving === "" && view.activating === ""
+                label: view.applyText
                 onClicked: view.save()
             }
         }

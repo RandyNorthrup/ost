@@ -1073,7 +1073,9 @@ fn style_my_room_test_error(
         .iter()
         .find(|a| *a == "--style-my-room-test" || *a == "--style-my-room-live")?;
     if profile.is_none() {
-        return Some(format!("HARNESS: {flag} chooses a background: run it with OST_PROFILE=<name>, never in the default profile"));
+        return Some(format!(
+            "HARNESS: {flag} chooses a background: run it with OST_PROFILE=<name>, never in the default profile"
+        ));
     }
     (!own_settings).then(|| {
         format!("HARNESS: {flag} chooses a background, and settings are this device's: run it with OST_HARNESS_SETTINGS=<a file of its own>")
@@ -1920,12 +1922,26 @@ mod tests {
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         for flag in ["--style-my-room-test", "--style-my-room-live"] {
             let e = style_my_room_test_error(&args(&[flag]), None, true);
-            assert!(e.as_deref().is_some_and(|e| e.contains("OST_PROFILE") && e.contains(flag)), "{e:?}");
+            assert!(
+                e.as_deref()
+                    .is_some_and(|e| e.contains("OST_PROFILE") && e.contains(flag)),
+                "{e:?}"
+            );
             let e = style_my_room_test_error(&args(&[flag]), Some("meetx2"), false);
-            assert!(e.as_deref().is_some_and(|e| e.contains("OST_HARNESS_SETTINGS")), "{e:?}");
-            assert_eq!(style_my_room_test_error(&args(&[flag]), Some("meetx2"), true), None);
+            assert!(
+                e.as_deref()
+                    .is_some_and(|e| e.contains("OST_HARNESS_SETTINGS")),
+                "{e:?}"
+            );
+            assert_eq!(
+                style_my_room_test_error(&args(&[flag]), Some("meetx2"), true),
+                None
+            );
         }
-        assert_eq!(style_my_room_test_error(&args(&["--x-test"]), None, false), None);
+        assert_eq!(
+            style_my_room_test_error(&args(&["--x-test"]), None, false),
+            None
+        );
     }
 
     /// Chromium's anti-throttling flags only with a video filter chosen.
