@@ -15,4 +15,3 @@ desktop/qml/PostThread.qml
 desktop/qml/QuickViewsTest.qml
 desktop/qml/SettingsParts.qml
 desktop/qml/ShareTray.qml
-desktop/qml/SharingControlBar.qml
