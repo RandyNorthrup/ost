@@ -7013,15 +7013,25 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
         assert!(sections[0].starts_with("audio ") && sections[0].contains("a=label:main-audio"));
         // Our camera sendrecv, the slots receive only (range 1-1), sharing
         // sendrecv: H.264 at the processor's type, DTLS active.
-        // The camera with the processor's RTX for it (TASK-0921); the slots
-        // without (we don't NACK).
-        assert!(
-            sections[1].starts_with("video ")
-                && sections[1].contains(" RTP/SAVP 107 99\r\n")
-                && sections[1].contains("a=fmtp:99 apt=107\r\n"),
-            "{}",
-            sections[1]
-        );
+        // The camera with the processor's RTX for it (TASK-0921) where OST
+        // sends video; an audio-only build (no video feature: no RTX)
+        // answers the camera with H.264 alone. The slots never take RTX
+        // (we don't NACK).
+        assert!(sections[1].starts_with("video "), "{}", sections[1]);
+        if cfg!(feature = "video") {
+            assert!(
+                sections[1].contains(" RTP/SAVP 107 99\r\n")
+                    && sections[1].contains("a=fmtp:99 apt=107\r\n"),
+                "{}",
+                sections[1]
+            );
+        } else {
+            assert!(
+                sections[1].contains(" RTP/SAVP 107\r\n") && !sections[1].contains("rtx/90000"),
+                "{}",
+                sections[1]
+            );
+        }
         assert!(!sections[2].contains("rtx/90000"), "{}", sections[2]);
         assert!(sections[1].contains("a=sendrecv") && sections[1].contains("a=label:main-video"));
         assert!(sections[2].contains("a=recvonly") && sections[2].contains("a=x-ssrc-range:1-1"));
