@@ -4409,15 +4409,16 @@ Rectangle {
                 Loader {
                     active: metaText.agentTag || metaText.externalTag
                     sourceComponent: Text {
+                    id: agentMeta
                     textFormat: Text.PlainText
                     text: root.stamp(msg.modelData.time) + (msg.modelData.edited ? "   " + qsTr("Edited") : "") + (root.cardUpdated(msg.modelData.id) ? "   " + qsTr("Updated") : "")
                     font.family: root.th.font; font.pixelSize: root.th.small
                     color: root.th.textSecondary
                     Accessible.role: Accessible.StaticText
                     Accessible.name: metaText.longStamp + "."
-                    TextMetrics { id: agentTimeMetrics; font: parent.font; text: root.stamp(msg.modelData.time) }
-                    TextMetrics { id: agentEditedMetrics; font: parent.font; text: qsTr("Edited") }
-                    TextMetrics { id: agentGapMetrics; font: parent.font; text: "   " }
+                    TextMetrics { id: agentTimeMetrics; font: agentMeta.font; text: root.stamp(msg.modelData.time) }
+                    TextMetrics { id: agentEditedMetrics; font: agentMeta.font; text: qsTr("Edited") }
+                    TextMetrics { id: agentGapMetrics; font: agentMeta.font; text: "   " }
                     Item {
                         width: agentTimeMetrics.advanceWidth; height: parent.height
                         HoverHandler { id: agentTimeHover }
