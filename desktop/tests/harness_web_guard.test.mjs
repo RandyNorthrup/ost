@@ -222,8 +222,8 @@ test("an XMLHttpRequest's state is the guard's own: OST is asked about the heade
     assert.equal(f.questions[1].q.postData, upd(TEST));
 });
 
-function framed(clock) {
-    const sent = [], questions = [], listeners = [], timers = [];
+function framed(clock, baseHref) {
+    const sent = [], questions = [], listeners = [], timers = [], calls = [];
     class XMLHttpRequest {
         constructor() { this.events = []; }
         open(method, url) { this.m = method; this.u = url; }
@@ -235,15 +235,17 @@ function framed(clock) {
         set timeout(v) { this.t = v; }
         set withCredentials(v) { this.wc = !!v; }
         setRequestHeader() {}
-        send(b) { this.sentNative = true; sent.push(["xhr", this.m, this.u, b instanceof Uint8Array ? new TextDecoder().decode(b) : b]); }
+        send(b) { this.sentNative = true; this.sendArgs = arguments; sent.push(["xhr", this.m, this.u, b instanceof Uint8Array ? new TextDecoder().decode(b) : b]); }
         // (As a native one: abort() makes events only after its own send().)
         abort() { if (this.sentNative) this.events.push("abort"); }
         dispatchEvent(e) { this.events.push(e.type); }
     }
     const top = { postMessage: (data, target) => questions.push({ q: JSON.parse(JSON.stringify(data)).ostHarnessCheck, target }) };
     const window = {
-        fetch: async (input, init) => {
-            const r = typeof input === "object" ? input : null;
+        fetch: async function (input, init) {
+            calls.push({ self: this, args: arguments });
+            // (A Request, or else an address: a string or a URL.)
+            const r = input && typeof input.text === "function" ? input : null;
             sent.push(["fetch", (init && init.method) || (r && r.method) || "GET", String(r ? r.url : input), r ? await r.text() : ""]);
             return "ok";
         },
@@ -256,7 +258,13 @@ function framed(clock) {
     const sandbox = { window, URL, URLSearchParams, TextDecoder, TextEncoder, Uint8Array, Request, Blob,
         ProgressEvent: class { constructor(type) { this.type = type; } },
         Event: class { constructor(type) { this.type = type; } },
-        location: { href: "https://outlook.office.com/hosted/calendar/" }, console: { warn() {} } };
+        EventTarget, location: { href: "https://outlook.office.com/hosted/calendar/" }, console: { warn() {} } };
+    // (A document whose base URL is `baseHref`, as a <base href> gives it, when given.)
+    if (baseHref) {
+        class Node { get baseURI() { return baseHref; } }
+        sandbox.Node = Node;
+        sandbox.document = new Node();
+    }
     // (A clock the test moves by hand, when given.)
     if (clock) sandbox.Date = { now: () => clock.t };
     vm.createContext(sandbox);
@@ -269,7 +277,7 @@ function framed(clock) {
         const a = { id: id || q.id, ok, sig: sig || sign(key, id || q.id, ok, about || q) };
         for (const f of listeners) f({ data: { ostHarnessAnswer: a }, source, isTrusted: trusted });
     };
-    return { window, sent, questions, answer, timers };
+    return { window, sent, questions, answer, timers, calls };
 }
 
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r)); };
@@ -622,4 +630,138 @@ test("an XMLHttpRequest's timeout counts from send(), the wait for OST included 
     await until(() => f.sent.length > 3);
     assert.equal(f.sent.length, 4);
     assert.equal(b.t, 1000);
+});
+
+test("a relative address is resolved against the document's base URL (<base href>), as native fetch does (Codex on #926)", async () => {
+    // (Against the page's own address, "events/AAMk1" would be Outlook's
+    // hosted page and go unasked.)
+    const f = framed(undefined, "https://graph.microsoft.com/v1.0/me/");
+    const p = f.window.fetch("events/AAMk1", PATCH);
+    await settle();
+    assert.equal(f.questions.length, 1);
+    assert.equal(f.questions[0].q.url, EVENT);
+    f.answer({ ok: true });
+    assert.equal(await p, "ok");
+    assert.deepEqual(f.sent, [["fetch", "PATCH", EVENT, PATCH.body]]);
+    // A request that isn't a calendar change, relative too: native fetch
+    // gets it as the page gave it, and resolves it itself.
+    const g = framed(undefined, "https://example.com/app/");
+    const init = { method: "POST", body: JSON.stringify({ query: "mutation { x }" }) };
+    assert.equal(await g.window.fetch("graphql", init), "ok");
+    assert.equal(g.questions.length, 0);
+    assert.equal(g.calls.length, 1);
+    assert.equal(g.calls[0].args[0], "graphql");
+    assert.equal(g.calls[0].args[1], init);
+});
+
+test("a request that can't be a calendar change reaches native with the page's own argument objects", async () => {
+    const f = framed();
+    const init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ a: 1 }) };
+    const url = new URL("https://example.com/api/x");
+    assert.equal(await f.window.fetch(url, init), "ok");
+    assert.equal(f.calls.length, 1);
+    assert.equal(f.calls[0].args.length, 2);
+    assert.equal(f.calls[0].args[0], url);
+    assert.equal(f.calls[0].args[1], init);
+    assert.equal(f.calls[0].self, f.window);
+    // A Request object too, and a read of the calendar (GET).
+    const r = new Request("https://outlook.office.com/owa/service.svc?action=GetCalendarEvent", { method: "POST", headers: { action: "GetCalendarEvent" }, body: "{}" });
+    await f.window.fetch(r);
+    assert.equal(f.calls[1].args[0], r);
+    assert.equal(f.calls[1].args.length, 1);
+    // A GraphQL read by GET: nothing to read in a body, so untouched too.
+    const gq = "https://outlook.office.com/graphql?query=%7B%20x%20%7D";
+    await f.window.fetch(gq);
+    assert.equal(f.calls[2].args[0], gq);
+    // XMLHttpRequest: the body object itself.
+    const x = new f.window.XMLHttpRequest();
+    const body = new Uint8Array([1, 2]);
+    x.open("POST", "https://example.com/api/y");
+    x.send(body);
+    assert.equal(x.sendArgs[0], body);
+    assert.equal(f.questions.length, 0);
+});
+
+test("a fetch aborted before, while or after OST is asked: the signal's reason at once, nothing sent after (Codex on #926)", async () => {
+    const f = framed();
+    // Before: rejected at once with the reason; OST isn't asked.
+    const c0 = new AbortController(), r0 = new Error("gone before");
+    c0.abort(r0);
+    let out0 = null;
+    f.window.fetch(EVENT, Object.assign({ signal: c0.signal }, PATCH)).then(v => { out0 = ["ok", v]; }, e => { out0 = ["rejected", e]; });
+    await settle();
+    assert.deepEqual(out0, ["rejected", r0]);
+    assert.equal(f.questions.length, 0);
+    // While OST is asked: rejected at once with the reason, not at the
+    // 15 s limit; a yes afterwards sends nothing.
+    const c1 = new AbortController(), r1 = new Error("gone while asked");
+    const p1 = f.window.fetch(EVENT, Object.assign({ signal: c1.signal }, PATCH));
+    await settle();
+    assert.equal(f.questions.length, 1);
+    let out = null;
+    p1.then(v => { out = ["ok", v]; }, e => { out = ["rejected", e]; });
+    c1.abort(r1);
+    await settle();
+    assert.deepEqual(out, ["rejected", r1]);
+    f.answer({ ok: true });
+    await settle(); await new Promise(r => setTimeout(r, 50));
+    assert.deepEqual(f.sent, []);
+    // After the yes: sent, and the abort is native fetch's own business
+    // (the guard's listener is gone).
+    const c2 = new AbortController();
+    const p2 = f.window.fetch(EVENT, Object.assign({ signal: c2.signal }, PATCH));
+    await settle();
+    f.answer({ ok: true });
+    assert.equal(await p2, "ok");
+    assert.equal(f.sent.length, 1);
+    c2.abort(new Error("gone after"));
+    await settle();
+    assert.equal(f.sent.length, 1);
+});
+
+test("an XMLHttpRequest has one deadline, its send() + the page's value, whenever the page sets it (TASK-0844, Codex on #926)", async () => {
+    const clock = { t: 0 };
+    const f = framed(clock);
+    // Each case: when the page sets the timeout (before send(), while OST
+    // is asked, after the yes sent it), the value, and the native timeout
+    // that makes native XHR end at send + value (it counts from its own
+    // send, at the yes); or the guard's own timeout while asked.
+    const cases = [
+        { when: "before", value: 1000, yesAt: 400, native: 600 },
+        { when: "before", value: 0, yesAt: 400, native: 0 },
+        { when: "waiting", value: 1000, setAt: 200, yesAt: 400, native: 600 },
+        { when: "waiting", value: 0, setAt: 200, yesAt: 400, native: 0 },
+        { when: "waiting", value: 300, setAt: 350, yesAt: 400, endsAsked: true },
+        { when: "after", value: 2000, setAt: 500, yesAt: 400, native: 1600 },
+        { when: "after", value: 0, setAt: 500, yesAt: 400, native: 0 },
+        { when: "after", value: 300, setAt: 500, yesAt: 400, native: 1 },
+    ];
+    let t0 = 0;
+    for (const c of cases) {
+        t0 += 100000;
+        const n = f.sent.length;
+        const x = new f.window.XMLHttpRequest();
+        x.open("PATCH", EVENT);
+        clock.t = t0;
+        if (c.when === "before") x.timeout = c.value;
+        x.send(PATCH.body);
+        await settle();
+        if (c.when === "waiting") { clock.t = t0 + c.setAt; x.timeout = c.value; }
+        const label = `${c.when} ${c.value}`;
+        if (c.endsAsked) {
+            assert.deepEqual(x.events, ["readystatechange", "timeout", "loadend"], label);
+            f.answer({ ok: true });
+            await settle(); await new Promise(r => setTimeout(r, 50));
+            assert.equal(f.sent.length, n, label);
+            continue;
+        }
+        clock.t = t0 + c.yesAt;
+        f.answer({ ok: true });
+        await until(() => f.sent.length > n);
+        assert.equal(f.sent.length, n + 1, label);
+        if (c.when === "after") { clock.t = t0 + c.setAt; x.timeout = c.value; }
+        assert.equal(x.t, c.native, label);
+        assert.equal(x.timeout, c.value, label);
+        assert.deepEqual(x.events, [], label);
+    }
 });

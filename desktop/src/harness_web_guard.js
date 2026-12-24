@@ -186,13 +186,26 @@
         return null;
     }
 
+    // The address a relative one is resolved against: the document's base
+    // URL (a <base href> included), as native fetch and XMLHttpRequest
+    // resolve it (Codex on #926), else the page's own address. (Its getter
+    // is kept now, before the page's scripts run.)
+    const baseDesc = typeof Node === "function" && Node.prototype ? Object.getOwnPropertyDescriptor(Node.prototype, "baseURI") : null;
+    function base() {
+        try {
+            const b = baseDesc && typeof baseDesc.get === "function" && typeof document === "object" && document ? baseDesc.get.call(document) : "";
+            if (b) return String(b);
+        } catch (e) { /* no document here */ }
+        return location.href;
+    }
+
     // What a page's request is: null when it isn't a calendar change, else
     // { event }: whether it changes an existing event.
     function calendarChange(method, url, action, body) {
         method = String(method || "GET").toUpperCase();
         if (method === "GET" || method === "HEAD" || method === "OPTIONS") return null;
         let u;
-        try { u = new URL(String(url), location.href); } catch (e) { return null; }
+        try { u = new URL(String(url), base()); } catch (e) { return null; }
         const host = u.hostname.toLowerCase(), path = u.pathname.toLowerCase();
         if (/^outlook\.(office|office365|live)\.com$/.test(host)) {
             if (/\/(startupdata|sessiondata)\.ashx$|\/lang\.owa$|findmeetingtimes$/.test(path)) return null;
@@ -325,7 +338,7 @@
         if (!top || typeof top.postMessage !== "function" || !importKey || !hmac || !random || !listen || !setTimer || !Encoder) return Promise.resolve(false);
         if (typeof body !== "string" || body.length > ASK_MAX_BODY) return Promise.resolve(false);
         let href;
-        try { href = new URL(String(url), location.href).href; } catch (e) { return Promise.resolve(false); }
+        try { href = new URL(String(url), base()).href; } catch (e) { return Promise.resolve(false); }
         const id = hex(random(new Bytes(16)), 16);
         const q = { id: id, method: String(method).toUpperCase(), url: href, action: String(action || ""), postData: String(postData || ""), body: body };
         return new Promise(resolve => {
@@ -344,6 +357,12 @@
         console.warn("OST harness: refused a calendar change from a page: " + String(method).toUpperCase() + " " + String(url).split("?")[0]);
     }
 
+    // (Kept now, before the page's scripts run: the abort listener the
+    // wait for OST adds to a request's signal.)
+    const ET = typeof EventTarget === "function" ? EventTarget.prototype : null;
+    const onSignal = ET && typeof ET.addEventListener === "function" ? ET.addEventListener : null;
+    const offSignal = ET && typeof ET.removeEventListener === "function" ? ET.removeEventListener : null;
+
     const fetch0 = window.fetch;
     if (typeof fetch0 === "function") {
         window.fetch = function (input, init) {
@@ -351,15 +370,20 @@
             const method = (init && init.method) || (req && req.method) || "GET";
             const url = req ? req.url : input;
             const action = header(init && init.headers, "action") || header(req && req.headers, "action");
-            // (Only what could be a calendar change waits for its body.)
-            if (!calendarChange(method, url, action, "") && String(url).indexOf("graphql") < 0) return fetch0.apply(this, arguments);
+            // Decided first from the method, the address and the action
+            // header alone: a request that can't be a calendar change goes to
+            // native fetch untouched, with the page's own arguments (no copy,
+            // no Request of the guard's), so it behaves exactly as native
+            // (Codex on #926). (A GraphQL post can't be told from a read
+            // without its body: it counts as a change here and is read.)
+            if (!calendarChange(method, url, action, "")) return fetch0.apply(this, arguments);
             // The request as it is now, copied (its body's bytes and its
             // headers): what is checked and, if it may go, what is sent.
             // A body the page changes afterwards changes nothing (Codex on
             // #926).
             let snap;
             try {
-                snap = new Request(req || new URL(String(url), location.href).href, init);
+                snap = new Request(req || new URL(String(url), base()).href, init);
             } catch (e) {
                 refused(method, url);
                 return Promise.reject(new TypeError("OST harness: a calendar change from a page is refused"));
@@ -367,17 +391,36 @@
             const self = this;
             const m = snap.method, u = snap.url;
             const a = snap.headers.get("action") || "", pd = snap.headers.get("x-owa-urlpostdata") || "";
+            // An abort, before or while the guard reads the body and asks OST,
+            // ends the request at once with the signal's reason, as native
+            // fetch does; nothing is sent when the answer comes. (Once sent,
+            // native fetch has the signal itself.)
+            const signal = snap.signal;
+            if (signal && signal.aborted) return Promise.reject(signal.reason);
+            let gone = false, stop = null;
+            const aborted = new Promise((_, reject) => {
+                if (!signal || !onSignal) return;
+                stop = () => { gone = true; reject(signal.reason); };
+                onSignal.call(signal, "abort", stop);
+            });
             const read = readableBody(init) ? snap.clone().text().catch(() => UNREADABLE) : Promise.resolve(UNREADABLE);
-            return read.then(text => {
+            const work = read.then(text => {
                 const v = verdict(m, u, a, text, pd);
                 return v === "ask" ? ask(m, u, a, text, pd).then(ok => ok ? "pass" : "refuse") : v;
             }).then(v => {
+                if (stop && offSignal) offSignal.call(signal, "abort", stop);
+                if (gone) return undefined;
                 if (v !== "pass") {
                     refused(m, u);
                     throw new TypeError("OST harness: a calendar change from a page is refused");
                 }
                 return fetch0.call(self, snap);
             });
+            // (The page hears of whichever comes first; an abort's rejection
+            // of the work, when it lost, is not left unhandled.)
+            work.catch(() => undefined);
+            aborted.catch(() => undefined);
+            return Promise.race([work, aborted]);
         };
     }
 
@@ -488,6 +531,16 @@
                 set: function (v) {
                     const h = state(this);
                     if (h && h.asked && !h.sent) { h.pageTimeout = Number(v) > 0 ? Number(v) : 0; expiry(this, h); return; }
+                    // Set after a yes sent it: one deadline, the page's
+                    // send() + the value, though native XHR counts from its
+                    // own later send (Codex on #926); one already past is
+                    // native's own timeout at once (1 ms, long gone).
+                    if (h && h.asked && h.sent) {
+                        const t = Number(v) > 0 ? Number(v) : 0;
+                        h.pageTimeout = t;
+                        tmo.set.call(this, t ? Math.max(1, h.since + t - h.nativeAt) : 0);
+                        return;
+                    }
                     if (h) h.pageTimeout = undefined;
                     tmo.set.call(this, v);
                 },
@@ -520,9 +573,13 @@
         }
         XHR.prototype.send = function (body) {
             const h = state(this);
+            // (Decided first from the method, the address and the action
+            // header: one that can't be a calendar change goes to native
+            // send() untouched, as fetch's does.)
+            if (!h || !calendarChange(h.method, h.url, h.action, "")) return send0.apply(this, arguments);
             const sent = copyBody(body);
             const text = bodyText(sent);
-            const v = h ? verdict(h.method, h.url, h.action, text, h.postData) : "pass";
+            const v = verdict(h.method, h.url, h.action, text, h.postData);
             // (A synchronous request can't wait for OST's answer.)
             if (v === "refuse" || (v === "ask" && h.sync)) {
                 refused(h.method, h.url);
@@ -544,12 +601,13 @@
                     // (The native timeout always written: what is left of
                     // the page's, or 0 when it has none, also one it
                     // cleared while OST was asked.)
-                    const t = timeoutOf(xhr, h);
-                    const left = t ? h.since + t - now() : 0;
+                    const t = timeoutOf(xhr, h), at = now();
+                    const left = t ? h.since + t - at : 0;
                     if (t && left <= 0) { h.dropped = true; ended(xhr, h, "timeout"); return undefined; }
                     h.pageTimeout = t;
                     try { if (tmo && typeof tmo.set === "function") tmo.set.call(xhr, left); } catch (e) { /* as it was */ }
                     h.sent = true;
+                    h.nativeAt = at;
                     return send0.call(xhr, sent);
                 }
                 refused(h.method, h.url);
