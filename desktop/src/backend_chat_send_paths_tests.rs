@@ -665,3 +665,42 @@ fn a_picture_file_outside_the_profiles_folder_is_never_deleted() {
     std::fs::remove_file(&file).unwrap();
     std::fs::remove_dir(&dir).unwrap();
 }
+
+/// A picture still to upload whose file is gone (the person's most likely
+/// way into 0.6.5's live check's loss): the message is back whole with
+/// why, before the upload starts; one whose file is there goes on, and an
+/// uploaded one isn't looked at.
+#[test]
+fn a_picture_whose_file_is_gone_gives_the_message_back() {
+    let dir = std::env::temp_dir().join(format!("ost-pic-gone-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("p.png");
+    std::fs::write(&file, b"png").unwrap();
+    let src = format!("file://{}", file.display());
+    let here = api::messages::ComposeMedia {
+        src: src.clone(),
+        path: src,
+        ..pasted(false)
+    };
+    assert_eq!(super::unreadable_picture(std::slice::from_ref(&here)), None);
+    std::fs::remove_file(&file).unwrap();
+    assert!(super::unreadable_picture(std::slice::from_ref(&here)).is_some());
+    // (Already uploaded: its file isn't needed.)
+    let up = api::messages::ComposeMedia {
+        id: "0-wus-d10-x".into(),
+        ..here.clone()
+    };
+    assert_eq!(super::unreadable_picture(&[up]), None);
+    // A folder in its place isn't a file.
+    std::fs::create_dir(&file).unwrap();
+    assert!(super::unreadable_picture(std::slice::from_ref(&here)).is_some());
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::remove_dir(&dir).unwrap();
+    // The upload step asks first, and gives the message back.
+    let up = body_of("upload_compose_pictures_or");
+    let at = up
+        .find("        if let Some(why) = unreadable_picture(&media) {")
+        .unwrap();
+    assert!(at < up.find("runtime().spawn(").unwrap(), "{up}");
+    assert!(up[at..].contains("failed(this);"), "{up}");
+}

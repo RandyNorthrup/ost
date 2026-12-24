@@ -253,3 +253,130 @@ fn a_shared_contacts_icon_is_not_a_lost_picture() {
         assert_eq!(lost_pictures(&html, &[]), 1, "{src}");
     }
 }
+
+/// Everything a compose box can insert, as RichText's real export writes it
+/// (desktop/src/glue_test.qml's run of 2026-12-24, on the MacBook), with
+/// the item each insert keeps: none of it is a lost picture but a picture
+/// pasted with its data in its address, which no item names (it went
+/// without it, unsaid, until 0.6.5).
+#[test]
+fn what_the_box_inserts_is_never_a_lost_picture_through_the_real_export() {
+    let item = |kind: &str, src: &str| ComposeMedia {
+        kind: kind.into(),
+        src: src.into(),
+        path: if matches!(kind, "pasted" | "image") {
+            src.into()
+        } else {
+            String::new()
+        },
+        url: if matches!(kind, "pasted" | "image") {
+            String::new()
+        } else {
+            src.into()
+        },
+        width: 20,
+        height: 20,
+        ..Default::default()
+    };
+    let rows: [(&str, &str, Vec<ComposeMedia>, usize); 10] = [
+        (
+            "emoji",
+            r#"<p><b>OST DIAG</b> bold <img src="https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/smile/default/20_f.png" width="20" height="20"></p>"#,
+            vec![item(
+                "emoji",
+                "https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/smile/default/20_f.png",
+            )],
+            0,
+        ),
+        (
+            "custom emoji",
+            r#"<p><b>OST DIAG</b> bold <img src="file:///tmp/ostglue/custom.png" width="20" height="20"></p>"#,
+            vec![item("custom", "file:///tmp/ostglue/custom.png")],
+            0,
+        ),
+        (
+            "GIF, its local copy",
+            r#"<p><b>OST DIAG</b> bold <img src="file:///tmp/ostglue/gif.gif" width="200" height="100"></p>"#,
+            vec![item("gif", "file:///tmp/ostglue/gif.gif")],
+            0,
+        ),
+        (
+            "GIF, its web address",
+            r#"<p><b>OST DIAG</b> bold <img src="https://media.giphy.com/media/abc/200.gif?cid=1&amp;rid=200.gif&amp;ct=g" width="200" height="100"></p>"#,
+            vec![item(
+                "gif",
+                "https://media.giphy.com/media/abc/200.gif?cid=1&rid=200.gif&ct=g",
+            )],
+            0,
+        ),
+        (
+            "sticker",
+            r#"<p><b>OST DIAG</b> bold <img src="https://example.com/st.png?a=1&amp;b=2" width="180" height="180"></p>"#,
+            vec![item("sticker", "https://example.com/st.png?a=1&b=2")],
+            0,
+        ),
+        (
+            "captioned sticker",
+            r#"<p><b>OST DIAG</b> bold <img src="file:///tmp/ostglue/cap.png" width="180" height="135"></p>"#,
+            vec![item("image", "file:///tmp/ostglue/cap.png")],
+            0,
+        ),
+        (
+            "pasted picture, & in its path",
+            r#"<p><b>OST DIAG</b> bold <img src="file:///tmp/ostglue/a&amp;b.png" width="64" height="48"></p>"#,
+            vec![item("pasted", "file:///tmp/ostglue/a&b.png")],
+            0,
+        ),
+        (
+            "shared contact",
+            r#"<p><b>OST DIAG</b> bold <img src="qrc:/qt/qml/com/ost/desktop/assets/icons/contact-card-inline-light.svg" width="20" height="20"><a href="mention-contact:8:orgid:1">Ada</a>&nbsp;</p>"#,
+            vec![],
+            0,
+        ),
+        (
+            "mention",
+            r#"<p><b>OST DIAG</b> bold <a href="mention:8:orgid:2">Bob</a>&nbsp;</p>"#,
+            vec![],
+            0,
+        ),
+        (
+            "picture pasted with its data",
+            r#"<p><b>OST DIAG</b> bold <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" width="1" height="1"></p>"#,
+            vec![],
+            1,
+        ),
+    ];
+    for (what, export, media, lost) in rows {
+        assert_eq!(lost_pictures(export, &media), lost, "{what}");
+        // (Each named picture goes in the message.)
+        let (sent, _) = teams_html_with_media(export, &media);
+        assert!(
+            sent.matches("<img").count() >= media.len(),
+            "{what}: {sent}"
+        );
+    }
+}
+
+/// The backend reads a box's pictures as one list: an item it can't read
+/// (a null name, a size that isn't a whole number) empties the whole list,
+/// unsaid. The picture still in the HTML is then named by none, so it is a
+/// lost picture and the message is refused, never sent without it.
+#[test]
+fn a_picture_list_the_backend_cant_read_refuses_its_message() {
+    let html =
+        r#"<p>hi <img src="https://example.com/st.png?a=1&amp;b=2" width="180" height="180"></p>"#;
+    for json in [
+        r#"[{"src":"https://example.com/st.png?a=1&b=2","kind":"sticker","title":null}]"#,
+        r#"[{"src":"https://example.com/st.png?a=1&b=2","kind":"sticker","width":180.5}]"#,
+    ] {
+        let media: Vec<ComposeMedia> = serde_json::from_str(json).unwrap_or_default();
+        assert!(media.is_empty(), "{json}");
+        assert_eq!(lost_pictures(html, &media), 1, "{json}");
+    }
+    // (Read, it goes.)
+    let media: Vec<ComposeMedia> = serde_json::from_str(
+        r#"[{"src":"https://example.com/st.png?a=1&b=2","kind":"sticker","title":"Hi"}]"#,
+    )
+    .unwrap();
+    assert_eq!(lost_pictures(html, &media), 0);
+}

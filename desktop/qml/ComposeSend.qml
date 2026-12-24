@@ -22,8 +22,11 @@ QtObject {
     signal sendText(string text)
 
     /// Formatting in the box's HTML: it goes as Teams HTML (sendRich);
-    /// plain text as before (sendText).
-    readonly property var formattedHtml: /<(b|i|u|s|ul|ol|h[123]|hr|blockquote|pre|code|span|a|table)[ >]|margin-left/
+    /// plain text as before (sendText). A picture counts: one the box's
+    /// list of them doesn't name goes to the check as HTML, which refuses
+    /// it, never as plain text with U+FFFC in its place (0.6.5's live
+    /// check).
+    readonly property var formattedHtml: /<(b|i|u|s|ul|ol|h[123]|hr|blockquote|pre|code|span|a|table|img)[ >]|margin-left/
 
     /// The box (`box`: Conversation.composeState) as it goes: down which
     /// way (`path`), and what the backend's check measures (`kind`, `body`,

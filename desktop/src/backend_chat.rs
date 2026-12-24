@@ -2122,6 +2122,24 @@ pub(super) fn compose_loss(
     None
 }
 
+/// Why a picture still to upload in `media` (pasted, or a captioned
+/// sticker drawn) can't be: its file is gone or isn't a file (0.6.5's live
+/// check: the file was gone and the message went without it). None when
+/// every one can be read.
+pub(super) fn unreadable_picture(media: &[api::messages::ComposeMedia]) -> Option<String> {
+    media
+        .iter()
+        .filter(|m| (m.kind == "image" || m.kind == "pasted") && m.id.is_empty())
+        .find_map(|m| {
+            let path = crate::link_gate::file_url_to_path_string(&m.path);
+            match std::fs::metadata(&path) {
+                Ok(md) if md.is_file() => None,
+                Ok(_) => Some(tr("It isn't a file.")),
+                Err(e) => Some(short_error(&anyhow::Error::from(e))),
+            }
+        })
+}
+
 /// What the status line and a refused Send say of a picture that wouldn't
 /// go ([`compose_loss`]).
 pub(super) fn picture_lost_text() -> String {
@@ -13686,6 +13704,19 @@ impl qobject::ChatBackend {
         }
         if !pictures_to_upload(&media) {
             return false;
+        }
+        // A picture whose file is gone (removed since it was pasted): the
+        // message is back whole with why, before anything goes.
+        if let Some(why) = unreadable_picture(&media) {
+            let _ = qt.queue(move |this| {
+                core_status(QString::from(
+                    tr("Couldn't send the picture: %1")
+                        .replace("%1", &why)
+                        .as_str(),
+                ));
+                failed(this);
+            });
+            return true;
         }
         runtime().spawn(async move {
             let result = async {

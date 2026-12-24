@@ -544,6 +544,30 @@ Item {
                 compare(sender.sendFrom(box), "", pk)
             }
         }
+        // The document still shows a picture while the box's list of them
+        // is empty (0.6.5's live check: a message went with U+FFFC in its
+        // text and no picture): its HTML goes to the check on every path,
+        // never the plain text, and the check's refusal keeps it all.
+        function test_a_picture_with_no_item_goes_to_the_check_as_html() {
+            const clip = { id: "c1", url: "u", duration: 3, width: 1, height: 1 }
+            const html = '<p>hello <img src="file:///p.png" width="64" height="48"></p>'
+            const paths = {
+                message: {}, files: { hasFiles: true, fileLines: "/tmp/a.txt" }, clip: { clip: clip },
+                window: { popout: true }, windowFiles: { popout: true, hasFiles: true, fileLines: "/tmp/a.txt" }
+            }
+            for (const pk in paths) {
+                init()
+                // (What the backend's lost_pictures says of an <img> no item names.)
+                chats.refuseIf = (kind, body) => /<img\b/.test(body) ? "lost" : ""
+                box.st = boxState(Object.assign({ text: "hello \ufffc", formatted: html, media: [], picturesLost: false }, paths[pk]))
+                compare(sender.plan(box.st).body, html, pk)
+                compare(sender.sendFrom(box), "lost", pk)
+                verify(chats.asked.length > 0, pk)
+                compare(chats.calls.filter(c => c[0] !== "setReplyQuote"), [], pk)
+                compare(sender.texts, [], pk)
+                compare(box.emptied, 0, pk)
+            }
+        }
         // F1: an app's card alone (a poll, no text) goes, from the main
         // box (rich, its card set first) and from a chat window.
         function test_an_apps_card_alone_goes() {
