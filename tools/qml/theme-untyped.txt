@@ -5,7 +5,6 @@
 desktop/qml/CalendarView.qml
 desktop/qml/ChannelPosts.qml
 desktop/qml/MeetingForm.qml
-desktop/qml/MessageHost.qml
 desktop/qml/PostBody.qml
 desktop/qml/PostThread.qml
 desktop/qml/QuickViewsTest.qml
