@@ -7,6 +7,19 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-24
+
+A bug-fix release. A draft taken from another device keeps its quote,
+schedule, Important or Urgent mark and a channel post's subject. Pictures
+pasted in a chat's own window or beside a recorded clip arrive instead of
+going as empty pictures, and a message with files keeps its pictures,
+emoji and quote. An app's card stays with the chat it was picked in and
+goes only with its own message, and a channel reply that can't go comes
+back to its box whole instead of being lost. "OST isn't getting updates
+about this meeting" no longer comes on after a reconnect that worked.
+Everyone on 0.6.4 or earlier should upgrade, especially if you send
+pictures, clips or app cards.
+
 - **A draft changed on another device keeps your quote, schedule,
   Important or Urgent, and a channel post's subject.** Where drafts roam
   (Teams' roamed drafts), taking the other device's version of a chat's
@@ -30,7 +43,8 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 - **A picture pasted beside a recorded clip arrives.** A pasted picture or
   captioned sticker sent with a video clip went as an empty picture. It
   now uploads first; if it can't, the message comes back to its box with
-  its clip (TASK-1078).
+  its clip, and a draft you write in that chat while it uploads is kept
+  (TASK-1078).
 - **A message with files keeps its pictures, emoji and quote.** Pictures,
   emoji, GIFs and stickers in a box with files were dropped from the
   message, and so was a quote with plain text. From a chat in its own
@@ -55,6 +69,11 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   passed) was gone with only a status line. It now comes back to its
   thread's box whole. A reply sent just before signing in to another
   account no longer goes out under that account (TASK-1080).
+- **"OST isn't getting updates about this meeting" no longer comes on
+  after a reconnect that worked.** If Teams' first update arrived right
+  after a meeting's connection came back, OST could miss that it was a new
+  one and show the notice for minutes although everything worked
+  (TASK-0914).
 
 ## [0.6.4] - 2026-12-24
 
