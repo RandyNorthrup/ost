@@ -712,6 +712,9 @@ Item {
     property string replyPermission: ""
     property string replyPermissionAtStart: ""
     property bool crossPost: false
+    /// Other channels picked for this post (Schedule message is offered
+    /// only without them, TASK-1079).
+    readonly property bool otherChannelsPicked: post && crossPost && crossChannels.length > 0
     /// The post's other channels (ids), and those it had when the edit
     /// began (null until read).
     property var crossChannels: []
@@ -3038,7 +3041,9 @@ Item {
             { key: "delivery", label: qsTr("Set delivery options"), icon: "important-20" }
         ] : [
             { key: "loop", label: qsTr("Collaborate with Loop"), icon: "loop-page-20", hidden: !root.editing || !root.loopAllowed || !!root.loop || !!root.editLoop },
-            { key: "schedule", label: qsTr("Schedule message"), icon: "send-clock-20", hidden: !root.scheduleAllowed || root.editing },
+            // (Not once other channels are picked, as Teams 26334: a
+            // scheduled post can't go to them, TASK-1079.)
+            { key: "schedule", label: qsTr("Schedule message"), icon: "send-clock-20", hidden: !root.scheduleAllowed || root.editing || root.otherChannelsPicked },
             { key: "delivery", label: qsTr("Set delivery options"), icon: "important-20", hidden: !root.deliveryOptions },
             { key: "meeting", label: qsTr("Schedule meeting"), icon: "calendar-add-20", hidden: root.editing || root.post || root.meetNowInReply },
             { key: "clip", label: qsTr("Record video clip"), icon: "video-clip-20", hidden: !root.canRecordClip },

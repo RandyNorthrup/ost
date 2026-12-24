@@ -294,6 +294,35 @@ Item {
             compare(sender.sendFrom(box), "")
             verify(names().indexOf("sendChatWindowMessage") >= 0)
         }
+        // TASK-1079: a post for other channels too can't be scheduled (a
+        // scheduled post would reach this channel alone, and Teams 26334
+        // offers no schedule then): Send says so, nothing goes, the box keeps
+        // it all; a kept draft from 0.6.4 holding both is caught the same way.
+        // Without the time, or without other channels, it goes.
+        function test_a_scheduled_post_for_other_channels_is_refused_and_kept() {
+            const at = Date.now() + 3600000
+            const post = { subject: "Plans", title: "", theme: "", image: "", imageWidth: 0, imageHeight: 0, replyPermission: "", crossPost: ["19:other0123456789abcdef0123456789@thread.tacv2"] }
+            const st = boxState({ chatId: "19:p@thread.tacv2", postKept: post, post: JSON.stringify(post), scheduleAt: at })
+            verify(sender.channelsSchedule.length > 0)
+            box.st = st
+            compare(sender.sendFrom(box), sender.channelsSchedule)
+            compare(chats.calls, [])
+            compare(chats.asked, [])
+            compare(box.emptied, 0)
+            compare(box.st, st)
+            // Now, not scheduled: it goes with its channels.
+            init()
+            box.st = Object.assign({}, st, { scheduleAt: 0 })
+            compare(sender.sendFrom(box), "")
+            verify(chats.calls.some(c => c[0] === "setNextPost" && c[1].indexOf("19:other") >= 0), JSON.stringify(chats.calls))
+            compare(box.emptied, 1)
+            // Scheduled for this channel alone: it goes with its time.
+            init()
+            const one = Object.assign({}, post, { crossPost: [] })
+            box.st = boxState({ chatId: "19:p@thread.tacv2", postKept: one, post: JSON.stringify(one), scheduleAt: at })
+            compare(sender.sendFrom(box), "")
+            verify(chats.calls.some(c => c[0] === "setNextSchedule" && c[1] === String(Math.round(at))), JSON.stringify(chats.calls))
+        }
         // plan() never turns a set schedule into "now": on every path it is
         // carried to the check and the send, or Send refuses it.
         function test_every_path_carries_a_set_schedule_or_refuses_it() {

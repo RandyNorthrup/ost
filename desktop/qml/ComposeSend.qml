@@ -88,6 +88,12 @@ QtObject {
     /// message can't carry it (0.6.4 showed it and dropped it).
     readonly property string filesWithAppCard: qsTr("An app's card can't go with files yet. Remove the files or the card, then send.")
     readonly property string windowSchedule: qsTr("A chat in its own window can't schedule messages yet. Send it from the main window, or clear the schedule.")
+    /// A post for other channels too can't be scheduled, as in Teams 26334
+    /// (no schedule once other channels are picked; a scheduled post would
+    /// reach this channel alone): said at Send, the box keeps it all, a
+    /// kept draft from 0.6.4 that has both included (TASK-1079).
+    readonly property string channelsSchedule: qsTr("A post for other channels can't be scheduled. Post it now, or remove the other channels.")
+    function otherChannels(p) { return !!p && (p.crossPost || []).length > 0 }
 
     /// Why the backend would refuse `p` (Teams' words), or "".
     function refusal(p) {
@@ -130,6 +136,7 @@ QtObject {
         if (box.popout && box.scheduleAt > 0) return root.windowSchedule
         if (box.hasFiles && !box.clip && box.scheduleAt > 0) return root.filesWithSchedule
         if (box.hasFiles && !box.clip && box.appCardFromApp && box.appCard) return root.filesWithAppCard
+        if (box.scheduleAt > 0 && root.otherChannels(box.postKept)) return root.channelsSchedule
         const p = root.plan(box)
         const why = root.refusal(p)
         if (why) return why
