@@ -676,7 +676,9 @@ pub fn with_added_line(sdp: &str, mid: &str, section: &str) -> String {
 /// A video section of ours moved to another line: payload type `from` to
 /// `pt` (with the profile `profile`), mid, direction and DTLS role. Its
 /// RTX (TASK-0921) moves to the line's RTX payload type `rtx`, or goes
-/// when the line has none ([`set_rtx`]).
+/// when the line has none ([`set_rtx`]). Both numbers move at once: the
+/// peer's `pt` may be the number our RTX had (their sharing H.264 at 98,
+/// our sharing RTX 98), and its `rtx` the number our H.264 had.
 #[allow(clippy::too_many_arguments)]
 pub fn retarget_video_section(
     section: &str,
@@ -688,17 +690,36 @@ pub fn retarget_video_section(
     setup: &str,
     rtx: Option<u8>,
 ) -> String {
+    // An RTX on the H.264's own number is no RTX.
+    let rtx = rtx.filter(|r| *r != pt);
+    // Without one, ours goes while the H.264 is still `from`.
+    let section = match rtx {
+        Some(_) => section.to_string(),
+        None => set_rtx(section, from, None),
+    };
+    let ours = rtx_of(&section, from);
+    let to = |x: &str| -> Option<String> {
+        let n: u8 = x.parse().ok()?;
+        if n == from {
+            Some(pt.to_string())
+        } else if Some(n) == ours {
+            rtx.map(|r| r.to_string())
+        } else {
+            None
+        }
+    };
     let mut out = String::new();
     for l in section.split_inclusive('\n') {
         let t = l.trim_end();
         let line = if let Some(m) = t.strip_prefix("m=video ") {
-            let mut f: Vec<&str> = m.split(' ').collect();
-            let p = pt.to_string();
-            for x in f.iter_mut().skip(2) {
-                if *x == from.to_string() {
-                    *x = &p;
-                }
-            }
+            let f: Vec<String> = m
+                .split(' ')
+                .enumerate()
+                .map(|(i, x)| match to(x) {
+                    Some(y) if i >= 2 => y,
+                    _ => x.to_string(),
+                })
+                .collect();
             format!("m=video {}", f.join(" "))
         } else if t.starts_with("a=mid:") {
             format!("a=mid:{mid}")
@@ -706,8 +727,8 @@ pub fn retarget_video_section(
             format!("a={direction}")
         } else if t.starts_with("a=setup:") {
             format!("a=setup:{setup}")
-        } else if t.starts_with(&format!("a=fmtp:{from} ")) {
-            let rest = t[format!("a=fmtp:{from} ").len()..]
+        } else if let Some(rest) = t.strip_prefix(&format!("a=fmtp:{from} ")) {
+            let rest = rest
                 .split(';')
                 .map(|kv| {
                     if kv.starts_with("profile-level-id=") {
@@ -719,17 +740,40 @@ pub fn retarget_video_section(
                 .collect::<Vec<_>>()
                 .join(";");
             format!("a=fmtp:{pt} {rest}")
-        } else if t.starts_with("a=fmtp:") && t.ends_with(&format!(" apt={from}")) {
-            // Our RTX payload type now repeats `pt`.
-            format!("{}{pt}", &t[..t.len() - from.to_string().len()])
         } else {
-            t.replace(&format!("a=rtpmap:{from} "), &format!("a=rtpmap:{pt} "))
-                .replace(&format!("a=rtcp-fb:{from} "), &format!("a=rtcp-fb:{pt} "))
+            renumbered(t, &to, from, pt)
         };
         out.push_str(&line);
         out.push_str("\r\n");
     }
-    set_rtx(&out, pt, rtx)
+    out
+}
+
+/// `line` with the payload type an `a=rtpmap:`, `a=fmtp:` or `a=rtcp-fb:`
+/// is for renumbered by `to`, and an `apt=from` (an RTX's) made `apt=pt`.
+fn renumbered(line: &str, to: &dyn Fn(&str) -> Option<String>, from: u8, pt: u8) -> String {
+    for attr in ["a=rtpmap:", "a=fmtp:", "a=rtcp-fb:"] {
+        let Some((n, rest)) = line.strip_prefix(attr).and_then(|r| r.split_once(' ')) else {
+            continue;
+        };
+        let n = to(n).unwrap_or_else(|| n.to_string());
+        let rest = if attr == "a=fmtp:" && rest.trim() == format!("apt={from}") {
+            format!("apt={pt}")
+        } else {
+            rest.to_string()
+        };
+        return format!("{attr}{n} {rest}");
+    }
+    line.to_string()
+}
+
+/// The RTX payload type `section` has for `apt`, by its `a=fmtp:<p> apt=`.
+fn rtx_of(section: &str, apt: u8) -> Option<u8> {
+    let apt = format!("apt={apt}");
+    section.lines().find_map(|l| {
+        let (p, params) = l.trim_end().strip_prefix("a=fmtp:")?.split_once(' ')?;
+        (params.trim() == apt).then(|| p.parse().ok()).flatten()
+    })
 }
 
 /// A video section of ours whose H.264 payload type is `pt`, with its RTX
@@ -738,11 +782,7 @@ pub fn retarget_video_section(
 /// FID group) when `rtx` is None. A section without RTX stays as it is.
 pub fn set_rtx(section: &str, pt: u8, rtx: Option<u8>) -> String {
     let apt = format!("apt={pt}");
-    let ours: Option<u8> = section.lines().find_map(|l| {
-        let (p, params) = l.trim_end().strip_prefix("a=fmtp:")?.split_once(' ')?;
-        (params.trim() == apt).then(|| p.parse().ok()).flatten()
-    });
-    let Some(o) = ours.filter(|o| Some(*o) != rtx) else {
+    let Some(o) = rtx_of(section, pt).filter(|o| Some(*o) != rtx) else {
         return section.to_string();
     };
     let media = section
