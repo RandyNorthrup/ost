@@ -966,10 +966,16 @@ pub fn list_additions(
 /// anyone else the list may write differently, or leave out, while
 /// they're still there; they stay until a push says otherwise. (People
 /// waiting in the lobby aren't in the roster: the call's lobby list keeps
-/// them.)
-pub fn list_changes(roster: &[Participant], list: &[Participant], me: &str) -> Vec<Participant> {
+/// them.) Anyone a push named while the list was read (`named_since`) is
+/// left as the push has them: the list is older (as [`list_additions`]).
+pub fn list_changes(
+    roster: &[Participant],
+    list: &[Participant],
+    me: &str,
+    named_since: &std::collections::HashSet<String>,
+) -> Vec<Participant> {
     let mut out = Vec::new();
-    for p in list {
+    for p in list.iter().filter(|p| !named_since.contains(&p.id)) {
         match roster.iter().find(|r| r.id == p.id) {
             None => out.push(p.clone()),
             Some(r) if !p.role.is_empty() && !p.role.eq_ignore_ascii_case(&r.role) => {
@@ -984,6 +990,7 @@ pub fn list_changes(roster: &[Participant], list: &[Participant], me: &str) -> V
         for r in roster.iter().filter(|r| {
             r.active
                 && r.id != me
+                && !named_since.contains(&r.id)
                 && list_names_for_certain(r)
                 && !list.iter().any(|p| p.id == r.id)
         }) {
@@ -1379,6 +1386,7 @@ mod tests {
             roster_delta(&ev.to_string()).unwrap()
         };
         let me = "8:orgid:me";
+        let none = std::collections::HashSet::new();
         let roster = people(&[
             ("8:orgid:me", "organizer"),
             ("8:orgid:ann", "attendee"),
@@ -1390,7 +1398,7 @@ mod tests {
             ("8:orgid:ann", "presenter"),
             ("8:orgid:cy", ""),
         ]);
-        let changes = list_changes(&roster, &list, me);
+        let changes = list_changes(&roster, &list, me, &none);
         let summary: Vec<(&str, &str, bool)> = changes
             .iter()
             .map(|p| (p.id.as_str(), p.role.as_str(), p.active))
@@ -1409,10 +1417,48 @@ mod tests {
         assert_eq!(ids, ["8:orgid:ann", "8:orgid:me", "8:orgid:cy"]);
         // A list without you isn't the whole call: nobody is taken out.
         let partial = people(&[("8:orgid:cy", "")]);
-        let changes = list_changes(&roster, &partial, me);
+        let changes = list_changes(&roster, &partial, me, &none);
         assert!(changes.iter().all(|p| p.active), "{changes:?}");
         // Nothing new: nothing changes.
-        assert!(list_changes(&roster, &roster, me).is_empty());
+        assert!(list_changes(&roster, &roster, me, &none).is_empty());
+    }
+
+    /// TASK-0914 (Codex): a push that comes while the list is read doesn't
+    /// throw the whole list away (it's read once per address, and whoever
+    /// left in the gap would stay shown): only those the push named are
+    /// left as it has them.
+    #[test]
+    fn a_push_while_the_list_is_read_keeps_only_those_it_named() {
+        let people = |ids: &[(&str, &str)]| {
+            let ev = serde_json::json!({"callAgentPath": "conversation/rosterUpdate/", "body": {"participants":
+                ids.iter().map(|(id, role)| (id.to_string(), serde_json::json!({
+                    "state": "active", "details": {"displayName": id}, "meetingRole": role })))
+                    .collect::<serde_json::Map<_, _>>()
+            }});
+            roster_delta(&ev.to_string()).unwrap()
+        };
+        let me = "8:orgid:me";
+        let roster = people(&[
+            ("8:orgid:me", "organizer"),
+            ("8:orgid:ann", "attendee"),
+            ("8:orgid:bo", "attendee"),
+            ("8:orgid:cy", "attendee"),
+        ]);
+        // Read before the push: Bo and Cy gone, Ann a presenter, Di new.
+        let list = people(&[
+            ("8:orgid:me", "organizer"),
+            ("8:orgid:ann", "presenter"),
+            ("8:orgid:di", ""),
+        ]);
+        // The push (newer) named Ann and Bo: Bo is back, Ann as it says.
+        let named: std::collections::HashSet<String> =
+            ["8:orgid:ann", "8:orgid:bo"].map(String::from).into();
+        let changes = list_changes(&roster, &list, me, &named);
+        let summary: Vec<(&str, bool)> =
+            changes.iter().map(|p| (p.id.as_str(), p.active)).collect();
+        // Cy, who left in the gap, goes; Di comes; Ann and Bo stay as the
+        // push has them.
+        assert_eq!(summary, [("8:orgid:di", true), ("8:orgid:cy", false)]);
     }
 
     /// TASK-0914: a list that leaves out anyone it may write differently
@@ -1453,8 +1499,9 @@ mod tests {
         ];
         // The list names only you: of the others only Bo, a tenant's own
         // person, is taken out.
+        let none = std::collections::HashSet::new();
         let list = vec![person(me)];
-        let changes = list_changes(&roster, &list, me);
+        let changes = list_changes(&roster, &list, me, &none);
         let gone: Vec<&str> = changes
             .iter()
             .filter(|p| !p.active)

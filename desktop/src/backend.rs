@@ -15029,9 +15029,9 @@ async fn resend_call_links(call_id: String) {
         slot.outgoing
             .as_ref()
             .filter(|c| c.call_id() == call_id)
-            .and_then(|c| c.links_update_here())
+            .and_then(|c| Some((c.links_update_here()?, c.call_tag().to_string())))
     };
-    let Some(update) = update else {
+    let Some((update, tag)) = update else {
         return;
     };
     tracing::info!(call = %call_id, "roster: no roster push since the join; registering the call's callbacks again once (UpdateConversationLinks)");
@@ -15040,7 +15040,10 @@ async fn resend_call_links(call_id: String) {
         teams_cli::trouter::current_endpoint()
             .is_some_and(|(s, e)| to.1 == e && to.0.starts_with(s.trim_end_matches('/')))
     };
-    match links_update::send_retried(|| update.send(), wanted).await {
+    // Recorded as a move's answer is: where the call's moves failed, this
+    // is the one that takes its callbacks to the live session.
+    let answered = || update.answered(roster_pushes_of(&tag));
+    match links_update::send_recorded(|| update.send(), wanted, answered).await {
         Ok(reply) => tracing::info!(
             call = %call_id,
             answer = ?reply.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>()),
@@ -15120,7 +15123,12 @@ async fn move_call_links(
         let started = std::time::Instant::now();
         let wanted =
             || teams_cli::trouter::current_endpoint() == Some((surl.clone(), epid.clone()));
-        let reply = match links_update::send_retried(|| update.send(), wanted).await {
+        // The answer recorded with the call as it comes, wherever the call
+        // is then, even in neither slot (a breakout room being left:
+        // resume_roster reads its list then). The pushes counted then: one
+        // after it is one at the new address (roster_push_watch.rs).
+        let answered = || update.answered(roster_pushes_of(&tag));
+        let reply = match links_update::send_recorded(|| update.send(), wanted, answered).await {
             Ok(reply) => reply,
             Err(e) => {
                 // (The notice stays: the conversation still pushes to the
@@ -15137,11 +15145,6 @@ async fn move_call_links(
             roster = roster.is_some(),
             "calls: the conversation took the call's callbacks at the new push address"
         );
-        // Recorded with the call wherever it is now, even in neither slot
-        // (a breakout room being left: resume_roster reads its list then).
-        // The pushes counted now: one after this is one at the new address
-        // (roster_push_watch.rs).
-        update.answered(roster_pushes_of(&tag));
         let (shown, processing) = {
             let mut slot = call_slot().lock().await;
             let slot = &mut *slot;
@@ -15178,18 +15181,40 @@ async fn move_call_links(
 /// conversation took its callbacks at a new push address, and what it
 /// changes applied (who joined, who left: roster::list_changes): what the
 /// gap's pushes would have said. A push that comes while it's read is newer
-/// than it: the list is dropped then.
+/// than it: those it names are left as it has them, and the rest of the
+/// list still applies (it's read once per address: dropped whole, whoever
+/// left in the gap would stay shown, Codex).
 async fn catch_up_roster(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>, call_id: String) {
-    let (request, tag) = {
+    let request = {
         let slot = call_slot().lock().await;
         let Some(call) = slot.outgoing.as_ref().filter(|c| c.call_id() == call_id) else {
             return;
         };
-        (call.participants_request(), call.call_tag().to_string())
+        call.participants_request()
     };
-    let pushed_before = roster_pushes_of(&tag);
-    let people = match request {
-        Ok(r) => match r.await {
+    // Live roster updates from here on are noted, as for the join's list
+    // (seed_roster), under a number of this read's own: a later read's
+    // takes over, and this one's answer is stale then.
+    static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let asked = ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    *catch_up_since().lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((asked, std::collections::HashSet::new()));
+    let answer = match request {
+        Ok(r) => r.await,
+        Err(e) => Err(e),
+    };
+    let _ = qt.queue(move |mut this| {
+        let named_since = {
+            let mut since = catch_up_since().lock().unwrap_or_else(|e| e.into_inner());
+            match since.take() {
+                Some((n, named)) if n == asked => Some(named),
+                other => {
+                    *since = other;
+                    None
+                }
+            }
+        };
+        let people = match answer {
             Ok(people) => people,
             Err(e) => {
                 tracing::info!(
@@ -15198,33 +15223,27 @@ async fn catch_up_roster(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
                 );
                 return;
             }
-        },
-        Err(e) => {
-            tracing::info!("roster: no participant list: {}", short_error(&e));
-            return;
-        }
-    };
-    let _ = qt.queue(move |mut this| {
+        };
         let same_call = last_call_ids()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .placed
             .as_ref()
             .is_some_and(|p| p.0 == call_id);
-        if !same_call {
+        let Some(named_since) = named_since.filter(|_| same_call) else {
             return;
-        }
-        if roster_pushes_of(&tag) != pushed_before {
-            tracing::info!(
-                "roster: a push came while the participant list was read; the list is dropped"
-            );
-            return;
-        }
+        };
         let me = core_user_mri().to_ascii_lowercase();
-        let changes = teams_cli::calling::roster::list_changes(&this.rust().roster, &people, &me);
+        let changes = teams_cli::calling::roster::list_changes(
+            &this.rust().roster,
+            &people,
+            &me,
+            &named_since,
+        );
         tracing::info!(
             listed = people.len(),
             changes = changes.len(),
+            pushed_meanwhile = named_since.len(),
             "roster: the participant list read after the push address changed"
         );
         if !changes.is_empty() {
@@ -15234,25 +15253,33 @@ async fn catch_up_roster(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     });
 }
 
+/// A participant list being read: which read it is, and the people live
+/// roster updates have named since it was asked for ([`note_live_roster`]).
+type NamedSince = std::sync::Mutex<Option<(u64, std::collections::HashSet<String>)>>;
+
+/// While a participant list read after a push-address change is out
+/// ([`catch_up_roster`]): which read that is, and the people live roster
+/// updates have named since.
+fn catch_up_since() -> &'static NamedSince {
+    static SINCE: OnceLock<NamedSince> = OnceLock::new();
+    SINCE.get_or_init(Default::default)
+}
+
 /// While a placed call's participant list is being asked for
 /// ([`seed_roster`]): which request that is, and the people live roster
 /// updates have named since.
-#[allow(clippy::type_complexity)]
-fn roster_since() -> &'static std::sync::Mutex<Option<(u64, std::collections::HashSet<String>)>> {
-    static SINCE: OnceLock<std::sync::Mutex<Option<(u64, std::collections::HashSet<String>)>>> =
-        OnceLock::new();
+fn roster_since() -> &'static NamedSince {
+    static SINCE: OnceLock<NamedSince> = OnceLock::new();
     SINCE.get_or_init(Default::default)
 }
 
 /// A live roster update, as it's applied: noted for a participant list
 /// still being asked for.
 fn note_live_roster(delta: &[teams_cli::calling::roster::Participant]) {
-    if let Some((_, named)) = roster_since()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_mut()
-    {
-        named.extend(delta.iter().map(|p| p.id.clone()));
+    for since in [roster_since(), catch_up_since()] {
+        if let Some((_, named)) = since.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            named.extend(delta.iter().map(|p| p.id.clone()));
+        }
     }
 }
 

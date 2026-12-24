@@ -83,6 +83,23 @@ pub(super) async fn send_retried<T, F: Future<Output = anyhow::Result<T>>>(
     }
 }
 
+/// [`send_retried`], with `answered` called once its answer comes
+/// (outgoing::LinksUpdate::answered with the call's pushes counted then):
+/// every request that moves or registers again a call's callbacks records
+/// its answer the same way. The resend when a meeting's first push never
+/// came too: after both tries of a move failed it's the one that takes the
+/// callbacks to the live session, and unrecorded the notice came back ten
+/// quiet seconds later though pushes arrived (Codex).
+pub(super) async fn send_recorded<T, F: Future<Output = anyhow::Result<T>>>(
+    send: impl FnMut() -> F,
+    wanted: impl Fn() -> bool,
+    answered: impl FnOnce(),
+) -> anyhow::Result<T> {
+    let reply = send_retried(send, wanted).await?;
+    answered();
+    Ok(reply)
+}
+
 /// The conversation's roster in an UpdateConversationLinks answer (Teams
 /// reads it as a conversation response), in a join answer's form
 /// (`{"roster": {"participants": …}}`) for the call's recorder state.

@@ -131,6 +131,39 @@ async fn a_success_is_sent_once() {
     assert_eq!(tries.get(), 1);
 }
 
+/// TASK-0914 (Codex): the answer of every request that takes a call's
+/// callbacks somewhere is recorded with the call, the no-first-push resend
+/// as well as a move: once when it comes (after a retry too), never for a
+/// request that failed.
+#[tokio::test(start_paused = true)]
+async fn an_answer_is_recorded_once_it_comes_and_a_failure_never() {
+    let (tries, recorded) = (Cell::new(0u32), Cell::new(0u32));
+    let r: anyhow::Result<u32> = send_recorded(
+        || {
+            tries.set(tries.get() + 1);
+            let n = tries.get();
+            async move {
+                if n == 1 {
+                    anyhow::bail!("UpdateConversationLinks failed: HTTP 503")
+                }
+                Ok(n)
+            }
+        },
+        || true,
+        || recorded.set(recorded.get() + 1),
+    )
+    .await;
+    assert_eq!((r.unwrap(), recorded.get()), (2, 1));
+    let failed: anyhow::Result<()> = send_recorded(
+        || async { anyhow::bail!("UpdateConversationLinks failed: HTTP 503") },
+        || true,
+        || recorded.set(recorded.get() + 1),
+    )
+    .await;
+    assert!(failed.is_err());
+    assert_eq!(recorded.get(), 1);
+}
+
 #[test]
 fn the_answers_roster_is_read_where_a_conversation_response_has_it() {
     let participants = serde_json::json!({ "28:bot": { "state": "active" } });
