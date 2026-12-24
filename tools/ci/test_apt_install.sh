@@ -235,6 +235,27 @@ done
 printf '#!/bin/sh\napt-get install -y x\n' > "$t/repo/desktop/packaging/s.sh"
 lint 1 "a packaging script"
 says "lint (a packaging script)" "desktop/packaging/s.sh:2"
+rm "$t/repo/desktop/packaging/s.sh"
+# Any workflow file, and an install inside an if in a run: block (as
+# agent-build.yml's qml-tests kind had one, 2026-12-24).
+cat > "$t/repo/.github/workflows/other.yml" << 'EOF'
+jobs:
+  b:
+    steps:
+      - run: |
+          if [ "$KIND" = qml-tests ]; then
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends qml6-module-qttest
+          fi
+EOF
+lint 1 "another workflow"
+says "lint (another workflow)" ".github/workflows/other.yml:6"
+rm "$t/repo/.github/workflows/other.yml"
+# A CI script's install in a { ...; } group (as app-steps.sh had one).
+printf '#!/bin/sh\n{ apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3; } > /dev/null\n' > "$t/repo/tools/ci/x.sh"
+lint 1 "a group in a CI script"
+says "lint (a group in a CI script)" "tools/ci/x.sh:2"
+rm "$t/repo/tools/ci/x.sh"
+lint 0 "all clean again"
 
 [ "$fails" = 0 ] && echo "all apt-install tests pass"
 exit "$fails"

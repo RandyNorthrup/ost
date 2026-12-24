@@ -46,7 +46,11 @@
 APPSTEPS_SELF=$0; export APPSTEPS_SELF
 if [ -n "${APPSTEPS_IN_CONTAINER:-}" ] && ! command -v python3 > /dev/null; then
   echo "app-steps: installing python3 in the container" >&2
-  { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends python3; } > /dev/null ||
+  # Through CI's apt wrapper (a time limit per try, three tries, a report of what hung), which
+  # sits next to this script: a tree older than the wrapper needs it copied in with this script.
+  wrapper=$(dirname "$0")/apt-install.sh
+  [ -f "$wrapper" ] || { echo "app-steps: no $wrapper to install python3 with; copy it in with this script" >&2; exit 2; }
+  sh "$wrapper" install -y -q --no-install-recommends python3 >&2 ||
     { echo "app-steps: couldn't install python3 in the container" >&2; exit 2; }
 fi
 exec python3 -I - "$@" <<'PY'

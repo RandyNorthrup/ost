@@ -93,7 +93,7 @@ jobs:
           fi
           # qml-tests: QtTest's QML module, as CI's Lint job installs it with its linters
           if [ "$KIND" = qml-tests ]; then
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends qml6-module-qttest
+            sh tools/ci/apt-install.sh install -y -q --no-install-recommends qml6-module-qttest
           fi
       # (qmllint and qml-tests build nothing: no Rust cache.)
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
