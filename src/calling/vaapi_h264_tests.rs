@@ -372,3 +372,182 @@ fn i420_goes_into_nv12_rows_with_the_drivers_pitch() {
     assert!(write_nv12(&nv12_image([6, 6], [0, 12]), &mut data, &i420[..11], 4, 2).is_none());
     assert!(write_nv12(&nv12_image([6, 6], [0, 12]), &mut data, &i420, 0, 2).is_none());
 }
+
+/// The stream's state for `frame_parameters`: 640 x 360 at 30 fps and
+/// 1,500 kbps, level 3.1, an IDR picture every 300 frames.
+fn state(since_idr: u32) -> FrameState {
+    FrameState {
+        width: 640,
+        height: 360,
+        fps: 30,
+        kbps: 1500,
+        level: 31,
+        keyframe_every: 300,
+        since_idr,
+        idrs: 4,
+        recon: 70,
+        reference: 71,
+        coded: 90,
+    }
+}
+
+/// An IDR picture's buffers: the sequence (its size in macroblocks, the
+/// bottom rows cropped, the level and rates), the frame rate, the rate
+/// control with its HRD buffer and largest frame, then the picture and
+/// its slice, with no reference.
+#[test]
+fn an_idr_pictures_parameters_carry_the_sequence_and_the_rate() {
+    let p = frame_parameters(&state(0), true, false);
+    let (seq, rate) = p.sequence.as_ref().expect("the sequence on an IDR picture");
+    assert_eq!(seq.level_idc, 31);
+    assert_eq!(
+        (seq.intra_period, seq.intra_idr_period, seq.ip_period),
+        (300, 300, 1)
+    );
+    assert_eq!(
+        (seq.bits_per_second, seq.max_num_ref_frames),
+        (1_500_000, 1)
+    );
+    // 360 rows are 23 macroblocks (368): 8 rows cropped, half the offset
+    // in 4:2:0's chroma units.
+    assert_eq!((seq.width_in_mbs, seq.height_in_mbs), (40, 23));
+    assert_eq!((seq.frame_cropping_flag, seq.crop), (1, [0, 0, 0, 4]));
+    // 4:2:0, frame_mbs_only, direct_8x8, log2_max_frame_num 8, POC type 2.
+    assert_eq!(seq.seq_fields, 1 | 1 << 2 | 1 << 5 | 4 << 6 | 2 << 10);
+    assert_eq!((rate.kind, rate.data.framerate), (MISC_FRAME_RATE, 30));
+    let (rc, hrd, max) = p.rate.as_ref().expect("the rate control on an IDR picture");
+    assert_eq!(rc.kind, MISC_RATE_CONTROL);
+    assert_eq!(
+        (
+            rc.data.bits_per_second,
+            rc.data.target_percentage,
+            rc.data.window_size
+        ),
+        (1_500_000, 100, 1000)
+    );
+    assert_eq!(
+        (
+            rc.data.initial_qp,
+            rc.data.min_qp,
+            rc.data.max_qp,
+            rc.data.rc_flags
+        ),
+        (26, 10, 51, 1 << 1)
+    );
+    assert_eq!(
+        (
+            hrd.kind,
+            hrd.data.initial_buffer_fullness,
+            hrd.data.buffer_size
+        ),
+        (MISC_HRD, 187_500, 375_000)
+    );
+    assert_eq!(
+        (max.kind, max.data.kind, max.data.max_frame_size),
+        (MISC_MAX_FRAME_SIZE, MISC_MAX_FRAME_SIZE, 200_000)
+    );
+    let pic = &p.picture;
+    assert_eq!(
+        (pic.current.id, pic.current.frame_idx, pic.current.top_order),
+        (70, 0, 0)
+    );
+    assert!(
+        pic.references
+            .iter()
+            .all(|r| r.id == INVALID_SURFACE && r.flags == PICTURE_INVALID)
+    );
+    assert_eq!((pic.coded_buf, pic.frame_num, pic.pic_init_qp), (90, 0, 26));
+    // idr_pic_flag, reference_pic_flag, deblocking_filter_control_present.
+    assert_eq!(pic.pic_fields, 1 | 1 << 1 | 1 << 9);
+    let s = &p.slice;
+    assert_eq!(
+        (s.num_macroblocks, s.macroblock_info),
+        (40 * 23, INVALID_SURFACE)
+    );
+    assert_eq!((s.slice_type, s.idr_pic_id), (SLICE_I, 4));
+    assert!(
+        s.ref_pic_list0
+            .iter()
+            .chain(&s.ref_pic_list1)
+            .all(|r| r.flags == PICTURE_INVALID)
+    );
+    // Level 1b goes to the driver as 11 (its SPS adds constraint_set3).
+    let mut one_b = state(0);
+    one_b.level = LEVEL_1B;
+    assert_eq!(
+        frame_parameters(&one_b, true, false)
+            .sequence
+            .unwrap()
+            .0
+            .level_idc,
+        11
+    );
+    // Whole macroblocks: nothing cropped.
+    let mut whole = state(0);
+    whole.height = 368;
+    let seq = frame_parameters(&whole, true, false).sequence.unwrap().0;
+    assert_eq!((seq.frame_cropping_flag, seq.crop), (0, [0; 4]));
+}
+
+/// A P picture refers to the frame before it: frame_num and the order
+/// count go on from the IDR picture, the reference is the other surface,
+/// and the sequence isn't sent again (the rate control only when the rate
+/// changed).
+#[test]
+fn a_p_pictures_parameters_refer_to_the_frame_before() {
+    let p = frame_parameters(&state(3), false, false);
+    assert!(p.sequence.is_none() && p.rate.is_none());
+    let pic = &p.picture;
+    assert_eq!(
+        (pic.current.id, pic.current.frame_idx, pic.current.top_order),
+        (70, 3, 6)
+    );
+    let r = pic.references[0];
+    assert_eq!(
+        (r.id, r.frame_idx, r.flags, r.top_order),
+        (71, 2, PICTURE_SHORT_TERM_REFERENCE, 4)
+    );
+    assert!(
+        pic.references[1..]
+            .iter()
+            .all(|r| r.flags == PICTURE_INVALID)
+    );
+    assert_eq!((pic.frame_num, pic.pic_fields), (3, 1 << 1 | 1 << 9));
+    let s = &p.slice;
+    assert_eq!(s.slice_type, SLICE_P);
+    assert_eq!(
+        (s.ref_pic_list0[0].id, s.ref_pic_list0[0].frame_idx),
+        (71, 2)
+    );
+    assert_eq!(s.ref_pic_list0[1].flags, PICTURE_INVALID);
+    // A new rate: its three buffers, still no sequence.
+    let p = frame_parameters(&state(3), false, true);
+    assert!(p.sequence.is_none());
+    assert_eq!(p.rate.unwrap().0.data.bits_per_second, 1_500_000);
+    // frame_num wraps at 256: the reference is 255.
+    let p = frame_parameters(&state(256), false, false);
+    assert_eq!(
+        (p.picture.frame_num, p.picture.references[0].frame_idx),
+        (0, 255)
+    );
+    assert_eq!(p.picture.current.top_order, 512);
+    // A very long stream's order count stays a non-negative i32.
+    let p = frame_parameters(&state(u32::MAX), false, false);
+    assert_eq!(p.picture.current.top_order, 0x7fff_fffe);
+    assert_eq!(p.picture.references[0].top_order, 0x7fff_fffc);
+}
+
+/// Rates past what the fields hold saturate instead of wrapping: the
+/// driver gets the most, not a small rate.
+#[test]
+fn rates_past_what_the_fields_hold_saturate() {
+    let mut s = state(0);
+    s.kbps = u32::MAX / 10;
+    s.fps = 1;
+    let p = frame_parameters(&s, true, false);
+    assert_eq!(p.sequence.unwrap().0.bits_per_second, u32::MAX);
+    let (rc, hrd, max) = p.rate.unwrap();
+    assert_eq!(rc.data.bits_per_second, u32::MAX);
+    assert_eq!(hrd.data.buffer_size, u32::MAX / 4);
+    assert_eq!(max.data.max_frame_size, u32::MAX);
+}
