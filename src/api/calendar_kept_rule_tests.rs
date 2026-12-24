@@ -719,9 +719,14 @@ fn the_form_says_the_rule_its_save_sends() {
     let mut later = form_repeat(1, None);
     later["range"]["startDate"] = json!("2027-01-11T00:00:00-08:00");
     later["pattern"]["monthly"]["dayOfMonth"] = json!(11);
+    // (A new start moves a relative rule with it: January 11 is the second
+    // Monday.)
     assert_eq!(
         words(&rel, later, [false, false, true]),
-        said(first_monday(1), numbered.clone())
+        said(
+            json!({"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["monday"], "index": "second"}),
+            numbered.clone()
+        )
     );
     // By date (day 24, 12 times): a new count, Until, a new start (the 26th).
     let day24 = json!({
