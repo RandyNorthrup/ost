@@ -385,6 +385,9 @@ jobs:
       - name: The no-account harness modes' runner fails on load errors, a missing pass line, a crash or a hang (tools/ci/no-account-modes.sh)
         if: ${{ !cancelled() }}
         run: sh tools/ci/test_no_account_modes.sh
+      - name: teams_desktop.sh needs its Teams PC named, and its cdp-off read-back never takes a failed read for off (tools/perf/teams_desktop.sh)
+        if: ${{ !cancelled() }}
+        run: bash tools/perf/test_teams_desktop.sh
       # Box runs and agent builds read Build and test's steps out of this
       # file (tools/ci/app-steps.sh): a step it can't run there (an action,
       # a GitHub expression, a condition) fails here, with its tests.
