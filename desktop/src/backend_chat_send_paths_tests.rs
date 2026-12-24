@@ -371,6 +371,14 @@ fn a_clip_message_uploads_its_pictures_first_and_comes_back_whole() {
     let b = &b[..b.find("\n    }\n").unwrap()];
     let up = b.find("upload_compose_pictures_or(").unwrap();
     assert!(up < b.find("clip_send_html(&clip").unwrap());
+    // (Pictures to upload are the whole condition, and the clip waits for
+    // them: no send of its own beside the upload's.)
+    let gate = b
+        .find("        if pictures_to_upload(&media) {\n")
+        .expect("pasted pictures alone decide the upload");
+    assert!(gate < up);
+    let ret = "return self.as_mut().";
+    assert_eq!(b[..up].rfind(ret), Some(up - ret.len()), "{b}");
     assert_eq!(b.matches("give_back_to(back)").count(), 2, "{b}");
     assert!(b.contains("compose.ams_refs = clip_ams_refs(id, &media);"));
     let compose = super::Compose {
