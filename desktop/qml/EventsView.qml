@@ -46,6 +46,9 @@ Rectangle {
     id: root
     /// The window's theme, typed (one context lookup for the whole view).
     readonly property Theme th: theme
+    /// The web apps' profile (a context property; the Backends registry has
+    /// no member for it), read once for the view.
+    readonly property var webProfile: webAppsProfile
 
     // Qt WebEngine loaded ahead of this file's first web page, as soon as
     // the intent is known (TASK-0492): loading PinnedPlayerWeb.qml by its address
@@ -102,7 +105,9 @@ Rectangle {
     /// window calls townhallAppAdded() once it saved.
     signal addTownhallApp(var app, string thread)
     signal townhallAppAdded()
-    property Item thAppsRef: null
+    /// Manage apps' card (its `apps` and `thread`), for the tests. (Untyped:
+    /// the card is a plain Item with properties of its own.)
+    property var thAppsRef: null
     function townhallAppsForTest() { return thAppsRef ? thAppsRef.apps : null }
     function townhallThreadForTest() { return thAppsRef ? thAppsRef.thread : "" }
     function uninstallTownhallAppForTest(a) { confirmTownhallUninstall(thAppsRef.thread, a); uninstallDialog.confirmed(); uninstallDialog.close() }
@@ -3300,8 +3305,8 @@ Rectangle {
                         readonly property string player: root.hl && root.hl.player ? root.hl.player : ""
                         // (Its file again each time it's made: a Loader's
                         // initial properties serve one load only.)
-                        Component.onCompleted: if (active) setSource("PinnedPlayerWeb.qml", { player: player, webProfile: webAppsProfile, backend: Backends.core })
-                        onActiveChanged: if (active) setSource("PinnedPlayerWeb.qml", { player: player, webProfile: webAppsProfile, backend: Backends.core }); else source = ""
+                        Component.onCompleted: if (active) setSource("PinnedPlayerWeb.qml", { player: player, webProfile: root.webProfile, backend: Backends.core })
+                        onActiveChanged: if (active) setSource("PinnedPlayerWeb.qml", { player: player, webProfile: root.webProfile, backend: Backends.core }); else source = ""
                         Binding { target: hlPlayer.item; property: "player"; value: hlPlayer.player; when: hlPlayer.status === Loader.Ready }
                     }
                 }
