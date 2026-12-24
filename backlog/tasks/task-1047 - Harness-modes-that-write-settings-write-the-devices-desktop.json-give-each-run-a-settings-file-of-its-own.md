@@ -3,11 +3,11 @@ id: TASK-1047
 title: >-
   Harness modes that write settings write the device's desktop.json: give each
   run a settings file of its own
-status: In Progress
+status: Done
 assignee:
   - '@test-infra'
 created_date: '2026-12-24T02:31:00Z'
-updated_date: '2026-12-24T17:28:00Z'
+updated_date: '2026-12-24T19:10:00Z'
 labels:
   - testing
   - harness
@@ -98,7 +98,16 @@ Review round 2 (Codex, harness_config.rs:70 and :177), 2026-12-24:
 - Checks (GitHub, harness-tests harness_config): base run 51626741136, 9 ran, 0 failed. Drill: roots read with symlink_metadata, run 51626813274: RED in exactly a_config_folder_that_is_a_link_is_followed (8 passed, 1 failed). Drill: the mark never set (if isolated && false), run 51626913667: RED in exactly another_accounts_window_from_a_run_gets_the_mark_not_the_runs_folder (8 passed, 1 failed). The drills were not committed; the tree was restored from a copy.
 
 Review round 3 (Codex, src/api/ddv.rs:62), 2026-12-24: a window for another account that an isolated run started is no harness run (it gets no harness flags), so ddv.json, chosen by harness_run(), went to the device's file. Now the desktop marks the process when it isolates itself (harness_guard::set_config_isolated) and ddv's path asks config_isolated() (a harness run, or that mark) through one helper, own_folder.
-Every path chosen by the harness, checked (grep over src and desktop/src for harness_run() and the test-harness feature): ddv.json was the only file chosen by harness_run(); desktop.json (settings_path) and the autostart entry (harness_config::own_path) follow OST_HARNESS_SETTINGS / OST_HARNESS_CONFIG themselves, which isolate sets in the child as in the run, so they needed nothing. The other harness_run() uses (harness_guard's request checks, the web views' guard script, main's isolate call) choose no file. Caches, logs, state and the profile folders are not the device's config and outside this task; calendar.ini and podcast.ini are TASK-1090.
+Every path chosen by the harness, checked (grep over src and desktop/src for harness_run() and the test-harness feature): ddv.json was the only file chosen by harness_run(); desktop.json (settings_path) and the autostart entry (harness_config::own_path) follow OST_HARNESS_SETTINGS / OST_HARNESS_CONFIG themselves, which isolate sets in the child as in the run, so they needed nothing. The other harness_run() uses (harness_guard's request checks, the web views' guard script, main's isolate call) choose no file. Caches, logs, state and the profile folders are not the device's config and outside this task; calendar.ini and podcast.ini have a task of their own.
+- Checks (GitHub, harness-tests own_folder): base run 51634128940, "BASE OK: 4 ran, 0 failed". Drill: own_folder asking harness_run() again instead of config_isolated(), run 51634146875: "RED: api::ddv::net_tests::ddv_own_folder_in_a_window_a_run_started (2 of 7)". Drill: own_folder without its config_isolated() check (the folder taken whether isolated or not), run 51645020786: "RED: api::ddv::net_tests::ddv_own_folder_only_when_isolated (2 of 7)". Neither drill was committed; ddv.rs was restored from a copy.
 
-Built so far (#942): each harness run gets a settings file and a config folder of its own (copied snapshot, a linked config folder followed, links inside it kept as links), settings-writing modes write the device's desktop.json only through it, and another account's window from a run is marked OST_HARNESS_CHILD and isolates itself, its ddv.json included; tests and drills in the notes above. Missing: the marker commit for --notif-banner-test, which comes after #941.
+The marker (a75ebd770, 9280cbea7): --notif-banner-test has a harness-no-account line, so CI's no-account step (tools/ci/no-account-modes.sh, TASK-0942) runs it offscreen; it ends with NBT-DONE <failures>, where a report without the call, the meeting and the first message, or a setting not back as it was, is a failure. (Teams shows three banners, generateUpdatedActiveState; the @mention, fourth, waits off screen. The first CI run, 51643840274, failed on a check of four, now fixed.)
+- Base (GitHub, app-steps 4,12), run 51647180134: "no-account-modes: 2 run(s), all passed" (--meeting-chat-card-test=layouts and --notif-banner-test).
+- Drill, settings_path without its OST_HARNESS_SETTINGS branch, run 51643851030: step 12 red; both modes exit 6 with HARNESS-CONFIG-CHANGED for .../ost/desktop.json and .../ost/.desktop.json.lock (added). (A harness-mode run, not a cargo or Qt test: judged from the step's log, which bin/drill-verdict doesn't read.) Not committed; backend.rs restored from a copy.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Every harness run now reads and writes OST's settings in a config folder of its own (desktop/src/harness_config.rs): a 0700 copy of the device's desktop.json and ddv.json, with settings_path, ddv.json and the autostart entry pointing there. A run that changed the device's ~/.config/ost or its autostart entry fails at its end with exit 6 and a HARNESS-CONFIG-CHANGED line, a change made before a Save and restart included. That covers all 29 setting-writing modes at once. A linked config folder is followed, links inside it are kept as links. Another account's window that a run starts is marked OST_HARNESS_CHILD and isolates itself, its ddv.json included (own_folder asks config_isolated()). --notif-banner-test runs offscreen in CI's no-account step, so the guard and a mode it guards are checked on every PR. Unit tests and red drills are in the notes, every one on GitHub; calendar.ini and podcast.ini, still device-wide, have a task of their own (low).
+<!-- SECTION:FINAL_SUMMARY:END -->
