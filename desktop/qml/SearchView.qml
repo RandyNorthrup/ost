@@ -1363,7 +1363,7 @@ Rectangle {
                         HoverHandler { id: ebh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.openMeeting(eventCardItem.e) }
                         Accessible.role: Accessible.Button
-                        Accessible.name: hcFill12.chat ? qsTr("Chat with participants") + eventCardItem.e.subject : qsTr("Edit %1").arg(eventCardItem.e.subject)
+                        Accessible.name: hcFill12.chat ? qsTr("Chat with participants") + ", " + eventCardItem.e.subject : qsTr("Edit %1").arg(eventCardItem.e.subject)
                     }
                 }
                 TapHandler { onTapped: root.openMeeting(eventCardItem.e) }
