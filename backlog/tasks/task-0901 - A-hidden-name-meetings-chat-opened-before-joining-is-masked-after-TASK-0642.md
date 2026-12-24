@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-19T05:54:00Z'
-updated_date: '2026-12-24T03:47:00Z'
+updated_date: '2026-12-24T03:52:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -21,7 +21,7 @@ Teams' bundle (read-only pass, 2026-12-19, the Teams web chunks extracted 2026-1
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 If the service doesn't mask it: OST learns the meeting's maskIdentitiesForRole at chat open and masks the chat by it before any join, without masking chats of meetings that don't hide names
+- [ ] #1 If the service doesn't mask it: OST learns the meeting's maskIdentitiesForRole before any join, from the pre-join on (Teams learns it only from the call), and masks the chat by it, without masking chats of meetings that don't hide names
 - [x] #2 A test covers a hidden-name meeting chat opened before joining
 <!-- AC:END -->
 
@@ -33,4 +33,15 @@ Built so far (2026-12-20, partial PR):
 - Live check (AC #1) blocked by licensing/rollout: "Hide attendee names" isn't offered to ost-test3 in this tenant. Checked 2026-12-20 17:15-17:27 UTC: a plain meeting's options in earlier checks (10 optchecks to 12-18), a classic webinar draft's 8 option sections, and the new Events flow's options. test3 has a Teams Premium trial seat (assigned 2026-12-13, review-fix-queue.md) and AttendeeIdentityMasking=Enabled applied, read back 2026-12-20 17:29 UTC ("OST-TEST attendee masking", Direct). Microsoft Learn: events-licensing (updated 2026-12-15) lists Hide attendee names as a Foundational event feature included with Business Basic, Standard and Premium; meetings-events-feature-comparison marks it for meetings and events up to 1,000; settings-policies-reference gives AttendeeIdentityMasking (default DisabledUserOverride). The April 1, 2026 licensing note says some features moving to Teams Enterprise 'might not be available in your organization yet'. One re-check is booked for 2026-12-21 14:45 UTC (plain meeting, webinar, the new Events flow's 'Who can attend?'); if it's still missing, the live AC stays blocked on Microsoft's rollout.
 
 The former AC #1 split off (2026-12-24, coordinator's decision) as its own low task, "A hidden-name meeting's chat before joining: what the service gives an attendee, live against Teams desktop", blocked until the tenant offers Hide attendee names (see the live-check note above). Now #1 (was #2): OST learns the masking from the pre-join's preheat, the first place it is given before a join (Teams learns it only from the call), not at chat open; a chat opened before any pre-join still has no source, so #1 stays open as worded. #2 (was #3): a_hidden_name_meetings_chat_is_masked_before_joining covers it; the_answered_call_keeps_what_the_join_said_about_hiding_names (added with the merge of main, 2026-12-24) covers the join answer's masking_named, which main's Placed::answered now reads.
+
+AC #1 reworded (2026-12-24, coordinator's decision). It read: "OST learns the meeting's maskIdentitiesForRole at chat open and masks the chat by it before any join". Changed because a chat opened before any pre-join has no source for the masking, in Teams or in OST: nothing a chat or its thread carries names it. Evidence that Teams learns it only from the call:
+- Teams web chunks (extracted 2026-12-15, read 2026-12-19): isMeetingAnonymized(call) = !!call.meetingDetails.meetingCapability.maskIdentitiesForRole (chunk 793351, handleAnonymizedAttendees); each participant's isIdentityMasked, nonMaskedId, nonMaskedDisplayName and maskedIdSeqNumber come from the roster (calling-roster, calling-electron, 648378).
+- Teams desktop 26334.1703.5459.7547 (testpc1's install, all 10160 hashed assets, re-checked 2026-12-24): every chunk that names maskIdentitiesForRole or isMeetingAnonymized is one of the following, and no chat chunk reads it from a chat, thread or meetingInfo:
+  - the call's model (552128 and async-entry: meetingDetails.meetingCapability among the call's fields; async-entry's display name reads F.call.meetingDetails.meetingCapability.maskIdentitiesForRole);
+  - the calling chunks (793351, 648378, calling, calling-roster, calling-devices-panel, meet-app, broadcast-producer-screen);
+  - the organizer's meeting options (329226: MeetingOptions.maskIdentitiesForRole);
+  - the alert strings (600612);
+  - the workers' type maps;
+  - a fake test object (632426).
+The open half, what the service itself gives an attendee before joining and that OST shows no more than Teams then, is the split-off live task.
 <!-- SECTION:NOTES:END -->
