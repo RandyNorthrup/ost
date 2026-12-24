@@ -67,6 +67,38 @@ pub(crate) fn harness_run_in_tests(on: bool) {
     TEST_RUN.with(|c| c.set(Some(on)));
 }
 
+static CONFIG_ISOLATED: AtomicBool = AtomicBool::new(false);
+
+#[cfg(test)]
+thread_local! {
+    static TEST_ISOLATED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// This process keeps its config in a folder of its own (`OST_HARNESS_CONFIG`,
+/// TASK-1047): set by the desktop when it isolated itself, as a harness run
+/// does and so does another account's window that a run started (which is no
+/// harness run: it is given no harness flags).
+pub fn set_config_isolated(on: bool) {
+    CONFIG_ISOLATED.store(on, Ordering::Relaxed);
+}
+
+/// Whether a file of the device's config goes to this process's own folder:
+/// a harness run, or a window a run started ([`set_config_isolated`]).
+pub fn config_isolated() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_ISOLATED.with(std::cell::Cell::get) {
+        return on || harness_run();
+    }
+    harness_run() || CONFIG_ISOLATED.load(Ordering::Relaxed)
+}
+
+/// A test's own isolation (this thread only).
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub(crate) fn config_isolated_in_tests(on: bool) {
+    TEST_ISOLATED.with(|c| c.set(Some(on)));
+}
+
 /// OST's ordinary options (a release build takes them too: the desktop's
 /// release_argument_error): no harness run.
 const ORDINARY_OPTIONS: &[&str] = &[
