@@ -6306,6 +6306,9 @@ impl qobject::CallBackend {
         calling::set_call_notes_url(QString::default());
         NOTES_OPEN.store(false, Ordering::Relaxed);
         calling::set_call_lobby_thread(QString::default());
+        // The meeting left's Meeting options aren't this one's (TASK-1134):
+        // the dialog reads this meeting's when it opens.
+        calling::set_call_controls_json(QString::default());
         self.as_mut().show_transcript(Vec::new(), true);
         self.as_mut().reset_captions();
     }

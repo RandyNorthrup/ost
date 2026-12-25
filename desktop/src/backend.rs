@@ -14546,7 +14546,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
 }
 
 /// Read (and with `changes`, first save) the meeting's options for Teams'
-/// Controls menu, into call_controls_json.
+/// Controls menu, into call_controls_json while the call is in that meeting.
 async fn load_controls(
     qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     link: teams_cli::calling::outgoing::MeetingLink,
@@ -14614,7 +14614,20 @@ async fn load_controls(
             json!({ "options": [], "error": short_error(&e) }).to_string()
         }
     };
-    let _ = qt.queue(move |_| calling::set_call_controls_json(QString::from(json.as_str())));
+    // Shown only while the call is still in the meeting it was asked for
+    // (TASK-1134): a late answer of a meeting left doesn't fill the next one's.
+    let asked = calling_logic::options_meeting(&link);
+    let _ = qt.queue(move |this| {
+        let now = this
+            .call_meeting_link()
+            .map(|l| calling_logic::options_meeting(&l));
+        match calling_logic::options_answer_for_call(&asked, now.as_deref(), json) {
+            Some(json) => calling::set_call_controls_json(QString::from(json.as_str())),
+            None => tracing::info!(
+                "meeting options: an answer for a meeting the call has left, dropped"
+            ),
+        }
+    });
 }
 
 /// The names Meeting options' people pickers show ({mri: name}: the
