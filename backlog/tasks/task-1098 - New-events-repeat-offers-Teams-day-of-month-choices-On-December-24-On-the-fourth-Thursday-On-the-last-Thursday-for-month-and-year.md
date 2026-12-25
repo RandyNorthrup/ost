@@ -3,11 +3,11 @@ id: TASK-1098
 title: >-
   New event's repeat offers Teams' day-of-month choices (On December 24 / On the
   fourth Thursday / On the last Thursday) for month and year
-status: To Do
+status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T12:16:00Z'
-updated_date: '2026-12-24T19:14:00Z'
+updated_date: '2026-12-25T07:54:00Z'
 labels:
   - desktop
   - calendar
@@ -31,10 +31,24 @@ OST keeps a relative series ('the fourth Thursday') when it is edited (0.6.5, TA
 - [ ] #5 A series whose relative pattern names more than one day (Outlook's 'first weekday of the month'; 'the first Monday and Wednesday'), its Start moved in Teams' Edit series: what Teams' panel shows and what it sends (measured). If Teams keeps the set of days, OST does too; if Teams reduces it to the new start's one weekday and place, OST's 0.6.5 behaviour stays, with a note; if Teams refuses or shows no repeat, OST refuses with its kept-repeat sentence
 <!-- AC:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Read the day choices from the rule (repeat_choices.mjs) and offer them in the time panel and Set recurrence for your own events (Outlook update); new events stay off until the middle tier is measured (relativeForNew).
+2. Send the picked choice: Outlook RelativeMonthly/RelativeYearly (Rust's 4 | 6 arm), a kept series as read while its choice stays; a Start move takes the new start's day, as the radio shows and Teams sends.
+3. The choices are one keyboard group (RovingColumn), focus kept across a pick.
+4. Tests (node, QML, Rust) with red drills; live slot rel1: the edit path E1-E4 first, then new series r1-r3, y1.
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-24 (calendar agent), AC #5 answered for what Teams shows (cal62c, 18:58–19:07 UTC, testpc1, Teams 26334, test1): two series made through Graph from Mon 2027-02-01, 'first weekday' (relativeMonthly first, Mon-Fri) and 'first mon wed' (first, Mon+Wed). Teams shows only "first" for a set of weekdays: Edit series reads "Occurs every first from 9:00 AM to 9:30 AM effective Mon 2/1/2027" and the panel "Occurs every first . Choose an end date." With the Start date moved to 2/8/2027, Teams derives the pattern again from the new start date: both read "Occurs every second Monday from 9:00 AM to 9:30 AM effective Mon 2/8/2027" (the weekday set and Wednesday dropped). What Teams sends is not measured: two clicks on Save sent no change request and the form stayed open; Graph after unchanged; all deleted (left=0). R4 ('fourth thu 2' opened from today): not read (no 'Occurs every' button found in that form); left open, no slot of its own.
 
 Also from cal62c's picture of the panel after the move (cal62b_r_wk_panel1.png): the month choices offered are "On day 8" and "On the second Monday" (the latter selected), and the time suggestions below still read "Occurs every first Monday". No error or missing entry is shown; "Choose an end date" is the ordinary link, not marked. Why Save sent nothing is not known (the Start date field still had the cursor when Save was clicked).
+
+2026-12-25 (calendar agent), local branch task-1098-relative-repeat:
+- A series moved by the Start date: a month's or year's whose day the form shows takes the new start's day (startSet), as Teams sends it (calrel2). A rule the form can't show ("the first weekday", no choice) keeps its rule as read and only its range moves. Teams SHOWS such a rule re-derived after a move (cal62c: "On the second Monday" for Feb 8); what it SENDS for it wasn't captured. OST sends it as read until that is measured.
+- Not in this change: askSuggestions still asks findTimes with absoluteMonthly/absoluteYearly for a relative rule, so the suggestions look at other days (as before; the shape Teams sends there isn't measured).
+- Not in this change: after "last" is picked on Dec 24 the Start is Dec 31 and "fourth" is no longer offered; rel1's step T notes what Teams' panel offers then.
 <!-- SECTION:NOTES:END -->

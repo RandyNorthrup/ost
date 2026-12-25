@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T15:41:00Z'
-updated_date: '2026-12-24T20:14:00Z'
+updated_date: '2026-12-25T14:08:00Z'
 labels:
   - performance
   - 0.6.1
@@ -55,4 +55,15 @@ TASK-0849's re-run (2026-12-19 13:20 UTC, OST Test 2 on testpc2, Teams 26334.170
 - Checks on 1a2f874a0: ghbuild clippy and the full harness tests (teams-cli 3898, desktop 662) pass.
 
 - 2026-12-24 19:34 UTC (testpc2, OST Test 2): the Meet now chat has 1 member (Admin, not OST Test 2), its creator isn't OST Test 2, historydisclosed false, and its read horizons answer 403: here the 403 is a chat OST Test 2 isn't in, not a meeting chat's rule. How Teams handles it isn't measured yet. The ten opens before and after in the same slot gave no numbers: the runner's RUST_LOG lacked ost_perf=debug.
+
+- Live reading, testpc2 (OST Test 2), 2026-12-25 07:14–07:20 UTC: ten opens of the same ten chats, 6 s apart, each round from its ost_perf lines.
+  - main: 10/10 done, median 295.6 ms (271, 2643, 281, 336, 411, 352, 144, 137, 137, 310 ms).
+  - main + this task: 10/10 done, median 288.6 ms (422, 921, 328, 249, 404, 416, 206, 221, 176, 174 ms).
+  - No difference that matters between the two medians. One slow single open in each: 2643 ms on main, 921 ms with this task; one open each, not a trend.
+  - The same run's chat-list rows (TASK-0908) do not count: the runner's list read broke on its own quoting; the two readings above did not use that code.
+
+(From the task's branch, whose note commit is no longer in its PR:)
+
+- 2026-12-24, Teams' rule for the read horizons (26334 shared worker precompiled-shared-worker-a4bc541cdf3e6f62.js, the membersConsumptionHorizon resolver M_ and its check MT): Teams asks GET /threads/{id}/consumptionhorizons only when read receipts are on (enableReadReceipts, receiptsEnabledType not None, your readReceiptsEnabled preference not "false"; unset is on), the chat isn't 48:notes, "newchat" or a preview- thread, the conversation is in its store with 2 to maxRosterSizeInGroupChatChatServiceLimit (20) members, and it isn't a 1:1 with a bot. Its UI hook (299105 module 204211 `w`) then needs a horizon for every other current member, so Seen follows the roster while a chat is open.
+- Built (task-0916-horizons-gate): reads_horizons() with that rule; a known roster decides at once, an unknown one is read together with the horizons (an open's round no longer for it); the preference as last read or saved here, no request; an AddMember/DeleteMember pushed into the open chat takes Seen again from the kept horizons and the new roster (seen_after_roster); a thread update reads the roster again with the full read.
 <!-- SECTION:NOTES:END -->

@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T06:25:00Z'
-updated_date: '2026-12-24T22:23:00Z'
+updated_date: '2026-12-25T11:09:00Z'
 labels:
   - compose
   - new-chat
@@ -36,4 +36,7 @@ Confirmed in the code (coordinator, 2026-12-24); not yet reproduced live.
 The personal account to Teams free case (#2) is a code trace only: unsettled from the code.
 
 Plan agreed with the coordinator (2026-12-24, on 0.6.5's send paths): #1 is in 0.6.5 (2eaae90bd, NewChat.clipKept, tst_new_chat_external_clip.qml); after the merge-back its test runs on main with a red drill, then #1 is ticked. #2 from the 0.6.5 code: at the first message's adoptAndSend the made chat has no row yet (chatEntry null, chatPhotoId empty, members likely not loaded), so it isn't external and files and the clip go; the open case is a clip stored after the list reloads, where a personal account's chat with a work user turns external and keeps files only if its row says you made it. A QML test in the backend's documented order (Select, Created, Answered, Reload) comes first; a flag for a chat made here only if that test is red. Either way a message whose files or clip can't go is never emptied silently: it stays in the box with Teams' sentence and nothing goes.
+
+- #2, QML test in the backend's order (2026-12-25, tst_new_chat_personal_first_files.qml): the first message goes with its files at Answered (no row yet). A kept later one, after the Reload, went without its files when the row didn't say isCreator: that is the chat service's own thread property, which a new chat's row may not carry. Red there; fixed: the chats New chat made in the session count as yours, and a message whose files or clip can't go stays in the box with Teams' sentence for the chat, nothing sent (at Send either). Four drills red.
+- #2 live stays open: it needs a second personal test account (personal to someone on Teams free), which we don't create ourselves. A run to a work user isn't the case #2 names, wouldn't tick it, and would leave a chat behind. #2 stays unticked.
 <!-- SECTION:NOTES:END -->
