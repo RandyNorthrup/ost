@@ -1515,6 +1515,14 @@ pub async fn add_call_invitee_to_chat(
     thread: &str,
     mri: &str,
 ) -> Result<bool> {
+    // A meeting's own chat or a channel by its id alone: never added, so
+    // nothing to read (the chat service throttles a call's chat reads).
+    // A breakout room's chat is a meeting thread too (`19:meeting_…`,
+    // threadType meeting): Teams leaves it alone as well (its
+    // isPrivateMeeting, ECS addNudgedUserToThread off).
+    if !adds_call_invitee(thread, None, &[], mri) {
+        return Ok(false);
+    }
     let base = format!(
         "{}/v1/threads/{}",
         client.chat_service_url(),

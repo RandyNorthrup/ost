@@ -1117,6 +1117,36 @@ async fn a_call_invitee_is_not_added_to_a_meeting_chat_or_when_the_chat_cant_be_
     assert!(server.requests().iter().all(|r| r.method == "GET"));
 }
 
+/// A meeting's own chat, a breakout room's (a meeting thread: its id as
+/// a room's join link gave it) or a channel, known by its id: the invitee
+/// isn't added and the chat isn't read for it, even while the chat
+/// service throttles (HTTP 429).
+#[tokio::test]
+async fn a_call_invitee_to_a_meeting_or_channel_reads_no_chat() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json(
+        "GET",
+        CHAT,
+        429,
+        json!({ "message": "API calls quota exceeded!" }),
+    );
+    for thread in [
+        "19:meeting_q@thread.v2",
+        "19:meeting_Zjcx@thread.v2",
+        "19:c@thread.tacv2",
+        "19:s@thread.skype",
+    ] {
+        assert!(
+            !add_call_invitee_to_chat(&client, thread, "8:orgid:x")
+                .await
+                .unwrap(),
+            "{thread}"
+        );
+    }
+    assert!(server.requests_to(CHAT).is_empty(), "the chat was read");
+}
+
 #[tokio::test]
 async fn a_work_account_answers_chat_requests_in_the_middle_tier() {
     let server = MockServer::start();
