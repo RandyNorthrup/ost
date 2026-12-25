@@ -759,6 +759,7 @@ fn pending(join_url: &str, account: &str) -> PendingOptions {
         account: account.into(),
         seen: Default::default(),
         expires: NOW + KEEP_PICKS_MS,
+        answered: false,
     }
 }
 
@@ -992,7 +993,7 @@ fn options_read_while_being_set_show_the_picks() {
 // the picks stay kept, and the next start's settle sets them and lets
 // them go. Nothing is lost silently.
 #[tokio::test]
-async fn picks_left_by_a_closed_run_are_set_at_the_next_start() {
+async fn picks_left_by_a_closed_run_are_answered_at_the_next_start() {
     let server = MockServer::start();
     let client = server.sign_in();
     server.mint_tokens();
@@ -1010,28 +1011,52 @@ async fn picks_left_by_a_closed_run_are_set_at_the_next_start() {
         pending_add(&file, &pending(&join_link(), "8:orgid:me")).unwrap(),
     ));
     assert!(posts(&server).is_empty());
-    // The next start.
+    // The next start. (Never checked: nothing posted, said as not set
+    // with Try again, kept with the values read now.)
     let left = pending_claim(&file, "8:orgid:me", NOW).to_set;
     assert_eq!(left.len(), 1);
-    let v = settle(&client, &left[0].0, Some(&file)).await;
-    assert_eq!(v["set"], json!(["AutoAdmittedUsers"]));
+    let v = settle_resumed(&client, &left[0].0, Some(&file)).await;
+    drop(left);
+    assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]), "{v}");
     assert_eq!(v["joinUrl"], join_link());
     assert_eq!(v["subject"], "Plan");
+    assert!(posts(&server).is_empty(), "posted with nothing checked");
+    let kept = pending_for(&file, &join_link(), NOW).expect("kept for Try again");
+    assert!(kept.answered);
+    assert_eq!(kept.seen["AutoAdmittedUsers"], "Everyone");
+    // Try again (the person's confirmation): set, over the values read.
+    let v = try_again(&client, &file, &join_link(), "8:orgid:me", NOW)
+        .await
+        .unwrap();
+    assert_eq!(v["set"], json!(["AutoAdmittedUsers"]), "{v}");
     assert_eq!(posts(&server).len(), 1);
     assert!(
         pending_for(&file, &join_link(), NOW).is_none(),
         "answered: not kept"
     );
-    drop(left);
 
-    // A set that fails is answered too (the notice says it), not kept.
+    // A set that fails is answered too (the notice says it, with Try
+    // again): kept for that Try again only, never set at a later start.
     server.on("POST", &options_url(), |_| Reply::text(500, "down"));
     let claim = held(pending_add(&file, &pending(&join_link(), "8:orgid:me")).unwrap());
     let v = settle(&client, &pending(&join_link(), "8:orgid:me"), Some(&file)).await;
     drop(claim);
     assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]));
     assert_eq!(v["picks"], json!({"AutoAdmittedUsers": "OrganizerOnly"}));
-    assert!(pending_for(&file, &join_link(), NOW).is_none());
+    let kept = pending_for(&file, &join_link(), NOW).expect("kept for Try again");
+    assert!(kept.answered);
+    assert_eq!(
+        kept.seen["AutoAdmittedUsers"], "Everyone",
+        "with what was read"
+    );
+    // A later start says it again, posting nothing.
+    let left = pending_claim(&file, "8:orgid:me", NOW).to_set;
+    assert_eq!(left.len(), 1);
+    let v = settle_resumed(&client, &left[0].0, Some(&file)).await;
+    drop(left);
+    assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]), "{v}");
+    assert!(v["changed"] != true, "{v}");
+    assert_eq!(posts(&server).len(), 2, "posted at a start");
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }
 
@@ -1406,12 +1431,13 @@ async fn apply_kept(
     .await
 }
 
-/// The next start: whatever is still kept for the account is set.
+/// The next start, as the backend's: whatever is still kept for the
+/// account, through [`settle_resumed`].
 async fn next_start(client: &TeamsClient, file: &std::path::Path) -> Vec<Value> {
     let left = pending_claim(file, "8:orgid:me", NOW).to_set;
     let mut answers = Vec::new();
     for (p, claim) in left {
-        answers.push(settle(client, &p, Some(file)).await);
+        answers.push(settle_resumed(client, &p, Some(file)).await);
         drop(claim);
     }
     answers
@@ -1445,7 +1471,7 @@ async fn an_apply_after_the_first_reads_failed_ends_the_pick_it_wrote() {
 }
 
 #[tokio::test]
-async fn an_apply_of_another_option_leaves_the_pick_set_at_the_next_start() {
+async fn an_apply_of_another_option_leaves_the_pick_asked_for_at_the_next_start() {
     let server = MockServer::start();
     let client = server.sign_in();
     server.mint_tokens();
@@ -1462,14 +1488,21 @@ async fn an_apply_of_another_option_leaves_the_pick_set_at_the_next_start() {
             .as_object()
             .unwrap()
     );
+    // The start says it again (answered: nothing posted), with Try again.
+    let posted = posts(&server).len();
     let answers = next_start(&client, &file).await;
     assert_eq!(answers.len(), 1);
     assert_eq!(
-        answers[0]["set"],
+        answers[0]["failed"],
         json!(["AutoAdmittedUsers"]),
         "{}",
         answers[0]
     );
+    assert_eq!(posts(&server).len(), posted, "posted at a start");
+    let v = try_again(&client, &file, &join_link(), "8:orgid:me", NOW)
+        .await
+        .unwrap();
+    assert_eq!(v["set"], json!(["AutoAdmittedUsers"]), "{v}");
     let now = state.lock().unwrap().clone();
     assert_eq!(now["AutoAdmittedUsers"], "OrganizerOnly", "the pick is set");
     assert_eq!(
@@ -1578,4 +1611,443 @@ async fn a_pick_with_no_value_seen_is_not_posted_over() {
         state.lock().unwrap()["AutoAdmittedUsers"],
         "EveryoneInCompany"
     );
+}
+
+// TASK-1091 (fourth review of #954): the notice's Try again holds no
+// picks; it sets what is still kept for its meeting at that moment. An
+// Apply that set the picks since leaves nothing for it to post.
+
+/// Picks for the lobby and the chat, kept after a first try whose reads
+/// gave 404, then the meeting known (as [`kept_options`] keeps it).
+async fn two_picks_kept_after_404(
+    server: &MockServer,
+    client: &TeamsClient,
+    file: &std::path::Path,
+) -> std::sync::Arc<std::sync::Mutex<Value>> {
+    server.on("GET", &options_url(), |_| Reply::text(404, "not yet"));
+    let p = PendingOptions {
+        picks: json!({"AutoAdmittedUsers": "OrganizerOnly", "AllowMeetingChat": "Disabled"})
+            .as_object()
+            .unwrap()
+            .clone(),
+        ..pending(&join_link(), "8:orgid:me")
+    };
+    let claim = held(pending_add(file, &p).unwrap());
+    let v = settle(client, &p, Some(file)).await;
+    drop(claim);
+    // (Not known yet: failed, kept with nothing seen; the answer doesn't
+    // carry not_found_yet.)
+    assert!(v["gone"] != true && v["changed"] != true, "{v}");
+    assert!(
+        pending_for(file, &join_link(), NOW).is_some_and(|k| k.seen.is_empty()),
+        "{v}"
+    );
+    kept_options(server, 0)
+}
+
+#[tokio::test]
+async fn a_try_again_after_an_apply_of_the_pick_posts_nothing() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let file = pending_file("retry-after-apply");
+    let state = kept_after_404(&server, &client, &file).await;
+    apply_kept(&client, &file, "AutoAdmittedUsers", "EveryoneInCompany")
+        .await
+        .unwrap();
+    let posted = posts(&server).len();
+    let v = try_again(&client, &file, &join_link(), "8:orgid:me", NOW)
+        .await
+        .unwrap();
+    assert_eq!(v["nothingLeft"], true, "{v}");
+    assert_eq!(v["retry"], true);
+    assert_eq!(posts(&server).len(), posted, "posted over the Apply");
+    assert_eq!(
+        state.lock().unwrap()["AutoAdmittedUsers"],
+        "EveryoneInCompany"
+    );
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+#[tokio::test]
+async fn a_try_again_after_an_apply_of_another_option_sets_only_the_rest() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let file = pending_file("retry-rest");
+    let state = two_picks_kept_after_404(&server, &client, &file).await;
+    // The person turns the chat on again in the dialog.
+    apply_kept(&client, &file, "AllowMeetingChat", "Enabled")
+        .await
+        .unwrap();
+    let v = try_again(&client, &file, &join_link(), "8:orgid:me", NOW)
+        .await
+        .unwrap();
+    assert_eq!(v["set"], json!(["AutoAdmittedUsers"]), "{v}");
+    assert_eq!(v["picks"], json!({"AutoAdmittedUsers": "OrganizerOnly"}));
+    let now = state.lock().unwrap().clone();
+    assert_eq!(
+        now["AutoAdmittedUsers"], "OrganizerOnly",
+        "the pick left is set"
+    );
+    assert_eq!(
+        now["AllowMeetingChat"], "Enabled",
+        "the Apply's value stays"
+    );
+    assert!(pending_for(&file, &join_link(), NOW).is_none());
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+// A set that failed is kept for its Try again: an Apply of that option
+// ends it, and the Try again then finds nothing left; another account's Try
+// again (a second account in the same run) finds nothing of its own.
+#[tokio::test]
+async fn a_failed_pick_set_since_by_an_apply_leaves_nothing_for_try_again() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    kept_options(&server, 0);
+    let file = pending_file("retry-failed-applied");
+    let p = pending(&join_link(), "8:orgid:me");
+    let claim = held(pending_add(&file, &p).unwrap());
+    server.on("POST", &options_url(), |_| Reply::text(500, "down"));
+    let v = settle(&client, &p, Some(&file)).await;
+    drop(claim);
+    assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]), "{v}");
+    let other = try_again(&client, &file, &join_link(), "8:orgid:someone-else", NOW)
+        .await
+        .unwrap();
+    assert_eq!(other["nothingLeft"], true, "another account's: {other}");
+    assert!(
+        pending_for(&file, &join_link(), NOW).is_some(),
+        "still kept for its own"
+    );
+    // The service is back; the person applies the lobby in the dialog.
+    let s2 = kept_options(&server, 0);
+    apply_kept(&client, &file, "AutoAdmittedUsers", "EveryoneInCompany")
+        .await
+        .unwrap();
+    let posted = posts(&server).len();
+    let v = try_again(&client, &file, &join_link(), "8:orgid:me", NOW)
+        .await
+        .unwrap();
+    assert_eq!(v["nothingLeft"], true, "{v}");
+    assert_eq!(posts(&server).len(), posted);
+    assert_eq!(s2.lock().unwrap()["AutoAdmittedUsers"], "EveryoneInCompany");
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+// TASK-1091 (Codex security review of #954, 05:18): picks never checked
+// (both first reads 404) left for a later start. Meanwhile the organizer
+// tightened the lobby in Teams. Posted blindly at the start, the old pick
+// opened the lobby again; now nothing is posted without a check: the
+// meeting is read, the pick is said as not set with Try again.
+#[tokio::test]
+async fn a_never_checked_pick_is_not_posted_over_a_change_at_a_later_start() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let file = pending_file("never-checked");
+    server.on("GET", &options_url(), |_| Reply::text(404, "not yet"));
+    let p = PendingOptions {
+        picks: json!({"AutoAdmittedUsers": "EveryoneInCompany"})
+            .as_object()
+            .unwrap()
+            .clone(),
+        ..pending(&join_link(), "8:orgid:me")
+    };
+    let claim = held(pending_add(&file, &p).unwrap());
+    let v = settle(&client, &p, Some(&file)).await;
+    drop(claim);
+    assert!(v["gone"] != true && v["changed"] != true, "{v}");
+    assert!(
+        pending_for(&file, &join_link(), NOW).is_some_and(|k| k.seen.is_empty()),
+        "{v}"
+    );
+    let state = kept_options(&server, 0);
+    state.lock().unwrap()["AutoAdmittedUsers"] = json!("OrganizerOnly");
+    let left = pending_claim(&file, "8:orgid:me", NOW).to_set;
+    assert_eq!(left.len(), 1);
+    let v = settle_resumed(&client, &left[0].0, Some(&file)).await;
+    drop(left);
+    assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]), "{v}");
+    assert!(
+        posts(&server).is_empty(),
+        "posted over the organizer's change"
+    );
+    assert_eq!(state.lock().unwrap()["AutoAdmittedUsers"], "OrganizerOnly");
+    let kept = pending_for(&file, &join_link(), NOW).expect("kept for Try again");
+    assert!(kept.answered);
+    assert_eq!(
+        kept.seen["AutoAdmittedUsers"], "OrganizerOnly",
+        "checked against now"
+    );
+    // The next start says it again, still posting nothing.
+    assert_eq!(
+        next_start(&client, &file).await[0]["failed"],
+        json!(["AutoAdmittedUsers"])
+    );
+    assert!(posts(&server).is_empty());
+    // Changed once more before the Try again: changed since, nothing posted.
+    state.lock().unwrap()["AutoAdmittedUsers"] = json!("InvitedUsers");
+    let v = try_again(&client, &file, &join_link(), "8:orgid:me", NOW)
+        .await
+        .unwrap();
+    assert_eq!(v["changed"], true, "{v}");
+    assert!(posts(&server).is_empty());
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+#[tokio::test]
+async fn a_never_checked_pick_the_meeting_has_is_set_at_a_later_start() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let state = kept_options(&server, 0);
+    state.lock().unwrap()["AutoAdmittedUsers"] = json!("OrganizerOnly");
+    let file = pending_file("never-checked-has");
+    drop(held(
+        pending_add(&file, &pending(&join_link(), "8:orgid:me")).unwrap(),
+    ));
+    let left = pending_claim(&file, "8:orgid:me", NOW).to_set;
+    let v = settle_resumed(&client, &left[0].0, Some(&file)).await;
+    drop(left);
+    assert_eq!(v["set"], json!(["AutoAdmittedUsers"]), "{v}");
+    assert!(posts(&server).is_empty());
+    assert!(pending_for(&file, &join_link(), NOW).is_none());
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+// A pick kept by an older OST (its file has no "answered" and no "seen"):
+// read as never checked, asked for, never posted at the start.
+#[tokio::test]
+async fn a_pick_kept_by_an_older_version_is_asked_for_not_posted() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    kept_options(&server, 0);
+    let file = pending_file("older-file");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(
+        &file,
+        json!([{"joinUrl": join_link(), "subject": "Plan", "picks": {"AutoAdmittedUsers": "OrganizerOnly"},
+                "account": "8:orgid:me", "expires": NOW + KEEP_PICKS_MS}])
+        .to_string(),
+    )
+    .unwrap();
+    let left = pending_claim(&file, "8:orgid:me", NOW).to_set;
+    assert_eq!(left.len(), 1);
+    assert!(!left[0].0.answered && left[0].0.seen.is_empty());
+    let v = settle_resumed(&client, &left[0].0, Some(&file)).await;
+    drop(left);
+    assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]), "{v}");
+    assert!(posts(&server).is_empty());
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+// TASK-1091 (fourth review of #954, the rule for a start): an entry
+// answered with a snapshot, its value changed in Teams since. Taken as the
+// new baseline, a Try again would post over the change unheard of: it's
+// said as changed and let go.
+#[tokio::test]
+async fn a_pick_changed_since_its_snapshot_is_said_changed_at_a_start() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let state = kept_options(&server, 0);
+    let file = pending_file("start-changed");
+    let p = pending(&join_link(), "8:orgid:me");
+    let claim = held(pending_add(&file, &p).unwrap());
+    server.on("POST", &options_url(), |_| Reply::text(500, "down"));
+    let v = settle(&client, &p, Some(&file)).await;
+    drop(claim);
+    assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]), "{v}");
+    assert_eq!(
+        pending_for(&file, &join_link(), NOW).unwrap().seen["AutoAdmittedUsers"],
+        "Everyone"
+    );
+    let posted = posts(&server).len();
+    // Someone sets the lobby in Teams; then OST starts again.
+    state.lock().unwrap()["AutoAdmittedUsers"] = json!("InvitedUsers");
+    let answers = next_start(&client, &file).await;
+    assert_eq!(answers.len(), 1);
+    assert_eq!(answers[0]["changed"], true, "{}", answers[0]);
+    assert_eq!(posts(&server).len(), posted, "posted over the change");
+    assert!(pending_for(&file, &join_link(), NOW).is_none(), "let go");
+    assert_eq!(state.lock().unwrap()["AutoAdmittedUsers"], "InvitedUsers");
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+// After a 404 answer no run sets the pick any more: the dialog shows the
+// meeting's own value, not the pick as being set.
+#[tokio::test]
+async fn after_a_404_the_dialog_shows_the_meetings_own_values() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let file = pending_file("dialog-after-404");
+    server.on("GET", &options_url(), |_| Reply::text(404, "not yet"));
+    let p = pending(&join_link(), "8:orgid:me");
+    let claim = held(pending_add(&file, &p).unwrap());
+    assert!(being_set(&file, &join_link(), NOW).is_some(), "being set");
+    let v = settle(&client, &p, Some(&file)).await;
+    drop(claim);
+    assert!(v["gone"] != true && v["changed"] != true, "{v}");
+    assert!(
+        pending_for(&file, &join_link(), NOW).is_some_and(|k| k.seen.is_empty()),
+        "{v}"
+    );
+    assert!(
+        being_set(&file, &join_link(), NOW).is_none(),
+        "laid over the meeting's values"
+    );
+    assert!(
+        pending_for(&file, &join_link(), NOW).is_some(),
+        "still kept"
+    );
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+// A start whose read fails (not a 404): nothing posted, the entry kept as
+// it was, and the next start says it again.
+#[tokio::test]
+async fn a_start_whose_read_fails_says_the_picks_again_at_the_next() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let file = pending_file("start-read-fails");
+    drop(held(
+        pending_add(&file, &pending(&join_link(), "8:orgid:me")).unwrap(),
+    ));
+    server.on("GET", &options_url(), |_| Reply::text(500, "down"));
+    let answers = next_start(&client, &file).await;
+    assert_eq!(
+        answers[0]["failed"],
+        json!(["AutoAdmittedUsers"]),
+        "{}",
+        answers[0]
+    );
+    assert!(posts(&server).is_empty());
+    let kept = pending_for(&file, &join_link(), NOW).expect("kept");
+    assert!(kept.seen.is_empty() && kept.answered, "{kept:?}");
+    // The next start: read, said again.
+    kept_options(&server, 0);
+    let answers = next_start(&client, &file).await;
+    assert_eq!(answers.len(), 1, "said again");
+    assert_eq!(
+        answers[0]["failed"],
+        json!(["AutoAdmittedUsers"]),
+        "{}",
+        answers[0]
+    );
+    assert!(posts(&server).is_empty());
+    assert_eq!(
+        pending_for(&file, &join_link(), NOW).unwrap().seen["AutoAdmittedUsers"],
+        "Everyone"
+    );
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+// The picks couldn't be kept at all (the file can't be written) and their
+// set failed: the Try again finds nothing, and says only that.
+#[tokio::test]
+async fn a_try_again_with_nothing_kept_says_nothing_left() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    kept_options(&server, 0);
+    server.on("POST", &options_url(), |_| Reply::text(500, "down"));
+    let dir = pending_file("unwritable").parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("not-a-folder"), "").unwrap();
+    let file = dir.join("not-a-folder").join("pending.json");
+    let p = pending(&join_link(), "8:orgid:me");
+    assert!(pending_add(&file, &p).is_err(), "written");
+    let v = settle(&client, &p, Some(&file)).await;
+    assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]), "{v}");
+    let v = try_again(&client, &file, &join_link(), "8:orgid:me", NOW)
+        .await
+        .unwrap();
+    assert_eq!(v["nothingLeft"], true, "{v}");
+    assert!(v.get("set").is_none() && v["changed"] != true, "{v}");
+    assert_eq!(posts(&server).len(), 1, "only the first set");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// TASK-1091 (fourth review of #954): a start whose read fails keeps the
+// entry's snapshot. Wiped, a change made in Teams afterwards would be taken
+// as the baseline (the next start) or posted over (Try again) unheard of.
+async fn answered_with_snapshot(
+    server: &MockServer,
+    client: &TeamsClient,
+    file: &std::path::Path,
+) -> std::sync::Arc<std::sync::Mutex<Value>> {
+    let state = kept_options(server, 0);
+    let p = pending(&join_link(), "8:orgid:me");
+    let claim = held(pending_add(file, &p).unwrap());
+    server.on("POST", &options_url(), |_| Reply::text(500, "down"));
+    let v = settle(client, &p, Some(file)).await;
+    drop(claim);
+    assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]), "{v}");
+    let kept = pending_for(file, &join_link(), NOW).unwrap();
+    assert!(kept.answered);
+    assert_eq!(kept.seen["AutoAdmittedUsers"], "Everyone");
+    state
+}
+
+#[tokio::test]
+async fn a_start_whose_read_fails_keeps_the_snapshot() {
+    for try_again_after in [false, true] {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        server.mint_tokens();
+        let file = pending_file(&format!("start-keeps-snapshot-{try_again_after}"));
+        let state = answered_with_snapshot(&server, &client, &file).await;
+        let posted = posts(&server).len();
+        // A start without the service.
+        server.on("GET", &options_url(), |_| Reply::text(500, "down"));
+        let answers = next_start(&client, &file).await;
+        assert_eq!(
+            answers[0]["failed"],
+            json!(["AutoAdmittedUsers"]),
+            "{}",
+            answers[0]
+        );
+        assert_eq!(
+            pending_for(&file, &join_link(), NOW).unwrap().seen["AutoAdmittedUsers"],
+            "Everyone",
+            "the snapshot kept"
+        );
+        // The service back; someone sets the lobby in Teams.
+        let s2 = kept_options(&server, 0);
+        s2.lock().unwrap()["AutoAdmittedUsers"] = json!("InvitedUsers");
+        let v = if try_again_after {
+            try_again(&client, &file, &join_link(), "8:orgid:me", NOW)
+                .await
+                .unwrap()
+        } else {
+            next_start(&client, &file).await.remove(0)
+        };
+        assert_eq!(v["changed"], true, "try again: {try_again_after}: {v}");
+        assert_eq!(posts(&server).len(), posted, "posted over the change");
+        assert_eq!(s2.lock().unwrap()["AutoAdmittedUsers"], "InvitedUsers");
+        drop(state);
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
+    }
+}
+
+// Read before (a snapshot), a 404 at a start means the meeting is gone:
+// said so and let go, not "not set" at every start for a day.
+#[tokio::test]
+async fn a_404_at_a_start_after_a_read_is_gone() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let file = pending_file("start-404-gone");
+    answered_with_snapshot(&server, &client, &file).await;
+    server.on("GET", &options_url(), |_| Reply::text(404, "gone"));
+    let answers = next_start(&client, &file).await;
+    assert_eq!(answers[0]["gone"], true, "{}", answers[0]);
+    assert!(pending_for(&file, &join_link(), NOW).is_none(), "let go");
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }

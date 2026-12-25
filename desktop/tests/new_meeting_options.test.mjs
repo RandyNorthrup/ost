@@ -35,18 +35,20 @@ test("the options not set, by the pane's names, with only their picks", () => {
     assert.equal(lines.length, 1);
     assert.equal(lines[0].options, "\u201cWho can bypass the lobby?\u201d, \u201cRecord and transcribe automatically\u201d");
     const one = O.noticeAfter([], answer(["AutoAdmittedUsers"]), "", tr)[0];
-    assert.deepEqual(one, { joinUrl: J, subject: "Plan", state: "failed", options: "\u201cWho can bypass the lobby?\u201d", picks: { AutoAdmittedUsers: "OrganizerOnly" }, seen });
-    assert.deepEqual(O.retryArgs(one), { joinUrl: J, subject: "Plan", picks: { AutoAdmittedUsers: "OrganizerOnly" }, seen });
+    // (The line holds no picks: a Try again names its meeting only, the
+    // backend sets what is still kept for it.)
+    assert.deepEqual(one, { joinUrl: J, subject: "Plan", state: "failed", options: "\u201cWho can bypass the lobby?\u201d" });
+    assert.deepEqual(O.retryArgs(one), { joinUrl: J, subject: "Plan" });
     // All set: nothing said.
     assert.deepEqual(O.noticeAfter([], answer([]), "", tr), []);
     assert.deepEqual(O.noticeAfter([], null, "", tr), []);
 });
 
 test("one line per meeting, in place; set at last, it goes", () => {
-    const other = { joinUrl: "B", subject: "Other", state: "failed", options: "x", picks: { AutoAdmittedUsers: "Everyone" }, seen: {} };
+    const other = { joinUrl: "B", subject: "Other", state: "failed", options: "x" };
     let lines = O.noticeAfter([other], answer(["AutoAdmittedUsers"]), "", tr);
     lines = O.noticeAfter(lines, answer(["AutoRecordAndTranscribeMode"]), "", tr);
-    assert.deepEqual(lines.map(l => [l.joinUrl, l.picks]), [["B", other.picks], [J, { AutoRecordAndTranscribeMode: "AutoRecordingAndTranscription" }]]);
+    assert.deepEqual(lines.map(l => [l.joinUrl, l.options]), [["B", "x"], [J, "\u201cRecord and transcribe automatically\u201d"]]);
     lines = O.noticeAfter(lines, answer([]), "", tr);
     assert.deepEqual(lines, [other]);
 });
@@ -88,4 +90,16 @@ test("an event made without a Teams meeting: said once, final, nothing to try ag
     assert.equal(O.retryArgs(lines[0]), null);
     // (A Try again refused outright still only puts the tried lines back.)
     assert.deepEqual(O.noticeAfter(lines, {}, "busy", tr), lines);
+});
+
+// TASK-1091 (fourth review of #954): a Try again that finds nothing kept
+// (set since, or never kept: OST can't tell): the line says only that,
+// without Try again.
+test("nothing kept any more at a Try again: said as nothing left, nothing to try", () => {
+    const failed = O.noticeAfter([], answer(["AutoAdmittedUsers"]), "", tr);
+    const left = O.noticeAfter(failed, { joinUrl: J, nothingLeft: true, failed: [], retry: true }, "", tr);
+    assert.equal(left.length, 1);
+    assert.equal(left[0].state, "nothingLeft");
+    assert.equal(left[0].subject, "Plan", "the line's subject kept");
+    assert.equal(O.retryArgs(left[0]), null);
 });

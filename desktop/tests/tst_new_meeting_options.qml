@@ -199,16 +199,15 @@ Item {
             view.optionsNotSet = []
         }
 
-        // Try again sends exactly the picks not set (the lobby's
-        // OrganizerOnly), to that meeting's link, with the values read then.
-        function test_try_again_sends_exactly_the_lobby_pick_to_that_meeting() {
+        // Try again names that meeting only (its link): the backend sets
+        // the picks still kept for it, none from the notice.
+        function test_try_again_names_only_that_meeting() {
             view.optionsNotSet = []
             view.actionDone("newMeetingOptions", answer("Other", ["AutoRecordAndTranscribeMode"]), "")
             view.actionDone("newMeetingOptions", answer("Board", ["AutoAdmittedUsers"]), "")
             actions.clear()
             view.retryMeetingOptions(view.optionsNotSet[1])
-            compare(retries(), [{ joinUrl: link("Board"), subject: "Board", picks: { AutoAdmittedUsers: "OrganizerOnly" },
-                                  seen: { AutoAdmittedUsers: "EveryoneInCompany", AutoRecordAndTranscribeMode: "Off" } }])
+            compare(retries(), [{ joinUrl: link("Board"), subject: "Board" }])
             compare(view.optionsNotSet.map(l => l.state), ["failed", "retrying"])
             // (Not twice while it's being tried.)
             view.retryMeetingOptions(view.optionsNotSet[1])
@@ -225,7 +224,7 @@ Item {
             b.forceActiveFocus()
             keyClick(Qt.Key_Space)
             compare(retries().length, 1)
-            compare(retries()[0].picks, { AutoAdmittedUsers: "OrganizerOnly" })
+            compare(retries()[0].joinUrl, link("Board"))
             verify(!b.enabled, "waiting for the answer")
             view.optionsNotSet = []
         }
@@ -285,6 +284,27 @@ Item {
             verify(expiry && expiry.running, "going")
             expiry.triggered()
             compare(view.optionsNotSet, [])
+        }
+
+        // A Try again that finds nothing kept (set since, or never kept:
+        // the file couldn't be written): said as no more than that, with
+        // no Try again, and the line stays until closed.
+        function test_nothing_left_at_try_again_says_only_that() {
+            view.optionsNotSet = []
+            findChild(view, "optionsNoticeExpiry").stop()
+            view.actionDone("newMeetingOptions", answer("Board", ["AutoAdmittedUsers"]), "")
+            view.retryMeetingOptions(view.optionsNotSet[0])
+            view.actionDone("retryMeetingOptions", JSON.stringify({ joinUrl: link("Board"), nothingLeft: true, failed: [], retry: true }), "")
+            compare(view.optionsNotSet.map(l => l.state), ["nothingLeft"])
+            const notice = findChild(view, "optionsNotSetNotice")
+            tryCompare(notice, "visible", true)
+            verify(!tryAgainButton().visible, "no Try again")
+            const said = findIn(notice, i => i.text !== undefined && String(i.text).indexOf("Board") >= 0)
+            verify(said, "the line")
+            compare(said.text, "OST has nothing left to set for \u201cBoard\u201d. Check its options in the meeting's Meeting options.")
+            const expiry = findChild(view, "optionsNoticeExpiry")
+            verify(!expiry.running, "stays")
+            view.optionsNotSet = []
         }
 
         // The options dialog opened while a new meeting's picks are being
