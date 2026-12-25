@@ -89,6 +89,7 @@ fn active(n: CallNotification, me: Option<LocalParticipant>) -> ActiveCall {
         recorder: Default::default(),
         invited: Vec::new(),
         ops: Default::default(),
+        endpoint_state: None,
     }
     .with_conversation()
 }
@@ -2386,4 +2387,140 @@ async fn a_webrtc_calls_no_audio_hands_a_shut_mic_to_the_call_after_it() {
              {theirs}, hold counts {hold_counts}): the mic handed on"
         );
     }
+}
+
+// --- TASK-1143: an answered call's mute, as the others are told it -----
+
+/// An answered call whose attach's conversation answer has the endpoint
+/// state link (`cc("conv/state")`).
+fn stating_call() -> ActiveCall {
+    ActiveCall::answered_for_tests(json!({ "updateEndpointState": cc("conv/state") }))
+}
+
+/// Each endpoint state sent: (isMuted, its sequence number), in order.
+fn told(server: &MockServer) -> Vec<(bool, u64)> {
+    server
+        .requests_to(&cc("conv/state"))
+        .iter()
+        .map(|r| {
+            let b = r.json();
+            let s = &b["endpointState"];
+            (
+                s["state"]["isMuted"].as_bool().unwrap(),
+                s["endpointStateSequenceNumber"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// A test server signed in, whose endpoint state link answers with
+/// `first` (after `delay`), then 200 at once.
+fn state_server(first: u16, delay: std::time::Duration) -> MockServer {
+    let server = MockServer::start();
+    server.sign_in();
+    let n = std::sync::atomic::AtomicUsize::new(0);
+    server.on("POST", &cc("conv/state"), move |_| {
+        if n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            std::thread::sleep(delay);
+            return crate::test_support::Reply::json(first, json!({}));
+        }
+        crate::test_support::Reply::json(200, json!({}))
+    });
+    server
+}
+
+// Teams' body (updateEndpointState): who we are, the state, a rising
+// sequence number.
+#[tokio::test]
+async fn answered_mute_told_in_teams_body() {
+    let server = state_server(200, std::time::Duration::ZERO);
+    let call = stating_call();
+    call.tell_mute(true).await.unwrap();
+    call.tell_mute(false).await.unwrap();
+    assert_eq!(told(&server), [(true, 1), (false, 2)]);
+    let body = server.requests_to(&cc("conv/state"))[0].json();
+    assert_eq!(body["from"]["id"], "8:orgid:me");
+    assert_eq!(body["from"]["endpointId"], "ep-1");
+}
+
+// Two quick clicks, the first's request slow (and, the second time,
+// failing): the last click's state is what stands, sent after the first;
+// a click that a newer one overtook before its turn isn't sent at all.
+#[tokio::test]
+async fn answered_mute_told_last_after_quick_clicks() {
+    for first in [200, 500] {
+        let server = state_server(first, std::time::Duration::from_millis(400));
+        let call = stating_call();
+        let a = tokio::spawn(call.tell_mute(true));
+        // The first is out (and slow) before the next clicks.
+        while server.requests_to(&cc("conv/state")).is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        let b = tokio::spawn(call.tell_mute(false));
+        let c = tokio::spawn(call.tell_mute(true));
+        let d = tokio::spawn(call.tell_mute(false));
+        let first_went = a.await.unwrap();
+        assert_eq!(first_went.is_ok(), first == 200, "{first}");
+        for t in [b, c, d] {
+            t.await.unwrap().unwrap();
+        }
+        assert_eq!(
+            told(&server),
+            [(true, 1), (false, 2)],
+            "first answered {first}: not the last state at the end"
+        );
+    }
+}
+
+// A call answered without an attach (a legacy invitation) has no link:
+// nothing is sent (its log says so once).
+#[tokio::test]
+async fn answered_mute_told_nowhere_without_the_link() {
+    let server = state_server(200, std::time::Duration::ZERO);
+    let call = active(notification(legacy(None)), Some(me()))
+        .with_endpoint_state(&auth().http, "test-skype");
+    call.tell_mute(true).await.unwrap();
+    // Nor a meeting answer whose links have none.
+    let call = ActiveCall::answered_for_tests(json!({ "updateEndpointMetadata": cc("meta") }));
+    call.tell_mute(true).await.unwrap();
+    assert!(server.requests_to(CC).is_empty(), "{:?}", told(&server));
+}
+
+// A first request that never answers holds the later tells back for
+// its limit only (not the client's minute): the next click is sent then,
+// with a higher sequence number than the one that hangs.
+#[tokio::test]
+async fn answered_mute_told_after_a_request_that_never_answers() {
+    let server = state_server(200, std::time::Duration::from_secs(30));
+    let call = stating_call().with_tell_limit(std::time::Duration::from_millis(300));
+    let started = std::time::Instant::now();
+    let a = tokio::spawn(call.tell_mute(true));
+    while server.requests_to(&cc("conv/state")).is_empty() {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    call.tell_mute(false).await.unwrap();
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "the next click waited {:?} for a request that hangs",
+        started.elapsed()
+    );
+    let hung = a.await.unwrap().unwrap_err().to_string();
+    assert!(hung.contains("no answer"), "{hung}");
+    assert_eq!(told(&server), [(true, 1), (false, 2)]);
+}
+
+// What else changes the mic tells what a placed call tells today: hold
+// and "Don't use audio" send no endpoint state. Then a mute tells your
+// mute alone, whatever those two say. (An answered call doesn't follow
+// the meeting's mute yet: nothing to tell there.)
+#[tokio::test]
+async fn answered_mute_told_for_hold_and_no_audio_as_a_placed_calls() {
+    let server = state_server(200, std::time::Duration::ZERO);
+    let call = stating_call();
+    call.set_held(true);
+    assert!(told(&server).is_empty(), "hold told a state");
+    call.set_no_audio(true);
+    assert!(told(&server).is_empty(), "no audio told a state");
+    call.tell_mute(false).await.unwrap();
+    assert_eq!(told(&server), [(false, 1)], "your mute isn't what was told");
 }

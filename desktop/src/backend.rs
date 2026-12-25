@@ -3927,6 +3927,27 @@ fn settle_start(
     value
 }
 
+/// An answered call stored in the slot (under its lock): its mute settled
+/// ([`settle_start`]: a click while it connected counts) and told to the
+/// others as it is then, as Teams' callee does on accepting (TASK-1143).
+/// The mute the window shows, and the request, sent once the lock is let
+/// go.
+fn settle_answered(
+    mute: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    active: &ActiveCall,
+) -> (bool, Request<()>) {
+    let shown = settle_start(mute, active.mute_flag().as_ref(), |m| active.set_muted(m));
+    (shown, active.tell_mute(shown))
+}
+
+/// A mute or unmute of an answered call (under the slot's lock): the
+/// microphone first, then what the others are told, noted at once and
+/// sent once the lock is let go (TASK-1143). A mute never waits for it.
+fn mute_answered(active: &ActiveCall, muted: bool) -> Request<()> {
+    active.set_muted(muted);
+    active.tell_mute(muted)
+}
+
 /// What a call shown takes of the window's mute once it's shown
 /// (`unmute_as_shown`), read under the slot's lock.
 #[derive(Debug, PartialEq, Eq)]
@@ -4213,6 +4234,88 @@ mod join_audio_tests {
         let first = next_audio_choice();
         let second = next_audio_choice();
         assert!(!last_audio_choice(first) && last_audio_choice(second));
+    }
+
+    /// The isMuted of each endpoint state sent to `link`, in order.
+    fn told(server: &teams_cli::test_support::MockServer, link: &str) -> Vec<bool> {
+        server
+            .requests_to(link)
+            .iter()
+            .map(|r| {
+                r.json()["endpointState"]["state"]["isMuted"]
+                    .as_bool()
+                    .unwrap()
+            })
+            .collect()
+    }
+
+    const STATE: &str = "https://cc-uswe-01.cc.skype.com/cc/v1/conv/state";
+
+    // TASK-1143: an answered call tells the others its mute as Teams'
+    // callee does: on accepting (a click while it connected counts), and
+    // on each mute and unmute, the microphone first.
+
+    /// An answered call with the endpoint state link, its server signed in
+    /// and answering 200.
+    fn stating_call() -> (teams_cli::test_support::MockServer, ActiveCall) {
+        let server = teams_cli::test_support::MockServer::start();
+        server.sign_in();
+        server.json("POST", STATE, 200, json!({}));
+        let call = ActiveCall::answered_for_tests(json!({ "updateEndpointState": STATE }));
+        (server, call)
+    }
+
+    // Stored with no click: told unmuted (Teams tells on every accept).
+    #[tokio::test]
+    async fn answered_mute_told_unmuted_when_stored() {
+        let (server, call) = stating_call();
+        let mute = std::sync::Arc::new(AtomicBool::new(false));
+        let (shown, request) = settle_answered(&mute, &call);
+        assert!(!shown);
+        request.await.unwrap();
+        assert_eq!(told(&server, STATE), [false], "the accept told nothing");
+    }
+
+    // A click (headset or window) while it connected: stored muted, and
+    // told so.
+    #[tokio::test]
+    async fn answered_mute_told_for_a_click_while_answering() {
+        let (server, call) = stating_call();
+        let mute = std::sync::Arc::new(AtomicBool::new(false));
+        mute.store(true, std::sync::atomic::Ordering::SeqCst);
+        let (shown, request) = settle_answered(&mute, &call);
+        assert!(shown);
+        request.await.unwrap();
+        assert_eq!(told(&server, STATE), [true], "the click wasn't told");
+    }
+
+    // Each click: noted at once, sent when awaited (out of the slot's
+    // lock).
+    #[tokio::test]
+    async fn answered_mute_told_on_each_click() {
+        let (server, call) = stating_call();
+        let request = mute_answered(&call, true);
+        assert!(told(&server, STATE).is_empty(), "sent under the lock");
+        request.await.unwrap();
+        mute_answered(&call, false).await.unwrap();
+        assert_eq!(told(&server, STATE), [true, false], "a click wasn't told");
+    }
+
+    // A click overtaken by a newer one notes nothing: the tell sits behind
+    // mute_to's turn check, with the slot held.
+    #[test]
+    fn answered_mute_told_only_by_a_click_whose_turn_stands() {
+        let calling = include_str!("backend_calling.rs");
+        let mute_to = &calling[calling.find("    fn mute_to(").unwrap()..];
+        let mute_to = &mute_to[..mute_to.find("\n    }\n").unwrap()];
+        let stands = mute_to
+            .find("if !mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst)) {")
+            .expect("mute_to checks its turn");
+        let told = mute_to
+            .find("mute_answered(call, muted)")
+            .expect("mute_to tells an answered call's mute");
+        assert!(stands < told, "the tell comes before the turn's check");
+        assert_eq!(mute_to.matches("mute_answered(").count(), 1);
     }
 }
 /// The call window's Notes were opened in this call (Teams then keeps

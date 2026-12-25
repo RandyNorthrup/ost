@@ -1413,6 +1413,15 @@ async fn attach(
                 .find_map(|r| r.get("output").filter(|o| o.get("links").is_some()))
         })
         .cloned();
+    // Its link names only (no addresses).
+    let conversation_links: Vec<&String> = notification
+        .conversation
+        .as_ref()
+        .and_then(|c| c.get("links"))
+        .and_then(|l| l.as_object())
+        .map(|o| o.keys().collect())
+        .unwrap_or_default();
+    tracing::info!(?conversation_links, "attach's conversation");
     Ok(notification)
 }
 
@@ -1471,6 +1480,9 @@ pub struct ActiveCall {
     /// This call's turn for operations that change it (hold and resume,
     /// re-offers): see [`super::call_request`].
     ops: OpQueue,
+    /// Where we tell the others our mute (the conversation's
+    /// updateEndpointState, TASK-1143); none on a call without one.
+    endpoint_state: Option<super::endpoint_state::Teller>,
 }
 
 /// What mutes an SDES call's mic. Its media has one mute flag, so your
@@ -1533,6 +1545,89 @@ impl ActiveCall {
         if let Some(c) = &self.notification.conversation {
             self.recorder = super::recorder::Tracker::from_join(c);
         }
+        self
+    }
+
+    /// Where the call tells its mute: the attach's conversation link
+    /// (updateEndpointState), as a placed call's. An invitation answered
+    /// without an attach has none: the others then don't see our mute.
+    fn with_endpoint_state(mut self, http: &reqwest::Client, skype_token: &str) -> Self {
+        let link = self.conversation_link("updateEndpointState");
+        let from = self.me.as_ref().map(LocalParticipant::json);
+        match (link, from) {
+            (Some(link), Some(from)) => {
+                self.endpoint_state = Some(super::endpoint_state::Teller::new(
+                    link,
+                    from,
+                    http.clone(),
+                    skype_token.to_string(),
+                ));
+            }
+            _ => tracing::info!("no endpoint state link: the others won't see this call's mute"),
+        }
+        self
+    }
+
+    /// Tell the others we're `muted` (or not), as Teams' callee does on
+    /// accepting and on each mute and unmute. Noted at once (the latest
+    /// noted is what's told); nothing to send on a call without the link.
+    pub fn tell_mute(&self, muted: bool) -> Request<()> {
+        match &self.endpoint_state {
+            Some(teller) => teller.tell(muted),
+            None => Box::pin(std::future::ready(Ok(()))),
+        }
+    }
+
+    /// An answered call with no media whose attach's conversation answer
+    /// has `links` (for tests: its endpoint state), over the test server's
+    /// client (start the server first).
+    #[cfg(any(test, feature = "test-support"))]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub fn answered_for_tests(links: serde_json::Value) -> Self {
+        let notification: CallNotification = serde_json::from_value(serde_json::json!({
+            "callInvitation": { "callModalities": ["Audio"], "links": {} },
+            "participants": { "from": { "id": "8:orgid:abc", "displayName": "Ada" } },
+        }))
+        .expect("a call notification");
+        let mut call = ActiveCall {
+            notification,
+            call_leg: None,
+            keep_alive: None,
+            audio: None,
+            sdes_mic: Default::default(),
+            webrtc: None,
+            video: None,
+            started: Instant::now(),
+            me: Some(LocalParticipant {
+                id: "8:orgid:me".into(),
+                display_name: "Test User".into(),
+                endpoint_id: "ep-1".into(),
+                participant_id: "pid-1".into(),
+                trouter_surl: String::new(),
+                call_tag: None,
+            }),
+            hold_link: None,
+            resume_link: None,
+            transfer_link: None,
+            renegotiation_link: None,
+            remote_legs: Default::default(),
+            joined_content: Default::default(),
+            media_descriptions: None,
+            tags: Default::default(),
+            recorder: Default::default(),
+            invited: Vec::new(),
+            ops: Default::default(),
+            endpoint_state: None,
+        };
+        call.notification.conversation = Some(serde_json::json!({ "links": links }));
+        call.with_endpoint_state(&crate::auth::token_hosts::http_client(), "test-skype")
+    }
+
+    /// Its endpoint state requests limited to `limit` (tests).
+    #[cfg(any(test, feature = "test-support"))]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub fn with_tell_limit(mut self, limit: std::time::Duration) -> Self {
+        self.endpoint_state = self.endpoint_state.take().map(|t| t.with_limit(limit));
         self
     }
 
@@ -2994,8 +3089,10 @@ pub async fn answer_unless_left(
         recorder: Default::default(),
         invited: Vec::new(),
         ops: OpQueue::default(),
+        endpoint_state: None,
     }
-    .with_conversation();
+    .with_conversation()
+    .with_endpoint_state(http, skype_token);
     end_if_media_failed(call, audio_failed, http, skype_token).await
 }
 
@@ -3118,8 +3215,10 @@ async fn answer_webrtc(
         recorder: Default::default(),
         invited: Vec::new(),
         ops: OpQueue::default(),
+        endpoint_state: None,
     }
-    .with_conversation();
+    .with_conversation()
+    .with_endpoint_state(http, skype_token);
     end_if_media_failed(call, failed, http, skype_token).await
 }
 
@@ -3252,8 +3351,10 @@ async fn answer_meeting_offer(
         recorder: Default::default(),
         invited: Vec::new(),
         ops: OpQueue::default(),
+        endpoint_state: None,
     }
-    .with_conversation();
+    .with_conversation()
+    .with_endpoint_state(http, skype_token);
     end_if_media_failed(call, failed, http, skype_token).await
 }
 

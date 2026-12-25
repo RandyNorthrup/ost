@@ -4302,7 +4302,7 @@ async fn ic3_post(
 }
 
 /// POST JSON to a Teams service link; the JSON reply (Null when empty).
-async fn cc_post(
+pub(super) async fn cc_post(
     http: &reqwest::Client,
     skype_token: &str,
     url: &str,
@@ -4591,7 +4591,11 @@ fn leave_body(from: &serde_json::Value) -> serde_json::Value {
 }
 
 /// Teams' updateEndpointState body: who we are, and whether we're muted.
-fn endpoint_state_body(from: &serde_json::Value, muted: bool, seq: u64) -> serde_json::Value {
+pub(super) fn endpoint_state_body(
+    from: &serde_json::Value,
+    muted: bool,
+    seq: u64,
+) -> serde_json::Value {
     serde_json::json!({
         "from": from,
         "endpointState": {

@@ -4179,16 +4179,21 @@ impl qobject::CallBackend {
                     }
                     // The window shows the call's mute as it is now (a click
                     // while it connected counts), queued as it's stored.
-                    {
+                    // The others are told it too (TASK-1143).
+                    let told = {
                         let mut slot = call_slot().lock().await;
                         slot.answering = None;
-                        let shown = settle_start(&mute, active.mute_flag().as_ref(), |m| {
-                            active.set_muted(m)
-                        });
+                        let (shown, told) = settle_answered(&mute, &active);
                         show_started_mute(&qt, shown);
                         window_shows_audio(active.audio_on());
                         slot.active = Some(active);
-                    }
+                        told
+                    };
+                    runtime().spawn(async move {
+                        if let Err(e) = told.await {
+                            tracing::warn!("mute state: {}", short_error(&e));
+                        }
+                    });
                     spawn_call_stats_logger(qt.clone());
                     // What roster updates before the answer said is
                     // presented (they can be newer than the attach's roster).
@@ -8444,9 +8449,10 @@ impl qobject::CallBackend {
             if !mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst)) {
                 return;
             }
-            if let Some(call) = slot.active.as_ref() {
-                call.set_muted(muted);
-            }
+            // An answered call: the mic, then the others are told
+            // (TASK-1143; behind the turn's check, so a click overtaken
+            // never notes its older state).
+            let told = slot.active.as_ref().map(|call| mute_answered(call, muted));
             // The meeting muted us: unmuting asks it first; the mic opens
             // when the roster says it let us (on_call_event). During a move
             // the call being left still sends: it's set too (TASK-1131).
@@ -8526,6 +8532,11 @@ impl qobject::CallBackend {
                         }
                     });
                 }
+            }
+            if let Some(told) = told
+                && let Err(e) = told.await
+            {
+                tracing::warn!("mute state: {}", short_error(&e));
             }
         });
     }

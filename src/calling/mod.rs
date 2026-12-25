@@ -48,6 +48,7 @@ pub mod device_health;
 pub mod display;
 pub mod e2ee;
 pub mod echo_report;
+pub mod endpoint_state;
 pub mod frames;
 /// Teams' OS-wide call keys (the GlobalShortcuts portal).
 pub mod global_shortcuts;
