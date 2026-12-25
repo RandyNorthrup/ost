@@ -2203,6 +2203,7 @@ impl WebRtcAudioSession {
     /// Whether the call's data session (a meeting's, or a 1:1 call's data
     /// line) is held: its words and give / take control dropped.
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     pub(crate) fn data_held(&self) -> Option<bool> {
         if let Some(v) = &self.meeting_video {
             return Some(v.is_held());

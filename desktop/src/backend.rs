@@ -3631,6 +3631,7 @@ fn mute_route(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod join_audio_tests {
     use super::*;
 
