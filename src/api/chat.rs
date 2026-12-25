@@ -966,7 +966,8 @@ pub fn row_preview(
 /// A chat's last message as the chat list previews it (Teams' messaging
 /// 390776 `u`): system events and media get Teams' own words ("Bot
 /// added", "Sent an image", …, flagged `true` so they show in italics);
-/// anything else is its text.
+/// anything else is its text. A message without text: what it is by the
+/// banner's detector (api::no_text), in the list's words (TASK-1140).
 pub fn list_preview(
     content: &str,
     messagetype: &str,
@@ -1034,17 +1035,68 @@ pub fn list_preview(
         }
         _ => {}
     }
-    let trimmed = content.trim();
-    if trimmed.starts_with("<img") && trimmed.ends_with('>') && trimmed.matches('<').count() == 1 {
-        return own(tr_id("Sent an image", "messaging:k8l5b8qq8"));
-    }
-    if content.contains("<video") && content.contains("</video>") {
+    // (Teams' order: a clip wins over any text, when its element holds no
+    // other tag, /<video[^>]*>[^<>]*<\/video>/: shared worker 544677.)
+    if inline_video(content) {
         return own(tr_id("🎥 Video", "messaging:kmpyz4yc"));
+    }
+    let text = strip_html(content);
+    if !text.trim().is_empty() {
+        return (text, false);
+    }
+    // No text: Teams' list words for what it is (shared worker 8156198,
+    // 544677, 838596), by the same detector as the banner's (TASK-1140):
+    // what the content shows first, then what its properties carry.
+    use super::no_text::{Kind, emoji_text, kind};
+    let emoji = emoji_text(content);
+    if !emoji.is_empty() {
+        return (emoji, false);
+    }
+    match kind(messagetype, content, None, "") {
+        // (A picture in <p>, a bare one, a sticker: Teams cleans each to
+        // one <img />.)
+        Kind::Picture => return own(tr_id("Sent an image", "messaging:k8l5b8qq8")),
+        // (Teams writes this one in code, untranslated.)
+        Kind::Gif => return own("📷 GIF".to_string()),
+        _ => {}
     }
     if forwarded {
         return own(tr_id("Forwarded a message", "messaging:k9d6qptd8"));
     }
-    (strip_html(content), false)
+    match kind(messagetype, content, properties, "") {
+        Kind::File => own(tr_id("Sent a file", "messaging:k8dmr6j2d")),
+        Kind::Voice => own(tr_id("🎙 Audio message", "messaging:k71ajif3e")),
+        Kind::Location => own(tr_id("📍 Location", "messaging:k9murfeyx")),
+        _ if loop_card(properties) => own(tr_id("Loop component", "messaging:kdnv8u7ph")),
+        _ => (text, false),
+    }
+}
+
+/// Teams' list test for a clip: `<video …>`, text only, `</video>`.
+fn inline_video(content: &str) -> bool {
+    content.match_indices("<video").any(|(at, _)| {
+        let rest = &content[at..];
+        rest.find('>').is_some_and(|gt| {
+            let inner = &rest[gt + 1..];
+            inner
+                .find(['<', '>'])
+                .is_some_and(|end| inner[end..].starts_with("</video>"))
+        })
+    })
+}
+
+/// A Loop component sent as a card (Teams' list, shared worker 838596).
+fn loop_card(properties: Option<&serde_json::Value>) -> bool {
+    let cards = match properties.and_then(|p| p.get("cards")) {
+        Some(serde_json::Value::String(s)) => serde_json::from_str(s).unwrap_or_default(),
+        Some(v) => v.clone(),
+        None => serde_json::Value::Null,
+    };
+    cards.as_array().is_some_and(|c| {
+        c.iter().any(|c| {
+            c["contentType"].as_str() == Some("application/vnd.microsoft.card.fluidEmbedCard")
+        })
+    })
 }
 
 fn between<'a>(s: &'a str, a: &str, b: &str) -> Option<&'a str> {
@@ -6812,6 +6864,73 @@ mod list_preview_tests {
             list_preview("", "RichText/Html", Some(&fwd)).0,
             "Forwarded a message"
         );
+    }
+
+    /// TASK-1140: a message without text in Teams' list words (namespace
+    /// messaging), by the banner's detector; the text first.
+    #[test]
+    fn a_message_without_text_previews_in_teams_list_words() {
+        let html = |c: &str| list_preview(c, "RichText/Html", None);
+        let picture_in_p = r#"<p><img itemtype="http://schema.skype.com/AMSImage" src="https://x/views/imgo"></p>"#;
+        assert_eq!(html(picture_in_p), ("Sent an image".into(), true));
+        let sticker = r#"<img src="https://x/stickerassets/a.gif" alt="hi" itemtype="http://schema.skype.com/Sticker">"#;
+        assert_eq!(html(sticker), ("Sent an image".into(), true));
+        let gif = "<p>&nbsp;</p><img src=\"https://media3.giphy.com/x/giphy.gif\" alt=\"Cat (GIF Image)\"><p>&nbsp;</p>";
+        assert_eq!(html(gif), ("📷 GIF".into(), true));
+        // The text first: a picture with text is its text.
+        // (The text as the list's other text: untrimmed here, " " before the
+        // picture kept; the row shows it trimmed.)
+        let with = picture_in_p.replace("<p><img", "<p>look <img");
+        let (t, own) = html(&with);
+        assert_eq!((t.trim(), own), ("look", false));
+        // An emoticon is no picture: it is its character (§5c).
+        let emoji = r#"<p><img itemtype="http://schema.skype.com/Emoji" itemid="smile" src="https://x/s.png" alt="🙂"></p>"#;
+        assert_eq!(html(emoji), ("🙂".into(), false));
+        // From the properties, when there's no text.
+        let files = serde_json::json!({ "files": "[{\"itemid\":\"1\"}]" });
+        assert_eq!(
+            list_preview("", "RichText/Html", Some(&files)),
+            ("Sent a file".into(), true)
+        );
+        assert_eq!(
+            list_preview("<p>see this</p>", "RichText/Html", Some(&files)),
+            ("see this".into(), false)
+        );
+        let voice = serde_json::json!({ "cards": "[{\"cardClientId\":\"c1\",\"contentType\":\"application/vnd.microsoft.card.audio\"}]" });
+        assert_eq!(
+            list_preview(
+                "<p><span itemtype=\"http://schema.skype.com/InputExtension\" itemid=\"c1\"></span></p>",
+                "RichText/Html",
+                Some(&voice)
+            ),
+            ("🎙 Audio message".into(), true)
+        );
+        let place = serde_json::json!({ "cards": "[{\"cardClientId\":\"bfb101ece45946be988be560a74322f2\"}]" });
+        assert_eq!(
+            list_preview("", "RichText/Html", Some(&place)),
+            ("📍 Location".into(), true)
+        );
+        // A Loop component sent as a card.
+        let fluid = serde_json::json!({ "cards": "[{\"contentType\":\"application/vnd.microsoft.card.fluidEmbedCard\"}]" });
+        assert_eq!(
+            list_preview("", "RichText/Html", Some(&fluid)),
+            ("Loop component".into(), true)
+        );
+        // A clip wins over its text, as in Teams; not a <video> holding
+        // other tags.
+        assert_eq!(
+            html(r#"<p>watch</p><video src="v.mp4" controls>clip</video>"#),
+            ("🎥 Video".into(), true)
+        );
+        assert_eq!(
+            html(r#"<p>watch</p><video><source src="v.mp4"></video>"#),
+            ("watch".into(), false)
+        );
+        // A custom emoticon is `:alt:`.
+        let custom = r#"<img itemtype="http://schema.skype.com/CustomEmoji" src="https://x/c.png" alt="cat">"#;
+        assert_eq!(html(custom), (":cat:".into(), false));
+        // An empty message stays empty in the list (Teams: "").
+        assert_eq!(html("<p>&nbsp;</p>"), (String::new(), false));
     }
 
     #[test]
