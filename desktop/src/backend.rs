@@ -1976,13 +1976,24 @@ impl CallSlot {
         self.left_tags.extend(tag.map(str::to_string));
     }
 
-    /// The mute the window shows for the call shown (answered, else
-    /// placed), which a call that takes over from it carries on.
+    /// The mic of the call shown (answered, else placed) as a call that
+    /// takes over from it carries it on: shut when you muted it, chose
+    /// "Don't use audio" there or held it (`mic_shut`), so the new call's
+    /// mic doesn't open by itself (Codex on #981).
     fn shown_mute(&self) -> bool {
+        let hold = self.own_hold_counts();
         carried_mute(
-            self.active.as_ref().map(|c| c.is_muted()),
-            self.outgoing.as_ref().map(|c| c.is_muted()),
+            self.active.as_ref().map(|c| c.mic_shut(hold)),
+            self.outgoing.as_ref().map(|c| c.mic_shut(hold)),
         )
+    }
+
+    /// Whether a hold of the call shown is yours, for what a call that
+    /// takes over from it carries: not while a merge or a consult of ours
+    /// is under way, where OST holds the first call for it (a merged call
+    /// mustn't start muted for that).
+    fn own_hold_counts(&self) -> bool {
+        self.merging.is_none() && self.consult.is_none()
     }
 
     /// The call a transfer to us placed takes over (`take_transfer`): the
@@ -13955,10 +13966,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             shared_call_gone(qt);
         }
         // Answered as muted as the call it replaces (Teams keeps your mute),
-        // this invitation only.
+        // this invitation only; "Don't use audio" or a hold of ours there
+        // keeps its mic shut too (`mic_shut`: else the answer opened it,
+        // Codex on #981).
+        let hold = slot.own_hold_counts();
         slot.replacement_muted = carried_mute(
-            replaced_active.as_ref().map(|c| c.is_muted()),
-            replaced_outgoing.as_ref().map(|c| c.is_muted()),
+            replaced_active.as_ref().map(|c| c.mic_shut(hold)),
+            replaced_outgoing.as_ref().map(|c| c.mic_shut(hold)),
         )
         .then(|| call_waiting::waiting_key(&call));
         if let Some(old) = &replaced_outgoing {

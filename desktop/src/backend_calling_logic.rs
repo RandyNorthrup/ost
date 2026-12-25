@@ -577,4 +577,68 @@ mod tests {
             "{admitted}"
         );
     }
+
+    // Codex on #981: a call that takes over (a transfer's new call, a
+    // replacement's answer, one answered by joining its group chat's call)
+    // starts with the old call's mic as it was shut there (`mic_shut`: your
+    // mute, "Don't use audio", a hold of ours), answered and placed alike;
+    // never your mute alone, which let "Don't use audio" on an SDES call (and
+    // on any call before) open the new call's mic by itself. A hold counts
+    // only when no merge or consult of ours holds the call.
+    #[test]
+    fn a_call_taking_over_starts_with_the_old_calls_mic_shut() {
+        let backend = include_str!("backend.rs");
+        let shown = &backend[backend.find("    fn shown_mute(&self) -> bool {").unwrap()..];
+        let shown = &shown[..shown.find("\n    }\n").unwrap()];
+        assert!(
+            shown.contains("let hold = self.own_hold_counts();"),
+            "a transfer: whether a hold counts: {shown}"
+        );
+        assert!(
+            shown.contains("self.active.as_ref().map(|c| c.mic_shut(hold))"),
+            "a transfer from an answered call: {shown}"
+        );
+        assert!(
+            shown.contains("self.outgoing.as_ref().map(|c| c.mic_shut(hold))"),
+            "a transfer from a placed call: {shown}"
+        );
+        let carry = &backend[backend.find("let hold = slot.own_hold_counts();").unwrap()..];
+        let carry = &carry[..carry.find(".then(").unwrap()];
+        assert!(
+            carry.contains("replaced_active.as_ref().map(|c| c.mic_shut(hold))"),
+            "a replacement of an answered call: {carry}"
+        );
+        assert!(
+            carry.contains("replaced_outgoing.as_ref().map(|c| c.mic_shut(hold))"),
+            "a replacement of a placed call: {carry}"
+        );
+        let own = &backend[backend
+            .find("    fn own_hold_counts(&self) -> bool {")
+            .unwrap()..];
+        let own = &own[..own.find("\n    }\n").unwrap()];
+        assert!(
+            own.contains("self.merging.is_none() && self.consult.is_none()"),
+            "a hold for our own merge or consult counted: {own}"
+        );
+        // The transfer's new call takes it from its first frame and again at
+        // the hand-over.
+        let calling = include_str!("backend_calling.rs");
+        let take = &calling[calling.find("pub(crate) async fn take_transfer(").unwrap()..];
+        assert!(take.contains("begin_mute(slot.shown_mute())"));
+        assert!(take.contains("transfer_mute(slot.shown_mute(), mute.load(Ordering::SeqCst))"));
+        assert!(backend.contains(
+            "let muted = transfer_mute(self.shown_mute(), starting.load(Ordering::SeqCst));"
+        ));
+        // A replacement answered by joining its group chat's call.
+        let group = &calling[calling
+            .find("    pub(super) fn start_group_call_as(")
+            .unwrap()..];
+        let group = &group[..group.find("\n    }\n").unwrap()];
+        assert!(
+            group.contains(
+                "JOIN_MUTED.load(Ordering::SeqCst) || REPLACEMENT_START_MUTED.load(Ordering::SeqCst)"
+            ),
+            "a replacement joined as its group chat's call"
+        );
+    }
 }
