@@ -2276,9 +2276,18 @@ mod tests {
                 "activityTimestamp":"2026-12-25T00:10:00Z","sourceUserId":"8:orgid:a",
                 "sourceUserImDisplayName":"Ann","sourceThreadType":"meeting",
                 "sourceThreadTopic":"Plan <DateTimeRange><StartDateTime>2026-12-25T03:12:52Z</StartDateTime><EndDateTime>2026-12-25T03:42:52Z</EndDateTime></DateTimeRange> review"}), false),
+            // No person named: "Someone", as every "%1 …" wording here.
+            msg("2", serde_json::json!({"activityType":"someNewType","activitySubtype":"someNewSubtype",
+                "activityTimestamp":"2026-12-25T00:09:00Z","sourceThreadType":"meeting",
+                "sourceThreadTopic":"Plan review"}), false),
         ]});
         let items = parse_feed(&feed.to_string());
-        let it = &items[0];
+        let nameless = items
+            .iter()
+            .find(|i| i.id == "2")
+            .expect("the nameless item kept");
+        assert_eq!(nameless.title, "Someone sent you an update");
+        let it = items.iter().find(|i| i.id == "1").unwrap();
         assert_eq!(
             (it.title.as_str(), it.context.as_str()),
             ("Ann sent you an update", "Plan review")
