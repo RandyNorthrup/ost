@@ -4,8 +4,9 @@
 # The QML unit tests: every tst_*.qml in the repository (desktop/tests and
 # anywhere else; target/, vendor/, .git and node_modules aside), each run
 # on its own by Qt's qmltestrunner, offscreen with Qt Quick's software
-# renderer (CI runners have no display or GPU) and without the QML disk
-# cache (each run compiles the QML it is given). CI runs it in the Lint job
+# renderer (CI runners have no display or GPU), with QML's disk cache on
+# as the app runs it, in a new folder of this run's (removed at the end:
+# no QML compiled by an older checkout is read). CI runs it in the Lint job
 # (.github/workflows/ci.yml); CONTRIBUTING.md and docs/testing/qml-tests.md
 # say how to write and run them.
 #
@@ -30,7 +31,8 @@ out=$(mktemp)
 # The Rust backends' QML stand-ins (TASK-0818): a com.ost.desktop module made
 # from desktop/src's bridges, so a test can make a ChatBackend or a Backend.
 # Remade on every run, in target/ (git ignores it).
-trap 'rm -f "$list" "$out"' EXIT
+qcache=$(mktemp -d)
+trap 'rm -f "$list" "$out"; rm -rf "$qcache"' EXIT
 rm -rf target/qml-test-mocks
 python3 tools/lint/backend_qmltypes.py --mocks target/qml-test-mocks
 mocks=$PWD/target/qml-test-mocks
@@ -46,7 +48,8 @@ if [ "$total" = 0 ]; then
   exit 1
 fi
 
-export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QML_DISABLE_DISK_CACHE=1
+# (TASK-1136: no QML_DISABLE_DISK_CACHE; tests run what ships.)
+export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QML_DISK_CACHE_PATH="$qcache"
 failed=0
 while IFS= read -r f; do
   echo "== $f"

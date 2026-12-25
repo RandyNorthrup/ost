@@ -3,10 +3,11 @@ id: TASK-1136
 title: >-
   Test tools run the shipped QML (no QML_DISABLE_DISK_CACHE), and a QML test
   whose component does not load fails at once
-status: To Do
+status: In Progress
 assignee:
   - '@test-infra'
 created_date: '2026-12-25T04:52:00Z'
+updated_date: '2026-12-25T04:59:00Z'
 labels:
   - testing
   - ci
@@ -27,3 +28,13 @@ Our rule: tests run what ships. QML_DISABLE_DISK_CACHE=1 makes Qt compile every 
 - [ ] #3 A harness run whose own mode file (HarnessMode_*.qml for its flag) does not load exits 1 at once, naming the file with Qt's error
 - [ ] #4 Red drill: a deliberately broken import fails at once with its message in qml-tests.sh, --glue-test and a harness mode, and passes again when put back
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Find each QML_DISABLE_DISK_CACHE in the test tools and why it was there; desktop/src/main.rs (no private cache folder) stays.
+2. qml-tests.sh and the two sweeps: a new cache folder of the run's own (QML_DISK_CACHE_PATH, removed at the end); flows/run.py: OST's own folder under each flow's new XDG_CACHE_HOME.
+3. Before/after: qml-tests.sh locally (nice 19, ABAB, timed); flows in the PR's CI against main's last run; the sweeps on a booked box.
+4. Load failures: QQmlApplicationEngine::objectCreationFailed quits a test-harness run with 7 (native.cpp + main.rs); HarnessTimers.loadModes quits with 7 when the run's own mode file fails.
+5. Red drills: broken imports in a QML test, glue_test.qml and a mode file; put back, green again.
+<!-- SECTION:PLAN:END -->
