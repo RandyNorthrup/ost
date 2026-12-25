@@ -76,6 +76,11 @@ Rectangle {
     /// The info bar's text ("" hides it).
     property string notice: ""
     property bool previewing: false
+    /// Decorate started the preview (Generate with your camera off): it
+    /// ends it again when Decorate goes (back, saved, another tab, the pane
+    /// closed). A preview you had on already isn't Decorate's.
+    property bool decoratePreview: false
+    onPreviewingChanged: if (!previewing) decoratePreview = false
     property var cameras: []
     property string currentCamera: ""
     property var expanded: ({ backgrounds: true, filters: true, camera: true, appearance: true, advanced: true })
@@ -102,7 +107,9 @@ Rectangle {
     onCameraOnChanged: if (cameraOn) setPreview(false)
     Component.onDestruction: if (previewing) callBackend.setCameraPreview(false)
 
-    readonly property bool footer: inCall && !cameraOn && !avatarPanel.visible
+    /// (Not under Decorate: its own Apply and turn on video, with the
+    /// picture, is the one there.)
+    readonly property bool footer: inCall && !cameraOn && !avatarPanel.visible && !smrView.visible
 
     Item {
         id: header
@@ -192,6 +199,7 @@ Rectangle {
         // Style my room, in place of the effects.
         StyleMyRoomView {
             id: smrView
+            objectName: "styleMyRoomView"
             visible: root.styleMyRoomShown && (root.shownTab === "effects" || !root.inCall)
             x: 2
             th: root.th
@@ -199,7 +207,11 @@ Rectangle {
             onBack: { root.styleMyRoomOpen = false; flick.contentY = 0 }
             // Generate needs your camera's picture: with your camera off,
             // the pane's own preview (it shows in the view too).
-            onWantCamera: if (!root.cameraOn) root.setPreview(true)
+            onWantCamera: if (!root.cameraOn && !root.previewing) { root.setPreview(true); root.decoratePreview = root.previewing }
+            // Every way out of Decorate (back, saved, another tab, the pane
+            // closed) hides it: the preview it started stops with it, so the
+            // camera isn't left running while it reads off.
+            onVisibleChanged: if (!visible && root.decoratePreview) root.setPreview(false)
             // A meeting's Start: your meeting video off first (CallWindow
             // turns the camera off); it stays off when the view closes.
             onVideoOff: root.turnOffVideo()
