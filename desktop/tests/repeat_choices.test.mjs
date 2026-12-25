@@ -3,7 +3,7 @@
 
 // A monthly or yearly repeat's day choices (desktop/qml/repeat_choices.mjs,
 // TASK-1098), as Teams 26334's time panel offers them. `node --test desktop/tests/`.
-// (The form's dates are in the event's zone: one test runs in Vancouver's,
+// (The form's dates are in the event's zone: one test runs eight hours west of UTC,
 // in a Node of its own, as a process reads its zone once.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -33,18 +33,20 @@ test("the choices Teams offers, by the Start date's week of its month", () => {
     for (const [d, want] of table) assert.deepEqual(C.choices(d).map(c => said(c, d)), want, d.toDateString());
 });
 
-test("a late-evening start in Vancouver is that day's, not UTC's next one", () => {
-    // Thu Jan 28 2027 23:30 in Vancouver is Fri Jan 29 07:30 UTC. (Read in a
-    // Node started with TZ set: setting it in this one isn't read everywhere.)
+test("a late-evening start eight hours west of UTC is that day's, not UTC's next one", () => {
+    // Thu Jan 28 2027 23:30 at UTC-8 is Fri Jan 29 07:30 UTC. (Read in a Node
+    // started with TZ set: setting it in this one isn't read everywhere. A
+    // fixed zone, Etc/GMT+8: a real one's rules change with the zone data a
+    // machine has, as British Columbia's did.)
     const script = `
         import * as C from ${JSON.stringify(new URL("../qml/repeat_choices.mjs", import.meta.url).href)};
         const d = new Date("2027-01-28T23:30:00-08:00");
         process.stdout.write(JSON.stringify({ zone: d.getTimezoneOffset(), utcDay: d.getUTCDay(), day: d.getDate(),
             choices: C.choices(d), pattern: C.relativePattern("month", 1, 3, d) }));`;
-    const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { env: { ...process.env, TZ: "America/Vancouver" }, encoding: "utf8" });
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { env: { ...process.env, TZ: "Etc/GMT+8" }, encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
     const got = JSON.parse(r.stdout);
-    assert.equal(got.zone, 480, "Vancouver's winter offset: the zone was read");
+    assert.equal(got.zone, 480, "UTC-8: the zone was read");
     assert.equal(got.utcDay, 5);
     const d = new Date(2027, 0, got.day);
     assert.deepEqual(got.choices.map(c => said(c, d)), ["On day 28", "On the fourth Thursday", "On the last Thursday"]);
