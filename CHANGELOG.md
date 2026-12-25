@@ -54,6 +54,12 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   short moment an unmute could take effect after a mute you pressed later.
   Now a refused unmute is dropped, and the last button you press is the one
   that counts (TASK-1152).
+- Calls: when a call you had muted, put on hold or joined with "Don't
+  use audio" is transferred or replaced by another one, the new call now
+  starts with your microphone off.
+- Calls: joining a meeting with your microphone off no longer turns it
+  on when an unmute you asked for in an earlier meeting had never been
+  answered.
 
 ## [0.6.6] - 2026-12-25
 
