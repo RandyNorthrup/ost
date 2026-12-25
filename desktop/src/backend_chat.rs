@@ -109,6 +109,10 @@ pub mod qobject {
         /// The open chat shows the messages loaded on its last visit while
         /// they load again (TASK-0457).
         #[qproperty(bool, messages_cached)]
+        /// The open chat's messages are being read (also while the read
+        /// waits out the chat service's hold): the pane shows that it's
+        /// loading instead of nothing (TASK-1029).
+        #[qproperty(bool, messages_loading)]
         /// Why the open chat's messages couldn't load (its cause first,
         /// short_error); empty once they have. The pane keeps what it shows
         /// and offers Retry (issue #671).
@@ -1858,6 +1862,9 @@ pub struct ChatRust {
     pub(super) chat_window_refs: HashMap<String, u32>,
     messages_has_older: bool,
     messages_loading_older: bool,
+    /// The open chat's messages are being read (its first page): the pane
+    /// shows Teams' spinner while it has none to show.
+    messages_loading: bool,
     messages_cached: bool,
     messages_error: QString,
     messages_retry_at: i64,
@@ -11901,6 +11908,7 @@ impl qobject::ChatBackend {
         let seq = self.rust().messages_load_seq + 1;
         self.as_mut().rust_mut().messages_load_seq = seq;
         self.as_mut().rust_mut().messages_load = Some((chat_id.clone(), seq));
+        self.as_mut().set_messages_loading(true);
         self.as_mut().rust_mut().messages_load_again = false;
         self.as_mut().rust_mut().messages_load_again_full = false;
         let tombstones = channel_keeps_tombstones(&chat_id, self.channel_is_threads(&chat_id));
@@ -11918,6 +11926,7 @@ impl qobject::ChatBackend {
                     return;
                 }
                 this.as_mut().rust_mut().messages_load = None;
+                this.as_mut().set_messages_loading(false);
                 let again = std::mem::take(&mut this.as_mut().rust_mut().messages_load_again);
                 let again_full =
                     std::mem::take(&mut this.as_mut().rust_mut().messages_load_again_full);
