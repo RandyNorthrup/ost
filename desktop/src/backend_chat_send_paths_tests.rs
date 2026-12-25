@@ -932,3 +932,77 @@ fn a_message_back_without_its_apps_card_says_so() {
     assert!(b.contains("\"error\""), "{b}");
     assert!(!b.contains("core_status"), "{b}");
 }
+
+/// A picture an edit kept as it came (TASK-1071) goes only into an edit of
+/// its own message: a new message, a reply or another message's edit drop
+/// it, so its picture is unnamed there and the send is refused; one entry
+/// that can't be read never takes the others with it.
+#[test]
+fn a_kept_picture_goes_only_into_its_own_messages_edit() {
+    let kept = serde_json::json!({"src": "ost-kept:0", "kind": "kept", "id": "1797900000050", "url": "<img src=\"../hostedContents/1/$value\" alt=\"chart\">"});
+    let emoji = serde_json::json!({"src": "ost-emoticon:smile", "kind": "emoji", "id": "smile"});
+    let json = serde_json::json!([kept, {"src": 3}, emoji]).to_string();
+    let kinds = |m: &[api::messages::ComposeMedia]| -> Vec<String> {
+        m.iter().map(|m| m.kind.clone()).collect()
+    };
+    assert_eq!(kinds(&super::media_of(&json)), ["emoji"]);
+    assert_eq!(
+        kinds(&super::media_for_edit(&json, "1797900000050")),
+        ["kept", "emoji"]
+    );
+    assert_eq!(
+        kinds(&super::media_for_edit(&json, "1797900000051")),
+        ["emoji"]
+    );
+    assert_eq!(kinds(&super::media_for_edit(&json, "")), ["emoji"]);
+    let items: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap();
+    assert_eq!(kinds(&super::media_of_values(&items, None)), ["emoji"]);
+    // Elsewhere its picture is lost: the send is refused, not sent without
+    // it, and not sent with another message's HTML.
+    let html = "<p>see <img src=\"ost-kept:0\"> <img src=\"ost-emoticon:smile\"></p>";
+    assert_eq!(
+        super::compose_loss(html, false, &super::media_of(&json), ""),
+        Some(super::picture_lost_text())
+    );
+    assert_eq!(
+        super::compose_loss(
+            html,
+            false,
+            &super::media_for_edit(&json, "1797900000050"),
+            ""
+        ),
+        None
+    );
+}
+
+/// A scheduled message's own kept picture goes with its edit: QML names
+/// its row "scheduled:<draft id>" and asks its check with that, the view
+/// stamped the draft id, and edit_scheduled saves with the draft id; all
+/// are the one message (TASK-1071).
+#[test]
+fn a_scheduled_messages_kept_picture_goes_with_its_edit() {
+    // (scheduled.rs' captured drafts stream, "OST TEST 91", with a picture
+    // as Graph posts one put in its content: not a form of its own.)
+    let page = serde_json::json!({"drafts": [
+        {"sequenceId": 2, "conversationid": "48:drafts", "draftType": "ScheduledDraft",
+         "innerThreadId": "19:c@thread.v2", "draftDetails": {"sendAt": "1794326400000", "shouldCloneAmsReferences": true},
+         "id": "1794321304556", "clientmessageid": "1327593053201991005", "messagetype": "RichText/Html",
+         "content": "<p>OST TEST 90 scheduled <img src=\"../hostedContents/1/$value\" alt=\"chart\"></p>", "from": "https://x/contacts/8:orgid:me", "imdisplayname": "OST Test 1",
+         "composetime": "2026-11-10T14:50:52.3010000Z", "originalarrivaltime": "2026-11-10T14:50:52.3010000Z",
+         "properties": {"mentions": "[]", "cards": "[]", "draftId": "1327593053201991005"}}
+    ]});
+    let s = api::scheduled::scheduled_from(&page, "8:orgid:me", "OST Test 1");
+    let v = &s[0].message;
+    assert_eq!(v.edit_media.len(), 1, "{} | {}", v.edit_html, v.html);
+    assert_eq!(v.edit_media[0].kind, "kept");
+    let json = serde_json::to_string(&v.edit_media).unwrap();
+    // The check, asked as QML asks it (`"edit:" + editDraftOf`, the row's
+    // id "scheduled:" + s.id).
+    let kind = format!("edit:scheduled:{}", s[0].id);
+    let asked = super::edit_check_of(&kind).expect("an edit");
+    let media = super::media_for_edit(&json, asked);
+    assert_eq!(super::compose_loss(&v.edit_html, false, &media, ""), None);
+    // edit_scheduled, with the draft id: the same picture goes.
+    assert_eq!(super::media_for_edit(&json, &s[0].id), media);
+    assert_eq!(super::edit_check_of("reply"), None);
+}

@@ -267,6 +267,56 @@ pub fn link_ok(href: &str) -> bool {
     }
 }
 
+/// Whether `html` is one `<img>` tag and nothing else, as the tokenizer
+/// reads it (a `>` inside a quoted attribute is the attribute's): no other
+/// tag, text, comment or doctype, no event handler (`on…`) and no
+/// `javascript:` address. An edit sends such a tag back exactly as the
+/// message had it (messages::KEPT_PIC_SRC, TASK-1071).
+pub fn is_one_img_tag(html: &str) -> bool {
+    #[derive(Default)]
+    struct Count {
+        imgs: usize,
+        other: bool,
+    }
+    struct OneImg(RefCell<Count>);
+    impl TokenSink for OneImg {
+        type Handle = ();
+        fn process_token(&self, token: Token, _line: u64) -> TokenSinkResult<()> {
+            let mut c = self.0.borrow_mut();
+            match token {
+                Token::TagToken(tag)
+                    if tag.kind == TagKind::StartTag
+                        && &*tag.name == "img"
+                        && tag.attrs.iter().all(|a| {
+                            let n = a.name.local.to_ascii_lowercase();
+                            !n.starts_with("on")
+                                && !a
+                                    .value
+                                    .trim_start()
+                                    .to_ascii_lowercase()
+                                    .starts_with("javascript:")
+                        }) =>
+                {
+                    c.imgs += 1
+                }
+                Token::CharacterTokens(t) if t.trim().is_empty() => {}
+                Token::EOFToken => {}
+                // (A browser reads such a tag as one picture too: a
+                // reference without its ";", an unknown one, a repeated
+                // attribute; a repeated one keeps its first value, so an
+                // `on…` one is seen by its first.)
+                Token::ParseError(_) => {}
+                _ => c.other = true,
+            }
+            TokenSinkResult::Continue
+        }
+    }
+    let c = tokenize(OneImg(RefCell::new(Count::default())), html.trim())
+        .0
+        .into_inner();
+    c.imgs == 1 && !c.other
+}
+
 fn tokenize<S: TokenSink<Handle = ()>>(sink: S, html: &str) -> S {
     let input = BufferQueue::default();
     input.push_back(StrTendril::from_slice(html));

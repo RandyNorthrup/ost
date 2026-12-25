@@ -2148,6 +2148,27 @@ void ensureTestApp()
 }
 } // namespace
 
+#ifdef OST_TEST_HARNESS
+// For src/rich_text_edit_table_tests.rs (TASK-1071): `html` put in an empty
+// document as the edit box's setMessage puts it (TextEdit.insert at 0: the
+// HTML as a fragment at the cursor), then, with `word` not empty, " word"
+// typed at its end; the document as Done sends it (RichText's export,
+// documentHtml).
+extern "C" char *ost_rich_test_edit_roundtrip(const char *html_utf8, const char *word_utf8) noexcept
+{
+    ensureTestApp();
+    QTextDocument doc;
+    QTextCursor c(&doc);
+    c.insertFragment(QTextDocumentFragment::fromHtml(QString::fromUtf8(html_utf8), &doc));
+    const QString word = QString::fromUtf8(word_utf8);
+    if (!word.isEmpty()) {
+        c.movePosition(QTextCursor::End);
+        c.insertText(QStringLiteral(" ") + word);
+    }
+    return dup(documentHtml(&doc));
+}
+#endif
+
 // For src/rich_text.rs's tests: a document of `text`'s paragraphs (one per
 // line; a line starting "```" is an auto-detected code block line, a
 // line's "**...**" part bold), the formatting command `op` applied to

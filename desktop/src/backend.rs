@@ -15958,9 +15958,7 @@ fn roam_slots() -> &'static std::sync::Mutex<HashMap<String, RoamSlot>> {
 /// A draft in Teams' sent form: its HTML and mentions JSON.
 fn draft_teams_form(d: &Draft) -> (String, String) {
     if !d.edit_html.is_empty() {
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_value(serde_json::Value::Array(d.edit_media.clone()))
-                .unwrap_or_default();
+        let media = chat::media_of_values(&d.edit_media, None);
         let (html, mentions) = api::messages::teams_html_with_media(&d.edit_html, &media);
         return (
             html,
@@ -15974,8 +15972,7 @@ fn draft_teams_form(d: &Draft) -> (String, String) {
     if d.html.is_empty() {
         return (api::outbox::plain_html(&d.text), String::new());
     }
-    let media: Vec<api::messages::ComposeMedia> =
-        serde_json::from_value(serde_json::Value::Array(d.media.clone())).unwrap_or_default();
+    let media = chat::media_of_values(&d.media, None);
     let (html, mentions) = api::messages::teams_html_with_media(&d.html, &media);
     (
         html,
