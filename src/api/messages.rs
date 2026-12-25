@@ -6427,14 +6427,11 @@ pub fn reads_horizons(chat_id: &str, members: &[String], receipts_on: bool) -> b
 
 /// Whether your read receipts are on, as last read or saved here (no
 /// request: Teams reads the preference from its store; unknown or unset is
-/// on).
+/// on). Another property written since doesn't make it unknown (Codex on
+/// #980: Seen was asked for and shown with receipts off).
 fn receipts_on_as_known(client: &TeamsClient) -> bool {
-    const NAME: &str = "readReceiptsEnabled";
-    let known = match super::user_props::last_known(client) {
-        Some(v) => v.get(NAME).and_then(|r| r.as_str()).map(str::to_string),
-        None => super::user_props::saved_here(client, NAME),
-    };
-    known.is_none_or(|r| !r.trim().eq_ignore_ascii_case("false"))
+    super::user_props::known(client, "readReceiptsEnabled")
+        .is_none_or(|r| !r.trim().eq_ignore_ascii_case("false"))
 }
 
 /// How far the other members of a chat have read (Teams' Seen rule over

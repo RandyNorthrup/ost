@@ -3647,10 +3647,6 @@ pub(super) struct PushBatch {
     pub(super) versions: Vec<Option<u64>>,
     /// The Seen rule the receipts moved (None: no receipt).
     pub(super) seen: Option<Option<api::messages::SeenRule>>,
-    /// Someone added or removed: the Seen rule is taken again from the new
-    /// roster, once it's read ([`seen_from_new_roster`]), as Teams does
-    /// (TASK-0916).
-    pub(super) roster_changed: bool,
     pub(super) new_messages: bool,
 }
 
@@ -3665,12 +3661,6 @@ pub(super) async fn prepare_push(
 ) -> PushBatch {
     let versions: Vec<Option<u64>> = messages.iter().map(message_version).collect();
     let new_messages = !messages.is_empty();
-    let roster_changed = messages.iter().any(|m| {
-        matches!(
-            m.get("messagetype").and_then(|t| t.as_str()),
-            Some("ThreadActivity/AddMember" | "ThreadActivity/DeleteMember")
-        )
-    });
     let views = if messages.is_empty() {
         Some(Vec::new())
     } else {
@@ -3695,7 +3685,6 @@ pub(super) async fn prepare_push(
         views,
         versions,
         seen,
-        roster_changed,
         new_messages,
     }
 }
@@ -3712,6 +3701,33 @@ pub(super) async fn roster_after_push(chat_id: &str) -> bool {
         return false;
     };
     api::messages::seen_after_roster(chat_id, members).is_some()
+}
+
+/// What a push does for the open chat (`e`, its events as
+/// `ChatPush::chat_events` classifies them; TASK-0849, TASK-0916).
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct OpenPush {
+    /// Read in full (a pin, a thread update, history removed).
+    pub(super) full: bool,
+    /// Applied in place from the push.
+    pub(super) applied: bool,
+    /// Its newest page read again (something the push can't apply).
+    pub(super) page_again: bool,
+    /// Someone added or removed: the Seen rule follows the new roster
+    /// ([`seen_from_new_roster`]) whichever way the messages go, the
+    /// roster read again (a full read reads it itself).
+    pub(super) roster: bool,
+}
+
+pub(super) fn open_push(e: &teams_cli::event_hub::ChatEvents) -> OpenPush {
+    let full = e.full;
+    let applied = !full && e.unapplied.is_empty();
+    OpenPush {
+        full,
+        applied,
+        page_again: !full && !applied,
+        roster: !full && e.roster_changed,
+    }
 }
 
 /// After an AddMember or a DeleteMember pushed into the open chat: its
@@ -8418,7 +8434,6 @@ impl qobject::ChatBackend {
                 views,
                 versions,
                 seen,
-                roster_changed,
                 new_messages,
             } = prepare_push(&chat_id, messages, &receipts).await;
             if let Some(rule) = seen
@@ -8426,8 +8441,6 @@ impl qobject::ChatBackend {
             {
                 x.seen = rule;
             }
-            let roster_chat = chat_id.clone();
-            let qt_roster = qt.clone();
             let _ = qt.queue(move |mut this| {
                 if this.rust().current_chat_id.to_string() != chat_id {
                     return;
@@ -8466,9 +8479,6 @@ impl qobject::ChatBackend {
                     "applied from the push"
                 );
             });
-            if roster_changed {
-                seen_from_new_roster(qt_roster, roster_chat).await;
-            }
         });
     }
 
@@ -8635,13 +8645,14 @@ impl qobject::ChatBackend {
         let mut open_page_again = false;
         let mut open_full = false;
         if let Some(e) = events.into_iter().find(|e| e.conversation_id == current) {
-            if e.full {
+            let plan = open_push(&e);
+            if plan.full {
                 // (A pin, a thread update, history removed: what the full
                 // read's other parts bring; Codex on #726. Its roster is
                 // read again with it, for its Seen; TASK-0916.)
                 teams_cli::api::forget_members(&current);
                 open_full = true;
-            } else if e.unapplied.is_empty() {
+            } else if plan.applied {
                 open_applied = true;
                 if !e.messages.is_empty() || !e.receipts.is_empty() {
                     self.as_mut()
@@ -8650,6 +8661,18 @@ impl qobject::ChatBackend {
             } else {
                 note_unapplied(&e.unapplied);
                 open_page_again = true;
+            }
+            // Someone added or removed (AddMember and DeleteMember come
+            // as events the page shows, so their page is read again): the
+            // roster as kept is forgotten, for any read from now on, and
+            // read again for the Seen rule, which follows it once it
+            // answers; the page doesn't wait for it (TASK-0916; the push
+            // path never saw these before, Codex on #980).
+            if plan.roster {
+                teams_cli::api::forget_members(&current);
+                let qt = self.qt_thread();
+                let chat = current.clone();
+                runtime().spawn(seen_from_new_roster(qt, chat));
             }
         }
         let mut list_changed = !applied.is_empty() || settled_rows;

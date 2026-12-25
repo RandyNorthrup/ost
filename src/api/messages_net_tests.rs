@@ -793,8 +793,24 @@ async fn read_horizons_are_read_only_where_teams_reads_them() {
     // (And no request to learn it: the preference as last read.)
     let props = format!("{CHAT}/v1/users/ME/properties");
     assert_eq!(server.requests_to(&props).len(), 1);
-    // Turned on here: read again, with no read of the preference.
+    // Another property saved here (Codex on #980): receipts are still off,
+    // so still no read of the horizons and no Seen.
     server.json("PUT", &props, 200, json!({}));
+    client
+        .chat_request(
+            reqwest::Method::PUT,
+            &format!("{props}?name=messageDensity"),
+            &json!({ "messageDensity": "compact" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(peer_read_horizon(&client, &twenty).await.unwrap(), None);
+    assert_eq!(
+        server.requests_to(&horizons(&twenty)).len(),
+        2,
+        "receipts read as on after another property was saved"
+    );
+    // Turned on here: read again, with no read of the preference.
     set_read_receipts_enabled(&client, true).await.unwrap();
     peer_read_horizon(&client, &twenty).await.unwrap();
     assert_eq!(server.requests_to(&horizons(&twenty)).len(), 3);
