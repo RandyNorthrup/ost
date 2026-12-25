@@ -40,6 +40,14 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   now go along. Where the chat doesn't take files, the message stays in
   the compose box with them, OST says why, and nothing is sent until you
   remove them (TASK-1072).
+- **The lobby's microphone switch and "Don't use audio" do what they say
+  again.** In 0.6.6, if you joined a meeting with the microphone off and
+  turned it on while waiting in the lobby, you were let in muted, and in
+  Teams Rooms mode turning it off there left it on; the switch now changes
+  the call at once, with the same checks as the mute button. And in a call
+  answered without DTLS (SDES), "Don't use audio" could be undone by a
+  headset's unmute or a resume, turning the microphone back on; it now keeps
+  the microphone shut until you turn audio on again (TASK-1146).
 
 ## [0.6.6] - 2026-12-25
 
