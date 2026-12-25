@@ -3,9 +3,9 @@ id: TASK-1074
 title: teams-cli keeps a multi-line message's line breaks
 status: In Progress
 assignee:
-  - '@claude-callbar'
+  - '@callbar-agent'
 created_date: '2026-12-24T06:29:00Z'
-updated_date: '2026-12-25T19:38:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - cli
   - 0.6.5

@@ -6,9 +6,9 @@ title: >-
   as Teams
 status: Done
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-17T02:22:00Z'
-updated_date: '2026-12-21T01:34:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - meetings
   - parity

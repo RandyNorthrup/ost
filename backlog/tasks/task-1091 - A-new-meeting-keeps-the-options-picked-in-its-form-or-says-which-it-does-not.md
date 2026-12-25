@@ -3,9 +3,9 @@ id: TASK-1091
 title: A new meeting keeps the options picked in its form, or says which it does not
 status: Done
 assignee:
-  - '@callbar'
+  - '@callbar-agent'
 created_date: '2026-12-24T10:41:00Z'
-updated_date: '2026-12-25T19:10:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - calendar
 dependencies: []

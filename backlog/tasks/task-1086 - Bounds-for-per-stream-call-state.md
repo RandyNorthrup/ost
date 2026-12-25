@@ -3,9 +3,9 @@ id: TASK-1086
 title: Bounds for per-stream call state
 status: To Do
 assignee:
-  - '@calls'
+  - '@calls-agent'
 created_date: '2026-12-24T09:35:00Z'
-updated_date: '2026-12-25T19:40:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - calls
   - security

@@ -3,9 +3,9 @@ id: TASK-0997
 title: A schedule, flag or quote set in the open chat is kept when you quit
 status: In Progress
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-22T15:37:00Z'
-updated_date: '2026-12-25T19:45:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - compose
   - 0.6.3

@@ -5,9 +5,9 @@ title: >-
   agent badge
 status: In Progress
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-11T23:55:00Z'
-updated_date: '2026-12-25T20:37:00Z'
+updated_date: '2026-12-25T22:29:00Z'
 labels:
   - parity
   - desktop

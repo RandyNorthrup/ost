@@ -5,9 +5,9 @@ title: >-
   first chat
 status: In Progress
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-24T06:21:00Z'
-updated_date: '2026-12-25T19:45:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - files
   - sharing

@@ -3,9 +3,9 @@ id: TASK-1119
 title: A failed tab read on a refresh keeps the tabs shown and says so
 status: In Progress
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-24T20:35:00Z'
-updated_date: '2026-12-25T14:16:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - desktop
   - tabs

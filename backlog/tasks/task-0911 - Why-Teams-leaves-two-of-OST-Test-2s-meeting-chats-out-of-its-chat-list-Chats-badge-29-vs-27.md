@@ -5,9 +5,9 @@ title: >-
   badge 29 vs 27)
 status: Done
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-19T10:10:00Z'
-updated_date: '2026-12-25T19:46:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - parity
   - desktop

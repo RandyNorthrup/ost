@@ -5,9 +5,9 @@ title: >-
   backoff step (0.6.4)
 status: Done
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-23T14:14:00Z'
-updated_date: '2026-12-25T19:43:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - 0.6.4
   - chat-service

@@ -5,9 +5,9 @@ title: >-
   fixtures are scriptable
 status: In Progress
 assignee:
-  - '@test-infra'
+  - '@test-infra-agent'
 created_date: '2026-12-15T06:50:00Z'
-updated_date: '2026-12-25T19:36:00Z'
+updated_date: '2026-12-25T22:29:00Z'
 labels:
   - cli
   - testing

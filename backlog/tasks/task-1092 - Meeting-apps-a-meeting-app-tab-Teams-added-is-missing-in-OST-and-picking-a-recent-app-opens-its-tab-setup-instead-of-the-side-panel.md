@@ -5,9 +5,9 @@ title: >-
   recent app opens its tab setup instead of the side panel
 status: In Progress
 assignee:
-  - '@claude-meetx'
+  - '@meetx-agent'
 created_date: '2026-12-24T10:45:00Z'
-updated_date: '2026-12-25T04:23:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - parity
   - desktop

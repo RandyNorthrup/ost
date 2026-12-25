@@ -5,9 +5,9 @@ title: >-
   keeps an SDES call's mic shut
 status: Done
 assignee:
-  - '@claude-callbar'
+  - '@callbar-agent'
 created_date: '2026-12-25T12:20:00Z'
-updated_date: '2026-12-25T19:38:00Z'
+updated_date: '2026-12-25T22:32:00Z'
 labels:
   - calling
   - audio

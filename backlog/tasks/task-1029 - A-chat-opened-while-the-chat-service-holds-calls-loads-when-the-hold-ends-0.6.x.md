@@ -5,9 +5,9 @@ title: >-
   (0.6.x)
 status: In Progress
 assignee:
-  - '@compose'
+  - '@compose-agent'
 created_date: '2026-12-23T13:51:00Z'
-updated_date: '2026-12-25T06:14:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - compose
   - 0.6.4

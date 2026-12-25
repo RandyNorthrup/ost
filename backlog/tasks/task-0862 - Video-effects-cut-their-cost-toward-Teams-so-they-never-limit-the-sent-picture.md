@@ -5,9 +5,9 @@ title: >-
   picture
 status: In Progress
 assignee:
-  - '@claude-callbar'
+  - '@callbar-agent'
 created_date: '2026-12-17T04:48:00Z'
-updated_date: '2026-12-25T19:37:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - video-effects
   - calls

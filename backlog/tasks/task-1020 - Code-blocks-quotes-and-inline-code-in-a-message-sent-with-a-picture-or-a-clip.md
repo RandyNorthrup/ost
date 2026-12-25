@@ -3,9 +3,9 @@ id: TASK-1020
 title: Code blocks, quotes and inline code in a message sent with a picture or a clip
 status: In Progress
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-23T04:55:00Z'
-updated_date: '2026-12-25T19:45:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - compose
 dependencies: []

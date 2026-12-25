@@ -3,9 +3,9 @@ id: TASK-1109
 title: Accessible names without HTML, and no focus stop without a name
 status: In Progress
 assignee:
-  - '@claude-callbar'
+  - '@callbar-agent'
 created_date: '2026-12-24T16:08:00Z'
-updated_date: '2026-12-25T19:38:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - a11y
 dependencies: []

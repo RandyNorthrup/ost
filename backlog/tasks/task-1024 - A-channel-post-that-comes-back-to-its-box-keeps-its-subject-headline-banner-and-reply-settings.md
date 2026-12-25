@@ -5,9 +5,9 @@ title: >-
   and reply settings
 status: In Progress
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-23T09:40:00Z'
-updated_date: '2026-12-25T19:46:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - compose
   - reliability

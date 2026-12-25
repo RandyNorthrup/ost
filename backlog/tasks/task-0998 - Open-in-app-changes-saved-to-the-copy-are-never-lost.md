@@ -3,9 +3,9 @@ id: TASK-0998
 title: 'Open in app: changes saved to the copy are never lost'
 status: In Progress
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-22T16:37:00Z'
-updated_date: '2026-12-25T19:45:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - compose
   - 0.6.3

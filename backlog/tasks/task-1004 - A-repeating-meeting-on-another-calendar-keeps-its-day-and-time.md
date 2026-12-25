@@ -3,9 +3,9 @@ id: TASK-1004
 title: A repeating meeting on another calendar keeps its day and time
 status: Done
 assignee:
-  - '@claude-coverage'
+  - '@coverage-agent'
 created_date: '2026-12-22T16:48:00Z'
-updated_date: '2026-12-24T07:17:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - calendar
   - bug
