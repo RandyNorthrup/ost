@@ -3704,7 +3704,7 @@ pub(super) async fn roster_after_push(chat_id: &str) -> bool {
     };
     match members {
         Some(members) => api::messages::seen_after_roster(chat_id, members).is_some(),
-        None => api::messages::forget_seen(chat_id),
+        None => super::forget_seen(chat_id),
     }
 }
 
