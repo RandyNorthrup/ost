@@ -411,6 +411,11 @@ fn spelling_mark_centre(base: f64, dpr: f64) -> f64 {
     base + (gap + thickness + 1.0) / dpr
 }
 
+#[cfg(all(test, feature = "test-harness"))]
+#[cfg_attr(ost_coverage, coverage(off))]
+#[path = "rich_text_edit_table_tests.rs"]
+mod edit_table;
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
@@ -650,6 +655,8 @@ mod tests {
     fn exported_code_blocks() {
         // One test (one thread) for everything needing Qt's GUI parts.
         formatting_commands();
+        #[cfg(feature = "test-harness")]
+        super::edit_table::every_edit_form_saves_as_it_came();
         markdown_autoformat();
         // A code block right before a table: the table follows the code
         // (its first cell isn't also sent as a paragraph).
