@@ -217,6 +217,11 @@ Item {
             compare(form.recurrence.day.getDate(), 23, "the series' day")
             compare(json(form.recurrence.relativeMonthly), json({ interval: 1, dayOfTheWeek: 3, dayOfTheWeekIndex: 3 }), "the fourth Wednesday")
             verify(radio(form, "On the fourth Wednesday") && radio(form, "On the fourth Wednesday").on, "picked")
+            // Its range's start and its choice's place are as read, but not
+            // its weekday: the update sends the fourth Wednesday.
+            const f = save(form)
+            compare(f.recurrenceChanged, true, "a new rule: the fourth Wednesday")
+            compare(json(f.recurrence.pattern.relativeMonthly), json({ interval: 1, dayOfTheWeek: 3, dayOfTheWeekIndex: 3 }))
         }
 
         // Set recurrence: "On the last Thursday" on a series from Dec 24
@@ -240,6 +245,35 @@ Item {
             const f = save(form)
             compare(f.recurrenceChanged, true)
             verify(f.recurrence.range.endDate >= f.recurrence.range.startDate, json(f.recurrence.range))
+        }
+
+        // Set recurrence: "On the last Thursday" moves the series' day to
+        // Dec 31, then "On day 31" (the dialog's choices are now the 31st's):
+        // Save moves the Start date to the day the dialog showed, whatever
+        // was picked last. The time panel does the same at its own picks.
+        function test_a_date_choice_after_last_in_set_recurrence_keeps_the_day_it_showed() {
+            const form = open(fourthThursday, "2026-12-24T18:00:00Z")
+            form.pickRepeat(6)
+            const dialog = popup(form, it => it.openWith !== undefined && it.draft !== undefined)
+            form.choicePicked({ c: { by: "relative", place: 4 }, where: "dialog" })
+            compare(dialog.day.getDate(), 31, "the last Thursday")
+            verify(form.choiceRows(dialog.draft, "dialog").some(row => row.text === "On day 31"), "the dialog offers day 31")
+            form.choicePicked({ c: { by: "date" }, where: "dialog" })
+            form.saveDialogRepeat()
+            compare(form.startAt.getDate(), 31, "the Start date: the day the dialog showed")
+            compare(form.recurrence.start.getDate(), 31, "the series from it")
+            compare(json(form.recurrence.monthly), json({ interval: 1, dayOfMonth: 31 }), "on day 31")
+            verify(radio(form, "On day 31") && radio(form, "On day 31").on, "the panel says so")
+            const f = save(form)
+            compare(f.recurrenceChanged, true)
+            compare(json(f.recurrence.pattern.monthly), json({ interval: 1, dayOfMonth: 31 }))
+            // The time panel: "last", then "On day 31", keeps the 31st.
+            const panel = open(fourthThursday, "2026-12-24T18:00:00Z")
+            panel.pickChoice({ by: "relative", place: 4 })
+            panel.pickChoice({ by: "date" })
+            compare(panel.startAt.getDate(), 31, "the panel's Start date")
+            compare(json(panel.recurrence.monthly), json({ interval: 1, dayOfMonth: 31 }))
+            compare(save(panel).recurrenceChanged, true)
         }
 
         function test_a_yearly_series_has_no_count_and_stays_untouched() {

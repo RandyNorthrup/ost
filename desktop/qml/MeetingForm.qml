@@ -619,7 +619,16 @@ Item {
     /// The repeat as the form opened it (an update sends it to the series
     /// only when it changed, as Outlook's Edit series does).
     property string recurrenceAtLoad: ""
-    function recurrenceKey(r) { return r ? JSON.stringify([r.unit, r.interval, r.days, fmtDate(r.start), r.end ? fmtDate(r.end) : "", SeriesKept.choiceKey(r.choice)]) : "" }
+    /// A repeat's key: what an update sends of it (sentRecurrence: its rule,
+    /// with the weekday or date its day choice names, and its range) and the
+    /// choice the panel shows, so a series whose words change can't keep the
+    /// key it was read with (a day choice following a new day; TASK-1098).
+    function recurrenceKey(r) {
+        if (!r) return ""
+        const sent = sentRecurrence(r)
+        sent.range = [fmtDate(r.start), r.end ? fmtDate(r.end) : ""]
+        return JSON.stringify([sent, r.unit, r.days, SeriesKept.choiceKey(r.choice)])
+    }
     readonly property bool recurrenceEdited: existing && recurrenceKey(recurrence) !== recurrenceAtLoad
     /// The attendees, title, times and place as the form opened them.
     property string attendeesAtLoad: ""
@@ -1048,15 +1057,19 @@ Item {
             const moved = SeriesStart.afterMove({ start: recDialog.start, end: recDialog.end, from: recDialog.day, to: first })
             recDialog.start = first
             recDialog.day = first
+            recDialog.dayMoved = true
             if (moved) recDialog.end = moved.end
         }
         recDialog.choice = row.c
     }
     /// Set recurrence's Save: its repeat, and the Start date where the
-    /// series' first day moved ("last" on a fourth-week day; TASK-1098).
+    /// series' first day moved ("last" on a fourth-week day; TASK-1098):
+    /// where a choice picked in it moved the day, whatever was picked last
+    /// ("On day 31" after "last" from the 24th: the dialog showed day 31).
     function saveDialogRepeat() {
         recurrence = recDialog.kept()
-        if (recDialog.day && +recDialog.day !== +dayStart(startAt) && RepeatChoices.firstDay(recurrence.choice, dayStart(startAt)).getTime() === recDialog.day.getTime()) {
+        if (recDialog.day && +recDialog.day !== +dayStart(startAt)
+                && (recDialog.dayMoved || RepeatChoices.firstDay(recurrence.choice, dayStart(startAt)).getTime() === recDialog.day.getTime())) {
             const n = new Date(startAt)
             n.setFullYear(recDialog.day.getFullYear(), recDialog.day.getMonth(), recDialog.day.getDate())
             setStart(n)
@@ -4592,10 +4605,13 @@ Item {
         /// The series' own day (the form's makeRecurrence `day`): its range
         /// can start before it.
         property date day: new Date()
+        /// Whether a choice picked here moved `day` (Save moves the Start
+        /// date there).
+        property bool dayMoved: false
         property var end: null
         /// A month's or year's day choice (TASK-1098; undefined: by date).
         property var choice: undefined
-        function openWith(u, n, d, s, e, c, sd) { unit = u; interval = n; days = d.slice(); start = s; day = sd || s; end = e; choice = c; open() }
+        function openWith(u, n, d, s, e, c, sd) { unit = u; interval = n; days = d.slice(); start = s; day = sd || s; dayMoved = false; end = e; choice = c; open() }
         readonly property var draft: root.makeRecurrence(unit, interval, days.length ? days : [day.getDay()], start, end, choice, day)
         /// The draft as saved: a series' rule as read stays (TASK-1065).
         function kept() { return root.repeatTo(unit, interval, days.length ? days : [day.getDay()], start, end, choice) }
