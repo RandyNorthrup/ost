@@ -1018,6 +1018,15 @@ fn bring_back(
     slot.active = held.active;
     slot.outgoing = held.outgoing;
     slot.superseded_untagged = held.superseded_untagged;
+    // Its audio as its window showed it when it was held (TASK-1126): the
+    // window and the call agree again whatever the second call chose. (It
+    // stays held: its resume is the hold's, apart.)
+    if let Some(call) = slot.outgoing.as_ref() {
+        call.shown_again(Some(held.ui.has_audio), false);
+    }
+    if let Some(call) = slot.active.as_ref() {
+        call.shown_again(Some(held.ui.has_audio));
+    }
     // A meeting's push watch ended when it left the window: watched again
     // (TASK-0876), its push address only, as a resumed meeting's (a hold
     // may bring no push; Codex).

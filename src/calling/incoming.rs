@@ -678,11 +678,13 @@ fn apply_reanswer(
         }
         return Applied::Done(Ok(session.as_ref().is_some_and(|s| s.is_held_by_peer())));
     };
-    // The new session starts as the old one is (muted, held): no frame of
-    // the microphone goes out before it takes over (and is set again then).
+    // The new session starts as the old one is (muted, held, without
+    // audio): no frame of the microphone goes out before it takes over (and
+    // is set again then).
     if let Some(s) = session.as_ref() {
         local.start_muted = s.is_muted();
         local.start_held = s.is_held();
+        local.start_no_audio = s.is_no_audio();
     }
     Applied::Then(Op::new(
         async move {
@@ -696,9 +698,9 @@ fn apply_reanswer(
             };
             // What the old session does now (the camera may have been
             // turned off or on while the new one connected).
-            let (muted, held) = session
-                .as_ref()
-                .map_or((false, false), |s| (s.is_muted(), s.is_held()));
+            let (muted, held, no_audio) = session.as_ref().map_or((false, false, false), |s| {
+                (s.is_muted(), s.is_held(), s.is_no_audio())
+            });
             let camera = session
                 .as_ref()
                 .and_then(|current| current.camera_on().then(|| current.camera_device()));
@@ -722,6 +724,7 @@ fn apply_reanswer(
                     .any(|l| l.trim_end() == webrtc_audio::E2EE_ATTRIBUTE),
             );
             fresh.set_muted(muted);
+            fresh.set_no_audio(no_audio);
             fresh.set_held(held);
             // The offer that moved the media may itself hold us (sendonly or
             // inactive audio): the new session knows it, as a re-answer would.
@@ -2118,6 +2121,41 @@ impl ActiveCall {
         }
         if let Some(a) = &self.audio {
             a.set_muted(held || self.is_muted());
+        }
+    }
+
+    /// Take the call's audio away, or bring it back (our media only): see
+    /// [`webrtc_audio::WebRtcAudioSession::set_no_audio`]. Holds and
+    /// resumes leave it as it is.
+    pub fn set_no_audio(&self, no_audio: bool) {
+        if let Some(w) = &self.webrtc {
+            w.set_no_audio(no_audio);
+        }
+        if let Some(a) = &self.audio {
+            a.set_muted(no_audio || self.is_held() || self.is_muted());
+        }
+    }
+
+    /// Whether the call is without audio (nothing of the mic sent, nothing
+    /// played, held or not).
+    pub fn is_no_audio(&self) -> bool {
+        self.webrtc.as_ref().is_some_and(|w| w.is_no_audio())
+    }
+
+    /// Whether the call's audio is on, as the call window shows it: it
+    /// has audio media and isn't without audio.
+    pub fn audio_on(&self) -> bool {
+        self.has_audio() && !self.is_no_audio()
+    }
+
+    /// The call is the one shown again (a held call's place): its audio as
+    /// the window shows it, see [`OutgoingCall::shown_again`] (a 1:1
+    /// call's resume is the service's, apart).
+    ///
+    /// [`OutgoingCall::shown_again`]: super::outgoing::OutgoingCall::shown_again
+    pub fn shown_again(&self, audio_on: Option<bool>) {
+        if let Some(on) = audio_on {
+            self.set_no_audio(!on);
         }
     }
 

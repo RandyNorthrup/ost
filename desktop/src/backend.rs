@@ -3281,7 +3281,7 @@ impl JoinedView {
             recording_consent: call.recording_consent(),
             ai_indicator: call.shows_ai_indicator(),
             meet_now: call.is_meet_now(),
-            has_audio: call.has_audio(),
+            has_audio: call.audio_on(),
             can_dtmf: call.can_dtmf(),
             can_video: call.can_send_video(),
             can_share: call.can_share(),
@@ -3392,9 +3392,92 @@ pub(crate) fn take_pending_rename(op: &str) -> bool {
 
 /// The next meeting join is without the computer's audio (a pre-join's
 /// Don't use audio, the companion selection's Add this device): its media
-/// starts held.
+/// starts without audio.
 static JOIN_WITHOUT_AUDIO: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a meeting join is without audio: a move (into a breakout room
+/// or back, `moving`: the audio as the window showed it in the call left)
+/// takes the call it leaves along; any other join what was asked
+/// (`asked`, JOIN_WITHOUT_AUDIO).
+fn join_without_audio(asked: bool, moving: Option<bool>) -> bool {
+    moving.map_or(asked, |audio_on| !audio_on)
+}
+
+/// A move's audio (into a breakout room or back): the window's, armed in
+/// the queued step that starts the move's join, directly before it, and
+/// taken by that join first thing; never left for a later join (a move
+/// that goes no further arms nothing).
+#[derive(Default)]
+pub(super) struct MoveAudio(Option<bool>);
+
+impl MoveAudio {
+    fn arm(&mut self, audio_on: bool) {
+        self.0 = Some(audio_on);
+    }
+
+    fn take(&mut self) -> Option<bool> {
+        self.0.take()
+    }
+}
+
+/// The call window's audio choices (Don't use audio, Turn audio on),
+/// numbered on the Qt thread: each is set on the call in its own task, and
+/// only the last one made is (two quick ones may run in either order).
+static AUDIO_CHOICES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn next_audio_choice() -> u64 {
+    AUDIO_CHOICES.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
+}
+
+/// Whether `choice` is still the last audio choice made.
+fn last_audio_choice(choice: u64) -> bool {
+    AUDIO_CHOICES.load(std::sync::atomic::Ordering::SeqCst) == choice
+}
+
+#[cfg(test)]
+mod join_audio_tests {
+    use super::*;
+
+    // TASK-1126: a move between meetings keeps the audio as it was in the
+    // call left; a pre-join's choice counts only for a join that isn't one.
+    #[test]
+    fn a_move_takes_the_audio_of_the_call_it_leaves() {
+        assert!(
+            join_without_audio(false, Some(false)),
+            "a room without audio gets audio"
+        );
+        assert!(!join_without_audio(false, Some(true)));
+        assert!(
+            !join_without_audio(true, Some(true)),
+            "a stale pre-join choice took the move"
+        );
+        assert!(join_without_audio(true, None));
+        assert!(!join_without_audio(false, None));
+    }
+
+    // A move armed and joined, then a join asked without audio: the
+    // move's audio isn't left for it (it would join WITH audio).
+    #[test]
+    fn a_join_after_a_move_is_as_asked() {
+        let mut m = MoveAudio::default();
+        m.arm(true);
+        assert_eq!(m.take(), Some(true));
+        assert!(
+            join_without_audio(true, m.take()),
+            "the last move's audio took the join"
+        );
+        // Nothing armed (a move that went no further): as asked.
+        assert!(join_without_audio(true, MoveAudio::default().take()));
+    }
+
+    #[test]
+    fn only_the_last_audio_choice_is_set() {
+        let first = next_audio_choice();
+        let second = next_audio_choice();
+        assert!(!last_audio_choice(first) && last_audio_choice(second));
+    }
+}
 /// The call window's Notes were opened in this call (Teams then keeps
 /// acknowledging the notes election).
 static NOTES_OPEN: AtomicBool = AtomicBool::new(false);

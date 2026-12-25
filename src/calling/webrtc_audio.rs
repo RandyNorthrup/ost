@@ -1269,11 +1269,12 @@ pub struct LocalAudio {
     /// it then sends others' video and the presenter's screen with (slots,
     /// sharing). Otherwise it sends with our offer's types.
     pub answered_pts: Option<(u8, u8)>,
-    /// The call starts muted, or held: set before its send loop starts, so
-    /// not one microphone frame goes out before the caller's own
-    /// `set_muted` / `set_held`.
+    /// The call starts muted, held, or without audio: set before its send
+    /// loop starts, so not one microphone frame goes out before the
+    /// caller's own `set_muted` / `set_held` / `set_no_audio`.
     pub start_muted: bool,
     pub start_held: bool,
+    pub start_no_audio: bool,
 }
 
 impl LocalAudio {
@@ -1340,6 +1341,7 @@ impl LocalAudio {
             answered_pts: None,
             start_muted: false,
             start_held: false,
+            start_no_audio: false,
         })
     }
 
@@ -2025,6 +2027,11 @@ pub struct WebRtcAudioSession {
     muted: Arc<AtomicBool>,
     /// On hold: nothing is sent or played until it's resumed.
     held: Arc<AtomicBool>,
+    /// Without audio (joined without it, Don't use audio, the phone carries
+    /// it): nothing of the microphone is sent and nothing is played, held or
+    /// not, until audio is turned on. Not a hold: video, captions and give /
+    /// take control go on, and resuming a hold leaves it as it is.
+    no_audio: Arc<AtomicBool>,
     /// Dial-pad tones to send (RFC 4733 event codes), when negotiated.
     dtmf_tx: Option<mpsc::UnboundedSender<u8>>,
     /// The SDP we last sent, and its session version, for re-answers.
@@ -2155,6 +2162,32 @@ impl WebRtcAudioSession {
 
     pub fn is_held(&self) -> bool {
         self.held.load(Ordering::Relaxed)
+    }
+
+    /// Take the call's audio away (joined without audio, Don't use audio,
+    /// the phone carries it), or bring it back: nothing of the microphone
+    /// goes out and nothing plays while it's away. Not a hold: its video,
+    /// captions and give / take control go on, and a resume leaves it.
+    pub fn set_no_audio(&self, no_audio: bool) {
+        self.no_audio.store(no_audio, Ordering::Relaxed);
+    }
+
+    pub fn is_no_audio(&self) -> bool {
+        self.no_audio.load(Ordering::Relaxed)
+    }
+
+    /// Whether the call's data session (a meeting's, or a 1:1 call's data
+    /// line) is held: its words and give / take control dropped.
+    #[cfg(test)]
+    pub(crate) fn data_held(&self) -> Option<bool> {
+        if let Some(v) = &self.meeting_video {
+            return Some(v.is_held());
+        }
+        self.peer_data
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|v| v.is_held())
     }
 
     /// Mark the call end-to-end encrypted (both SDPs carried `a=x-e2ee`).
@@ -3178,6 +3211,7 @@ impl WebRtcAudioSession {
             ));
         }
         let held = Arc::new(AtomicBool::new(local.start_held));
+        let no_audio = Arc::new(AtomicBool::new(local.start_no_audio));
         // Each speaker's own audio (x-much2), when the meeting took it.
         let much_pt = Arc::new(std::sync::atomic::AtomicU8::new(
             offer.much_pt.filter(|_| local.meeting).unwrap_or(0),
@@ -3373,6 +3407,7 @@ impl WebRtcAudioSession {
             },
             much_pt: much_pt.clone(),
             held: held.clone(),
+            no_audio: no_audio.clone(),
             twcc: twcc.clone(),
             bwe: bwe.clone(),
             speakers,
@@ -3658,6 +3693,7 @@ impl WebRtcAudioSession {
             mic_rx,
             muted: muted.clone(),
             held: held.clone(),
+            no_audio: no_audio.clone(),
             dtmf: offer.dtmf_for_codec().map(|pt| (pt, dtmf_rx)),
             encoder: super::audio_codec::Encoder::new(codec),
             bwe: bwe.clone(),
@@ -3822,6 +3858,7 @@ impl WebRtcAudioSession {
             slot_ranges,
             muted,
             held,
+            no_audio,
             dtmf_tx,
             local_sdp: std::sync::Mutex::new((String::new(), 2)),
             current_sdp: std::sync::Mutex::new(String::new()),
@@ -3919,8 +3956,10 @@ struct RecvCtx {
     /// clock rate.
     audio_ssrc: u32,
     audio_clock: u32,
-    /// On hold: the peer's audio isn't played.
+    /// On hold: the peer's audio isn't played (nor its video passed on).
     held: Arc<AtomicBool>,
+    /// Without audio: the peer's audio isn't played (its video is).
+    no_audio: Arc<AtomicBool>,
     /// In a meeting: arrival times for transport-wide congestion control,
     /// and the last SSRC the processor sent (feedback names one).
     twcc: Option<(
@@ -4353,6 +4392,7 @@ async fn recv_loop(ctx: RecvCtx) {
                 if let (Some(tx), Ok(pkt)) = (&ctx.spk_tx, rtp::decode(&plain))
                     && is_audio
                     && !ctx.held.load(Ordering::Relaxed)
+                    && !ctx.no_audio.load(Ordering::Relaxed)
                 {
                     // Packets lost just before this one (none for the
                     // first; a packet behind the line has been concealed).
@@ -4455,6 +4495,8 @@ struct SendCtx {
     mic_rx: Option<std::sync::mpsc::Receiver<Vec<i16>>>,
     muted: Arc<AtomicBool>,
     held: Arc<AtomicBool>,
+    /// Without audio: the microphone stays out, muted or not.
+    no_audio: Arc<AtomicBool>,
     /// The telephone-event payload type and the keys to send.
     dtmf: Option<(u8, mpsc::UnboundedReceiver<u8>)>,
     /// Encodes the microphone (Opus or PCMU, as negotiated).
@@ -4654,7 +4696,9 @@ async fn send_loop(mut ctx: SendCtx) {
             }
             _ => {
                 tone = None;
-                let held = ctx.held.load(Ordering::Relaxed);
+                // (Without audio, as on hold: no microphone and no shared
+                // computer sound, whether or not it's muted.)
+                let held = ctx.held.load(Ordering::Relaxed) || ctx.no_audio.load(Ordering::Relaxed);
                 let live = !ctx.muted.load(Ordering::Relaxed) && !held;
                 let mic = frame.filter(|_| live);
                 // Shared computer sound (Include sound) goes in with the
@@ -5884,6 +5928,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
                 answered_pts: None,
                 start_muted: false,
                 start_held: false,
+                start_no_audio: false,
                 candidates: vec![
                     candidate("192.0.2.1", 5000, ice::CandidateType::Host, None),
                     candidate(
@@ -5925,6 +5970,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
                 answered_pts: None,
                 start_muted: false,
                 start_held: false,
+                start_no_audio: false,
                 candidates: vec![ice::IceCandidate {
                     foundation: "1".into(),
                     component: 1,

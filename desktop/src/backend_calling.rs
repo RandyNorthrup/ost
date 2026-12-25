@@ -2407,6 +2407,10 @@ pub struct CallRust {
     /// The meeting a move (to a breakout room or back) left, as its window
     /// showed it: where a failed move goes back to.
     pub(super) move_undo: Option<MoveUndo>,
+    /// A move's (a breakout room, or back): the audio as the window showed
+    /// it in the call left (TASK-1126): the next call takes it along, and
+    /// the call left takes it back if it's shown again (see [`MoveAudio`]).
+    pub(super) move_audio: MoveAudio,
     /// What the meeting's call recorder does (for the recording
     /// indicator's names as the roster changes).
     pub(super) processing: teams_cli::calling::roster::Processing,
@@ -3658,7 +3662,7 @@ impl qobject::CallBackend {
             };
             match result {
                 Ok(mut active) => {
-                    let has_audio = active.has_audio();
+                    let has_audio = active.audio_on();
                     let can_video = active.can_send_video();
                     let can_dtmf = active.can_dtmf();
                     // Accept with video: the camera starts on.
@@ -4245,7 +4249,7 @@ impl qobject::CallBackend {
             clear_cancel_placing(placing_id);
             match result {
                 Ok(mut call) => {
-                    let has_audio = call.has_audio();
+                    let has_audio = call.audio_on();
                     let can_dtmf = call.can_dtmf();
                     let can_video = call.can_send_video();
                     let can_share = call.can_share();
@@ -4486,7 +4490,7 @@ impl qobject::CallBackend {
                     }
                 }
                 Ok(call) => {
-                    let has_audio = call.has_audio();
+                    let has_audio = call.audio_on();
                     let can_dtmf = call.can_dtmf();
                     let can_video = call.can_send_video();
                     let can_share = call.can_share();
@@ -4852,6 +4856,7 @@ impl qobject::CallBackend {
     pub fn join_room_holding_main(mut self: Pin<&mut Self>, join_url: &QString, title: &QString) {
         let (url, title) = (join_url.to_string(), title.to_string());
         let (main_url, main_title) = self.rust().last_join.clone();
+        let audio_on = calling::call_has_audio();
         let me = core_user_mri().to_ascii_lowercase();
         let mine: Vec<_> = self
             .rust()
@@ -4886,6 +4891,7 @@ impl qobject::CallBackend {
                 calling::set_call_camera_on(false);
                 calling::set_call_state(QString::default());
                 // Teams joins the room as any meeting: its conversation, then the call.
+                this.as_mut().rust_mut().move_audio.arm(audio_on);
                 this.as_mut().start_meeting_join(&QString::from(url.as_str()), &QString::from(title.as_str()));
             });
         });
@@ -4902,6 +4908,9 @@ impl qobject::CallBackend {
     }
 
     pub fn leave_room(self: Pin<&mut Self>, resume: bool) {
+        // The audio as the window shows it (the room's, or the main
+        // meeting's if the room never came): the main meeting takes it.
+        let audio_on = calling::call_has_audio();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let mut slot = call_slot().lock().await;
@@ -4933,8 +4942,8 @@ impl qobject::CallBackend {
                 });
                 return;
             }
-            main.set_held(false);
-            tracing::info!("back in the main meeting");
+            main.shown_again(Some(audio_on), true);
+            tracing::info!(audio_on, "back in the main meeting");
             let view = JoinedView::of(&main);
             // The window becomes the main meeting's again, then its people
             // and state (queued in that order).
@@ -4975,6 +4984,7 @@ impl qobject::CallBackend {
             breakout_room_json: calling::call_breakout_room_json().clone(),
         };
         self.as_mut().rust_mut().move_undo = Some(undo);
+        let audio_on = calling::call_has_audio();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             // As Teams moves between meetings (breakoutRoomParticipants-
@@ -5015,6 +5025,7 @@ impl qobject::CallBackend {
                 calling::set_call_camera_on(false);
                 calling::set_call_state(QString::default());
                 // Teams joins as any meeting: the conversation, then the call.
+                this.as_mut().rust_mut().move_audio.arm(audio_on);
                 this.as_mut().start_meeting_join(
                     &QString::from(url.as_str()),
                     &QString::from(title.as_str()),
@@ -5146,6 +5157,8 @@ impl qobject::CallBackend {
         // (A pre-join's fresh join: its Cancel can stop it. Taken first, so
         // a join that goes no further doesn't leave it to the next one.)
         let prejoin_join = PREJOIN_FRESH_JOIN.swap(0, std::sync::atomic::Ordering::SeqCst);
+        // (Likewise a move's audio: never left over for a later join.)
+        let moving_audio = self.as_mut().rust_mut().move_audio.take();
         if !calling::call_state().is_empty() {
             return;
         }
@@ -5200,7 +5213,10 @@ impl qobject::CallBackend {
             if as_attendee {
                 tracing::info!("joining as an attendee (Preview as Attendee)");
             }
-            let without_audio = JOIN_WITHOUT_AUDIO.swap(false, std::sync::atomic::Ordering::SeqCst);
+            let without_audio = join_without_audio(
+                JOIN_WITHOUT_AUDIO.swap(false, std::sync::atomic::Ordering::SeqCst),
+                moving_audio,
+            );
             // (A pre-join's answers to the meeting's checks, if it had any.)
             let answers = if undo.is_none() { take_prejoin_answers() } else { None };
             let how = outgoing::JoinHow {
@@ -5273,7 +5289,7 @@ impl qobject::CallBackend {
                         let (id, tag) = (room.call_id().to_string(), room.call_tag().to_string());
                         slot.left_calls.retain(|left| *left != id);
                         slot.left_tags.retain(|left| *left != tag);
-                        room.set_held(false);
+                        room.shown_again(moving_audio, true);
                         tracing::info!("back to the main meeting: held in its lobby; staying in the room until let in");
                         if let Some((old, _, _)) = slot.lobby_return.replace((call, target_url.clone(), target_title.clone())) {
                             runtime().spawn(leave_moved_from(old));
@@ -5383,7 +5399,7 @@ impl qobject::CallBackend {
                     if let Some(undo) = undo.filter(|_| slot.moved_from.is_some())
                         && let Some(earlier) = slot.moved_from.take()
                     {
-                        earlier.set_held(false);
+                        earlier.shown_again(moving_audio, true);
                         let (id, tag) = (earlier.call_id().to_string(), earlier.call_tag().to_string());
                         slot.left_calls.retain(|left| *left != id);
                         slot.left_tags.retain(|left| *left != tag);
@@ -9718,16 +9734,10 @@ impl qobject::CallBackend {
 
     pub fn use_no_audio(self: Pin<&mut Self>) {
         calling::set_call_has_audio(false);
-        runtime().spawn(async move {
-            let slot = call_slot().lock().await;
-            // Media only: nothing sent or played, the call stays as it is.
-            if let Some(call) = slot.outgoing.as_ref() {
-                call.set_held(true);
-            }
-            if let Some(call) = slot.active.as_ref() {
-                call.set_held(true);
-            }
-        });
+        // Media only: nothing sent or played, the call stays as it is. Its
+        // own state, not a hold: a resume (a call waiting, a breakout room)
+        // mustn't bring the audio back.
+        set_audio_choice(self.qt_thread(), false);
     }
 
     pub fn turn_audio_on(mut self: Pin<&mut Self>) {
@@ -9735,17 +9745,10 @@ impl qobject::CallBackend {
             return;
         }
         calling::set_call_has_audio(true);
-        // A call on hold stays held; its media comes back when resumed.
-        let held = calling::call_held();
-        runtime().spawn(async move {
-            let slot = call_slot().lock().await;
-            if let Some(call) = slot.outgoing.as_ref() {
-                call.set_held(held);
-            }
-            if let Some(call) = slot.active.as_ref() {
-                call.set_held(held);
-            }
-        });
+        // Only the audio comes back: a call on hold stays held, its media
+        // back when resumed. (The mic opens only once it's both unmuted,
+        // below, and with audio.)
+        set_audio_choice(self.qt_thread(), true);
         // Teams' toggleMuteAudio from the escalation dialog unmutes the
         // mic as it turns the speaker on.
         if calling::call_muted() {
@@ -9771,7 +9774,11 @@ impl qobject::CallBackend {
             Action::HangUp if in_call => self.hang_up(),
             Action::SetMuted(muted) => {
                 if in_call {
-                    if calling::call_muted() != muted {
+                    // Without audio a headset's unmute does nothing: the
+                    // audio comes back only from the call window.
+                    if !muted && !calling::call_has_audio() {
+                        tracing::info!("headset: unmute ignored in a call without audio");
+                    } else if calling::call_muted() != muted {
                         self.toggle_mute();
                     }
                 } else {
@@ -11811,4 +11818,40 @@ mod call_summary_copilot_tests {
             );
         }
     }
+}
+
+/// The call window's audio choice (Turn audio on, Don't use audio), set on
+/// the call shown in its own task: only the last choice made is set (two
+/// quick ones may run in either order), and the window's last word is the
+/// call's own state then (a view shown meanwhile may have said otherwise),
+/// for that call only.
+fn set_audio_choice(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>, audio_on: bool) {
+    let choice = next_audio_choice();
+    runtime().spawn(async move {
+        let slot = call_slot().lock().await;
+        // A later choice is on its way: that one is set.
+        if !last_audio_choice(choice) {
+            return;
+        }
+        if let Some(call) = slot.outgoing.as_ref() {
+            call.set_no_audio(!audio_on);
+        }
+        if let Some(call) = slot.active.as_ref() {
+            call.set_no_audio(!audio_on);
+        }
+        let shown = match (slot.active.as_ref(), slot.outgoing.as_ref()) {
+            (Some(c), _) => c.call_id().map(|id| (id, c.audio_on())),
+            (None, Some(c)) => Some((c.call_id().to_string(), c.audio_on())),
+            _ => None,
+        };
+        drop(slot);
+        let Some((id, now_on)) = shown else { return };
+        let _ = qt.queue(move |this| {
+            if last_audio_choice(choice)
+                && shown_call_id(this.rust()).as_deref() == Some(id.as_str())
+            {
+                calling::set_call_has_audio(now_on);
+            }
+        });
+    });
 }

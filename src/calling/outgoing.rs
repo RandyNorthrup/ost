@@ -496,9 +496,12 @@ impl OutgoingCall {
                 }
             });
         }
+        // Muted first, then without audio (or not), and only then out of
+        // the preheat's hold: not a frame of the mic in between.
         if let Some(m) = &self.media {
             m.set_muted(muted);
-            m.set_held(!with_audio);
+            m.set_no_audio(!with_audio);
+            m.set_held(false);
         }
         tracing::info!(muted, with_audio, "joined the preheated call");
         Ok(())
@@ -3210,6 +3213,41 @@ impl OutgoingCall {
     /// Whether our media is held (nothing sent or played).
     pub fn is_held(&self) -> bool {
         self.media.as_ref().is_some_and(|m| m.is_held())
+    }
+
+    /// Take the call's audio away, or bring it back (our media only): see
+    /// [`WebRtcAudioSession::set_no_audio`]. Holds and
+    /// resumes leave it as it is.
+    pub fn set_no_audio(&self, no_audio: bool) {
+        if let Some(m) = &self.media {
+            m.set_no_audio(no_audio);
+        }
+    }
+
+    /// Whether the call is without audio (nothing of the mic sent, nothing
+    /// played, held or not).
+    pub fn is_no_audio(&self) -> bool {
+        self.media.as_ref().is_some_and(|m| m.is_no_audio())
+    }
+
+    /// Whether the call's audio is on, as the call window shows it: it
+    /// has audio media and isn't without audio.
+    pub fn audio_on(&self) -> bool {
+        self.has_audio() && !self.is_no_audio()
+    }
+
+    /// The call is the one shown again (back from a breakout room, from a
+    /// move that failed, from a held call's place): its audio as the
+    /// window shows it (`audio_on`, the choice made last; None, not known:
+    /// left as it is), set before it's resumed (`resume`) so not one frame
+    /// goes out or is played the other way.
+    pub fn shown_again(&self, audio_on: Option<bool>, resume: bool) {
+        if let Some(on) = audio_on {
+            self.set_no_audio(!on);
+        }
+        if resume {
+            self.set_held(false);
+        }
     }
 
     /// Another session takes over the call's echo canceller (this call is
@@ -6542,9 +6580,11 @@ async fn start_tagged(
     } else {
         WebRtcOffer::parse(&acceptance.sdp)
     };
-    // Preheated or joined without audio: held from the first frame (as
-    // set_held below).
-    local.start_held = preheat || without_audio;
+    // Preheated: held from the first frame (as set_held below). Joined
+    // without audio: without it from the first frame (it isn't a hold: a
+    // resume mustn't bring it back).
+    local.start_held = preheat;
+    local.start_no_audio = without_audio;
     // Ok(None): a stream's watcher, which has no media of its own. An
     // error: the call's media didn't connect, and the call is ended below.
     let media = async {
@@ -6560,8 +6600,11 @@ async fn start_tagged(
                     }
                     // Preheated: Teams' call is muted with its speaker off
                     // until Join now. Joined without audio: so from the start.
-                    if preheat || without_audio {
+                    if preheat {
                         m.set_held(true);
+                    }
+                    if without_audio {
+                        m.set_no_audio(true);
                     }
                     // We asked for E2EE and the callee's answer said yes.
                     m.set_e2ee(

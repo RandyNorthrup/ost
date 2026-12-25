@@ -342,6 +342,187 @@ async fn without_an_endpoint_state_link_mute_stays_local() {
     assert!(!c.has_audio());
 }
 
+/// A meeting joined without audio (unmuted) stays without audio after a
+/// hold held only here and its resume (a call waiting, TASK-1126): the
+/// resume brings nothing back; only turning the audio on does.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_meeting_joined_without_audio_stays_without_audio_after_a_hold() {
+    use super::super::webrtc_audio::session_tests as media;
+    let _server = server();
+    let (da, db) = (media::give_devices(), media::give_devices());
+    let (mut la, lb) = (media::local(31, false).await, media::local(32, false).await);
+    la.start_held = true; // preheated
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (a, _b) = media::call(la, lb, &offer_sdp, &answer_sdp).await;
+    let mut c = call();
+    c.media = Some(a);
+    c.preheated = true;
+    c.join_preheated(false, false).await.unwrap();
+    assert!(c.is_no_audio() && !c.is_held() && !c.is_muted());
+    // Held here for a waiting call, then resumed (ours alone).
+    c.set_held(true);
+    c.hold(false).await.unwrap();
+    assert!(c.is_no_audio() && !c.is_held());
+    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+    while db.speaker.try_recv().is_ok() {}
+    while da.speaker.try_recv().is_ok() {}
+    for n in 0..25 {
+        da.mic.send(media::tone(n)).unwrap();
+        db.mic.send(media::tone(n)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let at_b: Vec<f64> = db.speaker.try_iter().map(|f| media::rms(&f)).collect();
+    let played_here = da.speaker.try_iter().count();
+    assert!(
+        at_b.iter().all(|&l| l < 500.0) && played_here == 0,
+        "the other side's levels {at_b:?}; frames played here {played_here}"
+    );
+    // The audio turned on: both ways again.
+    c.set_no_audio(false);
+    assert!(media::hear_tone(&da.mic, &db.speaker).await > 1000.0);
+    assert!(media::hear_tone(&db.mic, &da.speaker).await > 1000.0);
+}
+
+/// A preheated meeting joined with or without audio, its media against
+/// another session (TASK-1126; the test's mock server up first).
+#[cfg(feature = "audio")]
+async fn joined_meeting(
+    with_audio: bool,
+) -> (
+    OutgoingCall,
+    super::super::webrtc_audio::session_tests::Devices,
+    super::super::webrtc_audio::session_tests::Devices,
+    super::super::webrtc_audio::WebRtcAudioSession,
+) {
+    use super::super::webrtc_audio::session_tests as media;
+    let (da, db) = (media::give_devices(), media::give_devices());
+    let (mut la, lb) = (media::local(33, false).await, media::local(34, false).await);
+    la.start_held = true; // preheated
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (a, b) = media::call(la, lb, &offer_sdp, &answer_sdp).await;
+    let mut c = call();
+    c.media = Some(a);
+    c.preheated = true;
+    c.join_preheated(false, with_audio).await.unwrap();
+    (c, da, db, b)
+}
+
+/// Nothing of the call's audio goes either way: what the other side
+/// hears of our mic stays silent and nothing is played here.
+#[cfg(feature = "audio")]
+async fn assert_no_audio_either_way(
+    da: &super::super::webrtc_audio::session_tests::Devices,
+    db: &super::super::webrtc_audio::session_tests::Devices,
+    what: &str,
+) {
+    use super::super::webrtc_audio::session_tests as media;
+    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+    while db.speaker.try_recv().is_ok() {}
+    while da.speaker.try_recv().is_ok() {}
+    for n in 0..25 {
+        da.mic.send(media::tone(n)).unwrap();
+        db.mic.send(media::tone(n)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let at_b: Vec<f64> = db.speaker.try_iter().map(|f| media::rms(&f)).collect();
+    let played_here = da.speaker.try_iter().count();
+    assert!(
+        at_b.iter().all(|&l| l < 500.0) && played_here == 0,
+        "{what}: the other side's levels {at_b:?}; frames played here {played_here}"
+    );
+}
+
+/// The call's audio goes both ways (each waits until a tone is heard).
+#[cfg(feature = "audio")]
+async fn assert_audio_both_ways(
+    da: &super::super::webrtc_audio::session_tests::Devices,
+    db: &super::super::webrtc_audio::session_tests::Devices,
+) {
+    use super::super::webrtc_audio::session_tests as media;
+    assert!(media::hear_tone(&da.mic, &db.speaker).await > 1000.0);
+    assert!(media::hear_tone(&db.mic, &da.speaker).await > 1000.0);
+}
+
+/// Back from a breakout room (or a move that failed), the meeting takes the
+/// audio as the window shows it, the choice made last: without audio stays
+/// without, turned on in the room comes back with, and Don't use audio in
+/// the room is kept in a meeting that had audio. The window's value
+/// (audio_on) is the call's each time.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_meeting_shown_again_takes_the_audio_as_the_window_shows_it() {
+    let _server = server();
+    let (c, da, db, _b) = joined_meeting(false).await;
+    assert!(!c.audio_on());
+    // Into a room (held here) and back, the room without audio.
+    c.set_held(true);
+    c.shown_again(Some(false), true);
+    assert!(!c.audio_on() && !c.is_held());
+    assert_no_audio_either_way(&da, &db, "back without audio").await;
+    // The audio turned on in the room: back with it.
+    c.set_held(true);
+    c.shown_again(Some(true), true);
+    assert!(c.audio_on() && !c.is_held());
+    assert_audio_both_ways(&da, &db).await;
+    // A meeting that had audio; Don't use audio chosen in the room.
+    let (c, da, db, _b) = joined_meeting(true).await;
+    assert!(c.audio_on());
+    c.set_held(true);
+    c.shown_again(Some(false), true);
+    assert!(!c.audio_on());
+    assert_no_audio_either_way(&da, &db, "the room's Don't use audio was lost").await;
+}
+
+/// Shown again with its audio not known (a move whose window's value never
+/// came): the meeting is left as it was, resumed; an unknown value never
+/// turns the audio on.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_meeting_shown_again_with_its_audio_unknown_stays_as_it_was() {
+    let _server = server();
+    for with_audio in [false, true] {
+        let (c, da, db, _b) = joined_meeting(with_audio).await;
+        c.set_held(true);
+        c.shown_again(None, true);
+        assert!(!c.is_held());
+        assert_eq!(c.audio_on(), with_audio);
+        if with_audio {
+            assert_audio_both_ways(&da, &db).await;
+        } else {
+            assert_no_audio_either_way(&da, &db, "an unknown value turned the audio on").await;
+        }
+    }
+}
+
+/// A meeting held for a call waiting comes back as its window showed it,
+/// whatever the second call chose; still held until its resume, which
+/// changes nothing of it.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_held_meeting_brought_back_keeps_its_audio_as_it_was() {
+    let _server = server();
+    for with_audio in [false, true] {
+        let (c, da, db, _b) = joined_meeting(with_audio).await;
+        c.set_held(true);
+        // The second call's choice (the other one) didn't reach this one.
+        c.set_no_audio(with_audio);
+        c.shown_again(Some(with_audio), false);
+        assert!(c.is_held());
+        assert_eq!(c.audio_on(), with_audio);
+        let mut c = c;
+        c.hold(false).await.unwrap();
+        assert_eq!(c.audio_on(), with_audio);
+        if with_audio {
+            assert_audio_both_ways(&da, &db).await;
+        } else {
+            assert_no_audio_either_way(&da, &db, "the held meeting without audio").await;
+        }
+    }
+}
+
 // --- Preheat, leave and hang up -------------------------------------------
 
 #[tokio::test]

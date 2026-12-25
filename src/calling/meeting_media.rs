@@ -445,6 +445,13 @@ impl MeetingVideo {
         lock(&self.state).source_id
     }
 
+    /// Whether the call is held here (its words and control input
+    /// dropped).
+    #[cfg(test)]
+    pub fn is_held(&self) -> bool {
+        lock(&self.state).held
+    }
+
     /// The call is held (or not): see [`State::held`]. Holding also ends
     /// give / take control there: whoever controls our screen loses it
     /// (Take back), and their input is dropped while the call is held.
