@@ -14488,21 +14488,29 @@ async fn load_controls(
                 .map(|(n, v)| (n.as_str(), v.clone()))
                 .collect();
             // (Held while it reads and posts, as every save of a meeting's
-            // options is: TASK-1091.)
-            api::meeting_options::saving(
-                calendar::pending_options_file().as_deref(),
-                &api::meeting_options::meeting_key(&link),
-                api::meeting_options::SAVE_WAIT,
-                api::meeting_options::set(
+            // options is, and a new meeting's picks kept for a later start
+            // end where it wrote: TASK-1091.)
+            let save = async {
+                let o = api::meeting_options::set(
                     &client,
                     &tenant,
                     &organizer,
                     &link.thread_id,
                     &link.message_id,
                     &c,
-                ),
+                )
+                .await?;
+                let refused = api::meeting_options::unconfirmed(&c, &o.options);
+                Ok((o, refused))
+            };
+            api::meeting_options::applying(
+                calendar::pending_options_file().as_deref(),
+                &api::meeting_options::meeting_key(&link),
+                &c,
+                save,
             )
             .await
+            .map(|(o, _)| o)
         }
     }
     .await;

@@ -777,9 +777,16 @@ impl qobject::CalendarBackend {
                         let o = if op == "setPersonalMeetingOptions" {
                             let changes: Vec<(String, serde_json::Value)> = args["changes"].as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
                             let c: Vec<(&str, serde_json::Value)> = changes.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
-                            // (Held as every save of a meeting's options is: TASK-1091.)
+                            // (Held as every save of a meeting's options is, and
+                            // a new meeting's kept picks brought in line with
+                            // it: TASK-1091.)
                             let key = api::meeting_options::link_key(link);
-                            api::meeting_options::saving(pending_options_file().as_deref(), &key, api::meeting_options::SAVE_WAIT, api::meeting_options::personal_set(&client, &id, &c)).await?
+                            let save = async {
+                                let o = api::meeting_options::personal_set(&client, &id, &c).await?;
+                                let refused = api::meeting_options::unconfirmed(&c, &o.options);
+                                Ok((o, refused))
+                            };
+                            api::meeting_options::applying(pending_options_file().as_deref(), &key, &c, save).await?.0
                         } else {
                             api::meeting_options::personal_get(&client, &id).await?
                         };
@@ -808,7 +815,10 @@ impl qobject::CalendarBackend {
                         let (mut o, unconfirmed) = if op == "setEventOptions" {
                             let changes: Vec<(String, serde_json::Value)> = args["changes"].as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
                             let c: Vec<(&str, serde_json::Value)> = changes.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
-                            api::meeting_options::saving(held_in.as_deref(), &key, api::meeting_options::SAVE_WAIT, api::meeting_options::set_confirmed(&client, &tenant, &organizer, &link.thread_id, &link.message_id, &c)).await?
+                            // (A new meeting's picks kept for a later start end
+                            // where the Apply wrote: a start never posts over
+                            // it, TASK-1091.)
+                            api::meeting_options::applying(held_in.as_deref(), &key, &c, api::meeting_options::set_confirmed(&client, &tenant, &organizer, &link.thread_id, &link.message_id, &c)).await?
                         } else {
                             (api::meeting_options::get(&client, &tenant, &organizer, &link.thread_id, &link.message_id).await?, Vec::new())
                         };
