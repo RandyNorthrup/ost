@@ -3,9 +3,9 @@ id: TASK-0846
 title: 'Typed backend reads: the Backends registry (CONSTANT pointers), file by file'
 status: In Progress
 assignee:
-  - '@claude'
+  - '@ci-agent'
 created_date: '2026-12-17T00:27:00Z'
-updated_date: '2026-12-25T20:03:00Z'
+updated_date: '2026-12-25T22:15:00Z'
 labels:
   - qml
   - lint

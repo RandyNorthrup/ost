@@ -3,9 +3,9 @@ id: TASK-1095
 title: New meeting can be filled in and sent with the keyboard alone, in Teams order
 status: In Progress
 assignee:
-  - '@claude'
+  - '@calendar-agent'
 created_date: '2026-12-24T11:43:00Z'
-updated_date: '2026-12-24T12:26:00Z'
+updated_date: '2026-12-25T22:15:00Z'
 labels:
   - parity
   - accessibility

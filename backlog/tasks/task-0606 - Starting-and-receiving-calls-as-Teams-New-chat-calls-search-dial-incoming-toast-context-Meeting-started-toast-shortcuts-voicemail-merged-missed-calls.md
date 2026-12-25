@@ -5,9 +5,9 @@ title: >-
   toast context, Meeting started toast shortcuts, voicemail-merged missed calls
 status: In Progress
 assignee:
-  - '@claude'
+  - '@calls-agent'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-24T06:06:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - parity
   - desktop

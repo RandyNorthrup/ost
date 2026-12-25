@@ -3,9 +3,9 @@ id: TASK-0782
 title: 'qmllint: work the baseline down file by file with real fixes'
 status: In Progress
 assignee:
-  - '@claude'
+  - '@ci-agent'
 created_date: '2026-12-13T20:11:00Z'
-updated_date: '2026-12-25T20:03:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - qml
   - lint

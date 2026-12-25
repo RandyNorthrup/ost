@@ -5,9 +5,9 @@ title: >-
   after joining
 status: In Progress
 assignee:
-  - '@claude'
+  - '@meetx'
 created_date: '2026-12-13T23:04:00Z'
-updated_date: '2026-12-24T06:06:00Z'
+updated_date: '2026-12-25T22:15:00Z'
 labels:
   - qml
   - bug
