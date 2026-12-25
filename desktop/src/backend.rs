@@ -4837,9 +4837,9 @@ mod join_audio_tests {
         let told = show
             .find(".map(|call| mute_answered(call, false))")
             .unwrap();
-        let answered = &show[show[..told].rfind("slot.active").unwrap()..told];
+        let answered = &show[show[..told].rfind("None => slot").unwrap()..told];
         assert!(
-            answered.contains("meeting_unmute_stands("),
+            answered.contains("&& stands(call.is_server_muted())"),
             "the meeting's unmute opens the answered mic unchecked"
         );
         let mute_to = &calling[calling.find("fn mute_to(").unwrap()..];
@@ -15817,7 +15817,7 @@ mod meeting_mute_turn_tests {
         let show = &show[..show.find("\n}\n").unwrap()];
         let unmute = &show[show.find("turn == MeetingMuteTurn::Unmute {").unwrap()..];
         let check = unmute
-            .find("|| !meeting_unmute_stands(")
+            .find("&& stands(call.is_server_muted())")
             .expect("the meeting's unmute checks its turn");
         let open = unmute
             .find("call.set_muted(false);")
@@ -15847,6 +15847,55 @@ mod meeting_mute_turn_tests {
             )),
             "a conversation update refreshes the unmute link"
         );
+    }
+
+    /// The meeting's unmute is decided under the slot's lock and the window
+    /// follows the mic (TASK-1164): show_meeting_mute never shows the
+    /// window unmuted itself; its task takes the slot, checks the call
+    /// (its key) and the turn (MUTE_TURNS unchanged, the meeting's mute
+    /// still lifted), opens the mic, and only then, and only if it did,
+    /// sets the mirror and queues the window, which a newer click or
+    /// another call since leaves as it is.
+    #[test]
+    fn a_meeting_unmute_shows_the_mic_open_only_once_it_is() {
+        let calling = include_str!("backend_calling.rs");
+        // Each find stays in show_meeting_mute, from both ends.
+        let show = &calling[calling
+            .find(concat!("\nfn show_meeting_", "mute("))
+            .unwrap()..];
+        let show = &show[..show.find("\n}\n").unwrap()];
+        assert!(
+            !show.contains("calling::set_call_muted(false);"),
+            "the window shows unmuted before the mic is opened"
+        );
+        let unmute = &show[show.find("turn == MeetingMuteTurn::Unmute {").unwrap()..];
+        let order = [
+            "let decided = MUTE_TURNS.load(Ordering::SeqCst);",
+            "let slot = call_slot().lock().await;",
+            "pending_key(call.call_tag(), call.call_id()) == key",
+            "&& stands(call.is_server_muted())",
+            "call.set_muted(false);",
+            "if told.is_some() {",
+            "window_shows_muted(false);",
+            "if call_generation() == generation",
+            "&& MUTE_TURNS.load(Ordering::SeqCst) == decided",
+            "calling::set_call_muted_shown(false);",
+            "if let Some(told) = told",
+        ];
+        let mut at = 0;
+        for what in order {
+            let found = unmute[at..]
+                .find(what)
+                .unwrap_or_else(|| panic!("not in its place in the meeting's unmute: {what}"));
+            at += found + what.len();
+        }
+        // Each of the window's lines once: none outside the check.
+        for what in [
+            "window_shows_muted(false);",
+            "calling::set_call_muted_shown(false);",
+        ] {
+            assert_eq!(unmute.matches(what).count(), 1, "{what}");
+        }
     }
 
     // The meeting's unmute opens the mic only if it hasn't muted us again
@@ -16000,7 +16049,7 @@ mod meeting_mute_turn_tests {
         let spawn = &show[show.find("MeetingMuteTurn::Unmute {").unwrap()..];
         let check = spawn
             .find(concat!(
-                "if pending_key(call.call_tag(), call.call_id()) != ",
+                "pending_key(call.call_tag(), call.call_id()) == ",
                 "key"
             ))
             .expect("the meeting's unmute acts only on the call it was read on");
@@ -16008,11 +16057,11 @@ mod meeting_mute_turn_tests {
         let told = spawn
             .find(".map(|call| mute_answered(call, false))")
             .expect("the meeting's unmute opens the answered mic");
-        let answered = &spawn[spawn[..told].rfind("slot.active").unwrap()..told];
+        let answered = &spawn[spawn[..told].rfind("None => slot").unwrap()..told];
         assert!(
             answered.contains(concat!(
                 "answered_key(call.call_tag(), call.call_id()).as_deref()\n",
-                "                                == Some(key.as_str())"
+                "                                    == Some(key.as_str())"
             )),
             "the meeting's unmute opens an answered call it wasn't asked on"
         );

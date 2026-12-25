@@ -12616,48 +12616,59 @@ fn show_meeting_mute(
             this.as_mut().rust_mut().unmute_pending = None;
         } else if turn == MeetingMuteTurn::Unmute {
             this.as_mut().rust_mut().unmute_pending = None;
-            calling::set_call_muted(false);
-            // Then our own endpoint state says unmuted too: unless, by the
-            // time the slot is ours, the meeting muted us again (its own
-            // update mutes the window) or a newer click came (it sets the
-            // mic and the window itself).
+            // The mic, then the window, then the others (TASK-1164), all
+            // decided under the slot's lock: only on the call the roster
+            // was read on (`key`; by the time the slot is ours we may be
+            // in another), only if the meeting hasn't muted us again and
+            // no click came since it was decided (MUTE_TURNS unchanged).
+            // The window follows the mic: it shows unmuted only once the
+            // mic was opened, and nothing is told when it wasn't.
             let decided = MUTE_TURNS.load(Ordering::SeqCst);
+            let qt = this.qt_thread();
             runtime().spawn(async move {
-                let published = outgoing_request(|call| -> Request<()> {
-                    // (Only on the call the roster was: by the time the
-                    // slot is ours we may be in another.)
-                    if pending_key(call.call_tag(), call.call_id()) != key
-                        || !meeting_unmute_stands(
-                            call.is_server_muted(),
+                let told = {
+                    let slot = call_slot().lock().await;
+                    let stands = |server_muted: bool| {
+                        meeting_unmute_stands(
+                            server_muted,
                             decided,
                             MUTE_TURNS.load(Ordering::SeqCst),
                         )
-                    {
-                        return Box::pin(std::future::ready(Ok(())));
+                    };
+                    let placed = slot.outgoing.as_ref().filter(|call| {
+                        pending_key(call.call_tag(), call.call_id()) == key
+                            && stands(call.is_server_muted())
+                    });
+                    let told = match placed {
+                        Some(call) => {
+                            call.set_muted(false);
+                            Some(call.publish_mute_request(false))
+                        }
+                        // An answered call: the mic, then the others are
+                        // told, with the same checks (TASK-1149).
+                        None => slot
+                            .active
+                            .as_ref()
+                            .filter(|call| {
+                                answered_key(call.call_tag(), call.call_id()).as_deref()
+                                    == Some(key.as_str())
+                                    && stands(call.is_server_muted())
+                            })
+                            .map(|call| mute_answered(call, false)),
+                    };
+                    if told.is_some() {
+                        // The mirror where it's decided; the window, queued
+                        // while the slot is still ours (TASK-1131).
+                        window_shows_muted(false);
+                        let _ = qt.queue(move |_| {
+                            if call_generation() == generation
+                                && MUTE_TURNS.load(Ordering::SeqCst) == decided
+                            {
+                                calling::set_call_muted_shown(false);
+                            }
+                        });
                     }
-                    call.set_muted(false);
-                    call.publish_mute_request(false)
-                })
-                .await;
-                if let Some(Err(e)) = published {
-                    tracing::warn!("mute state: {}", short_error(&e));
-                }
-                // An answered call: the mic, then the others are told, with
-                // the same checks (TASK-1149).
-                let told = {
-                    let slot = call_slot().lock().await;
-                    slot.active
-                        .as_ref()
-                        .filter(|call| {
-                            answered_key(call.call_tag(), call.call_id()).as_deref()
-                                == Some(key.as_str())
-                                && meeting_unmute_stands(
-                                    call.is_server_muted(),
-                                    decided,
-                                    MUTE_TURNS.load(Ordering::SeqCst),
-                                )
-                        })
-                        .map(|call| mute_answered(call, false))
+                    told
                 };
                 if let Some(told) = told
                     && let Err(e) = told.await
