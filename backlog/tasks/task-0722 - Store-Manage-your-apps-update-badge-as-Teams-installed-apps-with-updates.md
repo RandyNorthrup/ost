@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@meetx'
 created_date: '2026-12-12T01:52:00Z'
-updated_date: '2026-12-25T19:45:00Z'
+updated_date: '2026-12-25T20:37:00Z'
 labels:
   - parity
   - desktop
@@ -32,4 +32,6 @@ Split from TASK-0686. Teams 26304's Store header gear (store-v2-manage-apps-upda
 
 <!-- SECTION:NOTES:BEGIN -->
 - Covers TASK-0686's third item, the Store's "Manage your apps" update badge. It moved out of TASK-0686 because it needs installedAppsForUser.updateCount, a data change of its own.
+
+Built so far: branch parked/task-0722-update-badge (3 commits on 2026-12-11's main, tip 25d9db0d4): installedAppsForUser.updateCount read in manage_apps.rs, the Manage your apps badge in StoreView and its seen mark; work in progress, not yet on main. It is carried over by hand onto a fresh branch from main.
 <!-- SECTION:NOTES:END -->
