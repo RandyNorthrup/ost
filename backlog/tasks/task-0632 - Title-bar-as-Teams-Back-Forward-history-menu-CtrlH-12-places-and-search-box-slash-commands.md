@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-23T20:03:00Z'
+updated_date: '2026-12-25T01:03:00Z'
 labels:
   - parity
   - desktop
@@ -33,7 +33,7 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - [ ] #3 Typing / in the search box lists Teams' commands (Teams 26304: available, away, brb, busy, call, chat, dnd, goto, offline and More apps), and each does what it does in Teams (status changes reach the presence service, /goto enters go-to mode, /chat sends a quick message, /call calls)
 - [x] #4 Live side-by-side comparison with Teams desktop for the history menu and the command list
 - [x] #5 Unit or harness tests cover the history stack's depth and entries and each slash command
-- [ ] #6 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: "Hide app and bot messages" filters only the hits already loaded (SearchView.qml:717); it isn't sent with the query (SearchView.qml:143-150)
+- [x] #6 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: "Hide app and bot messages" filters only the hits already loaded (SearchView.qml:717); it isn't sent with the query (SearchView.qml:143-150)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -80,4 +80,8 @@ The 18:35 "stall" explained, and the runs again (2026-12-23 19:50–20:02 UTC, t
 - Without the screenshot path (20:00): /goto entered go-to mode; /busy, /available, /away, /dnd, /brb and /offline were each read back from the presence service as Busy, Available, Away, DoNotDisturb, BeRightBack and Offline, with Teams' lines ("Your status is being set to …"); Reset read back Available. /chat and /call weren't run (OST Test 2 and 3 weren't free): AC #3 still needs them.
 - --hide-bots-test=OST (20:01): 25 hits shown both ways, none from an app or bot; the service's total was 593 with Hide apps & bots off and 577 with it on, so the filter is sent with the query and the service applies it (AC #6's second half). A word whose first page has a bot hit is still needed to see one hidden.
 - OST stopped, its token and folders removed, testpc1 muted. The logs are kept (~/.cache/ost-agents/shell-logs/s0632rs-testpc1-keep.tgz).
+
+- 2026-12-25 00:07 UTC, slot A+B on testpc2 (main be65f3dcb's release harness build, OST Test 2, Teams 26334.1708 side by side): #6 checked. Search for Workflows, Messages: OST 3 hits from the Workflows bot with Hide apps & bots off, 0 with it on, and the service's own total 0 with it on (the filter goes with the query, not over loaded hits); Teams desktop 3 and 0 the same. #3: Teams' list and OST's match item by item (the nine commands, Praise, Power BI, the apps with their descriptions in italics, as Teams shows them); Teams selects the first item (/goto) as the list opens, OST selects none; the last item reads 'Discover more apps in the teams store' in Teams' accessibility text and 'More apps' in OST's (below the fold in both pictures, not compared by eye). The six status commands each set the status in OST; /chat and /call were INVALID (the person picker didn't match OST Test 1 in the run's script). #1 INVALID: Teams' Settings menu item wasn't clicked (its label carries the Ctrl+, shortcut), so the places differed.
+
+- 2026-12-25 00:50-00:59 UTC, sab2 on testpc2 (same build, OST Test 2, Teams 26334 side by side). #3, Teams' list read again: /goto is the item already selected when the list opens; the last item shows "More apps", and its accessible name is "Discover more apps in the teams store" (teams-slash-end.png, scrolled to the end). OST's run: goto and the six status commands as before. /chat and /call INVALID again ("no person"): the harness got only "OST" as the person (code points of its argument: --slash-to=OST, cut at the first space). The quoting through wslrun.sh and wsl-bg passed "--slash-to=OST Test 1" whole on the same PC at 01:02, so where it is cut is still open. The picker's eight rows are written with plain spaces (U+0020: "OST Test 1" is 4f.53.54.20.54.65.73.74.20.31), so OST's names give no reason to miss a name typed with a normal space. #1 INVALID again: Teams' one-on-one step clicked the Chats section, whose name starts with "OST" too, and the check after it took any title with OST in it; the runner now clicks only a chat row whose name is exactly the one asked for, and checks the title exactly.
 <!-- SECTION:NOTES:END -->

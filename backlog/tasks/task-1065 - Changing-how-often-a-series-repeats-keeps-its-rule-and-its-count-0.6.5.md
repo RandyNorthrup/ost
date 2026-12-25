@@ -1,10 +1,10 @@
 ---
 id: TASK-1065
 title: Changing how often a series repeats keeps its rule and its count (0.6.5)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-24T05:30:00Z'
-updated_date: '2026-12-24T10:45:00Z'
+updated_date: '2026-12-24T12:11:00Z'
 labels:
   - calendar
 dependencies: []
@@ -28,8 +28,8 @@ For 0.6.5, from 0.6.4 (14861816f): only the kept rule, its Rust part and the thr
 - [x] #3 All three ways out do it: Outlook's UpdateCalendarEvent, the personal account's update, and a channel meeting's changes
 - [x] #4 Where the dialog or summary would still describe the rule wrongly, the save does not silently do what it says; an existing sentence (meeting_info.rs's relative ones) is used where there is one
 - [x] #5 Tests against the bodies Teams sent in legs R (fourth Thursday x12, interval 2) and N (weekly x10, interval 2), with red drills: without read, and without the range kind
-- [ ] #6 CHANGELOG line for users
-- [ ] #7 O1 live on the 0.6.5 build (c0dfe4bc5): a fourth Thursday x12, Repeat every 1 -> 2 through Set recurrence, saved: Graph's master keeps relativeMonthly thursday/fourth, numbered 12, with interval 2; a moved Start takes the new start's weekday and place; the form's words name the kept rule
+- [x] #6 CHANGELOG line for users
+- [x] #7 O1 live on the 0.6.5 build (c0dfe4bc5): a fourth Thursday x12, Repeat every 1 -> 2 through Set recurrence, saved: Graph's master keeps relativeMonthly thursday/fourth, numbered 12, with interval 2; a moved Start takes the new start's weekday and place; the form's words name the kept rule
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -54,4 +54,11 @@ Teams, measured (2026-12-24):
 - calrel1 leg 4 (testpc1, OST Test 1): a weekly Thursday x12 series from Dec 24, "Edit this and all following events" from the fifth (Jan 21), Interval 2: Teams sent WeeklyRecurrence Interval 2 with NumberedRecurrence 12 StartDate 2027-01-21; Graph: the new series numbered 12 from Jan 21, the old one ends 2027-01-14 (4 occurrences). Teams starts the full count again too; 0.6.5 matches. A title-only "following" edit sends no Recurrence (calendar.rs this_and_all_following_goes_to_the_occurrence_as_outlook_sends_it).
 
 Open: #6 (no CHANGELOG line for it on this branch yet) and #7 (O1 live on the 0.6.5 build, calrel3, 2026-12-24 12:00 UTC on testpc1 as OST Test 3).
+
+#6: the release's CHANGELOG (the ci agent's draft for 0.6.5, "A repeating meeting keeps its pattern") covers it, with a new start taking the pattern along and the form describing the pattern that will be saved; no line of its own here.
+
+#7, calrel3 (2026-12-24 12:00 UTC, testpc1, OST Test 3, the 0.6.5 harness build of c0dfe4bc5, sha256 717343d19d2e…): a fourth Thursday x12 from Thu 2026-12-24 14:00 PT made through Graph, opened in OST, changed in Set recurrence and saved through the form and Edit series' Save:
+- a. Repeat every 1 -> 2: Graph relativeMonthly, interval 2, daysOfWeek [thursday], index fourth, numbered 12 from 2026-12-24. The form (keptRepeatSource, the calendar backend): opened "Occurs every month on Fourth Thursday @ 2:00 PM", in the dialog and after its Save "Occurs every other month on Fourth Thursday @ 2:00 PM".
+- b. leg a's series, Start -> Fri 2026-12-18: Graph relativeMonthly, interval 2, daysOfWeek [friday], index third, numbered 12 from 2026-12-18. The form: reopened "Occurs every other month on Fourth Thursday @ 2:00 PM", in the dialog and after its Save "Occurs every other month on Third Friday @ 2:00 PM".
+- Flags before each Save: a. read, intervalSet; b. read, startSet. Deleted (204), test3's events read back 0.
 <!-- SECTION:NOTES:END -->

@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-24T06:25:00Z'
+updated_date: '2026-12-25T01:03:00Z'
 labels:
   - parity
   - desktop
@@ -99,4 +99,12 @@ Built so far: shared and private channels carry Teams' icon after the name, with
 
 (SMS), 2026-12-23: a one-on-one chat with a phone number (a 4: member and no consumer member: Teams 26334's isTFWSmsChat, module 417750) reads "(SMS)" after its preview where another external chat reads "(External)" (sms_external_tag_with_brackets). Unit test a_one_on_one_with_a_phone_number_is_an_sms_chat. Not checked live: the test tenant has no one-on-one SMS chat (the phone-number chat it has is a group, which Teams doesn't tag). "(SMS)" stays English, like "(External)" in the chat list.
 - (Here the test line's number is written as the reserved example 805-555-0100, digit for digit in each form; the real number stays out of the repository.)
+
+- 2026-12-25 00:13–00:17 UTC, slot A+B on testpc2 (main be65f3dcb, OST Test 2, Teams 26334.1708): #8 INVALID (OST Test 1's test meeting wasn't scheduled: the schedule mode left no lines). The chat list's rows were captured in both (OST: clparity.txt and its pictures; Teams: its 28 rows with their icons), kept with the slot's outputs for the #1 #3 #4 #7 reading; no tick from this run.
+
+- Read 00:30 UTC from slot A+B's captures (OST clparity.txt + clp-list.png, Teams' 28 rows + picture), for #7: Teams desktop lists 10 chats OST's list doesn't: OST TEST 908 new 1934 (no message), OST-TEST smri (User joined), seven 'Meeting with OST Test 2' meeting chats whose newest is User joined (12/22, 12/23) and OST cold-start check (User added). OST leaves out chats whose newest message is only a control message (its clparity 'left' list names some of them); fresh Teams hides such chats too, Teams desktop with its own store lists them. The rest is in the same order in both (OST Test 1, OST TEST 908, OST Test 3, OST TEST 062 E3E4 rec, OST TEST group call, OST, the two ci061 chats, OST calendar test). Filter pills: OST Unread, Chats, Unmuted (Meeting chats under the arrow), Teams Unread, Chats, Meeting chats. OST shows OST Test 1 bold with the unread dot, Teams' row for it has no Unread mark (read on another device in between, or a difference: not settled). The captured rows hold no draft-only chat, no Followed or External/SMS charm and no channel, so #1, #3 and #4 can't be read from them.
+
+- What the captures for #1, #3 and #4 need (for the next testpc2 slot with room), same account in OST and Teams desktop side by side: #1 a chat whose only new thing is your own unsent draft (typed in Teams or OST, not sent), its row read in both, then its menu (Open in new window, Discard) and the row after the draft is emptied; #3 a chat you Follow and a chat with an External (other tenant) or SMS member, their rows' charms read in both; #4 the Teams and channels list with a private, a shared and an archived channel (the test team has none of the last two: one has to be made and removed after), their icons read in both.
+
+- 2026-12-25 00:58 UTC, sab2 on testpc2: #8 INVALID again: OST Test 1 was held (a throttle hold in its log) around its send in the declined meeting's chat, so nothing could be read about it. The test meeting was cancelled at clean-up, and the read back found no test meeting left.
 <!-- SECTION:NOTES:END -->

@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T06:25:00Z'
-updated_date: '2026-12-24T06:31:00Z'
+updated_date: '2026-12-24T22:23:00Z'
 labels:
   - compose
   - new-chat
@@ -34,4 +34,6 @@ Found in the send-path audit (2026-12-24, at 14861816f). Record a clip in the Ne
 Confirmed in the code (coordinator, 2026-12-24); not yet reproduced live.
 
 The personal account to Teams free case (#2) is a code trace only: unsettled from the code.
+
+Plan agreed with the coordinator (2026-12-24, on 0.6.5's send paths): #1 is in 0.6.5 (2eaae90bd, NewChat.clipKept, tst_new_chat_external_clip.qml); after the merge-back its test runs on main with a red drill, then #1 is ticked. #2 from the 0.6.5 code: at the first message's adoptAndSend the made chat has no row yet (chatEntry null, chatPhotoId empty, members likely not loaded), so it isn't external and files and the clip go; the open case is a clip stored after the list reloads, where a personal account's chat with a work user turns external and keeps files only if its row says you made it. A QML test in the backend's documented order (Select, Created, Answered, Reload) comes first; a flag for a chat made here only if that test is red. Either way a message whose files or clip can't go is never emptied silently: it stays in the box with Teams' sentence and nothing goes.
 <!-- SECTION:NOTES:END -->

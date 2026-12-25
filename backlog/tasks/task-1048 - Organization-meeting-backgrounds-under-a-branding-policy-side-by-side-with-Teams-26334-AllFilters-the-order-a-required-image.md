@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T02:32:00Z'
-updated_date: '2026-12-24T02:33:00Z'
+updated_date: '2026-12-24T18:40:00Z'
 due_date: '2027-01-11'
 labels:
   - calls
@@ -45,4 +45,9 @@ Prepared 2026-12-24 (meetx):
   - One image required (isRequired in effectivePolicies, and ECS enableRequiredTenantBackground): only the required images are offered (offeredTenant), the selection is forced to one (resolved), and the pane shows 'Some settings are managed by your organization.'
 - Tenant tools: Set-CsTeamsMeetingBrandingPolicy can't add or remove background images (admin centre only, per Microsoft's reference, updated 2026-10-28); -MeetingBackgroundImages takes the list read from Get-CsTeamsMeetingBrandingPolicy, as bp-create.ps1 copied it for TASK-0934. So the order swap is likely the copy's image objects with their Order changed. Whether a required flag can be set that way needs a read-only Get-Member of those objects first; if not, the admin centre sets it on the test2-only copy.
 - Images: the policy's existing drawn slate and teal; nothing new to upload unless a third image is needed.
+
+Side by side, 2026-12-24 18:20–18:38 UTC (meetx; Teams desktop 26334 on testpc2 as ost-test2, camera the OBS test pattern; OST pinned harness build in linuxlt:~/b/meetx-0778 (sha256 62a07ecb…), camera the drawn PipeWire pattern meetx-s1800cam):
+- #1 where: pre-join picker, Teams: None, Standard blur, Decorate, ost-test-bg-slate, ost-test-bg-teal, Animated feeling dreamy 2 (then Filters). OST: None, Standard blur, Decorate, teal, slate, Animated feeling dreamy 2. Pane, Teams: None, Standard blur, Decorate, Add new, slate, teal, Microsoft's…; OST: the same places (Add new, teal, slate, Microsoft's). Screens ~/.cache/ost-agents/meetx/s1800/o/t1048-prejoin2.png, t1048-pane.png; Teams' lists t1048-teams-prejoin-list.txt, t1048-teams-pane-list.txt. The in-call Camera ▾ flyout not checked yet.
+- #1/#2 order: the two differ only in order, and it's Teams' data: Teams' local policy cache (localStorage tmp.react-web-client.policy-cache, calling.teamsMeetingBrandingPolicy) holds slate (no order) then teal (order 1), the source policy's, 10.5 h after test2 got the order-swapped copy (teal 0, slate 1) at 08:01 UTC. OST reads /beta/users/effectivePolicies fresh and gets the copy. Teams didn't re-read policies on three restarts (no request carried the branding policy; checked by name only), and with that cache key removed it put the same old list back. So each follows the order it has; the swapped order can't be compared side by side until Teams' copy refreshes. #1 and #2 stay open.
+- #3, OST side only (Teams on testpc2 is test2; test3 has the required copy): OST as ost-test3 offers only the teal image, selected, in the picker and the pane, with "Some settings are managed by your organization." (t1048-required.png). Teams' side for test3 still to do.
 <!-- SECTION:NOTES:END -->

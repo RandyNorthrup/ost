@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-22T21:04:00Z'
-updated_date: '2026-12-24T07:56:00Z'
+updated_date: '2026-12-24T23:41:00Z'
 labels:
   - calendar
   - timezone
@@ -37,4 +37,13 @@ On main once TASK-1004's fix (events_tz.rs) is merged there from release/0.6.3; 
 3982e9400: GitHub's runner also has Manitoba on UTC-5 all year (America/Winnipeg -> SaPacificSt there), which the laptop's tzdata 2026d doesn't. known_zones_map_to_teams_keys therefore accepts a key other than the listed one only where the system's zone keeps a different time from now on than the listed key's zone, and then only a key whose zone keeps its time; Vancouver and Edmonton are checked the same way. GitHub zone tests: 38 passed (run 51536196813); clippy clean (on 410e0dff9; only a test changed since). Red drill (comparing from the start of the year again): 4 tests fail (run 51527022936).
 
 Built so far: zones matched by the time they keep from now on (events_tz.rs key_for_iana, windows_id and teams_key_of, used by the middle tier's create), with tests on built TZif zones for British Columbia and Alberta and a known-zones test that follows the system's tzdata (#3, #4). Open: #1 (what Teams 26334 sends with the system on Vancouver and Edmonton) and #2 (OST against it, with a weekly read back across March), both in a slot.
+
+Measured 2026-12-24 23:17 UTC on testpc1 (S8 step V, read only): Teams desktop 26334.1708.5530.6563 on Windows 10 Pro 26H2 build 26300.10251.
+- Windows' zone list (tzutil /l) has "British Columbia Standard Time | (UTC-07:00) Pacific Time (British Columbia)" and "Alberta Standard Time | (UTC-06:00) Mountain Time (Alberta)", next to Pacific, US Mountain, Mountain and Yukon Standard Time.
+- Teams' own zone list (desktop-assets calendar-locale-en-us-3ab34f40ec631204.js.gz): 140 labels, none for British Columbia or Alberta; "(UTC-07:00) Yukon" is there. The same list as in 1703.
+- Teams' IANA-to-Windows map (454324-0b92eb53bc5c6286.js.gz): 130 Windows ids, none for British Columbia or Alberta. America/Vancouver and America/Whitehorse -> Pacific Standard Time, America/Edmonton -> Mountain Standard Time, America/Dawson_Creek and America/Fort_Nelson -> US Mountain Standard Time.
+- So Teams sends Vancouver as Pacific, Edmonton as Mountain: wrong from March 2027, when Pacific and Mountain change their clocks and these two don't.
+- For OST's own fix: we don't copy Teams where it's wrong; the instants have to be right first. This decides the later question of which zone name OST sends.
+
+Later, not now (2026-12-24): a nicer zone name for a new meeting from a system zone without its own key (Vancouver, Edmonton): the mailbox's key when it keeps the time, else one of the same country (zone.tab), as the release line's key_keeping does; main takes TASK-1011's keeps_same_time_from (Yukon's; for Edmonton Central America's Etc zone). Instants are the same either way.
 <!-- SECTION:NOTES:END -->

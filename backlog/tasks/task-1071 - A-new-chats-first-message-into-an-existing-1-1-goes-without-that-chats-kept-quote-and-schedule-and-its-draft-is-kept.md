@@ -6,11 +6,10 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T06:23:00Z'
-updated_date: '2026-12-24T06:31:00Z'
+updated_date: '2026-12-24T15:48:00Z'
 labels:
   - compose
   - new-chat
-  - 0.6.5
 dependencies: []
 priority: high
 ---
@@ -32,4 +31,10 @@ Found in the send-path audit (2026-12-24, at 14861816f). When the New chat form'
 
 <!-- SECTION:NOTES:BEGIN -->
 Confirmed in the code (coordinator, 2026-12-24); not yet reproduced live.
+
+- 2026-12-24: the fix (9d2561163, 9ef847728, db3b72434) was taken out of 0.6.5 (revert 7594aa45f on the release collection): 0.6.4's behaviour stays for that version. Codex on #939 found two ways it lost work, both from the guard that keeps the chat's own draft while the first message waits for its clip:
+  - Leaving the chat records the chat's own draft JSON as the held message's draft (FirstMessageClip.leaving); when the clip is up, sendHeld sees it unchanged and calls setDraft(chat, ""), deleting an unrelated draft.
+  - The guard stops the timer's and the quit's saves while the clip renders or uploads; a quit then loses the message's text and pictures (0.6.4 kept them as the chat's draft).
+- Design for the redo (on main, as new commits after 0.6.5's merge-back; the merge-back carries the revert): while a first message waits for its clip, the chat's KEPT draft is the message followed by the own draft (as returnToBox orders them), saved at once in adoptAndSend. Went or refused: putOwnBack saves the own draft alone again. Left the chat: the held message carries a flag "own draft set aside" with that draft; sendHeld puts the own draft back instead of setDraft(chat, ""), and clears as before only when there was none.
+- Tests: own draft yes/no x stays/leaves/quits/refused, the kept draft read after every step; red drills for each.
 <!-- SECTION:NOTES:END -->
