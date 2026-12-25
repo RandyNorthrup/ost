@@ -100,8 +100,27 @@ pub fn catalog() -> Vec<Entry> {
     catalog_cell().lock().unwrap().clone()
 }
 
+/// Where the backgrounds are kept: under the app's cache folder (Teams'
+/// catalog and its pictures, your organization's, meeting themes) and its
+/// data folder (your own).
+#[derive(Clone, Debug)]
+struct Roots {
+    cache: PathBuf,
+    data: PathBuf,
+}
+
+fn roots() -> Roots {
+    Roots {
+        cache: crate::backend::cache_base(),
+        data: std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+            .unwrap_or_else(std::env::temp_dir),
+    }
+}
+
 fn dir() -> PathBuf {
-    crate::backend::cache_base().join("backgrounds")
+    roots().cache.join("backgrounds")
 }
 
 /// The catalog's text from its answer's bytes: Teams' CDN may send it
@@ -152,11 +171,7 @@ pub async fn load_catalog() -> Vec<Entry> {
 /// Your own backgrounds (Teams desktop's Add new keeps them on the device:
 /// `<uuid>.jpeg` and `<uuid>_thumb.jpeg`).
 pub fn uploads_dir() -> PathBuf {
-    std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-        .unwrap_or_else(std::env::temp_dir)
-        .join("ost/backgrounds/uploads")
+    roots().data.join("ost/backgrounds/uploads")
 }
 
 /// One of your own backgrounds: its id (Teams names it by its uuid) and
@@ -650,7 +665,7 @@ pub fn enforce(c: Choice, e: &Enforcement) -> Choice {
 }
 
 fn tenant_dir() -> PathBuf {
-    crate::backend::cache_base().join("tenant-backgrounds")
+    roots().cache.join("tenant-backgrounds")
 }
 
 /// A safe file name for an object id.
@@ -988,7 +1003,7 @@ pub async fn theme_image(uri: &str) -> String {
 }
 
 fn theme_dir() -> PathBuf {
-    crate::backend::cache_base().join("meeting-themes")
+    roots().cache.join("meeting-themes")
 }
 
 /// A safe file name for a theme picture's object id.
