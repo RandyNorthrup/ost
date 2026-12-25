@@ -203,7 +203,14 @@ impl qobject::Backend {
         } else if stored {
             self.refresh();
         } else {
-            self.begin_sign_in();
+            self.as_mut().begin_sign_in();
+            // Restarted for another account whose sign-in this device
+            // couldn't keep (no keyring): why it asks again (TASK-1153).
+            if crate::account_restart::restarted_for_another_account() {
+                self.set_status_text(QString::from(tr(
+                    "OST restarted to sign in as another account. Without a keyring the sign-in isn't kept: please sign in again.",
+                )));
+            }
         }
     }
 
@@ -325,6 +332,11 @@ impl qobject::Backend {
                         // Another account's sends and drafts kept here go
                         // before this one's load (0.6.1).
                         forget_another_accounts_state();
+                        // Not the push socket's account: OST restarts
+                        // (TASK-1153), loading nothing here.
+                        if this.as_mut().restart_for_another_account() {
+                            return;
+                        }
                         show_sign_out_notices();
                         this.as_mut().set_has_credentials(true);
                         this.as_mut().refresh();
@@ -533,6 +545,11 @@ impl qobject::Backend {
                         // Another account's sends and drafts kept here go
                         // before this one's load (0.6.1).
                         forget_another_accounts_state();
+                        // Not the push socket's account: OST restarts
+                        // (TASK-1153), loading nothing here.
+                        if this.as_mut().restart_for_another_account() {
+                            return;
+                        }
                         show_sign_out_notices();
                         this.as_mut().set_has_credentials(true);
                         // The start's load still reading: it carries on (and
@@ -576,6 +593,47 @@ impl qobject::Backend {
         true
     }
 
+    /// After a sign-in, with the state kept for another account gone: not
+    /// the push socket's account (both known and the same), OST restarts,
+    /// once, its call ended first (TASK-1153). True when it does.
+    fn restart_for_another_account(mut self: Pin<&mut Self>) -> bool {
+        let now = teams_cli::config::Config::load()
+            .ok()
+            .and_then(|c| c.object_id());
+        if let crate::account_restart::AfterSignIn::Go { resumed } =
+            crate::account_restart::after_sign_in(now.as_deref())
+        {
+            // The pushes dropped since a refusal flow again: what the
+            // socket's connects would have replayed meanwhile goes now.
+            if resumed {
+                outbox().replay();
+            }
+            return false;
+        }
+        if !crate::account_restart::begin_restart() {
+            return true;
+        }
+        tracing::info!("another account signed in: restarting");
+        self.as_mut().set_status_text(QString::from(tr(
+            "Restarting to sign in as another account…",
+        )));
+        let state = calling::call_state().to_string();
+        let in_call = !state.is_empty() && state != "ended";
+        if in_call {
+            CALL.with(|c| c.hang_up());
+        }
+        RESTART.store(true, Ordering::SeqCst);
+        // (Its leave a moment to go out; it is sent with the tokens now
+        // stored.)
+        let wait = std::time::Duration::from_secs(if in_call { 3 } else { 0 });
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            tokio::time::sleep(wait).await;
+            let _ = qt.queue(|_| quit_application());
+        });
+        true
+    }
+
     /// An account the organization's policy doesn't allow (a personal one
     /// where only work accounts may sign in, or a tenant not on its list)
     /// is signed out before anything is read with it: its tokens go, and
@@ -585,6 +643,9 @@ impl qobject::Backend {
             return false;
         };
         tracing::info!("sign-in refused by the organization's policy");
+        // (Nobody is signed in: the push socket's pushes are dropped until
+        // the same account is again, TASK-1153.)
+        crate::account_restart::drop_pushes();
         if let Err(e) = teams_cli::auth::sign_out() {
             tracing::warn!("couldn't drop the refused sign-in: {}", short_error(&e));
         }
@@ -1192,6 +1253,8 @@ impl qobject::Backend {
         if STARTED.swap(true, Ordering::SeqCst) {
             return;
         }
+        // Its account, for the next sign-in (TASK-1153).
+        crate::account_restart::push_started_for(&self.user_oid().to_string());
         let mut events = teams_cli::event_hub::subscribe();
         // Better Together: subscribed before the socket connects, so no
         // phone's command is missed.
@@ -1258,6 +1321,18 @@ impl qobject::Backend {
                     }
                     Err(RecvError::Closed) => return,
                 };
+                // Nobody signed in after a policy refusal: they are the
+                // account before's (TASK-1153), but for a call that is up,
+                // whose end, roster and mute still come.
+                if crate::account_restart::pushes_dropped() {
+                    let call_up = {
+                        let slot = call_slot().lock().await;
+                        slot.active.is_some() || slot.outgoing.is_some()
+                    };
+                    if !crate::account_restart::passes(true, ev.kind == EventKind::Call, call_up) {
+                        continue;
+                    }
+                }
                 if ev.kind == EventKind::Connected {
                     // Teams replays its offline queue when Trouter connects.
                     outbox().replay();
