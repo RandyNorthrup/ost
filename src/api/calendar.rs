@@ -11160,8 +11160,15 @@ pub(crate) fn people_of(
 /// hi, lo, cap, icon, precip}], unit, place}`.
 pub async fn weather(weather: &serde_json::Value) -> Result<serde_json::Value> {
     let loc = &weather["locations"][0];
-    // (Only where Teams would offer it: no request, no place sent, otherwise.)
-    if weather["enabled"].as_bool() != Some(true) || loc.is_null() {
+    // (Only where Teams would offer it: no request, no place sent, otherwise.
+    // This run's gate is read here too, where every forecast request goes
+    // through: `enabled` comes from the view, and a device's copy of the
+    // week saved by an earlier run can say enabled where this run's gate is
+    // shut, or not read yet.)
+    if weather["enabled"].as_bool() != Some(true)
+        || loc.is_null()
+        || !weather_gate().is_some_and(|g| g.allows())
+    {
         return Ok(serde_json::Value::Null);
     }
     let units = if weather["unit"].as_u64() == Some(1) {

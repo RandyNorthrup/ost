@@ -1312,9 +1312,13 @@ Item {
     }
     Component.onCompleted: {
         // The device's copy of your week first, so the first range is right.
-        try { applyWeek(JSON.parse(calendarLocal.weekPrefs || "{}")) } catch (e) {}
+        try { applyWeek(deviceWeek(calendarLocal.weekPrefs)) } catch (e) {}
         emitRange(); loadPrefs()
     }
+    /// The device's copy of the week without its weather: the forecast
+    /// waits for this run's settings, whose weather went through this run's
+    /// gate (TASK-0799).
+    function deviceWeek(text) { const w = JSON.parse(text || "{}"); delete w.weather; return w }
     function loadPrefs() {
         calendarAction("prefs", "{}"); calendarAction("calendars", "{}")
         try { otherSelected = JSON.parse(calendarLocal.selectedCalendars || "[]") } catch (e) { otherSelected = [] }
