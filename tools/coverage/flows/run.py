@@ -188,7 +188,9 @@ class Flow:
             https_proxy="http://127.0.0.1:9",
             http_proxy="http://127.0.0.1:9",
             QT_QPA_PLATFORM="offscreen",
-            QML_DISABLE_DISK_CACHE="1",
+            # (QML's disk cache stays on, as the app runs: OST keeps it in
+            # its own folder under this flow's new XDG_CACHE_HOME, so nothing
+            # compiled elsewhere is read; TASK-1136)
             QML_XHR_ALLOW_FILE_READ="1",
             BROWSER="/bin/true",
             OST_CAMERA_DEVICE="/dev/video99",

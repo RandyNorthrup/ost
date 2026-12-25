@@ -1705,6 +1705,29 @@ extern "C" void ost_drop_file_selector(void *engine) noexcept
                  int(selectors.size()));
 }
 
+// Test-harness builds: a top-level QML file that doesn't load (Main.qml,
+// the glue, net guard and video tests' files) ends the run at once, with
+// exit status 7 (main.rs's LOAD_FAILED_STATUS; TASK-1136). The engine has
+// already printed Qt's own error text ("QQmlApplicationEngine failed to
+// load component" and each error); without this the event loop ran on with
+// no window until the run's time limit.
+#include <QtCore/QCoreApplication>
+#include <QtCore/QUrl>
+
+extern "C" void ost_quit_on_load_failure(void *engine) noexcept
+{
+    if (!engine)
+        return;
+    auto *e = static_cast<QQmlApplicationEngine *>(engine);
+    QObject::connect(
+            e, &QQmlApplicationEngine::objectCreationFailed, e,
+            [](const QUrl &url) {
+                qCritical("ost-desktop: %s didn't load (Qt's errors above); quitting", qPrintable(url.toString()));
+                QCoreApplication::exit(7);
+            },
+            Qt::QueuedConnection);
+}
+
 // Development (test-harness builds): a crash (SIGSEGV, SIGBUS, SIGFPE,
 // SIGILL, SIGABRT) writes the native stack and the QML/JavaScript stack to
 // stderr before the process dies as it would have (TASK-0518: two harness

@@ -32,7 +32,8 @@ QtObject {
     // were in this file. This file keeps the shared state and helpers and
     // the blocks the modes share (tools/harness/harness_modes.py check).
     // --harness-modes-check makes every mode file and quits: 0 when all of
-    // them loaded, 1 (with each one's error) when one didn't.
+    // them loaded, 1 (with each one's error) when one didn't. Any other
+    // run whose own mode file doesn't load quits at once with status 7.
     property HarnessModes modeList: HarnessModes {}
     property list<QtObject> modeObjects
     function loadModes() {
@@ -59,6 +60,11 @@ QtObject {
         if (all) {
             console.warn("HARNESS-MODES", failed.length ? "FAILED" : "ok", made + "/" + modes.length, failed.join(" "))
             Qt.exit(failed.length ? 1 : 0)
+        } else if (failed.length) {
+            // This run's own mode didn't load: it ends now, not at its time
+            // limit (TASK-1136); 7 is main.rs's LOAD_FAILED_STATUS.
+            console.warn("HARNESS-MODES FAILED", failed.join(" "), "(the error above); quitting")
+            Qt.exit(7)
         }
     }
 

@@ -120,6 +120,11 @@ unsafe extern "C" {
     /// (src/native.cpp).
     #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
     fn ost_install_crash_trace(engine: *mut core::ffi::c_void);
+    /// Test-harness builds: a top-level QML file that doesn't load quits
+    /// the event loop at once with LOAD_FAILED_STATUS (src/native.cpp,
+    /// TASK-1136).
+    #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
+    fn ost_quit_on_load_failure(engine: *mut core::ffi::c_void);
     /// FluentIcon's pictures, "image://fluent/…" (src/native.cpp).
     fn ost_add_icon_provider(engine: *mut core::ffi::c_void);
     /// Drop QQmlApplicationEngine's file selector, whose URL interceptor
@@ -1697,6 +1702,16 @@ fn main() {
                 as *mut QQmlApplicationEngine
                 as *mut core::ffi::c_void)
         };
+        // A top-level QML file that doesn't load ends a harness run at once,
+        // after Qt's own error text, instead of at its time limit (TASK-1136).
+        // SAFETY: the engine as above; native.cpp connects a lambda to the
+        // engine's objectCreationFailed signal, owned by the engine.
+        #[cfg(feature = "test-harness")]
+        unsafe {
+            ost_quit_on_load_failure(engine.as_mut().get_unchecked_mut()
+                as *mut QQmlApplicationEngine
+                as *mut core::ffi::c_void)
+        };
         // --net-guard-test: rich text against the guards above;
         // --video-item-test / --video-item-bench: VideoFrame on its own;
         // --glue-test: the C++ glue's QML items.
@@ -1730,6 +1745,13 @@ fn main() {
     // (The harness tests' QML ends with its own status.)
     remove_other_qml_caches();
     let _qml_status = app.as_mut().map(|app| app.exec()).unwrap_or(0);
+    // A harness run whose QML didn't load (its top-level file, or its own
+    // mode file: HarnessTimers.qml's loadModes) is the run's exit status,
+    // whichever way it ends below (TASK-1136).
+    #[cfg(feature = "test-harness")]
+    if _qml_status == LOAD_FAILED_STATUS {
+        EXIT_OVERRIDE.store(LOAD_FAILED_STATUS, std::sync::atomic::Ordering::SeqCst);
+    }
     // A harness run that changed the device's config fails (TASK-1047); one
     // restarting keeps its folder, and what it found, for the next process.
     #[cfg(feature = "test-harness")]
@@ -1880,6 +1902,11 @@ fn exit_without_static_teardown() -> ! {
 /// A status the run's end set instead of `status` (a harness run that
 /// changed the device's config, TASK-1047), else `status`.
 static EXIT_OVERRIDE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+/// A harness run whose top-level QML or own mode file didn't load: its
+/// exit status (TASK-1136; native.cpp's ost_quit_on_load_failure and
+/// HarnessTimers.qml's loadModes quit with it).
+#[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
+const LOAD_FAILED_STATUS: i32 = 7;
 fn exit_status(status: i32) -> i32 {
     match EXIT_OVERRIDE.load(std::sync::atomic::Ordering::SeqCst) {
         0 => status,
