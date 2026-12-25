@@ -378,6 +378,81 @@ async fn a_new_meetings_picked_options_are_set_and_confirmed() {
     assert_eq!(server.requests_to(&options_url()).len(), before);
 }
 
+// TASK-1091: the create carried the picks, as Teams' create does: the read
+// after it finds every one of them, and nothing is posted.
+#[tokio::test]
+async fn picks_the_create_carried_are_set_with_nothing_posted() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let mut has = listed();
+    has["options"][0]["currentValue"] = json!("OrganizerOnly");
+    server.json("GET", &options_url(), 200, has);
+    let got = set_for_new_meeting(
+        &client,
+        &join_link(),
+        &[("AutoAdmittedUsers", json!("OrganizerOnly"))],
+    )
+    .await;
+    assert_eq!(got.set, ["AutoAdmittedUsers"]);
+    assert!(got.failed.is_empty() && got.error.is_empty(), "{got:?}");
+    assert!(posts(&server).is_empty());
+    assert_eq!(got.seen["AutoAdmittedUsers"], "OrganizerOnly");
+}
+
+// Some there, some not: only those it hasn't got are sent. One the
+// meeting has already counts as set, even one the organization locks there.
+#[tokio::test]
+async fn only_the_picks_the_create_missed_are_set_after_it() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let has = json!({"options": [
+        {"name": "AutoAdmittedUsers", "type": "List", "currentValue": "OrganizerOnly", "isDisabled": true},
+        {"name": "AutoRecordAndTranscribeMode", "type": "List", "currentValue": "Off"},
+    ]});
+    server.json("GET", &options_url(), 200, has.clone());
+    server.json(
+        "POST",
+        &options_url(),
+        200,
+        json!({"success": true, "options": [{"name": "AutoRecordAndTranscribeMode", "currentValue": "AutoRecordingAndTranscription", "success": true}]}),
+    );
+    let record = (
+        "AutoRecordAndTranscribeMode",
+        json!("AutoRecordingAndTranscription"),
+    );
+    let got = set_for_new_meeting(
+        &client,
+        &join_link(),
+        &[
+            ("AutoAdmittedUsers", json!("OrganizerOnly")),
+            record.clone(),
+        ],
+    )
+    .await;
+    assert_eq!(
+        got.set,
+        ["AutoAdmittedUsers", "AutoRecordAndTranscribeMode"]
+    );
+    assert!(got.failed.is_empty() && got.error.is_empty(), "{got:?}");
+    let sent = posts(&server);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0],
+        post_body(has["options"].as_array().unwrap(), &[record])
+    );
+}
+
+#[test]
+fn a_create_carries_only_options_of_a_known_type() {
+    let picks = json!({"AutoAdmittedUsers": "OrganizerOnly", "AutoRecordAndTranscribeMode": 1, "Other": "x"});
+    assert_eq!(
+        with_create(picks.as_object().unwrap()),
+        [json!({"name": "AutoAdmittedUsers", "type": "List", "currentValue": "OrganizerOnly"})]
+    );
+}
+
 #[tokio::test]
 async fn a_new_meetings_option_not_set_is_named() {
     let server = MockServer::start();

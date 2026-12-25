@@ -5321,6 +5321,11 @@ pub struct MeetingForm {
     /// The rooms (their addresses) the form keeps; with `locations`, a
     /// room whose chip was removed comes off the meeting.
     pub rooms: Option<Vec<String>>,
+    /// The Options pane's picks (TASK-1091), name to value: they go out in
+    /// the create itself, as Teams 26334's form sends them (see
+    /// [`schedule`]). Not the form's: the backend puts them here.
+    #[serde(skip)]
+    pub meeting_options: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Teams' Virtual appointment template (Calendar ▸ New ▸ Virtual
@@ -5684,7 +5689,8 @@ fn rand_u32() -> u32 {
 /// - an online meeting first gets its Teams meeting (`POST
 ///   {mt}/beta/me/calendarEvents/privateMeeting/schedulingService/create`),
 ///   then `POST {mt}/v2.0/me/calendars/default/events?isOnlineMeeting=true`
-///   with both;
+///   with both, and a work account's Options pane picks with them
+///   (`meetingOptions`, [`MeetingForm::meeting_options`]);
 /// - anything else is a plain event in your calendar.
 ///
 /// Answers the middle tier's event (objectId, join links).
@@ -5773,7 +5779,18 @@ pub async fn schedule(
             .cloned()
             .unwrap_or_default(),
         };
-        serde_json::json!({"calendarEvent": ev, "schedulingServiceEvent": sse})
+        let mut body = serde_json::json!({"calendarEvent": ev, "schedulingServiceEvent": sse});
+        // The Options pane's picks go in the same request that makes the
+        // event and sends its invitations, as Teams 26334 sends them
+        // (`enableOptionsUpdateWithEvent`: its create posts
+        // `{calendarEvent, schedulingServiceEvent, meetingOptions}`; no
+        // set after it): nobody is invited to the meeting before its picks
+        // are given. (The set after the create stays, as the check.)
+        let with = super::meeting_options::with_create(&form.meeting_options);
+        if !client.is_personal() && !with.is_empty() {
+            body["meetingOptions"] = serde_json::Value::Array(with);
+        }
+        body
     } else {
         serde_json::json!({"calendarEvent": ev})
     };

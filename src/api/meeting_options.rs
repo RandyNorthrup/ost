@@ -664,17 +664,18 @@ pub async fn set_for_new_meeting_keeping(
             got.seen = seen_now;
             return got;
         }
-        if changes.iter().all(|(n, want)| value_of(n) == *want) {
-            return NewMeetingOptions {
-                set: changes.iter().map(|(n, _)| n.to_string()).collect(),
-                seen: seen_now,
-                ..NewMeetingOptions::default()
-            };
-        }
     }
     keep(&seen_now);
     type Changes<'a> = Vec<(&'a str, Value)>;
-    let (sent, locked): (Changes, Changes) = changes.iter().cloned().partition(|(name, _)| {
+    // Only the picks the meeting doesn't have yet are sent; those it has
+    // count as set. Every pick there already (that run's post went through,
+    // or the create carried them, as Teams' does): set, nothing posted.
+    let missing: Changes = changes
+        .iter()
+        .filter(|(n, want)| value_of(n) != *want)
+        .cloned()
+        .collect();
+    let (sent, locked): (Changes, Changes) = missing.into_iter().partition(|(name, _)| {
         before
             .options
             .iter()
@@ -1282,6 +1283,35 @@ fn answered(p: &PendingOptions, file: Option<&std::path::Path>, got: NewMeetingO
 /// said again at each start until it's set, gone, changed or past.
 pub fn due_at_start(p: &PendingOptions, account: &str) -> bool {
     p.account == account
+}
+
+/// The Options pane's options that go out with a new meeting's create, each
+/// with its type as the options service names it. Both are List options,
+/// sent as Teams 26334's form sends one in its create (`toUpdateOptions`:
+/// `{name, type, currentValue}`). An option not here isn't sent with the
+/// create: the set after it sets it, in its own type's shape.
+const SENT_WITH_CREATE: [(&str, &str); 2] = [
+    ("AutoAdmittedUsers", "List"),
+    ("AutoRecordAndTranscribeMode", "List"),
+];
+
+/// A new meeting's picks as its create carries them (`meetingOptions`,
+/// TASK-1091), in the order picked.
+pub fn with_create(picks: &serde_json::Map<String, Value>) -> Vec<Value> {
+    picks
+        .iter()
+        .filter_map(|(n, v)| {
+            let (_, ty) = SENT_WITH_CREATE
+                .iter()
+                .find(|(name, _)| *name == n.as_str())?;
+            match *ty {
+                "List" if v.is_string() => {
+                    Some(json!({ "name": n, "type": ty, "currentValue": v }))
+                }
+                _ => None,
+            }
+        })
+        .collect()
 }
 
 /// What a start does with the picks still kept for a meeting (TASK-1091).
