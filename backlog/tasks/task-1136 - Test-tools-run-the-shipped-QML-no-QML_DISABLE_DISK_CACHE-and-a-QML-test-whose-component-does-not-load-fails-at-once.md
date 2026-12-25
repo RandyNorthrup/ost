@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@test-infra'
 created_date: '2026-12-25T04:52:00Z'
-updated_date: '2026-12-25T04:59:00Z'
+updated_date: '2026-12-25T08:51:00Z'
 labels:
   - testing
   - ci
@@ -25,7 +25,7 @@ Our rule: tests run what ships. QML_DISABLE_DISK_CACHE=1 makes Qt compile every 
 <!-- AC:BEGIN -->
 - [ ] #1 qml-tests.sh, flows/run.py, overlap-sweep.sh and translucency-sweep.sh no longer set QML_DISABLE_DISK_CACHE (or keep it with a one-line reason, or use a fresh cache folder of their own); one run of each before and after gives the same results, with both times noted
 - [ ] #2 A test-harness run whose top-level QML (--glue-test, --net-guard-test, --video-item-test, Main.qml) does not load exits non-zero at once with Qt's error text, not at its time limit
-- [ ] #3 A harness run whose own mode file (HarnessMode_*.qml for its flag) does not load exits 1 at once, naming the file with Qt's error
+- [ ] #3 A harness run whose own mode file (HarnessMode_*.qml for its flag) does not load exits non-zero (7, load failed) at once, naming the file with Qt's error
 - [ ] #4 Red drill: a deliberately broken import fails at once with its message in qml-tests.sh, --glue-test and a harness mode, and passes again when put back
 <!-- AC:END -->
 
