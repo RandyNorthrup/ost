@@ -1316,6 +1316,15 @@ Item {
     function editorHtml() { return input.getFormattedText(0, input.length) }
     // The picked items still in the text (Qt's HTML escapes an address's
     // "&" as "&amp;").
+    /// The edit's pictures kept as they came (a "kept" item, TASK-1071)
+    /// still in the box, as a screen reader names them: "Picture" and
+    /// each one's alt text.
+    readonly property string keptPicturesText: {
+        if (!root.editing || !media.some(m => m.kind === "kept")) return ""
+        void input.length
+        return mediaInUse().filter(m => m.kind === "kept")
+            .map(m => m.title ? qsTr("Picture %1").arg(m.title) : qsTr("Picture")).join(", ")
+    }
     function mediaInUse() {
         const html = input.getFormattedText(0, input.length)
         return media.filter(m => html.indexOf(m.src) >= 0 || html.indexOf(root.th.esc(m.src)) >= 0)
@@ -2758,6 +2767,9 @@ Item {
                     // A Tab stop, as Teams' message is (Shift+Tab from its
                     // toolbar comes back to it).
                     activeFocusOnTab: true
+                    // A picture of the message kept as it came (TASK-1071) is a
+                    // frame with its alt text; a screen reader hears it named.
+                    Accessible.description: root.keptPicturesText
                     onCursorRectangleChanged: root.keepCursorInView()
                     width: parent.width - 12 - 16
                     wrapMode: TextEdit.Wrap
@@ -3614,7 +3626,9 @@ Item {
     /// editor HTML (Conversation's) gives its own.
     property var sendPlan: null
     function replyPlan() {
-        return { kind: "reply", body: root.formattedText(), media: root.mediaInUse(), quote: root.quote, scheduleAt: root.scheduleAt, clip: root.clipForCheck() }
+        // (An edit asks as one of its message: that message's own kept
+        // pictures go with it, TASK-1071.)
+        return { kind: root.editing ? "edit:" + root.editDraftOf : "reply", body: root.formattedText(), media: root.mediaInUse(), quote: root.quote, scheduleAt: root.scheduleAt, clip: root.clipForCheck() }
     }
     /// The box's recorded clip as the check counts its card ({id, url,
     /// duration, width, height}), or null.
