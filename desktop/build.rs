@@ -1159,8 +1159,17 @@ fn build_websso_plugin(cxx: Option<std::process::Command>) {
         cmd.arg("-L").arg(dir);
     }
     // Every symbol resolved at this link (none left for the process to
-    // supply), and no symbol table or debug sections to carry.
-    cmd.args(["-Wl,-z,defs", "-Wl,--as-needed", "-s"]);
+    // supply), and no symbol table or debug sections to carry. Under the
+    // sanitizers (contrib/sanitizers.sh puts -fsanitize= in CXXFLAGS) the
+    // plugin's __asan_*/__ubsan_* calls are left for the runtime in the
+    // executable that loads it, so -z defs would refuse the link.
+    let sanitized = cmd
+        .get_args()
+        .any(|a| a.to_string_lossy().starts_with("-fsanitize="));
+    if !sanitized {
+        cmd.arg("-Wl,-z,defs");
+    }
+    cmd.args(["-Wl,--as-needed", "-s"]);
     cmd.args([
         "-lQt6WebEngineQuick",
         "-lQt6WebEngineCore",
