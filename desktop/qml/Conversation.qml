@@ -1660,13 +1660,17 @@ Rectangle {
         // and after a restart), never carried into the next chat's message
         // (0.6.0 and 0.6.1 left them in the box for it) (TASK-0978).
         if (draftChat) composeSend.keepOptions(draftChat, root.composeState())
+        // They stay with the box's kept files and card too: a time set with
+        // files and no text (no draft to take it) came back without it, and
+        // Send sent the files at once (0.6.2 to 0.6.7, TASK-0978).
+        const leftOptions = draftChat ? BoxCard.leaveOptions(compose, root.quoting) : null
         root.quoting = null; compose.importance = ""; compose.scheduleAt = 0; root.sendOptionsFromDraft = false
         // A channel post's composer (its subject, headline, banner, reply
         // setting) is its channel's too, kept with its draft just above,
         // a draft of its own when it has no text yet (TASK-1024): the next
         // chat's composer starts empty and closed.
         compose.resetPost(); root.posting = false
-        if (draftChat) root.leaveBox(draftChat)
+        if (draftChat) root.leaveBox(draftChat, leftOptions)
         // (A thread view's chatId is its thread's key already: threadRoot,
         // bound to the same root, may not have followed it yet, and taken
         // from it a pane opening another thread showed and kept the last
@@ -7082,9 +7086,12 @@ Rectangle {
     // An app's card in the box (a poll picked here) is its chat's too, kept
     // with its files (TASK-0956): 0.6.4 left it in the box, and the next
     // chat's Send sent it there.
-    function leaveBox(chat) {
+    // Its quote, delivery option and time (`options`, BoxCard.leaveOptions)
+    // go with what it keeps, back with it (its draft's own come first).
+    function leaveBox(chat, options) {
         const k = { files: root.pendingFiles, conflicts: root.fileConflicts, reshared: root.reshared, keptCopies: root.keptCopies, uploaded: root.uploaded }
         k.card = BoxCard.leave(compose)
+        k.options = options || null
         if (cloudAttach.leave(chat) || k.files.length || k.card) keptBoxes.keep(chat, k)
         else keptBoxes.take(chat)
         root.pendingFiles = []
@@ -7093,6 +7100,7 @@ Rectangle {
         cloudAttach.arrive(chat)
         const k = keptBoxes.take(chat)
         if (k) BoxCard.arrive(compose, k.card)
+        if (k && k.options) root.restoreSendOptions(k.options, true)
         if (k && k.files.length) {
             root.fileConflicts = k.conflicts; root.reshared = k.reshared; root.keptCopies = k.keptCopies
             root.uploaded = k.uploaded || ({})

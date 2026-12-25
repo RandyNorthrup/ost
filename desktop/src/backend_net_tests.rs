@@ -2110,8 +2110,14 @@ async fn a_channel_post_that_comes_back_keeps_its_post_fields() {
     let leave = conv
         .find("if (draftChat) composeSend.keepOptions(draftChat, root.composeState())")
         .unwrap();
+    // (By order, not distance: after keepOptions and before leaveBox, both
+    // looked up from keepOptions on.)
     let reset = conv[leave..].find("compose.resetPost(); root.posting = false");
-    assert!(reset.is_some_and(|i| i < 600), "{reset:?}");
+    let left = conv[leave..].find("if (draftChat) root.leaveBox(draftChat");
+    assert!(
+        matches!((reset, left), (Some(r), Some(l)) if r < l),
+        "{reset:?} {left:?}"
+    );
     assert!(conv.contains("scheduleAt: compose.scheduleAt, post: post }))"));
     assert!(conv.contains("postKept: root.postKept(),"));
 }
