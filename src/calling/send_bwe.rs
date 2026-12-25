@@ -224,6 +224,10 @@ pub struct SendSide {
     id: u8,
     /// Packets carry it, and the peer's feedback on it is expected.
     twcc: bool,
+    /// The peer's transport-wide feedback has come: only then does the
+    /// transport-wide estimate count (a peer may agree to it and send
+    /// only REMB or receiver reports).
+    twcc_heard: bool,
     next_seq: u64,
     history: BTreeMap<u64, Sent>,
     /// The sequences in `history` no feedback has reported on yet (arrived
@@ -286,6 +290,7 @@ impl SendSide {
         SendSide {
             id: twcc.unwrap_or(super::twcc::EXTENSION_ID),
             twcc: twcc.is_some(),
+            twcc_heard: false,
             next_seq: 1,
             history: BTreeMap::new(),
             unreported: BTreeSet::new(),
@@ -502,19 +507,22 @@ impl SendSide {
     }
 
     /// This call's estimate (bit/s): the lowest of the transport-wide one
-    /// (the estimator's delay- and loss-based), the peer's latest REMB and
-    /// the cap from its receiver reports; the start rate while there is
-    /// none of them. (Nothing in it expires: the last REMB stands until
+    /// (the estimator's delay- and loss-based, once its feedback has
+    /// come), the peer's latest REMB and the cap from its receiver reports
+    /// (until transport-wide feedback comes, which counts loss itself); the
+    /// start rate while there is none of them. (Nothing in it expires: the last REMB stands until
     /// the next.)
     fn estimate_bps(&self) -> f64 {
-        let mut est = self
-            .twcc
+        // The transport-wide estimator counts once its feedback has come,
+        // and until then while nothing else is known (its start rate).
+        let other = self.remb && (self.latest_remb.is_some() || self.report_loss_cap.is_some());
+        let mut est = (self.twcc_heard || (self.twcc && !other))
             .then(|| self.estimator.delay_bps.min(self.estimator.loss_bps));
         if self.remb {
             if let Some(r) = self.latest_remb {
                 est = Some(est.map_or(r, |e| e.min(r)));
             }
-            if let Some(cap) = self.report_loss_cap {
+            if let Some(cap) = self.report_loss_cap.filter(|_| !self.twcc_heard) {
                 est = Some(est.map_or(cap, |e| e.min(cap)));
             }
         }
@@ -724,6 +732,13 @@ impl SendSide {
             }
         }
         if self.twcc && reports.iter().any(|r| r.count > 0) {
+            if !self.twcc_heard {
+                // Transport-wide feedback starting late (after REMB or
+                // reports): its estimator takes up the estimate the call
+                // has, rather than jumping back to the start rate.
+                self.estimator.delay_bps = self.estimate_bps();
+                self.twcc_heard = true;
+            }
             self.estimator.loss(got, want, now);
             // Feedback, even of losses only.
             self.first_feedback.get_or_insert(now);
@@ -790,7 +805,7 @@ impl SendSide {
                 self.note_remb(r as f64, now);
                 heard = true;
             }
-            if !self.twcc {
+            if !self.twcc_heard {
                 // The worst block on a stream of ours (all, when we don't
                 // know them) counts once.
                 let worst = super::remb::report_losses(rtcp)

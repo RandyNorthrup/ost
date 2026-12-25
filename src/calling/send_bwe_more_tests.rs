@@ -197,6 +197,7 @@ fn a_remb_holds_while_it_bounds_the_estimate_and_doesnt_rise() {
     // With transport-wide feedback at its start rate (600 kbit/s), a REMB
     // above it doesn't bound the estimate.
     let mut s = SendSide::with(Some(3), Some(1), true);
+    s.twcc_heard = true;
     s.on_rtcp(&remb(700_000), t0);
     send(&mut s, 0.0, 6.0, 10);
     assert!(!s.remb_holds(t0 + secs(6.0)));
@@ -443,6 +444,8 @@ fn remb_bounds_the_transport_wide_estimate() {
     let t0 = Instant::now();
     // Nothing yet but the start rate.
     assert_eq!(s.estimate_bps(), START_BPS);
+    // (Transport-wide feedback has come, at the start rate.)
+    s.twcc_heard = true;
     let est = s
         .on_rtcp(&crate::calling::remb::build(5, 300_000, &[9]), t0)
         .unwrap();
@@ -623,8 +626,78 @@ fn the_sequence_advances_with_stamped_packets_only() {
 fn receiver_reports_do_not_cut_a_call_with_transport_wide_feedback() {
     let mut s = SendSide::with(Some(3), Some(1), true);
     let t0 = Instant::now();
-    assert_eq!(s.on_rtcp(&report(200), t0), None);
-    assert_eq!(s.estimate_bps(), START_BPS);
+    for i in 0..4u64 {
+        let mut p = rtp();
+        s.stamp(&mut p, t0 + Duration::from_millis(i * 10));
+    }
+    let at = t0 + Duration::from_millis(300);
+    let est = s
+        .on_rtcp(&feedback(1, 4, &[(1 << 13) | 4], &[40, 40, 40, 40]), at)
+        .expect("an estimate");
+    assert_eq!(s.on_rtcp(&report(200), at + Duration::from_secs(1)), None);
+    assert_eq!(s.estimate_bps(), est);
+}
+
+/// A peer that agreed to transport-wide feedback but sends only REMB: the
+/// REMB is the estimate, not the transport-wide start rate it never moves.
+#[test]
+fn silent_twcc_a_remb_alone_is_the_estimate() {
+    let mut s = SendSide::with(Some(3), Some(1), true);
+    let t0 = Instant::now();
+    let mut p = rtp();
+    s.stamp(&mut p, t0);
+    let at = t0 + Duration::from_secs(1);
+    s.on_rtcp(&crate::calling::remb::build(5, 2_000_000, &[9]), at);
+    let (bps, _) = s.estimate(at + SETTLE).expect("the REMB is feedback");
+    assert!((bps as f64 - 2_000_000.0).abs() < 20_000.0, "{bps}");
+}
+
+/// A peer that agreed to transport-wide feedback but sends only receiver
+/// reports: their loss bounds the estimate, and the call has one.
+#[test]
+fn silent_twcc_receiver_reports_bound_the_estimate() {
+    let mut s = SendSide::with(Some(3), Some(1), true);
+    s.set_ssrcs(&[10]);
+    let t0 = Instant::now();
+    let mut p = rtp();
+    s.stamp(&mut p, t0);
+    let at = t0 + Duration::from_secs(1);
+    // 30 % lost on our stream.
+    assert!(
+        s.on_rtcp(&report_of(&[(10, 77)]), at).is_some(),
+        "a report is feedback"
+    );
+    let (bps, _) = s.estimate(at + SETTLE).expect("an estimate");
+    assert!(bps < START_BPS as u64, "{bps}");
+}
+
+/// Transport-wide feedback that starts after a REMB: the estimate goes on
+/// from the REMB's, not from the start rate, and the REMB still bounds it.
+/// The receiver-report cap stops counting then.
+#[test]
+fn transport_wide_feedback_starting_late_takes_up_the_estimate() {
+    let mut s = SendSide::with(Some(3), Some(1), true);
+    s.set_ssrcs(&[10]);
+    let t0 = Instant::now();
+    s.on_rtcp(&crate::calling::remb::build(5, 1_200_000, &[9]), t0);
+    s.on_rtcp(&report_of(&[(10, 77)]), t0 + Duration::from_millis(10));
+    let capped = s.estimate_bps();
+    assert!(capped < 1_200_000.0, "{capped}");
+    for i in 0..4u64 {
+        let mut p = rtp();
+        s.stamp(&mut p, t0 + Duration::from_millis(100 + i * 10));
+    }
+    let at = t0 + Duration::from_millis(400);
+    let est = s
+        .on_rtcp(&feedback(1, 4, &[(1 << 13) | 4], &[40, 40, 40, 40]), at)
+        .expect("an estimate");
+    assert!(est > START_BPS, "not back to the start rate: {est}");
+    assert!(est >= capped * 0.9, "taken up from {capped}: {est}");
+    assert!(est <= 1_200_000.0 + 1.0, "the REMB still bounds it: {est}");
+    // The receiver-report cap no longer counts.
+    let after = s.on_rtcp(&report_of(&[(10, 200)]), at + Duration::from_secs(2));
+    assert_eq!(after, None);
+    assert_eq!(s.estimate_bps(), est);
 }
 
 /// A REMB or a receiver report on one of our streams is the call's first
