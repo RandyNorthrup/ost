@@ -989,7 +989,7 @@ Rectangle {
                         Text { visible: prow.st === "done" && root.recapLength(prow.modelData) > 0; x: 16; y: prow.on ? 45 : 34; font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary
                                textFormat: Text.PlainText
                                text: prow.on && root.playPos > 0 && recapAudio.duration > 0 ? qsTr("%1 left").arg(root.fmtLength(root.recapLength(prow.modelData) - root.playPos)) : root.fmtLength(root.recapLength(prow.modelData)) }
-                        Text { anchors.right: parent.right; anchors.rightMargin: 16; y: prow.on ? 26 : 14; textFormat: Text.PlainText; text: Qt.formatDate(new Date(prow.modelData.createdDateTime || Date.now()), "M/d"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                        Text { anchors.right: parent.right; anchors.rightMargin: 16; y: prow.on ? 26 : 14; textFormat: Text.PlainText; text: root.th.fmtDate(new Date(prow.modelData.createdDateTime || Date.now()), "M/d"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                         HoverHandler { id: prh }
                         TapHandler { onTapped: { root.autoPlayId = ""; root.chosenPodcast = prow.modelData.id } }
                         Accessible.role: Accessible.ListItem; Accessible.name: prow.modelData.title || qsTr("No title available")

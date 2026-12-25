@@ -14,7 +14,8 @@
 # Fails when a test fails or skips, when a file doesn't load, when a file
 # runs no test function, when its output has a "Binding loop detected"
 # (TASK-0923), and when there are no tests at all: the step can't pass by
-# testing nothing. QMLTESTRUNNER overrides the runner (default
+# testing nothing. A file with a "// qml-test-tz: <TZ>" line runs with
+# that TZ (TASK-1160). QMLTESTRUNNER overrides the runner (default
 # /usr/lib/qt6/bin/qmltestrunner, where Debian, Ubuntu and Arch install it,
 # else the one in qtpaths6's Qt binaries folder).
 set -eu
@@ -49,9 +50,17 @@ fi
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QML_DISABLE_DISK_CACHE=1
 failed=0
 while IFS= read -r f; do
-  echo "== $f"
+  # A file's own time zone (TASK-1160): a "// qml-test-tz: <TZ>" line runs
+  # it with that TZ, so a test of the local day can fail in CI, which runs
+  # in UTC. A POSIX rule ("PST8PDT,M3.2.0,M11.1.0") needs no tzdata.
+  tz=$(sed -n 's#^// qml-test-tz: *\([A-Za-z0-9_/+,.:-]*\) *$#\1#p' "$f" | head -n 1)
+  echo "== $f${tz:+ (TZ=$tz)}"
   set +e
-  timeout 120 "$runner" -import "$mocks" -input "$f" -o -,txt > "$out" 2>&1
+  if [ -n "$tz" ]; then
+    TZ=$tz timeout 120 "$runner" -import "$mocks" -input "$f" -o -,txt > "$out" 2>&1
+  else
+    timeout 120 "$runner" -import "$mocks" -input "$f" -o -,txt > "$out" 2>&1
+  fi
   status=$?
   set -e
   cat "$out"
