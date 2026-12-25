@@ -73,6 +73,7 @@
 "5 minutes before"		MeetingForm.qml:1000 OutlookEmailReminder.qml:57	
 "60 minutes - Least space for details"		CalendarView.qml:260	
 "<0>Early Access</0> through"		SettingsView.qml:4938	
+"A message is waiting to be sent"		Conversation.qml:6056	
 "About to leave meeting ..."		RoomAutoExit.qml:94	
 "Accept the proposed time"		CalendarView.qml:1884	
 "Accessibility checker"		OutlookFormPane.qml:43	

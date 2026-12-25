@@ -37,6 +37,12 @@ Rectangle {
     /// Your own presence (the roster shows it on your row).
     property string myPresence: ""
     property string typingText: ""
+    /// New chat's messages waiting in Main's queue, by chat (TASK-1083:
+    /// each sent once its chat is open and the box holds nothing of
+    /// yours), and how many wait for this one: the line over the box says
+    /// so while any does.
+    property var firstQueues: ({})
+    readonly property int firstWaiting: (root.firstQueues[root.chatId] || []).length
     /// The typer whose avatar the typing indicator shows.
     property string typingAvatar: ""
     property string typingAvatarId: ""
@@ -3864,7 +3870,7 @@ Rectangle {
         // "… is typing" shows) and 6 more, its newest message's bottom 34
         // over the box (TASK-0701); the meeting chat pane's last row or
         // message too (TASK-0717, read 2026-12-13).
-        anchors.bottomMargin: root.chatRequest || root.selecting || root.peerNoteShown ? 12 : 34
+        anchors.bottomMargin: (root.chatRequest || root.selecting || root.peerNoteShown ? 12 : 34) + root.waitingSpace
         clip: true
         spacing: 0
         verticalLayoutDirection: ListView.BottomToTop
@@ -6132,11 +6138,44 @@ Rectangle {
             }
         }
     }
+    // A message New chat kept for this chat and hasn't sent yet (Main's
+    // first-message queue, TASK-1083): "A message is waiting to be sent"
+    // over the box while any waits, for the open chat only; gone once
+    // none waits. Teams has no such line, as it keeps no such queue. A
+    // screen reader hears it once as it comes, not again as the count
+    // changes. The typing indicator and suggested replies sit over it.
+    Text {
+        id: waitingLine
+        visible: root.firstWaiting > 0 && compose.visible
+        x: compose.x + 16; y: compose.y - 4 - height
+        width: compose.width - 32; height: 16
+        verticalAlignment: Text.AlignVCenter
+        textFormat: Text.PlainText
+        text: qsTr("A message is waiting to be sent")
+        elide: Text.ElideRight
+        font.pixelSize: 12
+        color: root.th.textSecondary
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
+        onVisibleChanged: if (visible) root.announceWaiting()
+    }
+    /// Room the waiting line takes over the box: the typing indicator,
+    /// which otherwise tucks its avatar 8 px under the box's edge, goes up
+    /// by the line and that 8, and the messages with it.
+    readonly property real waitingSpace: waitingLine.visible ? 28 : 0
+    /// Times the waiting line was read out (tests).
+    property int waitingAnnounced: 0
+    function announceWaiting() {
+        root.waitingAnnounced += 1
+        waitingLine.Accessible.announce(waitingLine.text)
+    }
+    function waitingLineForTest() { return waitingLine }
+    function typingRowForTest() { return typingRow }
     Row {
         id: smartReplyRow
         visible: (root.smartReplyItems.special.length + root.smartReplyItems.text.length) > 0 && compose.visible && root.typingText.length === 0
         anchors.right: compose.right
-        y: compose.y - 8 - height
+        y: (waitingLine.visible ? waitingLine.y - 4 : compose.y - 8) - height
         height: 24
         Accessible.role: Accessible.ToolBar
         Accessible.name: qsTr("Suggested reply")
@@ -6437,7 +6476,7 @@ Rectangle {
     Row {
         id: typingRow
         visible: root.typingText.length > 0
-        x: compose.x + 16; y: compose.y - 24
+        x: compose.x + 16; y: waitingLine.visible ? waitingLine.y - height : compose.y - 24
         height: 32
         Accessible.role: Accessible.StaticText
         Accessible.name: root.typingText
