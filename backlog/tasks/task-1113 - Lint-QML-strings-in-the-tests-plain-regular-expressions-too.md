@@ -5,11 +5,12 @@ status: In Progress
 assignee:
   - '@ci'
 created_date: '2026-12-24T16:54:00Z'
-updated_date: '2026-12-25T19:59:00Z'
+updated_date: '2026-12-25T20:08:00Z'
 labels:
   - lint
   - ci
 dependencies: []
+priority: low
 ---
 
 ## Description
