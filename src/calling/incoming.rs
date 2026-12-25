@@ -2861,6 +2861,15 @@ fn sdes_answer(
     ))
 }
 
+/// What a WebRTC answer sets its media's mute to once the media is up
+/// (None: left as it is). A mute handed in by whoever answers
+/// (`with_call_mute`) is theirs: a click while the answer connects counts
+/// and is never set back here, and a muted answer is muted from its first
+/// frame by `start_muted` (TASK-1131). Media of its own takes the answer's.
+fn answer_sets_mute(handed: bool, microphone_on: bool) -> Option<bool> {
+    (!handed).then_some(!microphone_on)
+}
+
 /// Answer a DTLS-SRTP (WebRTC) offer: bundled audio (PCMU), plus the
 /// caller's video when `with_video`.
 async fn answer_webrtc(
@@ -2892,6 +2901,9 @@ async fn answer_webrtc(
     // Aborted (its ICE and DTLS with it) if the accept below fails.
     // Answered muted: muted from the first frame.
     local.start_muted = !microphone_on;
+    // A mute handed in by whoever answers is theirs: a click while the
+    // answer connects counts, never set back here (TASK-1131).
+    let handed_mute = local.mute.is_some();
     let media = AbortOnDrop::spawn(webrtc_audio::WebRtcAudioSession::start(local, offer));
     let (leg, keep_alive) = accept_with_keep_alive(
         http,
@@ -2904,7 +2916,9 @@ async fn answer_webrtc(
     .await?;
     let (webrtc, failed) = match media.await {
         Ok(Ok(session)) => {
-            session.set_muted(!microphone_on);
+            if let Some(m) = answer_sets_mute(handed_mute, microphone_on) {
+                session.set_muted(m);
+            }
             session.set_local_sdp(&sdp);
             // Teams asked for E2EE and our answer said yes (Teams then shows
             // the call end-to-end encrypted).
@@ -3023,6 +3037,8 @@ async fn answer_meeting_offer(
     let camera_on = local.camera_on;
     // Answered muted: muted from the first frame.
     local.start_muted = !microphone_on;
+    // (A mute handed in is the answerer's, as above.)
+    let handed_mute = local.mute.is_some();
     let media = AbortOnDrop::spawn(webrtc_audio::WebRtcAudioSession::start(local, parsed));
     let (leg, keep_alive) = accept_with_keep_alive(
         http,
@@ -3035,7 +3051,9 @@ async fn answer_meeting_offer(
     .await?;
     let (webrtc, failed) = match media.await {
         Ok(Ok(session)) => {
-            session.set_muted(!microphone_on);
+            if let Some(m) = answer_sets_mute(handed_mute, microphone_on) {
+                session.set_muted(m);
+            }
             session.set_local_sdp(&sdp);
             session.set_mid_map(map);
             (Some(session), None)
@@ -3734,6 +3752,18 @@ impl CallAuth {
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
+    // TASK-1131: a WebRTC answer whose mute was handed in leaves it as it
+    // is once its media is up (a click while it connected stays); one
+    // with media of its own takes the answer's, muted or not.
+    #[test]
+    fn an_answer_leaves_a_handed_in_mute_as_it_is() {
+        use super::answer_sets_mute;
+        assert_eq!(answer_sets_mute(true, true), None);
+        assert_eq!(answer_sets_mute(true, false), None);
+        assert_eq!(answer_sets_mute(false, true), Some(false));
+        assert_eq!(answer_sets_mute(false, false), Some(true));
+    }
+
     /// An answered call's tag comes from its call id: the same for its
     /// attach and its answer, another for another call, none without one
     /// (TASK-0661); its callbacks go under it, as a placed call's.
