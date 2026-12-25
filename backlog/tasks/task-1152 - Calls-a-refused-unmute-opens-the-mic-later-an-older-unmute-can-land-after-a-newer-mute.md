@@ -3,11 +3,11 @@ id: TASK-1152
 title: >-
   Calls: a refused unmute opens the mic later; an older unmute can land after a
   newer mute
-status: To Do
+status: In Progress
 assignee:
   - '@calls'
 created_date: '2026-12-25T13:23:00Z'
-updated_date: '2026-12-25T13:47:00Z'
+updated_date: '2026-12-25T19:40:00Z'
 labels:
   - calls
   - parity
@@ -35,4 +35,6 @@ In a meeting you joined that muted you: an unmute the meeting refused (no unmute
 Open points (not in this fix): conversation updates are taken in the order they come; Teams skips one older than the last (its sequenceNumber), so an update that arrives late could take the unmute link away until the next one. Only the unmute link follows the conversation's updates here; its other links (mute, updateEndpointState, admit and the rest) are still set only when joining and on admission from the lobby.
 
 A deliberate difference from Teams: after a failed ask to unmute, Teams keeps the unmute pending (its mute state 3); OST drops it, so the microphone never opens by itself later.
+
+- 2026-12-25: shipped in v0.6.7 (ee446bb13); reaches main with #996 (0.6.7 into main). The source checks bounded to their own functions are aedae6422 on branch calls-1149-on-mb067. Criteria ticked once #996 is merged, with the tests that prove each.
 <!-- SECTION:NOTES:END -->

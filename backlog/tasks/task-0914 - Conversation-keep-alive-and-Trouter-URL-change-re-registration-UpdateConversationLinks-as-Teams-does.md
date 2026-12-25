@@ -7,8 +7,11 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-19T12:04:00Z'
-updated_date: '2026-12-24T17:45:00Z'
-labels: []
+updated_date: '2026-12-25T19:40:00Z'
+labels:
+  - calls
+  - parity
+  - network
 dependencies: []
 priority: high
 ---
