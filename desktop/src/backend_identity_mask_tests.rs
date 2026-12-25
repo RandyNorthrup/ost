@@ -3705,7 +3705,7 @@ fn every_people_view_is_republished_from_what_was_read() {
 /// The QML that keeps what a signal naming people brought (an answer, a
 /// bubble) and doesn't let go of it on a masking change: none of a
 /// meeting's people, by why.
-const SIGNAL_RECEIVERS: [(&str, &str); 34] = [
+const SIGNAL_RECEIVERS: [(&str, &str); 35] = [
     (
         "Avatar.qml",
         "a name looked up by the avatar's id: person_name refuses a hidden person's, and a hidden person's id is a token",
@@ -3753,6 +3753,10 @@ const SIGNAL_RECEIVERS: [(&str, &str); 34] = [
     ("ReportUserDialog.qml", "your report's answer"),
     ("SearchView.qml", "Copilot search"),
     ("ShareFileDialog.qml", "a file's sharing"),
+    (
+        "StyleMyRoomView.qml",
+        "Style my room's own answers: generated pictures and a saved background's id",
+    ),
     ("ThumbFeed.qml", "file thumbnails"),
     ("VideoEffectsState.qml", "video effects"),
 ];
