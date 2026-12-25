@@ -182,11 +182,13 @@ fn write_builder_seeds() {
         ssrc: 0x1234,
         last_rtp_timestamp: 1600,
     };
-    let mut recv = rtcp::RtpRecvStats::default();
-    recv.packets_received = 10;
-    recv.highest_seq = 10;
-    let sr = rtcp::build_sender_report(&send, &recv, 0x5678, "ost@fuzz");
-    let rr = rtcp::build_receiver_report(0x1234, &recv, 0x5678, "ost@fuzz");
+    let block = rtcp::ReportBlock {
+        ssrc: 0x5678,
+        highest_seq: 10,
+        ..Default::default()
+    };
+    let sr = rtcp::build_sender_report(&send, &[block], "ost@fuzz");
+    let rr = rtcp::build_receiver_report(0x1234, &[block], "ost@fuzz");
     let mut rec = twcc::Recorder::new();
     let start = Instant::now();
     for (i, seq) in [0u16, 1, 2, 4, 5, 9, 10, 11, 12, 19]
