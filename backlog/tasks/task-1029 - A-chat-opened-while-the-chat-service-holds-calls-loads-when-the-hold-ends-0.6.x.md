@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose'
 created_date: '2026-12-23T13:51:00Z'
-updated_date: '2026-12-25T05:05:00Z'
+updated_date: '2026-12-25T06:14:00Z'
 labels:
   - compose
   - 0.6.4
@@ -39,4 +39,6 @@ Closing sweep 2026-12-24: in v0.6.4 (release/0.6.4), main with the merge-back. #
 - Teams 26334: its message list (module 311355, virtual list) draws a spinner (data-testid virtual-list-loader) at the edge it loads and a centred slot; no delay constant was found for it. OST's 300 ms before the spinner is its own choice (a quick load doesn't flash it), not Teams'.
 
 Built so far (#972): the pane's spinner while the open chat's read runs or waits in the gate with nothing shown (ChatBackend.messagesLoading, 300 ms before it shows, gone at once when the read ends; a quick chat switch can't clear the new chat's flag: the load's seq guards it), tst_messages_loading.qml. Left: AC #2 (a test for two loads of one chat at once), AC #4 (a recorded red drill for the re-ask tests), and the spinner's look during a real hold (live).
+
+- Seen on main's state, 2026-12-25 02:24 UTC (slot sc2 on testpc2, main be65f3dcb's release harness build, OST Test 2's second fresh sign-in within 25 minutes, --meeting-details-test opening "OST calendar test: created from OST" about 02:24:44-47): the chat service held calls from 02:24:45.45 (7000 ms; the start's older-conversations and 48:mentions reads got 429) and again from 02:24:52.70 (3000 ms). The open chat's own read waited in the gate ("asking again", 4000 ms) and was not lost: "messages loaded ok=true" at 02:24:56.86, about 4 s after the second hold ended, then "marked read"; no status line in the log. While it waited (the harness's picture at about 02:24:53-56, ost-md-header.png) the chat pane was empty with no sign of the wait: no "loading", no status line, the header without its meeting (chatMeetingJson still empty). So #1 holds on main for a read held by the gate; what the window shows during a hold (nothing, for about 10 s here) is open.
 <!-- SECTION:NOTES:END -->
