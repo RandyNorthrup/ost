@@ -28,7 +28,7 @@ fn deliver_when(
     slot: &mut CallSlot,
     seen: &mut delivered::Delivered,
     json: &str,
-    can_wait: fn(&CallSlot) -> bool,
+    can_wait: CanWait,
 ) -> Incoming {
     let call = IncomingCall::parse(json).expect("an invitation");
     let key = delivered::call_key(ME, call.call_id().as_deref(), json);
@@ -41,6 +41,9 @@ fn deliver_when(
         can_wait,
     )
 }
+
+/// Call waiting's check, as incoming_action_when takes it.
+type CanWait = fn(&CallSlot) -> bool;
 
 fn waits(_: &CallSlot) -> bool {
     true
@@ -122,7 +125,7 @@ fn a_waiting_calls_invitation_delivered_again_rings_once() {
 /// are can_wait's own reasons).
 #[test]
 fn a_call_call_waiting_couldnt_ring_rings_when_delivered_again_on_a_free_slot() {
-    let rows: [(&str, fn(&CallSlot) -> bool); 2] = [
+    let rows: [(&str, CanWait); 2] = [
         ("another call rings", call_waiting::can_ring_over),
         ("call waiting refuses", cant_wait),
     ];
