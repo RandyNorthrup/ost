@@ -247,7 +247,6 @@ Window {
     }
     /// Test hook: the sound player, once made.
     function soundForTest() { return soundLoader.item }
-    /// Take a banner away (its action ran, it was closed, or it timed out).
     // Another account, or a refused sign-in (accountGone): the banners are
     // the account before's, a quick reply being written with them. A call's
     // stays: calls and meetings go on as they are.
@@ -259,6 +258,7 @@ Window {
             Qt.callLater(root.keysStillHere)
         }
     }
+    /// Take a banner away (its action ran, it was closed, or it timed out).
     function dismiss(id) {
         forget(id)
         regenerate("")

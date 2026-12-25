@@ -1772,6 +1772,8 @@ fn main() {
     // The launcher's "Up next" meetings that are over by now come out
     // (TASK-0995).
     launcher_badge::up_next_at_quit();
+    // The desktop's notifications OST still shows go with it.
+    notify_bus::close_all_at_quit();
     // --check-web: its page's verdict is the exit status.
     if check_web {
         drop(engine);
