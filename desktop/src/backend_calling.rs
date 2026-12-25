@@ -4080,6 +4080,7 @@ impl qobject::CallBackend {
             // The meeting's roster from the attach (a room invited into a
             // meeting: what is presented there already).
             let initial_roster = call.initial_roster_event();
+            let answered_id = call.call_id().unwrap_or_default();
             let result = async {
                 let auth = CallAuth::load().await?;
                 teams_cli::calling::webrtc_audio::with_call_mute(
@@ -4223,6 +4224,10 @@ impl qobject::CallBackend {
                         tracing::info!("answer withdrawn: {msg}");
                     } else {
                         tracing::warn!("answer failed: {msg}");
+                        // Not answered, maybe still ringing at the service:
+                        // its invitation delivered again is the person's
+                        // second chance, and rings (TASK-1135).
+                        super::delivered::seen().forget_call(&answered_id);
                     }
                     // A waiting call answered over a call: back to that call.
                     let restored = call_waiting::restore(&qt, &mut *call_slot().lock().await);

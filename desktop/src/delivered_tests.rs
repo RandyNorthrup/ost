@@ -146,7 +146,10 @@ fn a_recovered_message_and_its_push_announce_once_in_either_order() {
     let mut shown = Shown::default();
     let q = push("19:a@thread.v2", "1007", "1007");
     deliver(&q, true, &mut seen, t, &mut shown);
-    assert_eq!(shown.notifications, 0, "read back: history, nothing announced");
+    assert_eq!(
+        shown.notifications, 0,
+        "read back: history, nothing announced"
+    );
     deliver(&q, false, &mut seen, t, &mut shown);
     deliver(&q, false, &mut seen, t, &mut shown);
     assert_eq!(shown.notifications, 1, "read back, then pushed (twice)");

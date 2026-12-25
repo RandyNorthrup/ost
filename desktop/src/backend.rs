@@ -1964,10 +1964,14 @@ fn incoming_action(
         let again = id
             .as_ref()
             .is_some_and(|i| slot.unanswered_while_busy.contains(i) || slot.is_current_call(i));
-        slot.note_unanswered(id);
+        // (Noted as unanswered only for a call that rings over ours, or
+        // one noted before: an ended call's invitation delivered again is
+        // no missed call.)
         return if again {
+            slot.note_unanswered(id);
             Incoming::Again
         } else if seen.first_of(key, now) {
+            slot.note_unanswered(id);
             Incoming::Waits
         } else {
             Incoming::Repeated
@@ -14147,9 +14151,12 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         runtime().spawn(async move {
             tokio::time::sleep(RING_TIMEOUT).await;
             let mut slot = call_slot().lock().await;
-            if slot.ringing.as_ref().map(|c| c.call_id()) == Some(call_id) {
+            if slot.ringing.as_ref().map(|c| c.call_id()) == Some(call_id.clone()) {
                 slot.ringing = None;
                 drop(slot);
+                // Given up here, not ended by the service: its invitation
+                // delivered again rings again (TASK-1135).
+                delivered::seen().forget_call(call_id.as_deref().unwrap_or_default());
                 tracing::info!("call missed");
                 teams_cli::calling::hid_telephony::push_notification(
                     teams_cli::calling::hid_telephony::AspEvent::MissedCall,

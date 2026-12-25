@@ -98,3 +98,59 @@ fn without_an_account_an_invitation_always_rings() {
         );
     }
 }
+
+/// An ended call's invitation delivered again during another call: not
+/// announced, and not noted as a call that rang unanswered while busy (it
+/// would show as a missed call that never was).
+#[test]
+fn an_ended_calls_invitation_during_another_call_is_no_missed_call() {
+    let (mut slot, mut seen) = (CallSlot::default(), delivered::Delivered::default());
+    let a = invitation("a", "8:orgid:ann");
+    assert_eq!(deliver(&mut slot, &mut seen, &a), Incoming::Rings);
+    // (A answered and ended; now B rings, or is on)
+    slot.ringing = IncomingCall::parse(&invitation("b", "8:orgid:bob"));
+    assert_eq!(deliver(&mut slot, &mut seen, &a), Incoming::Repeated);
+    assert!(!slot.unanswered_while_busy.iter().any(|i| i == "a"));
+}
+
+/// The slot let the call go without the call having ended at the service
+/// (an answer that failed, a ring given up here): its invitation delivered
+/// again rings again; other calls stay remembered.
+#[test]
+fn a_call_let_go_here_rings_again_when_delivered_again() {
+    let (mut slot, mut seen) = (CallSlot::default(), delivered::Delivered::default());
+    let (a, b) = (
+        invitation("a", "8:orgid:ann"),
+        invitation("b", "8:orgid:bob"),
+    );
+    assert_eq!(deliver(&mut slot, &mut seen, &a), Incoming::Rings);
+    assert_eq!(deliver(&mut slot, &mut seen, &b), Incoming::Rings);
+    seen.forget_call("a");
+    assert_eq!(
+        deliver(&mut slot, &mut seen, &a),
+        Incoming::Rings,
+        "a second chance"
+    );
+    assert_eq!(deliver(&mut slot, &mut seen, &b), Incoming::Repeated);
+    seen.forget_call("");
+    assert_eq!(deliver(&mut slot, &mut seen, &b), Incoming::Repeated);
+}
+
+/// Where the slot lets a ringing call go without its end at the service,
+/// the call is forgotten: the answer that failed (not withdrawn, not taken
+/// elsewhere) and the ring given up here (RING_TIMEOUT). The others are
+/// ends: the service's end event, a decline, the group call joined from
+/// its chat.
+#[test]
+fn a_failed_answer_and_a_ring_given_up_forget_the_call() {
+    let calling = include_str!("backend_calling.rs");
+    let at = calling
+        .find("tracing::warn!(\"answer failed: {msg}\");")
+        .expect("the failure");
+    assert!(calling[at..at + 400].contains("forget_call(&answered_id)"));
+    let backend = include_str!("backend.rs");
+    let at = backend
+        .find("tokio::time::sleep(RING_TIMEOUT).await;")
+        .expect("the ring timeout");
+    assert!(backend[at..at + 500].contains("forget_call("));
+}

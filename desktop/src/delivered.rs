@@ -62,6 +62,22 @@ impl Delivered {
         true
     }
 
+    /// Forgets every invitation of the call `call_id` (whatever account
+    /// or body): the slot let it go without the call having ended at the
+    /// service (an answer that failed, a ring given up here), so its
+    /// invitation delivered again rings again.
+    pub(crate) fn forget_call(&mut self, call_id: &str) {
+        if call_id.is_empty() {
+            return;
+        }
+        let of_call = |k: &str| {
+            let mut parts = k.split('\n');
+            parts.next() == Some("call") && parts.nth(1) == Some(call_id)
+        };
+        self.keys.retain(|k, _| !of_call(k));
+        self.order.retain(|(_, k)| !of_call(k));
+    }
+
     /// Asked with an optional key: none (no account, no id) always goes
     /// through and isn't remembered.
     pub(crate) fn first_of(&mut self, key: Option<&str>, now: Instant) -> bool {
